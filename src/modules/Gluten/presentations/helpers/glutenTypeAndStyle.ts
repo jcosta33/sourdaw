@@ -5,28 +5,23 @@ export const TOPOLOGY_META: Record<
     GlutenTopology,
     {
         label: string;
-        color: string;
         description: string;
     }
 > = {
     vca: {
         label: GLUTEN_TOPOLOGY_LABELS.vca,
-        color: 'var(--color-accent-lavender)',
         description: 'Clean glue and disciplined pull.',
     },
     opto: {
         label: GLUTEN_TOPOLOGY_LABELS.opto,
-        color: 'var(--color-accent-mint)',
         description: 'Slow glow and easy leveling.',
     },
     fet: {
         label: GLUTEN_TOPOLOGY_LABELS.fet,
-        color: 'var(--color-state-danger)',
         description: 'Fast grab with extra bark.',
     },
     diode: {
         label: GLUTEN_TOPOLOGY_LABELS.diode,
-        color: 'var(--color-accent-lavender)',
         description: 'Dense, thick, and a little stern.',
     },
 };

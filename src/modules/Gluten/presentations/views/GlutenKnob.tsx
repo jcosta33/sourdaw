@@ -22,7 +22,16 @@ type GlutenKnobParam = (typeof GLUTEN_PARAM_IDS)[
     | 'scLpfFreq'
     | 'scEqFreq'
     | 'scEqGain'
-    | 'scEqQ'];
+    | 'scEqQ'
+    | 'stereoLink'
+    | 'lookahead'
+    | 'vcaCharacter'
+    | 'vcaType'
+    | 'inputGain'
+    | 'outputGain'
+    | 'xfmrDrive'
+    | 'jfetK3'
+    | 'xfmrK2'];
 
 /** A panel knob, which keeps its reason with it while the gate dims it. */
 export const GlutenKnob = ({

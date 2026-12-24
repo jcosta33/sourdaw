@@ -328,7 +328,7 @@
     "src/modules/Fermenter/presentations/views/TransformPad.tsx": 600,
     "src/modules/Fermenter/repositories/fermenterPresets.ts": 2555,
     "src/modules/Gluten/presentations/components/GlutenCurve.tsx": 600,
-    "src/modules/Gluten/presentations/views/GlutenPanel.tsx": 727,
+    "src/modules/Gluten/presentations/views/GlutenPanel.tsx": 600,
     "src/modules/Gluten/useCases/glutenParamBridge/hydrateGlutenPatchFromProject.ts": 600,
     "src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx": 600,
     "src/modules/GrandBoule/presentations/components/PianoModel3D.tsx": 693,

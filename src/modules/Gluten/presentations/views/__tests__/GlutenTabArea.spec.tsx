@@ -57,16 +57,16 @@ describe('the area a tab chooses', () => {
     });
 
     it.each([
-        ['Routing', 'Stereo routing'],
-        ['Advanced', 'Monitoring'],
-    ])('stands the %s cards above the history', (tab, card) => {
+        ['Routing', 'group', 'Stereo mode'],
+        ['Advanced', 'region', 'Character'],
+    ] as const)('stands the %s controls above the history', (tab, role, name) => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
 
         chooseTab(tab);
 
         const panel = screen.getByRole('tabpanel', { name: tab });
-        const region = within(panel).getByRole('region', { name: card });
-        expect(region.compareDocumentPosition(history())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        const controls = within(panel).getByRole(role, { name });
+        expect(controls.compareDocumentPosition(history())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     // jsdom lays nothing out, so this holds the classes that size the area.

@@ -1,20 +1,14 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Grid, Row, Stack } from '#/components/layout';
+import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
-import { OVERSAMPLING_FACTORS, type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
-import { GLUTEN_TOPOLOGY_OWNED_CONTROLS, type GlutenControlGate } from '../../models/GlutenTopologyGating';
 import { glutenStore, getGlutenState, type GlutenState } from '../../stores/glutenStore';
 import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
@@ -22,138 +16,19 @@ import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGluten
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
 import { GlutenLevelHistory } from '../components/GlutenLevelHistory';
 import { GlutenReductionMeter } from '../components/GlutenMeterReadouts';
-import { formatValue } from '../helpers/formatGlutenValue';
-import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
-import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
+import { GlutenAdvancedStrip } from './GlutenAdvancedStrip';
 import { GlutenCurveColumn } from './GlutenCurveColumn';
 import { GlutenDetectorStrip } from './GlutenDetectorStrip';
 import { GlutenKnobRow } from './GlutenKnobRow';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
 import { GlutenReadoutStrip } from './GlutenReadoutStrip';
+import { GlutenRoutingStrip } from './GlutenRoutingStrip';
 import { GlutenSidechainStrip } from './GlutenSidechainStrip';
 import { GlutenTypeRow } from './GlutenTypeRow';
 
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced'] as const;
 type GlutenSection = (typeof SECTIONS)[number];
-
-const ControlCard = ({
-    title,
-    detail,
-    children,
-}: {
-    title: string;
-    detail?: string | null;
-    children: ReactNode;
-}): ReactElement => (
-    <DawPluginSectionCard
-        aria-label={title}
-        className="gluten-window min-w-0"
-        title={title}
-        titleClassName="text-[var(--color-accent-lavender)]/68"
-    >
-        {detail ? <p className="wrap-anywhere text-compact leading-snug text-muted-foreground">{detail}</p> : null}
-        {children}
-    </DawPluginSectionCard>
-);
-
-/**
- * A chip that refuses its write while no live stage can hear the parameter
- * behind it.
- *
- * `aria-disabled` rather than the `disabled` attribute, following the Dutch
- * Oven's `GatedChip`: a chip disabled here is always carrying a `title` that
- * explains itself, and the HTML attribute would take it out of the tab order
- * and out of a screen reader's reach — leaving a keyboard user with a control
- * that is dead *and* silent about why. The click handler is guarded rather than
- * removed so the refusal is this component's behaviour and cannot be lost by a
- * caller spelling a prop differently.
- *
- * `gate` is required rather than optional so a new chip cannot be added without
- * its author deciding what it does on each topology.
- */
-const ToggleChip = ({
-    label,
-    active,
-    accentColor,
-    onClick,
-    gate,
-}: {
-    label: string;
-    active: boolean;
-    accentColor: string;
-    onClick: () => void;
-    gate: GlutenControlGate;
-}): ReactElement => (
-    <DawPluginChip
-        active={active}
-        tone="neutral"
-        size="sm"
-        style={active ? { borderColor: accentColor, color: accentColor } : undefined}
-        aria-disabled={gate.isInert || undefined}
-        title={gate.explanation ?? undefined}
-        onClick={() => {
-            if (gate.isInert) {
-                return;
-            }
-            onClick();
-        }}
-    >
-        {label}
-    </DawPluginChip>
-);
-
-const Knob = ({
-    deviceId,
-    value,
-    param,
-    label,
-    min,
-    max,
-    step,
-    defaultValue,
-    unit,
-    gate,
-}: {
-    deviceId: string;
-    value: number;
-    param: keyof GlutenPatch;
-    label: string;
-    min: number;
-    max: number;
-    step: number;
-    defaultValue: number;
-    unit?: string;
-    gate: GlutenControlGate;
-}): ReactElement => (
-    <Stack align="center" gap={1}>
-        <RotaryKnob
-            value={value}
-            onChange={(nextValue, isTransient) =>
-                setGlutenParamWithAudio(deviceId, param, nextValue as GlutenPatch[typeof param], isTransient)
-            }
-            min={min}
-            max={max}
-            step={step}
-            defaultValue={defaultValue}
-            size="sm"
-            tone="lavender"
-            // The visible label is drawn in the sibling below, so the knob
-            // carries none of its own — and `RotaryKnob` falls back to the
-            // shared "Parameter control" name when given nothing, which is what
-            // all eighteen knobs on this panel were called. Naming it here
-            // leaves the layout untouched and makes the disabled ones
-            // identifiable to anyone not reading the pixels.
-            aria-label={label}
-            disabled={gate.isInert}
-            title={gate.explanation ?? undefined}
-        />
-        <div className="text-center">
-            <div className="text-micro uppercase tracking-[0.2em] text-muted-foreground/60">{label}</div>
-            <div className="font-mono text-caption text-foreground/85">{formatValue(value, unit)}</div>
-        </div>
-    </Stack>
-);
 
 /** Brings the chosen section back into the workspace's view. Dynamics keeps the overview above it in view too. */
 function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
@@ -205,49 +80,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }, [deviceId, projectDeviceState, hasSessionState]);
 
     const { patch } = state;
-    const currentPatch = patch;
-
-    const topologyMeta = TOPOLOGY_META[currentPatch.topology];
-    const accentColor = topologyMeta.color;
-
-    // The three OS chips are one control, so they share one gate rather than
-    // resolving the same row three times and risking three different sentences.
-    const oversamplingGate = gateFor(currentPatch, GLUTEN_PARAM_IDS.oversampling, 'Oversampling');
-
-    const characterStages = characterStagesFor(currentPatch);
-
-    const monitorNotice = cardNotice(currentPatch, [
-        [GLUTEN_PARAM_IDS.lookahead, 'Look'],
-        [GLUTEN_PARAM_IDS.oversampling, 'Oversampling'],
-    ]);
-    const routingNotice = cardNotice(currentPatch, [[GLUTEN_PARAM_IDS.stereoLink, 'Link']]);
-    const characterNotice = cardNotice(
-        currentPatch,
-        characterStages.flatMap((topology) =>
-            GLUTEN_TOPOLOGY_OWNED_CONTROLS[topology].map(
-                (paramKey) => [paramKey, CHARACTER_CONTROL_LABELS[paramKey] ?? String(paramKey)] as const
-            )
-        )
-    );
-
-    /**
-     * Which stage a Character block belongs to, shown only while two are live.
-     *
-     * With one stage the card's own title is unambiguous and a heading would be
-     * noise; with two, an unlabelled second set of controls appearing under the
-     * first is worse than not showing it at all.
-     */
-    function characterHeading(topology: GlutenTopology): ReactElement | null {
-        if (characterStages.length < 2) {
-            return null;
-        }
-        const role = topology === currentPatch.topology ? 'Primary' : 'Stage two';
-        return (
-            <div className="text-micro uppercase tracking-[0.26em] text-[var(--color-accent-lavender)]/68">
-                {`${role} — ${TOPOLOGY_META[topology].label}`}
-            </div>
-        );
-    }
 
     // Revealed after the chosen section has rendered, so its place in the workspace is the new one.
     useEffect(() => {
@@ -273,282 +105,10 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             sectionContent = <GlutenSidechainStrip deviceId={deviceId} patch={patch} />;
             break;
         case 'Routing':
-            sectionContent = (
-                <ControlCard title="Stereo routing" detail={routingNotice}>
-                    <Row wrap gap={1.5}>
-                        {(['stereo', 'mid', 'side', 'dual-mono'] as const).map((mode) => {
-                            const active = patch.stereoMode === mode;
-                            return (
-                                <DawPluginChip
-                                    key={mode}
-                                    active={active}
-                                    tone="lavender"
-                                    size="sm"
-                                    onClick={() => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.stereoMode, mode)}
-                                >
-                                    {mode === 'dual-mono' ? 'Dual mono' : mode}
-                                </DawPluginChip>
-                            );
-                        })}
-                    </Row>
-                    <Row wrap gap={1.5}>
-                        <Knob
-                            deviceId={deviceId}
-                            value={patch.stereoLink}
-                            param={GLUTEN_PARAM_IDS.stereoLink}
-                            label="Link"
-                            min={0}
-                            max={1}
-                            step={0.01}
-                            defaultValue={1}
-                            unit="link"
-                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.stereoLink, 'Link')}
-                        />
-                    </Row>
-                </ControlCard>
-            );
+            sectionContent = <GlutenRoutingStrip deviceId={deviceId} patch={patch} />;
             break;
         case 'Advanced':
-            sectionContent = (
-                <Grid gap={3} className="@[43rem]:grid-cols-2">
-                    <ControlCard title="Monitoring" detail={monitorNotice}>
-                        <Row role="group" aria-label="Oversampling" wrap gap={1.5}>
-                            <span className="text-micro uppercase tracking-[0.2em] text-muted-foreground">
-                                Oversampling
-                            </span>
-                            {OVERSAMPLING_FACTORS.map((factor) => {
-                                const active = patch.oversampling === factor;
-                                return (
-                                    <DawPluginChip
-                                        key={factor}
-                                        active={active}
-                                        tone="lavender"
-                                        size="sm"
-                                        aria-disabled={oversamplingGate.isInert || undefined}
-                                        title={oversamplingGate.explanation ?? undefined}
-                                        onClick={() => {
-                                            if (oversamplingGate.isInert) {
-                                                return;
-                                            }
-                                            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.oversampling, factor);
-                                        }}
-                                    >
-                                        {`${factor}×`}
-                                    </DawPluginChip>
-                                );
-                            })}
-                        </Row>
-                        <Row wrap gap={1.5}>
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.lookahead}
-                                param={GLUTEN_PARAM_IDS.lookahead}
-                                label="Look"
-                                min={0}
-                                max={20}
-                                step={0.5}
-                                defaultValue={0}
-                                unit="ms"
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.lookahead, 'Look')}
-                            />
-                        </Row>
-                    </ControlCard>
-                    <ControlCard title="Character" detail={characterNotice}>
-                        {characterStages.includes('fet') ? (
-                            <Stack gap={3}>
-                                {characterHeading('fet')}
-                                <Grid cols={3} gapX={2} gapY={3}>
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.inputGain}
-                                        param={GLUTEN_PARAM_IDS.inputGain}
-                                        label="Input"
-                                        min={-12}
-                                        max={24}
-                                        step={0.5}
-                                        defaultValue={0}
-                                        unit="dB"
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.inputGain, 'Input')}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.outputGain}
-                                        param={GLUTEN_PARAM_IDS.outputGain}
-                                        label="Output"
-                                        min={GAIN_TRIM_DB.min}
-                                        max={GAIN_TRIM_DB.max}
-                                        step={0.5}
-                                        defaultValue={0}
-                                        unit="dB"
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.outputGain, 'Output')}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.xfmrDrive}
-                                        param={GLUTEN_PARAM_IDS.xfmrDrive}
-                                        label="Xfmr"
-                                        min={0}
-                                        max={3}
-                                        step={0.01}
-                                        defaultValue={1.2}
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.xfmrDrive, 'Xfmr')}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.jfetK3}
-                                        param={GLUTEN_PARAM_IDS.jfetK3}
-                                        label="Odd"
-                                        min={0}
-                                        max={0.5}
-                                        step={0.01}
-                                        defaultValue={0.15}
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.jfetK3, 'Odd')}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.xfmrK2}
-                                        param={GLUTEN_PARAM_IDS.xfmrK2}
-                                        label="Even"
-                                        min={0}
-                                        max={0.3}
-                                        step={0.01}
-                                        defaultValue={0}
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.xfmrK2, 'Even')}
-                                    />
-                                </Grid>
-                                <ToggleChip
-                                    label="All buttons"
-                                    active={patch.allButtons}
-                                    accentColor={accentColor}
-                                    gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.allButtons, 'All buttons')}
-                                    onClick={() =>
-                                        setGlutenParamWithAudio(
-                                            deviceId,
-                                            GLUTEN_PARAM_IDS.allButtons,
-                                            !patch.allButtons
-                                        )
-                                    }
-                                />
-                            </Stack>
-                        ) : null}
-
-                        {characterStages.includes('opto') ? (
-                            <Stack gap={2}>
-                                {characterHeading('opto')}
-                                <Row wrap gap={1.5}>
-                                    {[false, true].map((mode, index) => {
-                                        const labels = ['Compress', 'Limit'];
-                                        const active = patch.limitMode === mode;
-                                        return (
-                                            <ToggleChip
-                                                key={labels[index]}
-                                                label={labels[index] ?? ''}
-                                                active={active}
-                                                accentColor={accentColor}
-                                                gate={gateFor(
-                                                    currentPatch,
-                                                    GLUTEN_PARAM_IDS.limitMode,
-                                                    labels[index] ?? ''
-                                                )}
-                                                onClick={() =>
-                                                    setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.limitMode, mode)
-                                                }
-                                            />
-                                        );
-                                    })}
-                                </Row>
-                            </Stack>
-                        ) : null}
-
-                        {characterStages.includes('diode') ? (
-                            <Stack gap={2}>
-                                {characterHeading('diode')}
-                                <Row wrap gap={1.5}>
-                                    {[1, 2, 3, 4, 5].map((value) => {
-                                        const active = patch.recovery === value;
-                                        return (
-                                            <ToggleChip
-                                                key={value}
-                                                label={`Recovery ${value}`}
-                                                active={active}
-                                                accentColor={accentColor}
-                                                gate={gateFor(
-                                                    currentPatch,
-                                                    GLUTEN_PARAM_IDS.recovery,
-                                                    `Recovery ${value}`
-                                                )}
-                                                onClick={() =>
-                                                    setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.recovery, value)
-                                                }
-                                            />
-                                        );
-                                    })}
-                                </Row>
-                                <p className="text-compact leading-snug text-muted-foreground">
-                                    Fixed release times: 50, 100, 400, 800 and 1500 ms. Low positions let the level
-                                    spring back between hits; high positions hold the reduction through the tail.
-                                </p>
-                            </Stack>
-                        ) : null}
-
-                        {characterStages.includes('vca') ? (
-                            <Stack gap={3}>
-                                {characterHeading('vca')}
-                                <Grid cols={2} gap={2}>
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.vcaCharacter}
-                                        param={GLUTEN_PARAM_IDS.vcaCharacter}
-                                        label="Color"
-                                        min={0}
-                                        max={0.02}
-                                        step={0.001}
-                                        defaultValue={0.003}
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.vcaCharacter, 'Color')}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.vcaType}
-                                        param={GLUTEN_PARAM_IDS.vcaType}
-                                        label="VCA type"
-                                        min={0}
-                                        max={2}
-                                        step={1}
-                                        defaultValue={1}
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.vcaType, 'VCA type')}
-                                    />
-                                </Grid>
-                                <Row wrap gap={1.5}>
-                                    {[false, true].map((mode, index) => {
-                                        const labels = ['Feedback', 'Feed forward'];
-                                        const active = patch.feedForward === mode;
-                                        return (
-                                            <ToggleChip
-                                                key={labels[index]}
-                                                label={labels[index] ?? ''}
-                                                active={active}
-                                                accentColor={accentColor}
-                                                gate={gateFor(
-                                                    currentPatch,
-                                                    GLUTEN_PARAM_IDS.feedForward,
-                                                    labels[index] ?? ''
-                                                )}
-                                                onClick={() =>
-                                                    setGlutenParamWithAudio(
-                                                        deviceId,
-                                                        GLUTEN_PARAM_IDS.feedForward,
-                                                        mode
-                                                    )
-                                                }
-                                            />
-                                        );
-                                    })}
-                                </Row>
-                            </Stack>
-                        ) : null}
-                    </ControlCard>
-                </Grid>
-            );
+            sectionContent = <GlutenAdvancedStrip deviceId={deviceId} patch={patch} />;
             break;
         default: {
             const unhandledSection: never = section;
