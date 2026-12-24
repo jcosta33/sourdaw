@@ -35,8 +35,10 @@ export function createWebGpuInlineAutomationPass(
 
     function drawBackings(): void {
         for (const { top } of rows) {
-            batch.rect(0, top, width, top + AUTOMATION_SUB_LANE_HEIGHT * dpr, palette.lane.rgba);
-            batch.rect(0, top, width, top + thinMarkPixels(dpr), palette.rowLine.rgba);
+            batch.ink(palette.lane.rgba);
+            batch.rect(0, top, width, top + AUTOMATION_SUB_LANE_HEIGHT * dpr);
+            batch.ink(palette.rowLine.rgba);
+            batch.rect(0, top, width, top + thinMarkPixels(dpr));
         }
     }
 
@@ -48,15 +50,10 @@ export function createWebGpuInlineAutomationPass(
         }
         for (const { lane, top } of rows) {
             const color: Rgba = colorToRgba(inlineAutomationColor(lane, palette));
+            batch.ink(color);
+            batch.lineWidth(AUTOMATION_LINE_CSS_PX * dpr);
             forEachInlineAutomationSegment(lane, model, { width: width / dpr, maxSegments }, (from, to) => {
-                batch.line(
-                    from.x * dpr,
-                    top + from.y * dpr,
-                    to.x * dpr,
-                    top + to.y * dpr,
-                    AUTOMATION_LINE_CSS_PX * dpr,
-                    color
-                );
+                batch.line(from.x * dpr, top + from.y * dpr, to.x * dpr, top + to.y * dpr);
             });
         }
     }

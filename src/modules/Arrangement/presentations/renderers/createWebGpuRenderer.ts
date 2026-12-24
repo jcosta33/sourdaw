@@ -28,13 +28,8 @@ import {
     takeNameShows,
     takeRowHeight,
 } from './timelineRows';
-import {
-    type AddTimelineLabel,
-    chooseWaveformBinStep,
-    type ContentQuads,
-    countVisibleWaveformBins,
-    createWebGpuClipPass,
-} from './webGpuClipPass';
+import { chooseWaveformBinStep, countVisibleWaveformBins, createWebGpuClipPass } from './webGpuClipPass';
+import { type AddTimelineLabel, type ContentQuads } from './webGpuClipPassTypes';
 import {
     BYTES_PER_QUAD,
     createQuadBatch,
@@ -159,21 +154,37 @@ function drawRows(
         const topCss = top / dpr;
         const widthCss = width / dpr;
 
-        batch.rect(0, top, width, bottom, isFolder ? palette.folderLane.rgba : palette.lane.rgba);
-        batch.rect(0, bottom - thinMarkPixels(dpr), width, bottom, palette.rowLine.rgba);
+        batch.ink(isFolder ? palette.folderLane.rgba : palette.lane.rgba);
+        batch.rect(0, top, width, bottom);
+        batch.ink(palette.rowLine.rgba);
+        batch.rect(0, bottom - thinMarkPixels(dpr), width, bottom);
 
         if (track.id === hintTrackId) {
-            const baseline = topCss + track.height / 2 + 4;
-            addLabel(EMPTY_TRACK_HINT, WEBGPU_LABEL_FONT, palette.textTertiary.css, 8, baseline, widthCss - 16);
+            addLabel({
+                text: EMPTY_TRACK_HINT,
+                font: WEBGPU_LABEL_FONT,
+                fill: palette.textTertiary.css,
+                xCssPx: 8,
+                baselineYCssPx: topCss + track.height / 2 + 4,
+                maxWidthCssPx: widthCss - 16,
+            });
         }
 
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneTop = bottom + index * VARIATION_LANE_HEIGHT * dpr;
             const laneBottom = laneTop + VARIATION_LANE_HEIGHT * dpr;
-            batch.rect(0, laneTop, width, laneBottom, palette.folderRow.rgba);
-            batch.rect(0, laneBottom - thinMarkPixels(dpr), width, laneBottom, palette.rowLine.rgba);
-            const baseline = laneTop / dpr + 16;
-            addLabel(lane.name, WEBGPU_LABEL_FONT, palette.textTertiary.css, 4, baseline, widthCss - 8);
+            batch.ink(palette.folderRow.rgba);
+            batch.rect(0, laneTop, width, laneBottom);
+            batch.ink(palette.rowLine.rgba);
+            batch.rect(0, laneBottom - thinMarkPixels(dpr), width, laneBottom);
+            addLabel({
+                text: lane.name,
+                font: WEBGPU_LABEL_FONT,
+                fill: palette.textTertiary.css,
+                xCssPx: 4,
+                baselineYCssPx: laneTop / dpr + 16,
+                maxWidthCssPx: widthCss - 8,
+            });
         }
         top += extent;
     }
@@ -194,7 +205,8 @@ function drawGrid(
             continue;
         }
         const ink = line.strong ? palette.gridBar : palette.gridBeat;
-        batch.rect(x, 0, x + thickness, height, ink.rgba);
+        batch.ink(ink.rgba);
+        batch.rect(x, 0, x + thickness, height);
     }
 }
 
@@ -253,27 +265,30 @@ function drawTakeLanes(
             // Border lines no thicker than the box, which keeps them inside it.
             const line = Math.min(width, bottom - top);
 
-            batch.rect(left, top, right, bottom, palette.textPrimary.rgba, TAKE_FILL_ALPHA[state]);
-            batch.rect(left, top, right, top + line, lineInk);
-            batch.rect(left, bottom - line, right, bottom, lineInk);
-            batch.rect(left, top, left + width, bottom, lineInk);
-            batch.rect(right - width, top, right, bottom, lineInk);
+            batch.ink(palette.textPrimary.rgba, TAKE_FILL_ALPHA[state]);
+            batch.rect(left, top, right, bottom);
+            batch.ink(lineInk);
+            batch.rect(left, top, right, top + line);
+            batch.rect(left, bottom - line, right, bottom);
+            batch.rect(left, top, left + width, bottom);
+            batch.rect(right - width, top, right, bottom);
             if (takeNameShows(rowHeight)) {
-                addLabel(
-                    take.name,
-                    WEBGPU_LABEL_FONT,
-                    palette[TAKE_NAME_INK].css,
-                    left / dpr + 2,
-                    top / dpr + 12,
-                    (right - left) / dpr - 4
-                );
+                addLabel({
+                    text: take.name,
+                    font: WEBGPU_LABEL_FONT,
+                    fill: palette[TAKE_NAME_INK].css,
+                    xCssPx: left / dpr + 2,
+                    baselineYCssPx: top / dpr + 12,
+                    maxWidthCssPx: (right - left) / dpr - 4,
+                });
             }
         }
 
         for (const region of lane.activeCompRegions) {
             const left = (region.startBeat - model.viewportStartBeat) * perBeat;
             const right = (region.endBeat - model.viewportStartBeat) * perBeat;
-            batch.rect(left, trackTop, right, trackBottom, palette.comp.rgba, COMP_REGION_ALPHA);
+            batch.ink(palette.comp.rgba, COMP_REGION_ALPHA);
+            batch.rect(left, trackTop, right, trackBottom);
         }
     }
 }
@@ -306,7 +321,8 @@ function forEachPlayheadColumn(
 function drawPlayhead(batch: QuadBatch, model: TimelineRenderModel, palette: TimelinePalette, size: FrameSize): void {
     forEachPlayheadColumn(model, size, (left, columnWidth, glowShare) => {
         const ink = glowShare === null ? palette.playhead : palette.playheadGlow;
-        batch.rect(left, 0, left + columnWidth, size.height, ink.rgba, glowShare ?? 1);
+        batch.ink(ink.rgba, glowShare ?? 1);
+        batch.rect(left, 0, left + columnWidth, size.height);
     });
 }
 
@@ -491,7 +507,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             const labelBindGroups: GPUBindGroup[] = [];
             let labelLimit = MAX_LANE_LABELS;
 
-            const addLabel: AddTimelineLabel = (text, font, fill, xCssPx, baselineYCssPx, maxWidthCssPx) => {
+            const addLabel: AddTimelineLabel = ({ text, font, fill, xCssPx, baselineYCssPx, maxWidthCssPx }) => {
                 if (labelBindGroups.length >= labelLimit) {
                     return 0;
                 }
@@ -569,7 +585,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                     const stacking = getRowStacking(row.clips);
                     for (let index = 0; index < row.clips.length; index++) {
                         const clip = row.clips[index]!;
-                        clips.drawClip(clip, row.color, row.muted, row.top, row.height, content, stacking?.[index]);
+                        clips.drawClip(clip, row, content, stacking?.[index]);
                     }
                 }
                 return content.used;

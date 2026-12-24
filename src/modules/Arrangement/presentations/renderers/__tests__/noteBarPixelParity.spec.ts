@@ -144,10 +144,8 @@ function webGpuNoteBars(clip: ClipRenderModel, dpr: number, trackHeight: number)
         addLabel: vi.fn(),
         binStep: 1,
     });
-    pass.drawClip(clip, CLIP_COLOR, false, (TRACK_TOP - SCROLL_Y) * dpr, trackHeight * dpr, {
-        used: { notes: 0, waveform: 0, hints: 0 },
-        allowed: null,
-    });
+    const row = { color: CLIP_COLOR, muted: false, top: (TRACK_TOP - SCROLL_Y) * dpr, height: trackHeight * dpr };
+    pass.drawClip(clip, row, { used: { notes: 0, waveform: 0, hints: 0 }, allowed: null });
 
     const ink = palette.clipInk(CLIP_COLOR, 'rest').content.rgba;
     const lit = (edge: number) => Math.ceil(Math.round(edge * 1000) / 1000 - 0.5);
