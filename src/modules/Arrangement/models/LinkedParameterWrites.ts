@@ -120,9 +120,7 @@ export function isLinkedParameterReplayFor(
     replay: LinkedParameterReplay
 ): boolean {
     const linkedIds = new Set(Object.keys(linkedDeviceParameterValues(deviceType, paramId, 0)));
-    return Object.entries(replay).every(
-        ([linkedId, entry]) => linkedIds.has(linkedId) && isSavedValue(entry.value) && isSavedValue(entry.expectedValue)
-    );
+    return Object.entries(replay).every(([linkedId, entry]) => linkedIds.has(linkedId) && isSavedValue(entry.value));
 }
 
 /** A prior sibling of a replayed group, projected as its replay will write it. */

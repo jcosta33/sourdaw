@@ -442,6 +442,20 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(opened), 6);
     });
 
+    it('shows and plays the saved values again when a drag returns to the default Amount', async () => {
+        placeSaved({ threshold: -12, ratio: 3 });
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+        const opened = replayedNow();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 20, true);
+        await nextFrame();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 50, true);
+        await nextFrame();
+
+        expect(panelSettings()).toEqual([50, -12, 3]);
+        expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(opened), 6);
+    });
+
     it('lets no queued preview overwrite what undo restored', async () => {
         placeGluten();
         await executeAppAction({

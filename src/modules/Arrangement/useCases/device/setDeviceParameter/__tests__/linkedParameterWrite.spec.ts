@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { projectTrackThroughPriorBatchActions } from '../../../../handlers/projectTrackThroughPriorBatchActions';
 import { handleSetDeviceParameter } from '../../../../handlers/device/handleSetDeviceParameter';
 import { createTrack } from '../../../../models/Track';
 import { defaultTrackState, trackStore } from '../../../../stores/trackStore';
@@ -228,4 +229,22 @@ describe('a parameter that sets others along with it', () => {
         ]);
         expect(stored()).toEqual({ amount: 90 });
     });
+
+    it.each([
+        { replaysRecordedHistory: true, projected: { amount: 50, threshold: -18, ratio: 4 } },
+        { replaysRecordedHistory: false, projected: { amount: 50, threshold: -22.5, ratio: 5 } },
+    ])(
+        'projects a prior sibling as it will be written, replaying history: $replaysRecordedHistory',
+        ({ replaysRecordedHistory, projected }) => {
+            const context = { actions: [setAmount(50)], actionIndex: 1, replaysRecordedHistory };
+            const track = trackStore.value?.tracks[0];
+            if (!track) {
+                throw new Error('Expected the placed track');
+            }
+
+            const after = projectTrackThroughPriorBatchActions(track, context);
+
+            expect(after.devices[0]?.parameterValues).toEqual(projected);
+        }
+    );
 });
