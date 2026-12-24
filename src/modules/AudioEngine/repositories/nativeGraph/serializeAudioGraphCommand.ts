@@ -686,24 +686,12 @@ function isVcaCommand(command: AudioGraphCommand): command is AudioGraphVcaComma
 }
 
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
-    if (isSessionCommand(command)) {
-        return serializeSessionCommand(command);
-    }
-    if (isVcaCommand(command)) {
-        return serializeVcaCommand(command);
-    }
-    if (isDeviceWriteCommand(command)) {
-        return serializeDeviceWrite(command);
-    }
-    if (isLiveInputCommand(command)) {
-        return serializeLiveInput(command);
-    }
-    if (isTimelineMaterialCommand(command)) {
-        return serializeTimelineMaterial(command);
-    }
-    if (isRoutingCommand(command)) {
-        return serializeRoutingCommand(command);
-    }
+    if (isSessionCommand(command)) return serializeSessionCommand(command);
+    if (isVcaCommand(command)) return serializeVcaCommand(command);
+    if (isDeviceWriteCommand(command)) return serializeDeviceWrite(command);
+    if (isLiveInputCommand(command)) return serializeLiveInput(command);
+    if (isTimelineMaterialCommand(command)) return serializeTimelineMaterial(command);
+    if (isRoutingCommand(command)) return serializeRoutingCommand(command);
     switch (command.kind) {
         case 'create-track-strip':
         case 'create-bus-strip': {
@@ -714,9 +702,10 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
                 honorMuted: command.honorMuted,
                 contributesAudio: command.contributesAudio,
             };
-            return command.kind === 'create-bus-strip'
-                ? { kind: 'create-bus-strip', busId: command.busId, ...shared }
-                : { kind: 'create-track-strip', trackId: command.trackId, ...shared };
+            if (command.kind === 'create-bus-strip') {
+                return { kind: 'create-bus-strip', busId: command.busId, ...shared };
+            }
+            return { kind: 'create-track-strip', trackId: command.trackId, ...shared };
         }
         case 'insert-device':
             return {

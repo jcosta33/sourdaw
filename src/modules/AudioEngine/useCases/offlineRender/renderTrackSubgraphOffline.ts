@@ -238,10 +238,12 @@ export async function renderTrackSubgraphOffline({
     // contributor routed into a muted key source is silent here even though its
     // own mute is not the one that silenced it — the same answer the mixdown
     // reaches from the same computation.
-    const projectTracks: readonly Track[] =
-        source !== undefined
-            ? (source.project.tracks?.tracks ?? renderTracks)
-            : (trackStore.value?.tracks ?? renderTracks);
+    let projectTracks: readonly Track[];
+    if (source !== undefined) {
+        projectTracks = source.project.tracks?.tracks ?? renderTracks;
+    } else {
+        projectTracks = trackStore.value?.tracks ?? renderTracks;
+    }
     const printedTrackIds = new Set([targetTrackId, ...printTrackIds]);
     const contributingTrackIds = resolvePrintReachability({
         tracks: renderTracks,

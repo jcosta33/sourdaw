@@ -24,6 +24,16 @@ export type ScheduleOfflineVcaAutomationInput = Readonly<{
     slewTickSeconds?: number;
 }>;
 
+function hasEnabledVcaGainLane(vcaTrackId: string, lanes: readonly AutomationLane[]): boolean {
+    return lanes.some(
+        (lane) =>
+            lane.trackId === vcaTrackId &&
+            lane.parameterId === 'gain' &&
+            lane.enabled !== false &&
+            (lane.points.length > 0 || lane.linkedLaneId !== undefined)
+    );
+}
+
 /**
  * Schedule active canonical VCA tracks' `gain` automation lanes onto each
  * assigned strip's dedicated post-fader `vcaGainNode`.
@@ -49,14 +59,7 @@ export function scheduleOfflineVcaAutomation(input: ScheduleOfflineVcaAutomation
         if (vcaTrack.kind !== 'vca' || vcaTrack.disabled || vcaTrack.automationMode === 'off') {
             continue;
         }
-        const hasGainLane = lanes.some(
-            (lane) =>
-                lane.trackId === vcaTrack.id &&
-                lane.parameterId === 'gain' &&
-                lane.enabled !== false &&
-                (lane.points.length > 0 || lane.linkedLaneId !== undefined)
-        );
-        if (!hasGainLane) {
+        if (!hasEnabledVcaGainLane(vcaTrack.id, lanes)) {
             continue;
         }
         if (cachedRegionStartSeconds === undefined) {

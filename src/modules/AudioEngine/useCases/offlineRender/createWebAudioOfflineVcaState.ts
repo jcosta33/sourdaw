@@ -141,15 +141,10 @@ function applyStripVcaCommand(
     syncSoloGates(store);
 }
 
-function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaCommand): void {
-    if (
-        command.kind === 'set-strip-vca-assignment' ||
-        command.kind === 'set-strip-solo' ||
-        command.kind === 'set-strip-solo-safe'
-    ) {
-        applyStripVcaCommand(store, command);
-        return;
-    }
+function applyVcaLifecycleCommand(
+    store: VcaStateStore,
+    command: Extract<WebAudioOfflineVcaCommand, { kind: 'create-vca-track' | 'remove-vca-track' }>
+): void {
     if (command.kind === 'create-vca-track') {
         const existed = store.vcas.has(command.vcaId);
         store.vcas.set(command.vcaId, {
@@ -163,10 +158,22 @@ function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaComman
         syncSoloGates(store);
         return;
     }
-    if (command.kind === 'remove-vca-track') {
-        store.vcas.delete(command.vcaId);
-        syncVcaMembers(store, command.vcaId, 'all', true);
-        syncSoloGates(store);
+    store.vcas.delete(command.vcaId);
+    syncVcaMembers(store, command.vcaId, 'all', true);
+    syncSoloGates(store);
+}
+
+function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaCommand): void {
+    if (
+        command.kind === 'set-strip-vca-assignment' ||
+        command.kind === 'set-strip-solo' ||
+        command.kind === 'set-strip-solo-safe'
+    ) {
+        applyStripVcaCommand(store, command);
+        return;
+    }
+    if (command.kind === 'create-vca-track' || command.kind === 'remove-vca-track') {
+        applyVcaLifecycleCommand(store, command);
         return;
     }
     const vca = store.vcas.get(command.vcaId);

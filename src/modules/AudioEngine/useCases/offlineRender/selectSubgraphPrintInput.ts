@@ -79,11 +79,12 @@ function selectControllingVcaTracks(input: {
     const sourceVcaIds = new Set(
         sourceTracks.map((track) => track.vcaGroupId).filter((id): id is string => Boolean(id))
     );
-    const muteHonoringVcaIds = new Set(
-        sourceTracks
-            .filter((track) => muteHonoringTrackIds.has(track.id) && Boolean(track.vcaGroupId))
-            .map((track) => track.vcaGroupId!)
-    );
+    const muteHonoringVcaIds = new Set<string>();
+    for (const track of sourceTracks) {
+        if (muteHonoringTrackIds.has(track.id) && track.vcaGroupId) {
+            muteHonoringVcaIds.add(track.vcaGroupId);
+        }
+    }
     const vcaTracks = projectTracks
         .filter((track) => track.kind === 'vca' && sourceVcaIds.has(track.id))
         .toSorted((left, right) => left.id.localeCompare(right.id));
@@ -97,6 +98,27 @@ function selectControllingVcaTracks(input: {
         vcaTracks.filter((vca) => !vca.disabled && vca.automationMode !== 'off').map((vca) => vca.id)
     );
     return { vcaTracks, activeVcaTrackIds };
+}
+
+function selectAdjustmentLayersByTrack(input: {
+    tracks: readonly Track[];
+    targetTrackId: string;
+    allTrackIds: readonly string[];
+    adjustmentLayers: SubgraphPrintInputSource['adjustmentLayers'];
+    refs: unknown[];
+}): SubgraphPrintInput['adjustmentLayersByTrack'] {
+    const { tracks, targetTrackId, allTrackIds, adjustmentLayers, refs } = input;
+    return tracks.map((track) => {
+        if (track.id === targetTrackId) {
+            return [];
+        }
+        return adjustmentLayers
+            .filter((layer) => affectsTrack(layer, track.id, allTrackIds))
+            .map((layer) => {
+                refs.push(track.id, ...listPrintedFieldRefs(readPrintedAdjustmentLayer(layer)));
+                return layer;
+            });
+    });
 }
 
 /** Selects the input a keep-live subgraph render reads from `source`, without copying it. */
@@ -145,46 +167,47 @@ export function selectSubgraphPrintInput({
     });
     const clips = tracks.flatMap((track) => track.clips);
     const midi = source.midi;
+    const automationLanes = selectPrintedAutomationLanes({
+        lanes: source.automationLanes,
+        memberIds,
+        targetTrackId,
+        vcaTrackIds: activeVcaTrackIds,
+        takeRefs: (laneRefs) => refs.push(...laneRefs),
+    });
+    const midiRows = clips
+        .filter((clip) => clip.type === 'midi')
+        .map((clip) => ({
+            clipId: clip.id,
+            notes: take(midi?.notesByClipId[clip.id]),
+            cc: take(midi?.ccByClipId[clip.id]),
+            pitchBend: take(midi?.pitchBendByClipId[clip.id]),
+        }));
+    const takeLanes = (source.takeLanes?.lanes ?? [])
+        .filter((lane) => memberIds.has(lane.trackId))
+        .map((lane) => takePrinted(lane, listPrintedTakeLaneRefs(lane)));
+    const adjustmentLayersByTrack = selectAdjustmentLayersByTrack({
+        tracks,
+        targetTrackId,
+        allTrackIds,
+        adjustmentLayers: source.adjustmentLayers,
+        refs,
+    });
     return {
         targetTrackId,
         tracks,
         toasterPadOrders,
         routes,
         muteHonoringTrackIds,
-        automationLanes: selectPrintedAutomationLanes({
-            lanes: source.automationLanes,
-            memberIds,
-            targetTrackId,
-            vcaTrackIds: activeVcaTrackIds,
-            takeRefs: (laneRefs) => refs.push(...laneRefs),
-        }),
-        midiRows: clips
-            .filter((clip) => clip.type === 'midi')
-            .map((clip) => ({
-                clipId: clip.id,
-                notes: take(midi?.notesByClipId[clip.id]),
-                cc: take(midi?.ccByClipId[clip.id]),
-                pitchBend: take(midi?.pitchBendByClipId[clip.id]),
-            })),
+        automationLanes,
+        midiRows,
         probabilitySeed: take(midi?.probabilitySeed ?? null),
-        takeLanes: (source.takeLanes?.lanes ?? [])
-            .filter((lane) => memberIds.has(lane.trackId))
-            .map((lane) => takePrinted(lane, listPrintedTakeLaneRefs(lane))),
+        takeLanes,
         gainEnvelopes: clips.map((clip) => ({ clipId: clip.id, envelope: take(source.gainEnvelopes[clip.id]) })),
         vcaGroups: source.vcaGroups
             .filter((group) => sourceTracks.some((track) => track.vcaGroupId === group.id))
             .map(take),
         vcaTracks,
-        adjustmentLayersByTrack: tracks.map((track) => {
-            if (track.id === targetTrackId) {
-                return [];
-            }
-            return source.adjustmentLayers
-                .filter((layer) => affectsTrack(layer, track.id, allTrackIds))
-                .map((layer) =>
-                    takePrinted(layer, [track.id, ...listPrintedFieldRefs(readPrintedAdjustmentLayer(layer))])
-                );
-        }),
+        adjustmentLayersByTrack,
         modulators: source.modulators
             .filter((modulator) => modulator.mappings.some((mapping) => memberIds.has(mapping.targetTrackId)))
             .map((modulator) => takePrinted(modulator, listPrintedFieldRefs(readPrintedModulator(modulator)))),
