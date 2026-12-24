@@ -1145,7 +1145,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Grinder chips and toggles readable on their real window and black-well backdrops', () => {
+    it('keeps every Grinder chip and toggle tone readable on the lit key in Light', () => {
         const grinderSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
             'utf8'
@@ -1155,11 +1155,6 @@ describe('semantic light theme', () => {
 
         const windowBlock = utilityBlock('grinder-window');
         expect(windowBlock).toContain('var(--color-bg-panelInset)');
-        const wellAlphaSource = /<div className="rounded-\[18px\][^"]*bg-black\/(\d+)[^"]*">/u.exec(grinderSource)?.[1];
-        if (wellAlphaSource === undefined) {
-            throw new Error('Missing Grinder snapshot well');
-        }
-
         const usages = Array.from(
             grinderSource.matchAll(/<(DawPluginChip|DawPluginToggle)\b[^>]*?\btone="([a-z]+)"/gu),
             (match) => ({ component: match[1], tone: match[2] })
@@ -1192,7 +1187,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('measures the actual Grinder category chip foreground and tinted background', () => {
+    it('keeps the lit Grinder category chip label at 4.75:1 on the lit key in Light', () => {
         const grinderSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
             'utf8'

@@ -113,7 +113,6 @@ describe('Button', () => {
         );
         const button = screen.getByRole('button', { name: 'Loop', pressed });
 
-        expect(button).not.toHaveClass('daw-lamp', 'daw-lamp-over', 'daw-lamp-line');
         expect(button.className).not.toMatch(/(?:^|\s)daw-lamp/u);
         // The one rule that draws the line waits for the pressed state.
         expect(button).toHaveClass('aria-pressed:daw-lamp-line');

@@ -525,7 +525,6 @@ export const Fader = ({
             >
                 {/* The box above is the hit area; the cap is smaller, centred on the same value. */}
                 <div
-                    data-pressed={isDragging}
                     className={cn(
                         'daw-fader-cap relative h-7 w-[22px] rounded-micro group-focus-visible:outline-hidden group-focus-visible:ring-2 group-focus-visible:ring-ring',
                         // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.

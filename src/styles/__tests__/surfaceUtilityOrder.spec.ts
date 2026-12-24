@@ -53,6 +53,8 @@ const surfaces = [
     ['daw-fader-mark', 'fullyRecoloured'],
     // The bulb is a switch's own light, which only its `before:` variant draws.
     ['daw-bulb', 'recolouredBorderless'],
+    // A lit LED's lamp and socket. Its rim is the LED's own border class.
+    ['daw-led', 'recolouredBorderless'],
 ] as const;
 
 type Winner = 'class' | 'surface';

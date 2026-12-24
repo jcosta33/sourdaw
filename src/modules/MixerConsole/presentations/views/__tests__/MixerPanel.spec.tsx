@@ -219,6 +219,23 @@ describe('MixerPanel', () => {
         expect(getMixerSnapshots).toHaveBeenCalledTimes(2);
     });
 
+    it('closes the snapshot key when the last snapshot is deleted', async () => {
+        const { getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
+        vi.mocked(getMixerSnapshots)
+            .mockReturnValueOnce([{ id: 'snap-1', name: 'Snapshot 1' }])
+            .mockReturnValueOnce([]);
+
+        render(<MixerPanel />);
+        const recall = screen.getByLabelText('Recall mixer snapshot');
+        fireEvent.click(recall);
+        fireEvent.click(screen.getByLabelText('Delete Snapshot 1'));
+
+        expect(recall).toBeDisabled();
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+        expect(recall).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
     it('should commit a trimmed rename on blur and exit edit mode', async () => {
         const { renameMixerSnapshot, getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
 

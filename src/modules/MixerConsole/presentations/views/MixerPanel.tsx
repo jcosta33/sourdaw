@@ -81,6 +81,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
     const [editingSnapshotId, setEditingSnapshotId] = useState<string | null>(null);
     const renameInputRef = useRef<HTMLInputElement>(null);
     const snapshotsRef = useRef<HTMLDivElement>(null);
+    const isSnapshotListOpen = showSnapshots && snapshots.length > 0;
 
     useContextMenuDismiss(snapshotsRef, () => {
         setShowSnapshots(false);
@@ -180,8 +181,8 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
                         <div className="relative">
                             <Button
-                                variant={showSnapshots ? 'secondary' : 'ghost'}
-                                aria-expanded={showSnapshots}
+                                variant={isSnapshotListOpen ? 'secondary' : 'ghost'}
+                                aria-expanded={isSnapshotListOpen}
                                 size="icon-xs"
                                 aria-label="Recall mixer snapshot"
                                 data-testid="mixer-recall-snapshot"
@@ -192,7 +193,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 <RotateCcw className="size-3" />
                             </Button>
 
-                            {showSnapshots && snapshots.length > 0 ? (
+                            {isSnapshotListOpen ? (
                                 <div
                                     ref={snapshotsRef}
                                     className="daw-floating-surface absolute top-full right-0 z-50 mt-1 min-w-[140px] rounded-lg p-1"

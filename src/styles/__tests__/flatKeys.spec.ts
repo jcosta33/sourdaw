@@ -21,7 +21,7 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
         return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
     },
 });
-const css = compiler.build(['daw-key', 'daw-key-hover', 'daw-key-on', 'aria-checked:daw-key-on', 'active:daw-key-on']);
+const css = compiler.build(['daw-key', 'daw-key-hover', 'daw-key-on']);
 
 function positionOf(className: string): number {
     const escaped = `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`;
@@ -76,16 +76,26 @@ describe('flat keys', () => {
         expect(normal).not.toMatch(/border|light-edge|recess-cut/u);
     });
 
-    // A radio, one of several, is matched by none of the lamp's selectors.
-    it('draws the lamp only on a key that says by itself whether it is on', () => {
+    it.each([
+        ['a radio', 'button', { role: 'radio', 'aria-checked': 'true' }, false],
+        ['a tab', 'button', { role: 'tab', 'aria-selected': 'true' }, false],
+        ['a plain button', 'button', {}, false],
+        ['a key that can be pressed', 'button', { 'aria-pressed': 'false' }, true],
+        ['a switch', 'button', { role: 'switch', 'aria-checked': 'true' }, true],
+        ['a checkbox', 'button', { role: 'checkbox', 'aria-checked': 'false' }, true],
+    ])('gives %s a lamp only if it says by itself whether it is on', (_, tag, attributes, lit) => {
         const selectors = stylesheetRules()
-            .map(({ selector }) => selector)
+            .map(({ selector }) => selector.replaceAll('::before', ''))
             .filter((selector) => selector.includes('.daw-lamp'));
 
-        expect(selectors.length).toBeGreaterThan(0);
-        for (const selector of selectors) {
-            expect(selector).toMatch(/aria-pressed|aria-checked/u);
-            expect(selector).not.toContain('radio');
+        for (const lamp of ['daw-lamp', 'daw-lamp-over']) {
+            const element = document.createElement(tag);
+            element.className = lamp;
+            for (const [name, value] of Object.entries(attributes)) {
+                element.setAttribute(name, value);
+            }
+
+            expect(selectors.some((selector) => element.matches(selector))).toBe(lit);
         }
     });
 });

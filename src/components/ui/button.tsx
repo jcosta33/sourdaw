@@ -6,7 +6,9 @@ import { Slot } from 'radix-ui';
 import { cn } from '#/utils/Styles/cn';
 
 /** One of several (`role="radio"`): no lamp, and the label says which one is chosen. */
-const RADIO = '[&[role=radio]]:text-choice-idle [&[role=radio][aria-checked=true]]:text-choice';
+// The pointer moves the idle colour, so only the label of a key that is not chosen changes with it.
+const RADIO =
+    '[&[role=radio]]:text-choice-idle [&[role=radio]]:hover:[--color-choice-idle:var(--color-text-primary)] [&[role=radio][aria-checked=true]]:text-choice';
 /** The key states every recessed variant shares: held, pressed, checked and selected all read as on. */
 const ON_SURFACE = `active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on ${RADIO}`;
 const KEY_SURFACE = `daw-key hover:daw-key-hover ${ON_SURFACE}`;

@@ -414,12 +414,12 @@
 
     --color-recess-floor: #e0d8cf;
     --shadow-recess:
-        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
 
-    --color-choice: #171411;
-    --color-choice-idle: #6c635b;
+    --color-choice: #14110f;
+    --color-choice-idle: #5f5750;
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
     --color-lamp-off: #9a9187;

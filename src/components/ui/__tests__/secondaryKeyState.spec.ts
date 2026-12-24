@@ -35,12 +35,18 @@ type Key = {
     readonly file: string;
     readonly line: number;
     readonly condition: string;
-    readonly announced: boolean;
+    /** The first of `STATE_ATTRIBUTES` the key carries. */
+    readonly state: string | undefined;
 };
 
 /** Every `Button` in the file whose `variant` picks `secondary` by a condition. */
 function conditionalSecondaryKeys(path: string): Key[] {
-    const file = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const source = readFileSync(path, 'utf8');
+    // Parsing is the slow part, and a file without the word has no such key.
+    if (!source.includes('secondary')) {
+        return [];
+    }
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
     const keys: Key[] = [];
     const visit = (node: ts.Node): void => {
         ts.forEachChild(node, visit);
@@ -64,7 +70,9 @@ function conditionalSecondaryKeys(path: string): Key[] {
             file: relative(sourceRoot, path),
             line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1,
             condition: variant.expression.getText(),
-            announced: attributes.some((attribute) => STATE_ATTRIBUTES.includes(attribute.name.getText())),
+            state: attributes
+                .map((attribute) => attribute.name.getText())
+                .find((name) => STATE_ATTRIBUTES.includes(name)),
         });
     };
     visit(file);
@@ -76,15 +84,21 @@ describe('a key that turns secondary', () => {
 
     it('says it is on or open, so that it is drawn pressed in', () => {
         const unannounced = keys
-            .filter((key) => !key.announced && !AVAILABILITY_KEYS.includes(`${key.file}: ${key.condition}`))
+            .filter((key) => key.state === undefined && !AVAILABILITY_KEYS.includes(`${key.file}: ${key.condition}`))
             .map((key) => `${key.file}:${key.line}`);
 
-        expect(keys.length).toBeGreaterThan(AVAILABILITY_KEYS.length);
         expect(unannounced).toEqual([]);
     });
 
+    it('finds the keys it is there to read', () => {
+        const announced = keys.map((key) => `${key.file}: ${key.state}`);
+
+        expect(announced).toContain('modules/TimelineEditor/presentations/views/ClipView.tsx: aria-pressed');
+        expect(announced).toContain('modules/MixerConsole/presentations/views/MixerPanel.tsx: aria-expanded');
+    });
+
     it('excuses only keys that are still there', () => {
-        const found = keys.filter((key) => !key.announced).map((key) => `${key.file}: ${key.condition}`);
+        const found = keys.filter((key) => key.state === undefined).map((key) => `${key.file}: ${key.condition}`);
 
         expect(AVAILABILITY_KEYS.filter((excused) => !found.includes(excused))).toEqual([]);
     });

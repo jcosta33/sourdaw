@@ -114,7 +114,7 @@ describe('a key that is one of several', () => {
         expect(chip.className).not.toContain('--key-light');
     });
 
-    it('draws the other radio chips in the quiet choice colour, also under the pointer', () => {
+    it('draws the other radio chips in the quiet choice colour until the pointer is over one', () => {
         render(
             <DawPluginChip role="radio" aria-checked={false} active={false} tone="amber">
                 Keys
@@ -123,6 +123,7 @@ describe('a key that is one of several', () => {
         const chip = screen.getByRole('radio');
 
         expect(chip).toHaveClass('daw-key', 'text-choice-idle');
-        expect(chip).not.toHaveClass('text-text-secondary', 'hover:text-text-primary');
+        expect(chip).not.toHaveClass('text-text-secondary');
+        expect(chip).toHaveClass('hover:text-text-primary');
     });
 });

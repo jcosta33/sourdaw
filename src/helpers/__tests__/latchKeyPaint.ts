@@ -1,6 +1,6 @@
 type LatchKeyState = {
-    /** The lamp colour the key is lit with when on. */
-    readonly light: 'mute' | 'solo';
+    /** The lamp colour the key is lit with when on. A `lit` latch takes the shared lamp and names none. */
+    readonly light: 'mute' | 'solo' | 'record' | 'play' | 'lit';
     readonly on: boolean;
 };
 
@@ -25,10 +25,10 @@ export function latchKeyPaint(button: HTMLElement): LatchKeyPaint {
     };
 }
 
-/** A mute or solo button is one recessed key: lit in its meaning when on, plain when off, never a solid fill. */
+/** A small latch is one recessed key: lit in its meaning when on, plain when off, never a solid fill. */
 export function expectedLatchKey({ light, on }: LatchKeyState): LatchKeyPaint {
     let lamps: string[] = [];
-    if (on) {
+    if (on && light !== 'lit') {
         lamps = [`[--lamp:var(--color-lamp-${light})]`];
     }
 

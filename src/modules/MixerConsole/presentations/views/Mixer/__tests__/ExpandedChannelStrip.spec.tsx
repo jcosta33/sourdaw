@@ -186,6 +186,24 @@ describe('ExpandedChannelStrip', () => {
         );
     });
 
+    it.each([true, false])('draws Arm and Monitor as latch keys lit by their meaning (on: %s)', (on) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, armed: on, inputMonitoring: on ? 'on' : 'off' }}
+                isSelected={false}
+                widthClass="w-40"
+            />
+        );
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }))).toEqual(
+            expectedLatchKey({ light: 'record', on })
+        );
+        const monitor = on ? 'Disable monitoring' : 'Enable monitoring';
+        expect(latchKeyPaint(screen.getByRole('button', { name: monitor }))).toEqual(
+            expectedLatchKey({ light: 'play', on })
+        );
+    });
+
     it('renders identity, gain readout, and pan readout', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
 

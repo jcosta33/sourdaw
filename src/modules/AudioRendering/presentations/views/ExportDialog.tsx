@@ -1112,7 +1112,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     variant="outline"
                     size="sm"
                     onClick={handleClose}
-                    className="border-green-900/50 text-green-400 hover:bg-green-950/30 hover:text-green-300"
+                    className="text-green-400 hover:bg-green-950/30 hover:text-green-300"
                 >
                     <CheckCircle2 className="mr-1 size-3.5" />
                     Close

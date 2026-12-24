@@ -166,6 +166,19 @@ describe('TrackHeader', () => {
         );
     });
 
+    it.each([true, false])('draws Arm and Monitor as latch keys lit by their meaning (on: %s)', (on) => {
+        const inputMonitoring = on ? 'on' : 'off';
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, armed: on, inputMonitoring }} isSelected={false} />);
+        const arm = on ? 'Disarm Test Track' : 'Arm Test Track';
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: arm }))).toEqual(
+            expectedLatchKey({ light: 'record', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: /^Input monitoring for Test Track:/ }))).toEqual(
+            expectedLatchKey({ light: 'play', on })
+        );
+    });
+
     it('should render Mute button', () => {
         renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
         expect(screen.getByLabelText(/Mute/)).toBeInTheDocument();

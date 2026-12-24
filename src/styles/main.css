@@ -455,6 +455,18 @@
     }
 }
 
+/* A lit LED: the lamp in `--lamp`, seated like the bulb. */
+@utility daw-led {
+    background-color: var(--lamp, var(--color-lamp));
+    box-shadow:
+        0 0 0 1px var(--color-lamp-seat),
+        0 1px 0 1px var(--color-lamp-seat-lip),
+        0 0 4px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+    @media (forced-colors: active) {
+        background-color: Highlight;
+    }
+}
+
 /* The image only, so the button's primary fill class stays underneath it. */
 @utility daw-brass {
     background-image:

@@ -102,7 +102,7 @@ function hoverClassNames({ active, radio, inert }: ChipState & { inert: boolean 
         return '';
     }
     return radio
-        ? 'hover:daw-key-hover active:daw-key-on active:text-choice'
+        ? 'hover:daw-key-hover hover:text-text-primary active:daw-key-on active:text-choice'
         : 'hover:daw-key-hover hover:text-text-primary active:daw-key-on active:text-text-primary';
 }
 
