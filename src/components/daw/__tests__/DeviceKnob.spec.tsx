@@ -106,14 +106,19 @@ describe('DeviceKnob', () => {
         expect(knob().parentElement).not.toHaveClass('opacity-45');
     });
 
-    it('keeps the disabled text colours on a knob that is both dimmed and disabled', () => {
+    it('fades only the dial of a knob that is both dimmed and disabled, with quiet unfaded text', () => {
         render(
             <DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} dimmed disabled />
         );
 
-        expect(screen.getByText('Ratio')).toHaveClass('text-text-tertiary', 'opacity-45');
-        expect(screen.getByText('4.0:1')).toHaveClass('text-text-primary', 'opacity-45');
-        expect(screen.getByText('4.0:1')).not.toHaveClass('text-text-tertiary');
+        expect(knob()).toHaveAttribute('aria-disabled', 'true');
+        expect(knob().querySelector('[style*="conic-gradient"]')).toHaveClass('opacity-45');
+        expect(knob()).not.toHaveClass('opacity-45');
+        for (const text of ['Ratio', '4.0:1']) {
+            expect(screen.getByText(text)).toHaveClass('text-text-tertiary');
+            expect(screen.getByText(text)).not.toHaveClass('text-text-primary');
+            expect(screen.getByText(text)).not.toHaveClass('opacity-45');
+        }
     });
 
     it('prints an enabled knob with a quiet name and a bright value', () => {
