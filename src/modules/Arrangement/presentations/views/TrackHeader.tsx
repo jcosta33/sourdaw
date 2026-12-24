@@ -8,6 +8,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { cn } from '#/utils/Styles/cn';
+import { parseCssColor } from '#/utils/UI/signalInk';
 
 import { getTimelineTrackHeight } from '../../models/TimelineTrackExtent';
 import { type Track } from '../../models/Track';
@@ -43,9 +44,12 @@ type ChannelHeaderState = HeaderState & {
     toggleMute: ReturnType<typeof useTrackMuteToggle>;
 };
 
-/** The track's colour as chosen, which the edge strip and the selected wash mix with the theme's own. */
-function trackColorStyle(color: string): CSSProperties & { '--track-color': string } {
-    return { '--track-color': color };
+/**
+ * The track's colour as chosen, which the edge strip and the selected wash mix with the theme's own.
+ * One that cannot be read is left out, so their own fallback draws.
+ */
+function trackColorStyle(color: string): CSSProperties & { '--track-color'?: string } {
+    return parseCssColor(color) === null ? {} : { '--track-color': color };
 }
 
 function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent }: HeaderState): ReactElement {

@@ -484,6 +484,16 @@ describe('TrackHeader', () => {
         expect(getHeader('Test Track').style.getPropertyValue('--track-color')).toBe('#ff0000');
     });
 
+    // With no property the stylesheet's own fallback colours the strip and the wash.
+    it.each([
+        ['Test Track', { ...mockTrack, color: 'not a colour' }],
+        ['Folder Track', { ...mockFolderTrack, color: 'oklch(broken)' }],
+    ])('sets no track colour on the %s row when its colour cannot be read', (name, track) => {
+        renderWithTooltip(<TrackHeader track={track} isSelected={true} />);
+
+        expect(getHeader(name).style.getPropertyValue('--track-color')).toBe('');
+    });
+
     it.each([true, false])('says in a folder row whether the folder is muted: %s', (muted) => {
         renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, muted }} isSelected={false} />);
 
