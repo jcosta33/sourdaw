@@ -106,6 +106,12 @@
     --color-device-fermenter: #9dbb9d;
     --color-device-toaster: #d1a87f;
 
+    /* A device's screen: its bed, its labels, its grid and the reference line a reading is compared with. */
+    --color-screen: #040303;
+    --color-screen-label: #a39e98;
+    --color-screen-grid: rgba(255, 238, 214, 0.055);
+    --color-screen-reference: #6b655e;
+
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
     --color-border-soft: rgba(255, 238, 214, 0.08);
@@ -500,6 +506,11 @@
     --color-device-gluten: #55486e;
     --color-device-fermenter: #375638;
     --color-device-toaster: #6e4514;
+
+    --color-screen: #c9c4bd;
+    --color-screen-label: #4d4640;
+    --color-screen-grid: rgba(40, 31, 24, 0.05);
+    --color-screen-reference: #66605a;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

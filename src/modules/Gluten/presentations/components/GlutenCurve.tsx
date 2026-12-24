@@ -1,16 +1,17 @@
-import { type ReactElement, useEffect, useRef } from 'react';
+import { type PointerEvent, type ReactElement, type ReactNode, useRef } from 'react';
 
-import { resolveToken } from '#/utils/UI/resolveToken';
+import {
+    CURVE_MAX_DB,
+    CURVE_MIN_DB,
+    CURVE_SIZE,
+    curveX,
+    curveY,
+    type GlutenCurveSettings,
+    glutenOutputDb,
+} from '../helpers/glutenTransferCurve';
 
 type GlutenCurveProps = {
-    threshold: number;
-    ratio: number;
-    knee: number;
-    makeup: number;
-    grDb: number;
-    inputDb: number;
-    width?: number;
-    height?: number;
+    settings: GlutenCurveSettings;
     /**
      * `isTransient` is true for every intermediate value of a drag and false for
      * the value the pointer settles on, matching `RotaryKnob`'s contract. The
@@ -18,261 +19,99 @@ type GlutenCurveProps = {
      * curve is one undo entry rather than one per pointer-move.
      */
     onThresholdChange?: (value: number, isTransient: boolean) => void;
-    accentColor?: string;
+    /** Marks drawn over the curve, in its coordinates. */
+    children?: ReactNode;
 };
 
-const DB_MIN = -60;
-const DB_MAX = 0;
+type ThresholdDrag = {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    threshold: number;
+    /** The press took hold of the line, so the threshold moves from where it is. */
+    holdsLine: boolean;
+};
 
-function computeOutput(inputDb: number, threshold: number, ratio: number, kneeWidth: number): number {
-    const halfKnee = kneeWidth / 2;
+/** How far either side of the threshold line a press takes hold of it, in screen pixels. */
+const LINE_REACH_PX = 12;
+const RANGE_DB = CURVE_MAX_DB - CURVE_MIN_DB;
 
-    if (inputDb <= threshold - halfKnee) {
-        return inputDb;
-    }
+const GRID_PATH = [1, 2, 3, 4]
+    .map((index) => (index * CURVE_SIZE) / 5)
+    .map((at) => `M${at.toFixed(1)} 0V${CURVE_SIZE}M0 ${at.toFixed(1)}H${CURVE_SIZE}`)
+    .join('');
 
-    if (inputDb >= threshold + halfKnee) {
-        return threshold + (inputDb - threshold) / ratio;
-    }
+const LEVEL_TICKS = [-48, -36, -24];
+const LABEL_CLASS_NAME =
+    'fill-screen-label stroke-screen font-display text-[11px] [paint-order:stroke] [stroke-width:5px]';
 
-    const x = inputDb - threshold + halfKnee;
-    return inputDb + ((1 / ratio - 1) * x * x) / (2 * kneeWidth);
+function curvePath(settings: GlutenCurveSettings): string {
+    const points = Array.from({ length: RANGE_DB * 2 + 1 }, (_, index) => {
+        const level = CURVE_MIN_DB + index / 2;
+        return `${curveX(level).toFixed(1)} ${curveY(glutenOutputDb(level, settings)).toFixed(1)}`;
+    });
+    return `M${points.join('L')}`;
 }
 
-export const GlutenCurve = ({
-    threshold,
-    ratio,
-    knee,
-    makeup,
-    grDb,
-    inputDb,
-    width = 340,
-    height = 180,
-    onThresholdChange,
-    accentColor,
-}: GlutenCurveProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const drag = useRef<{ pointerId: number; startY: number; threshold: number; anchored: boolean } | null>(null);
+function isOnThresholdLine(event: PointerEvent<SVGSVGElement>, threshold: number): boolean {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const lineX = rect.left + (curveX(threshold) / CURVE_SIZE) * rect.width;
+    return Math.abs(event.clientX - lineX) <= LINE_REACH_PX;
+}
+
+/** Where the pointer puts the threshold: along the line's own movement, or at the pressed height. */
+function thresholdAt(event: PointerEvent<SVGSVGElement>, drag: ThresholdDrag): number {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const across = ((event.clientX - drag.startX) / rect.width) * RANGE_DB;
+    const up = ((drag.startY - event.clientY) / rect.height) * RANGE_DB;
+    const pressed = CURVE_MAX_DB - ((event.clientY - rect.top) / rect.height) * RANGE_DB;
+    const level = drag.holdsLine ? drag.threshold + across + up : pressed;
+
+    return Math.max(CURVE_MIN_DB, Math.min(CURVE_MAX_DB, level));
+}
+
+export const GlutenCurve = ({ settings, onThresholdChange, children }: GlutenCurveProps): ReactElement => {
+    const drag = useRef<ThresholdDrag | null>(null);
     const draggedThreshold = useRef<number | null>(null);
+    const { threshold } = settings;
+    const line = curvePath(settings);
 
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
+    function handlePointerDown(event: PointerEvent<SVGSVGElement>): void {
+        if (!onThresholdChange || drag.current) {
             return;
         }
 
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return;
-        }
+        const holdsLine = isOnThresholdLine(event, threshold);
+        drag.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            threshold,
+            holdsLine,
+        };
+        draggedThreshold.current = null;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.style.cursor = holdsLine ? 'ew-resize' : 'grabbing';
+    }
 
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = width * dpr;
-        canvas.height = height * dpr;
-        ctx.scale(dpr, dpr);
-
-        const pad = 10;
-        const plotW = width - pad * 2;
-        const plotH = height - pad * 2;
-        const accent = resolveToken(accentColor ?? 'var(--color-accent-peach)', '#c9a07a');
-        const dbToX = (db: number): number => pad + ((db - DB_MIN) / (DB_MAX - DB_MIN)) * plotW;
-        const dbToY = (db: number): number => pad + plotH - ((db - DB_MIN) / (DB_MAX - DB_MIN)) * plotH;
-
-        ctx.clearRect(0, 0, width, height);
-
-        const shell = ctx.createLinearGradient(0, 0, 0, height);
-        shell.addColorStop(0, '#111015');
-        shell.addColorStop(0.55, '#0c0b10');
-        shell.addColorStop(1, '#07070a');
-        ctx.fillStyle = shell;
-        ctx.beginPath();
-        ctx.roundRect(0, 0, width, height, 14);
-        ctx.fill();
-
-        const haze = ctx.createRadialGradient(
-            width * 0.22,
-            height * 0.08,
-            0,
-            width * 0.22,
-            height * 0.08,
-            width * 0.75
-        );
-        haze.addColorStop(0, `${accent}22`);
-        haze.addColorStop(1, `${accent}00`);
-        ctx.fillStyle = haze;
-        ctx.fillRect(0, 0, width, height);
-
-        ctx.lineWidth = 0.75;
-        ctx.font = '8px monospace';
-        ctx.textAlign = 'center';
-        for (const db of [-48, -36, -24, -12, 0]) {
-            ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.04)';
-            ctx.beginPath();
-            ctx.moveTo(pad, dbToY(db));
-            ctx.lineTo(width - pad, dbToY(db));
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(dbToX(db), pad);
-            ctx.lineTo(dbToX(db), height - pad);
-            ctx.stroke();
-            ctx.fillStyle = 'rgba(255,255,255,0.22)';
-            ctx.fillText(`${db}`, dbToX(db), height - 2);
-        }
-
-        ctx.beginPath();
-        ctx.moveTo(dbToX(DB_MIN), dbToY(DB_MIN));
-        ctx.lineTo(dbToX(DB_MAX), dbToY(DB_MAX));
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.beginPath();
-        const steps = plotW * 2;
-        for (let i = 0; i <= steps; i += 1) {
-            const inDb = DB_MIN + (i / steps) * (DB_MAX - DB_MIN);
-            const outDb = Math.min(DB_MAX, computeOutput(inDb, threshold, ratio, knee) + makeup);
-            const x = dbToX(inDb);
-            const y = dbToY(Math.max(DB_MIN, outDb));
-            if (i === 0) {
-                ctx.moveTo(x, y);
-            } else {
-                ctx.lineTo(x, y);
-            }
-        }
-        ctx.lineTo(dbToX(DB_MAX), dbToY(DB_MAX));
-        ctx.lineTo(dbToX(DB_MIN), dbToY(DB_MIN));
-        ctx.closePath();
-        ctx.fillStyle = `${accent}17`;
-        ctx.fill();
-
-        ctx.beginPath();
-        for (let i = 0; i <= steps; i += 1) {
-            const inDb = DB_MIN + (i / steps) * (DB_MAX - DB_MIN);
-            const outDb = Math.min(DB_MAX, computeOutput(inDb, threshold, ratio, knee) + makeup);
-            const x = dbToX(inDb);
-            const y = dbToY(Math.max(DB_MIN, outDb));
-            if (i === 0) {
-                ctx.moveTo(x, y);
-            } else {
-                ctx.lineTo(x, y);
-            }
-        }
-        ctx.save();
-        ctx.shadowColor = accent;
-        ctx.shadowBlur = 12;
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-        ctx.restore();
-
-        const thresholdX = dbToX(threshold);
-        const thresholdY = dbToY(computeOutput(threshold, threshold, ratio, knee) + makeup);
-        ctx.beginPath();
-        ctx.setLineDash([3, 4]);
-        ctx.moveTo(thresholdX, pad);
-        ctx.lineTo(thresholdX, height - pad);
-        ctx.strokeStyle = `${accent}66`;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.beginPath();
-        ctx.arc(thresholdX, thresholdY, 6.2, 0, Math.PI * 2);
-        ctx.fillStyle = accent;
-        ctx.fill();
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-        ctx.stroke();
-
-        if (inputDb > -90) {
-            const outDb = computeOutput(inputDb, threshold, ratio, knee) + makeup;
-            const opX = dbToX(inputDb);
-            const opY = dbToY(Math.max(DB_MIN, Math.min(DB_MAX, outDb)));
-
-            const glow = ctx.createRadialGradient(opX, opY, 0, opX, opY, 16);
-            glow.addColorStop(0, `${accent}55`);
-            glow.addColorStop(1, `${accent}00`);
-            ctx.fillStyle = glow;
-            ctx.fillRect(opX - 16, opY - 16, 32, 32);
-
-            ctx.beginPath();
-            ctx.arc(opX, opY, 3.4, 0, Math.PI * 2);
-            ctx.fillStyle = '#ffffff';
-            ctx.fill();
-        }
-
-        if (grDb < -0.1) {
-            const meterWidth = 7;
-            const meterHeight = Math.min(plotH, (-grDb / 30) * plotH);
-            const meterX = width - pad - meterWidth;
-            const meterY = pad;
-            ctx.fillStyle = `${accent}88`;
-            ctx.fillRect(meterX, meterY, meterWidth, meterHeight);
-            ctx.fillStyle = accent;
-            ctx.font = 'bold 9px monospace';
-            ctx.textAlign = 'right';
-            ctx.fillText(`${grDb.toFixed(1)}`, meterX - 3, meterY + meterHeight + 11);
-        }
-
-        ctx.font = 'bold 10px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillStyle = `${accent}cc`;
-        ctx.fillText(ratio >= 20 ? '∞:1' : `${ratio.toFixed(1)}:1`, width - pad - 11, pad + 14);
-
-        ctx.font = '8px monospace';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = `${accent}99`;
-        ctx.fillText(`T ${threshold.toFixed(0)} dB`, pad + 2, pad + 12);
-    }, [accentColor, grDb, height, inputDb, knee, makeup, ratio, threshold, width]);
-
-    function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>): void {
+    function handlePointerMove(event: PointerEvent<SVGSVGElement>): void {
         if (!onThresholdChange) {
             return;
         }
-
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-
-        if (drag.current) {
-            return;
-        }
-        const rect = canvas.getBoundingClientRect();
-        const startY = ((event.clientY - rect.top) * height) / rect.height;
-        const output = computeOutput(threshold, threshold, ratio, knee) + makeup;
-        const handleY = 10 + ((DB_MAX - output) / (DB_MAX - DB_MIN)) * (height - 20);
-        // Keep absolute positioning for clicks away from the handle. Grabbing
-        // the dot moves from its input threshold, even when makeup shifts it.
-        drag.current = { pointerId: event.pointerId, startY, threshold, anchored: Math.abs(startY - handleY) <= 6.2 };
-        draggedThreshold.current = null;
-        canvas.setPointerCapture(event.pointerId);
-        canvas.style.cursor = 'grabbing';
-    }
-
-    function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>): void {
         const active = drag.current;
-        if (!active || active.pointerId !== event.pointerId || !onThresholdChange) {
+        if (!active) {
+            event.currentTarget.style.cursor = isOnThresholdLine(event, threshold) ? 'ew-resize' : 'grab';
             return;
         }
 
-        const canvas = canvasRef.current;
-        if (!canvas) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const moved = event.clientX !== active.startX || event.clientY !== active.startY;
+        const isUntouched = draggedThreshold.current === null && !moved;
+        if (active.pointerId !== event.pointerId || rect.width <= 0 || rect.height <= 0 || isUntouched) {
             return;
         }
 
-        const rect = canvas.getBoundingClientRect();
-        if (rect.height <= 0 || height <= 20) {
-            return;
-        }
-
-        const plotH = height - 20;
-        const logicalY = ((event.clientY - rect.top) * height) / rect.height;
-        const originY = active.anchored ? active.startY : 10;
-        const originDb = active.anchored ? active.threshold : DB_MAX;
-        const db = originDb + ((originY - logicalY) / plotH) * (DB_MAX - DB_MIN);
-        const next = Math.max(-60, Math.min(0, db));
+        const next = thresholdAt(event, active);
         if (next === (draggedThreshold.current ?? active.threshold)) {
             return;
         }
@@ -280,7 +119,7 @@ export const GlutenCurve = ({
         onThresholdChange(next, true);
     }
 
-    function endDrag(event: React.PointerEvent<HTMLCanvasElement>): void {
+    function endDrag(event: PointerEvent<SVGSVGElement>): void {
         const active = drag.current;
         if (!active || active.pointerId !== event.pointerId) {
             return;
@@ -288,7 +127,7 @@ export const GlutenCurve = ({
         const settled = draggedThreshold.current;
         drag.current = null;
         draggedThreshold.current = null;
-        event.currentTarget.style.cursor = 'grab';
+        event.currentTarget.style.cursor = isOnThresholdLine(event, settled ?? active.threshold) ? 'ew-resize' : 'grab';
         if (settled === null || settled === active.threshold) {
             return;
         }
@@ -300,19 +139,67 @@ export const GlutenCurve = ({
     }
 
     return (
-        <canvas
-            ref={canvasRef}
-            width={width}
-            height={height}
-            style={{ width, aspectRatio: width / height, cursor: onThresholdChange ? 'grab' : undefined }}
-            className="block h-auto max-w-full rounded-[16px] border border-white/8"
-            aria-label="Gluten compressor transfer curve"
-            role="img"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
-            onLostPointerCapture={endDrag}
-        />
+        <div className="daw-screen aspect-square w-full overflow-hidden rounded-[3px]">
+            <svg
+                viewBox={`0 0 ${CURVE_SIZE} ${CURVE_SIZE}`}
+                role="img"
+                aria-label="Gluten compressor transfer curve"
+                className="block size-full select-none"
+                style={{ cursor: onThresholdChange ? 'grab' : undefined }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
+                onLostPointerCapture={endDrag}
+            >
+                <path d={GRID_PATH} fill="none" className="stroke-screen-grid" />
+                <path
+                    d={`M0 ${CURVE_SIZE}L${CURVE_SIZE} 0`}
+                    fill="none"
+                    strokeDasharray="2 5"
+                    className="stroke-screen-reference"
+                />
+                <path
+                    data-slot="curve-fill"
+                    d={`${line}L${CURVE_SIZE} 0L0 ${CURVE_SIZE}Z`}
+                    fillOpacity={0.13}
+                    className="fill-device-gluten"
+                />
+                <path
+                    data-slot="curve-threshold"
+                    d={`M${curveX(threshold).toFixed(1)} 0V${CURVE_SIZE}`}
+                    fill="none"
+                    strokeDasharray="3 4"
+                    strokeOpacity={0.45}
+                    className="stroke-device-gluten"
+                />
+                <path
+                    data-slot="curve-line"
+                    d={line}
+                    fill="none"
+                    strokeWidth={2.2}
+                    strokeLinejoin="round"
+                    className="stroke-device-gluten"
+                />
+                {children}
+                <text x={10} y={18} className={LABEL_CLASS_NAME}>
+                    Out
+                </text>
+                <text x={CURVE_SIZE - 10} y={CURVE_SIZE - 10} textAnchor="end" className={LABEL_CLASS_NAME}>
+                    In, dB
+                </text>
+                {LEVEL_TICKS.map((level) => (
+                    <text
+                        key={level}
+                        x={curveX(level)}
+                        y={CURVE_SIZE - 10}
+                        textAnchor="middle"
+                        className={LABEL_CLASS_NAME}
+                    >
+                        {`−${-level}`}
+                    </text>
+                ))}
+            </svg>
+        </div>
     );
 };

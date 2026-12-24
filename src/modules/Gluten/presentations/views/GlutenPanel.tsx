@@ -39,6 +39,7 @@ import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlu
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
 import { GlutenCurve } from '../components/GlutenCurve';
+import { GlutenLevelDot } from '../components/GlutenLevelDot';
 import { GrHistory } from '../components/GrHistory';
 import { GrMeter } from '../components/GrMeter';
 import { formatValue } from '../helpers/formatGlutenValue';
@@ -1164,14 +1165,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         <Grid gap={3} className="grid-cols-[minmax(0,1fr)_3.375rem]">
                             <Stack gap={2} className="min-w-0">
                                 <GlutenCurve
-                                    threshold={patch.threshold}
-                                    ratio={effectiveRatio}
-                                    knee={patch.knee}
-                                    makeup={patch.makeup}
-                                    grDb={grDb}
-                                    inputDb={inputDb}
-                                    width={420}
-                                    height={150}
+                                    settings={patch}
                                     onThresholdChange={(value, isTransient) =>
                                         setGlutenParamWithAudio(
                                             deviceId,
@@ -1180,8 +1174,9 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                             isTransient
                                         )
                                     }
-                                    accentColor={accentColor}
-                                />
+                                >
+                                    <GlutenLevelDot deviceId={deviceId} settings={patch} />
+                                </GlutenCurve>
                                 <GrHistory grDb={grDb} width={420} height={34} accentColor={accentColor} />
                             </Stack>
                             <GrMeter
