@@ -176,6 +176,48 @@ describe('track row rules in main.css', () => {
         });
     });
 
+    it('keeps the name’s line box inside a row too low for it', () => {
+        const heights = rulesNaming('[data-track-name]').flatMap((rule) =>
+            rule.declarations.filter(({ property }) => property === 'line-height').map(({ value }) => value)
+        );
+
+        // The inherited line, or the room above the resize edge where that is less.
+        expect(heights).toEqual(['min(1lh, var(--track-key-room))']);
+    });
+
+    it('presses a folder row’s chevron and freeze badge over the square its More key takes', () => {
+        const layer = stylesheetRules().find(
+            (rule) => rule.selector.includes('.track-row-') && rule.selector.includes('::after')
+        );
+
+        expect(layer?.selector).toContain('.track-row-folder .track-row-chevron::after');
+        expect(layer?.selector).toContain('.track-row-folder > [data-freeze-error]::after');
+    });
+
+    it('keeps those squares whole and apart in a narrow folder row', () => {
+        const narrow = stylesheetRules().filter((rule) =>
+            rule.conditional.includes('@container track-list (max-width: 205px)')
+        );
+        const declared = (selector: string): Record<string, string> =>
+            Object.fromEntries(
+                narrow
+                    .filter((rule) => rule.selector.replace(/\s+/gu, ' ') === selector)
+                    .flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]))
+            );
+        const clipped = narrow.find((rule) =>
+            rule.declarations.some(({ property, value }) => property === 'overflow' && value === 'clip')
+        );
+
+        // The 20px chevron stands 2px in from the row's side, so its square starts at that side.
+        expect(declared('.track-row-folder .track-row-chevron')).toEqual({
+            'margin-left': 'calc(-10px - var(--track-indent-level, 0) * 7px)',
+            'margin-right': '-5px',
+        });
+        // The badge would cut its own square short, and stands 2px from More's.
+        expect(clipped?.selector).toContain('[data-freeze-error]');
+        expect(declared('.track-row-folder > [data-freeze-error]')).toEqual({ 'margin-right': '2px' });
+    });
+
     it('sets a narrow row’s keys 4px apart wherever they are drawn', () => {
         const margins = rulesNaming('.track-row-channel').flatMap((rule) =>
             rule.declarations

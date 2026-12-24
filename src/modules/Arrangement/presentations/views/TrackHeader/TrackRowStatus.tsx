@@ -21,6 +21,7 @@ export function getFreezeErrorContent(track: Track): ReactElement | null {
                     type="button"
                     aria-label={`Freeze error: ${freezeErrorMessage}`}
                     data-testid="track-freeze-error-badge"
+                    data-freeze-error
                     className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-state-danger outline-none focus-visible:ring-1 focus-visible:ring-state-danger"
                     onClick={(event) => event.stopPropagation()}
                 >
