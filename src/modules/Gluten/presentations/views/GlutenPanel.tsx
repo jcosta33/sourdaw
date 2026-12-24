@@ -3,11 +3,7 @@ import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState }
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
-import { DawPluginInsetCard } from '#/components/daw/DawPluginInsetCard';
-import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
-import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
@@ -35,7 +31,7 @@ import { GlutenReductionMeter } from '../components/GlutenMeterReadouts';
 import { formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, normalize, type GlutenControlRange } from '../helpers/glutenControlRanges';
 import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
-import { STYLE_META, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
+import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
 import { GlutenCurveColumn } from './GlutenCurveColumn';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
@@ -938,82 +934,59 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 </div>
                             </div>
                             <GlutenLevelHistory deviceId={deviceId} />
-                            <Grid gap={3} className="@[60rem]:grid-cols-2">
-                                <ControlCard title="Compressor controls" detail={compressorNotice}>
-                                    <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
-                                        <Knob
-                                            deviceId={deviceId}
-                                            value={effectiveAttack}
-                                            param={GLUTEN_PARAM_IDS.attack}
-                                            label="Attack"
-                                            min={0.02}
-                                            max={250}
-                                            step={0.1}
-                                            defaultValue={clampToRange(10, attackRange)}
-                                            unit="ms"
-                                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.attack, 'Attack')}
-                                            activeRange={attackRange}
-                                        />
-                                        <Knob
-                                            deviceId={deviceId}
-                                            value={patch.release}
-                                            param={GLUTEN_PARAM_IDS.release}
-                                            label="Release"
-                                            min={25}
-                                            max={5000}
-                                            step={1}
-                                            defaultValue={300}
-                                            unit="ms"
-                                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.release, 'Release')}
-                                        />
-                                        <Knob
-                                            deviceId={deviceId}
-                                            value={patch.makeup}
-                                            param={GLUTEN_PARAM_IDS.makeup}
-                                            label="Makeup"
-                                            min={-12}
-                                            max={24}
-                                            step={0.5}
-                                            defaultValue={0}
-                                            unit="dB"
-                                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.makeup, 'Makeup')}
-                                        />
-                                        <Knob
-                                            deviceId={deviceId}
-                                            value={patch.mix}
-                                            param={GLUTEN_PARAM_IDS.mix}
-                                            label="Mix"
-                                            min={0}
-                                            max={1}
-                                            step={0.01}
-                                            defaultValue={1}
-                                            unit="mix"
-                                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.mix, 'Mix')}
-                                        />
-                                    </Grid>
-                                </ControlCard>
-                                <ControlCard title="Signal">
-                                    <DawPluginInsetCard
-                                        className="gluten-window min-w-0"
-                                        title="Quick read"
-                                        titleClassName="text-foreground"
-                                        actions={<DawPluginLed tone="lavender">{topologyMeta.detail}</DawPluginLed>}
-                                    >
-                                        <DawPluginReadoutList density="tight">
-                                            <DawReadoutRow
-                                                label="Mode"
-                                                value={patch.detection.toUpperCase()}
-                                                valueClassName="wrap-anywhere text-foreground/85"
-                                            />
-                                            <DawReadoutRow
-                                                label="Story"
-                                                value={STYLE_META[patch.style].detail}
-                                                valueClassName="wrap-anywhere text-foreground/85"
-                                            />
-                                        </DawPluginReadoutList>
-                                    </DawPluginInsetCard>
-                                </ControlCard>
-                            </Grid>
+                            <ControlCard title="Compressor controls" detail={compressorNotice}>
+                                <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
+                                    <Knob
+                                        deviceId={deviceId}
+                                        value={effectiveAttack}
+                                        param={GLUTEN_PARAM_IDS.attack}
+                                        label="Attack"
+                                        min={0.02}
+                                        max={250}
+                                        step={0.1}
+                                        defaultValue={clampToRange(10, attackRange)}
+                                        unit="ms"
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.attack, 'Attack')}
+                                        activeRange={attackRange}
+                                    />
+                                    <Knob
+                                        deviceId={deviceId}
+                                        value={patch.release}
+                                        param={GLUTEN_PARAM_IDS.release}
+                                        label="Release"
+                                        min={25}
+                                        max={5000}
+                                        step={1}
+                                        defaultValue={300}
+                                        unit="ms"
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.release, 'Release')}
+                                    />
+                                    <Knob
+                                        deviceId={deviceId}
+                                        value={patch.makeup}
+                                        param={GLUTEN_PARAM_IDS.makeup}
+                                        label="Makeup"
+                                        min={-12}
+                                        max={24}
+                                        step={0.5}
+                                        defaultValue={0}
+                                        unit="dB"
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.makeup, 'Makeup')}
+                                    />
+                                    <Knob
+                                        deviceId={deviceId}
+                                        value={patch.mix}
+                                        param={GLUTEN_PARAM_IDS.mix}
+                                        label="Mix"
+                                        min={0}
+                                        max={1}
+                                        step={0.01}
+                                        defaultValue={1}
+                                        unit="mix"
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.mix, 'Mix')}
+                                    />
+                                </Grid>
+                            </ControlCard>
                         </div>
                     </section>
                     <div

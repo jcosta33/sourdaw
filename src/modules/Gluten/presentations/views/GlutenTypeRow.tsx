@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch, type GlutenStyle, type GlutenTopology } from '../../models/GlutenPatch';
@@ -58,16 +59,20 @@ export const GlutenTypeRow = ({
                 <div className="min-w-0 flex-[1_1_16rem]">
                     <DawKeySlot size="panel" fullWidth role="group" aria-label="Compressor style">
                         {STYLES.map((style) => (
-                            <Button
-                                key={style}
-                                type="button"
-                                variant="segment"
-                                size="panel-segment"
-                                aria-pressed={patch.style === style}
-                                onClick={() => applyStyle(style)}
-                            >
-                                {STYLE_META[style].label}
-                            </Button>
+                            <Tooltip key={style}>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        type="button"
+                                        variant="segment"
+                                        size="panel-segment"
+                                        aria-pressed={patch.style === style}
+                                        onClick={() => applyStyle(style)}
+                                    >
+                                        {STYLE_META[style].label}
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{STYLE_META[style].detail}</TooltipContent>
+                            </Tooltip>
                         ))}
                     </DawKeySlot>
                 </div>

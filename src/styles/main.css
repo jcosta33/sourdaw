@@ -987,13 +987,6 @@
         var(--shadow-elevation-inset);
 }
 
-@utility gluten-tab-active {
-    color: var(--color-accent-lavender);
-    border-color: rgba(168, 155, 196, 0.44);
-    background: linear-gradient(180deg, rgba(168, 155, 196, 0.16), rgba(168, 155, 196, 0.08));
-    transform: translateY(-1px);
-}
-
 @utility levain-faceplate {
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.014)),
