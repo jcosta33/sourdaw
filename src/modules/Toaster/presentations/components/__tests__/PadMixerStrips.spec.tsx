@@ -361,28 +361,39 @@ describe('the chosen Toaster mixer strip name', () => {
         expect(chosen.join(' ')).not.toMatch(/underline|pad-text/u);
     });
 
-    it('keeps the same box chosen or not: 2px of fill above the text and 1px at each side', () => {
+    it('keeps the same box chosen or not: 2px of fill above the text, and all its width for the text', () => {
         const [chosen, other] = classesOfNames(vi.fn());
 
-        const box = ['-mt-0.5', 'h-[42px]', 'pt-0.5', 'w-[calc(100%-2px)]', 'px-px', 'rounded-micro'];
-        expect(chosen).toEqual(expect.arrayContaining(box));
-        expect(other).toEqual(expect.arrayContaining(box));
+        const box = ['-mt-0.5', 'h-[42px]', 'pt-0.5', 'w-[calc(100%-2px)]', 'rounded-micro'];
+        for (const classes of [chosen, other]) {
+            expect(classes).toEqual(expect.arrayContaining(box));
+            expect(classes).not.toContain('px-px');
+        }
     });
 });
 
 describe('a long word in a Toaster mixer strip name', () => {
-    it('is left to the browser to hyphenate, and broken anyway where it has no dictionary', () => {
+    // jsdom measures no text: these are the rules the browser is given, and the picture run reads the lines.
+    it('is set a little tighter, and broken only where it still does not fit', () => {
+        render(<PadMixer pads={[makePad(0, { name: 'Shimmer' })]} onPadParam={vi.fn()} onSelectPad={vi.fn()} />);
+
+        const text = screen.getByRole('button', { name: 'Shimmer' }).querySelector('span');
+
+        expect(text).toHaveClass('tracking-[-0.32px]', 'wrap-break-word');
+        expect(text).not.toHaveClass('hyphens-auto');
+    });
+
+    it('offers a line break between the two words of "Woodblock", and changes no text', () => {
         render(<PadMixer pads={[makePad(0, { name: 'Woodblock' })]} onPadParam={vi.fn()} onSelectPad={vi.fn()} />);
+
         const name = screen.getByRole('button', { name: 'Woodblock' });
 
-        // jsdom wraps nothing: these are the rules the browser is given. Words under 6 letters stay whole,
-        // and neither side of a break is under 3.
-        expect(name.querySelector('span')).toHaveClass(
-            'hyphens-auto',
-            '[hyphenate-limit-chars:6_3_3]',
-            'wrap-break-word'
-        );
+        const nodes = [...(name.querySelector('span')?.childNodes ?? [])];
+        expect(nodes.map((node) => node.textContent || node.nodeName)).toEqual(['Wood', 'WBR', 'block']);
         expect(name.textContent).toBe('Woodblock');
+        expect(name).toHaveAttribute('title', 'Woodblock');
+        // A browser reads a `<wbr>` in a button's content as a space ("Wood block"); jsdom does not.
+        expect(name).toHaveAttribute('aria-label', 'Woodblock');
     });
 });
 
