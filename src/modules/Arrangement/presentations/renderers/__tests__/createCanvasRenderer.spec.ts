@@ -293,7 +293,7 @@ describe('createCanvasRenderer', () => {
         expect(ctx.stroke).not.toHaveBeenCalled();
     });
 
-    it('marks a selected row with a top and a bottom line and leaves its ground as the lane', () => {
+    it('draws a selected row as any other, with its ground and its row line and no more', () => {
         const tracks = [
             createTestTrack({ id: 't0', index: 0, height: 40 }),
             createTestTrack({ id: 't1', index: 1, height: 40 }),
@@ -312,12 +312,11 @@ describe('createCanvasRenderer', () => {
             fillRectLog.flatMap((entry, index) =>
                 entry.fillStyle === ink && entry.w === 400 ? [[entry.y, entry.h, alphas[index]]] : []
             );
-        expect(linesIn(textTertiary.css)).toEqual([
-            [0, 1, 0.35],
-            [39, 1, 0.35],
+        expect(linesIn(textTertiary.css)).toEqual([]);
+        expect(linesIn(rowLine.css)).toEqual([
+            [39, 1, 1],
+            [79, 1, 1],
         ]);
-        // Only the other row keeps its row line.
-        expect(linesIn(rowLine.css)).toEqual([[79, 1, 1]]);
         const fills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 0 && entry.h === 40);
         expect(fills.map((entry) => entry.fillStyle)).toEqual([lane.css]);
     });

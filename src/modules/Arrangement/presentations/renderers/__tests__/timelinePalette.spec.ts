@@ -1,16 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import { liftSignalColor, type Rgba } from '#/utils/UI/signalInk';
+import { clampRgba, liftSignalColor, mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
 import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { getPlayheadShape } from '../playheadShape';
-import { readTimelinePalette, type TimelinePalette } from '../timelinePalette';
-import { SELECTED_ROW_LINE_ALPHA } from '../timelineRows';
+import { readTimelinePalette } from '../timelinePalette';
 
 const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replace(
     /\/\*[\s\S]*?\*\//g,
@@ -64,15 +63,10 @@ function separation(first: Rgba, second: Rgba): number {
     return 100 * Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 }
 
-/** A selected row's line as drawn over the row's own ground. */
-function selectedLineOver(palette: TimelinePalette, ground: Rgba): Rgba {
-    const mix = (channel: 0 | 1 | 2) =>
-        palette.textTertiary.rgba[channel] * SELECTED_ROW_LINE_ALPHA + ground[channel] * (1 - SELECTED_ROW_LINE_ALPHA);
-    return [mix(0), mix(1), mix(2), 1];
-}
-
 const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS];
 const EXTREME_COLOURS = ['#ffffff', '#000000', '#ffff00', '#0000ff'];
+/** Every hue at a strength partly outside sRGB, as a saved project may hold. */
+const HUE_SWEEP = Array.from({ length: 72 }, (_unused, index) => `oklch(0.6 0.15 ${index * 5})`);
 
 afterEach(() => {
     for (const property of applied) {
@@ -91,7 +85,7 @@ describe('readTimelinePalette', () => {
         expect(readTimelinePalette()).toBe(first);
         expect(first.clipInk('#336699', 'rest')).toBe(ink);
 
-        document.documentElement.style.setProperty('--surface-base', '#ffffff');
+        document.documentElement.style.setProperty('--color-clip-body-bottom-ground', '#ffffff');
         resetResolvedTokenCache();
         const next = readTimelinePalette();
 
@@ -130,6 +124,64 @@ describe('liftSignalColor on the stock palettes', () => {
     });
 });
 
+const channels = (color: Rgba) => color.slice(0, 3).map((channel) => Math.round(channel * 255));
+
+describe('clip ink in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    // The mockup's color-mix of the stored colour, at 40% and 27% on the body, 70% on the top edge
+    // and 52% on the notes, each over its own ground.
+    it('mixes a colour as the mockup does, also one outside sRGB', () => {
+        const ink = readTimelinePalette().clipInk('oklch(0.62 0.16 185)', 'rest');
+
+        expect(channels(ink.bodyTop.rgba)).toEqual([8, 73, 65]);
+        expect(channels(ink.bodyBottom.rgba)).toEqual([16, 50, 45]);
+        expect(channels(ink.edge.rgba)).toEqual([55, 176, 156]);
+        expect(channels(ink.content.rgba)).toEqual([123, 195, 172]);
+    });
+
+    it.each(TRACK_COLOR_PALETTE)('mixes %s unlifted and unlimited', (color) => {
+        const palette = readTimelinePalette();
+        const ground = parseCssColor('#171412')!;
+
+        for (const [variant, weight] of [
+            ['rest', 0.4],
+            ['selected', 0.52],
+        ] as const) {
+            expect(channels(palette.clipInk(color, variant).bodyTop.rgba)).toEqual(
+                channels(clampRgba(mixOklab(parseCssColor(color)!, weight, ground)))
+            );
+        }
+    });
+
+    it('darkens a colour the name cannot be read on only as far as 4.5:1, and only on the body', () => {
+        const palette = readTimelinePalette();
+
+        const ink = palette.clipInk('#ffffff', 'selected');
+
+        const onBody = contrast(palette.clipName.rgba, ink.bodyTop.rgba);
+        expect(onBody).toBeGreaterThanOrEqual(4.5);
+        expect(onBody).toBeLessThan(4.6);
+        expect(channels(ink.edge.rgba)).toEqual(
+            channels(clampRgba(mixOklab([1, 1, 1, 1], 0.7, parseCssColor('#d8c8b0')!)))
+        );
+    });
+});
+
+describe('clip ink in the light theme', () => {
+    beforeEach(() => applyTheme('light'));
+
+    it.each(TRACK_COLOR_PALETTE)('still lifts %s before mixing it with the plate', (color) => {
+        const lifted = parseCssColor(liftSignalColor(color))!;
+
+        const ink = readTimelinePalette().clipInk(color, 'rest');
+
+        expect(channels(ink.bodyTop.rgba)).toEqual(
+            channels(clampRgba(mixOklab(lifted, 0.4, parseCssColor('#f5f1eb')!)))
+        );
+    });
+});
+
 describe('the playhead glow on light paper', () => {
     it('is too faint on the lane to read as a tint of its own', () => {
         applyTheme('light');
@@ -151,7 +203,7 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
         theme === 'light' ? ALL_COLOURS.filter((color) => color !== '#ffffff' && color !== '#ffff00') : ALL_COLOURS;
     const VARIANTS = ['rest', 'selected'] as const;
 
-    it.each(ALL_COLOURS)('keeps the name readable on a %s clip, at rest and selected', (color) => {
+    it.each([...ALL_COLOURS, ...HUE_SWEEP])('keeps the name readable on a %s clip, at rest and selected', (color) => {
         applyTheme(theme);
         const palette = readTimelinePalette();
 
@@ -182,15 +234,6 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
             const ink = palette.clipInk(color, variant);
             expect(separation(ink.bodyTop.rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(5);
             expect(separation(ink.bodyBottom.rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(5);
-        }
-    });
-
-    it('shows the line of a selected row against the lane and against the folder row', () => {
-        applyTheme(theme);
-        const palette = readTimelinePalette();
-
-        for (const ground of [palette.lane.rgba, palette.folderLane.rgba]) {
-            expect(separation(selectedLineOver(palette, ground), ground)).toBeGreaterThanOrEqual(5);
         }
     });
 

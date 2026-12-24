@@ -105,7 +105,7 @@ const MIDDLE_C = 60;
 const OCTAVE = 12;
 const MAX_MIDI_PITCH = 127;
 const INLINE_NOTE_MIN_WIDTH = 2;
-const PREVIEW_NOTE_MIN_WIDTH = 1;
+const PREVIEW_NOTE_MIN_WIDTH = 1.5;
 const LOOP_FOLD_EPSILON = 1e-9;
 
 /**

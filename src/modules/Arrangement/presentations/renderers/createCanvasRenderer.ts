@@ -18,8 +18,6 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
-    SELECTED_ROW_LINE_ALPHA,
-    SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_ROW_HEIGHT,
@@ -109,19 +107,6 @@ function fillLaneText(
     }
 }
 
-/** The lines on a selected row, on whole device pixels of the scrolled canvas. */
-function drawSelectedRowLines(
-    ctx: CanvasRenderingContext2D,
-    model: TimelineRenderModel,
-    palette: TimelinePalette,
-    { width, top, bottom, dpr }: { width: number; top: number; bottom: number; dpr: number }
-): void {
-    const snap = (edge: number) => Math.round((edge - model.scrollY) * dpr) / dpr + model.scrollY;
-    for (const y of [snap(top), snap(bottom) - SELECTED_ROW_LINE_CSS_PX]) {
-        fillWithAlpha(ctx, palette.textTertiary.css, SELECTED_ROW_LINE_ALPHA, 0, y, width, SELECTED_ROW_LINE_CSS_PX);
-    }
-}
-
 /** Backgrounds, row lines and the folder and variation-lane names, all under the grid. */
 function drawRows(
     ctx: CanvasRenderingContext2D,
@@ -142,11 +127,7 @@ function drawRows(
 
         ctx.fillStyle = isFolder ? palette.folderLane.css : palette.lane.css;
         ctx.fillRect(0, top, width, track.height);
-        if (track.id === model.selectedTrackId) {
-            drawSelectedRowLines(ctx, model, palette, { width, top, bottom: top + track.height, dpr });
-        } else {
-            fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + track.height - 1, width, 1);
-        }
+        fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + track.height - 1, width, 1);
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneTop = top + track.height + index * VARIATION_LANE_HEIGHT;
             ctx.fillStyle = palette.folderRow.css;

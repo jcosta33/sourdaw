@@ -1,7 +1,16 @@
 /** The colours both timeline renderers draw with, resolved from the theme tokens. */
 
 import { resolveToken } from '#/utils/UI/resolveToken';
-import { liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '#/utils/UI/signalInk';
+import {
+    clampRgba,
+    liftSignalColor,
+    mixOklab,
+    parseCssColor,
+    scaleChroma,
+    scaleLightness,
+    separationOklab,
+    type Rgba,
+} from '#/utils/UI/signalInk';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 /** One colour in both forms: CSS for Canvas 2D and text, channels for the GPU. */
@@ -24,8 +33,9 @@ const TOKEN_PROPERTIES = {
     gridBeat: '--color-timeline-grid-beat',
     rowLine: '--color-timeline-row-line',
     lit: '--color-lit',
-    bodyTopGround: '--surface-plate-top',
-    bodyBottomGround: '--surface-base',
+    bodyTopGround: '--color-clip-body-top-ground',
+    bodyBottomGround: '--color-clip-body-bottom-ground',
+    noteGround: '--color-clip-note-ground',
     clipEdge: '--color-clip-edge',
     clipName: '--color-clip-name',
     playhead: '--color-playhead',
@@ -42,6 +52,9 @@ const TOKEN_PROPERTIES = {
 type TokenName = keyof typeof TOKEN_PROPERTIES;
 
 const TOKEN_NAMES = Object.keys(TOKEN_PROPERTIES) as TokenName[];
+
+/** `lifted` mixes clips from the signal colour; anything else mixes them from the stored colour. */
+const CLIP_SOURCE_PROPERTY = '--timeline-clip-source';
 
 export type TimelinePalette = Record<TokenName, TimelineInk> & {
     clipInk: (color: string, variant: ClipInkVariant) => ClipInk;
@@ -60,6 +73,12 @@ const CONTENT_WEIGHT = 0.52;
 const MUTED_CLIP_NAME_ALPHA = 0.6;
 const MUTED_TRACK_ALPHA = 0.6;
 const MAX_CACHED_CLIP_COLOURS = 256;
+const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
+const NAME_CONTRAST = 4.5;
+/** The least OKLab distance, times 100, that sets a clip body apart from its lane. */
+const LANE_SEPARATION = 5;
+/** Halvings that find a colour to well under one 8-bit step. */
+const SEARCH_STEPS = 16;
 
 function cssOf([red, green, blue, alpha]: Rgba): string {
     const channels = `${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}`;
@@ -67,14 +86,73 @@ function cssOf([red, green, blue, alpha]: Rgba): string {
 }
 
 function inkOf(rgba: Rgba): TimelineInk {
-    return { css: cssOf(rgba), rgba };
+    const drawn = clampRgba(rgba);
+    return { css: cssOf(drawn), rgba: drawn };
 }
 
 function tokenInk(value: string): TimelineInk {
-    return { css: value, rgba: parseCssColor(value) ?? [0.5, 0.5, 0.5, 1] };
+    return { css: value, rgba: clampRgba(parseCssColor(value) ?? [0.5, 0.5, 0.5, 1]) };
 }
 
-function createClipInkCache(tokens: Record<TokenName, TimelineInk>): TimelinePalette['clipInk'] {
+function luminance(color: Rgba): number {
+    const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    const [red, green, blue] = clampRgba(color);
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+}
+
+function contrast(first: Rgba, second: Rgba): number {
+    const [one, other] = [luminance(first), luminance(second)];
+    return (Math.max(one, other) + 0.05) / (Math.min(one, other) + 0.05);
+}
+
+/** The largest amount from 0 to 1 that `holds`, given that it holds at 0 and not at 1. */
+function largestThatHolds(holds: (amount: number) => boolean): number {
+    let good = 0;
+    let bad = 1;
+    for (let step = 0; step < SEARCH_STEPS; step++) {
+        const amount = (good + bad) / 2;
+        if (holds(amount)) {
+            good = amount;
+        } else {
+            bad = amount;
+        }
+    }
+    return good;
+}
+
+/**
+ * The colour a clip body is mixed from: the colour itself, unless the name could not be read on the
+ * body or the body would be lost in the lane. Then it is darkened or lightened only as far as that
+ * takes.
+ */
+function bodySource(
+    color: Rgba,
+    weights: { top: number; bottom: number },
+    tokens: Record<TokenName, TimelineInk>
+): Rgba {
+    const bodies = (source: Rgba): [Rgba, Rgba] => [
+        clampRgba(mixOklab(source, weights.top, tokens.bodyTopGround.rgba)),
+        clampRgba(mixOklab(source, weights.bottom, tokens.bodyBottomGround.rgba)),
+    ];
+    const reads = (source: Rgba): boolean =>
+        bodies(source).every((body) => contrast(tokens.clipName.rgba, body) >= NAME_CONTRAST);
+    const stands = (source: Rgba): boolean =>
+        bodies(source).every((body) => separationOklab(body, tokens.lane.rgba) >= LANE_SEPARATION);
+
+    if (!reads(color)) {
+        return scaleLightness(
+            color,
+            largestThatHolds((factor) => reads(scaleLightness(color, factor)))
+        );
+    }
+    if (!stands(color)) {
+        const towardsName = (share: number): Rgba => mixOklab(color, share, tokens.clipName.rgba);
+        return towardsName(largestThatHolds((share) => stands(towardsName(share))));
+    }
+    return color;
+}
+
+function createClipInkCache(tokens: Record<TokenName, TimelineInk>, liftsColour: boolean): TimelinePalette['clipInk'] {
     const caches: Record<ClipInkVariant, Map<string, ClipInk>> = {
         rest: new Map(),
         selected: new Map(),
@@ -88,12 +166,17 @@ function createClipInkCache(tokens: Record<TokenName, TimelineInk>): TimelinePal
             return cached;
         }
         const weights = BODY_WEIGHTS[variant];
-        const lifted = scaleChroma(parseCssColor(liftSignalColor(color)) ?? [0.4, 0.4, 0.4, 1], weights.chroma);
+        // A lifted colour is clamped before it is mixed; a stored one is mixed whole, as color-mix does.
+        const parsed = liftsColour
+            ? clampRgba(parseCssColor(liftSignalColor(color)) ?? UNPARSABLE_CLIP_COLOUR)
+            : (parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR);
+        const source = scaleChroma(parsed, weights.chroma);
+        const body = liftsColour ? source : bodySource(source, weights, tokens);
         const ink: ClipInk = {
-            bodyTop: inkOf(mixOklab(lifted, weights.top, tokens.bodyTopGround.rgba)),
-            bodyBottom: inkOf(mixOklab(lifted, weights.bottom, tokens.bodyBottomGround.rgba)),
-            edge: inkOf(mixOklab(lifted, EDGE_WEIGHT, tokens.clipEdge.rgba)),
-            content: inkOf(mixOklab(lifted, CONTENT_WEIGHT, tokens.textPrimary.rgba)),
+            bodyTop: inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba)),
+            bodyBottom: inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba)),
+            edge: inkOf(mixOklab(source, EDGE_WEIGHT, tokens.clipEdge.rgba)),
+            content: inkOf(mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba)),
         };
         if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
             cache.clear();
@@ -103,7 +186,7 @@ function createClipInkCache(tokens: Record<TokenName, TimelineInk>): TimelinePal
     };
 }
 
-function createPalette(values: readonly string[]): TimelinePalette {
+function createPalette(values: readonly string[], clipSource: string): TimelinePalette {
     const tokens = Object.fromEntries(TOKEN_NAMES.map((name, index) => [name, tokenInk(values[index]!)])) as Record<
         TokenName,
         TimelineInk
@@ -118,7 +201,7 @@ function createPalette(values: readonly string[]): TimelinePalette {
     };
     return {
         ...tokens,
-        clipInk: createClipInkCache(tokens),
+        clipInk: createClipInkCache(tokens, clipSource === 'lifted'),
         clipNameInk(clipMuted, trackMuted) {
             if (clipMuted && trackMuted) {
                 return nameInks.bothMuted;
@@ -132,6 +215,7 @@ function createPalette(values: readonly string[]): TimelinePalette {
 }
 
 let lastValues: string[] = [];
+let lastClipSource = '';
 let lastPalette: TimelinePalette | null = null;
 
 function readToken(name: TokenName): string {
@@ -140,13 +224,15 @@ function readToken(name: TokenName): string {
 
 /** The current palette. The same object comes back until a token changes, so a steady frame allocates nothing. */
 export function readTimelinePalette(): TimelinePalette {
-    let changed = lastPalette === null;
+    const clipSource = resolveToken(CLIP_SOURCE_PROPERTY, '');
+    let changed = lastPalette === null || clipSource !== lastClipSource;
     for (let index = 0; index < TOKEN_NAMES.length && !changed; index++) {
         changed = readToken(TOKEN_NAMES[index]!) !== lastValues[index];
     }
     if (changed || !lastPalette) {
         lastValues = TOKEN_NAMES.map(readToken);
-        lastPalette = createPalette(lastValues);
+        lastClipSource = clipSource;
+        lastPalette = createPalette(lastValues, clipSource);
     }
     return lastPalette;
 }

@@ -71,6 +71,12 @@
     --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
     --color-timeline-row-line: rgba(255, 240, 218, 0.045);
     --color-timeline-folder-lane: #080807;
+    /* What the timeline mixes a clip's body and notes with, and the colour it mixes: `raw` is the
+       stored track colour, `lifted` the signal colour. */
+    --color-clip-body-top-ground: #171412;
+    --color-clip-body-bottom-ground: #110f0e;
+    --color-clip-note-ground: #f3e2c8;
+    --timeline-clip-source: raw;
     --color-clip-edge: #d8c8b0;
     --color-clip-name: #f4ebdf;
     --color-playhead: #f6d3a0;
@@ -416,6 +422,10 @@
     --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
     --color-timeline-row-line: rgba(61, 50, 42, 0.12);
     --color-timeline-folder-lane: var(--color-bg-tray);
+    --color-clip-body-top-ground: var(--surface-plate-top);
+    --color-clip-body-bottom-ground: var(--surface-base);
+    --color-clip-note-ground: var(--color-text-primary);
+    --timeline-clip-source: lifted;
     --color-clip-edge: #3d322a;
     --color-clip-name: var(--color-text-primary);
     --color-playhead: #5a2c12;

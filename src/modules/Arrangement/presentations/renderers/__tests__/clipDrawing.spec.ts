@@ -219,8 +219,9 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             // Preview area starts 18px under the clip's top at 1 and stops 3px above its bottom at 78: height 56,
             // split in two rows for a single pitch, and the note takes the lower one: y = 19 + 56 - 56 / 2 = 47.
-            const noteCall = mockCtx.fillRect.mock.calls.find((args: number[]) => args[0] === 212.5);
-            expect(noteCall).toEqual([212.5, 47, 25, 28]);
+            // On whole pixels its left edge 212.5 and right edge 237.5 are 212 and 237.
+            const noteCall = mockCtx.fillRect.mock.calls.find((args: number[]) => args[0] === 212);
+            expect(noteCall).toEqual([212, 47, 25, 28]);
         });
     });
 
@@ -409,7 +410,8 @@ describe('drawClip (Coordinate Conventions)', () => {
             ];
             const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.96, midiNotes });
 
-            expect(full(drawn(clip, 0, 20))[0]).toEqual(bar(21.2, 80));
+            // It starts 21.2 px in, so on the pixel at 21.
+            expect(full(drawn(clip, 0, 20))[0]).toEqual(bar(21, 80));
         });
 
         it('blends a note in over the pixel above the crowded gap', () => {
@@ -528,7 +530,8 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             expect(drawn(clip({ midiNotes }))).toEqual([
                 expect.objectContaining(standing(noteArea.contentHeight)),
-                expect.objectContaining(standing((64 / 127) * noteArea.contentHeight)),
+                // 64/127 of 56 is 28.2 px, drawn as 28 whole ones.
+                expect.objectContaining(standing(28)),
                 expect.objectContaining(standing(noteArea.contentHeight)),
             ]);
         });
@@ -550,7 +553,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             const band = {
                 top: expect.closeTo(foot - mean, 0),
                 height: expect.closeTo(mean, 0),
-                alpha: 0.2,
+                alpha: 0.76,
             };
 
             const near = drawn(clip({ midiNotes }));
@@ -561,14 +564,26 @@ describe('drawClip (Coordinate Conventions)', () => {
             );
         });
 
+        // Starts 2 px apart, notes blending in at half strength over a band of 1.5 px bars.
+        it.each([0, 4])('gives a drum band the share its bars cover, from beat %d', (viewportStartBeat) => {
+            const midiNotes = Array.from({ length: 100 }, (_unused, index) => ({
+                ...note(`hat-${index}`, 42, index * 0.08, 127),
+                duration: 0.04,
+            }));
+
+            const alphas = new Set(drawn(clip({ midiNotes }), viewportStartBeat).map((shape) => shape.alpha));
+
+            expect([...alphas].sort()).toEqual([0.375, 0.5]);
+        });
+
         it('leaves a melodic clip on its pitch rows, whatever the velocities', () => {
             const midiNotes = [note('low', 36, 0, 1), note('high', 48, 2, 127)];
 
             const [low, high] = drawn(clip({ midiNotes, drumNotes: false }));
 
-            expect(low?.height).toBeCloseTo(noteArea.contentHeight / 13, 6);
-            expect(high?.height).toBeCloseTo(noteArea.contentHeight / 13, 6);
-            expect((low?.top ?? 0) - (high?.top ?? 0)).toBeCloseTo((noteArea.contentHeight * 12) / 13, 6);
+            // Thirteen rows of 4.3 px in the area from 19 to 75, on whole pixels.
+            expect([low?.top, low?.height]).toEqual([71, 4]);
+            expect([high?.top, high?.height]).toEqual([19, 4]);
         });
     });
 

@@ -1154,6 +1154,7 @@ describe('buildTimelineRenderModel — clip mapping', () => {
 
     it.each([
         ['builtin-drum-kit', true],
+        ['toaster', true],
         ['builtin-synth', false],
     ])('carries note velocities and marks every clip of a track on %s as drum notes: %s', (type, drum) => {
         seedStores({

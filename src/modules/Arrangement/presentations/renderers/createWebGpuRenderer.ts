@@ -13,8 +13,6 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
-    SELECTED_ROW_LINE_ALPHA,
-    SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_ROW_HEIGHT,
@@ -124,18 +122,6 @@ const MAX_LABELS = MAX_LANE_LABELS + MAX_CLIP_LABELS;
 
 type FrameSize = { width: number; height: number; dpr: number };
 
-/** The lines on a selected row, on whole device pixels. */
-function drawSelectedRowLines(
-    batch: QuadBatch,
-    palette: TimelinePalette,
-    { width, top, bottom, dpr }: { width: number; top: number; bottom: number; dpr: number }
-): void {
-    const thickness = Math.max(1, Math.round(SELECTED_ROW_LINE_CSS_PX * dpr));
-    for (const y of [Math.round(top), Math.round(bottom) - thickness]) {
-        batch.rect(0, y, width, y + thickness, palette.textTertiary.rgba, SELECTED_ROW_LINE_ALPHA);
-    }
-}
-
 /** Row backgrounds, row lines and the names that belong to a lane rather than a clip. */
 function drawRows(
     batch: QuadBatch,
@@ -159,11 +145,7 @@ function drawRows(
         const widthCss = width / dpr;
 
         batch.rect(0, top, width, bottom, isFolder ? palette.folderLane.rgba : palette.lane.rgba);
-        if (track.id === model.selectedTrackId) {
-            drawSelectedRowLines(batch, palette, { width, top, bottom, dpr });
-        } else {
-            batch.rect(0, bottom - dpr, width, bottom, palette.rowLine.rgba);
-        }
+        batch.rect(0, bottom - dpr, width, bottom, palette.rowLine.rgba);
 
         if (track.id === hintTrackId) {
             const baseline = topCss + track.height / 2 + 4;

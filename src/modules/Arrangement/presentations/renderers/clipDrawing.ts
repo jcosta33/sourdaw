@@ -45,6 +45,7 @@ import {
     SELECTION_RING_CSS_PX,
     waveformGeometry,
 } from './clipAppearance';
+import { endDevicePixel, firstDevicePixel } from './devicePixels';
 import { CLIP_LABEL_FONT, computeClipLabelLayout, fitClipLabel, GENERATING_LABEL_FONT } from './clipLabel';
 import { type ClipInk, readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
@@ -444,17 +445,16 @@ const drawMidiNotePreview = (
     const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
 
     if (!isInline) {
-        const devicePixelsPerUnit = window.devicePixelRatio || 1;
-        forEachMidiPreviewShape(
-            clip,
-            frame,
-            pitches,
-            { visibleBeats, devicePixelsPerUnit },
-            (x, y, width, height, strength) => {
-                ctx.globalAlpha = alpha * strength;
-                ctx.fillRect(x, y, width, height);
-            }
-        );
+        const dpr = window.devicePixelRatio || 1;
+        forEachMidiPreviewShape(clip, frame, pitches, { visibleBeats }, (x, y, width, height, strength) => {
+            const left = firstDevicePixel(x * dpr);
+            const right = endDevicePixel(left, (x + width) * dpr);
+            // The canvas is translated by the scroll, so pixels are counted from there.
+            const top = firstDevicePixel((y - model.scrollY) * dpr);
+            const bottom = endDevicePixel(top, (y + height - model.scrollY) * dpr);
+            ctx.globalAlpha = alpha * strength;
+            ctx.fillRect(left / dpr, top / dpr + model.scrollY, (right - left) / dpr, (bottom - top) / dpr);
+        });
         ctx.globalAlpha = alpha;
         return;
     }

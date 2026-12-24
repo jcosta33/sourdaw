@@ -2316,8 +2316,9 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
 
         const notes = note_rects(await render_midi(midi_model({ notes: clip.midiNotes })));
 
+        // A preview bar starts on the first pixel whose centre the law's edge reaches.
         expect(notes.map((rect) => [rect.x1, rect.y1])).toEqual(
-            expected.map(([x, y]) => [expect.closeTo(x, 3), expect.closeTo(y, 3)])
+            expected.map(([x, y]) => [expect.closeTo(Math.ceil(x - 0.5), 3), expect.closeTo(Math.ceil(y - 0.5), 3)])
         );
     });
 
@@ -2727,24 +2728,20 @@ describe('createWebGpuRenderer frame composition', () => {
     /** Where a quad sits and how opaque it is. */
     const box_of = ({ x1, y1, x2, y2, alpha }: DecodedRect) => [x1, y1, x2, y2, Math.round(alpha * 1000) / 1000];
 
-    it('marks a selected row with a top and a bottom line and leaves its ground as the lane', async () => {
+    it('draws a selected row as any other, with its ground and its row line and no more', async () => {
         const tracks = [track_of('a', 0, [clip_at('a', 0, 4)]), track_of('b', 1, [clip_at('b', 0, 4)])];
 
         const { rects } = await render(tracks, 96, { selectedTrackId: 'a' });
 
-        const { lane, rowLine, textTertiary, clipInk } = readTimelinePalette();
-        const lines = rects_in(rects, textTertiary.rgba, 0.35);
-        expect(lines.map(box_of)).toEqual([
-            [0, 0, 1600, 1, 0.35],
-            [0, 47, 1600, 48, 0.35],
-        ]);
-        // The other row alone keeps its row line.
+        const { lane, rowLine, textTertiary } = readTimelinePalette();
+        expect(rects_in(rects, textTertiary.rgba, 0.35)).toEqual([]);
         const rowLines = rects_in(rects, rowLine.rgba).filter((rect) => rect.x2 - rect.x1 === 1600);
-        expect(rowLines.map((rect) => [rect.y1, rect.y2])).toEqual([[95, 96]]);
+        expect(rowLines.map(box_of)).toEqual([
+            [0, 47, 1600, 48, 1],
+            [0, 95, 1600, 96, 1],
+        ]);
         const ground = rects_in(rects, lane.rgba).filter((rect) => rect.y1 === 0 && rect.y2 === 48);
         expect(ground).toHaveLength(1);
-        const body = rects.indexOf(rects_in(rects, clipInk('#336699', 'rest').edge.rgba)[0]!);
-        expect(Math.max(...lines.map((rect) => rects.indexOf(rect)))).toBeLessThan(body);
     });
 
     describe('transport loop range', () => {

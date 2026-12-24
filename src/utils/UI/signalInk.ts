@@ -21,13 +21,23 @@ function parseUnit(value: string): number {
     return value.endsWith('%') ? number / 100 : number;
 }
 
+// Both curves keep the sign, so a colour outside sRGB survives being parsed and mixed, as in CSS.
 function encodeChannel(linear: number): number {
-    const value = linear <= 0.0031308 ? 12.92 * linear : 1.055 * linear ** (1 / 2.4) - 0.055;
-    return Math.max(0, Math.min(1, value));
+    const size = Math.abs(linear);
+    const value = size <= 0.0031308 ? 12.92 * size : 1.055 * size ** (1 / 2.4) - 0.055;
+    return Math.sign(linear) * value;
 }
 
 function decodeChannel(value: number): number {
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    const size = Math.abs(value);
+    const linear = size <= 0.04045 ? size / 12.92 : ((size + 0.055) / 1.055) ** 2.4;
+    return Math.sign(value) * linear;
+}
+
+/** The colour as it can be drawn, every channel from 0 to 1. */
+export function clampRgba([red, green, blue, alpha]: Rgba): [number, number, number, number] {
+    const clamp = (channel: number): number => Math.max(0, Math.min(1, channel));
+    return [clamp(red), clamp(green), clamp(blue), clamp(alpha)];
 }
 
 function oklabToRgba({ lightness, a, b }: Oklab, alpha: number): Rgba {
@@ -62,7 +72,10 @@ function parseHex(digits: string): Rgba {
     return [red / 255, green / 255, blue / 255, alpha / 255];
 }
 
-/** Reads hex, `rgb()`/`rgba()` and `oklch()` colours; null for anything else. */
+/**
+ * Reads hex, `rgb()`/`rgba()` and `oklch()` colours; null for anything else. A colour outside sRGB
+ * keeps channels below 0 or above 1: clamp it where it is drawn.
+ */
 export function parseCssColor(color: string): Rgba | null {
     const oklch = OKLCH_PATTERN.exec(color);
     if (oklch) {
@@ -86,13 +99,14 @@ export function parseCssColor(color: string): Rgba | null {
     return null;
 }
 
-/** The colour's channels at the given alpha; an unparsable colour is a neutral grey. */
+/** The colour's drawable channels at the given alpha; an unparsable colour is a neutral grey. */
 export function colorToRgba(color: string, alpha = 1): [number, number, number, number] {
     const parsed = parseCssColor(color);
     if (!parsed) {
         return [UNPARSABLE_CHANNEL, UNPARSABLE_CHANNEL, UNPARSABLE_CHANNEL, alpha];
     }
-    return [parsed[0], parsed[1], parsed[2], alpha];
+    const [red, green, blue] = clampRgba(parsed);
+    return [red, green, blue, alpha];
 }
 
 /** `color-mix(in oklab, a weightOfA, b)`. */
@@ -112,17 +126,31 @@ export function scaleChroma(color: Rgba, factor: number): Rgba {
     return oklabToRgba({ lightness, a: a * factor, b: b * factor }, color[3]);
 }
 
+/** The distance between two colours in OKLab, times 100; about 2 is barely visible. */
+export function separationOklab(first: Rgba, second: Rgba): number {
+    const one = rgbaToOklab(first);
+    const other = rgbaToOklab(second);
+    return 100 * Math.hypot(one.lightness - other.lightness, one.a - other.a, one.b - other.b);
+}
+
+/** The colour with its OKLab lightness multiplied by `factor`. */
+export function scaleLightness(color: Rgba, factor: number): Rgba {
+    const { lightness, a, b } = rgbaToOklab(color);
+    return oklabToRgba({ lightness: lightness * factor, a, b }, color[3]);
+}
+
 /**
  * Brings a track colour into the lightness range where it reads as a signal on a near-black or
  * pale ground, keeping its hue. The stock palette is too dark to survive being mixed into the
- * background. Unparsable input is returned unchanged.
+ * background. A colour outside sRGB is lifted from its clamped form, which is the look sections,
+ * chords and markers have. Unparsable input is returned unchanged.
  */
 export function liftSignalColor(color: string): string {
     const parsed = parseCssColor(color);
     if (!parsed) {
         return color;
     }
-    const { lightness, a, b } = rgbaToOklab(parsed);
+    const { lightness, a, b } = rgbaToOklab(clampRgba(parsed));
     const lifted = Math.min(Math.max(lightness, SIGNAL_MIN_LIGHTNESS), SIGNAL_MAX_LIGHTNESS);
     const chroma = Math.hypot(a, b);
     const scale = lightness > 0 ? lifted / lightness : 1;

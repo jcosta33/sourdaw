@@ -39,6 +39,8 @@ const CROWDED_GAP_CSS_PX = 2.5;
 /** At this mean gap only the band and any long notes are drawn; one pixel above it only the notes. */
 const BAND_ONLY_GAP_CSS_PX = 1.5;
 const BAND_STRENGTH = 0.2;
+/** A drum band is as strong as the share of the gap its bars would cover, up to this. */
+const MAX_DRUM_BAND_STRENGTH = 0.76;
 /** Starts closer than this are one onset, not two crowded ones. */
 const SAME_ONSET_BEATS = 1e-6;
 const PITCH_COUNT = 128;
@@ -57,10 +59,7 @@ type SortedOnsets = { loopLength: number; offset: number; onsets: readonly Onset
 
 type Clip = { duration: number; loopLength: number; lastPass: number; cssPixelsPerBeat: number };
 
-export type MidiPreviewStyle = Pick<MidiNoteRectStyle, 'pixelScale' | 'visibleBeats'> & {
-    /** Device pixels per unit of the frame, for the edges of a band. */
-    devicePixelsPerUnit?: number;
-};
+export type MidiPreviewStyle = Pick<MidiNoteRectStyle, 'pixelScale' | 'visibleBeats'>;
 
 /** `strength` multiplies the clip's alpha. */
 type ShapeVisitor = (x: number, y: number, width: number, height: number, strength: number) => void;
@@ -167,56 +166,62 @@ type Pitch = {
     to: number;
     meanGap: number;
     longest: number;
-    devicePixelsPerUnit: number;
     shortestDrumNote: number;
-    /** The mean height of the pitch's drum notes, which its bands take. */
-    drumBandHeight: number;
+    band: Band;
     visit: ShapeVisitor;
 };
 
-/** The mean drum height of one pitch's notes, over the same notes `measurePitch` measures. */
-function meanDrumHeight(
+/** How a pitch's bands look: the height a drum band stands at, and how strong a band is drawn. */
+type Band = { drumHeight: number; strength: number };
+
+const MELODIC_BAND: Band = { drumHeight: 0, strength: BAND_STRENGTH };
+
+/**
+ * A drum pitch's band takes the mean height of its notes, and the share of the mean gap their bars
+ * cover. Both come from the notes `measurePitch` measures, so scrolling does not change them.
+ */
+function measureDrumBand(
     clip: Clip,
     onsets: readonly Onset[],
     from: number,
     to: number,
     frame: InlineMidiFrame,
-    shortestDrumNote: number
-): number {
-    if (shortestDrumNote === 0) {
-        return 0;
-    }
-    let sum = 0;
+    shortestDrumNote: number,
+    narrowestBarCssPx: number,
+    meanGap: number
+): Band {
+    let heights = 0;
+    let barWidths = 0;
     let count = 0;
     for (let index = from; index < to; index++) {
         const onset = onsets[index]!;
         if (clip.loopLength === 0 && !isDrawn(clip, onset.note, onset.start)) {
             continue;
         }
-        sum += resolveDrumNoteHeight(frame, shortestDrumNote, onset.note.velocity);
+        heights += resolveDrumNoteHeight(frame, shortestDrumNote, onset.note.velocity);
+        barWidths += Math.max(onset.note.duration * clip.cssPixelsPerBeat, narrowestBarCssPx);
         count += 1;
     }
-    return count === 0 ? 0 : sum / count;
+    return {
+        drumHeight: heights / count,
+        strength: Math.min(barWidths / count / meanGap, MAX_DRUM_BAND_STRENGTH),
+    };
 }
 
-/** One flat shape from a run's first start to its last start plus the mean gap, on device pixels. */
+/** One flat shape from a run's first start to its last start plus the mean gap. */
 function visitBand(pitch: Pitch, noteStrength: number, runStart: number, lastStart: number): void {
-    const { clip, layout, meanGap, devicePixelsPerUnit, visit } = pitch;
+    const { clip, layout, meanGap, band, visit } = pitch;
     const { frame } = layout;
-    const snap = (value: number) => Math.round(value * devicePixelsPerUnit) / devicePixelsPerUnit;
-    const smallest = 1 / devicePixelsPerUnit;
     const end = Math.min(clip.duration, lastStart + meanGap / clip.cssPixelsPerBeat);
-    const left = snap(frame.x + (Math.max(0, runStart) / clip.duration) * frame.width);
-    const right = Math.max(left + smallest, snap(frame.x + (end / clip.duration) * frame.width));
-    let rowTop = resolveMidiRowTop(layout, pitch.onsets[pitch.from]!.note.pitch);
-    let rowFoot = rowTop + resolveMidiRowHeight(layout);
+    const left = frame.x + (Math.max(0, runStart) / clip.duration) * frame.width;
+    const right = frame.x + (end / clip.duration) * frame.width;
+    let top = resolveMidiRowTop(layout, pitch.onsets[pitch.from]!.note.pitch);
+    let foot = top + resolveMidiRowHeight(layout);
     if (pitch.shortestDrumNote > 0) {
-        rowFoot = frame.contentTop + frame.contentHeight;
-        rowTop = rowFoot - pitch.drumBandHeight;
+        foot = frame.contentTop + frame.contentHeight;
+        top = foot - band.drumHeight;
     }
-    const top = snap(rowTop);
-    const bottom = Math.max(top + smallest, snap(rowFoot));
-    visit(left, top, right - left, bottom - top, BAND_STRENGTH * (1 - noteStrength));
+    visit(left, top, right - left, foot - top, band.strength * (1 - noteStrength));
 }
 
 /**
@@ -334,7 +339,7 @@ export function forEachMidiPreviewShape(
     clip: PreviewClip,
     frame: InlineMidiFrame,
     window: MidiPitchWindow,
-    { pixelScale = 1, devicePixelsPerUnit = 1, visibleBeats }: MidiPreviewStyle,
+    { pixelScale = 1, visibleBeats }: MidiPreviewStyle,
     visit: ShapeVisitor
 ): void {
     const duration = clip.endBeat - clip.startBeat;
@@ -370,20 +375,12 @@ export function forEachMidiPreviewShape(
         crowdedGapByPitch[pitch] = meanGap;
         if (meanGap > 0) {
             crowded = true;
-            const drumBandHeight = meanDrumHeight(shape, onsets, from, to, frame, shortestDrumNote);
-            const run = {
-                clip: shape,
-                layout,
-                onsets,
-                from,
-                to,
-                meanGap,
-                longest,
-                devicePixelsPerUnit,
-                shortestDrumNote,
-                drumBandHeight,
-                visit,
-            };
+            let band = MELODIC_BAND;
+            if (shortestDrumNote > 0) {
+                const narrowestBar = layout.minWidth / pixelScale;
+                band = measureDrumBand(shape, onsets, from, to, frame, shortestDrumNote, narrowestBar, meanGap);
+            }
+            const run = { clip: shape, layout, onsets, from, to, meanGap, longest, shortestDrumNote, band, visit };
             const noteStrength = Math.min(Math.max(meanGap - BAND_ONLY_GAP_CSS_PX, 0), 1);
             const long = noteLengthStrength(shape, longest) > 0;
             if (noteStrength === 0 && !open && !long && shape.loopLength > 0) {

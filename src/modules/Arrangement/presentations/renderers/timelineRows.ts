@@ -16,9 +16,6 @@ export function findEmptyHintTrackId(tracks: readonly TrackRenderModel[]): strin
     return track?.id ?? null;
 }
 
-/** A selected row keeps its ground and is marked by a line along its top and along its bottom. */
-export const SELECTED_ROW_LINE_ALPHA = 0.35;
-export const SELECTED_ROW_LINE_CSS_PX = 1;
 export const TAKE_ROW_HEIGHT = 16;
 export const TAKE_FILL_ALPHA = { selected: 0.08, unselected: 0.03 };
 export const TAKE_BORDER_ALPHA = { selected: 0.2, unselected: 0.08 };

@@ -95,6 +95,25 @@ describe('resolveMidiPitchWindow', () => {
     });
 });
 
+describe('the narrowest note bar', () => {
+    it.each([
+        { inline: false, pixelScale: 1, width: 1.5 },
+        { inline: false, pixelScale: 2, width: 3 },
+        { inline: true, pixelScale: 1, width: 2 },
+    ])('is $width px when inline is $inline at $pixelScale device px to one', ({ inline, pixelScale, width }) => {
+        const clip = { startBeat: 0, endBeat: 1000, midiNotes: [note('short', 60, 0, 0.001)] };
+        const frame = resolveMidiClipFrame(inline, 0, 100 * pixelScale, 0, 80 * pixelScale, pixelScale);
+        const pitches = resolveMidiPitchWindow(clip.midiNotes, inline, frame.contentHeight);
+        const widths: number[] = [];
+
+        forEachMidiNoteRect(clip, frame, pitches, { inline, pixelScale }, (_note, _x, _y, barWidth) => {
+            widths.push(barWidth);
+        });
+
+        expect(widths).toEqual([width]);
+    });
+});
+
 describe('resolveMidiClipFrame', () => {
     // A row of 80 at y 100: the clip spans 101 to 178 in CSS px, the inline note area 102 to 178.
     it.each([1, 2])('stops a closed preview 3 px above the clip bottom at %d device px to one', (scale) => {
