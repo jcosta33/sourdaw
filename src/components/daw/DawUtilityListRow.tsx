@@ -25,7 +25,7 @@ export const DawUtilityListRow = ({
     endSlot,
     onPress,
     active = false,
-    dimmed = false,
+    dimmed,
     className,
     titleClassName,
     subtitleClassName,

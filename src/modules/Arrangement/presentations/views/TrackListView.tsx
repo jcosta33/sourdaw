@@ -220,8 +220,6 @@ export const TrackListView = ({
             event.preventDefault();
             if (currentIndex < visibleTracks.length - 1) {
                 selectTrack(visibleTracks[currentIndex + 1]!.id);
-            } else if (currentIndex === -1 && visibleTracks.length > 0) {
-                selectTrack(visibleTracks[0]!.id);
             }
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();

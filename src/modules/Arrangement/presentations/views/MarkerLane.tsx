@@ -46,6 +46,26 @@ const MARKER_LINE_WIDTH = 2;
 
 const defaultMarkerState: MarkerStoreState = { markers: [], sections: [] };
 
+/**
+ * The room a marker's label has before the next marker's line, which never takes this marker's own,
+ * and whether its name is shown there. A label being edited is not held back.
+ */
+function fitMarkerLabel(
+    orderedBeats: readonly number[],
+    beat: number,
+    { pixelsPerBeat, scrollX }: { pixelsPerBeat: number; scrollX: number },
+    isEditing: boolean
+): { room: number | undefined; showsName: boolean } {
+    const nextBeat = orderedBeats.find((candidate) => candidate > beat);
+    if (nextBeat === undefined || isEditing) {
+        return { room: undefined, showsName: true };
+    }
+    const left = beat * pixelsPerBeat - scrollX;
+    const nextLeft = Math.max(0, nextBeat * pixelsPerBeat - scrollX);
+    const room = Math.max(MARKER_LINE_WIDTH, nextLeft - Math.max(0, left) - MARKER_LABEL_CLEARANCE);
+    return { room, showsName: room >= MIN_NAMED_MARKER_WIDTH };
+}
+
 export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactElement => {
     const markerState = useStore(markerStore, defaultMarkerState);
 
@@ -228,14 +248,8 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                 }
 
                 const isEditing = editing?.markerId === marker.id;
-                // The label ends before the next marker's line, which never takes this marker's own.
-                const nextBeat = orderedBeats.find((beat) => beat > displayBeat);
-                let room: number | undefined;
-                if (nextBeat !== undefined && !isEditing) {
-                    const nextLeft = Math.max(0, nextBeat * pixelsPerBeat - scrollX);
-                    room = Math.max(MARKER_LINE_WIDTH, nextLeft - Math.max(0, left) - MARKER_LABEL_CLEARANCE);
-                }
-                const showsName = room === undefined || room >= MIN_NAMED_MARKER_WIDTH;
+                const view = { pixelsPerBeat, scrollX };
+                const { room, showsName } = fitMarkerLabel(orderedBeats, displayBeat, view, isEditing);
 
                 return (
                     <Row

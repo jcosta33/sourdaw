@@ -51,20 +51,20 @@ const readRulerInk = (): RulerInk => ({
 /** False while the stylesheet is still loading, so the fallback colour is never kept. */
 const isStyled = (ink: RulerInk): boolean => !Object.values(ink).includes(UNSTYLED_TOKEN_COLOR);
 
-function drawLine(ctx: CanvasRenderingContext2D, x: number, fromY: number, toY: number, color: string): void {
+/** A grid line from `fromY` to the foot of the ruler. */
+function drawLine(ctx: CanvasRenderingContext2D, x: number, fromY: number, color: string): void {
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, fromY);
-    ctx.lineTo(x, toY);
+    ctx.lineTo(x, BEAT_RULER_HEIGHT);
     ctx.stroke();
 }
 
 function drawTimelineGrid(
     ctx: CanvasRenderingContext2D,
     grid: ReturnType<typeof getTimelineRulerGrid>,
-    viewportStartBeat: number,
-    pixelsPerBeat: number,
+    { viewportStartBeat, pixelsPerBeat }: { viewportStartBeat: number; pixelsPerBeat: number },
     ink: RulerInk
 ): void {
     const h = BEAT_RULER_HEIGHT;
@@ -74,7 +74,7 @@ function drawTimelineGrid(
         const barX = (piece.startBeat - viewportStartBeat) * pixelsPerBeat;
         const barPixels = piece.nominalBeats * pixelsPerBeat;
         const labelEvery = barPixels < 40 ? Math.ceil(40 / barPixels) : 1;
-        drawLine(ctx, barX, 0, h, isStrongBarLine(bar, barPixels) ? ink.barLine : ink.beatLine);
+        drawLine(ctx, barX, 0, isStrongBarLine(bar, barPixels) ? ink.barLine : ink.beatLine);
         if (bar % labelEvery === 0 && bar >= 0) {
             ctx.fillStyle = bar % 4 === 0 ? ink.strongLabel : ink.label;
             ctx.fillText(String(piece.bar), barX + 3, 11);
@@ -86,7 +86,7 @@ function drawTimelineGrid(
             const beatX = (tick.beat - viewportStartBeat) * pixelsPerBeat;
             const isHalf = tick.index === Math.floor(piece.numerator / 2);
             const tickH = isHalf ? 7 : 4;
-            drawLine(ctx, beatX, h - tickH, h, isHalf ? ink.barLine : ink.beatLine);
+            drawLine(ctx, beatX, h - tickH, isHalf ? ink.barLine : ink.beatLine);
         }
     }
 }
@@ -184,7 +184,7 @@ export const BeatRulerBar = (): React.ReactElement => {
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawTimelineGrid(ctx, grid, viewportStartBeat, pixelsPerBeat, ink);
+        drawTimelineGrid(ctx, grid, { viewportStartBeat, pixelsPerBeat }, ink);
 
         // The only playhead head; the line snaps to device pixels as the lanes' line below it does.
         const phX = Math.round((playhead - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
