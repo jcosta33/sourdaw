@@ -77,6 +77,7 @@ function prepareAction(action: StripSilenceAction): StripSilencePlanResolution {
 }
 
 export const handleStripSilence = createHandler<'stripSilence'>({
+    canReportConflict: true,
     validateSessionEntry: isStripSilenceSessionEntry,
     validateMaterializedCommandArguments: isMaterializedStripSilencePayload,
     materializeCommandArguments: (action) => {
@@ -95,9 +96,10 @@ export const handleStripSilence = createHandler<'stripSilence'>({
         if (resolution.status === 'refused') {
             return { status: 'conflict', reason: STALE_PLAN_REASON };
         }
-        return toHandlerExecutionResult(
-            restoreStripSilenceState({ expected: resolution.plan.previous, replacement: resolution.plan.next })
-        );
+        if (restoreStripSilenceState({ expected: resolution.plan.previous, replacement: resolution.plan.next })) {
+            return { status: 'written' };
+        }
+        return { status: 'conflict', reason: STALE_PLAN_REASON };
     },
     describe: (action) => {
         const resolution = prepareAction(action);

@@ -238,8 +238,69 @@ describe('handleSplitClip', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and reports conflicts', () => {
         expect(handleSplitClip.undoable).toBe(true);
         expect(handleSplitClip.requiresAbortCompensation).toBe(false);
+        expect(handleSplitClip.canReportConflict).toBe(true);
+    });
+
+    it('refuses execute with conflict when a described MIDI clip diverges before execute', () => {
+        const emptyMidi = {
+            notes: { present: false, value: [] },
+            controlChanges: { present: false, value: [] },
+            pitchBends: { present: false, value: [] },
+        };
+        const leftClip: Clip = {
+            id: 'c-midi',
+            trackId: 't1',
+            name: 'Keys',
+            startBeat: 0,
+            endBeat: 8,
+            type: 'midi',
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#000000',
+            locked: false,
+            muted: false,
+        };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [leftClip] })],
+            selectedTrackId: null,
+        });
+        mocks.prepareClipSplit.mockReturnValue({
+            adjustedMediaSplit: 4,
+            previous: {
+                trackId: 't1',
+                leftClip,
+                rightClip: null,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            next: {
+                trackId: 't1',
+                leftClip: { ...leftClip, name: 'Keys (L)', endBeat: 4 },
+                rightClip: { ...leftClip, id: 'right-clip', name: 'Keys (R)', startBeat: 4 },
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            },
+            rightClipId: 'right-clip',
+            targetNoteIds: [],
+        });
+
+        const action: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'c-midi', beat: 4 },
+        };
+        handleSplitClip.describe(action);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1', clips: [{ ...leftClip, name: 'Peer Renamed' }] })],
+            selectedTrackId: null,
+        });
+
+        expect(handleSplitClip.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.splitClip).not.toHaveBeenCalled();
     });
 });

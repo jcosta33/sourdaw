@@ -61,6 +61,7 @@ function prepareAction(action: GlueClipsAction): GluePlanResolution {
 }
 
 export const handleGlueClips = createHandler<'glueClips'>({
+    canReportConflict: true,
     materializeCommandArguments: (action) => {
         prepareAction(action);
     },
@@ -72,9 +73,10 @@ export const handleGlueClips = createHandler<'glueClips'>({
         if (resolution.status === 'refused') {
             return { status: 'conflict', reason: STALE_PLAN_REASON };
         }
-        return toHandlerExecutionResult(
-            restoreClipGlueState({ expected: resolution.plan.previous, replacement: resolution.plan.next })
-        );
+        if (restoreClipGlueState({ expected: resolution.plan.previous, replacement: resolution.plan.next })) {
+            return { status: 'written' };
+        }
+        return { status: 'conflict', reason: STALE_PLAN_REASON };
     },
     describe: (action) => {
         const resolution = prepareAction(action);

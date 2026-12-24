@@ -21,6 +21,8 @@ import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection
 
 type ReverseClipAction = Extract<AppAction, { type: 'reverseClip' }>;
 
+const capturedSourceBufferIds = new WeakMap<object, string>();
+
 function findAudioClip(clipId: string) {
     for (const track of getTrackStoreState()?.tracks ?? []) {
         const clip = track.clips.find((candidate) => candidate.id === clipId);
@@ -76,6 +78,10 @@ function findRefusal(action: ReverseClipAction): string | null {
     }
     if (clip.type !== 'audio' || !clip.audioBufferId) {
         return `Clip "${clipId}" is not an audio clip with audio to reverse`;
+    }
+    const capturedBufferId = capturedSourceBufferIds.get(action);
+    if (capturedBufferId !== undefined && clip.audioBufferId !== capturedBufferId) {
+        return `Clip "${clipId}" audio source has changed`;
     }
     return findWriteProtectionRefusal({ clipIds: [clipId] }) ?? findAudioRefusal(clip, action.payload.reversedBufferId);
 }
@@ -168,28 +174,47 @@ function buildReverseRestorePayloads(input: {
 }
 
 export const handleReverseClip = createHandler<'reverseClip'>({
+    canReportConflict: true,
     batchExecution: 'singleton',
     admitForwardDispatch: admitWriteTargets((action: ReverseClipAction) => ({ clipIds: [action.payload.clipId] })),
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
+    compensationRefusalReason: findRefusal,
     validateSessionEntry: isReverseClipSessionEntry,
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const bufferRefusal = findReversedBufferIdRefusal(alpha.payload.reversedBufferId, getTrackStoreState());
         if (bufferRefusal !== null) {
             return { status: 'conflict', reason: bufferRefusal };
         }
+        const capturedBufferId = capturedSourceBufferIds.get(alpha);
+        if (capturedBufferId !== undefined) {
+            const clip = findAudioClip(alpha.payload.clipId);
+            if (!clip || clip.audioBufferId !== capturedBufferId) {
+                return { status: 'conflict' };
+            }
+        }
         const didWrite = reverseClip(alpha.payload.clipId, alpha.payload.reversedBufferId);
+        if (!didWrite && (capturedBufferId !== undefined || context?.replaysRecordedHistory === true)) {
+            return { status: 'conflict' };
+        }
         return toHandlerExecutionResult(didWrite);
     },
-    describe: (alpha) => {
+    describe: (alpha, context) => {
         const clip = findAudioClip(alpha.payload.clipId);
         const reversedBufferId = alpha.payload.reversedBufferId;
         if (!clip || clip.type !== 'audio' || !clip.audioBufferId || !reversedBufferId) {
+            capturedSourceBufferIds.delete(alpha);
             return { label: 'Reverse clip', inverseAction: null };
         }
         const reversed = resolveReversedSource(clip);
         if (reversed.audioSource === null) {
+            capturedSourceBufferIds.delete(alpha);
             return { label: 'Reverse clip', inverseAction: null };
+        }
+        if ((context?.actionIndex ?? 0) === 0) {
+            capturedSourceBufferIds.set(alpha, clip.audioBufferId);
+        } else {
+            capturedSourceBufferIds.delete(alpha);
         }
         const { inversePayload, redoPayload } = buildReverseRestorePayloads({
             clip,

@@ -171,8 +171,35 @@ describe('handleCrossfadeClips', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and reports conflicts', () => {
         expect(handleCrossfadeClips.undoable).toBe(true);
+        expect(handleCrossfadeClips.canReportConflict).toBe(true);
+    });
+
+    it('refuses execute when a described crossfade target diverges before execute runs', () => {
+        const action = {
+            type: 'crossfadeClips' as const,
+            payload: { clipAId: 'c1', clipBId: 'c2', durationBeats: 1 },
+        };
+        const description = handleCrossfadeClips.describe(action);
+        expect(description.inverseAction).not.toBeNull();
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    clips: [
+                        ClipDummy.create({ id: 'c1', startBeat: 0, endBeat: 5, fadeInBeats: 0, fadeOutBeats: 0 }),
+                        ClipDummy.create({ id: 'c2', startBeat: 4, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        });
+
+        expect(handleCrossfadeClips.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleCrossfadeClips.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.crossfadeClips).not.toHaveBeenCalled();
     });
 
     it('atomically restores both clip snapshots when compensation expectations still match', () => {

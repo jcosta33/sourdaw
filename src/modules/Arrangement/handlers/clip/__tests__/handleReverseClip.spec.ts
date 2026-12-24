@@ -1067,5 +1067,18 @@ describe('handleReverseClip', () => {
 
             expect(handleReverseClip.describe(action, context)).toEqual({ label: 'Reverse clip', inverseAction: null });
         });
+
+        it('reports conflicts and refuses execute when audioBufferId diverges after describe', () => {
+            expect(handleReverseClip.canReportConflict).toBe(true);
+            seed({});
+            handleReverseClip.describe(action, context);
+            seed({ audioBufferId: 'buffer-peer' });
+
+            expect(handleReverseClip.compensationRefusalReason?.(action, context)).toBe(
+                'Clip "c1" audio source has changed'
+            );
+            expect(handleReverseClip.execute(action)).toEqual({ status: 'conflict' });
+            expect(mocks.reverseClip).not.toHaveBeenCalled();
+        });
     });
 });

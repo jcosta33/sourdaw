@@ -1,19 +1,102 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
+import { clampClipGain } from '../../transformers/clampClipGain';
 import { getClipNormalizationTargetGain } from '../../useCases/clipEditing/getClipNormalizationTargetGain';
 import { normalizeClip } from '../../useCases/clipEditing/normalizeClip';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+type NormalizeClipAction = Extract<AppAction, { type: 'normalizeClip' }>;
+
+type CapturedNormalization = { expectedGain: number; targetGain: number };
+
+const capturedNormalizations = new WeakMap<object, CapturedNormalization>();
+
+function findClipWithOwner(clipId: string) {
+    for (const track of getTrackStoreState()?.tracks ?? []) {
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return { track, clip };
+        }
+    }
+    return undefined;
+}
+
+function findNormalizeRefusal(action: NormalizeClipAction): string | null {
+    const { clipId, mode, targetDb } = action.payload;
+    const owner = findClipWithOwner(clipId);
+    if (!owner) {
+        return `Clip "${clipId}" does not exist`;
+    }
+    const { track, clip } = owner;
+    if (clip.type !== 'audio' || !clip.audioBufferId) {
+        return `Clip "${clipId}" is not an audio clip with audio to normalize`;
+    }
+    if (track.frozen === true) {
+        return `Track "${track.id}" is frozen`;
+    }
+    if (clip.locked === true) {
+        return `Clip "${clipId}" is locked`;
+    }
+    const targetGain = getClipNormalizationTargetGain(clipId, mode, targetDb);
+    if (targetGain === null) {
+        return `Unable to compute normalization gain for clip "${clipId}"`;
+    }
+    const captured = capturedNormalizations.get(action);
+    if (
+        captured !== undefined &&
+        (!Object.is(clip.gain, captured.expectedGain) || !Object.is(targetGain, captured.targetGain))
+    ) {
+        return `Clip "${clipId}" gain has changed`;
+    }
+    return null;
+}
+
+function normalizeClipLabel(payload: NormalizeClipAction['payload']): string {
+    const mode = payload.mode ?? 'peak';
+    if (mode === 'peak') {
+        return `Normalize clip ${payload.clipId} using peak measurement`;
+    }
+    const targetDb = payload.targetDb ?? -14;
+    if (mode === 'lufs') {
+        return `Normalize clip ${payload.clipId} to ${targetDb} LUFS`;
+    }
+    return `Normalize clip ${payload.clipId} to ${targetDb} dB RMS`;
+}
+
 export const handleNormalizeClip = createHandler<'normalizeClip'>({
-    execute: (alpha) => {
+    canReportConflict: true,
+    validate: (action) => findNormalizeRefusal(action) === null,
+    validationRefusalReason: findNormalizeRefusal,
+    compensationRefusalReason: findNormalizeRefusal,
+    execute: (alpha, context) => {
+        const captured = capturedNormalizations.get(alpha);
+        if (captured !== undefined) {
+            const clip = findClipWithOwner(alpha.payload.clipId)?.clip;
+            const targetGain = getClipNormalizationTargetGain(
+                alpha.payload.clipId,
+                alpha.payload.mode,
+                alpha.payload.targetDb
+            );
+            if (!clip || !Object.is(clip.gain, captured.expectedGain) || !Object.is(targetGain, captured.targetGain)) {
+                return { status: 'conflict' };
+            }
+        }
         const didWrite = normalizeClip(alpha.payload.clipId, alpha.payload.mode, alpha.payload.targetDb);
+        if (!didWrite) {
+            if (
+                (captured !== undefined && !Object.is(captured.expectedGain, captured.targetGain)) ||
+                context?.replaysRecordedHistory === true
+            ) {
+                return { status: 'conflict' };
+            }
+            return { status: 'no-write' };
+        }
         return toHandlerExecutionResult(didWrite);
     },
-    describe: (alpha) => {
-        const clip = getTrackStoreState()
-            ?.tracks.flatMap((track) => track.clips)
-            .find((candidate) => candidate.id === alpha.payload.clipId);
+    describe: (alpha, context) => {
+        const clip = findClipWithOwner(alpha.payload.clipId)?.clip;
         // Same computation `normalizeClip` uses to pick its write target gain — reusing it here,
         // before execute runs, lets the inverse carry the exact post-normalize gain as its replay
         // guard, so a stale replay refuses instead of silently overwriting a diverged gain.
@@ -22,29 +105,39 @@ export const handleNormalizeClip = createHandler<'normalizeClip'>({
             alpha.payload.mode,
             alpha.payload.targetDb
         );
-        const mode = alpha.payload.mode ?? 'peak';
-        let label: string;
-        if (mode === 'peak') {
-            label = `Normalize clip ${alpha.payload.clipId} using peak measurement`;
+        const label = normalizeClipLabel(alpha.payload);
+
+        if ((context?.actionIndex ?? 0) === 0 && clip && targetGain !== null) {
+            capturedNormalizations.set(alpha, { expectedGain: clip.gain, targetGain });
         } else {
-            const targetDb = alpha.payload.targetDb ?? -14;
-            if (mode === 'lufs') {
-                label = `Normalize clip ${alpha.payload.clipId} to ${targetDb} LUFS`;
-            } else {
-                label = `Normalize clip ${alpha.payload.clipId} to ${targetDb} dB RMS`;
-            }
+            capturedNormalizations.delete(alpha);
         }
 
-        return {
+        const description: {
+            label: string;
+            inverseAction: Extract<AppAction, { type: 'setClipGain' }> | null;
+            redoAction?: Extract<AppAction, { type: 'setClipGain' }>;
+        } = {
             label,
             inverseAction:
                 clip && targetGain !== null
                     ? {
                           type: 'setClipGain',
-                          payload: { clipId: alpha.payload.clipId, gain: clip.gain, expectedGain: targetGain },
+                          payload: {
+                              clipId: alpha.payload.clipId,
+                              gain: clampClipGain(clip.gain),
+                              expectedGain: targetGain,
+                          },
                       }
                     : null,
         };
+        if (clip && targetGain !== null) {
+            description.redoAction = {
+                type: 'setClipGain',
+                payload: { clipId: alpha.payload.clipId, gain: targetGain, expectedGain: clampClipGain(clip.gain) },
+            };
+        }
+        return description;
     },
     isNoop: (alpha) => {
         const targetGain = getClipNormalizationTargetGain(
@@ -52,9 +145,7 @@ export const handleNormalizeClip = createHandler<'normalizeClip'>({
             alpha.payload.mode,
             alpha.payload.targetDb
         );
-        const clip = getTrackStoreState()
-            ?.tracks.flatMap((track) => track.clips)
-            .find((candidate) => candidate.id === alpha.payload.clipId);
+        const clip = findClipWithOwner(alpha.payload.clipId)?.clip;
         return targetGain !== null && clip !== undefined && Object.is(clip.gain, targetGain);
     },
     undoable: true,

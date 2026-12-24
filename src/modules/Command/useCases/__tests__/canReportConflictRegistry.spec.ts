@@ -79,6 +79,7 @@ import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFi
 import { ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES } from './alternativePatternStretchRecordingConflictFixtures';
 import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
 import { BATCH_FEATURE_CONFLICT_FIXTURES } from './batchFeatureConflictFixtures';
+import { CLIP_PROCESSING_CONFLICT_FIXTURES } from './clipProcessingConflictFixtures';
 import { DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES } from './devicePresetTemplateConflictFixtures';
 import { MARKER_SCRATCH_PAD_CONFLICT_FIXTURES } from './markerScratchPadConflictFixtures';
 import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
@@ -94,8 +95,9 @@ import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 // types the fixtures below cover: the expectation is derived from the fixture
 // array, so a flag without a diverged fixture is unrepresentable and reds. A
 // handler routed through `toHandlerExecutionResult` (`no-write | written`) can
-// never refuse and must never carry the flag. A public union cannot advertise
-// safe stepping when only its audio route can refuse. Second, each fixture's `execute`
+// never refuse and must never carry the flag. A union action advertises safe
+// stepping only when every route it owns can refuse on divergence. Second, each
+// fixture's `execute`
 // genuinely refuses — returns `{ status: 'conflict' }` — against the diverged
 // live state it constructs. Mechanical adoption over the remaining
 // conflict-capable handlers is owned by a follow-up issue; extending the set
@@ -1968,6 +1970,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     },
     ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
     ...ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES,
+    ...CLIP_PROCESSING_CONFLICT_FIXTURES,
     ...AUTOMATION_CONFLICT_FIXTURES,
     ...BATCH_FEATURE_CONFLICT_FIXTURES,
     ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
@@ -2150,22 +2153,6 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
         // it can refuse (#2881). Shrinking the fixtures means the gate wedges
         // more than the set they name.
         expect(flagged).toEqual(FIXTURE_PROVEN_ACTION_TYPES);
-    });
-
-    it('keeps the public MIDI/audio slip union out of safe stepping while its captured audio route refuses', async () => {
-        const action = await createDivergedAudioSourceAction('slipClipContent');
-        const handler = getCommandHandler(action);
-        const midiAction: AppAction = {
-            type: 'slipClipContent',
-            payload: { clipId: 'clip-source', clipType: 'midi', offset: 0.7 },
-        };
-
-        expect(action.type).toBe('slipClipContent');
-        expect(action).toMatchObject({ payload: { clipType: 'audio' } });
-        expect(getCommandHandler(midiAction)).toBe(handler);
-        expect(handler?.canReportConflict).not.toBe(true);
-        expect(FIXTURE_PROVEN_ACTION_TYPES).not.toContain('slipClipContent');
-        expect(await handler?.execute(action)).toEqual({ status: 'conflict' });
     });
 
     it.each(CONFLICT_CAPABLE_FIXTURES)(

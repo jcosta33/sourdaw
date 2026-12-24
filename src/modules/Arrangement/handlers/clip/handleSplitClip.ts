@@ -19,6 +19,7 @@ import { preparedClipSplits } from '../../useCases/clipEditing/preparedClipSplit
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { splitClip } from '../../useCases/clipEditing/splitClip';
 import { reKeyedTakeLaneOwnersMatchStore } from '../../useCases/comping/reKeyedTakeLaneOwnersMatchStore';
+import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions/snapToZeroCrossing';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -119,7 +120,24 @@ function capturePreparedSplitSource(
     return source;
 }
 
+function midiSplitPlanMatchesLiveState(
+    plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>,
+    clipId: string
+): boolean {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const ownerTrack = tracks.find((track) => track.id === plan.previous.trackId);
+    const ownerClip = ownerTrack?.clips.find((candidate) => candidate.id === clipId);
+    const rightClipExists = tracks.some((track) => track.clips.some((clip) => clip.id === plan.rightClipId));
+    return (
+        ownerClip !== undefined &&
+        valuesEqual(ownerClip, plan.previous.leftClip) &&
+        !rightClipExists &&
+        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply')
+    );
+}
+
 export const handleSplitClip = createHandler<'splitClip'>({
+    canReportConflict: true,
     validateSessionEntry: (entry) => {
         if (!isSplitClipSessionEntry(entry)) {
             return false;
@@ -174,6 +192,9 @@ export const handleSplitClip = createHandler<'splitClip'>({
         if (audio && !source) {
             return { status: 'conflict' };
         }
+        if (plan && !audio && !midiSplitPlanMatchesLiveState(plan, action.payload.clipId)) {
+            return { status: 'conflict' };
+        }
         try {
             const written =
                 splitClip(
@@ -186,7 +207,7 @@ export const handleSplitClip = createHandler<'splitClip'>({
                 ) !== null;
             if (!written || (source && !source.captureWrittenState())) {
                 source?.validation.release();
-                if (source) {
+                if (source || plan !== undefined) {
                     return { status: 'conflict' };
                 }
                 return toHandlerExecutionResult(written);
