@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useRef } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { ValueField } from '#/components/daw/ValueField';
@@ -17,25 +17,19 @@ export const GlutenThenInto = ({
     patch,
     onChoose,
     onAmountChange,
+    onAmountPreview,
 }: {
     patch: GlutenPatch;
     /** A type, or null for no second stage. */
     onChoose: (topology: GlutenTopology | null) => void;
     /** 0 to 1, as the patch stores it. */
     onAmountChange: (amount: number) => void;
+    /** The amount while it is being dragged, to be heard and not yet written. */
+    onAmountPreview: (amount: number) => void;
 }): ReactElement => {
     const selectId = useId();
-    const selectRef = useRef<HTMLSelectElement>(null);
     const running = glutenBlendStage(patch);
     const firstStageReason = glutenStageTwoOptionGate({ patch, option: patch.topology }).explanation;
-
-    function changeAmount(percent: number): void {
-        // The field leaves with the stage, so focus moves to the menu before it goes.
-        if (percent === 0) {
-            selectRef.current?.focus();
-        }
-        onAmountChange(percent / 100);
-    }
 
     return (
         <div className="flex shrink-0 items-center gap-2">
@@ -45,7 +39,6 @@ export const GlutenThenInto = ({
             <GlutenControlReason reason={firstStageReason}>
                 {(reasonId) => (
                     <DawCompactSelect
-                        ref={selectRef}
                         id={selectId}
                         size="panel"
                         aria-describedby={reasonId}
@@ -68,15 +61,19 @@ export const GlutenThenInto = ({
                 <ValueField
                     ariaLabel="Second stage amount"
                     size="panel"
-                    value={Math.round(patch.blendAmount * 100)}
-                    min={0}
+                    // Kept unrounded, so an interrupted drag hands back the amount it started from.
+                    value={Number((patch.blendAmount * 100).toPrecision(12))}
+                    // Nothing in the menu is the way to off, so the field never takes its own stage away.
+                    min={1}
                     max={100}
                     step={1}
+                    fineStep={1}
                     unit="%"
                     // One drag is one edit, so it writes on release.
                     commitMode="release"
-                    onChange={changeAmount}
-                    onReset={() => changeAmount(0)}
+                    onPreview={(percent) => onAmountPreview(percent / 100)}
+                    onChange={(percent) => onAmountChange(percent / 100)}
+                    onReset={() => onAmountChange(1)}
                 />
             )}
         </div>

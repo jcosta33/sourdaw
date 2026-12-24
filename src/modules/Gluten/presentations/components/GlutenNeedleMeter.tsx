@@ -49,15 +49,18 @@ const GLOW_CLASS_NAME =
 
 /** Gain reduction on a needle. `grDb` is the engine's reading, zero or below. */
 export const GlutenNeedleMeter = ({ grDb, label }: { grDb: number; label: string }): ReactElement => {
-    const needleRef = useNeedleMotion(-grDb);
+    // A reading that is not a number would stick in the needle's motion, so it counts as no reduction.
+    const reading = Number.isFinite(grDb) ? grDb : 0;
+    const needleRef = useNeedleMotion(-reading);
     // Round to one decimal so the announced value matches the Grab readout.
-    const displayGrDb = Math.round(grDb * 10) / 10;
+    const displayGrDb = Math.round(reading * 10) / 10;
 
     return (
         <div
             role="meter"
             aria-label={label}
-            aria-valuemin={-30}
+            // Range allows up to 60 dB of reduction.
+            aria-valuemin={-60}
             aria-valuemax={0}
             aria-valuenow={displayGrDb}
             aria-valuetext={`${displayGrDb.toFixed(1)} dB of gain reduction`}
@@ -68,29 +71,32 @@ export const GlutenNeedleMeter = ({ grDb, label }: { grDb: number; label: string
                 FORCED_EDGE_CLASS_NAME
             )}
         >
-            <svg viewBox={`0 0 ${METER_WIDTH} ${METER_HEIGHT}`} aria-hidden="true" className="block size-full">
-                <path d={SCALE_ARC} fill="none" strokeWidth={1.2} className={SCALE_CLASS_NAME} />
-                <path
-                    data-slot="meter-hot"
-                    d={HOT_ARC}
-                    fill="none"
-                    strokeWidth={3}
-                    className="stroke-screen-scale-high forced-colors:stroke-[CanvasText]"
-                />
-                <path d={TICKS} fill="none" strokeWidth={1.2} className={SCALE_CLASS_NAME} />
-                {MARKS.map((mark) => (
-                    <text key={mark.db} x={mark.x} y={mark.y} textAnchor="middle" className={TEXT_CLASS_NAME}>
-                        {mark.db}
-                    </text>
-                ))}
-                <path
-                    ref={needleRef}
-                    data-slot="meter-needle"
-                    d={`M${METER_PIVOT_X} ${METER_PIVOT_Y}L${METER_PIVOT_X} 42`}
-                    transform={needleTransform(0)}
-                    strokeWidth={1.6}
-                    className="stroke-cap-pointer forced-colors:stroke-[CanvasText]"
-                />
+            <svg aria-hidden="true" className="block size-full">
+                <svg viewBox={`0 0 ${METER_WIDTH} ${METER_HEIGHT}`} width="100%" height="100%">
+                    <path d={SCALE_ARC} fill="none" strokeWidth={1.2} className={SCALE_CLASS_NAME} />
+                    <path
+                        data-slot="meter-hot"
+                        d={HOT_ARC}
+                        fill="none"
+                        strokeWidth={3}
+                        className="stroke-screen-scale-high forced-colors:stroke-[CanvasText]"
+                    />
+                    <path d={TICKS} fill="none" strokeWidth={1.2} className={SCALE_CLASS_NAME} />
+                    {MARKS.map((mark) => (
+                        <text key={mark.db} x={mark.x} y={mark.y} textAnchor="middle" className={TEXT_CLASS_NAME}>
+                            {mark.db}
+                        </text>
+                    ))}
+                    <path
+                        ref={needleRef}
+                        data-slot="meter-needle"
+                        d={`M${METER_PIVOT_X} ${METER_PIVOT_Y}L${METER_PIVOT_X} 42`}
+                        transform={needleTransform(0)}
+                        strokeWidth={1.6}
+                        className="stroke-cap-pointer forced-colors:stroke-[CanvasText]"
+                    />
+                </svg>
+                {/* Outside the scale's own box, so the name stays in the screen's corner however wide it is. */}
                 <text x={12} y={115} className={TEXT_CLASS_NAME}>
                     Reduction, dB
                 </text>

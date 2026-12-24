@@ -98,7 +98,7 @@ it, and touching either one afterwards overrides what Amount set. Use one or the
 | **Link**            | 0 to 100%             | 100%             | How much the two channels share one detector reading.                    |
 | **Look**            | 0 to 20 ms            | 0 ms             | Delays the audio so reduction starts before the transient.               |
 | **Then into**       | Nothing or a topology | Nothing          | The second compressor. See Then into, below.                             |
-| Second stage amount | 0 to 100%             | 100% once chosen | Blends in the second topology. Shown beside **Then into** while it runs. |
+| Second stage amount | 1 to 100%             | 100% once chosen | Blends in the second topology. Shown beside **Then into** while it runs. |
 | **Auto rel**        | On / Off              | On               | Adapts release to the material. VCA only.                                |
 | **Auto gain**       | On / Off              | Off              | Estimates makeup gain from Threshold and Ratio.                          |
 | **Delta**           | On / Off              | Off              | Monitors only what compression removed.                                  |

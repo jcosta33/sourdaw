@@ -6,6 +6,7 @@ import { Button } from '#/components/ui/button';
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch, type GlutenStyle, type GlutenTopology } from '../../models/GlutenPatch';
 import { glutenBlendStage, glutenControlGate, isGlutenStageTwoRaised } from '../../models/GlutenTopologyGating';
+import { commitGlutenStageTwoAmount } from '../../useCases/glutenParamBridge/commitGlutenStageTwoAmount';
 import { loadGlutenPatchWithAudio } from '../../useCases/glutenParamBridge/loadGlutenPatchWithAudio';
 import { raiseGlutenStageTwo } from '../../useCases/glutenParamBridge/raiseGlutenStageTwo';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
@@ -63,7 +64,10 @@ export const GlutenTypeRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                 <GlutenThenInto
                     patch={patch}
                     onChoose={chooseStageTwo}
-                    onAmountChange={(amount) => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendAmount, amount)}
+                    onAmountChange={(amount) => commitGlutenStageTwoAmount(deviceId, amount)}
+                    onAmountPreview={(amount) =>
+                        setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendAmount, amount, true)
+                    }
                 />
             </div>
             {skippedStageNotice === null ? null : (
