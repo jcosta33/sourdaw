@@ -63,13 +63,19 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
     );
     const childCountLabel = childCount === 1 ? '1 track' : `${String(childCount)} tracks`;
     const indentLevel = useStoreSelector(trackStore, (state) => getFolderIndentLevel(track, state?.tracks ?? []));
-    const indentStyle = indentLevel > 0 ? { paddingLeft: FOLDER_ROW_PADDING + FOLDER_INDENT_STEP * indentLevel } : {};
+    const indentStyle: CSSProperties & { '--track-indent-level'?: number } =
+        indentLevel > 0
+            ? {
+                  paddingLeft: FOLDER_ROW_PADDING + FOLDER_INDENT_STEP * indentLevel,
+                  '--track-indent-level': indentLevel,
+              }
+            : {};
 
     return (
         <TrackContextMenu track={track}>
             <div
                 className={cn(
-                    'track-row-ground relative flex shrink-0 items-center gap-[7px] pr-[9px] pl-3 select-none',
+                    'track-row-ground track-row-folder relative flex shrink-0 items-center gap-[7px] pr-[9px] pl-3 select-none',
                     getHiddenTrackRowClass(track.hidden)
                 )}
                 data-selected={isSelected ? true : undefined}
@@ -85,7 +91,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         event.stopPropagation();
                         toggleFolderCollapse(track.id);
                     }}
-                    className="-mx-[3.5px] size-5 shrink-0 text-text-tertiary"
+                    className="track-row-chevron -mx-[3.5px] size-5 shrink-0 text-text-tertiary"
                 >
                     {track.collapsed ? (
                         <ChevronRight className="size-[13px]" aria-hidden="true" />
@@ -93,7 +99,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         <ChevronDown className="size-[13px]" aria-hidden="true" />
                     )}
                 </Button>
-                <span className="min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary">
+                <span className="track-row-title min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary">
                     {track.name}
                 </span>
                 <HiddenTrackBadge hidden={track.hidden} />
@@ -105,9 +111,12 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                     </span>
                 ) : null}
                 {/* One item of the row, so that the button away at rest takes none of the row's gap. */}
-                <span className="flex shrink-0 items-center">
+                <span className="track-row-tail flex shrink-0 items-center">
                     <MoreSlot track={track} />
-                    <span className="font-mono text-[11px] tracking-[0.01em] text-text-tertiary" aria-hidden="true">
+                    <span
+                        className="track-row-count font-mono text-[11px] tracking-[0.01em] text-text-tertiary"
+                        aria-hidden="true"
+                    >
                         {childCount}
                     </span>
                 </span>

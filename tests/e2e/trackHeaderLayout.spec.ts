@@ -497,6 +497,72 @@ async function expectOneLineRowBesideScrollbar(page: Page, app: FrameLocator, au
     });
 }
 
+async function addDeepFolder(app: FrameLocator): Promise<void> {
+    await app.getByTestId('app-shell').evaluate(
+        async (_, { entry }) => {
+            const { command }: typeof import('./persistedHydrationEntry') = await import(entry);
+            let parentId = 'track-header-test-folder';
+            for (const [id, name] of [
+                ['track-header-test-takes', 'Takes'],
+                ['track-header-test-comps', 'Comps'],
+                ['track-header-test-deep', 'Deep takes'],
+            ] as const) {
+                await command.executeAppAction({ type: 'addTrack', payload: { id, name, kind: 'folder', parentId } });
+                parentId = id;
+            }
+        },
+        { entry: HYDRATION_ENTRY }
+    );
+    await expect(trackRow(app, 'Deep takes')).toBeVisible();
+}
+
+/** Everything a folder row draws lies inside it, and its name keeps 20px. */
+async function expectFolderInside(row: Locator): Promise<void> {
+    await expectControlsInside(row);
+    const rowBounds = await bounds(row);
+    for (const part of [
+        row.locator('.track-row-title'),
+        row.locator('[title="Muted"]'),
+        row.getByTestId('track-hidden-badge'),
+    ]) {
+        const { left, right } = await bounds(part);
+        expect(left).toBeGreaterThanOrEqual(rowBounds.left);
+        expect(right).toBeLessThanOrEqual(rowBounds.right);
+    }
+    expect((await bounds(row.locator('.track-row-title'))).width).toBeGreaterThanOrEqual(20);
+}
+
+for (const scale of [100, 125]) {
+    test(`a muted, hidden folder three deep stays inside the narrowest column at ${scale}%`, async ({ page }) => {
+        const app = await boot(page, scale);
+        await addNestedMidi(app);
+        await addDeepFolder(app);
+        const deep = trackRow(app, 'Deep takes');
+        await deep.click({ button: 'right', position: { x: 60, y: 8 } });
+        await app.getByRole('menuitemcheckbox', { name: 'Mute', exact: true }).click();
+        await deep.click({ button: 'right', position: { x: 60, y: 8 } });
+        await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
+        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await app.getByRole('separator', { name: 'Resize track list' }).press('Home');
+
+        for (const paddingRight of ['', '11px']) {
+            await app
+                .getByRole('grid', { name: 'Track list', exact: true })
+                .locator('..')
+                .evaluate((element, padding) => {
+                    element.style.paddingRight = padding;
+                }, paddingRight);
+            await leaveTrackList(app);
+            await pointAway(app);
+            await expectFolderInside(deep);
+            await deep.hover({ position: { x: 60, y: 8 } });
+            expect((await hitArea(trackControl(deep, 'more'))).centreHit).toBe(true);
+            await expect(deep.locator('.track-row-count')).toBeHidden();
+            await expectFolderInside(deep);
+        }
+    });
+}
+
 for (const scale of [100, 125]) {
     test(`track rows keep every control and long names reachable across column widths at ${scale}%`, async ({
         page,

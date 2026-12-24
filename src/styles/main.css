@@ -696,6 +696,50 @@
     }
 }
 
+/* A folder row indents by its own padding, so it asks the list's width. Narrow, it closes up, indents
+ * 5px a level and shows More in place of its count. */
+@container track-list (max-width: 148px) {
+    .track-row-folder {
+        gap: 2px;
+        padding-right: 3px;
+    }
+
+    .track-row-folder .track-row-chevron {
+        margin-left: calc(-11.5px - var(--track-indent-level, 0) * 7px);
+    }
+
+    .track-row-folder .track-row-title {
+        min-width: 20px;
+    }
+
+    .track-row-folder > :not(.track-row-chevron, .track-row-title, .track-row-tail, .sr-only, :focus-visible) {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: clip;
+    }
+
+    .track-row-folder [data-more] {
+        margin-left: 0;
+    }
+
+    .track-row-folder:has(:focus-visible) .track-row-count,
+    [role='row']:focus-visible .track-row-folder .track-row-count {
+        display: none;
+    }
+
+    @media (hover: hover) {
+        .track-row-folder:hover .track-row-count {
+            display: none;
+        }
+    }
+
+    @media (hover: none) {
+        .track-row-folder[data-selected] .track-row-count {
+            display: none;
+        }
+    }
+}
+
 @utility grinder-faceplate {
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.036), rgba(255, 255, 255, 0.014)),

@@ -403,6 +403,8 @@ export const TrackListView = ({
                     ref={gridRef}
                     role="grid"
                     aria-label="Track list"
+                    // Folder rows lay themselves out by this width.
+                    className="@container/track-list"
                     tabIndex={visibleTracks.length === 0 ? -1 : undefined}
                     onFocus={handleRowFocus}
                     onBlur={handleRowBlur}
