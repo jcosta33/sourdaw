@@ -350,11 +350,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         return auditioned;
     }
 
-    function macroPad(): Element {
-        const pad = screen.getByRole('complementary', { name: 'Macro rig' }).querySelector('canvas');
-        if (!pad) {
-            throw new Error('Expected macro pad');
-        }
+    function macroPad(): HTMLElement {
+        const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
         vi.spyOn(pad, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 100));
         return pad;
     }

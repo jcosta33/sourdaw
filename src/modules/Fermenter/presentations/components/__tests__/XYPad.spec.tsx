@@ -1,5 +1,5 @@
-import { act, render, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 
 import { XYPad } from '../XYPad';
 
@@ -7,6 +7,8 @@ type PadProps = Parameters<typeof XYPad>[0];
 
 function gestureProps(overrides: Partial<PadProps> = {}) {
     return {
+        name: 'Test pad',
+        description: 'Two knobs set the same values.',
         onGestureStart: () => true,
         onPointerChange: () => true,
         onGestureEnd: async () => undefined,
@@ -41,114 +43,57 @@ function patchRect(width: number, height: number) {
     });
 }
 
+function padOf(): HTMLElement {
+    return screen.getByRole('group', { name: 'Test pad' });
+}
+
+function partOf(selector: string): HTMLElement {
+    const part = padOf().querySelector<HTMLElement>(selector);
+    if (!part) {
+        throw new Error(`Expected the pad part ${selector}`);
+    }
+    return part;
+}
+
 describe('XYPad', () => {
-    let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
-
-    beforeEach(() => {
-        originalGetContext = HTMLCanvasElement.prototype.getContext;
-    });
-
     afterEach(() => {
-        HTMLCanvasElement.prototype.getContext = originalGetContext;
         vi.restoreAllMocks();
     });
 
-    describe('canvas element', () => {
-        it('renders a canvas sized to the prop and with grab cursor + touchAction none', () => {
-            const { container } = render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} size={80} />);
-            const canvas = container.querySelector('canvas')!;
-            expect(canvas.style.width).toBe('80px');
-            expect(canvas.style.height).toBe('80px');
-            expect(canvas.style.cursor).toBe('grab');
-            expect(canvas.style.touchAction).toBe('none');
+    describe('display element', () => {
+        it('fills its column 150px high with a crosshair cursor and no touch panning', () => {
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            const pad = padOf();
+            expect(pad).toHaveClass('w-full', 'h-[150px]', 'overflow-clip');
+            expect(pad.style.cursor).toBe('crosshair');
+            expect(pad.style.touchAction).toBe('none');
+        });
+
+        it('names the pad and describes the other controls for the same values', () => {
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            expect(padOf()).toHaveAccessibleDescription('Two knobs set the same values.');
         });
 
         it('defaults labels to X/Y when none are provided', () => {
-            // labels are drawn onto the canvas via fillText; capture them.
-            const texts: string[] = [];
-            const grad = { addColorStop: () => {} };
-            const ctx = {
-                canvas: {},
-                setTransform: () => {},
-                scale: () => {},
-                clearRect: () => {},
-                createLinearGradient: () => grad,
-                createRadialGradient: () => grad,
-                fillRect: () => {},
-                beginPath: () => {},
-                moveTo: () => {},
-                lineTo: () => {},
-                stroke: () => {},
-                fill: () => {},
-                arc: () => {},
-                measureText: (text: string) => ({ width: text.length * 6 }),
-                fillText: (t: string) => texts.push(t),
-                save: () => {},
-                translate: () => {},
-                rotate: () => {},
-                restore: () => {},
-                fillStyle: '',
-                strokeStyle: '',
-                lineWidth: 1,
-                font: '',
-                textAlign: 'start',
-            };
-            // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete (mirrors setupTests.ts)
-            HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, id: string) {
-                if (id === '2d') {
-                    (ctx as unknown as { canvas: HTMLCanvasElement }).canvas = this;
-                    return ctx;
-                }
-                return null;
-            };
-            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} size={80} />);
-            // default xLabel='X', yLabel='Y' are both drawn
-            expect(texts).toContain('X');
-            expect(texts).toContain('Y');
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            expect(screen.getByText('X')).toBeInTheDocument();
+            expect(screen.getByText('Y')).toBeInTheDocument();
         });
 
         it('draws custom x/y labels when provided', () => {
-            const texts: string[] = [];
-            const grad = { addColorStop: () => {} };
-            const ctx = {
-                canvas: {},
-                setTransform: () => {},
-                scale: () => {},
-                clearRect: () => {},
-                createLinearGradient: () => grad,
-                createRadialGradient: () => grad,
-                fillRect: () => {},
-                beginPath: () => {},
-                moveTo: () => {},
-                lineTo: () => {},
-                stroke: () => {},
-                fill: () => {},
-                arc: () => {},
-                measureText: (text: string) => ({ width: text.length * 6 }),
-                fillText: (t: string) => texts.push(t),
-                save: () => {},
-                translate: () => {},
-                rotate: () => {},
-                restore: () => {},
-                fillStyle: '',
-                strokeStyle: '',
-                lineWidth: 1,
-                font: '',
-                textAlign: 'start',
-            };
-            // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete (mirrors setupTests.ts)
-            HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, id: string) {
-                if (id === '2d') {
-                    (ctx as unknown as { canvas: HTMLCanvasElement }).canvas = this;
-                    return ctx;
-                }
-                return null;
-            };
-            render(<XYPad xValue={0.5} yValue={0.5} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} size={80} />);
-            expect(texts).toContain('Cutoff');
-            expect(texts).toContain('Reso');
-            expect(texts).not.toContain('X');
-            expect(texts).not.toContain('Y');
+            render(<XYPad xValue={0.5} yValue={0.5} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} />);
+            expect(screen.getByText('Cutoff')).toBeInTheDocument();
+            expect(screen.getByText('Reso')).toBeInTheDocument();
+            expect(screen.queryByText('X')).toBeNull();
+            expect(screen.queryByText('Y')).toBeNull();
+        });
+
+        it('draws a 4 by 4 grid', () => {
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            const columns = [...padOf().querySelectorAll<HTMLElement>('[data-pad-grid="column"]')];
+            const rows = [...padOf().querySelectorAll<HTMLElement>('[data-pad-grid="row"]')];
+            expect(columns.map((line) => line.style.left)).toEqual(['25%', '50%', '75%']);
+            expect(rows.map((line) => line.style.top)).toEqual(['25%', '50%', '75%']);
         });
     });
 
@@ -157,12 +102,10 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onXChange = vi.fn();
             const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} size={100} />
-            );
-            const canvas = container.querySelector('canvas')!;
+            render(<XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} />);
+            const pad = padOf();
             // click at (30, 25) in a 100×100 box → x=0.30, y=1-0.25=0.75
-            fireEvent.pointerDown(canvas, { clientX: 30, clientY: 25, pointerId: 1 });
+            fireEvent.pointerDown(pad, { clientX: 30, clientY: 25, pointerId: 1 });
             expect(onXChange).toHaveBeenLastCalledWith(0.3);
             expect(onYChange).toHaveBeenLastCalledWith(0.75);
         });
@@ -171,19 +114,17 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onXChange = vi.fn();
             const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} size={100} />
-            );
-            const canvas = container.querySelector('canvas')!;
+            render(<XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} />);
+            const pad = padOf();
             // top-left corner (negative-ish) → clamped to (0, 1); bottom-right → (1, 0)
-            fireEvent.pointerDown(canvas, { clientX: -50, clientY: -50, pointerId: 1 });
+            fireEvent.pointerDown(pad, { clientX: -50, clientY: -50, pointerId: 1 });
             expect(onXChange).toHaveBeenLastCalledWith(0);
             expect(onYChange).toHaveBeenLastCalledWith(1);
 
             await act(async () => {
-                fireEvent.pointerUp(canvas, { clientX: -50, clientY: -50, pointerId: 1 });
+                fireEvent.pointerUp(pad, { clientX: -50, clientY: -50, pointerId: 1 });
             });
-            fireEvent.pointerDown(canvas, { clientX: 200, clientY: 200, pointerId: 2 });
+            fireEvent.pointerDown(pad, { clientX: 200, clientY: 200, pointerId: 2 });
             expect(onXChange).toHaveBeenLastCalledWith(1);
             expect(onYChange).toHaveBeenLastCalledWith(0);
         });
@@ -192,11 +133,9 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onXChange = vi.fn();
             const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0.5} yValue={0.5} {...axisSpies(onXChange, onYChange)} size={100} />
-            );
-            const canvas = container.querySelector('canvas')!;
-            fireEvent.pointerMove(canvas, { clientX: 40, clientY: 40, pointerId: 1 });
+            render(<XYPad xValue={0.5} yValue={0.5} {...axisSpies(onXChange, onYChange)} />);
+            const pad = padOf();
+            fireEvent.pointerMove(pad, { clientX: 40, clientY: 40, pointerId: 1 });
             expect(onXChange).not.toHaveBeenCalled();
             expect(onYChange).not.toHaveBeenCalled();
         });
@@ -205,12 +144,10 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onXChange = vi.fn();
             const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} size={100} />
-            );
-            const canvas = container.querySelector('canvas')!;
-            fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
-            fireEvent.pointerMove(canvas, { clientX: 60, clientY: 80, pointerId: 1 });
+            render(<XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} />);
+            const pad = padOf();
+            fireEvent.pointerDown(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+            fireEvent.pointerMove(pad, { clientX: 60, clientY: 80, pointerId: 1 });
             expect(onXChange).toHaveBeenLastCalledWith(0.6);
             // 1 - 80/100 = 0.1999... due to float; assert closeness
             const lastY = onYChange.mock.calls.at(-1)![0];
@@ -221,13 +158,11 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onXChange = vi.fn();
             const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} size={100} />
-            );
-            const canvas = container.querySelector('canvas')!;
-            fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
-            fireEvent.pointerUp(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
-            fireEvent.pointerMove(canvas, { clientX: 90, clientY: 90, pointerId: 1 });
+            render(<XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} />);
+            const pad = padOf();
+            fireEvent.pointerDown(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+            fireEvent.pointerUp(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+            fireEvent.pointerMove(pad, { clientX: 90, clientY: 90, pointerId: 1 });
             // last call is still from the pointerDown, not the post-up move
             expect(onXChange).toHaveBeenCalledTimes(1);
         });
@@ -236,13 +171,11 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onXChange = vi.fn();
             const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} size={100} />
-            );
-            const canvas = container.querySelector('canvas')!;
-            fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
-            fireEvent.pointerCancel(canvas, { pointerId: 1 });
-            fireEvent.pointerMove(canvas, { clientX: 90, clientY: 90, pointerId: 1 });
+            render(<XYPad xValue={0} yValue={0} {...axisSpies(onXChange, onYChange)} />);
+            const pad = padOf();
+            fireEvent.pointerDown(pad, { clientX: 10, clientY: 10, pointerId: 1 });
+            fireEvent.pointerCancel(pad, { pointerId: 1 });
+            fireEvent.pointerMove(pad, { clientX: 90, clientY: 90, pointerId: 1 });
             // only the pointerDown emitted; the post-cancel move is suppressed
             expect(onXChange).toHaveBeenCalledTimes(1);
         });
@@ -254,14 +187,14 @@ describe('XYPad', () => {
             const onPointerChange = vi.fn().mockReturnValue(true);
             const onGestureEnd = vi.fn().mockResolvedValue(undefined);
             const onGestureCancel = vi.fn();
-            const { container, unmount } = render(
+            const { unmount } = render(
                 <XYPad
                     xValue={0.5}
                     yValue={0.5}
                     {...gestureProps({ onPointerChange, onGestureEnd, onGestureCancel })}
                 />
             );
-            const pad = container.querySelector('canvas')!;
+            const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             fireEvent.pointerMove(pad, { clientX: 90, clientY: 10, pointerId: 2 });
@@ -284,10 +217,8 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onPointerChange = vi.fn().mockReturnValue(true);
             const onGestureEnd = vi.fn().mockResolvedValue(undefined);
-            const { container } = render(
-                <XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onPointerChange, onGestureEnd })} />
-            );
-            const pad = container.querySelector('canvas')!;
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onPointerChange, onGestureEnd })} />);
+            const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             await act(async () => {
@@ -303,10 +234,10 @@ describe('XYPad', () => {
         it('captures no pointer and previews nothing when the drag is refused', () => {
             patchRect(100, 100);
             const onPointerChange = vi.fn().mockReturnValue(true);
-            const { container } = render(
+            render(
                 <XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart: () => false, onPointerChange })} />
             );
-            const pad = container.querySelector('canvas')!;
+            const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             fireEvent.pointerMove(pad, { clientX: 40, clientY: 40, pointerId: 1 });
@@ -316,9 +247,9 @@ describe('XYPad', () => {
         it('starts no drag from a secondary button', () => {
             patchRect(100, 100);
             const onGestureStart = vi.fn().mockReturnValue(true);
-            const { container } = render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart })} />);
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart })} />);
 
-            fireEvent.pointerDown(container.querySelector('canvas')!, {
+            fireEvent.pointerDown(padOf(), {
                 button: 2,
                 clientX: 20,
                 clientY: 30,
@@ -331,10 +262,10 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const onGestureCancel = vi.fn();
             const onGestureEnd = vi.fn().mockResolvedValue(undefined);
-            const { container, unmount } = render(
+            const { unmount } = render(
                 <XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureCancel, onGestureEnd })} />
             );
-            const pad = container.querySelector('canvas')!;
+            const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             fireEvent[event](pad, { pointerId: 1 });
@@ -347,11 +278,9 @@ describe('XYPad', () => {
         it('cancels a drag that is still held when the pad unmounts', () => {
             patchRect(100, 100);
             const onGestureCancel = vi.fn();
-            const { container, unmount } = render(
-                <XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureCancel })} />
-            );
+            const { unmount } = render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureCancel })} />);
 
-            fireEvent.pointerDown(container.querySelector('canvas')!, { clientX: 20, clientY: 30, pointerId: 1 });
+            fireEvent.pointerDown(padOf(), { clientX: 20, clientY: 30, pointerId: 1 });
             unmount();
             expect(onGestureCancel).toHaveBeenCalledOnce();
         });
@@ -359,8 +288,8 @@ describe('XYPad', () => {
         it('ignores invalid geometry and resumes with a valid pointer sample', () => {
             const rect = patchRect(0, 100);
             const onPointerChange = vi.fn().mockReturnValue(true);
-            const { container } = render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onPointerChange })} />);
-            const pad = container.querySelector('canvas')!;
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onPointerChange })} />);
+            const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             rect.mockReturnValue(new DOMRect(0, 0, Number.NaN, 100));
@@ -379,10 +308,8 @@ describe('XYPad', () => {
                 .fn()
                 .mockRejectedValueOnce(new Error('Release failed'))
                 .mockResolvedValue(undefined);
-            const { container } = render(
-                <XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart, onGestureEnd })} />
-            );
-            const pad = container.querySelector('canvas')!;
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart, onGestureEnd })} />);
+            const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             await act(async () => {
@@ -396,14 +323,14 @@ describe('XYPad', () => {
             patchRect(100, 100);
             const release = Promise.withResolvers<void>();
             const onGestureStart = vi.fn().mockReturnValue(true);
-            const { container } = render(
+            render(
                 <XYPad
                     xValue={0.5}
                     yValue={0.5}
                     {...gestureProps({ onGestureStart, onGestureEnd: () => release.promise })}
                 />
             );
-            const pad = container.querySelector('canvas')!;
+            const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             fireEvent.pointerUp(pad, { clientX: 20, clientY: 30, pointerId: 1 });
@@ -420,131 +347,37 @@ describe('XYPad', () => {
     });
 
     describe('puck position render', () => {
-        it('draws the puck at xValue*size and (1-yValue)*size', () => {
-            const arcs: Array<[number, number, number]> = [];
-            const grad = { addColorStop: () => {} };
-            const ctx = {
-                canvas: {},
-                setTransform: () => {},
-                scale: () => {},
-                clearRect: () => {},
-                createLinearGradient: () => grad,
-                createRadialGradient: () => grad,
-                fillRect: () => {},
-                beginPath: () => {},
-                moveTo: () => {},
-                lineTo: () => {},
-                stroke: () => {},
-                fill: () => {},
-                arc: (x: number, y: number, r: number) => arcs.push([x, y, r]),
-                measureText: (text: string) => ({ width: text.length * 6 }),
-                fillText: () => {},
-                save: () => {},
-                translate: () => {},
-                rotate: () => {},
-                restore: () => {},
-                fillStyle: '',
-                strokeStyle: '',
-                lineWidth: 1,
-                font: '',
-                textAlign: 'start',
-            };
-            // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete (mirrors setupTests.ts)
-            HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, id: string) {
-                if (id === '2d') {
-                    (ctx as unknown as { canvas: HTMLCanvasElement }).canvas = this;
-                    return ctx;
-                }
-                return null;
-            };
-            // size=100, xValue=0.4, yValue=0.3 → puckX=40, puckY=(1-0.3)*100=70
-            render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} size={100} />);
-            // the puck arc (radius 4.5) is drawn at (40, 70)
-            expect(arcs).toContainEqual([40, 70, 4.5]);
+        it('puts the puck and crosshair at xValue across and (1-yValue) down', () => {
+            render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
+            const puck = partOf('[data-pad-puck]');
+            expect([puck.style.left, puck.style.top]).toEqual(['40%', '70%']);
+            expect(partOf('[data-pad-crosshair="x"]').style.left).toBe('40%');
+            expect(partOf('[data-pad-crosshair="y"]').style.top).toBe('70%');
         });
     });
 
-    describe('legibility over gradient', () => {
-        it('paints an opaque dark base before the gradient and draws high-contrast pilled labels after the puck', () => {
-            const ops: Array<{ op: string; args: unknown[] }> = [];
-            const grad = { addColorStop: () => {} };
-            const ctx = {
-                canvas: {},
-                setTransform: () => {},
-                scale: () => {},
-                clearRect: () => {},
-                createLinearGradient: () => grad,
-                createRadialGradient: () => grad,
-                fillRect: (...args: unknown[]) => ops.push({ op: 'fillRect', args: [ctx.fillStyle, ...args] }),
-                beginPath: () => {},
-                moveTo: () => {},
-                lineTo: () => {},
-                stroke: () => {},
-                fill: () => {},
-                arc: (...args: unknown[]) => ops.push({ op: 'arc', args }),
-                measureText: (text: string) => ({ width: text.length * 6 }),
-                fillText: (text: string, ...args: unknown[]) =>
-                    ops.push({ op: 'fillText', args: [text, ctx.font, ctx.fillStyle, ...args] }),
-                save: () => {},
-                translate: () => {},
-                rotate: () => {},
-                restore: () => {},
-                fillStyle: '',
-                strokeStyle: '',
-                lineWidth: 1,
-                font: '',
-                textAlign: 'start',
-            };
-            // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete (mirrors setupTests.ts)
-            HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, id: string) {
-                if (id === '2d') {
-                    (ctx as unknown as { canvas: HTMLCanvasElement }).canvas = this;
-                    return ctx;
-                }
-                return null;
-            };
+    describe('legibility', () => {
+        it('draws both labels over the puck, each on the display ground', () => {
+            render(<XYPad xValue={0.4} yValue={0.3} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} />);
+            expect(padOf()).toHaveClass('daw-readout-well');
+            const puck = partOf('[data-pad-puck]');
+            for (const text of ['Cutoff', 'Reso']) {
+                const label = screen.getByText(text);
+                expect(puck.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+                expect(label).toHaveClass('bg-bg-panelInset', 'text-text-tertiary');
+            }
+        });
 
-            const { container } = render(
-                <XYPad xValue={0.4} yValue={0.3} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} size={100} />
-            );
+        it('paints with theme tokens and no fixed colour', () => {
+            render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
+            expect(padOf().outerHTML).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(/i);
+        });
 
-            // Opaque dark base is filled first across the full canvas before the gradient
-            const firstFillRectIndex = ops.findIndex((entry) => entry.op === 'fillRect');
-            expect(firstFillRectIndex).toBeGreaterThanOrEqual(0);
-            expect(ops[firstFillRectIndex]!.args).toEqual(['#101218', 0, 0, 100, 100]);
-
-            const gradientFillIndex = ops.findIndex(
-                (entry, index) => index > firstFillRectIndex && entry.op === 'fillRect' && entry.args[0] === grad
-            );
-            expect(gradientFillIndex).toBeGreaterThan(firstFillRectIndex);
-
-            // Labels are drawn after the puck arc so the puck never obscures them
-            const puckArcIndex = ops.findIndex((entry) => entry.op === 'arc');
-            const cutoffTextIndex = ops.findIndex((entry) => entry.op === 'fillText' && entry.args[0] === 'Cutoff');
-            const resoTextIndex = ops.findIndex((entry) => entry.op === 'fillText' && entry.args[0] === 'Reso');
-
-            expect(puckArcIndex).toBeGreaterThanOrEqual(0);
-            expect(cutoffTextIndex).toBeGreaterThan(puckArcIndex);
-            expect(resoTextIndex).toBeGreaterThan(puckArcIndex);
-
-            // High-contrast 10px font and dark backing pill drawn right before each label
-            expect(ops[cutoffTextIndex]!.args[1]).toBe('500 10px system-ui');
-            expect(ops[cutoffTextIndex]!.args[2]).toBe('#f1f5f9');
-            expect(ops[cutoffTextIndex - 1]!.op).toBe('fillRect');
-            expect(ops[cutoffTextIndex - 1]!.args[0]).toBe('rgba(10, 12, 16, 0.82)');
-
-            expect(ops[resoTextIndex]!.args[1]).toBe('500 10px system-ui');
-            expect(ops[resoTextIndex]!.args[2]).toBe('#f1f5f9');
-            expect(ops[resoTextIndex - 1]!.op).toBe('fillRect');
-            expect(ops[resoTextIndex - 1]!.args[0]).toBe('rgba(10, 12, 16, 0.82)');
-
-            // Readable destination percentage readout beneath the canvas
-            const readout = container.querySelector('[aria-live="polite"]');
-            expect(readout).not.toBeNull();
-            expect(readout!.textContent).toContain('Cutoff');
-            expect(readout!.textContent).toContain('40%');
-            expect(readout!.textContent).toContain('Reso');
-            expect(readout!.textContent).toContain('30%');
+        it('keeps both percentages available to screen readers', () => {
+            render(<XYPad xValue={0.4} yValue={0.3} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} />);
+            const readout = partOf('[aria-live="polite"]');
+            expect(readout).toHaveTextContent('Cutoff 40%, Reso 30%');
+            expect(readout).toHaveClass('sr-only');
         });
     });
 });

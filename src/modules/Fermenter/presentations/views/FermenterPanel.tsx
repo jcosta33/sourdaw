@@ -979,21 +979,20 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
                     <Stack as="aside" aria-label="Macro rig" gap={2} className="min-w-0">
                         <h3 className="sr-only">Macro rig</h3>
-                        <Stack gap={2}>
-                            <Row justify="center">
-                                <XYPad
-                                    key={`${deviceId}:${patchOwner}`}
-                                    xValue={macroGesture.macros[0]}
-                                    yValue={macroGesture.macros[1]}
-                                    xLabel="Bright"
-                                    yLabel="Motion"
-                                    onGestureStart={macroGesture.start}
-                                    onPointerChange={macroGesture.move}
-                                    onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
-                                    onGestureCancel={macroGesture.cancel}
-                                    size={152}
-                                />
-                            </Row>
+                        <Stack gap={2.5}>
+                            <XYPad
+                                name="Motion and Bright pad"
+                                description="Pointer control. The Brightness and Motion knobs set the same values."
+                                key={`${deviceId}:${patchOwner}`}
+                                xValue={macroGesture.macros[0]}
+                                yValue={macroGesture.macros[1]}
+                                xLabel="Bright"
+                                yLabel="Motion"
+                                onGestureStart={macroGesture.start}
+                                onPointerChange={macroGesture.move}
+                                onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
+                                onGestureCancel={macroGesture.cancel}
+                            />
                             <MacroStrip compact values={macroGesture.macros} onChange={setMacro} revealKey={modified} />
                             <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
                         </Stack>

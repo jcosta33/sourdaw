@@ -269,6 +269,42 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
             .toBe(0);
     });
 
+    test('Fermenter motion pad moves both macro knobs in one drag and one undo returns both', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await open_browser_instrument({ page, instrument: 'Fermenter' });
+
+        const dialog = page.getByRole('dialog', { name: 'Fermenter', exact: true });
+        const pad = dialog.getByRole('group', { name: 'Motion and Bright pad', exact: true });
+        const brightness = dialog.getByRole('slider', { name: 'Brightness', exact: true });
+        const motion = dialog.getByRole('slider', { name: 'Motion', exact: true });
+        const values = async (): Promise<number[]> => [
+            Number(await brightness.getAttribute('aria-valuenow')),
+            Number(await motion.getAttribute('aria-valuenow')),
+        ];
+
+        await expect(brightness).toBeVisible();
+        const before = await values();
+        await pad.scrollIntoViewIfNeeded();
+        const box = await pad.boundingBox();
+        if (!box) {
+            throw new Error('Expected the motion pad to have a box');
+        }
+
+        await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.85);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.1, { steps: 6 });
+        const expectDragged = async (): Promise<void> => {
+            await expect.poll(async () => (await values())[0]).toBeCloseTo(0.9, 1);
+            await expect.poll(async () => (await values())[1]).toBeCloseTo(0.9, 1);
+        };
+        await expectDragged();
+        await page.mouse.up();
+        await expectDragged();
+
+        await page.getByRole('button', { name: 'Undo', exact: true }).click();
+        await expect.poll(values).toEqual(before);
+    });
+
     test('Fermenter panel close button hides the panel', async ({ page }) => {
         await openFermenter(page);
 
