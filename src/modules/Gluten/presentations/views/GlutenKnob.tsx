@@ -1,11 +1,11 @@
 import { type ReactElement } from 'react';
 
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 
 import { type GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenControlGate } from '../../models/GlutenTopologyGating';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
-import { GlutenControlReason } from '../components/GlutenControlReason';
 import { type GlutenControlRange } from '../helpers/glutenControlRanges';
 
 type GlutenKnobParam = (typeof GLUTEN_PARAM_IDS)[
@@ -71,7 +71,7 @@ export const GlutenKnob = ({
     gate: GlutenControlGate;
     scale?: 'log';
 }): ReactElement => (
-    <GlutenControlReason reason={gate.explanation}>
+    <DeviceControlReason reason={gate.explanation}>
         {(reasonId) => (
             <DeviceKnob
                 size={size}
@@ -91,5 +91,5 @@ export const GlutenKnob = ({
                 onChange={(nextValue, isTransient) => setGlutenParamWithAudio(deviceId, param, nextValue, isTransient)}
             />
         )}
-    </GlutenControlReason>
+    </DeviceControlReason>
 );
