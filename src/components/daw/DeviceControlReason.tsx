@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactElement, useId, useRef, useState } from 'react';
+import { type ComponentProps, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
@@ -38,6 +38,42 @@ const ReasonArea = ({
     />
 );
 
+type FocusScrollHold = {
+    start: () => void;
+    release: () => void;
+    isHeld: () => boolean;
+};
+
+/**
+ * Covers the scroll that focusing a control out of view causes, which would close the tooltip. The browser sends
+ * that scroll event in the next frame, ahead of the frame callbacks, so a hold ends with the next frame.
+ */
+const useFocusScrollHold = (): FocusScrollHold => {
+    const frame = useRef(0);
+
+    const release = (): void => {
+        cancelAnimationFrame(frame.current);
+        frame.current = 0;
+    };
+    const start = (): void => {
+        release();
+        frame.current = requestAnimationFrame(() => {
+            frame.current = 0;
+        });
+    };
+    const isHeld = (): boolean => frame.current !== 0;
+
+    useEffect(
+        () => () => {
+            cancelAnimationFrame(frame.current);
+            frame.current = 0;
+        },
+        []
+    );
+
+    return { start, release, isHeld };
+};
+
 /**
  * Keeps a dimmed control's reason with it: a tooltip on hover, on keyboard focus, on a tap and on any press of
  * a control that refuses input, and the control's description for a screen reader. The same tree serves a live
@@ -47,6 +83,7 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
     const reasonId = useId();
     const [isOpen, setIsOpen] = useState(false);
     const pressedWith = useRef('');
+    const focusScrollHold = useFocusScrollHold();
     // The device window the control stands in, which the tooltip must not reach out of.
     const [reasonNode, setReasonNode] = useState<HTMLSpanElement | null>(null);
     const deviceWindow = reasonNode?.closest('[role="dialog"]') ?? null;
@@ -64,6 +101,8 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
     };
     // A tooltip never opens for a finger, so a tap keeps the reason of a control that can still be set too.
     const keepsReason = (area: HTMLElement): boolean => {
+        focusScrollHold.release();
+
         if (reason === null || (pressedWith.current !== 'touch' && !isRefused(area))) {
             return false;
         }
@@ -73,10 +112,21 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
     };
 
     return (
-        <Tooltip open={isOpen} onOpenChange={setIsOpen}>
+        <Tooltip
+            open={isOpen}
+            onOpenChange={(open) => {
+                if (open || !focusScrollHold.isHeld()) {
+                    setIsOpen(open);
+                }
+            }}
+        >
             <TooltipTrigger
                 asChild
+                // Each way of closing it on purpose ends the hold first: here, on Escape and on a press.
+                onFocus={focusScrollHold.start}
+                onBlur={focusScrollHold.release}
                 onPointerDown={(event) => {
+                    focusScrollHold.release();
                     pressedWith.current = event.pointerType;
                 }}
                 // A natively disabled control gets no click, so the release is its press.
@@ -95,7 +145,12 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
                     <span ref={setReasonNode} id={reasonId} hidden>
                         {reason}
                     </span>
-                    <TooltipContent collisionBoundary={deviceWindow} collisionPadding={8}>
+                    <TooltipContent
+                        collisionBoundary={deviceWindow}
+                        collisionPadding={8}
+                        onEscapeKeyDown={focusScrollHold.release}
+                        onPointerDownOutside={focusScrollHold.release}
+                    >
                         {reason}
                     </TooltipContent>
                 </>

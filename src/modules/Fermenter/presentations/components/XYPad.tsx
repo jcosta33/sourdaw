@@ -17,8 +17,8 @@ type XYPadProps = {
     onGestureStart: () => boolean;
     /** Previews one pointer sample; `false` ends the drag. */
     onPointerChange: (x: number, y: number) => boolean;
-    /** Settles a released drag and reports its own failure. */
-    onGestureEnd: () => Promise<void>;
+    /** Writes a released drag; its owner reports a failure. */
+    onGestureEnd: () => void;
     onGestureCancel: () => void;
 };
 
@@ -104,7 +104,6 @@ export const XYPad = ({
 }: XYPadProps): ReactElement => {
     const descriptionId = useId();
     const draggingRef = useRef<number | null>(null);
-    const settlingRef = useRef(false);
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
     const grabRef = useRef<Grab | null>(null);
     const [heldSentence, setHeldSentence] = useState<string | null>(null);
@@ -153,7 +152,7 @@ export const XYPad = ({
     }
 
     function startGesture(event: React.PointerEvent<HTMLDivElement>): void {
-        if (event.button !== 0 || draggingRef.current !== null || settlingRef.current || !onGestureStart()) {
+        if (event.button !== 0 || draggingRef.current !== null || !onGestureStart()) {
             return;
         }
         // Focus stays where it is: a field with typed text would save on losing it, which ends this drag.
@@ -178,11 +177,6 @@ export const XYPad = ({
         }
     }
 
-    function releaseSettling(): void {
-        settlingRef.current = false;
-        setHeldSentence(null);
-    }
-
     function finishGesture(event: React.PointerEvent<HTMLDivElement>): void {
         if (draggingRef.current !== event.pointerId) {
             return;
@@ -192,9 +186,8 @@ export const XYPad = ({
             return;
         }
         endDrag();
-        settlingRef.current = true;
-        // The owner of the commit reports a failure; the pad only has to accept the next drag.
-        void onGestureEnd().then(releaseSettling, releaseSettling);
+        setHeldSentence(null);
+        onGestureEnd();
     }
 
     function abortGesture(event: React.PointerEvent<HTMLDivElement>): void {
