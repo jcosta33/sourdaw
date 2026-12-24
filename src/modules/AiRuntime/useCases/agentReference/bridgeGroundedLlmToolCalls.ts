@@ -4967,7 +4967,7 @@ function groundToolCall({
                 const hasLeftTargetEvidence =
                     leftMasked.includes(PROJECT_REFERENCE_MASK_GLYPH) ||
                     leftMasked
-                        .replace(/\b(?:please|unassign|remove|detach|unlink|clear|take|pull|drop)\b/giu, '')
+                        .replaceAll(/\b(?:please|unassign|remove|detach|unlink|clear|take|pull|drop)\b/giu, '')
                         .trim().length > 0;
                 targetPrompt = hasLeftTargetEvidence
                     ? actionScope.text.slice(0, fromSeparator.index).trim()
