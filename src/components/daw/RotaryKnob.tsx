@@ -10,6 +10,8 @@ import {
 
 import { cn } from '#/utils/Styles/cn';
 
+import { buildBipolarArc, buildUnipolarArc } from './knobArc';
+
 type Tone =
     | 'neutral'
     | 'amber'
@@ -44,9 +46,6 @@ const TONE_COLORS: Record<Tone, string> = {
     fermenter: 'var(--color-device-fermenter)',
     toaster: 'var(--color-device-toaster)',
 };
-
-/** The unlit part of the 270 degree sweep. */
-const UNLIT_ARC = 'var(--color-knob-track)';
 
 type ModulationHalo = {
     id: string;
@@ -83,6 +82,8 @@ export type RotaryKnobProps = {
     'aria-label'?: string;
     /** The value in words, with its unit, for a screen reader to say in place of the number. */
     'aria-valuetext'?: string;
+    /** Id of the text that describes the control, such as why it is disabled. */
+    'aria-describedby'?: string;
     /**
      * Refuse manual value entry while still showing the current value.
      *
@@ -95,6 +96,8 @@ export type RotaryKnobProps = {
      * lane may still be writing it.
      */
     disabled?: boolean;
+    /** Fade the dial alone, for a control with no effect right now. It can still be set unless also `disabled`. */
+    dimmed?: boolean;
     /**
      * Hover/description text on the control itself.
      *
@@ -173,7 +176,9 @@ export const RotaryKnob = ({
     onGestureCancel,
     'aria-label': ariaLabel,
     'aria-valuetext': ariaValueText,
+    'aria-describedby': ariaDescribedBy,
     disabled = false,
+    dimmed = false,
     title,
 }: RotaryKnobProps): ReactElement => {
     // Derive sensible defaults from range when not explicitly provided
@@ -488,9 +493,7 @@ export const RotaryKnob = ({
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
     const arcColor = TONE_COLORS[tone];
-    const arcBg = bipolar
-        ? buildBipolarArc(normalized, arcColor)
-        : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
+    const arcBg = bipolar ? buildBipolarArc(normalized, arcColor) : buildUnipolarArc(normalized, arcColor);
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -507,11 +510,12 @@ export const RotaryKnob = ({
             aria-valuemax={max}
             aria-valuenow={ariaValue}
             aria-valuetext={ariaValueText}
+            aria-describedby={ariaDescribedBy}
             aria-disabled={disabled || undefined}
             title={title}
             className={cn(
                 'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
-                disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
+                disabled ? cn('cursor-not-allowed', !dimmed && 'opacity-45') : 'cursor-ns-resize',
                 label && 'min-w-fit',
                 className
             )}
@@ -532,7 +536,12 @@ export const RotaryKnob = ({
                 <div className="absolute top-0 right-0 size-2 rounded-full bg-[var(--color-accent-lavender)]/80 pointer-events-none z-10" />
             ) : null}
             {/* The well: its own background is the value arc */}
-            <div className="relative rounded-full" style={{ width: px, height: px, background: arcBg }}>
+            <div
+                // A dimmed knob fades here and not on the root, disabled or not: its focus ring, label and MIDI
+                // marks keep their strength.
+                className={cn('relative rounded-full', dimmed && 'opacity-45')}
+                style={{ width: px, height: px, background: arcBg }}
+            >
                 {/* R-C1: Modulation halo arcs — one layer per connected modulator */}
                 {modulations?.map((mod, index) => {
                     const sweepDeg = Math.min(270, Math.abs(mod.amount * 270));
@@ -581,13 +590,3 @@ export const RotaryKnob = ({
         </div>
     );
 };
-
-/** Build a bipolar conic arc that fills outward from center (50% = 135deg from start) */
-function buildBipolarArc(normalized: number, color: string): string {
-    const centerDeg = 135; // 50% of 270° sweep
-    const valueDeg = normalized * 270;
-    // Lit between the center and the value, whichever side of the center the value is on.
-    const litFrom = Math.min(centerDeg, valueDeg);
-    const litTo = Math.max(centerDeg, valueDeg);
-    return `conic-gradient(from 225deg, ${UNLIT_ARC} 0deg, ${UNLIT_ARC} ${litFrom}deg, ${color} ${litFrom}deg, ${color} ${litTo}deg, ${UNLIT_ARC} ${litTo}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
-}
