@@ -1421,122 +1421,117 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 detail="Choose sample rate, bit depth, and compression quality."
                                 bodyClassName="grid grid-cols-2 items-start gap-x-4 gap-y-8"
                             >
-                                {/* Each column stacks its own groups, so a tall neighbour can't widen a gap. */}
-                                <div className="flex flex-col gap-8">
-                                    <div>
-                                        <label className="mb-2 flex" htmlFor="export-output-channels">
-                                            <DawEyebrowLabel size="sm" className="text-foreground">
-                                                Output channels
-                                            </DawEyebrowLabel>
-                                        </label>
-                                        <DawCompactSelect
-                                            id="export-output-channels"
-                                            aria-label="Output channels"
-                                            size="md"
-                                            value={channels}
-                                            disabled={exporting}
-                                            onChange={(event) =>
-                                                updateDraft({
-                                                    ...activeDraft.settings,
-                                                    channels: event.target.value === '1' ? 1 : 2,
-                                                })
-                                            }
-                                        >
-                                            <option value="1">Mono</option>
-                                            <option value="2">Stereo</option>
-                                        </DawCompactSelect>
-                                    </div>
-                                    <div>
-                                        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
-                                            Sample Rate
+                                <div>
+                                    <label className="mb-2 flex" htmlFor="export-output-channels">
+                                        <DawEyebrowLabel size="sm" className="text-foreground">
+                                            Output channels
                                         </DawEyebrowLabel>
-                                        {activeDraft.settings.sampleRate === 'source' ? (
-                                            <p className="text-dense text-text-tertiary">
-                                                {sampleRate
-                                                    ? `Source rate (${(sampleRate / 1000).toFixed(1)}k)`
-                                                    : 'Source rate unavailable — choose an output rate'}
-                                            </p>
-                                        ) : null}
-                                        <DawKeySlot>
-                                            {sampleRates.map((sr) => (
-                                                <Button
-                                                    key={sr}
-                                                    variant="segment"
-                                                    size="sm"
-                                                    onClick={() => updateSampleRate(sr)}
-                                                    aria-pressed={sampleRate === sr}
-                                                    disabled={exporting}
-                                                >
-                                                    {(sr / 1000).toFixed(1)}k
-                                                </Button>
-                                            ))}
-                                        </DawKeySlot>
-                                        {formats.has('opus') ? (
-                                            <p className="mt-1.5 text-dense text-text-tertiary">
-                                                Opus is always 48 kHz, prepared directly from the rendered source. Other
-                                                formats use the selected rate.
-                                            </p>
-                                        ) : null}
-                                    </div>
+                                    </label>
+                                    <DawCompactSelect
+                                        id="export-output-channels"
+                                        aria-label="Output channels"
+                                        size="md"
+                                        value={channels}
+                                        disabled={exporting}
+                                        onChange={(event) =>
+                                            updateDraft({
+                                                ...activeDraft.settings,
+                                                channels: event.target.value === '1' ? 1 : 2,
+                                            })
+                                        }
+                                    >
+                                        <option value="1">Mono</option>
+                                        <option value="2">Stereo</option>
+                                    </DawCompactSelect>
+                                </div>
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
+                                        Sample Rate
+                                    </DawEyebrowLabel>
+                                    {activeDraft.settings.sampleRate === 'source' ? (
+                                        <p className="text-dense text-text-tertiary">
+                                            {sampleRate
+                                                ? `Source rate (${(sampleRate / 1000).toFixed(1)}k)`
+                                                : 'Source rate unavailable — choose an output rate'}
+                                        </p>
+                                    ) : null}
+                                    <DawKeySlot>
+                                        {sampleRates.map((sr) => (
+                                            <Button
+                                                key={sr}
+                                                variant="segment"
+                                                size="sm"
+                                                onClick={() => updateSampleRate(sr)}
+                                                aria-pressed={sampleRate === sr}
+                                                disabled={exporting}
+                                            >
+                                                {(sr / 1000).toFixed(1)}k
+                                            </Button>
+                                        ))}
+                                    </DawKeySlot>
+                                    {formats.has('opus') ? (
+                                        <p className="mt-1.5 text-dense text-text-tertiary">
+                                            Opus is always 48 kHz, prepared directly from the rendered source. Other
+                                            formats use the selected rate.
+                                        </p>
+                                    ) : null}
                                 </div>
 
-                                <div className="flex flex-col gap-8">
-                                    <div>
-                                        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
-                                            {exportBitDepthLabel}
-                                        </DawEyebrowLabel>
-                                        <DawKeySlot>
-                                            {(hasPcmControls ? availableBitDepths : []).map((bd) => (
-                                                <Button
-                                                    key={bd}
-                                                    variant="segment"
-                                                    size="sm"
-                                                    aria-pressed={effectiveBitDepth === bd}
-                                                    onClick={() => updateBitDepth(bd)}
-                                                    disabled={exporting}
-                                                >
-                                                    {bd}-bit
-                                                </Button>
-                                            ))}
-                                        </DawKeySlot>
-                                        {!hasPcmControls ? (
-                                            <p className="text-dense text-text-tertiary">
-                                                Vorbis and Opus do not encode a PCM bit depth or dither.
-                                            </p>
-                                        ) : null}
-                                    </div>
-
-                                    <div>
-                                        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
-                                            Dither
-                                        </DawEyebrowLabel>
-                                        <DawKeySlot>
-                                            {(hasPcmControls
-                                                ? ([
-                                                      { value: 'random', label: 'Random' },
-                                                      { value: 'seeded', label: 'Repeatable' },
-                                                      { value: 'none', label: 'Off' },
-                                                  ] as const)
-                                                : []
-                                            ).map((option) => (
-                                                <Button
-                                                    key={option.value}
-                                                    variant="segment"
-                                                    size="sm"
-                                                    aria-pressed={dither === option.value}
-                                                    onClick={() => updateDither(option.value)}
-                                                    disabled={exporting}
-                                                >
-                                                    {option.label}
-                                                </Button>
-                                            ))}
-                                        </DawKeySlot>
-                                        <p className="mt-1.5 text-dense text-text-tertiary">
-                                            {hasPcmControls
-                                                ? 'Repeatable re-exports the same project to identical bytes. Off skips dither entirely for a bit-exact bounce.'
-                                                : 'Dither applies to PCM formats; Vorbis and Opus use float input.'}
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
+                                        {exportBitDepthLabel}
+                                    </DawEyebrowLabel>
+                                    <DawKeySlot>
+                                        {(hasPcmControls ? availableBitDepths : []).map((bd) => (
+                                            <Button
+                                                key={bd}
+                                                variant="segment"
+                                                size="sm"
+                                                aria-pressed={effectiveBitDepth === bd}
+                                                onClick={() => updateBitDepth(bd)}
+                                                disabled={exporting}
+                                            >
+                                                {bd}-bit
+                                            </Button>
+                                        ))}
+                                    </DawKeySlot>
+                                    {!hasPcmControls ? (
+                                        <p className="text-dense text-text-tertiary">
+                                            Vorbis and Opus do not encode a PCM bit depth or dither.
                                         </p>
-                                    </div>
+                                    ) : null}
+                                </div>
+
+                                <div>
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
+                                        Dither
+                                    </DawEyebrowLabel>
+                                    <DawKeySlot>
+                                        {(hasPcmControls
+                                            ? ([
+                                                  { value: 'random', label: 'Random' },
+                                                  { value: 'seeded', label: 'Repeatable' },
+                                                  { value: 'none', label: 'Off' },
+                                              ] as const)
+                                            : []
+                                        ).map((option) => (
+                                            <Button
+                                                key={option.value}
+                                                variant="segment"
+                                                size="sm"
+                                                aria-pressed={dither === option.value}
+                                                onClick={() => updateDither(option.value)}
+                                                disabled={exporting}
+                                            >
+                                                {option.label}
+                                            </Button>
+                                        ))}
+                                    </DawKeySlot>
+                                    <p className="mt-1.5 text-dense text-text-tertiary">
+                                        {hasPcmControls
+                                            ? 'Repeatable re-exports the same project to identical bytes. Off skips dither entirely for a bit-exact bounce.'
+                                            : 'Dither applies to PCM formats; Vorbis and Opus use float input.'}
+                                    </p>
                                 </div>
 
                                 <ExportFidelityLoudness
