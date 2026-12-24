@@ -59,8 +59,9 @@ export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksV
             },
         ];
     });
-    const projectBeatToSeconds = (beat: number): number =>
-        projectPpqEndpoints({ startPpq: beat, endPpq: beat, defaultTempo, sampleRate, changes }).startSeconds;
+    function projectBeatToSeconds(beat: number): number {
+        return projectPpqEndpoints({ startPpq: beat, endPpq: beat, defaultTempo, sampleRate, changes }).startSeconds;
+    }
     scheduleOfflineVcaAutomation({
         projectTracks,
         targetStrips,

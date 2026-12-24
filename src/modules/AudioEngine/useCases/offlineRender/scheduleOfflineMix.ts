@@ -157,14 +157,15 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
                 },
             ];
         });
-        const projectBeatToSeconds = (beat: number): number =>
-            projectPpqEndpoints({
+        function projectBeatToSeconds(beat: number): number {
+            return projectPpqEndpoints({
                 startPpq: beat,
                 endPpq: beat,
                 defaultTempo,
                 sampleRate: offlineCtx.sampleRate,
                 changes,
             }).startSeconds;
+        }
         scheduleOfflineVcaAutomation({
             projectTracks,
             targetStrips,

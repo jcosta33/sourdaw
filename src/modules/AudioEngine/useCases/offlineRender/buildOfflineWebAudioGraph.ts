@@ -220,7 +220,7 @@ function scheduleMovingAdjustmentCurves({
     latency: LatencyCompensationInput;
     scheduleGrainMs: number;
 }): void {
-    const { allRenderableTracks, vcaMultiplierByTrackId, renderContext } = plan;
+    const { allRenderableTracks, renderContext } = plan;
     const { durationSeconds, defaultTempo, changes, beatAtSecondsFromAnchor } = renderContext;
     const tickSeconds = automationSlewTickSecondsForGrain(scheduleGrainMs);
     let projectSecondsToBeat: ((elapsedSeconds: number) => number) | undefined;

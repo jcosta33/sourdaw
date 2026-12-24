@@ -56,9 +56,13 @@ export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, O
     } {
         const vcaId = state.vcaId ?? null;
         const vca = vcaId ? vcas.get(vcaId) : undefined;
+        let vcaMultiplier = state.vcaMultiplier;
+        if (vcaId) {
+            vcaMultiplier = vca ? vca.gain : 1;
+        }
         return {
             vcaId,
-            vcaMultiplier: vcaId ? (vca ? vca.gain : 1) : state.vcaMultiplier,
+            vcaMultiplier,
             effectiveMuted: state.muted || (vca?.muted ?? false),
         };
     }
