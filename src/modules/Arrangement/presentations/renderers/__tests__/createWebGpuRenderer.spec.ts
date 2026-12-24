@@ -483,6 +483,25 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(handles.setBindGroup).toHaveBeenCalled();
     });
 
+    it('rasterises a clip name at weight 400', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const fonts: string[] = [];
+        handles.labelFillText.mockImplementation(function (this: { font: string }) {
+            fonts.push(this.font);
+        });
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render(create_test_model());
+
+        expect(fonts).toEqual([expect.stringMatching(/^400 11px /)]);
+    });
+
     it('draws variation clips, light-backed inline automation, and following clips in separate rows', async () => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;

@@ -3,7 +3,7 @@ import { type TimelineRenderModel, type TrackRenderModel } from '../../models/Ti
 import { getRenderedTrackExtent, getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
-import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_FONT } from './clipLabel';
+import { CLIP_LABEL_ASCENT_CSS_PX, WEBGPU_LABEL_FONT } from './clipLabel';
 import { createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
 import { getPlayheadShape } from './playheadShape';
@@ -149,7 +149,7 @@ function drawRows(
 
         if (track.id === hintTrackId) {
             const baseline = topCss + track.height / 2 + 4;
-            addLabel(EMPTY_TRACK_HINT, CLIP_LABEL_FONT, palette.textTertiary.css, 8, baseline, widthCss - 16);
+            addLabel(EMPTY_TRACK_HINT, WEBGPU_LABEL_FONT, palette.textTertiary.css, 8, baseline, widthCss - 16);
         }
 
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
@@ -158,7 +158,7 @@ function drawRows(
             batch.rect(0, laneTop, width, laneBottom, palette.folderRow.rgba);
             batch.rect(0, laneBottom - dpr, width, laneBottom, palette.rowLine.rgba);
             const baseline = laneTop / dpr + 16;
-            addLabel(lane.name, CLIP_LABEL_FONT, palette.textTertiary.css, 4, baseline, widthCss - 8);
+            addLabel(lane.name, WEBGPU_LABEL_FONT, palette.textTertiary.css, 4, baseline, widthCss - 8);
         }
         top += extent;
     }
@@ -244,7 +244,7 @@ function drawTakeLanes(
             batch.rect(right - dpr, top, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
             addLabel(
                 take.name,
-                CLIP_LABEL_FONT,
+                WEBGPU_LABEL_FONT,
                 palette.textSecondary.css,
                 left / dpr + 2,
                 top / dpr + 12,

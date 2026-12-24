@@ -42,7 +42,7 @@ import {
     waveformGeometry,
 } from './clipAppearance';
 import { endDevicePixel, firstDevicePixel } from './devicePixels';
-import { CLIP_LABEL_FONT, computeClipLabelLayout, GENERATING_LABEL_FONT } from './clipLabel';
+import { computeClipLabelLayout, WEBGPU_GENERATING_LABEL_FONT, WEBGPU_LABEL_FONT } from './clipLabel';
 import { type ClipInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
@@ -585,7 +585,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                 drawSelection(box, alpha);
             }
             const nameInk = palette.clipNameInk(false, trackMuted).css;
-            addName('Generating...', GENERATING_LABEL_FONT, nameInk, box, trackTop);
+            addName('Generating...', WEBGPU_GENERATING_LABEL_FONT, nameInk, box, trackTop);
             return;
         }
 
@@ -600,7 +600,13 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         if (isSelected) {
             drawSelection(box, alpha);
         }
-        addName(clipDisplayName(clip), CLIP_LABEL_FONT, palette.clipNameInk(clip.muted, trackMuted).css, box, trackTop);
+        addName(
+            clipDisplayName(clip),
+            WEBGPU_LABEL_FONT,
+            palette.clipNameInk(clip.muted, trackMuted).css,
+            box,
+            trackTop
+        );
     }
 
     return { drawClip };
