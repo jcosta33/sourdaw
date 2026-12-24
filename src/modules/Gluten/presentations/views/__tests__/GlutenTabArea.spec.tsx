@@ -89,26 +89,6 @@ describe('the area a tab chooses', () => {
         expect(history().parentElement).not.toHaveClass('h-[222px]');
     });
 
-    // jsdom lays nothing out, so this only holds the classes; the hiding itself shows in a browser.
-    it('lets only Advanced, beside the curve, carry the classes that drop a history under 108px', () => {
-        render(<GlutenPanel deviceId={DEVICE_ID} />);
-        const box = history().parentElement!.parentElement!;
-        const measured = '@[46rem]/panel:[container:gluten-history/size]';
-        const dropped = '@[46rem]/panel:*:[@container_gluten-history_(height<108px)]:hidden';
-
-        chooseTab('Advanced');
-
-        expect(box).toHaveClass('@[46rem]/panel:min-h-0', measured, dropped, 'h-[222px]');
-        expect(box).not.toHaveClass('@[46rem]/panel:min-h-[108px]');
-
-        for (const name of ['Detector', 'Sidechain', 'Routing', 'Dynamics']) {
-            chooseTab(name);
-
-            expect(box).toHaveClass('@[46rem]/panel:min-h-[108px]');
-            expect(box).not.toHaveClass('@[46rem]/panel:min-h-0', measured, dropped);
-        }
-    });
-
     it('scrolls to the top of the panel for a chosen tab, and to the top for Dynamics', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const workspace = screen.getByRole('region', { name: 'Gluten workspace' });

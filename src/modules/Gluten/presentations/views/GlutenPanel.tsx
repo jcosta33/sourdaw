@@ -7,7 +7,6 @@ import { Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { cn } from '#/utils/Styles/cn';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { glutenStore, getGlutenState, type GlutenState } from '../../stores/glutenStore';
@@ -52,11 +51,6 @@ function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, 
         workspace.scrollTop += sectionTop - viewport.top;
     }
 }
-
-// Advanced can leave the history too little room beside the curve, so there its place measures what is left
-// and drops it under 108px rather than making the window scroll.
-const DROPPED_HISTORY_CLASS_NAME =
-    '@[46rem]/panel:min-h-0 @[46rem]/panel:[container:gluten-history/size] @[46rem]/panel:*:[@container_gluten-history_(height<108px)]:hidden';
 
 const defaultGlutenInstances: Record<string, GlutenState> = {};
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
@@ -230,14 +224,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 {/* Beside the curve the history gives up what a tab's controls take. */}
                                 <div className="flex flex-col gap-3.5 @[46rem]/panel:min-h-[222px]">
                                     {sectionContent}
-                                    <div
-                                        className={cn(
-                                            'flex h-[222px] flex-col @[46rem]/panel:h-auto @[46rem]/panel:flex-1',
-                                            section === 'Advanced'
-                                                ? DROPPED_HISTORY_CLASS_NAME
-                                                : '@[46rem]/panel:min-h-[108px]'
-                                        )}
-                                    >
+                                    <div className="flex h-[222px] flex-col @[46rem]/panel:h-auto @[46rem]/panel:min-h-[108px] @[46rem]/panel:flex-1">
                                         <GlutenLevelHistory deviceId={deviceId} />
                                     </div>
                                 </div>
