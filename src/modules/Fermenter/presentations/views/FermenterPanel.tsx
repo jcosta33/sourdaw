@@ -686,7 +686,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 tabIndex={0}
                 className="@container/editor flex flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
-                <div className="flex min-w-0 shrink-0 grow flex-col px-4">
+                <div className="device-window-content flex min-w-0 shrink-0 grow flex-col">
                     {/* In a narrow window the readouts scroll away with the content rather than take a fixed row. */}
                     {bands.readoutsInBody ? (
                         <Row justify="end" shrink={false} className="pt-1">
