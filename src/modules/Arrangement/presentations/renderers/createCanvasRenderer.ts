@@ -1,5 +1,9 @@
 import { type TimelineRenderer } from '../../models/RendererBackend';
-import { type TimelineRenderModel, type TrackRenderModel } from '../../models/TimelineRenderModel';
+import {
+    type ClipRenderModel,
+    type TimelineRenderModel,
+    type TrackRenderModel,
+} from '../../models/TimelineRenderModel';
 import {
     AUTOMATION_SUB_LANE_HEIGHT,
     getAutomationSubLaneTop,
@@ -189,7 +193,7 @@ function drawGrid({ ctx, model, palette, width, height, dpr }: CanvasFrame): voi
  * The clips of one row. Horizontal viewport cull, mirroring the WebGPU renderer: a clip whose
  * x-range lies entirely left of 0 or right of the canvas width is skipped.
  */
-function drawRowClips(frame: CanvasFrame, clips: TrackRenderModel['clips'], row: ClipRow): void {
+function drawRowClips(frame: CanvasFrame, clips: readonly ClipRenderModel[], row: ClipRow): void {
     const { model, width } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
     const stacking = getRowStacking(clips);

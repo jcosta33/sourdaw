@@ -469,7 +469,9 @@ function gatherHit(row: Row, at: number): boolean {
         walk.joined = drawHit(row, walk.previous, walk.current, walk.joined);
     }
     if (walk.hasCurrent) {
-        [walk.previous, walk.current] = [walk.current, walk.previous];
+        const spare = walk.previous;
+        walk.previous = walk.current;
+        walk.current = spare;
         walk.hasPrevious = true;
     }
     startHit(walk.current, at, placed);
@@ -697,7 +699,8 @@ export function forEachMidiPreviewShape(
     while (from < onsets.length) {
         const to = rowEnd(onsets, from, drum);
         const band = drum ? drumBand : pitchBand(layout, onsetAt({ onsets }, from).note.pitch);
-        const row: Row = { grid, drum, onsets, from, to, visit, ...band };
+        // Written out: a spread here makes every read of the row slower.
+        const row: Row = { grid, drum, onsets, from, to, foot: band.foot, heightOf: band.heightOf, visit };
         if (isSolidLoop(row, visibleInClip)) {
             drawSolidLoop(row);
         } else {

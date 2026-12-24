@@ -29,10 +29,8 @@ type Pen = {
     bottomBlend: number;
     alpha: number;
     thickness: number;
-    topLeftX: number;
-    topLeftY: number;
-    topRightX: number;
-    topRightY: number;
+    /** The first float of the quad whose edges are being written, or -1 when it is not written. */
+    quadAt: number;
 };
 
 const NO_INK: Rgba = [0, 0, 0, 0];
@@ -110,27 +108,32 @@ function createQuadShapes(pen: Pen, room: ReturnType<typeof createQuadRoom>, cei
         pen.data = grown;
     }
 
-    /** The two top corners of the next quad, which `bottomEdge` then writes. */
+    /** Starts a quad with its two top corners. `bottomEdge` must follow and finish it. */
     function topEdge(leftX: number, leftY: number, rightX: number, rightY: number): void {
-        pen.topLeftX = leftX;
-        pen.topLeftY = leftY;
-        pen.topRightX = rightX;
-        pen.topRightY = rightY;
+        const place = room.claim();
+        if (place < 0) {
+            pen.quadAt = -1;
+            return;
+        }
+        pen.quadAt = place * FLOATS_PER_QUAD;
+        if (pen.quadAt >= pen.data.length) {
+            grow();
+        }
+        // The two triangles are vertices 0 to 2 and 3 to 5; the top corners are 0, 1 and 3.
+        pen.at = pen.quadAt;
+        writeVertex(pen, leftX, leftY, pen.topBlend);
+        writeVertex(pen, rightX, rightY, pen.topBlend);
+        pen.at = pen.quadAt + 3 * FLOATS_PER_VERTEX;
+        writeVertex(pen, rightX, rightY, pen.topBlend);
     }
 
     function bottomEdge(leftX: number, leftY: number, rightX: number, rightY: number): void {
-        const place = room.claim();
-        if (place < 0) {
+        if (pen.quadAt < 0) {
             return;
         }
-        pen.at = place * FLOATS_PER_QUAD;
-        if (pen.at >= pen.data.length) {
-            grow();
-        }
-        writeVertex(pen, pen.topLeftX, pen.topLeftY, pen.topBlend);
-        writeVertex(pen, pen.topRightX, pen.topRightY, pen.topBlend);
+        pen.at = pen.quadAt + 2 * FLOATS_PER_VERTEX;
         writeVertex(pen, leftX, leftY, pen.bottomBlend);
-        writeVertex(pen, pen.topRightX, pen.topRightY, pen.topBlend);
+        pen.at = pen.quadAt + 4 * FLOATS_PER_VERTEX;
         writeVertex(pen, rightX, rightY, pen.bottomBlend);
         writeVertex(pen, leftX, leftY, pen.bottomBlend);
     }
@@ -200,10 +203,7 @@ export function createQuadBatch(initialCapacity: number, ceiling: number) {
         bottomBlend: 0,
         alpha: 1,
         thickness: 1,
-        topLeftX: 0,
-        topLeftY: 0,
-        topRightX: 0,
-        topRightY: 0,
+        quadAt: -1,
     };
 
     return {

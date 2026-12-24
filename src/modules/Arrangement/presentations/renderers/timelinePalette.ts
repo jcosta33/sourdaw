@@ -207,10 +207,10 @@ function createClipInkCache(tokens: Record<TokenName, TimelineInk>, liftsColour:
     };
 }
 
-type TokenValue = readonly [name: TokenName, value: string];
+type TokenValue = { name: TokenName; value: string };
 
 function createPalette(values: readonly TokenValue[], clipSource: string): TimelinePalette {
-    const tokens = Object.fromEntries(values.map(([name, value]) => [name, tokenInk(value)])) as Record<
+    const tokens = Object.fromEntries(values.map(({ name, value }) => [name, tokenInk(value)])) as Record<
         TokenName,
         TimelineInk
     >;
@@ -235,7 +235,7 @@ function readToken(name: TokenName): string {
 
 /** Whether a token has another value than when the last palette was made. */
 function tokensChanged(): boolean {
-    for (const [name, value] of lastValues) {
+    for (const { name, value } of lastValues) {
         if (readToken(name) !== value) {
             return true;
         }
@@ -248,7 +248,7 @@ export function readTimelinePalette(): TimelinePalette {
     const clipSource = resolveToken(CLIP_SOURCE_PROPERTY, '');
     const changed = lastPalette === null || clipSource !== lastClipSource || tokensChanged();
     if (changed || !lastPalette) {
-        lastValues = TOKEN_NAMES.map((name) => [name, readToken(name)]);
+        lastValues = TOKEN_NAMES.map((name) => ({ name, value: readToken(name) }));
         lastClipSource = clipSource;
         lastPalette = createPalette(lastValues, clipSource);
     }

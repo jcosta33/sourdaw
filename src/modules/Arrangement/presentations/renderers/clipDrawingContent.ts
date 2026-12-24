@@ -202,9 +202,11 @@ export function drawWaveformPeaks(drawn: DrawnCanvasClip, buffer: AudioBuffer): 
         }
         const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
         ctx.beginPath();
-        ctx.moveTo(positions[0] - origin, midY);
         // One position more than there are peaks closes the last bin; no point stands on it.
         positions.forEach((position, index) => {
+            if (index === 0) {
+                ctx.moveTo(position - origin, midY);
+            }
             if (index < peaks.length) {
                 ctx.lineTo(position - origin, midY - (peaks[index] ?? 0) * amplitude);
             }
