@@ -29,11 +29,12 @@ import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset'
 import { GlutenLevelHistory } from '../components/GlutenLevelHistory';
 import { GlutenReductionMeter } from '../components/GlutenMeterReadouts';
 import { formatValue } from '../helpers/formatGlutenValue';
-import { clampToRange, glutenAttackRange, normalize, type GlutenControlRange } from '../helpers/glutenControlRanges';
+import { clampToRange, glutenAttackRange, normalize } from '../helpers/glutenControlRanges';
 import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
 import { GlutenCurveColumn } from './GlutenCurveColumn';
+import { GlutenKnobRow } from './GlutenKnobRow';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
 import { GlutenReadoutStrip } from './GlutenReadoutStrip';
 import { GlutenTypeRow } from './GlutenTypeRow';
@@ -141,7 +142,6 @@ const Knob = ({
     defaultValue,
     unit,
     gate,
-    activeRange,
 }: {
     deviceId: string;
     value: number;
@@ -153,8 +153,6 @@ const Knob = ({
     defaultValue: number;
     unit?: string;
     gate: GlutenControlGate;
-    /** Selected-engine travel; `min`/`max` remain the persisted parameter domain. */
-    activeRange?: GlutenControlRange;
 }): ReactElement => (
     <Stack align="center" gap={1}>
         <RotaryKnob
@@ -162,8 +160,8 @@ const Knob = ({
             onChange={(nextValue, isTransient) =>
                 setGlutenParamWithAudio(deviceId, param, nextValue as GlutenPatch[typeof param], isTransient)
             }
-            min={activeRange?.min ?? min}
-            max={activeRange?.max ?? max}
+            min={min}
+            max={max}
             step={step}
             defaultValue={defaultValue}
             size="sm"
@@ -212,6 +210,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const [section, setSection] = useState<GlutenSection>('Dynamics');
     const tabIdPrefix = useId();
     const panelId = useId();
+    const overviewId = useId();
     const workspaceRef = useRef<HTMLElement>(null);
     const sectionRef = useRef<HTMLDivElement>(null);
 
@@ -244,18 +243,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
     const characterStages = characterStagesFor(currentPatch);
 
-    const compressorNotice = cardNotice(currentPatch, [
-        [GLUTEN_PARAM_IDS.attack, 'Attack'],
-        [GLUTEN_PARAM_IDS.release, 'Release'],
-        [GLUTEN_PARAM_IDS.makeup, 'Makeup'],
-        [GLUTEN_PARAM_IDS.mix, 'Mix'],
-    ]);
-    const dynamicsNotice = cardNotice(currentPatch, [
-        [GLUTEN_PARAM_IDS.amount, 'Amount'],
-        [GLUTEN_PARAM_IDS.range, 'Range'],
-        [GLUTEN_PARAM_IDS.autoRelease, 'Auto rel'],
-        [GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain'],
-    ]);
     const monitorNotice = cardNotice(currentPatch, [
         [GLUTEN_PARAM_IDS.lookahead, 'Look'],
         [GLUTEN_PARAM_IDS.oversampling, 'Oversampling'],
@@ -313,58 +300,10 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         setSection(next);
     }
 
-    let sectionContent: ReactElement;
+    let sectionContent: ReactElement | null;
     switch (section) {
         case 'Dynamics':
-            sectionContent = (
-                <ControlCard title="Range and timing" detail={dynamicsNotice}>
-                    <Grid gap={3} className="grid-cols-2">
-                        <Knob
-                            deviceId={deviceId}
-                            value={patch.amount}
-                            param={GLUTEN_PARAM_IDS.amount}
-                            label="Amount"
-                            min={0}
-                            max={100}
-                            step={1}
-                            defaultValue={50}
-                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.amount, 'Amount')}
-                        />
-                        <Knob
-                            deviceId={deviceId}
-                            value={patch.range}
-                            param={GLUTEN_PARAM_IDS.range}
-                            label="Range"
-                            min={0}
-                            max={60}
-                            step={1}
-                            defaultValue={15}
-                            unit="dB"
-                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.range, 'Range')}
-                        />
-                    </Grid>
-                    <Row wrap gap={1.5}>
-                        <ToggleChip
-                            label="Auto rel"
-                            active={patch.autoRelease}
-                            accentColor={accentColor}
-                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoRelease, 'Auto rel')}
-                            onClick={() =>
-                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoRelease, !patch.autoRelease)
-                            }
-                        />
-                        <ToggleChip
-                            label="Auto gain"
-                            active={patch.autoMakeup}
-                            accentColor={accentColor}
-                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain')}
-                            onClick={() =>
-                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoMakeup, !patch.autoMakeup)
-                            }
-                        />
-                    </Row>
-                </ControlCard>
-            );
+            sectionContent = null;
             break;
         case 'Detector':
             sectionContent = (
@@ -912,6 +851,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 {/* Directly inside the scroller, where the shared class can measure the room left of its edge. */}
                 <Stack gap={3} shrink={false} className="device-window-content pt-3.5 pb-3">
                     <section
+                        id={overviewId}
                         aria-label="Gluten dynamics overview"
                         className="flex shrink-0 flex-col gap-[18px] @[46rem]:flex-row @[46rem]:items-start"
                     >
@@ -934,59 +874,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 </div>
                             </div>
                             <GlutenLevelHistory deviceId={deviceId} />
-                            <ControlCard title="Compressor controls" detail={compressorNotice}>
-                                <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={effectiveAttack}
-                                        param={GLUTEN_PARAM_IDS.attack}
-                                        label="Attack"
-                                        min={0.02}
-                                        max={250}
-                                        step={0.1}
-                                        defaultValue={clampToRange(10, attackRange)}
-                                        unit="ms"
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.attack, 'Attack')}
-                                        activeRange={attackRange}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.release}
-                                        param={GLUTEN_PARAM_IDS.release}
-                                        label="Release"
-                                        min={25}
-                                        max={5000}
-                                        step={1}
-                                        defaultValue={300}
-                                        unit="ms"
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.release, 'Release')}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.makeup}
-                                        param={GLUTEN_PARAM_IDS.makeup}
-                                        label="Makeup"
-                                        min={-12}
-                                        max={24}
-                                        step={0.5}
-                                        defaultValue={0}
-                                        unit="dB"
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.makeup, 'Makeup')}
-                                    />
-                                    <Knob
-                                        deviceId={deviceId}
-                                        value={patch.mix}
-                                        param={GLUTEN_PARAM_IDS.mix}
-                                        label="Mix"
-                                        min={0}
-                                        max={1}
-                                        step={0.01}
-                                        defaultValue={1}
-                                        unit="mix"
-                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.mix, 'Mix')}
-                                    />
-                                </Grid>
-                            </ControlCard>
+                            <GlutenKnobRow deviceId={deviceId} patch={patch} />
                         </div>
                     </section>
                     <div
@@ -994,7 +882,10 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         id={panelId}
                         role="tabpanel"
                         aria-labelledby={getDawTabId(tabIdPrefix, section)}
-                        className="shrink-0"
+                        // Dynamics is the overview above, so its panel is empty and owns that. Empty, it is taken
+                        // out of the column, where it would still cost a gap.
+                        aria-owns={section === 'Dynamics' ? overviewId : undefined}
+                        className={section === 'Dynamics' ? 'absolute' : 'shrink-0'}
                     >
                         {sectionContent}
                     </div>

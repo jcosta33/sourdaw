@@ -11,6 +11,10 @@ function formatMilliseconds(value: number): string {
     if (value >= 1000) {
         return `${(value / 1000).toFixed(2)} s`;
     }
+    // A short time keeps one decimal where it has one, so a fine step shows without padding a whole number.
+    if (value < 10) {
+        return `${Number(value.toFixed(1))} ms`;
+    }
     return `${value.toFixed(0)} ms`;
 }
 

@@ -26,6 +26,14 @@ export function glutenAttackRange(topology: GlutenTopology): GlutenControlRange 
     return { min: 0.02, max: 250 };
 }
 
+/** A range that ends at 2 ms is steered in finer steps than a wide one. */
+export function glutenAttackStep(range: GlutenControlRange): number {
+    if (range.max <= 2) {
+        return 0.01;
+    }
+    return 0.1;
+}
+
 export function clampToRange(value: number, range: GlutenControlRange): number {
     return Math.max(range.min, Math.min(range.max, value));
 }

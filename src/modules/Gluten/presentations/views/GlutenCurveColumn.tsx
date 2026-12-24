@@ -1,61 +1,17 @@
 import { type ReactElement } from 'react';
 
-import { DeviceKnob } from '#/components/daw/DeviceKnob';
-
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
-import { glutenBlendStage, type GlutenControlGate } from '../../models/GlutenTopologyGating';
+import { glutenBlendStage } from '../../models/GlutenTopologyGating';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
-import { GlutenControlReason } from '../components/GlutenControlReason';
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GlutenLevelDot } from '../components/GlutenLevelDot';
 import { formatRatio, formatValue } from '../helpers/formatGlutenValue';
-import { clampToRange, type GlutenControlRange, glutenRatioRange } from '../helpers/glutenControlRanges';
+import { clampToRange, glutenRatioRange } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
-type CurveKnobParam = typeof GLUTEN_PARAM_IDS.threshold | typeof GLUTEN_PARAM_IDS.ratio | typeof GLUTEN_PARAM_IDS.knee;
-
-const CurveKnob = ({
-    deviceId,
-    param,
-    name,
-    value,
-    valueText,
-    range,
-    step,
-    defaultValue,
-    gate,
-}: {
-    deviceId: string;
-    param: CurveKnobParam;
-    name: string;
-    value: number;
-    valueText: string;
-    range: GlutenControlRange;
-    step: number;
-    defaultValue: number;
-    gate: GlutenControlGate;
-}): ReactElement => (
-    <GlutenControlReason reason={gate.explanation}>
-        {(reasonId) => (
-            <DeviceKnob
-                size="panel-lg"
-                tone="gluten"
-                name={name}
-                valueText={valueText}
-                value={value}
-                min={range.min}
-                max={range.max}
-                step={step}
-                defaultValue={defaultValue}
-                disabled={gate.isInert}
-                aria-describedby={reasonId}
-                onChange={(nextValue, isTransient) => setGlutenParamWithAudio(deviceId, param, nextValue, isTransient)}
-            />
-        )}
-    </GlutenControlReason>
-);
+import { GlutenKnob } from './GlutenKnob';
 
 /** The overview's curve, with the three settings that shape it under it or beside it. */
 export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
@@ -80,7 +36,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                 <GlutenLevelDot deviceId={deviceId} settings={patch} />
             </GlutenCurve>
             <div className="grid grid-cols-3 @[34.5rem]:grid-cols-1 @[34.5rem]:content-between @[34.5rem]:px-6 @[46rem]:grid-cols-3 @[46rem]:content-normal @[46rem]:px-0">
-                <CurveKnob
+                <GlutenKnob
+                    size="panel-lg"
                     deviceId={deviceId}
                     param={GLUTEN_PARAM_IDS.threshold}
                     name="Threshold"
@@ -91,7 +48,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     defaultValue={-18}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.threshold, 'Threshold')}
                 />
-                <CurveKnob
+                <GlutenKnob
+                    size="panel-lg"
                     deviceId={deviceId}
                     param={GLUTEN_PARAM_IDS.ratio}
                     name="Ratio"
@@ -102,7 +60,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     defaultValue={clampToRange(4, ratioRange)}
                     gate={ratioGate}
                 />
-                <CurveKnob
+                <GlutenKnob
+                    size="panel-lg"
                     deviceId={deviceId}
                     param={GLUTEN_PARAM_IDS.knee}
                     name="Knee"
