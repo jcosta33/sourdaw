@@ -244,22 +244,32 @@
     --pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-face-bottom));
     /* The line colour as text: taken further toward the ink where the line itself is under 4.5:1. */
     --pad-text: color-mix(in oklab, var(--pad-line) var(--pad-text-share), var(--pad-line-ink));
+    /* The colour the pad gives off, far stronger than the line. Only for light, never for text or edges. */
+    --pad-light: oklch(from var(--pad) var(--pad-light-lightness) var(--pad-light-chroma) h);
 }
 
-/* A pad's element: lines 1px high every 7px over a soft glow. Its opacity is how hot it is. */
-@utility toaster-pad-light {
+/* A pad's element: lines 1px high every 7px over a soft glow, in the colours of the layer that draws it. */
+@utility toaster-pad-element {
     background:
-        repeating-linear-gradient(180deg, var(--pad-line) 0 1px, transparent 1px 7px) 0 43px / 100% 29px no-repeat,
-        radial-gradient(
-            ellipse 80% 42% at 50% 60%,
-            color-mix(in srgb, var(--pad-line) var(--pad-glow-share), transparent),
-            transparent 80%
-        );
-    will-change: opacity;
+        repeating-linear-gradient(180deg, var(--element-line) 0 1px, transparent 1px 7px) 0 43px / 100% 29px no-repeat,
+        radial-gradient(ellipse 80% 42% at 50% 60%, var(--element-glow), transparent 80%);
 
     @media (forced-colors: active) {
         display: none;
     }
+}
+
+/* The hit light. Its opacity is how hot the element is. */
+@utility toaster-pad-light {
+    --element-line: var(--pad-light);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-glow-share), transparent);
+    will-change: opacity;
+}
+
+/* The still light under it, its strength set per theme, so every hit lands on top of it. */
+@utility toaster-pad-rest {
+    --element-line: color-mix(in srgb, var(--pad-light) var(--pad-rest-line-share), transparent);
+    --element-glow: color-mix(in srgb, var(--pad-light) var(--pad-rest-glow-share), transparent);
 }
 
 /* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the

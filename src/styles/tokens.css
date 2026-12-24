@@ -269,8 +269,14 @@
     --pad-text-share: 96%;
     --pad-face-top: #0a0908;
     --pad-face-bottom: #171513;
+    /* The colour a pad gives off keeps its hue at one lightness and chroma per theme. */
+    --pad-light-lightness: 0.72;
+    --pad-light-chroma: 0.2;
     /* The middle of the glow under a pad's lines; the engine's name stays at 4.5:1 at full light. */
-    --pad-glow-share: 42%;
+    --pad-glow-share: 36%;
+    /* The still light a pad has at rest: its lines and the middle of its glow. */
+    --pad-rest-line-share: 4%;
+    --pad-rest-glow-share: 4%;
     --pad-shadow-chosen: 0 0.5px 0 rgb(255 238 214 / 0.055);
     --pad-shadow-struck: inset 0 3px 7px #000000, inset 0 1.5px 0.5px #020202, 0 0.5px 0 rgb(255 238 214 / 0.016);
 
@@ -602,7 +608,11 @@
     --pad-text-share: 75%;
     --pad-face-top: #d3cec7;
     --pad-face-bottom: #e4dfd8;
-    --pad-glow-share: 22%;
+    --pad-light-lightness: 0.55;
+    --pad-light-chroma: 0.18;
+    --pad-glow-share: 19%;
+    --pad-rest-line-share: 13%;
+    --pad-rest-glow-share: 4%;
     --pad-shadow-chosen: 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --pad-shadow-struck:
         inset 0 3px 7px rgba(58, 44, 30, 0.35), inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35),
