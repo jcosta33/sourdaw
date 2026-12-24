@@ -311,6 +311,7 @@ export const rangeOverlapByActionType: {
     setVcaGain: rangeOverlapRules.none,
     restoreLegacyVcaState: rangeOverlapRules.none,
     setMidiOutput: rangeOverlapRules.none,
+    setTrackVca: rangeOverlapRules.none,
     clearMidiOutput: rangeOverlapRules.none,
     restoreMidiOutput: rangeOverlapRules.none,
     addNotes: rangeOverlapRules.none,

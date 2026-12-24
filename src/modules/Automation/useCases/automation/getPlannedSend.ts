@@ -461,6 +461,7 @@ const plannedSendByActionType: {
     setVcaGain: unchangedSend,
     restoreLegacyVcaState: unchangedSend,
     setMidiOutput: unchangedSend,
+    setTrackVca: unchangedSend,
     clearMidiOutput: unchangedSend,
     restoreMidiOutput: unchangedSend,
     addNotes: unchangedSend,

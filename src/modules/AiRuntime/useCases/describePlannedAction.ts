@@ -463,6 +463,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     setVcaGain: describeFromRegistry,
     restoreLegacyVcaState: describeFromRegistry,
     setMidiOutput: describeFromRegistry,
+    setTrackVca: describeFromRegistry,
     clearMidiOutput: describeFromRegistry,
     restoreMidiOutput: describeFromRegistry,
     addNotes: describeFromRegistry,

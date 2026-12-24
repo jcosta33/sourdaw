@@ -11,7 +11,7 @@ type SetSoloSafeInput = {
 
 export function setSoloSafe({ trackId, soloSafe, deferRuntimeEffect = false }: SetSoloSafeInput): boolean {
     const track = getTrackState()?.tracks.find((candidate) => candidate.id === trackId);
-    if (!track || track.soloSafe === soloSafe) {
+    if (!track || track.kind === 'vca' || track.soloSafe === soloSafe) {
         return false;
     }
     updateTrack(trackId, (candidate) => ({ ...candidate, soloSafe }));

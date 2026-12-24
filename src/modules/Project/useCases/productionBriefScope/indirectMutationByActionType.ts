@@ -307,6 +307,7 @@ export const indirectMutationByActionType: {
     setVcaGain: indirectMutationRules.none,
     restoreLegacyVcaState: indirectMutationRules.none,
     setMidiOutput: indirectMutationRules.none,
+    setTrackVca: indirectMutationRules.none,
     clearMidiOutput: indirectMutationRules.none,
     restoreMidiOutput: indirectMutationRules.none,
     addNotes: indirectMutationRules.none,

@@ -303,6 +303,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     setVcaGain: 'none',
     restoreLegacyVcaState: 'none',
     setMidiOutput: 'none',
+    setTrackVca: 'none',
     clearMidiOutput: 'none',
     restoreMidiOutput: 'none',
     addNotes: 'none',

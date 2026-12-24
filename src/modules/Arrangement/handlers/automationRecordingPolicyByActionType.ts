@@ -312,6 +312,7 @@ export const automationRecordingPolicyByActionType: {
     setVcaGain: noPolicy,
     restoreLegacyVcaState: noPolicy,
     setMidiOutput: noPolicy,
+    setTrackVca: noPolicy,
     clearMidiOutput: noPolicy,
     restoreMidiOutput: noPolicy,
     addNotes: noPolicy,

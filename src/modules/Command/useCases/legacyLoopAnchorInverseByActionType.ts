@@ -328,6 +328,7 @@ export const legacyLoopAnchorInverseByActionType: {
     setVcaGain: keepAction,
     restoreLegacyVcaState: keepAction,
     setMidiOutput: keepAction,
+    setTrackVca: keepAction,
     clearMidiOutput: keepAction,
     restoreMidiOutput: keepAction,
     addNotes: keepAction,

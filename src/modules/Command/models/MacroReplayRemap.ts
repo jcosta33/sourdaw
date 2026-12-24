@@ -471,6 +471,7 @@ export const macroReplayRemapByActionType: {
     setVcaGain: remapVca,
     restoreLegacyVcaState: leaveReferencesUnmapped,
     setMidiOutput: leaveReferencesUnmapped,
+    setTrackVca: leaveReferencesUnmapped,
     clearMidiOutput: leaveReferencesUnmapped,
     restoreMidiOutput: leaveReferencesUnmapped,
     addNotes: remapClip,

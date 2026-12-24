@@ -314,6 +314,7 @@ const restoredMidiOwnerIdsByActionType: {
     setVcaGain: noOwnerIds,
     restoreLegacyVcaState: noOwnerIds,
     setMidiOutput: noOwnerIds,
+    setTrackVca: noOwnerIds,
     clearMidiOutput: noOwnerIds,
     restoreMidiOutput: noOwnerIds,
     addNotes: noOwnerIds,

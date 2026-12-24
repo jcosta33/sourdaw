@@ -365,6 +365,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     setVcaGain: defaultPolicy,
     restoreLegacyVcaState: defaultPolicy,
     setMidiOutput: defaultPolicy,
+    setTrackVca: defaultPolicy,
     clearMidiOutput: defaultPolicy,
     restoreMidiOutput: defaultPolicy,
     addNotes: defaultPolicy,

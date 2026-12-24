@@ -84,6 +84,7 @@ export type HydratableProjectData = {
      * project file (`isHydratableProjectData` is all-or-nothing).
      */
     vcaGroups?: unknown;
+    vcaTracksMigrated?: boolean;
     gainEnvelopes?: unknown;
     warpStates?: unknown;
     modulation?: unknown;
@@ -483,7 +484,7 @@ function isTrack(value: unknown): value is HydratableProjectTrack {
     if (
         typeof value.id !== 'string' ||
         typeof value.name !== 'string' ||
-        !['audio', 'midi', 'bus', 'master', 'folder'].includes(String(value.kind))
+        !['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(String(value.kind))
     ) {
         return false;
     }
@@ -950,6 +951,13 @@ function hasValidProjectRouting(sidechainRoutes: unknown, clapAuxReturn: unknown
     return clapAuxReturn === undefined || isPersistedClapAuxReturn(clapAuxReturn);
 }
 
+function hasValidArrangementMetadata(value: UnknownRecord): boolean {
+    return (
+        (value.activeArrangementId === undefined || typeof value.activeArrangementId === 'string') &&
+        (value.vcaTracksMigrated === undefined || typeof value.vcaTracksMigrated === 'boolean')
+    );
+}
+
 export function isHydratableProjectData(value: unknown): value is HydratableProjectData {
     if (!isRecord(value) || !Number.isInteger(value.version) || !isSupportedProjectVersion(value.version)) {
         return false;
@@ -1002,7 +1010,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     ) {
         return false;
     }
-    if (value.activeArrangementId !== undefined && typeof value.activeArrangementId !== 'string') {
+    if (!hasValidArrangementMetadata(value)) {
         return false;
     }
     if (value.audioBuffers === undefined) {

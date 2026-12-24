@@ -403,6 +403,7 @@ export const plannedDeviceWriteStepByActionType: {
     setVcaGain: commandStep,
     restoreLegacyVcaState: commandStep,
     setMidiOutput: commandStep,
+    setTrackVca: commandStep,
     clearMidiOutput: commandStep,
     restoreMidiOutput: commandStep,
     addNotes: commandStep,

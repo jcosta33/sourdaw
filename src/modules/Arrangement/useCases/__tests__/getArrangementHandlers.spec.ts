@@ -32,7 +32,7 @@ describe('getArrangementHandlers', () => {
         expect(subject.getArrangementHandlers().reorderDevices).toBe(handleReorderDevices);
     });
 
-    it('keeps the four public legacy VCA keys plus only the internal restoration handler', () => {
+    it('keeps the four public legacy VCA keys, canonical setTrackVca, and the internal restoration handler', () => {
         const vcaHandlerKeys = Object.keys(subject.getArrangementHandlers()).filter((key) =>
             key.toLowerCase().includes('vca')
         );
@@ -42,6 +42,7 @@ describe('getArrangementHandlers', () => {
             'assignToVca',
             'removeFromVca',
             'setVcaGain',
+            'setTrackVca',
             'restoreLegacyVcaState',
         ]);
     });

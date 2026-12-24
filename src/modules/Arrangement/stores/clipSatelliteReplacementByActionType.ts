@@ -307,6 +307,7 @@ export const clipSatelliteReplacementByActionType: {
     setVcaGain: noReplacements,
     restoreLegacyVcaState: noReplacements,
     setMidiOutput: noReplacements,
+    setTrackVca: noReplacements,
     clearMidiOutput: noReplacements,
     restoreMidiOutput: noReplacements,
     addNotes: noReplacements,

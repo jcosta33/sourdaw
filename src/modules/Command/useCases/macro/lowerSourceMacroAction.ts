@@ -412,6 +412,7 @@ const lowerByActionType: {
     setVcaGain: cloneForReplay,
     restoreLegacyVcaState: cloneForReplay,
     setMidiOutput: cloneForReplay,
+    setTrackVca: cloneForReplay,
     clearMidiOutput: cloneForReplay,
     restoreMidiOutput: cloneForReplay,
     addNotes: cloneForReplay,
