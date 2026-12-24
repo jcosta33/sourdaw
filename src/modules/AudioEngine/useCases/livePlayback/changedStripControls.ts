@@ -4,6 +4,7 @@ import { type LiveAutomationWriterPass } from './nativeLiveAutomationWriterState
 
 type Inputs = LiveAutomationWriterPass['inputs'];
 type StripControl = NonNullable<Inputs['inheritedStripControls']>[number];
+type StripValue = Inputs['strips'] extends ReadonlyMap<string, infer V> ? V : never;
 type VcaMap = NonNullable<Inputs['vcas']>;
 
 function collectVcaCreatesAndUpdates(
@@ -46,6 +47,54 @@ function collectVcaRemovals(beforeVcas: VcaMap, afterVcas: VcaMap, controls: Aud
     }
 }
 
+function collectSingleStripControls(input: {
+    trackId: string;
+    old: StripValue;
+    next: StripValue;
+    inherited: readonly StripControl[];
+    positionSeconds: number;
+    controls: AudioGraphCommand[];
+    faders: Set<string>;
+    submitted: StripControl[];
+}): void {
+    const { trackId, old, next, inherited, positionSeconds, controls, faders, submitted } = input;
+    const mayStillApply = (control: StripControl['control']) =>
+        inherited.some((pending) => pending.trackId === trackId && pending.control === control);
+    const oldVcaId = old.vcaId ?? null;
+    const nextVcaId = next.vcaId ?? null;
+    if (oldVcaId !== nextVcaId || mayStillApply('vcaId')) {
+        controls.push({ kind: 'set-strip-vca-assignment', trackId, vcaId: nextVcaId });
+        submitted.push({ trackId, control: 'vcaId' });
+    }
+    if ((old.soloed ?? false) !== (next.soloed ?? false) || mayStillApply('soloed')) {
+        controls.push({ kind: 'set-strip-solo', trackId, soloed: next.soloed ?? false });
+        submitted.push({ trackId, control: 'soloed' });
+    }
+    if ((old.soloSafe ?? false) !== (next.soloSafe ?? false) || mayStillApply('soloSafe')) {
+        controls.push({ kind: 'set-strip-solo-safe', trackId, soloSafe: next.soloSafe ?? false });
+        submitted.push({ trackId, control: 'soloSafe' });
+    }
+    if (old.multiplier !== next.multiplier || mayStillApply('multiplier')) {
+        controls.push({ kind: 'set-strip-vca-multiplier', trackId, multiplier: next.multiplier });
+        submitted.push({ trackId, control: 'multiplier' });
+        faders.add(trackId);
+    }
+    if (old.gain !== next.gain) {
+        faders.add(trackId);
+    }
+    for (const kind of ['track-solo-gate', 'track-mute-gate'] as const) {
+        const control = kind === 'track-solo-gate' ? 'soloGated' : 'muted';
+        if (old[control] !== next[control] || mayStillApply(control)) {
+            controls.push({
+                kind: 'write-parameter',
+                target: { kind, trackId },
+                write: { shape: 'step', time: positionSeconds, value: next[control] ? 0 : 1 },
+            });
+            submitted.push({ trackId, control });
+        }
+    }
+}
+
 /** Reconcile accepted values and controls an unanswered batch may still apply. */
 export function changedStripControls({
     before,
@@ -79,47 +128,7 @@ export function changedStripControls({
         if (!old) {
             continue;
         }
-        const mayStillApply = (control: StripControl['control']) =>
-            inherited.some((pending) => pending.trackId === trackId && pending.control === control);
-        const oldVcaId = old.vcaId ?? null;
-        const nextVcaId = next.vcaId ?? null;
-        if (oldVcaId !== nextVcaId || mayStillApply('vcaId')) {
-            controls.push({ kind: 'set-strip-vca-assignment', trackId, vcaId: nextVcaId });
-            submitted.push({ trackId, control: 'vcaId' });
-        }
-        const oldSoloed = old.soloed ?? false;
-        const nextSoloed = next.soloed ?? false;
-        if (oldSoloed !== nextSoloed || mayStillApply('soloed')) {
-            controls.push({ kind: 'set-strip-solo', trackId, soloed: nextSoloed });
-            submitted.push({ trackId, control: 'soloed' });
-        }
-        const oldSoloSafe = old.soloSafe ?? false;
-        const nextSoloSafe = next.soloSafe ?? false;
-        if (oldSoloSafe !== nextSoloSafe || mayStillApply('soloSafe')) {
-            controls.push({ kind: 'set-strip-solo-safe', trackId, soloSafe: nextSoloSafe });
-            submitted.push({ trackId, control: 'soloSafe' });
-        }
-        if (old.multiplier !== next.multiplier || mayStillApply('multiplier')) {
-            controls.push({ kind: 'set-strip-vca-multiplier', trackId, multiplier: next.multiplier });
-            submitted.push({ trackId, control: 'multiplier' });
-            faders.add(trackId);
-        }
-        if (old.gain !== next.gain) {
-            faders.add(trackId);
-        }
-        for (const kind of ['track-solo-gate', 'track-mute-gate'] as const) {
-            const control = kind === 'track-solo-gate' ? 'soloGated' : 'muted';
-            const wasClosed = old[control];
-            const closed = next[control];
-            if (wasClosed !== closed || mayStillApply(control)) {
-                controls.push({
-                    kind: 'write-parameter',
-                    target: { kind, trackId },
-                    write: { shape: 'step', time: positionSeconds, value: closed ? 0 : 1 },
-                });
-                submitted.push({ trackId, control });
-            }
-        }
+        collectSingleStripControls({ trackId, old, next, inherited, positionSeconds, controls, faders, submitted });
     }
 
     collectVcaRemovals(beforeVcas, afterVcas, controls);

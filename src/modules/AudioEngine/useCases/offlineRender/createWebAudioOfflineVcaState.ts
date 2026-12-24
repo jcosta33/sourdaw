@@ -30,24 +30,106 @@ export type WebAudioOfflineVcaCommand = Extract<
     }
 >;
 
+type VcaStateStore = Readonly<{
+    trackStrips: ReadonlyMap<string, OfflineTrackStrip>;
+    vcas: Map<string, VcaRecord>;
+    stripMeta: Map<string, StripMeta>;
+}>;
+
 function clampVcaGain(value: number): number {
     return Number.isFinite(value) && value >= 0 ? value : 1;
 }
 
-export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, OfflineTrackStrip>) {
-    const vcas = new Map<string, VcaRecord>();
-    const stripMeta = new Map<string, StripMeta>();
+function syncStrip(store: VcaStateStore, trackId: string): void {
+    const strip = store.trackStrips.get(trackId);
+    const meta = store.stripMeta.get(trackId);
+    if (!strip || !meta) {
+        return;
+    }
+    const vca = meta.vcaId ? store.vcas.get(meta.vcaId) : undefined;
+    strip.vcaGainNode.gain.value = vca ? clampVcaGain(vca.gain) : 1;
+    strip.postFaderGain.gain.value = meta.honorMuted && (meta.muted || (vca?.muted ?? false)) ? 0 : 1;
+}
 
-    function syncStrip(trackId: string): void {
-        const strip = trackStrips.get(trackId);
-        const meta = stripMeta.get(trackId);
-        if (!strip || !meta) {
+function syncVcaMembers(store: VcaStateStore, vcaId: string, clearAssignment = false): void {
+    for (const [trackId, meta] of store.stripMeta) {
+        if (meta.vcaId !== vcaId) {
+            continue;
+        }
+        if (clearAssignment) {
+            meta.vcaId = null;
+        }
+        syncStrip(store, trackId);
+    }
+}
+
+function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaCommand): void {
+    switch (command.kind) {
+        case 'create-vca-track':
+            store.vcas.set(command.vcaId, {
+                gain: clampVcaGain(command.gain ?? 1),
+                muted: command.muted ?? false,
+                soloed: command.soloed ?? false,
+            });
+            return;
+        case 'remove-vca-track':
+            store.vcas.delete(command.vcaId);
+            syncVcaMembers(store, command.vcaId, true);
+            return;
+        case 'set-vca-multiplier': {
+            const vca = store.vcas.get(command.vcaId);
+            if (vca) {
+                vca.gain = clampVcaGain(command.multiplier);
+                syncVcaMembers(store, command.vcaId);
+            }
             return;
         }
-        const vca = meta.vcaId ? vcas.get(meta.vcaId) : undefined;
-        strip.vcaGainNode.gain.value = vca ? clampVcaGain(vca.gain) : 1;
-        strip.postFaderGain.gain.value = meta.honorMuted && (meta.muted || (vca?.muted ?? false)) ? 0 : 1;
+        case 'set-vca-mute': {
+            const vca = store.vcas.get(command.vcaId);
+            if (vca) {
+                vca.muted = command.muted;
+                syncVcaMembers(store, command.vcaId);
+            }
+            return;
+        }
+        case 'set-vca-solo': {
+            const vca = store.vcas.get(command.vcaId);
+            if (vca) {
+                vca.soloed = command.soloed;
+            }
+            return;
+        }
+        case 'set-strip-vca-assignment': {
+            const meta = store.stripMeta.get(command.trackId);
+            if (meta) {
+                meta.vcaId = command.vcaId;
+                syncStrip(store, command.trackId);
+            }
+            return;
+        }
+        case 'set-strip-solo': {
+            const meta = store.stripMeta.get(command.trackId);
+            if (meta) {
+                meta.soloed = command.soloed;
+            }
+            return;
+        }
+        case 'set-strip-solo-safe': {
+            const meta = store.stripMeta.get(command.trackId);
+            if (meta) {
+                meta.soloSafe = command.soloSafe;
+            }
+            return;
+        }
     }
+}
+
+export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, OfflineTrackStrip>) {
+    const store: VcaStateStore = {
+        trackStrips,
+        vcas: new Map<string, VcaRecord>(),
+        stripMeta: new Map<string, StripMeta>(),
+    };
 
     function resolveInitialStrip(state: AudioGraphStripState): {
         vcaId: string | null;
@@ -55,7 +137,7 @@ export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, O
         effectiveMuted: boolean;
     } {
         const vcaId = state.vcaId ?? null;
-        const vca = vcaId ? vcas.get(vcaId) : undefined;
+        const vca = vcaId ? store.vcas.get(vcaId) : undefined;
         let vcaMultiplier = state.vcaMultiplier;
         if (vcaId) {
             vcaMultiplier = vca ? vca.gain : 1;
@@ -68,89 +150,13 @@ export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, O
     }
 
     function registerStrip(trackId: string, state: AudioGraphStripState, honorMuted: boolean): void {
-        stripMeta.set(trackId, {
+        store.stripMeta.set(trackId, {
             vcaId: state.vcaId ?? null,
             muted: state.muted,
             honorMuted,
             soloed: state.soloed ?? false,
             soloSafe: state.soloSafe ?? false,
         });
-    }
-
-    function applyCommand(command: WebAudioOfflineVcaCommand): void {
-        switch (command.kind) {
-            case 'create-vca-track':
-                vcas.set(command.vcaId, {
-                    gain: clampVcaGain(command.gain ?? 1),
-                    muted: command.muted ?? false,
-                    soloed: command.soloed ?? false,
-                });
-                return;
-            case 'remove-vca-track':
-                vcas.delete(command.vcaId);
-                for (const [trackId, meta] of stripMeta) {
-                    if (meta.vcaId === command.vcaId) {
-                        meta.vcaId = null;
-                        syncStrip(trackId);
-                    }
-                }
-                return;
-            case 'set-vca-multiplier': {
-                const vca = vcas.get(command.vcaId);
-                if (!vca) {
-                    return;
-                }
-                vca.gain = clampVcaGain(command.multiplier);
-                for (const [trackId, meta] of stripMeta) {
-                    if (meta.vcaId === command.vcaId) {
-                        syncStrip(trackId);
-                    }
-                }
-                return;
-            }
-            case 'set-vca-mute': {
-                const vca = vcas.get(command.vcaId);
-                if (!vca) {
-                    return;
-                }
-                vca.muted = command.muted;
-                for (const [trackId, meta] of stripMeta) {
-                    if (meta.vcaId === command.vcaId) {
-                        syncStrip(trackId);
-                    }
-                }
-                return;
-            }
-            case 'set-vca-solo': {
-                const vca = vcas.get(command.vcaId);
-                if (vca) {
-                    vca.soloed = command.soloed;
-                }
-                return;
-            }
-            case 'set-strip-vca-assignment': {
-                const meta = stripMeta.get(command.trackId);
-                if (meta) {
-                    meta.vcaId = command.vcaId;
-                    syncStrip(command.trackId);
-                }
-                return;
-            }
-            case 'set-strip-solo': {
-                const meta = stripMeta.get(command.trackId);
-                if (meta) {
-                    meta.soloed = command.soloed;
-                }
-                return;
-            }
-            case 'set-strip-solo-safe': {
-                const meta = stripMeta.get(command.trackId);
-                if (meta) {
-                    meta.soloSafe = command.soloSafe;
-                }
-                return;
-            }
-        }
     }
 
     function applyFaderWrite(
@@ -162,16 +168,21 @@ export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, O
             toNodeValue: (value: number) => number
         ) => void
     ): void {
-        for (const [trackId, meta] of stripMeta) {
+        for (const [trackId, meta] of store.stripMeta) {
             if (meta.vcaId !== vcaId) {
                 continue;
             }
-            const strip = trackStrips.get(trackId);
+            const strip = store.trackStrips.get(trackId);
             if (strip) {
                 applyParamWrite(strip.vcaGainNode.gain, write, clampVcaGain);
             }
         }
     }
 
-    return { resolveInitialStrip, registerStrip, applyCommand, applyFaderWrite };
+    return {
+        resolveInitialStrip,
+        registerStrip,
+        applyCommand: (command: WebAudioOfflineVcaCommand) => applyVcaCommand(store, command),
+        applyFaderWrite,
+    };
 }

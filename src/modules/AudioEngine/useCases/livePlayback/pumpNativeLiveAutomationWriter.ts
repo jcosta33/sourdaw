@@ -76,6 +76,7 @@ import { readNativeChain } from './readNativeChain';
 import { recordNativeChains } from './recordNativeChains';
 import { refreshNativeLiveAutomationTargets } from './refreshNativeLiveAutomationTargets';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
+import { restoreNativeLiveFaderBases } from './restoreNativeLiveFaderBases';
 
 export type PumpNativeLiveAutomationWriterInput = Readonly<{
     /** The engine's own clock, as of the snapshot this pump answers. */
@@ -725,43 +726,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
         changed.set(targetKey(target), target);
     }
     const { fresh, manualSends } = planNativeLiveSendTargetRefresh({ pass, projection, changed, positionSeconds });
-    for (const target of changed.values()) {
-        if (target.kind === 'vca-fader') {
-            const existing = fresh.find(
-                (slot) => slot.target.kind === 'vca-fader' && slot.target.vcaId === target.vcaId
-            );
-            if (!existing) {
-                const vca = projection.vcas?.get(target.vcaId);
-                if (vca) {
-                    fresh.push({
-                        target,
-                        writes: [{ shape: 'step', time: positionSeconds, value: vca.gain }],
-                        queued: [],
-                        cursor: 0,
-                    });
-                }
-            }
-            continue;
-        }
-        if (target.kind !== 'track-fader') {
-            continue;
-        }
-        const { trackId } = target;
-        const existing = fresh.find((slot) => slot.target.kind === 'track-fader' && slot.target.trackId === trackId);
-        if (!existing) {
-            // Hold retains the automated value. A removed/off lane, including
-            // an obligation inherited through re-arm, restores the stored base.
-            const strip = projection.strips.get(trackId);
-            if (strip) {
-                fresh.push({
-                    target,
-                    writes: [{ shape: 'step', time: positionSeconds, value: strip.gain }],
-                    queued: [],
-                    cursor: 0,
-                });
-            }
-        }
-    }
+    restoreNativeLiveFaderBases({ changed, fresh, projection, positionSeconds });
     const holds = Array.from(changed.entries())
         .filter(([key]) => !manualSends.has(key))
         .map(([, target]) => target);
