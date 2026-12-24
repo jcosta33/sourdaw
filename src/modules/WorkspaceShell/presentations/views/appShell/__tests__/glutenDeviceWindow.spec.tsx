@@ -5,7 +5,12 @@ import { ActiveDeviceEditor } from '../deviceEditors';
 
 function openWindow(): { onClose: () => void; window: ReturnType<typeof within> } {
     const onClose = vi.fn<() => void>();
-    render(<ActiveDeviceEditor panel={{ kind: 'gluten', deviceId: 'gluten-window-device' }} onClose={onClose} />);
+    render(
+        <ActiveDeviceEditor
+            panel={{ kind: 'gluten', deviceId: 'gluten-window-device', trackId: null }}
+            onClose={onClose}
+        />
+    );
     return { onClose, window: within(screen.getByRole('dialog', { name: 'Gluten' })) };
 }
 
