@@ -185,13 +185,30 @@ export type ArrangementTrackAppAction =
     | { type: 'renameTrack'; payload: { trackId: string; name: string; expectedName?: string } }
     | {
           type: 'createTrackAlternative';
-          payload: { trackId: string; name: string; duplicateActive: boolean; alternativeId?: string };
+          payload: {
+              trackId: string;
+              name: string;
+              duplicateActive: boolean;
+              alternativeId?: string;
+              expectedActiveAlternativeId?: string;
+          };
       }
-    | { type: 'switchTrackAlternative'; payload: { trackId: string; alternativeId: string } }
-    | { type: 'renameTrackAlternative'; payload: { trackId: string; alternativeId: string; name: string } }
+    | {
+          type: 'switchTrackAlternative';
+          payload: { trackId: string; alternativeId: string; expectedActiveAlternativeId?: string };
+      }
+    | {
+          type: 'renameTrackAlternative';
+          payload: { trackId: string; alternativeId: string; name: string; expectedName?: string };
+      }
     | {
           type: 'deleteTrackAlternative';
-          payload: { trackId: string; alternativeId: string; fallbackAlternativeId?: string };
+          payload: {
+              trackId: string;
+              alternativeId: string;
+              fallbackAlternativeId?: string;
+              expectedActiveAlternativeId?: string;
+          };
       }
     | { type: 'selectTrack'; payload: { trackId: string } }
     | { type: 'muteTrack'; payload: { trackId: string; muted: boolean; expectedMuted: boolean } }
