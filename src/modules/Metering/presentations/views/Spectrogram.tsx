@@ -71,15 +71,15 @@ type RampStop = { position: number; color: Rgb };
 
 /** Parses `#rrggbb` or `#rgb`. Screen tokens are hex; anything else is a broken token and fails loudly. */
 const parseHexColor = (hex: string): Rgb => {
-    const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-    if (!match) {
+    const digits = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim())?.[1];
+    if (digits === undefined) {
         throw new Error(`Spectrogram palette expects #rgb or #rrggbb, got "${hex}"`);
     }
-    const digits = match[1]!.length === 3 ? [...match[1]!].map((digit) => digit + digit).join('') : match[1]!;
+    const full = digits.length === 3 ? [...digits].map((digit) => digit + digit).join('') : digits;
     return {
-        r: parseInt(digits.slice(0, 2), 16),
-        g: parseInt(digits.slice(2, 4), 16),
-        b: parseInt(digits.slice(4, 6), 16),
+        r: parseInt(full.slice(0, 2), 16),
+        g: parseInt(full.slice(2, 4), 16),
+        b: parseInt(full.slice(4, 6), 16),
     };
 };
 
@@ -100,7 +100,7 @@ const mixRgb = (from: Rgb, to: Rgb, amount: number): Rgb => ({
 const buildSpectrogramLut = (): Uint8ClampedArray => {
     const bed = parseHexColor(screenColor.bed());
     const trace = parseHexColor(screenColor.trace());
-    const stops: RampStop[] = [
+    const [first, ...rest]: [RampStop, ...RampStop[]] = [
         { position: 0, color: bed },
         { position: 0.3, color: mixRgb(bed, trace, 0.5) },
         { position: 0.55, color: trace },
@@ -109,19 +109,20 @@ const buildSpectrogramLut = (): Uint8ClampedArray => {
     ];
 
     const lut = new Uint8ClampedArray(COLOR_LUT_SIZE * 3);
-    let segment = 0;
-    for (let index = 0; index < COLOR_LUT_SIZE; index++) {
-        const time = index / (COLOR_LUT_SIZE - 1);
-        while (segment < stops.length - 2 && time > stops[segment + 1]!.position) {
-            segment++;
+    let from = first;
+    let index = 0;
+    // Each pair owns the entries up to and including its upper stop, so an entry on a stop stays with the lower pair.
+    for (const to of rest) {
+        while (index < COLOR_LUT_SIZE && index / (COLOR_LUT_SIZE - 1) <= to.position) {
+            const time = index / (COLOR_LUT_SIZE - 1);
+            const amount = (time - from.position) / (to.position - from.position);
+            const color = mixRgb(from.color, to.color, amount);
+            lut[index * 3] = color.r;
+            lut[index * 3 + 1] = color.g;
+            lut[index * 3 + 2] = color.b;
+            index++;
         }
-        const from = stops[segment]!;
-        const to = stops[segment + 1]!;
-        const amount = (time - from.position) / (to.position - from.position);
-        const color = mixRgb(from.color, to.color, amount);
-        lut[index * 3] = color.r;
-        lut[index * 3 + 1] = color.g;
-        lut[index * 3 + 2] = color.b;
+        from = to;
     }
     return lut;
 };
