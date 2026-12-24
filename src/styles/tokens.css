@@ -279,6 +279,32 @@
     --pad-rest-glow-share: 4%;
     --pad-shadow-chosen: 0 0.5px 0 rgb(255 238 214 / 0.055);
     --pad-shadow-struck: inset 0 3px 7px #000000, inset 0 1.5px 0.5px #020202, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* An empty step is a hole in the pattern grid. The chosen pad's row is only as far from the others as
+     * leaves the weakest hit at 3:1 on it. */
+    --color-pad-step-empty: #100e0d;
+    --color-pad-step-empty-chosen: #141110;
+    --color-pad-step-empty-hover: #1c1917;
+    --pad-step-shadow: inset 0 1px 1px #000000, 0 1px 0 rgb(255 238 214 / 0.06);
+    --pad-step-shadow-hit: 0 1px 0 rgb(255 238 214 / 0.06);
+    /* A hit keeps its pad's hue. Its lightness and chroma rise from the first number by the second, over
+     * the step's velocity from 0 to 1. */
+    --pad-step-top-l: 0.49;
+    --pad-step-top-l-rise: 0.29;
+    --pad-step-bottom-l: 0.4;
+    --pad-step-bottom-l-rise: 0.26;
+    --pad-step-chroma: 0.09;
+    --pad-step-chroma-rise: 0.08;
+    --color-pad-step-hit-line: rgb(255 226 190 / 0.3);
+    /* The marks on a hit: the light ink while the fill's middle lightness is under the flip, else the dark. */
+    --color-pad-step-ink-light: #fdf8f0;
+    --color-pad-step-ink-dark: #160f0a;
+    --pad-step-ink-flip: 0.565;
+    --color-pad-step-focus-gap: #160f0a;
+    /* The playing column: an edge on an empty step, a lamp where there is a hit. */
+    --color-pad-step-now-edge: rgb(244 196 124 / 0.32);
+    --color-pad-step-now-top: #ffe3b8;
+    --color-pad-step-now-bottom: #ffb871;
+    --pad-step-shadow-now: 0 0 9px rgb(255 140 60 / 0.55);
 
     /* Radii */
     --radius-micro: 2px;
@@ -617,4 +643,21 @@
     --pad-shadow-struck:
         inset 0 3px 7px rgba(58, 44, 30, 0.35), inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35),
         0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --color-pad-step-empty: #d3c9bd;
+    --color-pad-step-empty-chosen: #ccc1b4;
+    --color-pad-step-empty-hover: #cabfb2;
+    --pad-step-shadow: inset 0 1px 2px rgba(70, 55, 40, 0.22), 0 1px 0 rgba(255, 253, 249, 0.48);
+    --pad-step-shadow-hit: 0 1px 0 rgba(255, 253, 249, 0.48);
+    /* Light steps go deeper as they are hit harder, so both rises are negative. */
+    --pad-step-top-l: 0.52;
+    --pad-step-top-l-rise: -0.14;
+    --pad-step-bottom-l: 0.46;
+    --pad-step-bottom-l-rise: -0.14;
+    --pad-step-chroma-rise: 0.06;
+    --color-pad-step-hit-line: transparent;
+    --color-pad-step-focus-gap: #fdf8f0;
+    --color-pad-step-now-edge: rgba(138, 72, 16, 0.6);
+    --color-pad-step-now-top: #f7a64a;
+    --color-pad-step-now-bottom: #dd7a1c;
+    --pad-step-shadow-now: inset 0 0 0 1px #6b3209;
 }

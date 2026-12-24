@@ -14,24 +14,18 @@ export function isBeatStart(stepIndex: number): boolean {
     return stepIndex % 4 === 0;
 }
 
-export function isAlternateBeatGroup(stepIndex: number): boolean {
-    return Math.floor(stepIndex / 4) % 2 === 1;
-}
-
 export function getStepGroupMarginClass(stepIndex: number): string {
     return stepIndex > 0 && isBeatStart(stepIndex) ? 'ml-1.5' : '';
 }
 
 function StepSequencerRulerStep({ stepIndex, isCurrent }: { stepIndex: number; isCurrent: boolean }): ReactElement {
-    const colorClass = isCurrent ? 'text-[var(--color-accent-peach)]' : 'text-text-tertiary';
-
     return (
         <div
             data-testid={`toaster-ruler-step-${stepIndex}`}
             data-beat-start={isBeatStart(stepIndex) ? 'true' : undefined}
             data-current={isCurrent ? 'true' : undefined}
             aria-current={isCurrent ? 'step' : undefined}
-            className={`min-w-[19px] flex-1 text-center font-mono text-[11px] leading-[15px] tabular-nums ${colorClass} ${getStepGroupMarginClass(stepIndex)}`}
+            className={`min-w-[19px] flex-1 text-center font-mono text-[11px] leading-[15px] text-text-tertiary tabular-nums data-current:text-(--color-accent-peach) ${getStepGroupMarginClass(stepIndex)}`}
         >
             {stepIndex + 1}
         </div>

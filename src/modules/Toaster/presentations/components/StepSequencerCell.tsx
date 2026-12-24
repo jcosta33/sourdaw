@@ -1,12 +1,11 @@
-import { type ReactElement } from 'react';
+import { type CSSProperties, type ReactElement } from 'react';
 
 import { type Step } from '../../models/ToasterKit';
 
 import { getStepCellInput } from './getStepCellInput';
 import { getStepCellName } from './getStepCellName';
-import { STEP_CELL_CLASSES, STEP_CELL_STYLES, getStepCellLook } from './stepCellLook';
 import { StepSequencerHit } from './StepSequencerHit';
-import { getStepGroupMarginClass, isAlternateBeatGroup, isBeatStart } from './StepSequencerRuler';
+import { getStepGroupMarginClass, isBeatStart } from './StepSequencerRuler';
 
 type StepSequencerCellProps = {
     padIndex: number;
@@ -19,6 +18,12 @@ type StepSequencerCellProps = {
     onOpenMenu: (padIndex: number, stepIndex: number, x: number, y: number) => void;
 };
 
+type StepStrengthStyle = CSSProperties & { '--pad-step-strength': number };
+
+function getStepStrengthStyle(velocity: number): StepStrengthStyle {
+    return { '--pad-step-strength': velocity };
+}
+
 export const StepSequencerCell = ({
     padIndex,
     stepIndex,
@@ -30,8 +35,6 @@ export const StepSequencerCell = ({
     onOpenMenu,
 }: StepSequencerCellProps): ReactElement => {
     const beatStart = isBeatStart(stepIndex);
-    const alternateBeat = isAlternateBeatGroup(stepIndex);
-    const look = getStepCellLook({ isCurrent, alternateBeat });
     const groupMarginClass = getStepGroupMarginClass(stepIndex);
     const input = getStepCellInput({ padIndex, stepIndex, onPointerDown, onToggle, onOpenMenu });
 
@@ -46,20 +49,11 @@ export const StepSequencerCell = ({
             aria-label={getStepCellName(padName, stepIndex, step)}
             title="Click to toggle · Alt-drag up/down to set velocity · Right-click or press L to sound-lock"
             // The outline is inset: the well's sticky names and ruler would cover one drawn outside.
-            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid ${groupMarginClass} ${STEP_CELL_CLASSES[look]}`}
-            style={STEP_CELL_STYLES[look]}
+            className={`toaster-step relative h-[19px] min-w-[19px] flex-1 cursor-pointer rounded-micro focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid ${groupMarginClass}`}
+            style={step.active ? getStepStrengthStyle(step.velocity) : undefined}
             {...input}
         >
-            {step.active ? (
-                <StepSequencerHit padIndex={padIndex} stepIndex={stepIndex} step={step} isCurrent={isCurrent} />
-            ) : null}
-
-            {isCurrent ? (
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-[10px] border-2 border-[var(--color-accent-peach)]"
-                />
-            ) : null}
+            {step.active ? <StepSequencerHit padIndex={padIndex} stepIndex={stepIndex} step={step} /> : null}
         </div>
     );
 };

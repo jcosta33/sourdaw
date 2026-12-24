@@ -539,6 +539,111 @@
     }
 }
 
+/* A step of Toaster's pattern: a hole in the grid, filled edge to edge by a hit in the row's `--pad` colour,
+ * stronger as the velocity in `--pad-step-strength` rises. Nothing here has a transition, and the playing
+ * column moves by one attribute. */
+@layer components {
+    .toaster-step {
+        background: var(--color-pad-step-empty);
+        box-shadow: var(--pad-step-shadow);
+    }
+
+    [data-chosen] .toaster-step {
+        background: var(--color-pad-step-empty-chosen);
+    }
+
+    .toaster-step:hover {
+        background: var(--color-pad-step-empty-hover);
+    }
+
+    .toaster-step[data-current] {
+        box-shadow:
+            inset 0 0 0 1px var(--color-pad-step-now-edge),
+            var(--pad-step-shadow);
+    }
+
+    .toaster-step[aria-checked='true'] {
+        --pad-step-top: calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise) * var(--pad-step-strength));
+        --pad-step-bottom: calc(var(--pad-step-bottom-l) + var(--pad-step-bottom-l-rise) * var(--pad-step-strength));
+        --pad-step-hit-chroma: calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise) * var(--pad-step-strength));
+        --pad-step-light-ink: clamp(
+            0,
+            (var(--pad-step-ink-flip) - (var(--pad-step-top) + var(--pad-step-bottom)) / 2) * 1000,
+            1
+        );
+        background:
+            linear-gradient(180deg, var(--color-pad-step-hit-line) 0 1px, transparent 1px),
+            linear-gradient(
+                180deg,
+                oklch(from var(--pad) var(--pad-step-top) var(--pad-step-hit-chroma) h),
+                oklch(from var(--pad) var(--pad-step-bottom) var(--pad-step-hit-chroma) h)
+            );
+        box-shadow: var(--pad-step-shadow-hit);
+        color: color-mix(
+            in srgb,
+            var(--color-pad-step-ink-light) calc(var(--pad-step-light-ink) * 100%),
+            var(--color-pad-step-ink-dark)
+        );
+    }
+
+    .toaster-step[aria-checked='true'][data-current] {
+        background: linear-gradient(180deg, var(--color-pad-step-now-top), var(--color-pad-step-now-bottom));
+        box-shadow: var(--pad-step-shadow-now);
+        color: var(--color-pad-step-ink-dark);
+    }
+
+    /* The focus ring lies on the fill, so a line of the ink furthest from the ring parts the two. */
+    .toaster-step[aria-checked='true']:focus-visible {
+        box-shadow: inset 0 0 0 2px var(--color-pad-step-focus-gap);
+    }
+}
+
+/* Forced colours drop gradients and shadows: a hit is a filled cell, an empty step an outline, and the
+ * playing column has a thicker edge. Outlines and an overlay, so no cell changes size. Outside any layer,
+ * to stand over the cell's focus utilities. */
+@media (forced-colors: active) {
+    .toaster-step {
+        forced-color-adjust: none;
+    }
+
+    .toaster-step[aria-checked='false'] {
+        background: Canvas;
+        outline: 1px solid ButtonText;
+        outline-offset: -1px;
+    }
+
+    .toaster-step[aria-checked='true'] {
+        background: CanvasText;
+        box-shadow: none;
+        color: Canvas;
+    }
+
+    .toaster-step[data-current]::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border: 2px solid Highlight;
+        border-radius: inherit;
+        pointer-events: none;
+    }
+
+    .toaster-step[aria-checked='false']:focus-visible {
+        outline: 2px solid CanvasText;
+        outline-offset: -4px;
+    }
+
+    .toaster-step[aria-checked='true']:focus-visible {
+        outline: 2px solid Canvas;
+        outline-offset: -4px;
+    }
+
+    .toaster-row-name[aria-pressed='true'] {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+    }
+}
+
 /* The seam of a face level with its sheet, over whatever fill it has. */
 @utility daw-flush {
     --tw-shadow: var(--shadow-seam);
