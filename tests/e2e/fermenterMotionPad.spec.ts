@@ -65,6 +65,19 @@ async function expectPair(read: () => Promise<number[] | null>, x: number, y: nu
     await expect.poll(async () => (await read())?.[1]).toBeCloseTo(y, 1);
 }
 
+/**
+ * A release that writes nothing gives no signal of its own. The next drag's write does: history
+ * holding that one entry, and one undo landing on `resting`, show that nothing landed before it.
+ */
+async function expectNothingWritten(page: Page, resting: Awaited<ReturnType<typeof readProject>>): Promise<void> {
+    const { pad } = fermenter(page);
+    await holdDrag(page, pad, 0.3, 0.6);
+    await page.mouse.up();
+    await expect.poll(async () => (await readProject(page)).edits).toBe(resting.edits + 1);
+    await page.keyboard.press(UNDO);
+    await expect.poll(() => readProject(page)).toEqual(resting);
+}
+
 async function touch(
     session: CDPSession,
     type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel',
@@ -153,11 +166,18 @@ test.describe('Fermenter motion pad', () => {
 
         await expect.poll(knobs).toEqual(knobsBefore);
         await page.mouse.up();
-        expect(await readProject(page)).toEqual(before);
+        await expectNothingWritten(page, before);
     });
 
     test('a click beside the centre of the dot changes nothing', async ({ page }) => {
         const { pad, knobs } = fermenter(page);
+        const untouched = await readProject(page);
+
+        // A press elsewhere does move the dot, so the click below has something to leave alone.
+        const elsewhere = await pointOn(pad, 0.8, 0.3);
+        await page.mouse.click(elsewhere.x, elsewhere.y);
+        await expectPair(async () => (await readProject(page)).macros, 0.8, 0.3);
+        await expect.poll(async () => (await readProject(page)).edits).toBe(untouched.edits + 1);
         const before = await readProject(page);
         const knobsBefore = await knobs();
         const dot = await pad.locator('[data-pad-puck]').boundingBox();
@@ -167,8 +187,8 @@ test.describe('Fermenter motion pad', () => {
 
         await page.mouse.click(dot.x + dot.width / 2 + 4, dot.y + dot.height / 2);
 
+        await expectNothingWritten(page, before);
         await expect.poll(knobs).toEqual(knobsBefore);
-        expect(await readProject(page)).toEqual(before);
     });
 
     test('Escape during a drag cancels it and leaves the window open', async ({ page }) => {
@@ -183,7 +203,7 @@ test.describe('Fermenter motion pad', () => {
         await expect.poll(knobs).toEqual(knobsBefore);
         await expect(dialog).toBeVisible();
         await page.mouse.up();
-        expect(await readProject(page)).toEqual(before);
+        await expectNothingWritten(page, before);
         await page.keyboard.press('Escape');
         await expect(dialog).toBeHidden();
     });
@@ -199,7 +219,7 @@ test.describe('Fermenter motion pad', () => {
         await touch(session, 'touchCancel');
 
         await expect.poll(knobs).toEqual(knobsBefore);
-        expect(await readProject(page)).toEqual(before);
+        await expectNothingWritten(page, before);
     });
 
     test('an edit from the keyboard during a drag wins over the release', async ({ page }) => {
@@ -212,11 +232,13 @@ test.describe('Fermenter motion pad', () => {
         await brightness.focus();
         await page.keyboard.press('Home');
         await expect.poll(async () => (await knobs())[0]).toBe(0);
+        await expect.poll(async () => (await readProject(page)).macros?.[0]).toBe(0);
+        const edited = await readProject(page);
         await page.mouse.up();
 
-        await expect.poll(async () => (await readProject(page)).macros?.[0]).toBe(0);
         // A knob edit adds nothing to history, so an entry here would be the pad's.
-        expect((await readProject(page)).edits).toBe(before.edits);
+        expect(edited.edits).toBe(before.edits);
+        await expectNothingWritten(page, edited);
         expect((await knobs())[1]).not.toBeCloseTo(0.8, 1);
     });
 
@@ -233,9 +255,19 @@ test.describe('Fermenter motion pad', () => {
             const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
             const store = arrangement.trackStore;
             const set = store.set.bind(store);
-            store.set = () => {
-                store.set = set;
-                throw new Error('Refused project write');
+            // Only the write that carries the pad's own pair fails; any other passes through.
+            store.set = (next) => {
+                const device = next?.tracks
+                    .flatMap((track) => [...track.devices])
+                    .find((candidate) => candidate.type === 'fermenter');
+                const saved: { macros?: number[] } | undefined =
+                    device && JSON.parse(JSON.stringify(device)).deviceState?.data?.patch;
+                const [bright = -1, motion = -1] = saved?.macros ?? [];
+                if (Math.abs(bright - 0.9) < 0.05 && Math.abs(motion - 0.8) < 0.05) {
+                    store.set = set;
+                    throw new Error('Refused project write');
+                }
+                set(next);
             };
         }, ENTRY);
         await page.mouse.up();
@@ -249,6 +281,8 @@ test.describe('Fermenter motion pad', () => {
         await page.mouse.up();
         await expectPair(async () => (await readProject(page)).macros, 0.3, 0.6);
         expect((await readProject(page)).edits).toBe(before.edits + 1);
+        // Read after a later write has landed, so a second notice would have arrived by now.
+        await expect(page.getByRole('button', { name: 'Notification history, 1 unread' })).toBeVisible();
     });
 
     test('a finger dragging on the pad moves both knobs and scrolls nothing', async ({ page }) => {

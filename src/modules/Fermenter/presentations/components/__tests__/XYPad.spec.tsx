@@ -255,6 +255,17 @@ describe('XYPad', () => {
             expect(lastPair(onPointerChange)[0]).toBeCloseTo(0.34, 10);
         });
 
+        it.each([
+            [38, 0.62],
+            [22, 0.78],
+        ])('jumps to a press 8px straight off the centre, at %spx down', (clientY, y) => {
+            const { pad, onPointerChange } = renderDot();
+
+            fireEvent.pointerDown(pad, { clientX: 60, clientY, pointerId: 1 });
+
+            expect(lastPair(onPointerChange)[1]).toBeCloseTo(y, 10);
+        });
+
         it('reaches exactly 0 and 1 beyond every edge after an off-centre grab', () => {
             const { pad, onPointerChange } = renderDot();
             fireEvent.pointerDown(pad, { clientX: 64, clientY: 33, pointerId: 1 });
@@ -479,6 +490,37 @@ describe('XYPad', () => {
             expect(onGestureEnd).not.toHaveBeenCalled();
         });
 
+        it.each(['pointerCancel', 'lostPointerCapture'] as const)(
+            "keeps the drag through a second pointer's %s",
+            async (event) => {
+                patchRect(100, 100);
+                const onGestureCancel = vi.fn();
+                const onGestureEnd = vi.fn().mockResolvedValue(undefined);
+                render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureCancel, onGestureEnd })} />);
+                const pad = padOf();
+                fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
+
+                fireEvent[event](pad, { pointerId: 2 });
+                await act(async () => {
+                    fireEvent.pointerUp(pad, { clientX: 20, clientY: 30, pointerId: 1 });
+                });
+
+                expect(onGestureCancel).not.toHaveBeenCalled();
+                expect(onGestureEnd).toHaveBeenCalledOnce();
+            }
+        );
+
+        it("captures the drag's own pointer", () => {
+            patchRect(100, 100);
+            const capture = vi.spyOn(HTMLElement.prototype, 'setPointerCapture');
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+
+            fireEvent.pointerDown(padOf(), { clientX: 20, clientY: 30, pointerId: 7 });
+
+            expect(capture).toHaveBeenCalledExactlyOnceWith(7);
+            expect(capture.mock.contexts).toEqual([padOf()]);
+        });
+
         it('cancels a drag that is still held when the pad unmounts', () => {
             patchRect(100, 100);
             const onGestureCancel = vi.fn();
@@ -582,6 +624,7 @@ describe('XYPad', () => {
             const readout = partOf('[aria-live="polite"]');
             expect(readout).toHaveTextContent('Cutoff 40%, Reso 30%');
             expect(readout).toHaveClass('sr-only');
+            expect(readout.closest('[aria-hidden="true"]')).toBeNull();
         });
     });
 });

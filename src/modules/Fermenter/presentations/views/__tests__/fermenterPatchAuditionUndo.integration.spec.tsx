@@ -370,6 +370,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch().macros[1]).toBe(0.9));
         expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]);
         expect(depth()).toBe(1);
+        expect(undoStore.value?.past.at(-1)?.label).toBe('Change Fermenter macro pad');
 
         await act(() => undo());
         expect(committedPatch().macros.slice(0, 2)).toEqual([0.11, 0.22]);
@@ -448,6 +449,44 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         for (const [, , sent] of audio.updateDevicePatch.mock.calls) {
             expect(sent).toEqual(original);
         }
+    });
+
+    it('labels Motion top left and Bright bottom right, and names the knobs that set them', async () => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+
+        expect(within(pad).getByText('Motion')).toHaveClass('top-[7px]', 'left-2.5');
+        expect(within(pad).getByText('Bright')).toHaveClass('right-2.5', 'bottom-[7px]');
+        expect(pad).toHaveAccessibleDescription(
+            'Pointer control. The Brightness and Motion knobs set the same values.'
+        );
+    });
+
+    it('shows a knob edit made during a pad drag at once and keeps it over the release', async () => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        const knob = (name: RegExp) => screen.getByRole('slider', { name });
+        const callbacks: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+            callbacks.push(callback);
+            return callbacks.length;
+        });
+        fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.9');
+
+        fireEvent.keyDown(knob(/^Brightness$/), { key: 'Home' });
+
+        expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0');
+        expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.22');
+        act(() => callbacks.forEach((callback) => callback(0)));
+        raf.mockRestore();
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        });
+        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0, 0.22]));
+        expect(depth()).toBe(0);
     });
 
     it('cancels a pad drag on Escape without an undo step, restoring knobs and engine', async () => {
