@@ -6,6 +6,7 @@ import { LatchButton } from '#/components/daw/LatchButton';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { cn } from '#/utils/Styles/cn';
 import { parseCssColor } from '#/utils/UI/signalInk';
@@ -15,6 +16,7 @@ import { getTimelineTrackHeight } from '../../models/TimelineTrackExtent';
 import { type Track } from '../../models/Track';
 import { getTimelineTrackHeightScale } from '../../stores/timelineTrackHeightPreference';
 import { timelineViewStore } from '../../stores/timelineViewStore';
+import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { trackStore } from '../../stores/trackStore';
 import { toggleFolderCollapse } from '../../useCases/folder/toggleFolderCollapse';
 import { soloTrack } from '../../useCases/toggleTrackState/soloTrack';
@@ -110,7 +112,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                 </span>
                 <HiddenTrackBadge hidden={track.hidden} />
                 {freezeErrorContent}
-                {track.muted ? (
+                {track.muted && shouldCreateLiveTrackStrip(track, hostsPadOutputs) ? (
                     <span title="Muted" className="flex shrink-0 text-text-secondary">
                         <VolumeX className="size-3" aria-hidden="true" />
                         <span className="sr-only">Muted</span>

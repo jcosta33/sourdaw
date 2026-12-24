@@ -664,6 +664,11 @@ async function addDeepFolder(app: FrameLocator): Promise<void> {
                 await command.executeAppAction({ type: 'addTrack', payload: { id, name, kind: 'folder', parentId } });
                 parentId = id;
             }
+            // Only a folder that hosts pad outputs has a strip to mute.
+            await command.executeAppAction({
+                type: 'addDevice',
+                payload: { trackId: parentId, deviceId: 'track-header-test-toaster', deviceType: 'toaster' },
+            });
         },
         { entry: HYDRATION_ENTRY }
     );

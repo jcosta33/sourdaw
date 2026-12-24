@@ -7,6 +7,7 @@ import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Grid } from '#/components/layout';
+import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -17,7 +18,7 @@ import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track, type InputMonitoring } from '../../models/Track';
-import { getTrackEligibility } from '../../stores/trackEligibility';
+import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../useCases/freezeBounce/cancelFreezeTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -75,6 +76,23 @@ function getVariationLanesItems(track: Track, close: () => void): MenuItem[] {
             checked: track.showVariationLanes === true,
             action: () => {
                 toggleVariationLanes(track.id);
+                close();
+            },
+        },
+    ];
+}
+
+/** A folder with no live strip has nothing to mute, but one already muted can still be unmuted. */
+function getMuteItems(track: Track, toggleMute: () => Promise<void>, close: () => void): MenuItem[] {
+    if (track.kind === 'folder' && !track.muted && !shouldCreateLiveTrackStrip(track, hostsPadOutputs)) {
+        return [];
+    }
+    return [
+        {
+            label: 'Mute',
+            checked: track.muted,
+            action: () => {
+                void toggleMute();
                 close();
             },
         },
@@ -349,14 +367,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                 close();
             },
         },
-        {
-            label: 'Mute',
-            checked: track.muted,
-            action: () => {
-                void toggleMute();
-                close();
-            },
-        },
+        ...getMuteItems(track, toggleMute, close),
         ...getSoloItems(track, close),
         {
             label: track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe',

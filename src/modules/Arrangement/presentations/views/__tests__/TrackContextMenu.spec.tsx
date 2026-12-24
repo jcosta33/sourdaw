@@ -828,10 +828,21 @@ describe('TrackContextMenu', () => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
-    it('offers a folder, whose row shows a muted mark, Mute but no Solo or Variation Lanes', () => {
+    const padHost = { id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} };
+
+    it.each([
+        { folder: 'that hosts pad outputs', devices: [padHost], muted: false, offered: true },
+        { folder: 'with no live strip', devices: [], muted: false, offered: false },
+        { folder: 'muted with no live strip, to unmute it,', devices: [], muted: true, offered: true },
+    ])('offers Mute on a folder $folder: $offered', ({ devices, muted, offered }) => {
+        openMenu({ ...mockTrack, kind: 'folder', devices, muted });
+
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Mute' }) !== null).toBe(offered);
+    });
+
+    it('offers a folder no Solo or Variation Lanes', () => {
         openMenu({ ...mockTrack, kind: 'folder' });
 
-        expect(screen.getByRole('menuitemcheckbox', { name: 'Mute' })).toBeInTheDocument();
         expect(screen.queryByRole('menuitemcheckbox', { name: 'Solo' })).not.toBeInTheDocument();
         expect(screen.queryByRole('menuitemcheckbox', { name: 'Variation Lanes' })).not.toBeInTheDocument();
     });

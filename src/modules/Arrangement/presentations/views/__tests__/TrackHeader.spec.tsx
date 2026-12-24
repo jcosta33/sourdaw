@@ -512,14 +512,22 @@ describe('TrackHeader', () => {
         expect(getHeader(name).style.getPropertyValue('--track-color')).toBe('');
     });
 
-    it.each([true, false])('says in a folder row whether the folder is muted: %s', (muted) => {
-        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, muted }} isSelected={false} />);
+    const padHost = { id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} };
+
+    it.each([true, false])('says in the row of a folder with a live strip whether it is muted: %s', (muted) => {
+        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, devices: [padHost], muted }} isSelected={false} />);
 
         const row = getHeader('Folder Track');
         expect(within(row).queryByText('Muted') !== null).toBe(muted);
         expect(row.querySelector('.lucide-volume-x') !== null).toBe(muted);
         // A pointer resting on the sign reads the word.
         expect(within(row).queryByTitle('Muted') !== null).toBe(muted);
+    });
+
+    it('says nothing of the mute of a folder with no live strip, which silences nothing', () => {
+        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, muted: true }} isSelected={false} />);
+
+        expect(within(getHeader('Folder Track')).queryByText('Muted')).toBeNull();
     });
 
     it('names the variation and monitoring buttons of two tracks after their own track', () => {
