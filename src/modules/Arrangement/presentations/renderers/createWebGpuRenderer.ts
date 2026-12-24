@@ -13,9 +13,12 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
+    MIN_NAMED_TAKE_ROW_HEIGHT,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
-    TAKE_ROW_HEIGHT,
+    TAKE_FOOT_GAP,
+    takeBoxHeight,
+    takeRowHeight,
 } from './timelineRows';
 import {
     type AddTimelineLabel,
@@ -229,27 +232,33 @@ function drawTakeLanes(
     const perBeat = model.pixelsPerBeat * dpr;
 
     for (const { lane, trackTop, trackBottom } of getVisibleTakeLanes(model, size)) {
+        const rowHeight = takeRowHeight((trackBottom - trackTop) / dpr, lane.takes.length);
+        const boxHeight = takeBoxHeight(rowHeight) * dpr;
+        // Border lines no thicker than the box, which keeps them inside it.
+        const line = Math.min(dpr, boxHeight);
         for (const [index, take] of lane.takes.entries()) {
             const left = (take.startBeat - model.viewportStartBeat) * perBeat;
             const right = (take.endBeat - model.viewportStartBeat) * perBeat;
-            const top = trackBottom - (TAKE_ROW_HEIGHT * (index + 1) + 2) * dpr;
-            const bottom = top + (TAKE_ROW_HEIGHT - 1) * dpr;
+            const top = trackBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * dpr;
+            const bottom = top + boxHeight;
             const state = take.selected ? 'selected' : 'unselected';
             const ink = palette.textPrimary.rgba;
 
             batch.rect(left, top, right, bottom, ink, TAKE_FILL_ALPHA[state]);
-            batch.rect(left, top, right, top + dpr, ink, TAKE_BORDER_ALPHA[state]);
-            batch.rect(left, bottom - dpr, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
+            batch.rect(left, top, right, top + line, ink, TAKE_BORDER_ALPHA[state]);
+            batch.rect(left, bottom - line, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
             batch.rect(left, top, left + dpr, bottom, ink, TAKE_BORDER_ALPHA[state]);
             batch.rect(right - dpr, top, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
-            addLabel(
-                take.name,
-                WEBGPU_LABEL_FONT,
-                palette.textSecondary.css,
-                left / dpr + 2,
-                top / dpr + 12,
-                (right - left) / dpr - 4
-            );
+            if (rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT) {
+                addLabel(
+                    take.name,
+                    WEBGPU_LABEL_FONT,
+                    palette.textSecondary.css,
+                    left / dpr + 2,
+                    top / dpr + 12,
+                    (right - left) / dpr - 4
+                );
+            }
         }
 
         for (const region of lane.activeCompRegions) {

@@ -18,9 +18,12 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
+    MIN_NAMED_TAKE_ROW_HEIGHT,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
-    TAKE_ROW_HEIGHT,
+    TAKE_FOOT_GAP,
+    takeBoxHeight,
+    takeRowHeight,
 } from './timelineRows';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
@@ -299,22 +302,26 @@ function drawTakeLanes(
             continue;
         }
 
+        const rowHeight = takeRowHeight(h, lane.takes.length);
+        const boxHeight = takeBoxHeight(rowHeight);
         for (let index = 0; index < lane.takes.length; index++) {
             const take = lane.takes[index]!;
             const x = (take.startBeat - viewportStartBeat) * pixelsPerBeat;
             const w = (take.endBeat - take.startBeat) * pixelsPerBeat;
-            const y = trackY + h - TAKE_ROW_HEIGHT * (index + 1) - 2;
+            const y = trackY + h - rowHeight * (index + 1) - TAKE_FOOT_GAP;
 
             const state = take.selected ? 'selected' : 'unselected';
 
-            fillWithAlpha(ctx, palette.textPrimary.css, TAKE_FILL_ALPHA[state], x, y, w, TAKE_ROW_HEIGHT - 1);
+            fillWithAlpha(ctx, palette.textPrimary.css, TAKE_FILL_ALPHA[state], x, y, w, boxHeight);
             ctx.globalAlpha = TAKE_BORDER_ALPHA[state];
             ctx.strokeStyle = palette.textPrimary.css;
             ctx.lineWidth = 1;
-            ctx.strokeRect(x, y, w, TAKE_ROW_HEIGHT - 1);
+            ctx.strokeRect(x, y, w, boxHeight);
             ctx.globalAlpha = 1;
 
-            fillLaneText(ctx, take.name, palette.textSecondary.css, x + 2, y + 12, w - 4);
+            if (rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT) {
+                fillLaneText(ctx, take.name, palette.textSecondary.css, x + 2, y + 12, w - 4);
+            }
         }
 
         for (const region of lane.activeCompRegions) {

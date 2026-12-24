@@ -366,6 +366,36 @@ describe('createCanvasRenderer', () => {
         expect(highlight).toEqual(expect.objectContaining({ x: 0, w: 40 }));
     });
 
+    describe.each([25, 40, 80])('takes on a %d px lane', (height) => {
+        it.each([1, 3, 12])('keeps all %d inside the lane, and names them only where a name fits', (count) => {
+            const takes = Array.from({ length: count }, (_unused, index) => ({
+                id: `take-${index}`,
+                name: `Take ${index}`,
+                startBeat: 0,
+                endBeat: 4,
+                selected: false,
+            }));
+            takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+            const tracks = [
+                createTestTrack({ id: 't0', index: 0 }),
+                createTestTrack({ id: 't1', index: 1, height }),
+            ];
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+
+            renderer.render(createTestModel({ tracks }));
+
+            const boxes = vi.mocked(ctx.strokeRect).mock.calls.map(([, y, , h]) => ({ top: y, bottom: y + h }));
+            expect(boxes).toHaveLength(count);
+            // The lane under test starts below a 40 px track.
+            expect(Math.min(...boxes.map((box) => box.top))).toBeGreaterThanOrEqual(40);
+            expect(Math.max(...boxes.map((box) => box.bottom))).toBeLessThanOrEqual(40 + height);
+            expect(boxes.every((box) => box.bottom > box.top)).toBe(true);
+            const named = fillTextLog.filter((entry) => entry.text.startsWith('Take '));
+            expect(named).toHaveLength((height - 2) / count >= 14 ? count : 0);
+        });
+    });
+
     it('starts the next track row below the variation lanes of the track above, and draws lanes in that gap', () => {
         const laneClip = createTestClip({ id: 'lane-clip', startBeat: 1, endBeat: 3 });
         const tracks = [

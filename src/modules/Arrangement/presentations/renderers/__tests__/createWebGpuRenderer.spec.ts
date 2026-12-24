@@ -2910,6 +2910,27 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
         });
 
+        describe.each([25, 40, 80])('on a %d px lane', (height) => {
+            it.each([1, 3, 12])('keeps all %d takes inside it, and names them only where one fits', async (count) => {
+                const takes = Array.from({ length: count }, (_unused, index) => take(`Take ${index}`, 2, 6, false));
+                mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
+
+                const { handles, rects } = await render(
+                    [track_of('above', 0, []), { ...track_of('t', 1, []), height }],
+                    160
+                );
+
+                // A fill and four border lines a take, on a lane that starts below a 48 px track.
+                const drawn = rects_in(rects, readTimelinePalette().textPrimary.rgba);
+                expect(drawn).toHaveLength(count * 5);
+                expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48);
+                expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
+                expect(drawn.every((rect) => rect.y2 > rect.y1)).toBe(true);
+                const named = handles.labelFillText.mock.calls.filter(([text]) => String(text).startsWith('Take '));
+                expect(named.length > 0).toBe((height - 2) / count >= 14);
+            });
+        });
+
         it('draws an active comp region in the comp ink over its beats, after the clips', async () => {
             mocks.takeLanes = { lanes: [lane_on('t')] };
 
