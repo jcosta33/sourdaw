@@ -24,7 +24,8 @@ describe('ValueField', () => {
         const field = screen.getByRole('spinbutton', { name: 'Panel' });
 
         expect(field).toHaveClass('h-7', 'text-xs', 'leading-[1.3]', 'rounded-sm');
-        expect(field).not.toHaveClass('py-0.5', 'text-[11px]');
+        expect(field).not.toHaveClass('py-0.5');
+        expect(field).not.toHaveClass('text-[11px]');
     });
 
     it('adds a forced-colours edge and focus at the panel size only', () => {
@@ -35,7 +36,9 @@ describe('ValueField', () => {
 
         expect(panel).toHaveClass(...forced);
         // Either of these outranks or competes with the edge's own focus outline.
-        expect(panel).not.toHaveClass('focus-visible:outline-none', 'focus-visible:outline-hidden');
+        // One at a time: `not.toHaveClass(a, b)` only fails when both are there.
+        expect(panel).not.toHaveClass('focus-visible:outline-none');
+        expect(panel).not.toHaveClass('focus-visible:outline-hidden');
         expect(panel).not.toHaveClass('focus-visible:daw-forced-focus');
         for (const name of forced) {
             expect(screen.getByRole('spinbutton', { name: 'Compact' })).not.toHaveClass(name);
