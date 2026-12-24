@@ -12,7 +12,7 @@ import { gateFor } from '../helpers/glutenPanelGates';
 
 const DETECTIONS = [
     { mode: 'rms', label: 'RMS' },
-    { mode: 'peak', label: 'Peak' },
+    { mode: 'peak', label: 'PEAK' },
 ] as const;
 
 /** In the order of the engine's numbers. */

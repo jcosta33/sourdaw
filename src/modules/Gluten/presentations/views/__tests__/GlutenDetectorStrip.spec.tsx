@@ -62,7 +62,7 @@ afterEach(() => {
 
 describe('the Detector keys', () => {
     it.each([
-        ['Detection', 'Peak', 'detection', 0, 1],
+        ['Detection', 'PEAK', 'detection', 0, 1],
         ['Detection', 'RMS', 'detection', 1, 0],
         ['Thrust', 'Thrust off', 'thrust', 1, 0],
         ['Thrust', 'Thrust med', 'thrust', 0, 1],
@@ -114,6 +114,6 @@ describe('the Detector keys', () => {
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(savedGlutenValue('thrust')).toBeUndefined();
         expect(undoStepCount()).toBe(0);
-        expect(keyIn('Detection', 'Peak')).not.toHaveAttribute('aria-disabled');
+        expect(keyIn('Detection', 'PEAK')).not.toHaveAttribute('aria-disabled');
     });
 });
