@@ -120,6 +120,13 @@ function MoreButton({ track }: { track: Track }): ReactElement {
     );
 }
 
+/** The menu button's place, drawn for the row that is pointed at, holds the keyboard or, on touch, is selected. */
+export const MoreSlot = ({ track }: { track: Track }): ReactElement => (
+    <Slot shownAtRest={false} holdsMore>
+        <MoreButton track={track} />
+    </Slot>
+);
+
 /**
  * The row's secondary controls, after the name, which shortens to make room for the ones drawn.
  * In a column too narrow for one line they wrap; `main.css` keeps a row under 40px to one line there.
@@ -139,8 +146,6 @@ export const TrackRowActions = ({ track }: { track: Track }): ReactElement => (
         <Slot shownAtRest={track.armed}>
             <ArmButton track={track} />
         </Slot>
-        <Slot shownAtRest={false} holdsMore>
-            <MoreButton track={track} />
-        </Slot>
+        <MoreSlot track={track} />
     </div>
 );

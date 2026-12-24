@@ -1,5 +1,5 @@
 import { act, render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
@@ -203,7 +203,7 @@ describe('TrackHeader', () => {
 
     it('should render folder track differently', () => {
         renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
-        expect(screen.getByLabelText(/folder/i)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Collapse folder Folder Track' })).toBeInTheDocument();
     });
 
     it('offers the track height handle on an ordinary track but not on a folder row', () => {
@@ -244,7 +244,7 @@ describe('TrackHeader', () => {
 
     it('should toggle folder collapse', () => {
         renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
-        const collapseButton = screen.getByLabelText(/folder/i);
+        const collapseButton = screen.getByRole('button', { name: 'Collapse folder Folder Track' });
         fireEvent.click(collapseButton);
         expect(toggleFolderCollapse).toHaveBeenCalledWith('folder1');
     });
@@ -563,7 +563,60 @@ describe('TrackHeader', () => {
         const { container } = renderWithTooltip(<TrackHeader track={drumFolder} isSelected={false} />);
 
         expect(screen.getByText('Drum Bus')).not.toHaveClass('uppercase');
-        expect(container.querySelectorAll('svg')).toHaveLength(1);
+        const drawnAtRest = [...container.querySelectorAll('svg')].filter(
+            (glyph) => glyph.closest('[data-rest="hidden"]') === null
+        );
+        expect(drawnAtRest).toHaveLength(1);
+    });
+
+    it('keeps the menu button of a folder row away at rest', () => {
+        renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
+        const more = within(getHeader('Folder Track')).getByRole('button', { name: 'More actions for Folder Track' });
+        // The stylesheet draws this place for the hovered, focused and, on touch, selected row.
+        const place = more.closest('[data-rest]');
+        expect(place).toHaveAttribute('data-rest', 'hidden');
+        expect(place).toHaveAttribute('data-more', 'true');
+    });
+
+    describe('a folder inside folders', () => {
+        const folder = (id: string, parentId: string | null) =>
+            TrackDummy.create({ id, name: `Folder ${id}`, kind: 'folder', parentId });
+        const chain = [folder('a', null), folder('b', 'a'), folder('c', 'b'), folder('d', 'c'), folder('e', 'd')];
+
+        afterEach(() => trackStore.set(defaultTrackState));
+
+        it.each([
+            ['a', ''],
+            ['b', '24px'],
+            ['c', '36px'],
+            ['d', '48px'],
+            ['e', '48px'],
+        ])('moves folder %s in 12px a level, three levels at most', (id, padding) => {
+            trackStore.set({ ...defaultTrackState, tracks: chain });
+            const track = chain.find((candidate) => candidate.id === id)!;
+
+            renderWithTooltip(<TrackHeader track={track} isSelected={false} />);
+
+            expect(getHeader(`Folder ${id}`).style.paddingLeft).toBe(padding);
+        });
+
+        it('counts a parent cycle once round', () => {
+            const looped = [folder('a', 'b'), folder('b', 'a')];
+            trackStore.set({ ...defaultTrackState, tracks: looped });
+
+            renderWithTooltip(<TrackHeader track={looped[0]!} isSelected={false} />);
+
+            expect(getHeader('Folder a').style.paddingLeft).toBe('24px');
+        });
+
+        it('leaves a track inside a folder where it was', () => {
+            const child = TrackDummy.create({ id: 'child', name: 'Child', kind: 'audio', parentId: 'b' });
+            trackStore.set({ ...defaultTrackState, tracks: [...chain, child] });
+
+            renderWithTooltip(<TrackHeader track={child} isSelected={false} />);
+
+            expect(getHeader('Child').style.paddingLeft).toBe('');
+        });
     });
 
     it('gives a selected folder row the selection wash in the folder colour', () => {

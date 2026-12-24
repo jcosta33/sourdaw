@@ -10,6 +10,7 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { cn } from '#/utils/Styles/cn';
 import { parseCssColor } from '#/utils/UI/signalInk';
 
+import { getFolderIndentLevel } from '../../models/FolderIndent';
 import { getTimelineTrackHeight } from '../../models/TimelineTrackExtent';
 import { type Track } from '../../models/Track';
 import { getTimelineTrackHeightScale } from '../../stores/timelineTrackHeightPreference';
@@ -26,12 +27,15 @@ import { InlineTrackName } from './TrackHeader/InlineTrackName';
 import { LevainLoadingSpinner } from './TrackHeader/LevainLoadingSpinner';
 import { ResizeHandle } from './TrackHeader/ResizeHandle';
 import { TrackLevelIndicator } from './TrackHeader/TrackLevelIndicator';
-import { ROW_KEY_CLASS, TrackRowActions } from './TrackHeader/TrackRowActions';
+import { MoreSlot, ROW_KEY_CLASS, TrackRowActions } from './TrackHeader/TrackRowActions';
 import { FreezeStatus, getFreezeErrorContent } from './TrackHeader/TrackRowStatus';
 
 /** The meter's height in a row with room for it, and the space it keeps above and below in a lower one. */
 const METER_HEIGHT = 26;
 const METER_ROW_MARGIN = 14;
+/** A folder row's left padding, and what each folder around it adds. */
+const FOLDER_ROW_PADDING = 12;
+const FOLDER_INDENT_STEP = 12;
 /** A lower row holds one line of controls in a narrow column, where a taller one wraps them. */
 const TWO_LINE_ROW_HEIGHT = 40;
 
@@ -60,6 +64,8 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
         (state) => state?.tracks.filter((candidate) => candidate.parentId === track.id).length ?? 0
     );
     const childCountLabel = childCount === 1 ? '1 track' : `${String(childCount)} tracks`;
+    const indentLevel = useStoreSelector(trackStore, (state) => getFolderIndentLevel(track, state?.tracks ?? []));
+    const indentStyle = indentLevel > 0 ? { paddingLeft: FOLDER_ROW_PADDING + FOLDER_INDENT_STEP * indentLevel } : {};
 
     return (
         <TrackContextMenu track={track}>
@@ -70,7 +76,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
-                style={{ height: trackHeight, ...trackColorStyle(track.color) }}
+                style={{ height: trackHeight, ...indentStyle, ...trackColorStyle(track.color) }}
             >
                 {/* The key is wider than the 13px chevron it draws; the negative margins keep the glyph on the row's grid. */}
                 <Button
@@ -100,8 +106,12 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                         <span className="sr-only">Muted</span>
                     </span>
                 ) : null}
-                <span className="font-mono text-[11px] tracking-[0.01em] text-text-tertiary" aria-hidden="true">
-                    {childCount}
+                {/* One item of the row, so that the button away at rest takes none of the row's gap. */}
+                <span className="flex shrink-0 items-center">
+                    <MoreSlot track={track} />
+                    <span className="font-mono text-[11px] tracking-[0.01em] text-text-tertiary" aria-hidden="true">
+                        {childCount}
+                    </span>
                 </span>
                 <span className="sr-only">{childCountLabel}</span>
             </div>

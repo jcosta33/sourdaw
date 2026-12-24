@@ -7,6 +7,7 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track } from '../../../models/Track';
+import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackListView } from '../TrackListView';
 
@@ -257,6 +258,15 @@ describe('TrackListView focus after a header menu removes its row', () => {
         fireEvent.keyDown(menu, { key: 'Escape' });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(document.activeElement).toBe(row);
+    });
+
+    it('opens the track menu from a folder row, without selecting the folder', () => {
+        renderList([makeTrack('f', { kind: 'folder' })]);
+
+        fireEvent.click(within(getRow('f')).getByRole('button', { name: 'More actions for Track f' }));
+
+        expect(screen.getByRole('menuitem', { name: 'Delete Track' })).toBeInTheDocument();
+        expect(selectTrack).not.toHaveBeenCalled();
     });
 
     it('hands focus back to the More button that opened the menu', () => {
