@@ -39,9 +39,15 @@ function wait(afterMs: number): void {
     runFrames();
 }
 
+let prefersReducedMotion = false;
+
+/** The media query answers live, as a browser's does when the setting changes. */
 function preferReducedMotion(reduced: boolean): void {
+    prefersReducedMotion = reduced;
     vi.mocked(window.matchMedia).mockImplementation((query) => ({
-        matches: reduced && query === '(prefers-reduced-motion: reduce)',
+        get matches() {
+            return prefersReducedMotion && query === '(prefers-reduced-motion: reduce)';
+        },
         media: query,
         onchange: null,
         addListener: vi.fn(),
@@ -232,6 +238,49 @@ describe('GlutenLevelHistory', () => {
         now += 1;
         vi.advanceTimersByTime(1);
         expect(drawn(container, 'reduction-line')).toBe('M729.8 176.9L733.1 176.9');
+    });
+
+    it('keeps the louder level and the deeper reduction of two readings in one point', () => {
+        const { container } = render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
+
+        // Each reading holds some of the extremes, so keeping only the first or the last draws something else.
+        tick(0, { inputDb: 0, outputDb: -52, grDb: -2 });
+        tick(4, { inputDb: -26, outputDb: -26, grDb: -10 });
+        tick(4, { inputDb: -26, outputDb: -52, grDb: -2 });
+        now = START_MS + 1000;
+        runFrames();
+
+        expect(drawn(container, 'before')).toBe('M625.5 7.0L628.8 7.0L628.8 131.0L625.5 131.0Z');
+        expect(drawn(container, 'after')).toBe('M625.5 62.8L628.8 62.8L628.8 75.2L625.5 75.2Z');
+        expect(drawn(container, 'reduction-line')).toBe('M625.5 176.9L628.8 176.9');
+    });
+
+    it('stops its timer when it goes away with reduced motion asked for', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        preferReducedMotion(true);
+        const { unmount } = render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
+        tick(0, HIT);
+        expect(vi.getTimerCount()).toBe(1);
+
+        unmount();
+
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('changes from frames to four redraws a second, and back, as the setting changes', () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
+        tick(0, HIT);
+        expect([frames.size, vi.getTimerCount()]).toEqual([1, 0]);
+
+        preferReducedMotion(true);
+        wait(16);
+        expect([frames.size, vi.getTimerCount()]).toEqual([0, 1]);
+
+        preferReducedMotion(false);
+        now += 250;
+        vi.advanceTimersByTime(250);
+        expect([frames.size, vi.getTimerCount()]).toEqual([1, 0]);
     });
 
     it('cancels the frame it is waiting for when it goes away', () => {

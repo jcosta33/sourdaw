@@ -205,10 +205,22 @@ describe('createGlutenNode', () => {
             const { telemetryAllocator, GLUTEN_IDX, TELEMETRY_SEQ_IDX } = await import('../telemetryAllocator');
             const view = new Float32Array(32);
             const seqView = new Int32Array(32);
+            // Run once, at the next read of the input level, so a publish can land in the middle of a read.
+            let onInputRead: (() => void) | null = null;
+            const watchedView = new Proxy(view, {
+                get(target, property): unknown {
+                    if (property === String(GLUTEN_IDX.inputDb)) {
+                        const run = onInputRead;
+                        onInputRead = null;
+                        run?.();
+                    }
+                    return Reflect.get(target, property, target);
+                },
+            });
             vi.mocked(telemetryAllocator.allocateSlot).mockReturnValue({
                 sab: {} as SharedArrayBuffer,
                 byteOffset: 0,
-                view,
+                view: watchedView,
                 seqView,
             });
             let frames: FrameRequestCallback[] = [];
@@ -234,9 +246,12 @@ describe('createGlutenNode', () => {
             const beginPublish = (): void => {
                 Atomics.add(seqView, TELEMETRY_SEQ_IDX, 1);
             };
+            const publishDuringNextRead = (inputDb: number): void => {
+                onInputRead = () => publish(inputDb);
+            };
             const heard = (): unknown[] => readings.mock.calls.map(([data]) => (data as { inputDb: number }).inputDb);
 
-            return { frame, publish, beginPublish, heard };
+            return { frame, publish, beginPublish, publishDuringNextRead, heard };
         }
 
         it('hands on nothing before the first publish', async () => {
@@ -262,6 +277,19 @@ describe('createGlutenNode', () => {
             publish(-6);
             frame();
             expect(heard()).toEqual([-12, -12, -6]);
+        });
+
+        it('leaves a publish that lands in the middle of a read to the next frame', async () => {
+            const { frame, publish, publishDuringNextRead, heard } = await polledNode();
+            publish(-12);
+            publishDuringNextRead(-6);
+
+            frame();
+            expect(heard()).toEqual([]);
+
+            frame();
+            frame();
+            expect(heard()).toEqual([-6]);
         });
 
         it('hands on nothing while a publish is under way', async () => {
