@@ -5,6 +5,7 @@ type Locator = import('@playwright/test').Locator;
 type Page = import('@playwright/test').Page;
 
 const FIELD_NAMES = ['Center', 'Depth', 'Min', 'Max'];
+const MACRO_NAMES = ['Brightness', 'Motion', 'Width', 'Dirt', 'Space', 'Punch', 'Texture', 'Character'];
 
 function fermenter(page: Page): Locator {
     return page.getByRole('dialog', { name: 'Fermenter', exact: true });
@@ -39,7 +40,7 @@ async function isCut(locator: Locator): Promise<boolean> {
 /** The names of the macros and the values of the fields that do not fit their boxes. */
 async function cutTexts(page: Page): Promise<string[]> {
     const cut: string[] = [];
-    for (const name of ['Brightness', 'Motion', 'Width', 'Dirt', 'Bloom', 'Space', 'Character', 'Punch']) {
+    for (const name of MACRO_NAMES) {
         if (await isCut(rig(page).getByRole('button', { name, exact: true }))) {
             cut.push(name);
         }
@@ -116,10 +117,82 @@ test.describe('Fermenter macros and their moves', () => {
         const heading = column.getByRole('heading', { name: 'Brightness moves' });
         const before = await heading.boundingBox();
 
+        const tile = column.locator('[data-macro-unit="Motion"]');
+        const value = tile.getByText('50%', { exact: true });
+        await expect(value).toHaveCSS('opacity', '0');
+
         await column.getByRole('slider', { name: 'Motion' }).hover();
 
-        await expect(column.getByText('50%').first()).toBeAttached();
+        await expect(value).toHaveCSS('opacity', '1');
+        await expect(tile.getByRole('button', { name: 'Motion', exact: true })).toHaveCSS('opacity', '0');
         expect(await heading.boundingBox()).toEqual(before);
+    });
+
+    test('leaves the whole of each knob to the knob and keeps the names apart, above the moves', async ({ page }) => {
+        const column = rig(page);
+        await expectChosenMacro(page);
+        for (const name of MACRO_NAMES) {
+            const atFoot = await column.getByRole('slider', { name, exact: true }).evaluate((element) => {
+                const box = element.getBoundingClientRect();
+                return element.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 1));
+            });
+            expect(atFoot, name).toBe(true);
+        }
+
+        const boxes = await Promise.all(
+            MACRO_NAMES.map((name) => column.getByRole('button', { name, exact: true }).boundingBox())
+        );
+        const heading = await column.getByRole('heading', { name: 'Brightness moves' }).boundingBox();
+        for (const [index, box] of boxes.entries()) {
+            const next = index % 4 === 3 ? undefined : boxes[index + 1];
+            if (next) {
+                expect((box?.x ?? 0) + (box?.width ?? 0), MACRO_NAMES[index]).toBeLessThanOrEqual(next.x);
+            }
+            expect((box?.y ?? 0) + (box?.height ?? 0), MACRO_NAMES[index]).toBeLessThanOrEqual(heading?.y ?? 0);
+        }
+    });
+
+    test('keeps a key that is off in the tab order, where Enter and Space write nothing', async ({ page }) => {
+        const column = rig(page);
+        await column.getByRole('button', { name: 'Space', exact: true }).click();
+        const rows = column.getByRole('list', { name: 'Space targets' }).getByRole('listitem');
+        const add = column.getByRole('button', { name: 'Add target' });
+        await column.getByRole('button', { name: /^Remove / }).click();
+        await expect(column.getByText('No targets yet.')).toBeVisible();
+
+        await add.focus();
+        await page.keyboard.press('Shift+Tab');
+        const remove = column.getByRole('button', { name: 'Remove target' });
+        await expect(remove).toBeFocused();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Space');
+        await page.keyboard.press('Tab');
+        await expect(add).toBeFocused();
+        for (const count of [1, 2, 3]) {
+            await page.keyboard.press('Enter');
+            await expect(rows).toHaveCount(count);
+        }
+
+        await expect(add).toHaveAttribute('aria-disabled', 'true');
+        await expect(add).toBeFocused();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Space');
+        await column.getByRole('button', { name: /^Remove / }).click();
+        await expect(rows).toHaveCount(2);
+    });
+
+    test('marks the chosen macro and row without its colours', async ({ page }) => {
+        const column = rig(page);
+        await expectChosenMacro(page);
+        const footBar = (locator: Locator) =>
+            locator.evaluate((element) => getComputedStyle(element, '::after').content);
+
+        await page.emulateMedia({ forcedColors: 'active' });
+
+        await expect.poll(() => footBar(column.locator('[data-macro-unit="Brightness"]'))).not.toBe('none');
+        expect(await footBar(column.locator('[data-macro-unit="Motion"]'))).toBe('none');
+        const rows = column.getByRole('list', { name: 'Brightness targets' }).getByRole('listitem');
+        await expect.poll(() => footBar(rows.first())).not.toBe('none');
     });
 
     test('brings a macro’s name back once a dragged knob is let go and left', async ({ page }) => {
@@ -158,6 +231,12 @@ test.describe('Fermenter macros and their moves', () => {
             const box = await column.getByRole('combobox', { name: select }).boundingBox();
             expect(Math.round(box?.height ?? 0)).toBe(29);
         }
+        await column.getByRole('button', { name: 'Add target' }).click();
+        const rows = column.getByRole('list', { name: 'Space targets' }).getByRole('listitem');
+        await expect(rows).toHaveCount(2);
+        for (const row of await rows.all()) {
+            expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(29);
+        }
     });
 
     test('keeps the fields four across at full width and every name and value whole when narrow', async ({ page }) => {
@@ -172,6 +251,7 @@ test.describe('Fermenter macros and their moves', () => {
 
         await setWindowWidth(page, 320);
 
+        await expect.poll(async () => (await tops()).length).toBe(2);
         expect(await cutTexts(page)).toEqual([]);
         const editor = fermenter(page).getByRole('region', { name: 'Fermenter editor controls' });
         expect(await editor.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
