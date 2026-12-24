@@ -83,7 +83,8 @@ describe('DawKeySlot', () => {
 
         const slot = screen.getByRole('group', { name: 'Panel' });
         expect(slot).toHaveClass('flex', 'flex-wrap', 'gap-0.5', 'p-0.5', '*:flex-auto');
-        expect(slot).not.toHaveClass('w-fit', 'inline-flex');
+        expect(slot).not.toHaveClass('w-fit');
+        expect(slot).not.toHaveClass('inline-flex');
         expect(slot).not.toHaveAttribute('size');
     });
 

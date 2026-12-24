@@ -681,7 +681,11 @@ describe('DawTabStrip panel size', () => {
 
         for (const name of ['Alpha', 'Beta', 'Gamma']) {
             expect(tab(name)).toHaveClass('h-[35px]', 'shrink-0');
-            expect(tab(name)).not.toHaveClass('mx-px', 'my-1', 'px-[11px]', 'before:absolute', 'daw-recess');
+            expect(tab(name)).not.toHaveClass('mx-px');
+            expect(tab(name)).not.toHaveClass('my-1');
+            expect(tab(name)).not.toHaveClass('px-[11px]');
+            expect(tab(name)).not.toHaveClass('before:absolute');
+            expect(tab(name)).not.toHaveClass('daw-recess');
         }
         expect(screen.getByRole('tablist')).toHaveClass('gap-0.5', 'px-2');
     });
@@ -691,7 +695,8 @@ describe('DawTabStrip panel size', () => {
 
         expect(shape('Alpha')).toHaveClass('h-[26px]', 'px-[11px]', 'daw-recess', 'daw-forced-on');
         expect(shape('Beta')).toHaveClass('h-[26px]', 'px-[11px]');
-        expect(shape('Beta')).not.toHaveClass('daw-recess', 'daw-forced-on');
+        expect(shape('Beta')).not.toHaveClass('daw-recess');
+        expect(shape('Beta')).not.toHaveClass('daw-forced-on');
         expect(shape('Alpha')).toHaveTextContent('Alpha');
         expect(tab('Alpha')).toHaveClass('text-choice', 'text-[12.5px]', 'font-normal', 'leading-[1.3]');
         expect(tab('Beta')).toHaveClass('text-choice-idle');
@@ -717,7 +722,8 @@ describe('DawTabStrip panel size', () => {
         expect(row()).toHaveClass('border-b', 'border-shadow-edge', 'shadow-[0_1px_0_var(--color-edge-sheet)]');
 
         rerender({ size: 'browser' });
-        expect(row()).not.toHaveClass('border-b', 'shadow-[0_1px_0_var(--color-edge-sheet)]');
+        expect(row()).not.toHaveClass('border-b');
+        expect(row()).not.toHaveClass('shadow-[0_1px_0_var(--color-edge-sheet)]');
         expect(screen.getByRole('tablist')).not.toHaveClass('px-2');
         expect(shape('Alpha')).toBeNull();
     });

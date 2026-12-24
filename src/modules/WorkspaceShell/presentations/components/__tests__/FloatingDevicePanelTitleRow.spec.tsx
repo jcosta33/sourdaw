@@ -251,7 +251,8 @@ describe('FloatingDevicePanel device window row in two lines', () => {
         row.resizeTo(1198);
         expect(close).toHaveClass('self-center');
         expect(close).not.toHaveClass('self-start');
-        expect(name).not.toHaveClass('self-start', 'h-[29px]');
+        expect(name).not.toHaveClass('self-start');
+        expect(name).not.toHaveClass('h-[29px]');
         expect(close.parentElement).not.toHaveClass('[align-content:safe_center]');
     });
 
