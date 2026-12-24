@@ -6,10 +6,7 @@ import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { type ActionPromptScope } from './groundingStrategies/promptScope';
 import { readExplicitProtections } from './readExplicitProtections';
 
-function collectNamedProjectTracks(
-    text: string,
-    tracks: readonly { id: string; name: string }[]
-): readonly string[] {
+function collectNamedProjectTracks(text: string, tracks: readonly { id: string; name: string }[]): readonly string[] {
     const normalized = normalizePromptText(text);
     const evidenced = tracks.flatMap((track) => {
         const references = [normalizePromptText(track.id), normalizePromptText(track.name)]
