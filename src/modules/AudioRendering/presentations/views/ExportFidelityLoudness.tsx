@@ -141,7 +141,7 @@ export const ExportFidelityLoudness = ({
                     key={option.value}
                     variant="ghost"
                     size="sm"
-                    className={`h-6 rounded-md px-2 text-[10px] ${
+                    className={`h-6 rounded-md px-2 text-caption ${
                         normalization === option.value
                             ? 'bg-surface-raised text-foreground font-medium shadow-sm'
                             : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'

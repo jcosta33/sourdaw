@@ -173,7 +173,7 @@ const DetectedTailLabel = ({
 }): ReactElement => {
     if (detected.clamped) {
         return (
-            <span className="text-[10px] text-accent-amber">
+            <span className="text-caption text-accent-amber">
                 capped at {detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve,
                 so it will be cut short
             </span>
@@ -182,13 +182,13 @@ const DetectedTailLabel = ({
 
     if (detected.seconds < minimumSeconds) {
         return (
-            <span className="text-[10px] text-text-tertiary">
+            <span className="text-caption text-text-tertiary">
                 {minimumSeconds.toFixed(2)}s minimum ({detected.seconds.toFixed(2)}s detected)
             </span>
         );
     }
 
-    return <span className="text-[10px] text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
+    return <span className="text-caption text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
 };
 
 const AutoDetectedTailLabel = ({
@@ -1037,7 +1037,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <span className={`font-medium ${progress === 100 ? 'text-accent-mint' : 'text-foreground'}`}>
                             {statusText}
                         </span>
-                        <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
+                        <span className="font-mono text-caption text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
                         className="h-2 w-full overflow-hidden rounded-full daw-recess"
@@ -1468,7 +1468,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 key={sr}
                                                 variant="ghost"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
+                                                className={`h-6 rounded-md px-2 text-caption ${
                                                     sampleRate === sr
                                                         ? PICK_ONE_ROW_CLASS_NAMES.selected
                                                         : PICK_ONE_ROW_CLASS_NAMES.idle
@@ -1502,7 +1502,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 key={bd}
                                                 variant="ghost"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
+                                                className={`h-6 rounded-md px-2 text-caption ${
                                                     effectiveBitDepth === bd
                                                         ? PICK_ONE_ROW_CLASS_NAMES.selected
                                                         : PICK_ONE_ROW_CLASS_NAMES.idle
@@ -1539,7 +1539,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 key={option.value}
                                                 variant="ghost"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-[10px] ${
+                                                className={`h-6 rounded-md px-2 text-caption ${
                                                     dither === option.value
                                                         ? PICK_ONE_ROW_CLASS_NAMES.selected
                                                         : PICK_ONE_ROW_CLASS_NAMES.idle
@@ -1582,7 +1582,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                     key={br}
                                                     variant="ghost"
                                                     size="sm"
-                                                    className={`h-6 rounded-md px-2 text-[10px] ${
+                                                    className={`h-6 rounded-md px-2 text-caption ${
                                                         mp3BitRate === br
                                                             ? PICK_ONE_ROW_CLASS_NAMES.selected
                                                             : PICK_ONE_ROW_CLASS_NAMES.idle
