@@ -230,7 +230,8 @@ export const TrackListView = ({
             } else if (currentIndex === -1 && visibleTracks.length > 0) {
                 selectTrack(visibleTracks[visibleTracks.length - 1]!.id);
             }
-        } else if (event.key === 'Enter' && selectedTrackId) {
+        } else if (event.key === 'Enter' && selectedTrackId && !target.closest('button')) {
+            // A button's Enter is left to the shortcut layer, which knows whether it presses the button.
             event.preventDefault();
             // Claim the key: it would otherwise bubble to the window layer, where Enter also stops playback.
             event.stopPropagation();
