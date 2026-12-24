@@ -45,14 +45,14 @@ export const HammondB3Layout = ({ device, trackId, parameters }: DeviceLayoutPro
                         const val = device.parameterValues[param.id] ?? param.value;
                         return (
                             <Stack align="center" gap={2} key={param.id}>
-                                <div className="h-[120px] relative w-6">
+                                <div className="h-44 relative w-6">
                                     <Slider
                                         orientation="vertical"
                                         min={param.minValue}
                                         max={param.maxValue}
                                         step={1}
                                         value={[8 - val]}
-                                        className="h-[120px] w-6"
+                                        className="h-44 w-6"
                                         trackClassName="data-[orientation=vertical]:my-1"
                                         rangeClassName="bg-control-fill-peach"
                                         thumbClassName="size-5"
