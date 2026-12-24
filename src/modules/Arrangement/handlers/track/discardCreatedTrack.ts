@@ -15,6 +15,7 @@ import { projectTrackThroughPriorBatchActions } from '../projectTrackThroughPrio
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
 
 export const handleDiscardCreatedTrack = createHandler<'discardCreatedTrack'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.generatedMidiStateGuard !== undefined,
     validate: (action, context) => {
         const guard = action.payload.generatedMidiStateGuard;

@@ -83,6 +83,7 @@ import { DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES } from './devicePresetTemplate
 import { MARKER_SCRATCH_PAD_CONFLICT_FIXTURES } from './markerScratchPadConflictFixtures';
 import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
+import { TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES } from './trackLifecycleRoutingConflictFixtures';
 import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 
 // #2881 — undo step-over advances onto a unit only when every member's inverse
@@ -1974,6 +1975,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,
     ...SLICE_1_CONFLICT_FIXTURES,
+    ...TRACK_LIFECYCLE_ROUTING_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,
 ];
 
