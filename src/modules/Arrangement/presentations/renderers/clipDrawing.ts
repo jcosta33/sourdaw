@@ -47,6 +47,7 @@ import {
     noteEdgePixels,
     PITCH_LINE_CSS_PX,
     showsClipName,
+    MAX_WAVEFORM_BINS,
     outlineInset,
     OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
@@ -643,7 +644,7 @@ const drawWaveformPeaks = (
         model,
         sampleRate: buffer.sampleRate,
         bufferLength: buffer.length,
-        maxBins: 600,
+        maxBins: MAX_WAVEFORM_BINS,
     });
     if (occurrences.length === 0) {
         return;

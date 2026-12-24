@@ -44,6 +44,7 @@ import {
     noteEdgePixels,
     PITCH_LINE_CSS_PX,
     showsClipName,
+    MAX_WAVEFORM_BINS,
     thinMarkPixels,
     outlineInset,
     OVERLAP_BODY_ALPHA,
@@ -82,7 +83,6 @@ export type ContentPlan = { used: ContentQuads; allowed: ContentQuads | null };
 
 /** A finer waveform comes back only once it has room to spare, so scrolling does not flicker. */
 const REFINE_SHARE = 0.85;
-const MAX_WAVEFORM_BINS = 2000;
 
 /** How many peak bins one waveform quad covers: a power of two, sticky in the coarse direction. */
 export function chooseWaveformBinStep(previousStep: number, bins: number, quadBudget: number): number {

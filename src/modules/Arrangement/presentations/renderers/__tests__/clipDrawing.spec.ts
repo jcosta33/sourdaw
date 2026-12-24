@@ -886,6 +886,18 @@ describe('drawClip (Coordinate Conventions)', () => {
         expect(mocks.getCachedAudioBufferWaveformPeaks).not.toHaveBeenCalled();
     });
 
+    it('asks for a bin per px of a wide clip, as many as the other renderer may', () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 4_800_000));
+        mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.5]));
+        const clip = create_audio_clip({ startBeat: 0, endBeat: 64 });
+
+        drawClip(mockCtx, clip, create_test_model({ viewportEndBeat: 64 }), 0, 40);
+
+        expect(mocks.getCachedAudioBufferWaveformPeaks).toHaveBeenCalledWith(
+            expect.objectContaining({ numBins: 1600 })
+        );
+    });
+
     it('keeps a zero offset drawing the full clip width with no leading silence', () => {
         // Anchor for the non-negative path: identical window and geometry to
         // the pre-fix renderer (offset 0 → start 0, full 2 s of material,
