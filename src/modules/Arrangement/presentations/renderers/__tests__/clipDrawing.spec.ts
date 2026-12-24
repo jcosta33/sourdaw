@@ -1599,6 +1599,146 @@ describe('drawClip under a name in a short row', () => {
     });
 });
 
+describe('drawClip behind the name of a take', () => {
+    type Box = [number, number, number, number];
+    type Clip = { rule: string | undefined; rects: Box[] };
+    type Paint = { inGradient: boolean; origin: number; clips: Clip[] };
+
+    /** Every waveform, bar and note paint, with the clips it is made through. */
+    const recording_ctx = () => {
+        const paints: Paint[] = [];
+        const gradients: { stops: [number, string][] }[] = [];
+        let path: Box[] = [];
+        let clips: Clip[] = [];
+        let origin = 0;
+        const saved: { clips: Clip[]; origin: number }[] = [];
+        // Only the content: its own ink, or the ramp across it. The body and its top line are neither.
+        const paint = (style: unknown) => {
+            const inGradient = typeof style === 'object' && style !== null && 'ramp' in style;
+            if (inGradient || style === readTimelinePalette().clipInk('#000', 'rest').content.css) {
+                paints.push({ inGradient, origin, clips });
+            }
+        };
+        const ctx = {
+            globalAlpha: 1,
+            fillStyle: '' as unknown,
+            strokeStyle: '' as unknown,
+            lineWidth: 1,
+            font: '',
+            beginPath: vi.fn(() => {
+                path = [];
+            }),
+            closePath: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn(),
+            arc: vi.fn(),
+            roundRect: vi.fn(),
+            setLineDash: vi.fn(),
+            fillRect: vi.fn(() => paint(ctx.fillStyle)),
+            fillText: vi.fn(),
+            rect: vi.fn((x: number, y: number, w: number, h: number) => {
+                path.push([x, y, w, h]);
+            }),
+            clip: vi.fn((rule?: string) => {
+                clips = [...clips, { rule, rects: path }];
+            }),
+            save: vi.fn(() => {
+                saved.push({ clips, origin });
+            }),
+            restore: vi.fn(() => {
+                ({ clips, origin } = saved.pop() ?? { clips, origin });
+            }),
+            translate: vi.fn((x: number) => {
+                origin += x;
+            }),
+            createLinearGradient: vi.fn((from: number, _y0: number, to: number) => {
+                const gradient = { stops: [] as [number, string][] };
+                const addColorStop = (at: number, css: string) => gradient.stops.push([at, css]);
+                if (from === to) {
+                    return { addColorStop };
+                }
+                gradients.push(gradient);
+                return { ramp: true, addColorStop };
+            }),
+            fill: vi.fn(() => paint(ctx.fillStyle)),
+            stroke: vi.fn(() => paint(ctx.strokeStyle)),
+            measureText: vi.fn(() => ({ width: 30 })),
+        };
+        return { ctx: ctx as unknown as CanvasRenderingContext2D, paints, gradients, origin: () => origin };
+    };
+
+    // A 64 px row: the clip spans x 0 to 199, a take's box x 50 to 150, y 46 to 61.
+    const name_box = { left: 50, right: 89, top: 46, bottom: 61 };
+    const draw = (changes: Partial<ClipRenderModel>, takeNames = [name_box]) => {
+        const recorded = recording_ctx();
+        const clip = create_audio_clip({ startBeat: 0, endBeat: 8, ...changes });
+        const row = { trackY: 0, trackHeight: 64, ground: 'lane' as const, takeNames };
+        drawClipInRow({ ctx: recorded.ctx, model: create_test_model() }, clip, row);
+        return recorded;
+    };
+
+    const holds = ({ clips }: Paint, rule: string | undefined) =>
+        clips.some((clip) => clip.rule === rule && clip.rects.some((rect) => rect.join() === '50,46,39,15'));
+
+    const content = [
+        { kind: 'a waveform', loaded: true, changes: {} },
+        { kind: 'loading bars', loaded: false, changes: {} },
+        {
+            kind: 'notes',
+            loaded: false,
+            changes: {
+                type: 'midi' as const,
+                midiNotes: [{ id: 'n', startBeat: 0, duration: 8, pitch: 60, velocity: 100 }],
+            },
+        },
+    ];
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.6, 0.6, 0.6, 0.6]));
+        applyTimelineTestTokens();
+    });
+    afterEach(removeTimelineTestTokens);
+
+    it.each(content)('thins $kind inside the box behind the name and nowhere else', ({ loaded, changes }) => {
+        mocks.getCachedAudioBuffer.mockReturnValue(loaded ? create_test_audio_buffer(48_000, 480_000) : null);
+
+        const { paints, gradients, origin } = draw(changes);
+
+        const [whole, thinned] = [paints.filter((p) => !p.inGradient), paints.filter((p) => p.inGradient)];
+        // Whole everywhere but in the box, and thinned in it, the ramp ending on its right edge.
+        expect(whole.length).toBeGreaterThan(0);
+        expect(whole.every((p) => holds(p, 'evenodd'))).toBe(true);
+        expect(thinned.length).toBeGreaterThan(0);
+        expect(thinned.every((p) => holds(p, undefined) && p.origin === 89)).toBe(true);
+        const ink = readTimelinePalette().clipInk('#000', 'rest').content;
+        const [red, green, blue] = ink.rgba.map((channel) => Math.round(channel * 255));
+        expect(gradients.at(-1)!.stops).toEqual([
+            [0, `rgba(${red}, ${green}, ${blue}, 0.38)`],
+            [1, ink.css],
+        ]);
+        expect(origin()).toBe(0);
+    });
+
+    it.each(content)('draws $kind whole when no name lies on the row', ({ loaded, changes }) => {
+        mocks.getCachedAudioBuffer.mockReturnValue(loaded ? create_test_audio_buffer(48_000, 480_000) : null);
+
+        const { paints } = draw(changes, []);
+
+        expect(paints.length).toBeGreaterThan(0);
+        expect(paints.some((p) => p.inGradient || p.clips.some((clip) => clip.rule === 'evenodd'))).toBe(false);
+    });
+
+    it('leaves a clip clear of the name whole', () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+
+        const { paints } = draw({ startBeat: 4 });
+
+        expect(paints.length).toBeGreaterThan(0);
+        expect(paints.some((p) => p.inGradient || p.clips.some((clip) => clip.rule === 'evenodd'))).toBe(false);
+    });
+});
+
 describe('drawClip placeholder bars while scrolling', () => {
     /** The height of each bar of a loading clip of beats 2 to 6, the view starting at `startBeat`. */
     const heights_at = (startBeat: number) => {

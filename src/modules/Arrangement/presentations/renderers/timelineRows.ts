@@ -8,8 +8,13 @@ import {
 } from '../../models/TimelineRenderModel';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 
-import { CLIP_GAP_CSS_PX } from './clipAppearance';
-import { CLIP_LABEL_BASELINE_CSS_PX, CLIP_LABEL_DESCENT_CSS_PX } from './clipLabel';
+import { CLIP_GAP_CSS_PX, NAME_VEIL_PAD_CSS_PX } from './clipAppearance';
+import {
+    CLIP_LABEL_BASELINE_CSS_PX,
+    CLIP_LABEL_DESCENT_CSS_PX,
+    type ClipLabelLayout,
+    computeClipLabelLayout,
+} from './clipLabel';
 
 export const EMPTY_TRACK_HINT = 'Drop audio/MIDI here or use Draw tool';
 
@@ -75,6 +80,34 @@ export function takeBox(
         right: beatPixel(take.endBeat, view),
         top,
         bottom: top + Math.max(1, Math.round(takeBoxHeight(rowHeight) * view.dpr)),
+    };
+}
+
+/** A take name's baseline, down from the top of its box. */
+const TAKE_NAME_BASELINE_CSS_PX = 12;
+
+/** The box behind a take's name, which the content under it is thinned in. */
+export type TakeNameBox = { left: number; right: number; top: number; bottom: number };
+
+/** Where a take's name stands, in CSS px: as far into its box as a clip's name stands into its clip. */
+export function takeNameLayout(box: TakeNameBox, dpr: number): ClipLabelLayout {
+    return computeClipLabelLayout({
+        clipXCssPx: box.left / dpr,
+        clipWidthCssPx: (box.right - box.left) / dpr,
+        trackYCssPx: box.top / dpr + TAKE_NAME_BASELINE_CSS_PX - CLIP_LABEL_BASELINE_CSS_PX,
+    });
+}
+
+/**
+ * From the left of a take's box to just past its name, whose glyphs end at `nameEnd` CSS px. The
+ * take's box is in device px, and the answer in the unit `pxScale` sizes one CSS px in.
+ */
+export function takeNameBox(box: TakeNameBox, dpr: number, nameEnd: number, pxScale: number): TakeNameBox {
+    return {
+        left: (box.left / dpr) * pxScale,
+        right: (nameEnd + NAME_VEIL_PAD_CSS_PX) * pxScale,
+        top: (box.top / dpr) * pxScale,
+        bottom: (box.bottom / dpr) * pxScale,
     };
 }
 

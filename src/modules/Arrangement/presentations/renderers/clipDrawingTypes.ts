@@ -3,7 +3,7 @@
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipFade } from './clipAppearance';
-import { type BeatSpan, type RowGround } from './timelineRows';
+import { type BeatSpan, type RowGround, type TakeNameBox } from './timelineRows';
 import { type ClipInk, type TimelineInk, type TimelinePalette } from './timelinePalette';
 
 /** Where a frame's clips are painted, and the model they come from. */
@@ -15,6 +15,8 @@ export type ClipRow = {
     trackHeight: number;
     trackMuted?: boolean;
     ground: RowGround;
+    /** The boxes behind the take names lying on the row, in CSS px. */
+    takeNames?: readonly TakeNameBox[];
     /** Monotonic frame clock (ms), used only for the "generating" animation. */
     now?: number;
 };
@@ -50,6 +52,8 @@ export type DrawnCanvasClip = {
     musicalX: number;
     musicalW: number;
     nameRoom: number;
+    /** The boxes behind take names that its content is thinned in. */
+    takeNames: readonly TakeNameBox[];
     /** Where the box behind a short row's name ends, or null when the content is not thinned there. */
     veilRight: number | null;
 };

@@ -24,6 +24,7 @@ import {
     cutsRightSide,
     drawnClipLeft,
     drawnClipRight,
+    type TakeNameBox,
 } from './timelineRows';
 import { bodyBand, dashedOutline, drawBody, drawSelection, marchingOutline } from './webGpuClipBody';
 import { drawGivableContent, MAX_WAVEFORM_BINS } from './webGpuClipContent';
@@ -61,6 +62,8 @@ export function countVisibleWaveformBins(clip: ClipRenderModel, model: TimelineR
     return Math.max(0, Math.min(MAX_WAVEFORM_BINS, right - left));
 }
 
+const NO_TAKE_NAMES: readonly TakeNameBox[] = [];
+
 /** Where the clip is drawn between, in device px. */
 type DrawnSides = { left: number; right: number };
 
@@ -92,6 +95,8 @@ function layOutClip(
         muted,
         selected,
         nameRoom: clipNameRoom(clip, stacking, pass.view, CLIP_LABEL_INSET_CSS_PX),
+        // The inline editor's notes are what the musician works on, so nothing thins them.
+        takeNames: clip.isInlineEditing ? NO_TAKE_NAMES : (row.takeNames ?? NO_TAKE_NAMES),
         veil: null,
     };
 }

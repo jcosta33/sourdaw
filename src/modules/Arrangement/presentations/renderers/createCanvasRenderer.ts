@@ -16,7 +16,7 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { drawClip } from './clipDrawing';
 import { type ClipRow } from './clipDrawingTypes';
-import { CLIP_LABEL_FONT, fitClipLabel } from './clipLabel';
+import { CLIP_LABEL_FONT, fitClipLabel, measureFittedLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
 import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
@@ -34,6 +34,9 @@ import {
     VARIATION_ROW_GROUND,
     takeBox,
     takeLinePixels,
+    type TakeNameBox,
+    takeNameBox,
+    takeNameLayout,
     takeNameShows,
     takeRowHeight,
 } from './timelineRows';
@@ -73,9 +76,11 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         drawRows(frame);
         drawGrid(frame);
         drawVariationLaneNames(frame);
-        drawClips(frame);
+        // Laid out before the clips, whose content thins behind the take names.
+        const takeLanes = layOutTakeLanes(frame);
+        drawClips(frame, takeLanes);
         drawInlineAutomation(frame);
-        drawTakeLanes(frame);
+        drawTakeLanes(frame, takeLanes);
         ctx.restore();
 
         drawPlayhead(frame);
@@ -208,7 +213,15 @@ function drawRowClips(frame: CanvasFrame, clips: readonly ClipRenderModel[], row
     });
 }
 
-function drawClips(frame: CanvasFrame): void {
+/** The boxes behind the take names of a track's row, or nothing when it names no take. */
+function takeNamesOn(takeLanes: readonly LaidTakeLane[], trackId: string): TakeNameBox[] | undefined {
+    const boxes = takeLanes
+        .filter(({ lane }) => lane.trackId === trackId)
+        .flatMap(({ takes }) => takes.flatMap(({ name }) => (name ? [name.box] : [])));
+    return boxes.length > 0 ? boxes : undefined;
+}
+
+function drawClips(frame: CanvasFrame, takeLanes: readonly LaidTakeLane[]): void {
     const { ctx, model, palette, width } = frame;
     const { tracks } = model;
     const yOffsets = getRenderedTrackTops(tracks);
@@ -224,7 +237,13 @@ function drawClips(frame: CanvasFrame): void {
                 const at = { x: 8, y: y + h / 2 + 4, maxWidth: width - 16 };
                 fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, at);
             }
-            const row = { trackY: y, trackHeight: h, trackMuted: track.muted, ground: trackRowGround(track.kind) };
+            const row = {
+                trackY: y,
+                trackHeight: h,
+                trackMuted: track.muted,
+                ground: trackRowGround(track.kind),
+                takeNames: takeNamesOn(takeLanes, track.id),
+            };
             drawRowClips(frame, drawOrderClips(track), row);
         }
 
@@ -285,25 +304,75 @@ function drawPlayhead({ ctx, model, palette, height, dpr }: CanvasFrame): void {
     ctx.fillRect(left / dpr, 0, thickness / dpr, height);
 }
 
-/** One track's takes, the comp regions tinted over them, and then their names. */
-function drawTakeLane(
-    frame: CanvasFrame,
-    lane: TakeLane,
-    { trackY, trackHeight }: Pick<ClipRow, 'trackY' | 'trackHeight'>
-): void {
-    const { ctx, model, palette, dpr } = frame;
-    const { pixelsPerBeat, viewportStartBeat } = model;
+/** A take's name, fitted, with where it is written and the box behind it. */
+type LaidTakeName = { text: string; x: number; y: number; box: TakeNameBox };
+type LaidTake = {
+    take: TakeLane['takes'][number];
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    name: LaidTakeName | null;
+};
+type LaidTakeLane = { lane: TakeLane; trackY: number; trackHeight: number; takes: LaidTake[] };
+
+function layOutTakeName({ ctx, dpr }: CanvasFrame, text: string, box: TakeNameBox): LaidTakeName | null {
+    const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(box, dpr);
+    if (!visible) {
+        return null;
+    }
+    ctx.font = CLIP_LABEL_FONT;
+    const fitted = fitClipLabel(ctx, text, maxWidthCssPx);
+    if (!fitted) {
+        return null;
+    }
+    const nameEnd = xCssPx + measureFittedLabel(ctx, fitted);
+    return { text: fitted, x: xCssPx, y: baselineYCssPx, box: takeNameBox(box, dpr, nameEnd, 1) };
+}
+
+function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, trackY: number, trackHeight: number): LaidTakeLane {
+    const { model, dpr } = frame;
     const rowHeight = takeRowHeight(trackHeight, lane.takes.length);
-    const view = { viewportStartBeat, pixelsPerBeat, dpr };
+    const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
     const bounds = { laneBottom: (trackY + trackHeight) * dpr, rowHeight };
-    const boxes = lane.takes.map((take, index) => {
+    const named = takeNameShows(rowHeight);
+    const takes = lane.takes.map((take, index) => {
         const box = takeBox(take, view, bounds, index);
         const x = box.left / dpr;
         const y = box.top / dpr;
-        return { take, x, y, w: box.right / dpr - x, h: box.bottom / dpr - y };
+        const name = named ? layOutTakeName(frame, take.name, box) : null;
+        return { take, x, y, w: box.right / dpr - x, h: box.bottom / dpr - y, name };
     });
+    return { lane, trackY, trackHeight, takes };
+}
 
-    for (const { take, x, y, w, h } of boxes) {
+/** The take lanes whose track row is in view, their takes and names placed. */
+function layOutTakeLanes(frame: CanvasFrame): LaidTakeLane[] {
+    const takeState = takeLaneStore.value;
+    if (!takeState || takeState.lanes.length === 0) {
+        return [];
+    }
+
+    const { tracks } = frame.model;
+    const yOffsets = getRenderedTrackTops(tracks);
+
+    return takeState.lanes.flatMap((lane) => {
+        const trackIndex = tracks.findIndex((track) => track.id === lane.trackId);
+        const track = tracks[trackIndex];
+        const trackY = yOffsets[trackIndex];
+        if (!track || trackY === undefined || !isSpanVisible(frame, trackY, track.height)) {
+            return [];
+        }
+        return [layOutTakeLane(frame, lane, trackY, track.height)];
+    });
+}
+
+/** One track's takes, the comp regions tinted over them, and then their names. */
+function drawTakeLane(frame: CanvasFrame, { lane, trackY, trackHeight, takes }: LaidTakeLane): void {
+    const { ctx, model, palette, dpr } = frame;
+    const { pixelsPerBeat, viewportStartBeat } = model;
+
+    for (const { take, x, y, w, h } of takes) {
         const state = take.selected ? 'selected' : 'unselected';
 
         ctx.globalAlpha = TAKE_FILL_ALPHA[state];
@@ -329,31 +398,17 @@ function drawTakeLane(
     }
 
     // After the tint, so no comp region covers a name.
-    if (takeNameShows(rowHeight)) {
-        for (const { take, x, y, w } of boxes) {
-            fillLaneText(ctx, take.name, palette[TAKE_NAME_INK].css, { x: x + 2, y: y + 12, maxWidth: w - 4 });
+    ctx.font = CLIP_LABEL_FONT;
+    ctx.fillStyle = palette[TAKE_NAME_INK].css;
+    for (const { name } of takes) {
+        if (name) {
+            ctx.fillText(name.text, name.x, name.y);
         }
     }
 }
 
-function drawTakeLanes(frame: CanvasFrame): void {
-    const takeState = takeLaneStore.value;
-    if (!takeState || takeState.lanes.length === 0) {
-        return;
-    }
-
-    const { tracks } = frame.model;
-    const yOffsets = getRenderedTrackTops(tracks);
-
-    for (const lane of takeState.lanes) {
-        const trackIndex = tracks.findIndex((time) => time.id === lane.trackId);
-        const track = tracks[trackIndex];
-        const trackY = yOffsets[trackIndex];
-        if (!track || trackY === undefined) {
-            continue;
-        }
-        if (isSpanVisible(frame, trackY, track.height)) {
-            drawTakeLane(frame, lane, { trackY, trackHeight: track.height });
-        }
+function drawTakeLanes(frame: CanvasFrame, takeLanes: readonly LaidTakeLane[]): void {
+    for (const takeLane of takeLanes) {
+        drawTakeLane(frame, takeLane);
     }
 }

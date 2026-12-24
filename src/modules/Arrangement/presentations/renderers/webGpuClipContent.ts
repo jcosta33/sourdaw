@@ -28,6 +28,7 @@ import {
     thinMarkPixels,
     waveformGeometry,
 } from './clipAppearance';
+import { type TakeNameBox } from './timelineRows';
 import {
     type ClipPass,
     type ContentPlan,
@@ -47,14 +48,79 @@ type NoteShape = { x: number; y: number; width: number; height: number; strength
 /** Rewritten for each note of the inline editor, so none is made per note. */
 const inlineNote: NoteShape = { x: 0, y: 0, width: 0, height: 0, strength: 1 };
 
-function fillNote({ batch, width }: ClipPass, cut: NoteCut, { ink }: DrawnClip, shape: NoteShape): void {
+/** The quad of content being written, in device px. One object, set before each. */
+const quad = { left: 0, top: 0, right: 0, bottom: 0 };
+/** The heights of the part of it being written. */
+const slice = { top: 0, bottom: 0 };
+
+function writePiece({ batch }: ClipPass, from: number, to: number, alpha: number): void {
+    if (to > from) {
+        batch.alpha(alpha);
+        batch.rect(from, slice.top, to, slice.bottom);
+    }
+}
+
+/** The slice of the quad that lies in the box behind a name, thinned up to where the box returns it. */
+function writeBehindName(pass: ClipPass, name: TakeNameBox, alpha: number, share: number): void {
+    const fadeWidth = NAME_VEIL_FADE_CSS_PX * pass.dpr;
+    const step = thinMarkPixels(pass.dpr);
+    const left = Math.max(quad.left, name.left);
+    const right = Math.min(quad.right, name.right);
+    const ramp = Math.min(right, Math.max(left, name.right - fadeWidth));
+
+    writePiece(pass, quad.left, left, alpha);
+    writePiece(pass, left, ramp, alpha * share);
+    for (let x = ramp; x < right; x += step) {
+        const end = Math.min(x + step, right);
+        writePiece(pass, x, end, alpha * shareUnderName((x + end) / 2, name.right, fadeWidth, share));
+    }
+    writePiece(pass, right, quad.right, alpha);
+}
+
+/** Write the quad in the ink already set, thinned where it lies behind the name of a take. */
+function writeContent(pass: ClipPass, { takeNames, fade }: DrawnClip, alpha: number): void {
+    let top = quad.top;
+    for (const name of takeNames) {
+        const from = Math.max(top, name.top);
+        const to = Math.min(quad.bottom, name.bottom);
+        if (to <= from || name.right <= quad.left || name.left >= quad.right) {
+            continue;
+        }
+        slice.top = top;
+        slice.bottom = from;
+        if (from > top) {
+            writePiece(pass, quad.left, quad.right, alpha);
+        }
+        slice.top = from;
+        slice.bottom = to;
+        writeBehindName(pass, name, alpha, fade.underName);
+        top = to;
+    }
+    slice.top = top;
+    slice.bottom = quad.bottom;
+    if (quad.bottom > top) {
+        writePiece(pass, quad.left, quad.right, alpha);
+    }
+}
+
+function setQuad(left: number, top: number, right: number, bottom: number): void {
+    quad.left = left;
+    quad.top = top;
+    quad.right = right;
+    quad.bottom = bottom;
+}
+
+function fillNote(pass: ClipPass, cut: NoteCut, drawn: DrawnClip, shape: NoteShape): void {
+    const { batch, width } = pass;
+    const { ink } = drawn;
     const from = Math.max(shape.x, cut.from);
     const to = Math.min(shape.x + shape.width, cut.to);
     if (to <= from || to < 0 || from > width) {
         return;
     }
     batch.ink(ink.content.rgba, shape.strength);
-    batch.rect(from, shape.y, to, shape.y + shape.height);
+    setQuad(from, shape.y, to, shape.y + shape.height);
+    writeContent(pass, drawn, shape.strength);
 }
 
 /** The inline editor's backdrop and pitch lines. */
@@ -142,8 +208,10 @@ function writePeak(pass: ClipPass, drawn: DrawnClip, at: WaveformBox, run: PeakR
     if (run.height > 0.5 && to > from) {
         const top = Math.max(at.midY - run.height, box.top);
         const bottom = Math.min(at.midY + run.height, box.bottom);
-        batch.ink(ink.content.rgba, fade.content * alphaUnderName(veil, from, to, NAME_VEIL_FADE_CSS_PX * dpr));
-        batch.rect(from, top, to, bottom);
+        const alpha = fade.content * alphaUnderName(veil, from, to, NAME_VEIL_FADE_CSS_PX * dpr);
+        batch.ink(ink.content.rgba, alpha);
+        setQuad(from, top, to, bottom);
+        writeContent(pass, drawn, alpha);
     }
 }
 
@@ -208,8 +276,10 @@ function drawHintBars(pass: ClipPass, drawn: DrawnClip): void {
         const half = hintBarHalfHeight(x - clipX, (amplitude * 2) / dpr) * dpr;
         const underName = alphaUnderName(veil, x * dpr, (x + 1) * dpr, NAME_VEIL_FADE_CSS_PX * dpr);
         const barRight = x * dpr + thinMarkPixels(dpr);
-        batch.ink(ink.content.rgba, fade.content * HINT_BAR_ALPHA * underName);
-        batch.rect(x * dpr, midY - half, barRight, midY + half);
+        const alpha = fade.content * HINT_BAR_ALPHA * underName;
+        batch.ink(ink.content.rgba, alpha);
+        setQuad(x * dpr, midY - half, barRight, midY + half);
+        writeContent(pass, drawn, alpha);
     }
 }
 

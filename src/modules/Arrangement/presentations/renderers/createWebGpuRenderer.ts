@@ -5,11 +5,12 @@ import {
     type TrackRenderModel,
 } from '../../models/TimelineRenderModel';
 import { getRenderedTrackExtent, getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
+import { type TakeLane } from '../../models/TakeLane';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { thinMarkPixels } from './clipAppearance';
 import { CLIP_LABEL_ASCENT_CSS_PX, WEBGPU_LABEL_FONT } from './clipLabel';
-import { createClipLabelTextureCache } from './createClipLabelTextureCache';
+import { type ClipLabelTexture, createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
 import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
@@ -28,11 +29,14 @@ import {
     VARIATION_ROW_GROUND,
     takeBox,
     takeLinePixels,
+    type TakeNameBox,
+    takeNameBox,
+    takeNameLayout,
     takeNameShows,
     takeRowHeight,
 } from './timelineRows';
 import { chooseWaveformBinStep, countVisibleWaveformBins, createWebGpuClipPass } from './webGpuClipPass';
-import { type AddTimelineLabel, type ContentQuads } from './webGpuClipPassTypes';
+import { type AddTimelineLabel, type ContentQuads, type TimelineLabel } from './webGpuClipPassTypes';
 import {
     BYTES_PER_QUAD,
     createQuadBatch,
@@ -46,15 +50,25 @@ type ClipRow = Pick<TrackRenderModel, 'color' | 'muted'> & {
     ground: RowGround;
     top: number;
     height: number;
+    takeNames?: readonly TakeNameBox[];
 };
 
-function* getClipRows(model: TimelineRenderModel, dpr: number, viewportHeight: number): Generator<ClipRow> {
+/** The boxes behind the take names of each track's row, by track id. */
+type TakeNamesByTrack = ReadonlyMap<string, readonly TakeNameBox[]>;
+
+function* getClipRows(
+    model: TimelineRenderModel,
+    { dpr, height: viewportHeight }: FrameSize,
+    takeNames?: TakeNamesByTrack
+): Generator<ClipRow> {
     let top = -model.scrollY * dpr;
     for (const track of model.tracks) {
         const height = track.height * dpr;
         const { color, muted } = track;
         if (top + height > 0 && top < viewportHeight) {
-            yield { top, height, color, muted, ground: trackRowGround(track.kind), clips: drawOrderClips(track) };
+            const ground = trackRowGround(track.kind);
+            const clips = drawOrderClips(track);
+            yield { top, height, color, muted, ground, clips, takeNames: takeNames?.get(track.id) };
         }
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneHeight = VARIATION_LANE_HEIGHT * dpr;
@@ -214,57 +228,106 @@ function drawGrid(
     }
 }
 
-/** The take lanes whose track row is on the canvas, with where that row is. */
-function* getVisibleTakeLanes(model: TimelineRenderModel, { height, dpr }: FrameSize) {
+type LaidTake = {
+    take: TakeLane['takes'][number];
+    box: TakeNameBox;
+    /** Null when the take is not named. */
+    label: TimelineLabel | null;
+};
+
+type LaidTakeLane = { lane: TakeLane; trackTop: number; trackBottom: number; takes: LaidTake[] };
+
+function takeLabel(text: string, box: TakeNameBox, palette: TimelinePalette, dpr: number): TimelineLabel | null {
+    const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(box, dpr);
+    if (!visible) {
+        return null;
+    }
+    const fill = palette[TAKE_NAME_INK].css;
+    return { text, font: WEBGPU_LABEL_FONT, fill, xCssPx, baselineYCssPx, maxWidthCssPx };
+}
+
+/** The take lanes whose track row is on the canvas, their takes and names placed. */
+function layOutTakeLanes(model: TimelineRenderModel, palette: TimelinePalette, size: FrameSize): LaidTakeLane[] {
     const takeState = takeLaneStore.value;
     if (!takeState || takeState.lanes.length === 0) {
-        return;
+        return [];
     }
+    const { height, dpr } = size;
     const tops = getRenderedTrackTops(model.tracks);
+    const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
 
-    for (const lane of takeState.lanes) {
+    return takeState.lanes.flatMap((lane) => {
         const trackIndex = model.tracks.findIndex((track) => track.id === lane.trackId);
         const track = model.tracks[trackIndex];
-        if (!track) {
-            continue;
+        const rowTop = tops[trackIndex];
+        if (!track || rowTop === undefined) {
+            return [];
         }
-        const trackTop = (tops[trackIndex]! - model.scrollY) * dpr;
+        const trackTop = (rowTop - model.scrollY) * dpr;
         const trackBottom = trackTop + track.height * dpr;
         if (trackBottom <= 0 || trackTop >= height) {
-            continue;
+            return [];
         }
-        yield { lane, trackTop, trackBottom };
+        const rowHeight = takeRowHeight(track.height, lane.takes.length);
+        const row = { laneBottom: trackBottom, rowHeight };
+        const takes = lane.takes.map((take, index) => {
+            const box = takeBox(take, view, row, index);
+            const label = takeNameShows(rowHeight) ? takeLabel(take.name, box, palette, dpr) : null;
+            return { take, box, label };
+        });
+        return [{ lane, trackTop, trackBottom, takes }];
+    });
+}
+
+/** The box behind every name that will be written, each name measured once for the frame. */
+function measureTakeNames(
+    takeLanes: readonly LaidTakeLane[],
+    dpr: number,
+    measure: AddTimelineLabel
+): TakeNamesByTrack {
+    const byTrack = new Map<string, TakeNameBox[]>();
+    for (const { lane, takes } of takeLanes) {
+        for (const { box, label } of takes) {
+            const textWidth = label ? measure(label) : 0;
+            if (label && textWidth > 0) {
+                const boxes = byTrack.get(lane.trackId) ?? [];
+                boxes.push(takeNameBox(box, dpr, label.xCssPx + textWidth, dpr));
+                byTrack.set(lane.trackId, boxes);
+            }
+        }
     }
+    for (const boxes of byTrack.values()) {
+        boxes.sort((one, other) => one.top - other.top);
+    }
+    return byTrack;
 }
 
 /** Quads the take lanes and playhead need, held back from the clips and envelopes before them. */
-function countReservedQuads(model: TimelineRenderModel, size: FrameSize): number {
+function countReservedQuads(model: TimelineRenderModel, size: FrameSize, takeLanes: readonly LaidTakeLane[]): number {
     let quads = 0;
     forEachPlayheadColumn(model, size, () => {
         quads++;
     });
-    for (const { lane } of getVisibleTakeLanes(model, size)) {
+    for (const { lane } of takeLanes) {
         quads += lane.takes.length * TAKE_QUADS + lane.activeCompRegions.length;
     }
     return quads;
 }
 
-function drawTakeLanes(
-    batch: QuadBatch,
-    model: TimelineRenderModel,
-    palette: TimelinePalette,
-    size: FrameSize,
-    addLabel: AddTimelineLabel
-): void {
-    const { dpr } = size;
-    const perBeat = model.pixelsPerBeat * dpr;
-    const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
+/** What the take lanes are drawn with. */
+type TakePen = { batch: QuadBatch; palette: TimelinePalette; addLabel: AddTimelineLabel };
 
-    for (const { lane, trackTop, trackBottom } of getVisibleTakeLanes(model, size)) {
-        const rowHeight = takeRowHeight((trackBottom - trackTop) / dpr, lane.takes.length);
-        const row = { laneBottom: trackBottom, rowHeight };
-        for (const [index, take] of lane.takes.entries()) {
-            const { left, right, top, bottom } = takeBox(take, view, row, index);
+function drawTakeLanes(
+    { batch, palette, addLabel }: TakePen,
+    model: TimelineRenderModel,
+    dpr: number,
+    takeLanes: readonly LaidTakeLane[]
+): void {
+    const perBeat = model.pixelsPerBeat * dpr;
+
+    for (const { lane, trackTop, trackBottom, takes } of takeLanes) {
+        for (const { take, box, label } of takes) {
+            const { left, right, top, bottom } = box;
             const state = take.selected ? 'selected' : 'unselected';
             const lineInk = palette[TAKE_LINE[state].ink].rgba;
             const width = takeLinePixels(take.selected, dpr);
@@ -278,15 +341,8 @@ function drawTakeLanes(
             batch.rect(left, bottom - line, right, bottom);
             batch.rect(left, top, left + width, bottom);
             batch.rect(right - width, top, right, bottom);
-            if (takeNameShows(rowHeight)) {
-                addLabel({
-                    text: take.name,
-                    font: WEBGPU_LABEL_FONT,
-                    fill: palette[TAKE_NAME_INK].css,
-                    xCssPx: left / dpr + 2,
-                    baselineYCssPx: top / dpr + 12,
-                    maxWidthCssPx: (right - left) / dpr - 4,
-                });
+            if (label) {
+                addLabel(label);
             }
         }
 
@@ -544,9 +600,17 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                     h
                 );
                 labelBindGroups.push(label.bindGroup);
-                // The raster starts left of the pen by the ink that overhangs it.
-                return (label.widthDevicePx + label.offsetXDevicePx) / dpr;
+                return inkWidth(label);
             };
+
+            // The raster starts left of the pen by the ink that overhangs it.
+            const inkWidth = (label: ClipLabelTexture): number => (label.widthDevicePx + label.offsetXDevicePx) / dpr;
+            const takeLanes = layOutTakeLanes(model, palette, size);
+            // Measured before the clips, whose content thins behind the take names.
+            const takeNames = measureTakeNames(takeLanes, dpr, (input) => {
+                const label = labelCache.acquire({ ...input, dpr });
+                return label ? inkWidth(label) : 0;
+            });
 
             const automation = createWebGpuInlineAutomationPass(model, size, batch, palette);
             drawRows(batch, model, palette, size, addLabel);
@@ -563,7 +627,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             labelLimit = laneLabels + MAX_CLIP_LABELS;
 
             let waveformBins = 0;
-            for (const row of getClipRows(model, dpr, h)) {
+            for (const row of getClipRows(model, size)) {
                 for (const clip of row.clips) {
                     waveformBins += countVisibleWaveformBins(clip, model, w / dpr);
                 }
@@ -588,7 +652,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                 labelBindGroups.length = laneLabels;
                 textOffset = laneLabels * FLOATS_PER_TEXT_QUAD;
                 const content = { used: { notes: 0, waveform: 0, hints: 0 }, allowed };
-                for (const row of getClipRows(model, dpr, h)) {
+                for (const row of getClipRows(model, size, takeNames)) {
                     const stacking = getRowStacking(row.clips);
                     for (let index = 0; index < row.clips.length; index++) {
                         const clip = row.clips[index]!;
@@ -598,7 +662,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                 return content.used;
             }
 
-            const reservedQuads = countReservedQuads(model, size);
+            const reservedQuads = countReservedQuads(model, size, takeLanes);
             const clipLimit = ceiling - reservedQuads;
             batch.limitTo(clipLimit);
             drawClips(null);
@@ -621,7 +685,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             automation.drawEnvelopes(ceiling - reservedQuads - clipQuads);
             batch.limitTo(ceiling);
             labelLimit = MAX_LABELS;
-            drawTakeLanes(batch, model, palette, size, addLabel);
+            drawTakeLanes({ batch, palette, addLabel }, model, dpr, takeLanes);
             const overlayQuads = batch.count;
             drawPlayhead(batch, model, palette, size);
 

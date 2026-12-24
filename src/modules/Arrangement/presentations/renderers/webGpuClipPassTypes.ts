@@ -3,7 +3,7 @@
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipFade } from './clipAppearance';
-import { type BeatSpan, type DeviceView, type RowGround } from './timelineRows';
+import { type BeatSpan, type DeviceView, type RowGround, type TakeNameBox } from './timelineRows';
 import { type ClipInk, type TimelineInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
@@ -43,7 +43,15 @@ export type ClipPass = {
 };
 
 /** The track row a clip stands in, with its top and height in device px. */
-export type ClipPassRow = { color: string; muted: boolean; ground: RowGround; top: number; height: number };
+export type ClipPassRow = {
+    color: string;
+    muted: boolean;
+    ground: RowGround;
+    top: number;
+    height: number;
+    /** The boxes behind the take names lying on the row, in device px from the highest down. */
+    takeNames?: readonly TakeNameBox[];
+};
 
 /** A clip's drawn box, and `from` and `to`: its start and end in time, which its content is placed by. */
 export type ClipBox = { left: number; right: number; top: number; bottom: number; from: number; to: number };
@@ -70,6 +78,8 @@ export type DrawnClip = {
     selected: boolean;
     /** The width the name is fitted into, in CSS px. */
     nameRoom: number;
+    /** The boxes behind take names that its content is thinned in. */
+    takeNames: readonly TakeNameBox[];
     /** Set once the name is queued, where the content thins behind it. */
     veil: NameVeil | null;
 };

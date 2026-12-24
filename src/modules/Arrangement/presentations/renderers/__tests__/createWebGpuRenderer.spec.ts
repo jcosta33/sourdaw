@@ -2979,7 +2979,8 @@ describe('createWebGpuRenderer frame composition', () => {
             next += vertices as number;
         }
         expect(next).toBe(rects.length * 6);
-        expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual(['Alt', 'c', 'Take A']);
+        // Take names are rasterised first, to be measured before the clips.
+        expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual(['Take A', 'Alt', 'c']);
         mocks.takeLanes = { lanes: [] };
     });
 
@@ -4182,6 +4183,124 @@ describe('createWebGpuRenderer waveform under a name in a short row', () => {
         const alphas = await columns_of(30);
 
         expect(new Set(alphas(0, 400))).toEqual(new Set([1]));
+    });
+});
+
+describe('createWebGpuRenderer content behind the name of a take', () => {
+    beforeEach(load_audible_audio);
+    afterEach(() => {
+        mocks.takeLanes = { lanes: [] };
+        set_device_pixel_ratio(1);
+    });
+
+    const take = (startBeat: number, endBeat: number) => ({
+        id: 'take',
+        clipId: 'c',
+        name: 'Take A',
+        startBeat,
+        endBeat,
+        selected: false,
+    });
+
+    /**
+     * A 64 px row holding one clip under takes of beats 2 to 6. The first take's box is x 50 to 150,
+     * y 46 to 61, and a second stands over it at y 30 to 45.
+     */
+    const draw = async (changes: Partial<ClipRenderModel> = {}, height = 64, dpr = 1, count = 1) => {
+        set_device_pixel_ratio(dpr);
+        const takes = Array.from({ length: count }, () => take(2, 6));
+        mocks.takeLanes = { lanes: [{ id: 'lane', trackId: 'row-0', takes, activeCompRegions: [] }] };
+        const canvas = document.createElement('canvas');
+        canvas.width = 400 * dpr;
+        canvas.height = 80 * dpr;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const clip = full_width_clip('c', changes);
+        renderer.render({ ...create_test_model(), tracks: [one_clip_track(0, height, clip)] });
+        const variant = changes.muted ? 'muted' : 'rest';
+        const ink = readTimelinePalette().clipInk('#336699', variant).content.rgba;
+        return { handles, canvas, rects: rects_in(decode_rects(handles, canvas), ink) };
+    };
+
+    const alphas_at = (rects: DecodedRect[], x: number, y: number) =>
+        rects
+            .filter((rect) => rect.x1 <= x && rect.x2 > x && rect.y1 <= y && rect.y2 > y)
+            .map((rect) => Math.round(rect.alpha * 100) / 100);
+
+    const note = { id: 'n', startBeat: 0, duration: 16, pitch: 60, velocity: 100 };
+
+    it.each([
+        { kind: 'the waveform', changes: {}, whole: 1, thinned: 0.38 },
+        { kind: 'a muted waveform', changes: { muted: true }, whole: 0.8, thinned: 0.14 },
+    ])('thins $kind inside the box behind the name and nowhere else', async ({ changes, whole, thinned }) => {
+        const { rects } = await draw(changes);
+
+        // The 10 px name ends at x 66; the box behind it at 69, returning over its last 6 px.
+        const midY = 46;
+        expect(alphas_at(rects, 40.5, midY)).toEqual([whole]);
+        expect(alphas_at(rects, 55.5, midY)).toEqual([thinned]);
+        expect(alphas_at(rects, 66.5, midY)[0]).toBeGreaterThan(thinned);
+        expect(alphas_at(rects, 66.5, midY)[0]).toBeLessThan(whole);
+        expect(alphas_at(rects, 70.5, midY)).toEqual([whole]);
+        // The same column stays whole above the take's box.
+        expect(alphas_at(rects, 55.5, 45)).toEqual([whole]);
+    });
+
+    it('thins the notes behind the name, cutting a long one where the box starts and ends', async () => {
+        // The higher note stretches the pitch window, so the other stands at the foot, behind the name.
+        const high = { ...note, id: 'high', pitch: 84 };
+        const { rects } = await draw({ type: 'midi', midiNotes: [note, high], audioBufferId: undefined });
+        const foot = Math.max(...rects.map((rect) => rect.y2));
+        const y = foot - 0.5;
+
+        expect(y).toBeGreaterThan(46);
+        expect(y).toBeLessThan(61);
+        expect(alphas_at(rects, 40.5, y)).toEqual([1]);
+        expect(alphas_at(rects, 55.5, y)).toEqual([0.38]);
+        expect(alphas_at(rects, 200.5, y)).toEqual([1]);
+    });
+
+    it('thins behind each of two stacked names and not between their boxes', async () => {
+        const { rects } = await draw({}, 64, 1, 2);
+
+        expect(alphas_at(rects, 55.5, 50)).toEqual([0.38]);
+        expect(alphas_at(rects, 55.5, 40)).toEqual([0.38]);
+        expect(alphas_at(rects, 55.5, 45.5)).toEqual([1]);
+    });
+
+    it('thins the loading bars behind the name', async () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(null);
+
+        const { rects } = await draw();
+        // The bars from the box's left side to where it starts to return them.
+        const under = rects.filter((rect) => rect.x1 >= 50 && rect.x2 <= 63);
+        const bars = under.filter((rect) => rect.y1 < 46 && rect.y2 > 46);
+        const above = under.filter((rect) => rect.y2 <= 46);
+        const inBox = under.filter((rect) => rect.y1 >= 46);
+        const alphas = (quads: DecodedRect[]) => new Set(quads.map((rect) => Math.round(rect.alpha * 1000) / 1000));
+
+        // Every bar that reaches the box is cut at its top edge.
+        expect(bars).toEqual([]);
+        expect(inBox.length).toBeGreaterThan(0);
+        expect(alphas(inBox)).toEqual(new Set([0.133]));
+        expect(alphas(above)).toEqual(new Set([0.35]));
+    });
+
+    it('dims nothing in a row too low to name the take', async () => {
+        const { rects } = await draw({}, 30);
+
+        expect(new Set(rects.map((rect) => Math.round(rect.alpha * 100) / 100))).toEqual(new Set([1]));
+    });
+
+    it.each([1, 2])('starts a take name where a clip name starts at ratio %d', async (dpr) => {
+        const { handles, canvas } = await draw({ startBeat: 2, endBeat: 6 }, 64, dpr);
+
+        const quads = handles.textQuadWrites.at(-1)!;
+        const lefts = [0, 24].map((at) => Math.round(((quads[at]! + 1) / 2) * canvas.width));
+        expect(lefts).toEqual([56 * dpr, 56 * dpr]);
     });
 });
 

@@ -655,6 +655,39 @@ describe('createCanvasRenderer', () => {
         expect(fillTextLog.map((entry) => entry.text).filter((text) => text.startsWith('Take '))).toHaveLength(3);
     });
 
+    it('writes a take name where a clip name starts, and hands the box behind it to the clips of the row', () => {
+        const take = { id: 'take', name: 'Take 0', startBeat: 2, endBeat: 6, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const clip = createTestClip({ id: 'c', startBeat: 2, endBeat: 6 });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64, clips: [clip] })] })
+        );
+
+        // The take's box starts at x 40; a clip name stands 6 px into its clip.
+        expect(fillTextLog.find((entry) => entry.text === 'Take 0')).toMatchObject({ x: 46, y: 58 });
+        // The 10 px name and 3 px more, the height of the box.
+        expect(mocks.drawClip.mock.calls[0]![2].takeNames).toEqual([{ left: 40, right: 59, top: 46, bottom: 61 }]);
+    });
+
+    it.each([
+        { case: 'a take too thin to hold its name', height: 30, startBeat: 2, endBeat: 6 },
+        { case: 'a take with no room for its name', height: 64, startBeat: 2, endBeat: 2.4 },
+    ])('dims nothing for $case', ({ height, startBeat, endBeat }) => {
+        const take = { id: 'take', name: 'Take 0', startBeat, endBeat, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const clip = createTestClip({ id: 'c', startBeat: 2, endBeat: 6 });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height, clips: [clip] })] }));
+
+        expect(fillTextLog.some((entry) => entry.text.startsWith('Take '))).toBe(false);
+        expect(mocks.drawClip.mock.calls[0]![2].takeNames).toBeUndefined();
+    });
+
     it('draws the selected take with a line of 2 device px and the others of 1 at ratio 2', () => {
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
         const takes = [...takes_of(1, true), { ...takes_of(1)[0]!, id: 'other' }];

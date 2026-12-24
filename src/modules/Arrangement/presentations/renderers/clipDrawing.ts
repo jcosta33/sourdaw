@@ -50,6 +50,7 @@ import {
     drawnClipLeft,
     drawnClipRight,
     forEachBodySegment,
+    type TakeNameBox,
 } from './timelineRows';
 import { type ClipInk, readTimelinePalette } from './timelinePalette';
 
@@ -175,6 +176,8 @@ const drawClipName = (
 /** Rewritten for each clip, so none is made per clip. */
 const view: DeviceView = { viewportStartBeat: 0, pixelsPerBeat: 1, dpr: 1 };
 
+const NO_TAKE_NAMES: readonly TakeNameBox[] = [];
+
 /** Fill the current path in pieces, see-through where the clip covers an earlier one. */
 function fillCoveringBody(drawn: DrawnCanvasClip, covers: readonly BeatSpan[], top: number): void {
     const { ctx, dpr, height } = drawn;
@@ -191,7 +194,7 @@ function fillCoveringBody(drawn: DrawnCanvasClip, covers: readonly BeatSpan[], t
 function layOutClip(
     { ctx, model }: ClipCanvas,
     clip: ClipRenderModel,
-    { trackY, trackHeight, trackMuted = false, ground }: ClipRow,
+    { trackY, trackHeight, trackMuted = false, ground, takeNames = NO_TAKE_NAMES }: ClipRow,
     stacking: ClipStacking | undefined
 ): DrawnCanvasClip {
     const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
@@ -233,6 +236,8 @@ function layOutClip(
         musicalX: (clip.startBeat - viewportStartBeat) * pixelsPerBeat,
         musicalW: (clip.endBeat - clip.startBeat) * pixelsPerBeat,
         nameRoom: clipNameRoom(clip, stacking, view, CLIP_LABEL_INSET_CSS_PX),
+        // The inline editor's notes are what the musician works on, so nothing thins them.
+        takeNames: clip.isInlineEditing ? NO_TAKE_NAMES : takeNames,
         veilRight: null,
     };
 }
