@@ -3,16 +3,13 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowSelection } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
 
-type DawPickerRowProps = {
-    /** `none` for a row that adds or opens something; `pick-one` or `multi-select` only where the user chooses. */
-    selection?: RowSelection;
+type DawPickerRowProps = RowChoice & {
     heading: ReactNode;
     description?: ReactNode;
     startSlot?: ReactNode;
     endSlot?: ReactNode;
-    active?: boolean;
     compact?: boolean;
     className?: string;
     href?: string;

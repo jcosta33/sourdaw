@@ -3,24 +3,22 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowSelection } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
 
 // The lamp is drawn before the content, so the row lays out as a flex row. The dot's 5px top margin centres it
 // on the 11px title line, which sits 8px down the row's padding.
 const MULTI_SELECT_LAMP_CLASS_NAME = 'daw-lamp flex items-start before:mt-[5px]';
 
-type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
-    /** `none` for a card that adds or opens something; `pick-one` or `multi-select` only where the user chooses. */
-    selection?: RowSelection;
-    title: ReactNode;
-    description?: ReactNode;
-    startSlot?: ReactNode;
-    endSlot?: ReactNode;
-    badge?: ReactNode;
-    active?: boolean;
-    dimmed?: boolean;
-    compact?: boolean;
-};
+type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> &
+    RowChoice & {
+        title: ReactNode;
+        description?: ReactNode;
+        startSlot?: ReactNode;
+        endSlot?: ReactNode;
+        badge?: ReactNode;
+        dimmed?: boolean;
+        compact?: boolean;
+    };
 
 export const DawChooserCard = ({
     title,

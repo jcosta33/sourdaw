@@ -3,6 +3,10 @@
 // a real choice.
 export type RowSelection = 'none' | 'pick-one' | 'multi-select';
 
+// A row is chosen only where the user chooses, so `active` needs a selection kind to say which kind of choice it is.
+export type RowChoice =
+    { selection?: 'none'; active?: never } | { selection: Exclude<RowSelection, 'none'>; active?: boolean };
+
 // A plain row: the name is bright text, as bright as the card's own labels, and it is never pressed.
 const PLAIN_ROW_CLASS_NAMES = {
     selected: 'text-foreground',
