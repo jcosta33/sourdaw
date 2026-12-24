@@ -75,7 +75,7 @@ const ExportLoudnessFields = ({
     onCeilingDbTpChange,
 }: ExportLoudnessFieldsProps): ReactElement => (
     <>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
             {normalization === 'r128' ? (
                 <LoudnessField
                     id="export-target-loudness"
