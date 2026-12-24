@@ -281,6 +281,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                 className="shrink-0 border-b border-border/20"
                 scrollerClassName="w-full"
                 size="browser"
+                tabClassName="px-[7px]"
             />
             {currentStack.length > 1 ? (
                 <RailBackBar

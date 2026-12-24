@@ -182,6 +182,13 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta')).toHaveClass('focus-visible:daw-forced-focus');
     });
 
+    it('lets a caller override the tab padding for its strip', () => {
+        renderStrip({ tabClassName: 'px-[7px]' });
+
+        expect(tab('Alpha')).toHaveClass('px-[7px]');
+        expect(tab('Alpha')).not.toHaveClass('px-[11px]');
+    });
+
     it('keeps a keyboard-focused tab clear of the opaque scroll arrows', () => {
         renderStrip();
 
