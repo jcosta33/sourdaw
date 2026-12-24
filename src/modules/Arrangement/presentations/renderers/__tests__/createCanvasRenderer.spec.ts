@@ -902,7 +902,7 @@ describe('createCanvasRenderer', () => {
             Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
             // No spaces, so that no cut is trimmed back and each px of room is a letter.
             const name = 'Vocal_comp_pass_'.repeat(30);
-            const take = { id: 'take', name, startBeat: 3, endBeat: 4.42, selected: false };
+            const take = { id: 'take', name, startBeat: 3, endBeat: 4.2, selected: false };
             takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
             Object.assign(ctx, { measureText: (text: string) => ({ width: text.length }) });
             const renderer = createCanvasRenderer(canvas);
@@ -910,13 +910,13 @@ describe('createCanvasRenderer', () => {
             const tracks = [createTestTrack({ id: 't1', index: 0, height: 40 })];
 
             for (let step = 0; step < 50; step += 1) {
-                const viewportStartBeat = (step * 0.37) / pixelsPerBeat;
+                const viewportStartBeat = (step * 0.29) / pixelsPerBeat;
                 renderer.render(createTestModel({ tracks, pixelsPerBeat, viewportStartBeat }));
             }
 
             // The take's beats, short of the shared gap and of the 4 px held at the end of a name.
             const gap = Math.max(1, Math.round(dpr)) / dpr;
-            const room = Math.floor((4.42 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
+            const room = Math.floor((4.2 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
             const written = fillTextLog.map(({ text }) => text).filter((text) => text.startsWith('Vocal'));
             expect(written).toEqual(Array(50).fill(`${name.slice(0, room - 1)}\u2026`));
         });

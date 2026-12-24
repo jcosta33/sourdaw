@@ -3264,7 +3264,7 @@ describe('createWebGpuRenderer frame composition', () => {
                     const name = 'Vocal_comp_pass_'.repeat(30);
                     mocks.takeLanes = {
                         lanes: [
-                            { id: 'lane-t', trackId: 't', takes: [take(name, 3, 4.42, false)], activeCompRegions: [] },
+                            { id: 'lane-t', trackId: 't', takes: [take(name, 3, 4.2, false)], activeCompRegions: [] },
                         ],
                     };
                     const canvas = document.createElement('canvas');
@@ -3279,7 +3279,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
                     try {
                         for (let step = 0; step < 50; step += 1) {
-                            const viewportStartBeat = (step * 0.37) / pixelsPerBeat;
+                            const viewportStartBeat = (step * 0.29) / pixelsPerBeat;
                             renderer.render({
                                 ...create_test_model(),
                                 tracks: [{ ...track_of('t', 0, []), height: 64 }],
@@ -3293,7 +3293,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
                     // The take's beats, short of the shared gap and of the 4 px held at the end of a name.
                     const gap = Math.max(1, Math.round(dpr)) / dpr;
-                    const room = Math.floor((4.42 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
+                    const room = Math.floor((4.2 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
                     const rasters = handles.labelFillText.mock.calls
                         .map(([text]) => String(text))
                         .filter((text) => text.startsWith('Vocal'));
