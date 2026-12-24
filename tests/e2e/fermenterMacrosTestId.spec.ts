@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import { launch_from_template, launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
 
 type Locator = import('@playwright/test').Locator;
 type Page = import('@playwright/test').Page;
@@ -51,6 +51,45 @@ async function cutTexts(page: Page): Promise<string[]> {
     }
     return cut;
 }
+
+/** The column is there, with one macro chosen and its moves under it. */
+async function expectChosenMacro(page: Page): Promise<void> {
+    const column = rig(page);
+    await expect(column.getByRole('button', { name: 'Brightness', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true'
+    );
+    await expect(column.getByRole('heading', { name: 'Brightness moves' })).toBeVisible();
+    await expect(column.getByRole('list', { name: 'Brightness targets' })).toBeVisible();
+}
+
+test.describe('Fermenter opened over other work', () => {
+    test('shows the chosen macro when opened in a template project', async ({ page }) => {
+        test.setTimeout(60000);
+        await setupWorkspace(page);
+        await launch_from_template({ page, template_name: /EDM/i });
+
+        await open_browser_instrument({ page, instrument: 'Fermenter' });
+
+        await expectChosenMacro(page);
+    });
+
+    test('closes and gives way to Toaster', async ({ page }) => {
+        test.setTimeout(120000);
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await open_browser_instrument({ page, instrument: 'Fermenter' });
+        await expectChosenMacro(page);
+        const close = page.getByRole('button', { name: 'Close Fermenter' });
+
+        await close.focus();
+        await page.keyboard.press('Enter');
+        await expect(close).toHaveCount(0);
+        await open_browser_instrument({ page, instrument: 'Toaster' });
+
+        await expect(page.getByRole('textbox', { name: 'Search Toaster kits' })).toBeVisible();
+    });
+});
 
 test.describe('Fermenter macros and their moves', () => {
     test.beforeEach(async ({ page }) => {
