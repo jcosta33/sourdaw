@@ -755,6 +755,7 @@ describe('ArrangementBar', () => {
                 act(() => {
                     listeners.move(90);
                 });
+                expect(intro.style.cursor).toBe('grabbing');
                 act(() => {
                     fireEvent.mouseMove(intro, { clientX: 160 });
                 });

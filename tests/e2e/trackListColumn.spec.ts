@@ -68,6 +68,33 @@ async function selectedTrackId(page: Page): Promise<string | null> {
     }, HYDRATION_ENTRY);
 }
 
+async function selectAnotherTrack(page: Page, masterId: string): Promise<string> {
+    return page.evaluate(
+        async ({ entry, master }) => {
+            const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const state = arrangement.trackStore.value;
+            const other = state?.tracks.find((track) => track.id !== master);
+            if (!state || !other) {
+                throw new Error('expected a track besides the master');
+            }
+            arrangement.trackStore.set({ ...state, selectedTrackId: other.id });
+            return other.id;
+        },
+        { entry: HYDRATION_ENTRY, master: masterId }
+    );
+}
+
+async function readIsPlaying(page: Page): Promise<boolean> {
+    return page.evaluate(async (entry) => {
+        const { transport }: typeof import('./persistedHydrationEntry') = await import(entry);
+        const state = transport.transportStore.value;
+        if (!state) {
+            throw new Error('transport state missing');
+        }
+        return state.isPlaying;
+    }, HYDRATION_ENTRY);
+}
+
 /** The track list stands only once there is a track; this many overflow it, so it has a scrollbar. */
 async function addTracks(page: Page, count: number): Promise<void> {
     await page.evaluate(
@@ -153,6 +180,23 @@ test.describe('the track column', () => {
         const panelBox = await boxOf(panelRuler);
 
         expect(panelBox.x).toBe(arrangementBox.x);
+    });
+
+    test('selects the master from the focused alert with Enter and with Space, without playing', async ({ page }) => {
+        const masterId = await failMasterFreeze(page);
+        const alert = page.getByRole('button', { name: 'Master track freeze failed' });
+
+        for (const key of ['Enter', 'Space']) {
+            const otherId = await selectAnotherTrack(page, masterId);
+            await expect.poll(() => selectedTrackId(page)).toBe(otherId);
+            await alert.focus();
+            await expect(alert).toBeFocused();
+
+            await page.keyboard.press(key);
+
+            await expect.poll(() => selectedTrackId(page)).toBe(masterId);
+            expect(await readIsPlaying(page)).toBe(false);
+        }
     });
 
     // 190 and 180 stand either side of the narrow layout's threshold.

@@ -749,6 +749,8 @@ describe('ArrangeView', () => {
         const row = screen.getByTestId('track-list-view').parentElement;
         const column = screen.getByTestId('timeline-surface').parentElement;
         expect(row?.parentElement).toHaveClass('h-full');
+        // The row has no height class of its own: the frame stretches it.
+        expect(row?.parentElement).toHaveClass('items-stretch');
         expect(row).not.toHaveClass('min-h-min');
         expect(row?.parentElement).not.toHaveClass('min-h-min');
         expect(column).not.toHaveClass('min-h-min');

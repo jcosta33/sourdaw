@@ -351,13 +351,18 @@ describe('BeatRulerBar', () => {
 
         it('moves on each frame while playing', () => {
             snapshots.transport.isPlaying = true;
-            render(<BeatRulerBar showsPlayhead />);
-            const frame = vi.mocked(animationScheduler.register).mock.calls.at(-1)![1];
+            const { unmount } = render(<BeatRulerBar showsPlayhead />);
+            const [id, frame] = vi.mocked(animationScheduler.register).mock.calls.at(-1)!;
 
             playheadPositionRef.current = 10;
             frame(0);
 
             expect(lines.at(-1)).toEqual([120, 0, 1, 22]);
+            expect(animationScheduler.unregister).not.toHaveBeenCalledWith(id);
+
+            unmount();
+
+            expect(animationScheduler.unregister).toHaveBeenLastCalledWith(id);
         });
 
         it('is left to the lanes by a ruler not asked for it', () => {

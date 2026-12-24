@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -209,12 +209,83 @@ describe('TrackListHeader', () => {
         for (const name of ['Eq', 'Compressor', 'Delay', 'Saturation', 'Filter', 'Stereo-width', 'Volume', 'Pan']) {
             expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
         }
+        const typeMenu = reverb.closest('[role="menu"]');
+        if (!(typeMenu instanceof HTMLElement)) {
+            throw new TypeError('the effect types stand in no menu');
+        }
+        expect(within(typeMenu).getAllByRole('menuitem')).toHaveLength(9);
         fireEvent.click(reverb);
 
-        expect(executeUserAppAction).toHaveBeenCalledWith({
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'createAdjustmentLayer',
-            payload: expect.objectContaining({ name: 'Reverb Layer' }),
+            payload: { name: 'Reverb Layer', effectType: 'reverb' },
         });
+    });
+
+    /** Opens the adjustment layer types from the keyboard and waits for the focus to move into them. */
+    const openTypeMenu = async (): Promise<HTMLElement> => {
+        openMenu('Add track');
+        const opener = screen.getByRole('menuitem', { name: 'Add adjustment layer' });
+        act(() => opener.focus());
+        fireEvent.keyDown(opener, { key: 'ArrowRight' });
+        const first = await screen.findByRole('menuitem', { name: 'Eq' });
+        const typeMenu = first.closest('[role="menu"]');
+        if (!(typeMenu instanceof HTMLElement)) {
+            throw new TypeError('the effect types stand in no menu');
+        }
+        await vi.waitFor(() => expect(typeMenu.contains(document.activeElement)).toBe(true));
+        return typeMenu;
+    };
+
+    it('opens the adjustment layer types outside the header and gives the Add track key the focus back after a choice', async () => {
+        const { container } = renderHeader();
+        const addKey = screen.getByRole('button', { name: 'Add track' });
+
+        const typeMenu = await openTypeMenu();
+
+        expect(container).toContainElement(addKey);
+        expect(container).not.toContainElement(typeMenu);
+        fireEvent.click(within(typeMenu).getByRole('menuitem', { name: 'Pan' }));
+        await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+        await vi.waitFor(() => expect(addKey).toHaveFocus());
+    });
+
+    it('gives the Add track key the focus back after Escape in the adjustment layer types', async () => {
+        renderHeader();
+        const addKey = screen.getByRole('button', { name: 'Add track' });
+        const typeMenu = await openTypeMenu();
+
+        fireEvent.keyDown(within(typeMenu).getByRole('menuitem', { name: 'Eq' }), { key: 'Escape' });
+
+        await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+        await vi.waitFor(() => expect(addKey).toHaveFocus());
+    });
+
+    it('closes the Add track menu on an outside press and on a second press of its key', async () => {
+        render(
+            <TooltipProvider>
+                <button type="button">Outside</button>
+                <TrackListHeader height={43} />
+            </TooltipProvider>
+        );
+        const outside = screen.getByRole('button', { name: 'Outside' });
+        const addKey = screen.getByRole('button', { name: 'Add track' });
+        // The menu starts to listen for outside presses a task after it opens.
+        const settle = (): Promise<void> => act(() => new Promise((resolve) => setTimeout(resolve)));
+
+        openMenu('Add track');
+        await settle();
+        fireEvent.pointerDown(outside, { pointerId: 1, button: 0 });
+        fireEvent.click(outside);
+        await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+
+        openMenu('Add track');
+        await settle();
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        fireEvent.pointerDown(addKey, { pointerId: 1, button: 0 });
+        fireEvent.click(addKey);
+        await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+        await vi.waitFor(() => expect(addKey).toHaveFocus());
     });
 
     it('adds a section from the Add track menu', () => {

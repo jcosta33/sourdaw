@@ -1528,6 +1528,11 @@ describe('AdjustmentLayerStrip', () => {
             // A pointer-down focuses the nearest focusable element at or above its target, so the row
             // must be the first one over the cell for the click to land on the layer.
             expect(cell.closest('[tabindex]')).toBe(screen.getByRole('row'));
+
+            cell.focus();
+
+            expect(cell).not.toHaveAttribute('tabindex');
+            expect(cell).not.toHaveFocus();
         });
 
         it('draws the region’s top line on the handler-carrying band, never on the handler-free cell', () => {

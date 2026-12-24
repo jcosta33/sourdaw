@@ -37,6 +37,14 @@ const alert = (
     </TooltipProvider>
 );
 
+// A new element each time: `rerender` skips the very element it already holds.
+const freshAlert = () => (
+    <TooltipProvider delayDuration={0}>
+        <MasterFreezeAlert />
+        <button type="button">Outside control</button>
+    </TooltipProvider>
+);
+
 const readAlert = (): HTMLElement => screen.getByRole('button', { name: ALERT_NAME });
 
 describe('MasterFreezeAlert', () => {
@@ -99,6 +107,7 @@ describe('MasterFreezeAlert', () => {
         act(() => readAlert().focus());
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Freeze failed. Try again.');
+        expect(readAlert()).toHaveAccessibleDescription('Freeze failed. Try again.');
     });
 
     it('leaves with its reason when the master recovers, and carries neither into the next failure', async () => {
@@ -125,11 +134,56 @@ describe('MasterFreezeAlert', () => {
                 <button type="button">Outside control</button>
             </TooltipProvider>
         );
+        expect(screen.getByTestId('master-freeze-error-marker')).toBeVisible();
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(readAlert()).not.toHaveAttribute('aria-describedby');
 
         act(() => readAlert().focus());
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Second failure');
+        expect(readAlert()).toHaveAccessibleDescription('Second failure');
+    });
+
+    it('does not reopen a hovered reason for the next failure until the pointer hovers again', async () => {
+        showTracks(failedMaster('First failure'));
+        const { rerender } = render(alert);
+        fireEvent.pointerMove(readAlert(), { pointerType: 'mouse' });
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('First failure');
+
+        showTracks(master);
+        rerender(freshAlert());
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+        showTracks(failedMaster('Second failure'));
+        rerender(freshAlert());
+        expect(screen.getByTestId('master-freeze-error-marker')).toBeVisible();
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        expect(readAlert()).not.toHaveAttribute('aria-describedby');
+
+        fireEvent.pointerMove(readAlert(), { pointerType: 'mouse' });
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Second failure');
+        expect(readAlert()).toHaveAccessibleDescription('Second failure');
+    });
+
+    it('does not reopen a hovered reason when the failed master leaves the tracks and returns', async () => {
+        showTracks(failedMaster('First failure'));
+        const { rerender } = render(alert);
+        fireEvent.pointerMove(readAlert(), { pointerType: 'mouse' });
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('First failure');
+
+        showTracks();
+        rerender(freshAlert());
+        expect(screen.queryByRole('button', { name: ALERT_NAME })).not.toBeInTheDocument();
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+        showTracks(failedMaster('Second failure'));
+        rerender(freshAlert());
+        expect(screen.getByTestId('master-freeze-error-marker')).toBeVisible();
+        expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+        expect(readAlert()).not.toHaveAttribute('aria-describedby');
+
+        fireEvent.pointerMove(readAlert(), { pointerType: 'mouse' });
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Second failure');
+        expect(readAlert()).toHaveAccessibleDescription('Second failure');
     });
 
     it('selects the master track on click', () => {
@@ -147,8 +201,12 @@ describe('MasterFreezeAlert', () => {
         const windowListener = vi.fn();
         window.addEventListener('keydown', windowListener);
         try {
-            fireEvent.keyDown(readAlert(), { key: 'Enter' });
-            fireEvent.keyDown(readAlert(), { key: ' ' });
+            // jsdom turns no key into a click, so this holds what the browser needs to do it.
+            expect(readAlert().tagName).toBe('BUTTON');
+            expect(readAlert()).toHaveAttribute('type', 'button');
+            expect(readAlert()).toBeEnabled();
+            expect(fireEvent.keyDown(readAlert(), { key: 'Enter' })).toBe(true);
+            expect(fireEvent.keyDown(readAlert(), { key: ' ' })).toBe(true);
             expect(windowListener).not.toHaveBeenCalled();
 
             fireEvent.keyDown(readAlert(), { key: 'Escape' });
