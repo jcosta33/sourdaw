@@ -25,6 +25,51 @@ function declared(selector: string, property: string): string {
     return value.replaceAll(/\s+/gu, ' ').replaceAll('( ', '(').replaceAll(' )', ')');
 }
 
+/**
+ * The background the cascade gives a step of a chosen or other row, on or off, with the pointer over it: the
+ * winner among the rules outside any query, by specificity and then by order. jsdom hovers nothing, so a
+ * `:hover` rule is matched without its pseudo-class.
+ */
+function hoveredBackground(chosen: boolean, checked: boolean): string {
+    const row = document.createElement('div');
+    if (chosen) {
+        row.setAttribute('data-chosen', '');
+    }
+    const step = row.appendChild(document.createElement('div'));
+    step.className = 'toaster-step';
+    step.setAttribute('aria-checked', String(checked));
+    const specificity = (selector: string) => selector.match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/gu)?.length ?? 0;
+    const winner = stylesheetRules()
+        .filter(
+            ({ selector, conditional, declarations }) =>
+                conditional.length === 0 &&
+                selector.includes('.toaster-step') &&
+                declarations.some(({ property }) => property === 'background') &&
+                step.matches(selector.replaceAll(':hover', ''))
+        )
+        // A stable sort, so of two rules as specific the later one stays last.
+        .sort((first, second) => specificity(first.selector) - specificity(second.selector))
+        .at(-1);
+    if (!winner) {
+        throw new Error('main.css paints no such step');
+    }
+    return declared(winner.selector, 'background');
+}
+
+/** A token's colour, or the sRGB mix of two tokens, in the theme. */
+function paintedColour(theme: Theme, value: string): string {
+    const mixed = /^color-mix\(in srgb, var\((--[\w-]+)\), var\((--[\w-]+)\) (\d+)%\)$/u.exec(value);
+    if (mixed) {
+        const [, under = '', over = '', share] = mixed;
+        return mix(readThemeToken(theme, over), readThemeToken(theme, under), Number(share) / 100);
+    }
+    const token = /^var\((--[\w-]+)\)$/u.exec(value)?.[1];
+    if (token === undefined) {
+        throw new Error(`Cannot read ${value} as a colour`);
+    }
+    return readThemeToken(theme, token);
+}
+
 /** The colour token a rule's one `var()` names, in the theme. */
 function tokenColour(theme: Theme, selector: string, property: string): string {
     const token = /^var\((--[\w-]+)\)$/u.exec(declared(selector, property))?.[1];
@@ -95,11 +140,21 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
     it.each([
         ['an empty step', EMPTY],
         ["an empty step of the chosen pad's row", CHOSEN],
-    ])('tells the weakest hit of every pad from %s at 3:1 or better', (_name, selector) => {
+    ])('tells the upper edge of the weakest hit of every pad from %s at 3:1 or better', (_name, selector) => {
         const empty = tokenColour(theme, selector, 'background');
         const ratios = PAD_COLORS.map((pad) => contrastRatio(fill(theme, pad, 'top', 0.05), empty));
 
         expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+    });
+
+    it("shows the pointer on an empty step of the chosen pad's row about as strongly as on other rows", () => {
+        const strength = (rest: string, chosen: boolean) =>
+            contrastRatio(
+                paintedColour(theme, declared(rest, 'background')),
+                paintedColour(theme, hoveredBackground(chosen, false))
+            );
+
+        expect(Math.abs(strength(CHOSEN, true) - strength(EMPTY, false))).toBeLessThanOrEqual(0.02);
     });
 
     it('takes every pad further from the empty step, by even amounts, as the velocity rises', () => {
@@ -143,6 +198,13 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
 });
 
 describe('a Toaster pattern step', () => {
+    it.each([
+        ["the chosen pad's row", true],
+        ['another row', false],
+    ])('keeps the fill of a hit under the pointer, in %s', (_row, chosen) => {
+        expect(hoveredBackground(chosen, true)).toBe(declared(HIT, 'background'));
+    });
+
     it('declares no transition or animation in any state', () => {
         const rules = stylesheetRules().filter(({ selector }) => /\.toaster-(?:step|row-name)\b/u.test(selector));
         const moving = rules.flatMap(({ selector, declarations }) =>
