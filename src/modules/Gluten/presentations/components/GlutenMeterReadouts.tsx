@@ -5,8 +5,8 @@ import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 
 import { useGlutenMeters } from '../hooks/useGlutenMeters';
 
+import { GlutenNeedleMeter } from './GlutenNeedleMeter';
 import { GrHistory } from './GrHistory';
-import { GrMeter } from './GrMeter';
 
 // Each part here listens to the meters itself, so a meter tick redraws it and not the panel around it.
 
@@ -88,16 +88,8 @@ export const GlutenReductionHistory = ({
     return <GrHistory grDb={grDb} width={420} height={34} accentColor={accentColor} />;
 };
 
-export const GlutenReductionMeter = ({
-    deviceId,
-    accentColor,
-    label,
-}: {
-    deviceId: string;
-    accentColor: string;
-    label: string;
-}): ReactElement => {
+export const GlutenReductionMeter = ({ deviceId, label }: { deviceId: string; label: string }): ReactElement => {
     const { grDb } = useGlutenMeters(deviceId);
 
-    return <GrMeter grDb={grDb} width={54} height={192} fillHeight accentColor={accentColor} label={label} />;
+    return <GlutenNeedleMeter grDb={grDb} label={label} />;
 };

@@ -923,7 +923,16 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     >
                         <GlutenCurveColumn deviceId={deviceId} patch={patch} />
                         <div className="@container flex min-w-0 flex-col gap-3.5 @[46rem]:flex-1">
-                            <GlutenTypeRow deviceId={deviceId} patch={patch} />
+                            {/* The meter drops under the types when the column cannot hold both. */}
+                            <div className="flex flex-wrap items-start gap-3.5">
+                                <div className="min-w-0 flex-[1_1_17rem]">
+                                    <GlutenTypeRow deviceId={deviceId} patch={patch} />
+                                </div>
+                                <GlutenReductionMeter
+                                    deviceId={deviceId}
+                                    label={`${patch.name} gain reduction meter`}
+                                />
+                            </div>
                             <Grid gap={3} className="@[60rem]:grid-cols-2">
                                 <ControlCard title="Compressor controls" detail={compressorNotice}>
                                     <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
@@ -982,17 +991,9 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                     <Grid gap={3} className="grid-cols-2 @[30rem]:grid-cols-4">
                                         <GlutenSignalTiles deviceId={deviceId} />
                                     </Grid>
-                                    {/* The meter fills its row, so the row keeps the meter's height. */}
-                                    <Grid gap={3} className="min-h-48 grid-cols-[minmax(0,1fr)_3.375rem]">
-                                        <div className="min-w-0">
-                                            <GlutenReductionHistory deviceId={deviceId} accentColor={accentColor} />
-                                        </div>
-                                        <GlutenReductionMeter
-                                            deviceId={deviceId}
-                                            accentColor={accentColor}
-                                            label={`${patch.name} gain reduction meter`}
-                                        />
-                                    </Grid>
+                                    <div className="min-w-0">
+                                        <GlutenReductionHistory deviceId={deviceId} accentColor={accentColor} />
+                                    </div>
                                     <DawPluginInsetCard
                                         className="gluten-window min-w-0"
                                         title="Quick read"
