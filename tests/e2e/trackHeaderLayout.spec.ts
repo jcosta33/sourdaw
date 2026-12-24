@@ -118,8 +118,8 @@ function trackControl(row: Locator, kind: ControlKind): Locator {
 const ROW_KEYS = '[data-track-key], [data-rest] > button, .track-row-name button';
 
 /**
- * A control's drawn box, and which points of the 24px square centred on it take the pointer: the centre, the
- * four sides and the four corners, as far up and down as the row allows below 25px. `insideRow` holds that
+ * A control's drawn box, and which points of the 24px square centred on it take the pointer: its first and
+ * last whole pixel and its centre, both ways, as far up and down as the row allows below 25px. `insideRow` holds that
  * square against the row's sides, its top and its resize edge. A tooltip over the row is looked through.
  */
 async function hitArea(control: Locator) {
@@ -138,9 +138,13 @@ async function hitArea(control: Locator) {
                     .elementsFromPoint(pointX, pointY)
                     .find((hit) => !hit.closest('[data-radix-popper-content-wrapper]')) ?? null
             );
-        const square = [-1, 0, 1].flatMap((across) =>
-            [-1, 0, 1].map((along) => [x + across * (half - 0.5), y + along * (halfHigh - 0.5)])
-        );
+        // Chrome rounds a hit point up to a whole pixel, in the app's own pixels whatever scales its frame.
+        const reached = (centre: number, reach: number) => [
+            Math.ceil(centre - reach),
+            centre,
+            Math.ceil(centre + reach) - 1,
+        ];
+        const square = reached(x, half).flatMap((pointX) => reached(y, halfHigh).map((pointY) => [pointX, pointY]));
         const centreHit = takesPointer([x, y]);
         const pressAreaHit = square.every(takesPointer);
         const anyHit = square.some(takesPointer);
