@@ -10,6 +10,8 @@ import {
 
 import { cn } from '#/utils/Styles/cn';
 
+import { buildBipolarArc, buildUnipolarArc } from './knobArc';
+
 type Tone =
     | 'neutral'
     | 'amber'
@@ -44,9 +46,6 @@ const TONE_COLORS: Record<Tone, string> = {
     fermenter: 'var(--color-device-fermenter)',
     toaster: 'var(--color-device-toaster)',
 };
-
-/** The unlit part of the 270 degree sweep. */
-const UNLIT_ARC = 'var(--color-knob-track)';
 
 type ModulationHalo = {
     id: string;
@@ -97,7 +96,7 @@ export type RotaryKnobProps = {
      * lane may still be writing it.
      */
     disabled?: boolean;
-    /** Fade the dial of a control that has no effect right now but can still be set. `disabled` wins over it. */
+    /** Fade the dial alone, for a control with no effect right now. It can still be set unless also `disabled`. */
     dimmed?: boolean;
     /**
      * Hover/description text on the control itself.
@@ -494,9 +493,7 @@ export const RotaryKnob = ({
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
     const arcColor = TONE_COLORS[tone];
-    const arcBg = bipolar
-        ? buildBipolarArc(normalized, arcColor)
-        : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
+    const arcBg = bipolar ? buildBipolarArc(normalized, arcColor) : buildUnipolarArc(normalized, arcColor);
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -518,7 +515,7 @@ export const RotaryKnob = ({
             title={title}
             className={cn(
                 'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
-                disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
+                disabled ? cn('cursor-not-allowed', !dimmed && 'opacity-45') : 'cursor-ns-resize',
                 label && 'min-w-fit',
                 className
             )}
@@ -540,9 +537,9 @@ export const RotaryKnob = ({
             ) : null}
             {/* The well: its own background is the value arc */}
             <div
-                // A dimmed knob fades here and not on the root: it is still usable, so its focus ring, label and
-                // MIDI marks keep their strength.
-                className={cn('relative rounded-full', dimmed && !disabled && 'opacity-45')}
+                // A dimmed knob fades here and not on the root, disabled or not: its focus ring, label and MIDI
+                // marks keep their strength.
+                className={cn('relative rounded-full', dimmed && 'opacity-45')}
                 style={{ width: px, height: px, background: arcBg }}
             >
                 {/* R-C1: Modulation halo arcs — one layer per connected modulator */}
@@ -593,13 +590,3 @@ export const RotaryKnob = ({
         </div>
     );
 };
-
-/** Build a bipolar conic arc that fills outward from center (50% = 135deg from start) */
-function buildBipolarArc(normalized: number, color: string): string {
-    const centerDeg = 135; // 50% of 270° sweep
-    const valueDeg = normalized * 270;
-    // Lit between the center and the value, whichever side of the center the value is on.
-    const litFrom = Math.min(centerDeg, valueDeg);
-    const litTo = Math.max(centerDeg, valueDeg);
-    return `conic-gradient(from 225deg, ${UNLIT_ARC} 0deg, ${UNLIT_ARC} ${litFrom}deg, ${color} ${litFrom}deg, ${color} ${litTo}deg, ${UNLIT_ARC} ${litTo}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
-}
