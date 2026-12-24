@@ -75,6 +75,11 @@ test.describe('Chord track with template', () => {
     });
 
     test('A click on a section, flag or chord leaves Space and Delete where they were', async ({ page }) => {
+        // Pop Song ships sections but no markers, so the flag under test is added from the ruler.
+        await page.getByLabel('Beat ruler').click({ button: 'right', position: { x: 4 * 12 + 2, y: 15 } });
+        await page.getByRole('button', { name: 'Add Marker at Beat 4' }).click();
+        await expect(page.getByRole('button', { name: /^New Marker, bar 2, beat 1/ })).toBeVisible();
+
         const items = [
             page.getByRole('region', { name: 'Arrangement sections' }).getByRole('button').first(),
             page.getByRole('group', { name: 'Timeline markers' }).getByRole('button').first(),

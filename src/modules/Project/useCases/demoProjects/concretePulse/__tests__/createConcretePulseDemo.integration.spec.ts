@@ -563,14 +563,9 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
     expect(arrangement.tracks.tracks.map((track) => track.id)).toEqual(tracks.map((track) => track.id));
 
     expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-        ['Signal', 0],
         ['Bass In', 32],
         ['Cowbell Lift', 96],
         ['Beatless', 128],
-        ['Ignition', 160],
-        ['Full Circuit', 176],
-        ['Redline', 272],
-        ['Decay', 352],
         ['Last Bar', 444],
     ]);
     expect(markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])).toEqual([
