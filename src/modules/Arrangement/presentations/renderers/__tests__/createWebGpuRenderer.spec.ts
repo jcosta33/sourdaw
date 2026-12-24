@@ -2430,6 +2430,21 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         expect(rects_in(rects, content_ink('#446688')).filter((rect) => rect.upright)).not.toHaveLength(0);
     });
 
+    it('keeps each placeholder bar its height as the view scrolls', async () => {
+        const heights_at = async (viewportStartBeat: number) => {
+            const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 };
+            const rects = await render_midi(midi_model({ type: 'audio', audioBufferId: 'buf-1', notes: [] }, view));
+            return rects_in(rects, content_ink('#446688'))
+                .filter((rect) => rect.upright)
+                .map((rect) => Math.round((rect.y2 - rect.y1) * 100) / 100);
+        };
+
+        const still = await heights_at(0);
+
+        expect(still.length).toBeGreaterThan(10);
+        expect(await heights_at(0.3)).toEqual(still);
+    });
+
     it('draws no grid for a non-inline clip with no notes', async () => {
         const rects = await render_midi(midi_model({ notes: [] }));
 

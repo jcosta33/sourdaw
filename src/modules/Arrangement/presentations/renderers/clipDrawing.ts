@@ -725,7 +725,7 @@ const drawWaveformHint = (
     ctx.beginPath();
     for (let index = 0; index < count; index++) {
         const px = hintBarX(x, w, index, count);
-        const half = hintBarHalfHeight(px, amplitude * 2);
+        const half = hintBarHalfHeight(px - x, amplitude * 2);
         ctx.moveTo(px - origin, midY - half);
         ctx.lineTo(px - origin, midY + half);
     }

@@ -213,6 +213,7 @@ export function hintBarX(clipX: number, clipWidth: number, index: number, count:
     return clipX + CLIP_CONTENT_SIDE_INSET_CSS_PX + (index / count) * (clipWidth - CLIP_CONTENT_SIDE_INSET_CSS_PX * 2);
 }
 
-export function hintBarHalfHeight(x: number, clipHeight: number): number {
-    return Math.abs(Math.sin(x * 0.7) * Math.cos(x * 0.3 + 1.5)) * clipHeight * 0.25;
+/** Seeded by how far into its clip a bar stands, so scrolling does not change it. */
+export function hintBarHalfHeight(intoClip: number, clipHeight: number): number {
+    return Math.abs(Math.sin(intoClip * 0.7) * Math.cos(intoClip * 0.3 + 1.5)) * clipHeight * 0.25;
 }

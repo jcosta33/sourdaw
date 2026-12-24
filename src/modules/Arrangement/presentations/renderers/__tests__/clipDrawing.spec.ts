@@ -1366,3 +1366,31 @@ describe('drawClip under a name in a short row', () => {
         expect(ctx.translate).not.toHaveBeenCalledWith(39, 0);
     });
 });
+
+describe('drawClip placeholder bars while scrolling', () => {
+    /** The height of each bar of a loading clip of beats 2 to 6, the view starting at `startBeat`. */
+    const heights_at = (startBeat: number) => {
+        const lines: number[][] = [];
+        const ctx = new Proxy<Record<string, unknown>>(
+            {
+                globalAlpha: 1,
+                lineTo: (_x: number, y: number) => lines.push([y]),
+                createLinearGradient: () => ({ addColorStop: vi.fn() }),
+                measureText: () => ({ width: 10 }),
+            },
+            { get: (target, key: string) => target[key] ?? (target[key] = vi.fn()) }
+        );
+        const clip = create_audio_clip({ audioBufferId: undefined });
+        const view = create_test_model({ viewportStartBeat: startBeat, viewportEndBeat: startBeat + 16 });
+        drawClip(ctx as unknown as CanvasRenderingContext2D, clip, view, 0, 80);
+        return lines.map(([y]) => Math.round(y! * 1000) / 1000);
+    };
+
+    beforeEach(applyTimelineTestTokens);
+    afterEach(removeTimelineTestTokens);
+
+    it('keeps each bar its height as the view scrolls', () => {
+        expect(heights_at(0).length).toBeGreaterThan(10);
+        expect(heights_at(0.3)).toEqual(heights_at(0));
+    });
+});

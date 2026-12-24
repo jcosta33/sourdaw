@@ -457,7 +457,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             if (x < 0 || x * dpr > width) {
                 continue;
             }
-            const half = hintBarHalfHeight(x, (amplitude * 2) / dpr) * dpr;
+            const half = hintBarHalfHeight(x - clipX, (amplitude * 2) / dpr) * dpr;
             const barAlpha = alphaUnderName(veil, x * dpr, (x + 1) * dpr, alpha * HINT_BAR_ALPHA);
             const barRight = x * dpr + thinMarkPixels(dpr);
             batch.rect(x * dpr, midY - half, barRight, midY + half, ink.content.rgba, barAlpha);
