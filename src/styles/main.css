@@ -852,6 +852,8 @@
         width: var(--track-unlit-width, 0px);
         margin-left: calc(var(--track-unlit-shown, 0) * var(--track-key-gap, 2px));
         border-inline-width: calc(var(--track-unlit-shown, 0) * var(--track-key-edge, 0px));
+        /* A latch key lets its press area out, which at no width would still take clicks. */
+        overflow: var(--track-unlit-overflow, clip);
         opacity: var(--track-unlit-opacity, 0);
     }
 
@@ -864,6 +866,7 @@
         width: 1.25rem;
         margin-left: var(--track-key-gap, 2px);
         border-inline-width: var(--track-key-edge, 0px);
+        overflow: visible;
         opacity: 1;
     }
 
@@ -873,6 +876,7 @@
             width: 1.25rem;
             margin-left: var(--track-key-gap, 2px);
             border-inline-width: var(--track-key-edge, 0px);
+            overflow: visible;
             opacity: 1;
         }
     }

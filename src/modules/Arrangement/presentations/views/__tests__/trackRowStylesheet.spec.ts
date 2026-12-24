@@ -56,6 +56,17 @@ describe('track row rules in main.css', () => {
         expect(heights[0]?.selector).toContain('[data-rest] > button[data-active]');
     });
 
+    it('clips a narrow row’s key that is not drawn, so its press area takes no click, and no drawn one', () => {
+        const unlit = rulesNaming('.track-row-channel').filter((rule) =>
+            rule.selector.includes("[data-track-key][data-lit='false']")
+        );
+        const overflows = unlit.map(
+            (rule) => rule.declarations.find(({ property }) => property === 'overflow')?.value
+        );
+
+        expect(overflows).toEqual(['var(--track-unlit-overflow, clip)', 'visible', 'visible']);
+    });
+
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
         const focused = rulesNaming('.track-row-slot').filter((rule) => rule.selector.includes(':focus-visible'));
 
