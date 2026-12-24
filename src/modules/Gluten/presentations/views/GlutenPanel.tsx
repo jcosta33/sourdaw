@@ -11,15 +11,9 @@ import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
-import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
-import {
-    OVERSAMPLING_FACTORS,
-    SC_LPF_FREQ_RANGE,
-    type GlutenPatch,
-    type GlutenTopology,
-} from '../../models/GlutenPatch';
+import { OVERSAMPLING_FACTORS, type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
 import { GLUTEN_TOPOLOGY_OWNED_CONTROLS, type GlutenControlGate } from '../../models/GlutenTopologyGating';
 import { glutenStore, getGlutenState, type GlutenState } from '../../stores/glutenStore';
 import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
@@ -29,7 +23,6 @@ import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset'
 import { GlutenLevelHistory } from '../components/GlutenLevelHistory';
 import { GlutenReductionMeter } from '../components/GlutenMeterReadouts';
 import { formatValue } from '../helpers/formatGlutenValue';
-import { clampToRange, glutenAttackRange, normalize } from '../helpers/glutenControlRanges';
 import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
@@ -43,29 +36,6 @@ import { GlutenTypeRow } from './GlutenTypeRow';
 
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced'] as const;
 type GlutenSection = (typeof SECTIONS)[number];
-
-const LensBar = ({
-    label,
-    value,
-    accentColor,
-}: {
-    label: string;
-    value: number;
-    accentColor: string;
-}): ReactElement => (
-    <Stack gap={1}>
-        <Row justify="between" gap={2} className="text-caption text-muted-foreground">
-            <span>{label}</span>
-            <span className="font-mono text-micro text-foreground/80">{Math.round(value * 100)}%</span>
-        </Row>
-        <div className="h-1.5 rounded-full bg-white/6">
-            <div
-                className="h-full rounded-full"
-                style={{ width: `${Math.round(value * 100)}%`, backgroundColor: accentColor }}
-            />
-        </div>
-    </Stack>
-);
 
 const ControlCard = ({
     title,
@@ -239,14 +209,10 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
     const topologyMeta = TOPOLOGY_META[currentPatch.topology];
     const accentColor = topologyMeta.color;
-    const attackRange = glutenAttackRange(currentPatch.topology);
-    const effectiveAttack = clampToRange(currentPatch.attack, attackRange);
 
     // The three OS chips are one control, so they share one gate rather than
     // resolving the same row three times and risking three different sentences.
     const oversamplingGate = gateFor(currentPatch, GLUTEN_PARAM_IDS.oversampling, 'Oversampling');
-    // Likewise the three Thrust chips.
-    const thrustGate = gateFor(currentPatch, GLUTEN_PARAM_IDS.thrust, 'Thrust');
 
     const characterStages = characterStagesFor(currentPatch);
 
@@ -254,19 +220,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         [GLUTEN_PARAM_IDS.lookahead, 'Look'],
         [GLUTEN_PARAM_IDS.oversampling, 'Oversampling'],
     ]);
-    const sidechainNotice = cardNotice(currentPatch, [
-        [GLUTEN_PARAM_IDS.scHpfFreq, 'SC HPF'],
-        [GLUTEN_PARAM_IDS.scLpfFreq, 'SC LPF'],
-        [GLUTEN_PARAM_IDS.scEqFreq, 'SC EQ'],
-        [GLUTEN_PARAM_IDS.scEqGain, 'EQ Gain'],
-        [GLUTEN_PARAM_IDS.scEqQ, 'EQ Q'],
-        [GLUTEN_PARAM_IDS.scHpfEnabled, 'HPF'],
-        [GLUTEN_PARAM_IDS.scLpfEnabled, 'LPF'],
-        [GLUTEN_PARAM_IDS.scEqEnabled, 'SC EQ toggle'],
-    ]);
-    const sourceNotice = cardNotice(currentPatch, [[GLUTEN_PARAM_IDS.extSidechain, 'Ext SC']]);
     const routingNotice = cardNotice(currentPatch, [[GLUTEN_PARAM_IDS.stereoLink, 'Link']]);
-    const detectorNotice = cardNotice(currentPatch, [[GLUTEN_PARAM_IDS.thrust, 'Thrust']]);
     const characterNotice = cardNotice(
         currentPatch,
         characterStages.flatMap((topology) =>
