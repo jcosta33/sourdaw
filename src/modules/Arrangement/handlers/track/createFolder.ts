@@ -58,11 +58,15 @@ export const handleCreateFolder = createHandler<'createFolder'>({
             return { status: 'conflict' };
         }
         const created = createFolder(action.payload.name, folderTrackId, pinCreationIdentity(action.payload));
+        if (!created) {
+            pendingDescribeResults.delete(action);
+            return { status: 'no-write' };
+        }
         const pending = pendingDescribeResults.get(action);
         if (pending && folderTrackId) {
             describeCreatedFolder(pending, folderTrackId);
         }
-        return { status: created ? 'written' : 'no-write' };
+        return { status: 'written' };
     },
     describe: (alpha) => {
         pinCreationIdentity(alpha.payload);

@@ -165,11 +165,11 @@ describe('track lifecycle, grouping, and routing conflict guards (#8414 Slice 4e
         expect(undoStore.value?.past).toHaveLength(3);
 
         peerMutateTracks((tracks) => {
-            tracks.find((t) => t.id === 't2')!.midiOutputTrackId = 'dest-peer';
+            tracks.find((t) => t.id === 't2')!.midiOutputTrackId = null;
         });
 
         await undo();
-        expect(trackStore.value?.tracks.find((t) => t.id === 't2')?.midiOutputTrackId).toBe('dest-peer');
+        expect(trackStore.value?.tracks.find((t) => t.id === 't2')?.midiOutputTrackId).toBeNull();
         expect(trackStore.value?.tracks.find((t) => t.id === 't1')?.inputId).toBe('in-a');
         expect(trackStore.value?.tracks.find((t) => t.id === 't1')?.outputId).toBe('bus-a');
         expect(undoStore.value?.past).toHaveLength(2);
@@ -253,7 +253,7 @@ describe('track lifecycle, grouping, and routing conflict guards (#8414 Slice 4e
         expect(trackStore.value?.tracks.find((t) => t.id === 't1')?.outputId).toBe('hw_out');
     });
 
-    it('validates multi-step grouped undo/redo for restoreTrackInput and restoreMidiOutput', async () => {
+    it('validates multi-step sequential batches for restoreTrackInput and restoreMidiOutput', async () => {
         seedTracks([
             TrackDummy.create({
                 id: 't1',
@@ -303,6 +303,27 @@ describe('track lifecycle, grouping, and routing conflict guards (#8414 Slice 4e
         );
         expect(undoMidi.status).toBe('committed');
         expect(trackStore.value?.tracks.find((t) => t.id === 't1')?.midiOutputTrackId).toBeNull();
+    });
+
+    it('refuses explicit guarded removeAllTracks when a peer added a track', async () => {
+        seedTracks([
+            TrackDummy.create({ id: 't1', name: 'Kick', kind: 'audio' }),
+            TrackDummy.create({ id: 't2', name: 'Snare', kind: 'audio' }),
+        ]);
+
+        const peerTrack = TrackDummy.create({ id: 't-peer', name: 'Peer', kind: 'audio' });
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: [...trackStore.value!.tracks, peerTrack],
+        });
+        flushAutomergeStorageWrites();
+
+        const result = await executeAppActionBatch(
+            [{ type: 'removeAllTracks', payload: { expectedTrackIds: ['t1', 't2'] } }],
+            { skipUndo: true }
+        );
+        expect(result.status).toBe('conflicted');
+        expect(trackStore.value?.tracks.map((t) => t.id)).toEqual(['t1', 't2', 't-peer']);
     });
 
     it('passes atomic-batch compensation guard checks for every undoable handler with a describe-time inverse', async () => {

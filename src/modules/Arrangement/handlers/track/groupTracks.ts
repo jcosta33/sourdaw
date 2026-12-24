@@ -105,6 +105,18 @@ function matchesGroupTracksPreconditions(action: GroupTracksAction): boolean {
         return false;
     }
     if (expectedParents !== undefined) {
+        const topLevelTargets = captureTopLevelTargets(action.payload.trackIds);
+        if (topLevelTargets === null) {
+            return false;
+        }
+        const expectedIds = new Set(expectedParents.map((entry) => entry.trackId));
+        if (
+            expectedIds.size !== expectedParents.length ||
+            topLevelTargets.length !== expectedParents.length ||
+            topLevelTargets.some((track) => !expectedIds.has(track.id))
+        ) {
+            return false;
+        }
         return expectedParents.every((entry) => {
             const track = tracks.find((candidate) => candidate.id === entry.trackId);
             return track !== undefined && track.parentId === entry.parentId;
@@ -116,7 +128,8 @@ function matchesGroupTracksPreconditions(action: GroupTracksAction): boolean {
 export const handleGroupTracks = createHandler<'groupTracks'>({
     canReportConflict: true,
     batchExecution: 'singleton',
-    canReapplyAfterDivergence: (action) => action.payload.expectedParents !== undefined,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedParents !== undefined && action.payload.expectedParents.length > 0,
     validate: (action) => matchesGroupTracksPreconditions(action),
     execute: (action) => {
         if (!matchesGroupTracksPreconditions(action)) {
@@ -132,6 +145,7 @@ export const handleGroupTracks = createHandler<'groupTracks'>({
             identity
         );
         if (!folderId) {
+            pendingGroupContexts.delete(action);
             return { status: 'no-write' };
         }
 

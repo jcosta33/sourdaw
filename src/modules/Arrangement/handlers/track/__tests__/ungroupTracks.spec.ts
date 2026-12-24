@@ -114,6 +114,22 @@ describe('handleUngroupTracks', () => {
         ).toBe(false);
         expect(handleUngroupTracks.execute(foreignGroupEntry)).toEqual({ status: 'conflict' });
         expect(mocks.ungroupTracks).not.toHaveBeenCalled();
+
+        setTracks([makeTrack('f1', 'Drums', 'folder'), makeTrack('c1', 'Kick', 'audio', 'f1')]);
+        const folderWithoutExpectedParents = {
+            type: 'ungroupTracks' as const,
+            payload: { groupId: 'f1', expectedMemberships: [] },
+        };
+        expect(handleUngroupTracks.canReapplyAfterDivergence?.(folderWithoutExpectedParents)).toBe(false);
+        expect(
+            handleUngroupTracks.validate?.(folderWithoutExpectedParents, {
+                actions: [folderWithoutExpectedParents],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+        expect(handleUngroupTracks.isNoop?.(folderWithoutExpectedParents)).toBe(false);
+        expect(handleUngroupTracks.execute(folderWithoutExpectedParents)).toEqual({ status: 'conflict' });
+        expect(mocks.ungroupTracks).not.toHaveBeenCalled();
     });
 
     it('is undoable', () => {

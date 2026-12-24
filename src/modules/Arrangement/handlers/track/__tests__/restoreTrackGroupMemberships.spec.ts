@@ -349,6 +349,88 @@ describe('handleRestoreTrackGroupMemberships — execute (folder groups)', () =>
         ).toEqual({ status: 'conflict' });
         expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
     });
+
+    it('rejects unguarded replacement, replacementParents, replacementTrackOrder, and empty precondition payloads', () => {
+        const unguardedReplacement = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: { expected: [], replacement: [{ trackId: 't1', groupId: 'g1' }] },
+        };
+        const unguardedParents = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: {
+                expected: [],
+                replacement: [],
+                replacementParents: [{ trackId: 't1', parentId: null }],
+            },
+        };
+        const unguardedOrder = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: {
+                expected: [],
+                replacement: [],
+                replacementTrackOrder: ['t1', 't2'],
+            },
+        };
+        const emptyParents = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: { expected: [], replacement: [], expectedParents: [] },
+        };
+        const emptyOrder = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: { expected: [], replacement: [], expectedTrackOrder: [] },
+        };
+
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(unguardedReplacement)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.execute(unguardedReplacement)).toEqual({ status: 'conflict' });
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(unguardedParents)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.execute(unguardedParents)).toEqual({ status: 'conflict' });
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(unguardedOrder)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(emptyParents)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(emptyOrder)).toBe(false);
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('certifies divergence reapplication for guarded groupTracks and empty-folder ungroupTracks shapes', () => {
+        const folderSnapshot = {
+            id: 'f1',
+            name: 'Drums',
+            color: '#fff',
+            parentId: null,
+            collapsed: false,
+            hidden: false,
+            disabled: false,
+            height: 80,
+            outputId: 'master',
+            notes: '',
+            initialAlternativeId: 'alt-1',
+            index: 0,
+        };
+        const groupRedo = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: {
+                expected: [],
+                replacement: [],
+                restoreFolder: folderSnapshot,
+                expectedParents: [{ trackId: 't1', parentId: null }],
+                replacementParents: [{ trackId: 't1', parentId: 'f1' }],
+                expectedTrackOrder: ['t1', 't2'],
+                replacementTrackOrder: ['f1', 't1', 't2'],
+            },
+        };
+        const emptyFolderUngroupUndo = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: {
+                expected: [],
+                replacement: [],
+                restoreFolder: folderSnapshot,
+                expectedParents: [],
+                replacementParents: [],
+            },
+        };
+
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(groupRedo)).toBe(true);
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(emptyFolderUngroupUndo)).toBe(true);
+    });
 });
 
 describe('handleRestoreTrackGroupMemberships — isNoop', () => {

@@ -129,6 +129,9 @@ function matchesUngroupPreconditions(action: UngroupTracksAction): boolean {
     if (expectedParents === undefined && expectedMemberships === undefined) {
         return true;
     }
+    if (hasFolderWithId(groupId) && expectedParents === undefined) {
+        return false;
+    }
     const tracks = getTrackStoreState()?.tracks;
     if (!tracks) {
         return false;
@@ -146,7 +149,8 @@ export const handleUngroupTracks = createHandler<'ungroupTracks'>({
     canReportConflict: true,
     batchExecution: 'singleton',
     canReapplyAfterDivergence: (action) =>
-        action.payload.expectedParents !== undefined || action.payload.expectedMemberships !== undefined,
+        action.payload.expectedParents !== undefined ||
+        (action.payload.expectedMemberships !== undefined && action.payload.expectedMemberships.length > 0),
     validate: (action) => matchesUngroupPreconditions(action),
     execute: (action) => {
         if (!matchesUngroupPreconditions(action)) {

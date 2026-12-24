@@ -134,6 +134,52 @@ describe('handleGroupTracks', () => {
         expect(mocks.groupTracks).not.toHaveBeenCalled();
     });
 
+    it('rejects empty, partial, duplicate, and foreign expectedParents entries', () => {
+        setTracks([makeTrack('t1', 'Kick'), makeTrack('t2', 'Snare'), makeTrack('t3', 'Bass')]);
+        const cases = [
+            { label: 'empty', expectedParents: [] },
+            { label: 'partial', expectedParents: [{ trackId: 't1', parentId: null }] },
+            {
+                label: 'duplicate',
+                expectedParents: [
+                    { trackId: 't1', parentId: null },
+                    { trackId: 't1', parentId: null },
+                ],
+            },
+            {
+                label: 'foreign',
+                expectedParents: [
+                    { trackId: 't1', parentId: null },
+                    { trackId: 't3', parentId: null },
+                ],
+            },
+        ];
+
+        for (const testCase of cases) {
+            const action = {
+                type: 'groupTracks' as const,
+                payload: {
+                    trackIds: ['t1', 't2'],
+                    name: 'Drums',
+                    folderTrackId: 'folder-new',
+                    expectedParents: testCase.expectedParents,
+                },
+            };
+            expect(handleGroupTracks.validate?.(action, { actions: [action], actionIndex: 0 }), testCase.label).toBe(
+                false
+            );
+            expect(handleGroupTracks.isNoop?.(action), testCase.label).toBe(false);
+            expect(handleGroupTracks.execute(action), testCase.label).toEqual({ status: 'conflict' });
+        }
+        expect(
+            handleGroupTracks.canReapplyAfterDivergence?.({
+                type: 'groupTracks',
+                payload: { trackIds: ['t1'], name: 'Drums', expectedParents: [] },
+            })
+        ).toBe(false);
+        expect(mocks.groupTracks).not.toHaveBeenCalled();
+    });
+
     it('is undoable', () => {
         expect(handleGroupTracks.undoable).toBe(true);
     });
