@@ -307,6 +307,47 @@ test.describe('Fermenter engine row and warp section', () => {
         }
     });
 
+    test('gives an unused layer key no look of being pressable under the pointer', async ({ page }) => {
+        const layers = fermenter(page).getByRole('group', { name: 'Layer', exact: true });
+        const key = (number: number): Locator => layers.getByRole('button', { name: `Layer ${number}`, exact: true });
+        // The key's own fill and cursor, once its colour has stopped moving.
+        const look = async (number: number): Promise<{ fill: string; cursor: string }> => {
+            await key(number).evaluate(async (element) => {
+                await Promise.all(element.getAnimations().map((animation) => animation.finished));
+            });
+            return key(number).evaluate((element) => {
+                const { backgroundColor, cursor } = getComputedStyle(element);
+                return { fill: backgroundColor, cursor };
+            });
+        };
+        const away = async (): Promise<void> => {
+            const heading = await box(fermenter(page).getByRole('heading', { name: 'Warp', exact: true }));
+            await page.mouse.move(heading.left + heading.width / 2, heading.top + heading.height / 2, { steps: 10 });
+        };
+
+        for (const theme of ['dark', 'light']) {
+            await page.evaluate((light) => {
+                document.documentElement.classList.toggle('light', light);
+                document.documentElement.classList.toggle('dark', !light);
+            }, theme === 'light');
+            await away();
+            const rest = await look(2);
+            const chosen = await look(1);
+
+            await key(2).hover();
+            expect(await look(2), theme).toEqual({ fill: rest.fill, cursor: 'default' });
+            await page.mouse.down();
+            expect(await look(2), theme).toEqual({ fill: rest.fill, cursor: 'default' });
+            await page.mouse.up();
+
+            // The chosen fill holds under the pointer. A chosen key that is not in use comes only from a stored
+            // project, so the component spec covers that one.
+            await key(1).hover();
+            expect((await look(1)).fill, theme).toBe(chosen.fill);
+            expect(chosen.fill, theme).not.toBe(rest.fill);
+        }
+    });
+
     test('keeps every key and name whole in the narrowest window', async ({ page }) => {
         const dialog = fermenter(page);
         await setWindowWidth(page, 320);

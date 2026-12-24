@@ -82,6 +82,59 @@ describe('the chosen keys', () => {
     );
 });
 
+// jsdom knows no pointer, so these read the classes the key is left with once its looks are merged. The panel's
+// segment has no held look, and no state of a layer key may bring one.
+describe('a layer key under the pointer', () => {
+    function looks(activeLayer: number) {
+        render(
+            <EngineRow
+                activeLayer={activeLayer}
+                numLayers={1}
+                engine={0}
+                onLayerChange={vi.fn()}
+                onEngineChange={vi.fn()}
+            />,
+            { wrapper: TooltipProvider }
+        );
+        const classes = [...secondKey().classList];
+        return {
+            cursors: classes.filter((name) => name.startsWith('cursor-')),
+            fills: classes.filter((name) => name.startsWith('bg-')),
+            // Wherever `hover:` stands, so that a hover fill behind a further variant counts too.
+            hoverFills: classes.filter((name) => name.includes('hover:bg-')),
+            held: classes.filter((name) => name.includes('active:')),
+        };
+    }
+
+    it('shows the normal cursor and no hover fill while its layer is not in use', () => {
+        expect(looks(0)).toEqual({
+            cursors: ['cursor-default'],
+            fills: [],
+            hoverFills: ['hover:bg-transparent'],
+            held: [],
+        });
+    });
+
+    it('keeps the chosen fill, under the pointer too, when it is chosen but not in use', () => {
+        expect(looks(1)).toEqual({
+            cursors: ['cursor-default'],
+            fills: ['bg-choice-fill'],
+            hoverFills: [],
+            held: [],
+        });
+    });
+
+    it('keeps the hand cursor and the hover fill while its layer is in use', () => {
+        render(
+            <EngineRow activeLayer={0} numLayers={2} engine={0} onLayerChange={vi.fn()} onEngineChange={vi.fn()} />,
+            { wrapper: TooltipProvider }
+        );
+
+        expect(secondKey()).toHaveClass('cursor-pointer', 'hover:bg-choice-fill-hover');
+        expect(secondKey()).not.toHaveClass('cursor-default', 'hover:bg-transparent');
+    });
+});
+
 describe('a focused layer key when the layer count changes', () => {
     it('keeps the focus when its layer comes into use, and then chooses it', () => {
         const { onLayerChange, setLayerCount } = renderRow(1);
