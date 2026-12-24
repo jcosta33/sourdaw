@@ -61,9 +61,10 @@ function getTargetPointFromLane(
         return undefined;
     }
     if (payload.pointId !== undefined) {
-        return isNonEmptyPointId(payload.pointId)
-            ? lane.points.find((point) => point.id === payload.pointId)
-            : undefined;
+        if (!isNonEmptyPointId(payload.pointId)) {
+            return undefined;
+        }
+        return lane.points.find((point) => point.id === payload.pointId);
     }
     if (payload.pointIndex < 0 || payload.pointIndex >= lane.points.length) {
         return undefined;
