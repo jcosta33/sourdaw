@@ -220,6 +220,29 @@ describe('AutomationBottomPanel', () => {
         expect(screen.getByTestId('blocked-state')).toBeInTheDocument();
     });
 
+    it('puts the name of a collapsed lane on an opaque ground above its curve', () => {
+        mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+        mocks.automationStore.value.lanes = [
+            {
+                id: 'gain-lane',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                points: [],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: true,
+                minValue: 0,
+                maxValue: 2,
+            },
+        ];
+
+        render(<AutomationBottomPanel />);
+
+        expect(screen.getByText('Gain').parentElement).toHaveClass('z-10', 'rounded-micro', 'bg-surface-base');
+    });
+
     it('should show blocked state when no track is selected', () => {
         render(<AutomationBottomPanel />);
         expect(screen.getByTestId('blocked-state')).toBeInTheDocument();
