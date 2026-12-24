@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -9,6 +10,7 @@ const SURFACE_CLASS_PATTERN =
     /(?<![\w-])daw-(?:recess|flush|inset-surface|panel-surface|display-surface|readout-well|analysis-card|empty-state-surface|control-strip|floating-surface|header-band|scrollbar-thumb|key|key-on|key-hover)(?![\w-])/u;
 
 const SRC_ROOT = join(import.meta.dirname, '..', '..', '..');
+const REPO_ROOT = join(SRC_ROOT, '..');
 const SELECT_TAG = '<DawCompactSelect';
 
 /** The text of one opening tag, from `<DawCompactSelect` to the `>` that closes it outside any braces. */
@@ -38,14 +40,20 @@ const selectTagsIn = (source: string): string[] => {
     return tags;
 };
 
-const sourceFilesUnder = (directory: string): string[] =>
-    readdirSync(directory).flatMap((entry) => {
-        const path = join(directory, entry);
-        if (statSync(path).isDirectory()) {
-            return entry === '__tests__' || entry === 'node_modules' ? [] : sourceFilesUnder(path);
-        }
-        return /\.tsx?$/u.test(entry) && !/\.spec\.tsx?$/u.test(entry) ? [path] : [];
+const isCallerSourceFile = (path: string): boolean =>
+    /\.tsx?$/u.test(path) && !/\.spec\.tsx?$/u.test(path) && !path.split('/').includes('__tests__');
+
+/** The source files that contain a DawCompactSelect tag: one git grep over the tree instead of a walk that reads every file. */
+const selectCallerFiles = (): string[] => {
+    const listing = execFileSync('git', ['grep', '-l', '-F', SELECT_TAG, '--', 'src'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
     });
+    return listing
+        .split('\n')
+        .filter((path) => path !== '' && isCallerSourceFile(path))
+        .map((path) => join(REPO_ROOT, path));
+};
 
 /** Each caller tag that puts a surface class on DawCompactSelect, named by its file. */
 const surfaceViolationsIn = (files: readonly string[]): string[] =>
@@ -70,6 +78,6 @@ describe('DawCompactSelect callers', () => {
     });
 
     it('finds no caller that adds a surface class to DawCompactSelect', () => {
-        expect(surfaceViolationsIn(sourceFilesUnder(SRC_ROOT))).toEqual([]);
+        expect(surfaceViolationsIn(selectCallerFiles())).toEqual([]);
     });
 });
