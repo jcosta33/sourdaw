@@ -7,6 +7,7 @@
 import { getAudioTime } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
+import { getTrackStepIndex } from '../models/getTrackStepIndex';
 import { type Pattern } from '../models/ToasterKit';
 import { toasterStore, type ToasterState } from '../stores/toasterStore';
 
@@ -53,7 +54,7 @@ function schedulePatternStep({
     const stepDurationBeats = 4 / pattern.stepsPerBar;
     for (const track of pattern.tracks) {
         const trackSteps = track.stepsOverride ?? totalSteps;
-        const stepIdx = currentStep % trackSteps;
+        const stepIdx = getTrackStepIndex(track, totalSteps, currentStep);
         const step = track.steps[stepIdx];
         if (!step || !shouldTriggerSequencerStep({ deviceId, step, loopIndex, deferFillCondition: true })) {
             continue;
