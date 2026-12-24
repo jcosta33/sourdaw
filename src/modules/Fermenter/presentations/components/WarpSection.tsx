@@ -24,6 +24,23 @@ type WarpSectionProps = {
 
 const WARP_OFF_REASON = 'No effect while Warp is off.';
 const NO_TARGET_REASON = 'No effect while no target is chosen.';
+const NO_DEPTH_REASON = 'No effect while Depth is 0%.';
+const NO_RATE_REASON = 'No effect while Rate is 0 Hz.';
+
+/** The engine modulates only above this depth (`has_audio_mod` in `voice.rs`). */
+const DEPTH_WITHOUT_EFFECT = 0.001;
+
+/** Why Rate and Depth have no effect, each null while it has one. */
+function audioModReasons(target: number, rate: number, depth: number): { rate: string | null; depth: string | null } {
+    if (target === 0) {
+        return { rate: NO_TARGET_REASON, depth: NO_TARGET_REASON };
+    }
+    return {
+        rate: depth <= DEPTH_WITHOUT_EFFECT ? NO_DEPTH_REASON : null,
+        // At a rate of 0 the modulator of a new note never leaves zero.
+        depth: rate <= 0 ? NO_RATE_REASON : null,
+    };
+}
 
 /** The printed names, where they are shorter than the accessible ones. */
 const SHORT_TARGET_NAMES: Partial<Record<string, string>> = { 'Pitch (FM)': 'Pitch', 'Amp (AM)': 'Amp' };
@@ -100,7 +117,7 @@ const AudioModControls = ({
     audioModTarget,
     onParam,
 }: AudioModControlsProps): ReactElement => {
-    const reason = audioModTarget === 0 ? NO_TARGET_REASON : null;
+    const reasons = audioModReasons(audioModTarget, audioModRate, audioModDepth);
 
     return (
         <div className="flex min-w-0 flex-col gap-[11px]">
@@ -132,7 +149,7 @@ const AudioModControls = ({
                 <div className="flex gap-2">
                     <div className="flex w-[58px] justify-center">
                         <ReasonKnob
-                            reason={reason}
+                            reason={reasons.rate}
                             rotaryKnob={RateKnob}
                             name="Rate"
                             valueText={formatAudioModRate(audioModRate)}
@@ -147,7 +164,7 @@ const AudioModControls = ({
                     </div>
                     <div className="flex w-[58px] justify-center">
                         <ReasonKnob
-                            reason={reason}
+                            reason={reasons.depth}
                             rotaryKnob={DepthKnob}
                             name="Depth"
                             valueText={formatPercent(audioModDepth)}

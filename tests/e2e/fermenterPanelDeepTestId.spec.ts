@@ -1,5 +1,26 @@
+import { env } from 'node:process';
+
+import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
+
 import { test, expect } from './e2eTest';
 import { launch_new_project, open_browser_instrument, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
+
+const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
+
+/** The Fermenter's first two macros as the project document holds them. */
+async function committedMacros(page: import('@playwright/test').Page): Promise<number[] | null> {
+    return page.evaluate(async (entry) => {
+        const { crdt, arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+        type Tracks = NonNullable<typeof arrangement.trackStore.value>['tracks'];
+        const root = crdt.getCrdtDoc<{ tracks: { tracks: Tracks } }>('root');
+        const device = root?.tracks.tracks
+            .flatMap((track) => [...track.devices])
+            .find((candidate) => candidate.type === 'fermenter');
+        const saved: { macros?: number[] } | undefined =
+            device && JSON.parse(JSON.stringify(device)).deviceState?.data?.patch;
+        return saved?.macros?.slice(0, 2) ?? null;
+    }, ENTRY);
+}
 
 async function openFermenter(page: import('@playwright/test').Page): Promise<void> {
     const search = page.getByTestId('browser-search');
@@ -311,6 +332,9 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expectDragged();
         await page.mouse.up();
         await expectDragged();
+        // The knobs showed the pair before the release, so wait for the project to hold it too.
+        await expect.poll(async () => (await committedMacros(page))?.[0]).toBeCloseTo(0.9, 1);
+        await expect.poll(async () => (await committedMacros(page))?.[1]).toBeCloseTo(0.9, 1);
 
         await page.getByRole('button', { name: 'Undo', exact: true }).click();
         await expect.poll(values).toEqual(before);

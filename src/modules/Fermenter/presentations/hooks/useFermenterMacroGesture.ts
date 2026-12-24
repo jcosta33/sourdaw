@@ -14,6 +14,10 @@ type UseFermenterMacroGestureInput = {
 /** Marks the patch the panel is about to write as its own; the returned function reports how that write ended. */
 type ClaimLocalWrite = (next: FermenterPatch) => (committed: boolean) => void;
 
+/** The macros the pad's two axes move. */
+const PAD_MACROS: readonly number[] = [0, 1];
+const NO_MACROS: readonly number[] = [];
+
 /** One macro pad drag: both values preview until release, which writes them as one edit. */
 export function useFermenterMacroGesture({ deviceId, patchOwner, patch }: UseFermenterMacroGestureInput) {
     const gestureRef = useRef<ReturnType<typeof beginFermenterMacroGesture>>(null);
@@ -74,5 +78,7 @@ export function useFermenterMacroGesture({ deviceId, patchOwner, patch }: UseFer
         macros = [preview.x, preview.y, ...rest];
     }
 
-    return { macros, start, move, commit, cancel };
+    const draggedMacros = preview ? PAD_MACROS : NO_MACROS;
+
+    return { macros, draggedMacros, start, move, commit, cancel };
 }

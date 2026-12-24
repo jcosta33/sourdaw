@@ -11,9 +11,10 @@ import { Button } from '#/components/ui/button';
 
 import { type FermenterMacroTarget } from '../../models/FermenterPatch';
 
+import { claimRepeatedEnter } from './claimRepeatedEnter';
 import { MacroMoveRow } from './MacroMoveRow';
 import { MacroTargetFields } from './MacroTargetFields';
-import { createMacroTarget, MAX_TARGETS_PER_MACRO, TARGET_PARAMS, TARGET_SLOTS, targetLabel } from './macroTargets';
+import { createMacroTarget, MAX_TARGETS_PER_MACRO, TARGET_PARAMS, targetLabel, targetRows } from './macroTargets';
 
 type MacroMovesProps = {
     macroName: string;
@@ -76,6 +77,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                                 aria-label={chosen ? `Remove ${targetLabel(String(chosen.target))}` : 'Remove target'}
                                 aria-disabled={chosen ? undefined : true}
                                 aria-describedby={reasonId}
+                                onKeyDown={claimRepeatedEnter}
                                 onClick={removeChosenTarget}
                             >
                                 <Trash2 aria-hidden="true" className={chosen ? undefined : 'opacity-50'} />
@@ -83,7 +85,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                         </div>
                     )}
                 </DeviceControlReason>
-                <DeviceControlReason reason={isFull ? 'A macro moves up to three targets.' : null}>
+                <DeviceControlReason reason={isFull ? 'You can add up to three targets.' : null}>
                     {(reasonId) => (
                         <div className="flex">
                             <Button
@@ -92,6 +94,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                                 size="panel-sm"
                                 aria-disabled={isFull || undefined}
                                 aria-describedby={reasonId}
+                                onKeyDown={claimRepeatedEnter}
                                 onClick={addTarget}
                             >
                                 <span className={isFull ? 'opacity-50' : undefined}>Add target</span>
@@ -104,24 +107,20 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                 {chosen ? (
                     <>
                         <ul aria-label={`${macroName} targets`}>
-                            {TARGET_SLOTS.slice(0, targets.length).map((slot, place) => {
-                                const target = targets[place]!;
-
-                                return (
-                                    <MacroMoveRow
-                                        key={slot}
-                                        target={target}
-                                        number={place + 1}
-                                        chosen={place === row}
-                                        buttonRef={(element) => {
-                                            rowRefs.current[place] = element;
-                                        }}
-                                        onChoose={() => onChooseRow(place)}
-                                        onChange={(next) => changeTarget(place, next)}
-                                        onRemove={() => removeTarget(place)}
-                                    />
-                                );
-                            })}
+                            {targetRows(targets).map(({ slot, place, target }) => (
+                                <MacroMoveRow
+                                    key={slot}
+                                    target={target}
+                                    number={place + 1}
+                                    chosen={place === row}
+                                    buttonRef={(element) => {
+                                        rowRefs.current[place] = element;
+                                    }}
+                                    onChoose={() => onChooseRow(place)}
+                                    onChange={(next) => changeTarget(place, next)}
+                                    onRemove={() => removeTarget(place)}
+                                />
+                            ))}
                         </ul>
                         {/* The space between the last row and the fields is part of the display. */}
                         <div className="flex-1" />

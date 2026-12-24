@@ -21,6 +21,13 @@ describe('the amount a macro moves its target by', () => {
         ['pulseWidth', 0.25, '+25%'],
         ['noiseLevel', -0.22, '−22%'],
         ['grainSpray', 0.5, '+0.5'],
+        ['warpAmount', 0.046, '+5%'],
+        ['warpAmount', 0.004, '+0.4%'],
+        ['unisonDetune', 22.6, '+23 ct'],
+        ['distDrive', 4.06, '+4.1'],
+        ['filterCutoff', 999, '+999 Hz'],
+        ['filterCutoff', 1000, '+1 kHz'],
+        ['filterCutoff', 5960, '+6 kHz'],
     ])('reads %s %d as %s', (paramId, depth, text) => {
         expect(formatMacroAmount(paramId, depth)).toBe(text);
     });
@@ -73,6 +80,8 @@ describe('the field values', () => {
         ['warpAmount', '−34 %', -0.34],
         ['filterCutoff', '+6 kHz', 6000],
         ['filterCutoff', '800', 800],
+        ['filterCutoff', '2 khz', 2000],
+        ['unisonDetune', ' 7 CT ', 7],
         ['unisonDetune', '-22 ct', -22],
         ['distDrive', '4,5', 4.5],
     ])('reads %s "%s" back as %d', (paramId, text, raw) => {
@@ -81,6 +90,28 @@ describe('the field values', () => {
 
     it.each(['', '  ', 'abc', '+', '12 st', '1e999'])('reads "%s" as no value', (text) => {
         expect(parseMacroValue('unisonDetune', text)).toBeNull();
+    });
+
+    it.each([
+        ['filterCutoff', '12,000', 12000],
+        ['filterCutoff', '12,000 Hz', 12000],
+        ['filterCutoff', '+1,200', 1200],
+        ['filterCutoff', '−2,500 Hz', -2500],
+        ['filterCutoff', '1,000,000', 1000000],
+        ['filterCutoff', '0,125', 0.125],
+        ['filterCutoff', '-0,125', -0.125],
+        ['filterCutoff', '2,5', 2.5],
+        ['filterCutoff', '12,50', 12.5],
+        ['filterCutoff', '1234,567', 1234.567],
+        ['filterCutoff', '2,500 kHz', 2500],
+        ['unisonDetune', '12,000', 12],
+        ['distDrive', '1,500', 1.5],
+    ])('reads the comma of %s "%s" to make %d', (paramId, text, raw) => {
+        expect(parseMacroValue(paramId, text)).toBe(raw);
+    });
+
+    it.each(['1.000,5', '1,000.5', '1,00,000', '12,000,5'])('refuses the mixed form "%s" in Hz', (text) => {
+        expect(parseMacroValue('filterCutoff', text)).toBeNull();
     });
 
     it('returns every editable parameter’s bounds, default and odd values without drift', () => {

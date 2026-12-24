@@ -62,7 +62,15 @@ export const MacroMoveRow = ({
         if (event.key !== 'Delete' && event.key !== 'Backspace') {
             return;
         }
+        // Claimed whether or not it removes, and stopped here: not every listener further out heeds a claim, and
+        // none may also delete something in the song.
         event.preventDefault();
+        event.stopPropagation();
+        const isModified = event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
+        // A removal has no undo step, so a held key takes one target only.
+        if (event.repeat || isModified) {
+            return;
+        }
         onRemove();
     }
 

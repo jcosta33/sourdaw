@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 import {
     configureAutomergeStoragePort,
@@ -195,6 +196,167 @@ describe('Fermenter macro rig writes', () => {
         await waitFor(() => {
             expect(savedPatch()?.macroMappings?.[4]?.targets).toEqual([]);
         });
+        expect(screen.getByText('No targets yet.')).toBeInTheDocument();
         expect(savedPatch()?.macroMappings?.[0]).toEqual(DEFAULT_PATCH.macroMappings?.[0]);
     });
+
+    it('applies an edited target at its own macro’s value and shows it in the row', async () => {
+        renderPanel();
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Space' }), { key: 'End' });
+        await waitFor(() => {
+            expect(savedPatch()?.macros[4]).toBe(1);
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Space' }));
+
+        fireEvent.change(screen.getByRole('textbox', { name: 'Depth' }), { target: { value: '+20%' } });
+        fireEvent.blur(screen.getByRole('textbox', { name: 'Depth' }));
+
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[4]?.targets[0]?.depth).toBe(0.2);
+        });
+        expect(getFermenterState(DEVICE).patch.reverbMix).toBeCloseTo(0.55, 9);
+        expect(screen.getByRole('button', { name: 'Reverb, +20%, Linear' })).toBeInTheDocument();
+        expect(screen.getByRole('textbox', { name: 'Depth' })).toHaveValue('+20%');
+    });
+
+    it('turns the Brightness and Motion knobs with a drag on the pad before it is let go', () => {
+        renderPanel();
+        const rect = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+        const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
+
+        fireEvent.pointerDown(pad, { clientX: 80, clientY: 30, pointerId: 1 });
+
+        expect(screen.getByRole('slider', { name: 'Brightness' })).toHaveAttribute('aria-valuetext', '80%');
+        expect(screen.getByRole('slider', { name: 'Motion' })).toHaveAttribute('aria-valuetext', '70%');
+    });
+
+    /** Types a depth, then drags the pad. jsdom moves no focus on a press, so this blurs as a browser would. */
+    function typeThenDragPad() {
+        renderPanel();
+        const rect = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+        const writes: string[] = [];
+        const read = () => {
+            const saved = savedPatch();
+            return saved
+                ? `${saved.macroMappings?.[0]?.targets[0]?.depth} at ${saved.macros.slice(0, 2)}`
+                : 'as opened';
+        };
+        let last = read();
+        onTestFinished(
+            trackStore.subscribe(() => {
+                const next = read();
+                if (next !== last) {
+                    last = next;
+                    writes.push(next);
+                }
+            })
+        );
+
+        const depth = screen.getByRole<HTMLInputElement>('textbox', { name: 'Depth' });
+        depth.focus();
+        fireEvent.change(depth, { target: { value: '+1000 Hz' } });
+        const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
+        if (fireEvent.pointerDown(pad, { clientX: 80, clientY: 30, pointerId: 1, button: 0 })) {
+            depth.blur();
+        }
+        fireEvent.pointerMove(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+        return { depth, pad, writes };
+    }
+
+    it('counts a pad drag made over typed text, and saves the text when the field is left, each once', async () => {
+        const { depth, pad, writes } = typeThenDragPad();
+        expect(depth).toHaveFocus();
+        expect(depth).toHaveValue('+1000 Hz');
+
+        fireEvent.pointerUp(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+        await waitFor(() => {
+            expect(writes).toEqual(['5910 at 0.9,0.8']);
+        });
+        expect(depth).toHaveValue('+1000 Hz');
+        act(() => depth.blur());
+
+        await waitFor(() => {
+            expect(writes).toEqual(['5910 at 0.9,0.8', '1000 at 0.9,0.8']);
+        });
+    });
+
+    it('cancels only the drag on Escape, and keeps the typed text', async () => {
+        const { depth, pad, writes } = typeThenDragPad();
+
+        const unclaimed = fireEvent.keyDown(depth, { key: 'Escape' });
+        fireEvent.pointerUp(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+
+        expect(unclaimed).toBe(false);
+        expect(depth).toHaveFocus();
+        expect(depth).toHaveValue('+1000 Hz');
+        expect(writes).toEqual([]);
+        act(() => depth.blur());
+        await waitFor(() => {
+            expect(writes).toEqual(['1000 at 0.5,0.5']);
+        });
+    });
+
+    it('saves no undo step for a macro turn or a target edit, unlike an engine choice', async () => {
+        registerDeviceEnginePorts();
+        renderPanel();
+        const steps = () => undoStore.value?.past.length ?? 0;
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Space' }), { key: 'End' });
+        await waitFor(() => {
+            expect(savedPatch()?.macros[4]).toBe(1);
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Space' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Add target' }));
+        fireEvent.change(screen.getByRole('textbox', { name: 'Max' }), { target: { value: '90%' } });
+        fireEvent.blur(screen.getByRole('textbox', { name: 'Max' }));
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[4]?.targets[1]?.max).toBe(0.9);
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Osc Level' }));
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[4]?.targets).toHaveLength(1);
+        });
+        expect(steps()).toBe(0);
+
+        const engines = screen.getByRole('group', { name: 'Oscillator engine' });
+        fireEvent.click(within(engines).getByRole('button', { name: 'Analog' }));
+
+        await waitFor(() => {
+            expect(steps()).toBe(1);
+        });
+    });
+
+    it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture'] as const)(
+        'shows Brightness and Motion’s values in place of their names until the pad drag ends by %s',
+        async (end) => {
+            renderPanel();
+            const rect = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+            const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
+            const dragged = () =>
+                [...document.querySelectorAll('[data-macro-unit][data-pad-dragging]')].map((unit) =>
+                    unit.getAttribute('data-macro-unit')
+                );
+            expect(dragged()).toEqual([]);
+
+            fireEvent.pointerDown(pad, { clientX: 80, clientY: 30, pointerId: 1 });
+
+            expect(dragged()).toEqual(['Brightness', 'Motion']);
+            const unit = screen.getByRole('button', { name: 'Motion' }).closest('[data-macro-unit]')!;
+            expect(screen.getByRole('button', { name: 'Motion' })).toHaveClass(
+                'group-data-[pad-dragging]/macro:opacity-0'
+            );
+            expect(unit.querySelector('span[aria-hidden]:last-child')).toHaveClass(
+                'group-data-[pad-dragging]/macro:opacity-100'
+            );
+
+            fireEvent[end](pad, { clientX: 80, clientY: 30, pointerId: 1 });
+
+            await waitFor(() => {
+                expect(dragged()).toEqual([]);
+            });
+        }
+    );
 });

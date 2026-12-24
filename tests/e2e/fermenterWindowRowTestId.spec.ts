@@ -230,6 +230,74 @@ test.describe('Fermenter window row', () => {
         });
     }
 
+    test('keeps the whole focus ring of each category and tag key in view in a 320x160 window', async ({ page }) => {
+        const dialog = fermenter(page);
+        await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Fermenter height', { exact: true }).press('Home');
+        // A ring still growing into place would read as a smaller one.
+        await page.addStyleTag({ content: '* { transition: none !important; }' });
+        await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
+        const bench = dialog.getByRole('complementary', { name: 'Preset bench', exact: true });
+        await expect(bench).toBeFocused();
+        const keys = await bench.locator('button[aria-pressed]').count();
+        expect(keys).toBeGreaterThan(5);
+
+        // What clips the focused key's ring at its top or bottom, or null when focus is on something else.
+        const clippedKey = () =>
+            bench.evaluate((list) => {
+                const key = document.activeElement;
+                if (!(key instanceof HTMLButtonElement) || !key.hasAttribute('aria-pressed') || !list.contains(key)) {
+                    return null;
+                }
+                const style = getComputedStyle(key);
+                const spreads = style.boxShadow
+                    .split(/,(?![^(]*\))/u)
+                    .filter((layer) => !layer.includes('inset'))
+                    .map((layer) => Number.parseFloat(layer.match(/-?[\d.]+px/gu)?.[3] ?? '0'));
+                const outline =
+                    style.outlineStyle === 'none'
+                        ? 0
+                        : Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+                const reach = Math.max(0, outline, ...spreads);
+                const box = key.getBoundingClientRect();
+                const cut: string[] = [];
+                for (let parent = key.parentElement; parent; parent = parent.parentElement) {
+                    if (getComputedStyle(parent).overflowY === 'visible') {
+                        continue;
+                    }
+                    const top = parent.getBoundingClientRect().top + parent.clientTop;
+                    const clipper = parent.getAttribute('aria-label') ?? parent.dataset.testid ?? parent.className;
+                    const above = top - (box.top - reach);
+                    const below = box.bottom + reach - (top + parent.clientHeight);
+                    if (above > 0.25) {
+                        cut.push(`top by ${above} in ${clipper} (scrolled ${parent.scrollTop})`);
+                    }
+                    if (below > 0.25) {
+                        cut.push(`bottom by ${below} in ${clipper} (scrolled ${parent.scrollTop})`);
+                    }
+                }
+                return { name: key.textContent, reach, cut };
+            });
+
+        for (const press of ['Tab', 'Shift+Tab']) {
+            const seen = new Set<string>();
+            const cut: string[] = [];
+            for (let step = 0; step < keys + 20 && seen.size < keys; step += 1) {
+                await page.keyboard.press(press);
+                const key = await clippedKey();
+                if (key) {
+                    expect(key.reach, key.name).toBeGreaterThan(0);
+                    seen.add(key.name);
+                    cut.push(...key.cut.map((side) => `${key.name} at the ${side}`));
+                }
+            }
+            expect(seen.size, `${press} reaches every key`).toBe(keys);
+            expect(cut, `${press} cuts no ring`).toEqual([]);
+            // Past the last key, so that the way back meets every key from outside.
+            await page.keyboard.press('Tab');
+        }
+    });
+
     for (const { width, wrapped } of [
         { width: 480, wrapped: false },
         { width: 320, wrapped: true },

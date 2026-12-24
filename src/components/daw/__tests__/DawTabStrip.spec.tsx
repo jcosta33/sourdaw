@@ -571,6 +571,82 @@ describe('DawTabStrip reveal on selection', () => {
     });
 });
 
+/**
+ * jsdom answers `:focus-visible` for any focused element. This gives the answer a browser gives for a button
+ * a pointer pressed.
+ */
+const mockFocusFromPointer = (): void => {
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selectors: string) {
+        return selectors !== ':focus-visible' && matches.call(this, selectors);
+    });
+};
+
+describe('DawTabStrip reveal on keyboard focus', () => {
+    it('reveals a tab clipped on the right that an arrow key moves to', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Beta: [250, 320] });
+        renderStrip({ activeId: 'a' });
+        act(() => tab('Alpha').focus());
+
+        fireEvent.keyDown(tab('Alpha'), { key: 'ArrowRight' });
+
+        // Beta ends at 320; it must clear the 36px fade at 264, so 56px of scroll.
+        expect(metrics.scrollLeft).toBe(56);
+    });
+
+    it('reveals a tab clipped on the left that an arrow key moves to', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Alpha: [-10, 60] });
+        renderStrip({ activeId: 'c' });
+        act(() => tab('Beta').focus());
+        metrics.scrollLeft = 200;
+
+        fireEvent.keyDown(tab('Beta'), { key: 'ArrowLeft' });
+
+        // Alpha starts at -10; it must clear the 36px fade at 36, so 46px back.
+        expect(metrics.scrollLeft).toBe(154);
+    });
+
+    it('reveals the last tab when End moves to it', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Gamma: [320, 420] });
+        renderStrip({ activeId: 'a' });
+        act(() => tab('Alpha').focus());
+
+        fireEvent.keyDown(tab('Alpha'), { key: 'End' });
+
+        expect(metrics.scrollLeft).toBe(156);
+    });
+
+    it('reveals the tab that keyboard focus lands on from outside the strip', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Alpha: [-10, 60] });
+        renderStrip({ activeId: 'a' });
+        metrics.scrollLeft = 200;
+
+        act(() => tab('Alpha').focus());
+
+        expect(metrics.scrollLeft).toBe(154);
+    });
+
+    it.each(['mouse', 'touch'])('does not move a clipped tab from under a %s press', (pointerType) => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Gamma: [280, 380] });
+        const { onChange } = renderStrip({ activeId: 'a' });
+        mockFocusFromPointer();
+
+        fireEvent.pointerDown(tab('Gamma'), { pointerType });
+        fireEvent.mouseDown(tab('Gamma'));
+        act(() => tab('Gamma').focus());
+        fireEvent.pointerUp(tab('Gamma'), { pointerType });
+        fireEvent.click(tab('Gamma'));
+
+        expect(metrics.scrollLeft).toBe(0);
+        expect(onChange).toHaveBeenCalledWith('c');
+    });
+});
+
 describe('DawTabStrip overflow affordance', () => {
     it('shows no scroll affordance when the tabs fit', async () => {
         mockScrollMetrics({ scrollWidth: 300, clientWidth: 300, scrollLeft: 0 });

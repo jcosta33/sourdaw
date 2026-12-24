@@ -11,6 +11,8 @@ import { normalizeMacroMappings } from './macroTargets';
 
 type MacroRigProps = {
     macros: readonly number[];
+    /** The macros another surface is dragging, which show their values as a dragged knob does. */
+    draggedMacros?: readonly number[];
     mappings?: readonly FermenterMacroMapping[];
     onMacroChange: (index: number, value: number) => void;
     onMappingsChange: (index: number, mappings: FermenterMacroMapping[]) => void;
@@ -20,6 +22,7 @@ type MacroRigProps = {
 
 export const MacroRig = ({
     macros,
+    draggedMacros,
     mappings,
     onMacroChange,
     onMappingsChange,
@@ -47,6 +50,7 @@ export const MacroRig = ({
         <div className="flex min-w-0 flex-1 flex-col gap-2.5">
             <MacroStrip
                 values={macros}
+                dragged={draggedMacros}
                 chosen={chosen.macro}
                 onChoose={chooseMacro}
                 onChange={onMacroChange}

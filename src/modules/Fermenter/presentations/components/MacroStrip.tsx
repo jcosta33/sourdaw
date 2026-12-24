@@ -11,27 +11,40 @@ import { MACRO_LABELS } from '../../models/FermenterPatch';
 
 type MacroStripProps = {
     values: readonly number[];
+    dragged?: readonly number[];
     chosen: number;
     onChoose: (index: number) => void;
     onChange: (index: number, value: number) => void;
     revealKey?: boolean;
 };
 
-// While the knob is pointed at, focused from the keyboard or dragged, the value takes the name's place; pointing
-// at the name brings the name back. The name's `after` box is its hit area: the tile's width, from the knob's
-// foot to the tile's, placed against the tile.
+// While the knob is pointed at, focused from the keyboard or dragged, here or from another surface, the value
+// takes the name's place; pointing at the name brings the name back. The name's `after` box is its hit area: the
+// tile's width, from the knob's foot to the tile's, placed against the tile.
 const NAME_CLASS_NAME =
-    'peer col-start-1 row-start-1 rounded-micro px-0.5 text-[11px] leading-[15px] after:absolute after:inset-x-0 after:bottom-0 after:h-6 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-0 hover:opacity-100! focus-visible:opacity-100!';
+    'peer col-start-1 row-start-1 rounded-micro px-0.5 text-[11px] leading-[15px] after:absolute after:inset-x-0 after:bottom-0 after:h-6 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-0 group-data-[pad-dragging]/macro:opacity-0 hover:opacity-100! focus-visible:opacity-100!';
 const VALUE_CLASS_NAME =
-    'pointer-events-none col-start-1 row-start-1 font-mono text-[11px] leading-[15px] tabular-nums text-text-primary opacity-0 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-100 peer-hover:opacity-0! peer-focus-visible:opacity-0!';
+    'pointer-events-none col-start-1 row-start-1 font-mono text-[11px] leading-[15px] tabular-nums text-text-primary opacity-0 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-100 group-data-[pad-dragging]/macro:opacity-100 peer-hover:opacity-0! peer-focus-visible:opacity-0!';
 const CHOSEN_CLASS_NAME =
     'daw-forced-on bg-choice-fill shadow-[inset_0_1px_var(--color-light-edge),inset_0_-2px_var(--color-accent-lavender)]';
+
+/** Spoken to a decimal, so that a Shift step, a thousandth of the range, is heard; the printed value stays whole. */
+function speakPercent(value: number): string {
+    return `${Number((value * 100).toFixed(1))}%`;
+}
 
 function revealMacroUnit(unit: HTMLElement | null): void {
     unit?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-export const MacroStrip = ({ values, chosen, onChoose, onChange, revealKey }: MacroStripProps): ReactElement => {
+export const MacroStrip = ({
+    values,
+    dragged,
+    chosen,
+    onChoose,
+    onChange,
+    revealKey,
+}: MacroStripProps): ReactElement => {
     const stripRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -54,6 +67,7 @@ export const MacroStrip = ({ values, chosen, onChoose, onChange, revealKey }: Ma
                     <div
                         key={label}
                         data-macro-unit={label}
+                        data-pad-dragging={dragged?.includes(index) ? '' : undefined}
                         onFocus={(event) => revealMacroUnit(event.currentTarget)}
                         className={cn(
                             'group/macro relative flex min-w-0 scroll-my-2 flex-col items-center gap-1 rounded-[3px] pt-[7px] pb-[5px]',
@@ -70,7 +84,7 @@ export const MacroStrip = ({ values, chosen, onChoose, onChange, revealKey }: Ma
                             size="panel-xs"
                             tone="lavender"
                             aria-label={label}
-                            aria-valuetext={percent}
+                            aria-valuetext={speakPercent(value)}
                         />
                         <div className="grid justify-items-center">
                             <Button
