@@ -1323,7 +1323,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             </Stack>
                             {activeFactory ? (
                                 <>
-                                    <p className="mt-2 text-dense text-muted-foreground">{activeFactory.description}</p>
+                                    <p className="mt-2 text-dense text-text-tertiary">{activeFactory.description}</p>
                                     <Button
                                         type="button"
                                         variant="ghost"
@@ -1335,12 +1335,12 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     </Button>
                                 </>
                             ) : null}
-                            <p className="mt-2 text-dense text-muted-foreground">
+                            <p className="mt-2 text-dense text-text-tertiary">
                                 {channels === 2 ? 'Stereo (2 channels)' : 'Mono (1 channel)'}
                             </p>
                             {deliveryPreset === 'podcast-rss-mp3' ? (
                                 <Stack gap={2}>
-                                    <p className="text-dense text-muted-foreground">
+                                    <p className="text-dense text-text-tertiary">
                                         Loudness and peak targets apply before encoding. MP3 encoding can alter peaks.
                                     </p>
                                     <DawCompactInput
@@ -1449,7 +1449,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         Sample Rate
                                     </DawEyebrowLabel>
                                     {activeDraft.settings.sampleRate === 'source' ? (
-                                        <p className="text-dense text-muted-foreground">
+                                        <p className="text-dense text-text-tertiary">
                                             {sampleRate
                                                 ? `Source rate (${(sampleRate / 1000).toFixed(1)}k)`
                                                 : 'Source rate unavailable — choose an output rate'}
@@ -1470,7 +1470,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         ))}
                                     </DawKeySlot>
                                     {formats.has('opus') ? (
-                                        <p className="mt-1.5 text-dense text-muted-foreground/70">
+                                        <p className="mt-1.5 text-dense text-text-tertiary">
                                             Opus is always 48 kHz, prepared directly from the rendered source. Other
                                             formats use the selected rate.
                                         </p>
@@ -1496,7 +1496,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         ))}
                                     </DawKeySlot>
                                     {!hasPcmControls ? (
-                                        <p>Vorbis and Opus do not encode a PCM bit depth or dither.</p>
+                                        <p className="text-dense text-text-tertiary">
+                                            Vorbis and Opus do not encode a PCM bit depth or dither.
+                                        </p>
                                     ) : null}
                                 </div>
 
@@ -1525,7 +1527,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             </Button>
                                         ))}
                                     </DawKeySlot>
-                                    <p className="mt-1.5 text-dense text-muted-foreground/70">
+                                    <p className="mt-1.5 text-dense text-text-tertiary">
                                         {hasPcmControls
                                             ? 'Repeatable re-exports the same project to identical bytes. Off skips dither entirely for a bit-exact bounce.'
                                             : 'Dither applies to PCM formats; Vorbis and Opus use float input.'}

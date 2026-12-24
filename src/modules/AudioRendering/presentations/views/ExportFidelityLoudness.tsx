@@ -99,7 +99,7 @@ const ExportLoudnessFields = ({
                 onValueChange={onCeilingDbTpChange}
             />
         </div>
-        <p id="export-loudness-help" className="mt-2 text-dense text-muted-foreground/70">
+        <p id="export-loudness-help" className="mt-2 text-dense text-text-tertiary">
             {normalization === 'r128'
                 ? `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${targetLufs} LUFS without exceeding ${ceilingDbTp} dBTP.`
                 : 'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'}

@@ -100,7 +100,7 @@ export const VoiceKeyEditor = ({
                 >
                     {listening ? 'Press a key...' : currentKey.toUpperCase()}
                 </CaptureKeyButton>
-                <span className="text-caption text-muted-foreground">
+                <span className="text-caption text-text-tertiary">
                     {listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}
                 </span>
             </Row>

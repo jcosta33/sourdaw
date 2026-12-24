@@ -23,7 +23,7 @@ const defaultWebMidiState = {
 };
 
 const ListingFailureHint = ({ accessDenied }: { accessDenied: boolean }): ReactElement => (
-    <DawInlineHint className="justify-start px-0 py-0 text-[10px] text-muted-foreground/70">
+    <DawInlineHint className="justify-start px-0 py-0 text-[11px]">
         {accessDenied
             ? 'MIDI access was not allowed for this site. Allow MIDI in the site settings control in the address bar, then reload the page.'
             : "Couldn't list MIDI devices. Refresh to try again."}
@@ -118,9 +118,7 @@ export const MidiDevicePicker = (): ReactElement => {
                 </Row>
             </Stack>
             {!state.enumerationCompleted && state.inputs.length === 0 && !listingFailed ? (
-                <DawInlineHint className="justify-start px-0 py-0 text-[10px] text-muted-foreground/70">
-                    Detecting MIDI devices...
-                </DawInlineHint>
+                <DawInlineHint className="justify-start px-0 py-0 text-[11px]">Detecting MIDI devices...</DawInlineHint>
             ) : null}
             {listingFailed ? <ListingFailureHint accessDenied={accessDenied} /> : null}
             {state.selectedInputId && state.inputs.length > 0 ? (

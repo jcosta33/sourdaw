@@ -88,7 +88,7 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
                         {Math.round(uiScaleDraft)}%
                     </span>
                 </Row>
-                <p className="text-caption text-muted-foreground mt-1.5 leading-relaxed">
+                <p className="text-caption text-text-tertiary mt-1.5 leading-relaxed">
                     Adjust the global interface size. Useful for high-DPI displays or custom window scaling.
                 </p>
             </FieldGroup>

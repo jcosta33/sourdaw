@@ -105,7 +105,7 @@ export const AudioDevicePicker = (): ReactElement => {
                 </DawCompactSelect>
             </Stack>
             {loading ? (
-                <DawInlineHint className="animate-pulse justify-start px-0 py-0 text-[10px] text-muted-foreground/70">
+                <DawInlineHint className="animate-pulse justify-start px-0 py-0 text-[11px]">
                     Detecting devices...
                 </DawInlineHint>
             ) : null}

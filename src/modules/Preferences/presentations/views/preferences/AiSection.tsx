@@ -256,7 +256,7 @@ export const AiSection = (): ReactElement => {
                     {MODEL_RELEASE_ADMISSION.webLlm ? <option value="webllm">Browser WebLLM</option> : null}
                     {hostedProvidersAvailable ? <option value="cloud">Hosted provider</option> : null}
                 </DawCompactSelect>
-                <p className="mt-1 text-caption leading-relaxed text-muted-foreground">
+                <p className="mt-1 text-caption leading-relaxed text-text-tertiary">
                     {MODEL_RELEASE_ADMISSION.webLlm
                         ? 'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
                         : 'No local language model is admitted in this release. Hosted providers remain desktop-only.'}
@@ -281,7 +281,7 @@ export const AiSection = (): ReactElement => {
             <Separator />
             {hostedProvidersAvailable ? (
                 <FieldGroup label="Hosted AI provider">
-                    <p className="text-caption text-muted-foreground mb-2 leading-relaxed">
+                    <p className="text-caption text-text-tertiary mb-2 leading-relaxed">
                         Your key is sent once to create an in-memory native session. It is never saved in Preferences or
                         included in later AI requests. This session-only key must be entered again after restarting
                         Sourdaw.
@@ -323,7 +323,7 @@ export const AiSection = (): ReactElement => {
                                     monospace
                                     aria-label="Hosted AI model"
                                 />
-                                <p className="mt-1 text-caption leading-tight text-muted-foreground">
+                                <p className="mt-1 text-caption leading-tight text-text-tertiary">
                                     Custom endpoints define their own model IDs.
                                 </p>
                             </div>
@@ -564,14 +564,14 @@ export const AiSection = (): ReactElement => {
                 </FieldGroup>
             ) : (
                 <FieldGroup label="Hosted AI provider">
-                    <p className="text-caption text-muted-foreground leading-relaxed">
+                    <p className="text-caption text-text-tertiary leading-relaxed">
                         Hosted providers require the desktop app. Web builds never accept provider credentials.
                     </p>
                 </FieldGroup>
             )}
             <Separator />
             <FieldGroup label="Browser AI">
-                <p className="text-caption text-muted-foreground leading-relaxed mb-2">
+                <p className="text-caption text-text-tertiary leading-relaxed mb-2">
                     Kokoro vocal previews run locally in the browser. No server required.
                 </p>
                 <div className="border border-border/30 rounded overflow-hidden">
@@ -586,7 +586,7 @@ export const AiSection = (): ReactElement => {
             </FieldGroup>
             <Separator />
             <FieldGroup label="Audio Analysis">
-                <p className="text-caption text-muted-foreground leading-relaxed">
+                <p className="text-caption text-text-tertiary leading-relaxed">
                     Audio analysis features (pitch detection, spectral analysis, polyphonic audio-to-MIDI) run entirely
                     in the browser. No API key required.
                 </p>

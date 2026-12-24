@@ -92,7 +92,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             </option>
                         ))}
                     </DawCompactSelect>
-                    <p id={AUTO_SAVE_DESCRIPTION_ID} className="text-caption leading-relaxed text-muted-foreground">
+                    <p id={AUTO_SAVE_DESCRIPTION_ID} className="text-caption leading-relaxed text-text-tertiary">
                         Auto Save creates a reopenable local project snapshot while playback is stopped. Turning it off
                         stops scheduled snapshots; crash-recovery data still updates in the background.
                     </p>
@@ -195,7 +195,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                     <span id={`${groupId}-solo-mode`} className="text-caption text-muted-foreground block">
                         Solo Mode
                     </span>
-                    <p className="text-caption text-muted-foreground leading-relaxed mb-2">
+                    <p className="text-caption text-text-tertiary leading-relaxed mb-2">
                         Determines how soloed tracks affect others. SIP (Solo In Place) is standard.
                     </p>
                     <DawKeySlot role="group" aria-labelledby={`${groupId}-solo-mode`}>
