@@ -1600,7 +1600,8 @@ describe('createWebGpuRenderer render-path branches', () => {
         // The body starts at y 1; the muted body alpha is 0.38.
         const onRow = (y: number) =>
             decode_rects(handles, canvas).filter(
-                (rect) => Math.abs(rect.alpha - 0.38) < 1e-6 && rect.x1 <= 50 && rect.x2 > 50 && rect.y1 <= y && y < rect.y2
+                (rect) =>
+                    Math.abs(rect.alpha - 0.38) < 1e-6 && rect.x1 <= 50 && rect.x2 > 50 && rect.y1 <= y && y < rect.y2
             );
         expect(onRow(1.5)).toHaveLength(1);
         expect(onRow(2.5)).toHaveLength(1);
@@ -2928,6 +2929,24 @@ describe('createWebGpuRenderer frame composition', () => {
                 expect(drawn.every((rect) => rect.y2 > rect.y1)).toBe(true);
                 const named = handles.labelFillText.mock.calls.filter(([text]) => String(text).startsWith('Take '));
                 expect(named.length > 0).toBe((height - 2) / count >= 14);
+            });
+        });
+
+        describe.each([1, 1.5, 2])('with 100 takes at DPR %s', (dpr) => {
+            it.each([18.75, 40])('draws every take a device pixel or more, inside a %d px lane', async (height) => {
+                Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+                const takes = Array.from({ length: 100 }, (_unused, index) => take(`Take ${index}`, 2, 6, false));
+                mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
+
+                const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
+
+                const drawn = rects_in(rects, readTimelinePalette().textPrimary.rgba);
+                expect(drawn).toHaveLength(500);
+                // The decoded positions are rounded to a thousandth of a pixel.
+                const slack = 2e-3;
+                expect(Math.min(...drawn.map((rect) => rect.y2 - rect.y1))).toBeGreaterThanOrEqual(1 - slack);
+                expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48 * dpr - slack);
+                expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual((48 + height) * dpr + slack);
             });
         });
 

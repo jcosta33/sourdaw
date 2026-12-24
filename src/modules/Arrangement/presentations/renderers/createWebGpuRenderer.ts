@@ -233,7 +233,8 @@ function drawTakeLanes(
 
     for (const { lane, trackTop, trackBottom } of getVisibleTakeLanes(model, size)) {
         const rowHeight = takeRowHeight((trackBottom - trackTop) / dpr, lane.takes.length);
-        const boxHeight = takeBoxHeight(rowHeight) * dpr;
+        // A box under a device pixel can fall between pixel centres and not be drawn at all.
+        const boxHeight = Math.max(1, takeBoxHeight(rowHeight) * dpr);
         // Border lines no thicker than the box, which keeps them inside it.
         const line = Math.min(dpr, boxHeight);
         for (const [index, take] of lane.takes.entries()) {
