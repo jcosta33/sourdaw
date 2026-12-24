@@ -421,8 +421,8 @@ type TitleMovement = Pick<
 /**
  * The move control covers the whole row and comes first, so empty space moves the window and Tab reads the
  * row as it is drawn. What lies over it is transparent to the pointer apart from real controls. In a narrow
- * window a row with slot content stacks them under the name, with close after them and outside their
- * scroller, so it stays in view when the row reaches half the window's height.
+ * window a row with slot content stacks them under the name. The slots scroll once the row reaches half
+ * the window's height, and close stays outside their scroller.
  */
 function DeviceTitleRow({
     label,
@@ -468,11 +468,11 @@ function DeviceTitleRow({
                     {label}
                 </span>
             </div>
-            <div className="pointer-events-none relative flex min-h-0 min-w-0 flex-auto items-center gap-2.5 @max-[640px]/device-window:items-stretch">
+            <div className="pointer-events-none relative flex min-h-0 min-w-0 flex-auto gap-2.5 self-stretch @max-[640px]/device-window:has-[[data-header-host]>*]:[&>[data-slot=button]]:self-end">
                 {/* The padding and matching margin keep focus rings inside the scroller's clip. */}
                 <div
                     data-testid="floating-device-panel-slots"
-                    className="-m-0.5 flex min-h-0 min-w-0 flex-1 flex-wrap items-center gap-2.5 p-0.5 @max-[640px]/device-window:overflow-y-auto"
+                    className="pointer-while-scrollable -m-0.5 flex min-h-0 min-w-0 flex-1 flex-wrap items-center gap-2.5 overflow-y-auto p-0.5 [align-content:safe_center] @max-[640px]/device-window:has-[[data-header-host]>*]:pointer-events-auto"
                 >
                     <div
                         ref={onPresetHost}
@@ -488,7 +488,7 @@ function DeviceTitleRow({
                 <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="pointer-events-auto ml-2.5 @max-[640px]/device-window:ml-auto @max-[640px]/device-window:self-end"
+                    className="pointer-events-auto ml-2.5 self-center @max-[640px]/device-window:ml-auto"
                     onClick={onDismiss}
                     aria-label={`Close ${label}`}
                 >

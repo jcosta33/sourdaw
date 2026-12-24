@@ -96,6 +96,17 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
     });
 
+    it('returns focus to the opener when Close is pressed with focus outside the window', () => {
+        render(<Workspace />);
+        const panel = openEditor();
+        screen.getByRole('main').focus();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+
+        expect(panel).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+    });
+
     it('cancels just the active title drag on the first plain Escape and closes on the next', () => {
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
         vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);

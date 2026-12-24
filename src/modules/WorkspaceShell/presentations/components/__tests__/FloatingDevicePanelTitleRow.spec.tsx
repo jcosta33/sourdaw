@@ -163,6 +163,24 @@ describe('FloatingDevicePanel device window row', () => {
         ]);
     });
 
+    it('marks the window in the device colour it is given', () => {
+        openEditor();
+
+        expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
+            'var(--color-device-gluten)'
+        );
+    });
+
+    it('lets the pointer through a slot group and gives it to the controls and Close', () => {
+        openEditor();
+        const presetRoot = screen.getByRole('button', { name: 'Previous preset' }).parentElement;
+
+        for (const control of [presetRoot, screen.getByRole('button', { name: 'Delta' })]) {
+            expect(control?.parentElement).toHaveClass('pointer-events-none', '[&>*]:pointer-events-auto!');
+        }
+        expect(screen.getByRole('button', { name: 'Close Gluten' })).toHaveClass('pointer-events-auto');
+    });
+
     it('keeps close outside the element that scrolls the slot controls', () => {
         openEditor();
         const slots = screen.getByTestId('floating-device-panel-slots');
@@ -224,5 +242,51 @@ describe('FloatingDevicePanel device window row', () => {
 
         pressEscape();
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+});
+
+function SlotPanel({ preset }: { preset?: false }): ReactElement {
+    return <DevicePanelHeaderSlots preset={preset} actions={<button>Delta</button>} />;
+}
+
+function renderWindow(children: ReactElement, deviceColor?: string): HTMLElement {
+    render(
+        <FloatingDevicePanel
+            label="Gluten"
+            labelColor="text-lit"
+            borderColor="border-lit"
+            deviceColor={deviceColor}
+            otherSurfaceOwnsEscape={() => false}
+            geometry={null}
+            setGeometry={() => {}}
+            onClose={() => {}}
+        >
+            {children}
+        </FloatingDevicePanel>
+    );
+    return screen.getByRole('dialog', { name: 'Gluten' });
+}
+
+describe('FloatingDevicePanel window slots', () => {
+    it('leaves the slots in the panel body of a window without a device colour', () => {
+        renderWindow(<Panel />);
+        const body = screen.getByTestId('floating-device-panel-body');
+
+        for (const name of ['Previous preset', 'Next preset', 'Delta', 'Routing']) {
+            expect(body).toContainElement(screen.getByRole('button', { name }));
+        }
+        expect(screen.getByRole('button', { name: 'Move Gluten panel' })).toHaveTextContent('Gluten');
+        expect(screen.queryByTestId('floating-device-panel-mark')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        { slots: 'actions only', preset: undefined },
+        { slots: 'a false preset', preset: false as const },
+    ])('leaves the preset place empty for $slots', ({ preset }) => {
+        const dialog = renderWindow(<SlotPanel preset={preset} />, 'var(--color-device-gluten)');
+        const [presetHost, actionsHost] = dialog.querySelectorAll('[data-header-host]');
+
+        expect(actionsHost).toContainElement(screen.getByRole('button', { name: 'Delta' }));
+        expect(presetHost?.children).toHaveLength(0);
     });
 });

@@ -15,12 +15,17 @@ export const DevicePanelHeaderProvider = ({ hosts, children }: DevicePanelHeader
     <DevicePanelHeaderContext value={hosts}>{children}</DevicePanelHeaderContext>
 );
 
-// The row around a group lets pointer presses through to the move control; the group takes them back.
+// The row, its groups and the gaps between keys let presses through to the move control; only what is in a
+// group takes them. Important, so a disabled key still holds its press instead of starting a window drag.
 const HeaderGroup = ({ children }: { children: ReactNode }): ReactElement | null => {
     if (children === undefined || children === null || children === false) {
         return null;
     }
-    return <div className="pointer-events-auto flex min-w-0 max-w-full flex-wrap items-center gap-2.5">{children}</div>;
+    return (
+        <div className="pointer-events-none flex min-w-0 max-w-full flex-wrap items-center gap-2.5 [&>*]:pointer-events-auto!">
+            {children}
+        </div>
+    );
 };
 
 type DevicePanelHeaderSlotsProps = {

@@ -31,6 +31,17 @@ describe('DevicePresetSlot', () => {
         expect(screen.getByText('Drum Bus')).toHaveAttribute('title', 'Drum Bus');
     });
 
+    it('announces a new preset name from the same polite live region', () => {
+        const keys = { onPrevious: vi.fn(), onNext: vi.fn(), previousLabel: 'Previous', nextLabel: 'Next' };
+        const { rerender } = render(<DevicePresetSlot name="Drum Bus" {...keys} />);
+        const region = screen.getByText('Drum Bus');
+
+        rerender(<DevicePresetSlot name="Vocal Glue" {...keys} />);
+
+        expect(screen.getByText('Vocal Glue')).toBe(region);
+        expect(region).toHaveAttribute('aria-live', 'polite');
+    });
+
     it('steps each way with its own key', () => {
         const { onPrevious, onNext, previous, next } = renderSlot();
 
