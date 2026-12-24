@@ -99,7 +99,9 @@ describe('TransportControls', () => {
         const glyph = stop.querySelector('svg');
 
         expect(stop).toHaveAccessibleName('Stop');
-        expect(glyph).toHaveClass('size-[11.3px]', 'text-text-primary', 'forced-colors:text-[ButtonText]');
+        // No colour of its own at rest, so it takes the key's label colour in every state.
+        expect(glyph).toHaveClass('size-[11.3px]', 'forced-colors:text-[ButtonText]');
+        expect(glyph).not.toHaveClass('text-text-primary');
         expect(glyph).toHaveAttribute('fill', 'currentColor');
         expect(glyph).toHaveAttribute('stroke', 'currentColor');
         expect(glyph).toHaveAttribute('aria-hidden', 'true');

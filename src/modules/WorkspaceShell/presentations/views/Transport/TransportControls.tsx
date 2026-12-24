@@ -50,7 +50,7 @@ const TransportGlyph = ({ path }: { path: string }): ReactElement => (
 
 const StopGlyph = (): ReactElement => (
     <svg
-        className="size-[11.3px] text-text-primary forced-colors:text-[ButtonText]"
+        className="size-[11.3px] forced-colors:text-[ButtonText]"
         viewBox="0 0 24 24"
         fill="currentColor"
         stroke="currentColor"
