@@ -120,7 +120,7 @@
     --color-recess-cut: #000000;
     /* A groove cut into a sheet: the dark line, and the faint light it catches beside it. */
     --color-groove-cut: #000000;
-    --color-groove-light: rgba(255, 238, 214, 0.06);
+    --color-groove-light: rgba(255, 238, 214, 0.05);
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
     /* Sheet edge and drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
     --shadow-plate-edge: inset 0 0 0 1px var(--color-edge-sheet);
