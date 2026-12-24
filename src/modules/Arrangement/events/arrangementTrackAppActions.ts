@@ -224,6 +224,8 @@ export type ArrangementTrackAppAction =
           payload: {
               trackId: string;
               armed: boolean;
+              /** Internal replay guard metadata. AiRuntime payload validation rejects this field. */
+              expectedArmed?: boolean;
               /** Internal runtime-routing metadata. AiRuntime payload validation rejects these fields. */
               midiInputTrackId?: string | null;
               expectedMidiInputTrackId?: string | null;

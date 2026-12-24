@@ -172,8 +172,9 @@ describe('guarded track restores', () => {
             ).toBe('Track "t1" does not exist');
         });
 
-        it('is not itself undoable', () => {
+        it('is not itself undoable and declares canReportConflict', () => {
             expect(handleRestoreTrackDisabled.undoable).toBe(false);
+            expect(handleRestoreTrackDisabled.canReportConflict).toBe(true);
         });
 
         describe('as the compensation of a disableTrack inside an atomic batch', () => {
