@@ -316,9 +316,11 @@ function drawTakeLanes(
             ctx.globalAlpha = TAKE_BORDER_ALPHA[state];
             ctx.strokeStyle = palette.textPrimary.css;
             // A stroke centres on its path, so this one is inset to lie inside the box, as WebGPU draws it.
-            const line = Math.min(1, w, boxHeight);
+            // A take being recorded has no width yet, and Canvas ignores a line width of zero.
+            const line = Math.min(1, w || 1, boxHeight);
+            const side = Math.min(line, w) / 2;
             ctx.lineWidth = line;
-            ctx.strokeRect(x + line / 2, y + line / 2, w - line, boxHeight - line);
+            ctx.strokeRect(x + side, y + line / 2, w - side * 2, boxHeight - line);
             ctx.globalAlpha = 1;
 
             if (rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT) {

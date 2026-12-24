@@ -431,6 +431,31 @@ describe('createCanvasRenderer', () => {
         }
     });
 
+    it('strokes a take that has no width yet as a pixel line, whatever width was left', () => {
+        // A take being recorded starts where it ends.
+        const take = { id: 'take-0', name: 'Take 0', startBeat: 2, endBeat: 2, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const strokes: { lineWidth: number; w: number; h: number }[] = [];
+        // A real context ignores a line width of zero and keeps the one it had.
+        let width = 7;
+        Object.defineProperty(ctx, 'lineWidth', {
+            configurable: true,
+            get: () => width,
+            set: (value: number) => {
+                width = value > 0 ? value : width;
+            },
+        });
+        vi.mocked(ctx.strokeRect).mockImplementation((_x, _y, w, h) => {
+            strokes.push({ lineWidth: ctx.lineWidth, w, h });
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
+
+        expect(strokes).toEqual([{ lineWidth: 1, w: 0, h: 14 }]);
+    });
+
     it('starts the next track row below the variation lanes of the track above, and draws lanes in that gap', () => {
         const laneClip = createTestClip({ id: 'lane-clip', startBeat: 1, endBeat: 3 });
         const tracks = [
