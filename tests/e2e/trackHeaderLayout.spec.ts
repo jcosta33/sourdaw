@@ -400,6 +400,8 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
     const rest = async () => {
         await midi.click({ position: { x: 8, y: 8 } });
         await leaveTrackList(app);
+        // Clicking MIDI can scroll this row under the header in a short window.
+        await audio.scrollIntoViewIfNeeded();
         await pointAway(app);
         await expect(audio).toHaveAttribute('aria-selected', 'false');
     };
