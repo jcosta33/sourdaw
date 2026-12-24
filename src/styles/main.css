@@ -545,8 +545,8 @@
  * the name to the meter the line holds unlit monitor, unlit arm, More and the variation key, then M
  * and S, then the lit monitor and arm keys. */
 
-/* A button holding the keyboard draws every key, and the name gives up its width. */
-.track-row-channel:has(button:focus-visible) {
+/* A key holding the keyboard draws every key, and the name gives up its width. */
+.track-row-channel:has(:is([data-rest] button, [data-track-key]):focus-visible) {
     --track-name-min: 0px;
     --track-name-flex: 0 0 0px;
     --track-name-opacity: 0;
@@ -559,7 +559,7 @@
 
 /* Touch cannot hover, so the selected row draws More too, and the name takes what is left. */
 @media (hover: none) {
-    .track-row-channel[data-selected]:not(:has(input, button:focus-visible)) {
+    .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible)) {
         --track-name-min: 0px;
     }
 }
@@ -635,7 +635,9 @@
 
     /* A selected, focused or pointed-at row draws M and S beside its name, which stays under the
      * pointer: an unlit arm or monitor key there would take the click meant for the name. */
-    .track-row-channel:is([data-selected], [role='row']:focus-visible *):not(:has(input, button:focus-visible))
+    .track-row-channel:is([data-selected], [role='row']:focus-visible *):not(
+            :has(input, :is([data-rest] button, [data-track-key]):focus-visible)
+        )
         [data-track-key][data-lit='false'] {
         width: 1.25rem;
         margin-left: var(--track-key-gap, 2px);
@@ -644,7 +646,8 @@
     }
 
     @media (hover: hover) {
-        .track-row-channel:hover:not(:has(input, button:focus-visible)) [data-track-key][data-lit='false'] {
+        .track-row-channel:hover:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible))
+            [data-track-key][data-lit='false'] {
             width: 1.25rem;
             margin-left: var(--track-key-gap, 2px);
             border-inline-width: 1px;
@@ -653,7 +656,8 @@
     }
 
     @media (hover: none) {
-        .track-row-channel[data-selected]:not(:has(input, button:focus-visible)) [data-more] {
+        .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible))
+            [data-more] {
             width: 1.25rem;
             overflow: visible;
             opacity: 1;
