@@ -42,14 +42,12 @@ vi.mock('../ArrangeView/useArrangeViewLayout', () => ({
 }));
 
 describe('the edge between the track list and the timeline', () => {
-    it('is a handle that takes no width, so the timeline starts where the track list ends', () => {
+    it('is a handle that takes no width and lies over the track list alone, clear of bar 1', () => {
         render(<ArrangeView />);
 
-        // 5px wide, pulled 2px over the list and 3px over the timeline.
-        expect(screen.getByRole('separator', { name: 'Resize track list' })).toHaveClass(
-            'w-[5px]',
-            '-ml-[2px]',
-            '-mr-[3px]'
-        );
+        const handle = screen.getByRole('separator', { name: 'Resize track list' });
+        // 4px wide and pulled 4px back, so it ends where the timeline starts.
+        expect(handle).toHaveClass('w-[4px]', '-ml-[4px]');
+        expect(handle.className).not.toMatch(/(^|\s)-?mr-/);
     });
 });

@@ -82,10 +82,21 @@ async function addTracks(page: Page, count: number): Promise<void> {
     await expect(resizeHandle(page)).toBeVisible();
 }
 
-/** Where the track list ends: the handle lies 2px over the list and 3px over the timeline. */
+/** Where the track list ends and the timeline starts: the handle lies wholly left of it. */
 async function columnEdge(page: Page): Promise<{ x: number; y: number }> {
     const box = await boxOf(resizeHandle(page));
-    return { x: box.x + 2, y: box.y + box.height / 2 };
+    return { x: box.x + box.width, y: box.y + box.height / 2 };
+}
+
+async function readLoop(page: Page): Promise<{ start: number; end: number }> {
+    return page.evaluate(async (entry) => {
+        const { transport }: typeof import('./persistedHydrationEntry') = await import(entry);
+        const state = transport.transportStore.value;
+        if (!state) {
+            throw new Error('transport state missing');
+        }
+        return { start: state.loopStart, end: state.loopEnd };
+    }, HYDRATION_ENTRY);
 }
 
 async function dragRight(page: Page, from: { x: number; y: number }): Promise<void> {
@@ -105,11 +116,24 @@ test.describe('the track column', () => {
     test('leaves the list its scrollbar and still resizes from the edge', async ({ page }) => {
         const edge = await columnEdge(page);
 
-        await dragRight(page, { x: edge.x - 4, y: edge.y });
+        await dragRight(page, { x: edge.x - 6, y: edge.y });
         await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '246');
 
-        await dragRight(page, edge);
+        await dragRight(page, { x: edge.x - 2, y: edge.y });
         await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '286');
+    });
+
+    test('leaves bar 1 to the ruler, where a Shift-drag sets a loop from beat 0', async ({ page }) => {
+        const edge = await columnEdge(page);
+        const ruler = await boxOf(page.getByLabel('Beat ruler'));
+
+        await page.keyboard.down('Shift');
+        await dragRight(page, { x: edge.x + 1, y: ruler.y + ruler.height / 2 });
+        await page.keyboard.up('Shift');
+
+        await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '246');
+        await expect.poll(async () => (await readLoop(page)).end).toBeGreaterThan(0);
+        expect((await readLoop(page)).start).toBe(0);
     });
 
     test('starts beat 1 at the same place in the arrangement and the automation panel', async ({ page }) => {
