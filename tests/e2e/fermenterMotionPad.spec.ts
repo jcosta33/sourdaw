@@ -417,6 +417,32 @@ test.describe('Fermenter motion pad', () => {
         });
     }
 
+    test('the strip beside the pad starts where the editor drops below 200px', async ({ page }) => {
+        const { dialog, pad } = fermenter(page);
+        const editor = dialog.getByRole('region', { name: 'Fermenter editor controls', exact: true });
+        const editorHeight = () => editor.evaluate((element) => element.clientHeight);
+        /** Changes the page's height until the editor is `target` high; the app's own rows do not all keep theirs. */
+        const sizeEditor = async (target: number) => {
+            await expect
+                .poll(async () => {
+                    const viewport = page.viewportSize();
+                    const now = await editorHeight();
+                    if (viewport && now !== target) {
+                        await page.setViewportSize({ width: viewport.width, height: viewport.height + target - now });
+                    }
+                    return now;
+                })
+                .toBe(target);
+        };
+        const padWidth = async () => (await pad.boundingBox())?.width;
+
+        await sizeEditor(199);
+        await expect.poll(padWidth).toBe(332);
+
+        await sizeEditor(200);
+        await expect.poll(padWidth).toBe(364);
+    });
+
     test('a finger dragging on the pad moves both knobs and scrolls nothing', async ({ page }) => {
         const { dialog, pad, knobs } = fermenter(page);
         await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
