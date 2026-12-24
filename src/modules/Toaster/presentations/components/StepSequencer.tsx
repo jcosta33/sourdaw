@@ -198,12 +198,7 @@ export const StepSequencer = ({
                         >
                             <Row gap={2} shrink={false} className="toaster-step-label h-8 w-[88px] rounded-[14px] px-2">
                                 <div className="size-2 rounded-full" style={{ backgroundColor: 'var(--pad-line)' }} />
-                                <span
-                                    className="truncate text-[9px] font-medium"
-                                    style={{ color: 'color-mix(in srgb, var(--pad-line) 87%, transparent)' }}
-                                >
-                                    {pad.name}
-                                </span>
+                                <span className="truncate text-[9px] font-medium text-foreground">{pad.name}</span>
                             </Row>
 
                             <Row align="stretch" grow gap={1}>

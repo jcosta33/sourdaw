@@ -63,22 +63,23 @@ describe.each(THEMES)('%s signal colours', (theme) => {
     });
 });
 
-/** `--pad-line` for one pad colour, mixed as the shipped `pad-tint` rule names it. */
-function padLine(theme: Theme, pad: string): string {
+/** One step of a pad colour, mixed as the shipped `pad-tint` rule names it. */
+function padStep(theme: Theme, step: 'line' | 'body-top' | 'body-bottom', pad: string): string {
     const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
-    const rule =
-        /@utility pad-tint \{\s*--pad-line:\s*color-mix\(in oklab, var\(--pad\) var\((--[\w-]+)\), var\((--[\w-]+)\)\);/u.exec(
-            stylesheet
-        );
-    const [, shareToken, inkToken] = rule ?? [];
-    if (shareToken === undefined || inkToken === undefined) {
-        throw new Error('main.css has no readable --pad-line mix');
+    const block = /@utility pad-tint \{([^}]*)\}/u.exec(stylesheet)?.[1] ?? '';
+    const mixRule = new RegExp(
+        String.raw`--pad-${step}:\s*color-mix\(in oklab, var\(--pad\) var\((--[\w-]+)\), var\((--[\w-]+)\)\);`,
+        'u'
+    ).exec(block);
+    const [, shareToken, groundToken] = mixRule ?? [];
+    if (shareToken === undefined || groundToken === undefined) {
+        throw new Error(`main.css has no readable --pad-${step} mix`);
     }
     const share = /^(\d+)%$/u.exec(readThemeToken(theme, shareToken))?.[1];
     if (share === undefined) {
         throw new Error(`${shareToken} is not a percentage`);
     }
-    return mixInOklab(pad, readThemeToken(theme, inkToken), Number(share) / 100);
+    return mixInOklab(pad, readThemeToken(theme, groundToken), Number(share) / 100);
 }
 
 // The well, and the faces a flat key and a raised surface show.
@@ -87,8 +88,27 @@ const padGrounds = ['--color-bg-well', '--color-key-bottom', '--color-key-hover-
 describe.each(THEMES)('%s pad colours', (theme) => {
     it.each(padGrounds)('keeps the line of every pad colour at 3:1 or better on %s', (ground) => {
         for (const pad of PAD_COLORS) {
-            const ratio = contrastRatio(padLine(theme, pad), readThemeToken(theme, ground));
+            const ratio = contrastRatio(padStep(theme, 'line', pad), readThemeToken(theme, ground));
             expect(ratio, `${pad} on ${ground}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it.each(['body-top', 'body-bottom'] as const)(
+        'keeps the text of a resting pad at 4.5:1 or better on %s',
+        (step) => {
+            const text = readThemeToken(theme, '--color-text-primary');
+            for (const pad of PAD_COLORS) {
+                const ratio = contrastRatio(text, padStep(theme, step, pad));
+                expect(ratio, `${pad} ${step}`).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    );
+
+    it('keeps the text of a flashing pad at 4.5:1 or better on its line colour', () => {
+        const text = readThemeToken(theme, '--color-surface-overlay');
+        for (const pad of PAD_COLORS) {
+            const ratio = contrastRatio(text, padStep(theme, 'line', pad));
+            expect(ratio, `${pad} line`).toBeGreaterThanOrEqual(4.5);
         }
     });
 });

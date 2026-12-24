@@ -165,10 +165,7 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                     </Row>
 
                     {/* Name */}
-                    <span
-                        className="text-[5px] leading-tight truncate w-full text-center"
-                        style={{ color: 'color-mix(in srgb, var(--pad-line) 53%, transparent)' }}
-                    >
+                    <span className="text-[5px] leading-tight truncate w-full text-center text-foreground">
                         {pad.name.slice(0, 5)}
                     </span>
                 </Stack>
