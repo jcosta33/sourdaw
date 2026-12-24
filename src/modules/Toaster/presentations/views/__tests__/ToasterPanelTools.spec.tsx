@@ -132,6 +132,18 @@ describe('Toaster footer tools', () => {
         expect(screen.getByRole('tooltip')).toHaveTextContent('Crunch is unavailable for this pad sound');
     });
 
+    it('fades the dial of an unavailable knob, and not its name or value', () => {
+        renderPanel();
+        const crunch = screen.getByRole('slider', { name: 'Crunch' });
+        const lines = crunch.closest('[data-slot="device-knob"]')?.querySelectorAll(':scope > span') ?? [];
+
+        expect(crunch.querySelector('.rounded-full')).toHaveClass('opacity-45');
+        expect(lines).toHaveLength(2);
+        for (const line of lines) {
+            expect(line).not.toHaveClass('opacity-45');
+        }
+    });
+
     it('fills the selected pad from the Euclid boxes with Toast it', () => {
         renderPanel();
         const toast = screen.getByRole('button', { name: 'Toast it' });
