@@ -32,6 +32,8 @@ import {
     fadeOutEndY,
     fadeOutStartY,
     generatingBodyAlpha,
+    generatingDashShift,
+    GENERATING_DASH_CSS_PX,
     HINT_BAR_ALPHA,
     hintBarCount,
     hintBarHalfHeight,
@@ -125,10 +127,14 @@ const strokeClipOutline = (
     dash: number[],
     clipWidth: number
 ): void => {
+    // A stroke is centred on its path, so the path runs half a line inside what it outlines.
+    const line = Math.min(SELECTION_RING_CSS_PX, w, h);
+    const radius = clipCornerInset(0, CLIP_CORNER_RADIUS_CSS_PX, clipWidth);
     ctx.strokeStyle = color;
-    ctx.lineWidth = SELECTION_RING_CSS_PX;
+    ctx.lineWidth = line;
     ctx.setLineDash(dash);
-    traceClipBody(ctx, x, y, w, h, clipWidth);
+    ctx.beginPath();
+    ctx.roundRect(x + line / 2, y + line / 2, w - line, h - line, Math.max(0, radius - line / 2));
     ctx.stroke();
     ctx.setLineDash([]);
 };
@@ -270,8 +276,8 @@ export const drawClip = (
         }
 
         ctx.globalAlpha = 1;
-        ctx.lineDashOffset = -(now / 1000) * 20;
-        drawDashes(ink.edge.css, [4, 4]);
+        ctx.lineDashOffset = -generatingDashShift(now);
+        drawDashes(ink.edge.css, [GENERATING_DASH_CSS_PX, GENERATING_DASH_CSS_PX]);
         ctx.lineDashOffset = 0;
 
         // The name ink carries the muted fade itself.

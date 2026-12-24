@@ -1557,8 +1557,8 @@ describe('createWebGpuRenderer render-path branches', () => {
         expect(rects_in(rects, mutedEdge)).toEqual([expect.objectContaining({ x1: 1, x2: 98 })]);
         expect(rects_in(rects, mutedEdge)[0]!.alpha).toBeCloseTo(0.38);
         const lit = rects_in(rects, palette.lit.rgba, 1);
-        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 1, x2: 199, y2: 2.5 }));
-        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 199, y2: 46 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 2, x2: 199, y2: 2.5 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 199, y2: 45 }));
     });
 
     it('lays the top line of a muted clip once, beside its body', async () => {
@@ -3326,7 +3326,7 @@ describe('createWebGpuRenderer vertex budget', () => {
         const rects = draw(mixed_rows(), { selectedClipIds: ['first'] });
 
         const ring = rects_in(rects, readTimelinePalette().lit.rgba, 1);
-        expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 1, x2: 399, y2: 2.5 }));
+        expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 2, x2: 399, y2: 2.5 }));
     });
 
     it('gives lane text slots of its own, so clip names keep all 512', async () => {
@@ -3500,8 +3500,12 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             if ('generating' in kind) {
                 dash = palette.clipInk('#336699', 'selected').edge.rgba;
             }
+            // The ring follows the rounded corner: its first row starts a px in, the next at the side.
             const ring = rects_in(rects, lit(), 1);
-            expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 1, x2: 149, y2: 2.5 }));
+            expect(ring).toContainEqual(expect.objectContaining({ x1: 51, y1: 1, x2: 148, y2: 2 }));
+            expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 2, x2: 149, y2: 2.5 }));
+            expect(ring.every((rect) => rect.x1 >= 50 && rect.x2 <= 149 && rect.y1 >= 1 && rect.y2 <= 38)).toBe(true);
+            expect(ring.some((rect) => rect.x1 === 50 && (rect.y1 === 1 || rect.y2 === 38))).toBe(false);
             const dashes = rects_in(rects, dash, 1).filter((rect) => rect.y2 - rect.y1 <= 4 || rect.x2 - rect.x1 <= 4);
             expect(dashes.length).toBeGreaterThan(0);
             for (const rect of dashes) {
@@ -3512,6 +3516,39 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             }
         }
     );
+
+    it('marches the dashes of a generating clip around it, as the dashed path of Canvas runs', async () => {
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, generating: true });
+        const clock = vi.spyOn(performance, 'now');
+        const dashes_at = async (now: number) => {
+            clock.mockReturnValue(now);
+            const { rects } = await frame([one_clip_track(0, 40, clip)], {});
+            const ink = rects_in(rects, readTimelinePalette().clipInk('#336699', 'rest').edge.rgba, 1);
+            const whole = (length: number) => Math.abs(length - 4) < 1e-3;
+            return {
+                top: ink.filter((r) => r.y1 === 1 && whole(r.x2 - r.x1)).map((r) => r.x1),
+                bottom: ink.filter((r) => r.y2 === 38 && whole(r.x2 - r.x1)).map((r) => r.x1),
+                right: ink.filter((r) => r.x2 === 149 && whole(r.y2 - r.y1)).map((r) => r.y1),
+                left: ink.filter((r) => r.x1 === 50 && whole(r.y2 - r.y1)).map((r) => r.y1),
+            };
+        };
+
+        // 100 ms at 20 px a second.
+        const before = await dashes_at(1000);
+        const after = await dashes_at(1100);
+        clock.mockRestore();
+
+        for (const [side, step] of [
+            ['top', 2],
+            ['right', 2],
+            ['bottom', -2],
+            ['left', -2],
+        ] as const) {
+            const moved = before[side].map((at) => at + step);
+            expect(moved.filter((at) => after[side].includes(at)).length, side).toBeGreaterThan(0);
+            expect(after[side], side).not.toEqual(before[side]);
+        }
+    });
 
     it.each([
         // 32 px a beat on a 400 px canvas. Seams 16 px apart: 24 of them, seven dashes down 37 px.

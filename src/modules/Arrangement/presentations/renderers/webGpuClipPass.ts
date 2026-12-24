@@ -29,6 +29,8 @@ import {
     fadeOutEndY,
     fadeOutStartY,
     generatingBodyAlpha,
+    generatingDashShift,
+    GENERATING_DASH_CSS_PX,
     HINT_BAR_ALPHA,
     hintBarCount,
     hintBarHalfHeight,
@@ -181,18 +183,56 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         color: ClipInk['edge'],
         dashCss: number,
         gapCss: number,
-        alpha: number,
-        shift = 0
+        alpha: number
     ): void {
         const thickness = SELECTION_RING_CSS_PX * dpr;
         const dash = dashCss * dpr;
         const period = (dashCss + gapCss) * dpr;
         const { left, right, top, bottom } = box;
-        const phase = shift > 0 ? left + (shift % period) - period : left;
-        dashedRow(box, phase, top, thickness, dash, period, color, alpha);
-        dashedRow(box, phase, bottom - thickness, thickness, dash, period, color, alpha);
+        dashedRow(box, left, top, thickness, dash, period, color, alpha);
+        dashedRow(box, left, bottom - thickness, thickness, dash, period, color, alpha);
         dashedColumn(left, top, bottom, thickness, dash, period, color, alpha);
         dashedColumn(right - thickness, top, bottom, thickness, dash, period, color, alpha);
+    }
+
+    /**
+     * Dashes that march clockwise round the box from its top left, `shift` device px along, as a
+     * dashed path does in Canvas: right along the top, down, left along the foot, then up.
+     */
+    function marchingOutline(box: Pick<ClipBox, 'left' | 'right' | 'top' | 'bottom'>, color: ClipInk['edge']): void {
+        const { left, right, top, bottom } = box;
+        const thickness = SELECTION_RING_CSS_PX * dpr;
+        const dash = GENERATING_DASH_CSS_PX * dpr;
+        const period = dash * 2;
+        const shift = generatingDashShift(now) * dpr;
+        const across = right - left;
+        const down = bottom - top;
+
+        /** The dashes of one side, as distances along it, of the part from `first` to `last`. */
+        const side = (before: number, first: number, last: number, mark: (from: number, to: number) => void) => {
+            const phase = (((shift - before) % period) + period) % period;
+            for (let at = phase - period + Math.floor((first - phase) / period) * period; at < last; at += period) {
+                const from = Math.max(at, first);
+                const to = Math.min(at + dash, last);
+                if (to > from) {
+                    mark(from, to);
+                }
+            }
+        };
+        const rect = (x1: number, y1: number, x2: number, y2: number) => batch.rect(x1, y1, x2, y2, color.rgba);
+
+        side(0, Math.max(0, -left), Math.min(across, width - left), (from, to) => {
+            rect(left + from, top, left + to, top + thickness);
+        });
+        if (right > 0 && right - thickness < width) {
+            side(across, 0, down, (from, to) => rect(right - thickness, top + from, right, top + to));
+        }
+        side(across + down, Math.max(0, right - width), Math.min(across, right), (from, to) => {
+            rect(right - to, bottom - thickness, right - from, bottom);
+        });
+        if (left + thickness > 0 && left < width) {
+            side(across * 2 + down, 0, down, (from, to) => rect(left, bottom - to, left + thickness, bottom - from));
+        }
     }
 
     /** Whole device pixels a corner takes off each side of the row `row` rows in from the edge. */
@@ -614,12 +654,14 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
 
     function drawSelection(box: ClipBox, alpha: number): void {
         const { left, right, top, bottom } = box;
-        const ring = SELECTION_RING_CSS_PX * dpr;
+        const height = bottom - top;
+        const ring = Math.min(SELECTION_RING_CSS_PX * dpr, right - left, height / 2);
         const lit = palette.lit.rgba;
-        batch.rect(left, top, right, top + ring, lit, alpha);
-        batch.rect(left, bottom - ring, right, bottom, lit, alpha);
-        batch.rect(left, top, left + ring, bottom, lit, alpha);
-        batch.rect(right - ring, top, right, bottom, lit, alpha);
+        // Bands of the rounded body, so the ring turns the corners the body turns.
+        roundedBand(box, 0, ring, lit, lit, alpha);
+        roundedBand(box, height - ring, height, lit, lit, alpha);
+        roundedBand(box, ring, height - ring, lit, lit, alpha, left, left + ring);
+        roundedBand(box, ring, height - ring, lit, lit, alpha, right - ring, right);
 
         if (right - left <= 16 * dpr) {
             return;
@@ -658,19 +700,27 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         const ink = palette.clipInk(clipColor(clip, trackColor), clipInkVariant(muted, isSelected));
         const fade = clipFade(muted, clip.isGhost ?? false);
         const inset = outlineInset(isSelected, (box.right - box.left) / dpr, (box.bottom - box.top) / dpr);
-        const outline = (color: ClipInk['edge'], dashCss: number, gapCss: number, shift = 0): void => {
+        const dashBox = (): Pick<ClipBox, 'left' | 'right' | 'top' | 'bottom'> | null => {
             if (inset === null) {
-                return;
+                return null;
             }
             const by = inset * dpr;
-            const dashBox = { left: left + by, right: right - by, top: box.top + by, bottom: box.bottom - by };
-            dashedOutline(dashBox, color, dashCss, gapCss, 1, shift);
+            return { left: left + by, right: right - by, top: box.top + by, bottom: box.bottom - by };
+        };
+        const outline = (color: ClipInk['edge'], dashCss: number, gapCss: number): void => {
+            const at = dashBox();
+            if (at) {
+                dashedOutline(at, color, dashCss, gapCss, 1);
+            }
         };
 
         if (clip.generating) {
             const pulse = generatingBodyAlpha(now);
             bodyBand(box, covers, 0, box.bottom - box.top, ink.edge.rgba, ink.edge.rgba, pulse);
-            outline(ink.edge, 4, 4, (now / 1000) * 20 * dpr);
+            const marching = dashBox();
+            if (marching) {
+                marchingOutline(marching, ink.edge);
+            }
             if (isSelected) {
                 drawSelection(box, 1);
             }

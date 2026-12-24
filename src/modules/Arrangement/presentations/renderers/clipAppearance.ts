@@ -122,6 +122,15 @@ export function outlineInset(selected: boolean, clipWidth: number, clipHeight: n
     return inset * 2 < Math.min(clipWidth, clipHeight) ? inset : null;
 }
 
+/** The dash, and the gap, of the outline that marches round a generating clip. */
+export const GENERATING_DASH_CSS_PX = 4;
+const GENERATING_DASH_CSS_PX_PER_SECOND = 20;
+
+/** How far along the outline the generating dashes have marched, in CSS px, at `now` ms. */
+export function generatingDashShift(now: number): number {
+    return (now / 1000) * GENERATING_DASH_CSS_PX_PER_SECOND;
+}
+
 /** The "generating" pulse, from a monotonic clock in ms. */
 export function generatingBodyAlpha(now: number): number {
     return (Math.sin(now / 150) + 1) * 0.15 + 0.1;

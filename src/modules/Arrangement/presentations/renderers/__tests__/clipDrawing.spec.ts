@@ -962,15 +962,16 @@ describe('drawClip outlines and names', () => {
     afterEach(removeTimelineTestTokens);
 
     it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
-        'keeps the dashes of %o inside the selection ring',
+        'strokes the ring and the dashes of %o wholly inside the clip, the dashes inside the ring',
         (kind) => {
             const { ctx, strokes } = recording_ctx();
 
             drawClip(ctx, clip_of(kind), selected, 0, 40);
 
             const lit = readTimelinePalette().lit.css;
-            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([51.5, 2.5, 96, 34]);
-            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50, 1, 99, 37]);
+            // Each path runs half the 1.5 px line inside what it outlines.
+            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([52.25, 3.25, 94.5, 32.5]);
+            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50.75, 1.75, 97.5, 35.5]);
         }
     );
 
@@ -993,7 +994,7 @@ describe('drawClip outlines and names', () => {
         drawClip(ctx, clip_of({ isGhost: true }), create_test_model(), 0, 40);
 
         const dashed = strokes.filter((stroke) => stroke.dash.length > 0);
-        expect(dashed.map((stroke) => stroke.box)).toEqual([[50, 1, 99, 37]]);
+        expect(dashed.map((stroke) => stroke.box)).toEqual([[50.75, 1.75, 97.5, 35.5]]);
     });
 
     it.each([{ isLinkedInstance: true }, { generating: true }])(
