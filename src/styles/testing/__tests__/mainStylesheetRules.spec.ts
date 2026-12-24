@@ -31,6 +31,15 @@ describe('mainStylesheetRules', () => {
         expect(floatingSurface).not.toContain('rgba(255, 249, 242');
     });
 
+    it('draws the select chevron in a theme colour and gives forced colours back the browser arrow', () => {
+        const chevron = /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
+
+        expect(chevron).toContain('appearance: none');
+        expect(chevron).toContain('var(--color-text-secondary)');
+        expect(chevron).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/iu);
+        expect(chevron).toContain('@media (forced-colors: active) {\n        appearance: auto;');
+    });
+
     it('uses theme colors and restores native scrollbars in forced colors', () => {
         const rules = stylesheetRules();
         expect(rules).toContainEqual(
