@@ -121,6 +121,22 @@ function selectAdjustmentLayersByTrack(input: {
     });
 }
 
+function selectPrintedMidiRows(
+    clips: readonly Track['clips'][number][],
+    midi: OfflineRenderProjectSource['midi'],
+    refs: unknown[]
+): MidiClipRows[] {
+    return clips
+        .filter((clip) => clip.type === 'midi')
+        .map((clip) => {
+            const notes = midi?.notesByClipId[clip.id];
+            const cc = midi?.ccByClipId[clip.id];
+            const pitchBend = midi?.pitchBendByClipId[clip.id];
+            refs.push(notes, cc, pitchBend);
+            return { clipId: clip.id, notes, cc, pitchBend };
+        });
+}
+
 /** Selects the input a keep-live subgraph render reads from `source`, without copying it. */
 export function selectSubgraphPrintInput({
     targetTrackId,
@@ -174,14 +190,7 @@ export function selectSubgraphPrintInput({
         vcaTrackIds: activeVcaTrackIds,
         takeRefs: (laneRefs) => refs.push(...laneRefs),
     });
-    const midiRows = clips
-        .filter((clip) => clip.type === 'midi')
-        .map((clip) => ({
-            clipId: clip.id,
-            notes: take(midi?.notesByClipId[clip.id]),
-            cc: take(midi?.ccByClipId[clip.id]),
-            pitchBend: take(midi?.pitchBendByClipId[clip.id]),
-        }));
+    const midiRows = selectPrintedMidiRows(clips, midi, refs);
     const takeLanes = (source.takeLanes?.lanes ?? [])
         .filter((lane) => memberIds.has(lane.trackId))
         .map((lane) => takePrinted(lane, listPrintedTakeLaneRefs(lane)));

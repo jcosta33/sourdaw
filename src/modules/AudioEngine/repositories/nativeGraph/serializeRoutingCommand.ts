@@ -36,7 +36,7 @@ export function serializeRoutingCommand(command: AudioGraphRoutingCommand): Nati
             // Native distinguishes a partial scope from a legacy disconnect.
             return command;
         case 'set-track-output':
-            return { kind: 'set-track-output', trackId: command.trackId, target: { ...command.target } };
+            return { kind: 'set-track-output', trackId: command.trackId, target: command.target };
         case 'add-send':
             return {
                 kind: 'add-send',
