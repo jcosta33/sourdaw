@@ -123,9 +123,10 @@ const ROW_KEYS =
     '[data-track-key], [data-rest] > button, .track-row-name button, .track-row-chevron, [data-freeze-error]';
 
 /**
- * A control's drawn box, and which points of the 24px square centred on it take the pointer: its first and
- * last whole pixel and its centre, both ways, as far up and down as the row allows below 25px. `insideRow` holds that
- * square against the row's sides, its top and its resize edge. A tooltip over the row is looked through.
+ * A control's drawn box, and which points of the 24px square centred on it take the pointer: the first and
+ * last pixel wholly inside it and its centre, both ways, as far up and down as the row allows below 25px. A pixel
+ * the square's edge cuts through goes to whatever starts there, the next key or the resize edge. `insideRow` holds
+ * that square against the row's sides, its top and its resize edge. A tooltip over the row is looked through.
  */
 async function hitArea(control: Locator) {
     return control.evaluate((element) => {
@@ -149,7 +150,7 @@ async function hitArea(control: Locator) {
         const reached = (centre: number, reach: number) => [
             Math.ceil(centre - reach),
             centre,
-            Math.ceil(centre + reach) - 1,
+            Math.floor(centre + reach) - 1,
         ];
         const square = reached(x, half).flatMap((pointX) => reached(y, halfHigh).map((pointY) => [pointX, pointY]));
         const centreHit = takesPointer([x, y]);
@@ -172,6 +173,7 @@ async function hitArea(control: Locator) {
             top,
             bottom,
             width,
+            pressWidth: getComputedStyle(element, '::after').width,
             holderWidth,
             clippedByName,
             centreHit,
@@ -196,7 +198,10 @@ async function expectKeyTargets(row: Locator): Promise<void> {
             continue;
         }
         const name = (await key.getAttribute('aria-label')) ?? 'a key';
-        expect([target.pressAreaHit, target.insideRow], `${name} takes 24px inside the row`).toEqual([true, true]);
+        expect(
+            [target.pressWidth, target.pressAreaHit, target.insideRow],
+            `${name} takes 24px inside the row`
+        ).toEqual(['24px', true, true]);
         centres.push((target.left + target.right) / 2);
     }
     expect(centres.length, 'the row draws at least one whole key').toBeGreaterThan(0);
