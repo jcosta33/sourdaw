@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 
+import { import_and_select_audio_clip } from './audioClipFixture';
 import { test, expect } from './e2eTest';
 import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
 
@@ -38,6 +39,18 @@ async function openClipEditor(page: Page): Promise<void> {
     await timeline.click({ button: 'right', position: { x: 40, y: 30 } });
     await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
     await timeline.dblclick({ position: { x: 40, y: 30 } });
+    await expect(page.getByTestId('selected-track-clip-count')).toHaveText('1 clip');
+}
+
+/** One audio track with one imported clip, open in the dock's clip editor. */
+async function openAudioClipEditor(page: Page): Promise<void> {
+    await import_and_select_audio_clip(page);
+
+    const dock = page.getByTestId('toggle-bottom-dock');
+    if ((await dock.getAttribute('aria-pressed')) !== 'true') {
+        await dock.click();
+    }
+    await page.getByRole('tab', { name: 'Editor' }).click();
     await expect(page.getByTestId('selected-track-clip-count')).toHaveText('1 clip');
 }
 
@@ -127,6 +140,39 @@ test.describe('Clip editor strip beside long names', () => {
             await page.keyboard.press('Shift+Tab');
             await expect(keys.nth(index)).toBeFocused();
             expectInside(await boxOf(keys.nth(index)), await boxOf(scroller), outlineReach);
+        }
+    });
+
+    test('keeps both audio mode keys whole beside long names at 1024 wide', async ({ page }) => {
+        test.setTimeout(150_000);
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await openAudioClipEditor(page);
+        await duplicateSelectedClip(page, 2);
+
+        const strip = clipEditorStrip(page);
+        const heightWithShortNames = (await boxOf(strip)).height;
+
+        await giveLongNames(page);
+        await page.setViewportSize(NARROW_WINDOW);
+        await expect(strip).toContainText(LONG_TRACK_NAME);
+        await expect(strip).toContainText(LONG_CLIP_NAME);
+
+        const stripBox = await boxOf(strip);
+        expect(stripBox.height).toBe(heightWithShortNames);
+        const dockBox = await boxOf(page.locator('#bottom-dock-tabpanel'));
+        for (const name of ['Waveform', 'Knead (Pitch)']) {
+            const modeKey = await boxOf(strip.getByRole('button', { name, exact: true }));
+            expectInside(modeKey, stripBox);
+            expectInside(modeKey, dockBox);
+        }
+
+        const scroller = strip.locator('.overflow-x-auto');
+        const scrollerWidth = (await boxOf(scroller)).width;
+        const keys = scroller.getByRole('button');
+        await expect(keys).toHaveCount(2);
+        for (const key of await keys.all()) {
+            expect((await boxOf(key)).width).toBeLessThanOrEqual(scrollerWidth - 2 * FOCUS_RING_PX);
         }
     });
 });
