@@ -19,7 +19,8 @@ export function useAudioInputDevices(wanted: boolean): readonly AudioDeviceInfo[
         let current = true;
         void getAudioDevices().then((found) => {
             if (current) {
-                setDevices(found.filter((device) => device.kind === 'audioinput'));
+                // A refused permission lists inputs with no id, which name no device to choose.
+                setDevices(found.filter((device) => device.kind === 'audioinput' && device.id !== ''));
             }
         });
         return () => {

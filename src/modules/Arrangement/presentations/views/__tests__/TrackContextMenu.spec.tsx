@@ -906,6 +906,21 @@ describe('TrackContextMenu', () => {
         expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', expected);
     });
 
+    it('lists no device the browser leaves nameless, as it does while permission is refused', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue([
+            { id: '', kind: 'audioinput', label: '' },
+            { id: 'mic', kind: 'audioinput', label: 'Room Microphone' },
+        ]);
+        openMenu(mockTrack);
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
+            'Default',
+            'Room Microphone',
+        ]);
+    });
+
     it.each(['midi', 'bus'] as const)('offers no audio input on a %s track', (kind) => {
         openMenu({ ...mockTrack, kind });
         expect(screen.queryByRole('menuitem', { name: /^Audio Input/ })).not.toBeInTheDocument();
