@@ -153,6 +153,17 @@ export function placeChordName({
     return { label, offset: start - centredStart };
 }
 
+/** How much of a chip is left of the next chord's chip, which is drawn over it from its start on. */
+export function getUncoveredWidth(
+    chipWidth: number,
+    beat: number,
+    starts: readonly number[],
+    pixelsPerBeat: number
+): number {
+    const nextStart = Math.min(...starts.filter((start) => start > beat));
+    return Math.max(0, Math.min(chipWidth, (nextStart - beat) * pixelsPerBeat - 1));
+}
+
 export const findChordEventAtLocalX = (
     events: readonly ChordTrackEvent[],
     localX: number,

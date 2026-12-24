@@ -5,10 +5,9 @@ import { Check } from 'lucide-react';
 import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 
-import { getChordDisplayName } from './chordLabel';
+import { getChordDisplayName, getChordEventName } from './chordLabel';
 import {
     ADD_MENU_QUALITIES,
     ROOT_NAMES,
@@ -98,12 +97,7 @@ const ChordEventMenu = ({
     onDeleteChord,
 }: ChordEventMenuProps): ReactElement => (
     <>
-        <DawMenuMutedRow className="px-2">
-            {getChordDisplayName(
-                formatChordName({ ...contextMenu.event, quality: 'major' }),
-                contextMenu.event.quality
-            )}
-        </DawMenuMutedRow>
+        <DawMenuMutedRow className="px-2">{getChordEventName(contextMenu.event)}</DawMenuMutedRow>
         <DawMenuMutedRow className="px-2">Quality</DawMenuMutedRow>
         <ChordQualityOptions event={contextMenu.event} pending={pending} onPickQuality={onPickQuality} />
         <DawMenuMutedRow className="px-2">Root</DawMenuMutedRow>
@@ -227,7 +221,7 @@ export const ChordTrackMenu = ({
         className="daw-floating-surface fixed z-50 min-w-[140px] rounded-lg p-1"
         style={{ left: contextMenu.x, top: contextMenu.y }}
         aria-label={
-            contextMenu.kind === 'chord' ? `Chord actions for ${formatChordName(contextMenu.event)}` : 'Add chord'
+            contextMenu.kind === 'chord' ? `Chord actions for ${getChordEventName(contextMenu.event)}` : 'Add chord'
         }
         onKeyDown={onKeyDown}
         role="menu"

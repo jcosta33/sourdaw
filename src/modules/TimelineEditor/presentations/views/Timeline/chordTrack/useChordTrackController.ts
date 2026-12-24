@@ -12,7 +12,6 @@ import {
 
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
-import { formatChordName } from '#/modules/MIDI/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { createDragTracker } from '#/utils/UI/dragThreshold';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
@@ -20,6 +19,7 @@ import { useLongPress } from '#/utils/UI/useLongPress';
 
 import { type LanePointerPosition, useLaneDragSession } from '../../../hooks/useLaneDragSession';
 
+import { getChordEventName } from './chordLabel';
 import { handleChordMenuKeyDown } from './chordMenuKeys';
 import { type ChordTrackBlocksProps } from './ChordTrackBlock';
 import { type ChordTrackControlsProps } from './ChordTrackControls';
@@ -442,7 +442,7 @@ const openChordMenuFromKeyboard = (
 /** A removal asked by key goes on to the add key; one asked by pointer takes focus nowhere new. */
 const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): void => {
     const byKey = !context.menuByPointerRef.current;
-    const text = `Removed ${formatChordName(event)} chord at beat ${String(event.beat)}.`;
+    const text = `Removed ${getChordEventName(event)} chord at beat ${String(event.beat)}.`;
     void context.dispatchAction(
         { type: 'removeChordEvent', payload: { eventId: event.id } },
         {
@@ -483,7 +483,7 @@ const handleChordKeyDown = (
             { type: 'moveChordEvent', payload: { eventId: event.id, beat } },
             {
                 onApplied: () =>
-                    context.setActionStatus(`Moved ${formatChordName(event)} chord to beat ${String(beat)}.`),
+                    context.setActionStatus(`Moved ${getChordEventName(event)} chord to beat ${String(beat)}.`),
             }
         );
         return;

@@ -3,9 +3,9 @@ import { type ReactElement, useEffect, useRef } from 'react';
 import { playheadPositionRef } from '#/modules/Transport/stores';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
+import { useThemeRevision } from '../hooks/useThemeRevision';
 import { paintPlayhead } from '../renderers/playheadShape';
 import { readTimelinePalette } from '../renderers/timelinePalette';
-import { useThemeRevision } from '../hooks/useThemeRevision';
 
 type RulerPlayheadProps = {
     height: number;

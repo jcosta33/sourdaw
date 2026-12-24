@@ -95,6 +95,19 @@ async function expectChordOnItsBeat(page: Page, beat: number): Promise<void> {
         .toBeLessThanOrEqual(1);
 }
 
+/** A chip is as wide as its beats, less the pixel that parts it from the next. */
+async function expectChordAsWideAsItsBeats(page: Page, beat: number, duration: number): Promise<void> {
+    await expect
+        .poll(
+            async () => {
+                const { pixelsPerBeat } = await readTimelineView(page);
+                return Math.abs((await boxOf(chordAt(page, beat))).width - (duration * pixelsPerBeat - 1));
+            },
+            { message: `pixels between the width of the chord at beat ${String(beat)} and its beats` }
+        )
+        .toBeLessThanOrEqual(1);
+}
+
 test.describe('Chord track alignment with the ruler', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
@@ -108,6 +121,7 @@ test.describe('Chord track alignment with the ruler', () => {
 
         await expectChordOnItsBeat(page, BAR_ONE_BEAT);
         await expectChordOnItsBeat(page, BAR_FIVE_BEAT);
+        await expectChordAsWideAsItsBeats(page, BAR_FIVE_BEAT, 4);
 
         const initial = await readTimelineView(page);
         await zoomBy(page, 8);
@@ -115,6 +129,7 @@ test.describe('Chord track alignment with the ruler', () => {
 
         await expectChordOnItsBeat(page, BAR_ONE_BEAT);
         await expectChordOnItsBeat(page, BAR_FIVE_BEAT);
+        await expectChordAsWideAsItsBeats(page, BAR_FIVE_BEAT, 4);
 
         // Half the later chord's distance from the start, so it stays in view.
         const scrollX = (BAR_FIVE_BEAT * (initial.pixelsPerBeat + 8)) / 2;
@@ -150,6 +165,28 @@ test.describe('Chord track alignment with the ruler', () => {
         await page.mouse.click(drawn.x + drawn.width / 2, drawn.y + drawn.height / 2, { button: 'right' });
 
         await expect(page.getByRole('menu', { name: 'Chord actions for G', exact: true })).toBeVisible();
+    });
+
+    test('a right-click opens the chord’s menu just inside either edge and not just outside', async ({ page }) => {
+        await addChord(page, BAR_FIVE_BEAT, G);
+        const drawn = await boxOf(chordAt(page, BAR_FIVE_BEAT));
+        const middle = drawn.y + drawn.height / 2;
+        const chordMenu = page.getByRole('menu', { name: 'Chord actions for G', exact: true });
+        const addMenu = page.getByRole('menu', { name: 'Add chord', exact: true });
+        // The chip leaves one pixel of its beats free at the right, so outside begins past that.
+        const places = [
+            { x: drawn.x + 1, menu: chordMenu },
+            { x: drawn.x + drawn.width - 1, menu: chordMenu },
+            { x: drawn.x - 2, menu: addMenu },
+            { x: drawn.x + drawn.width + 3, menu: addMenu },
+        ];
+
+        for (const { x, menu } of places) {
+            await page.mouse.click(x, middle, { button: 'right' });
+            await expect(menu).toBeVisible();
+            await page.keyboard.press('Escape');
+            await expect(menu).toHaveCount(0);
+        }
     });
 
     test('a chord keeps its place however the track got it and whatever is added after', async ({ page }) => {

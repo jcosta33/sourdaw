@@ -1,12 +1,13 @@
 /** How a chord's name reads on screen, and which form of it a chip shows, so a name is never cut. */
 
+import { formatChordName } from '#/modules/MIDI/useCases';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-import { type ChordQuality } from './chordTrackModel';
+import { type ChordQuality, type ChordTrackEvent } from './chordTrackModel';
 /** A character's rough advance at that size, for where there is no canvas to measure with. */
 const ESTIMATED_CHARACTER_WIDTH = 6.5;
 
-/** Minor chords read in their short form. Stored names, accessible names and exports keep the long one. */
+/** Minor chords read in their short form, on screen and to a screen reader. Stored names and exports keep the long one. */
 const DISPLAY_SUFFIXES: Partial<Record<ChordQuality, string>> = {
     minor: 'm',
     min7: 'm7',
@@ -30,6 +31,11 @@ export function getChordDisplayName(rootName: string, quality: ChordQuality): st
         return rootName;
     }
     return `${rootName}${DISPLAY_SUFFIXES[quality] ?? quality}`;
+}
+
+/** A chord's whole shown name, which its accessible names and announcements start with. */
+export function getChordEventName(event: Pick<ChordTrackEvent, 'root' | 'quality'>): string {
+    return getChordDisplayName(formatChordName({ root: event.root, quality: 'major' }), event.quality);
 }
 
 type ChordNameParts = {
