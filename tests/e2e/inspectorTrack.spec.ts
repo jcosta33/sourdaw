@@ -70,11 +70,12 @@ test.describe('Inspector — Track Properties', () => {
         await expect(notes).toHaveValue('Test notes for this track');
     });
 
-    test('Can create a VCA group', async ({ page }) => {
+    test('Can create a VCA track', async ({ page }) => {
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
-        await inspector.getByRole('button', { name: /Create VCA group/i }).click();
-        const vca_select = inspector.getByRole('combobox', { name: 'VCA group' });
+        await inspector.getByRole('button', { name: /Create VCA track/i }).click();
+        const vca_select = inspector.getByRole('combobox', { name: 'VCA track' });
         await expect(vca_select).toBeVisible();
+        await expect(vca_select.locator('option:checked')).toHaveText('VCA 1');
     });
 
     // inspectorAndRouting owns lane creation and removal; this case checks the add menu.

@@ -150,6 +150,7 @@ export const ClipView = (): ReactElement => {
             <Row gap={1} className="ml-4 bg-muted/50 p-0.5 rounded-md">
                 <Button
                     variant={audioEditMode === 'waveform' ? 'secondary' : 'ghost'}
+                    aria-pressed={audioEditMode === 'waveform'}
                     size="xs"
                     className="h-5 px-2 text-[10px]"
                     onClick={() => setAudioEditMode('waveform')}
@@ -158,6 +159,7 @@ export const ClipView = (): ReactElement => {
                 </Button>
                 <Button
                     variant={audioEditMode === 'pitch' ? 'secondary' : 'ghost'}
+                    aria-pressed={audioEditMode === 'pitch'}
                     size="xs"
                     className="h-5 px-2 text-[10px]"
                     onClick={() => setAudioEditMode('pitch')}
@@ -236,6 +238,7 @@ export const ClipView = (): ReactElement => {
                             <Button
                                 key={clip.id}
                                 variant={clip.id === selectedClip?.id ? 'secondary' : 'ghost'}
+                                aria-pressed={clip.id === selectedClip?.id}
                                 size="icon-xs"
                                 className="h-5 w-auto px-1.5 text-[9px]"
                                 onClick={() => handleSelectClip(clip.id)}

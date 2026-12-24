@@ -21,7 +21,7 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
         return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
     },
 });
-const css = compiler.build(['daw-key', 'daw-key-hover', 'daw-key-on', 'aria-checked:daw-key-on', 'active:daw-key-on']);
+const css = compiler.build(['daw-key', 'daw-key-hover', 'daw-key-on']);
 
 function positionOf(className: string): number {
     const escaped = `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`;
@@ -39,7 +39,11 @@ function ruleOf(className: string): { normal: string; forced: string | undefined
     const forcedBlock = /@media \(forced-colors: active\) \{([^{}]*)\}/u;
     let depth = 0;
     for (let index = css.indexOf('{', start); index < css.length; index += 1) {
-        depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
+        if (css[index] === '{') {
+            depth += 1;
+        } else if (css[index] === '}') {
+            depth -= 1;
+        }
         if (depth === 0) {
             const rule = css.slice(start, index + 1);
             return { normal: rule.replace(forcedBlock, ''), forced: forcedBlock.exec(rule)?.[1] };
@@ -95,5 +99,32 @@ describe('flat keys', () => {
             ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])::before",
             ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed='true'],[role='switch'][aria-checked='true'],[role='checkbox'][aria-checked='true'])::before",
         ]);
+    });
+
+    it.each([
+        ['a radio', 'button', { role: 'radio', 'aria-checked': 'true' }, false],
+        ['a tab', 'button', { role: 'tab', 'aria-selected': 'true' }, false],
+        ['a plain button', 'button', {}, false],
+        ['a key that only opens something', 'button', { 'aria-expanded': 'true' }, false],
+        ['a key that can be pressed', 'button', { 'aria-pressed': 'false' }, true],
+        ['a switch', 'button', { role: 'switch', 'aria-checked': 'true' }, true],
+        ['a checkbox', 'button', { role: 'checkbox', 'aria-checked': 'false' }, true],
+    ])('gives %s a lamp only if it says by itself whether it is on', (_, tag, attributes, lit) => {
+        // The dot is the pseudo element. A rule for the key itself only makes room for it.
+        const dotRules = stylesheetRules().filter(
+            ({ selector, conditional }) => selector.endsWith('::before') && conditional.length === 0
+        );
+        const keySelectors = dotRules.map(({ selector }) => selector.replaceAll('::before', ''));
+        const selectors = keySelectors.filter((selector) => selector.includes('.daw-lamp'));
+
+        for (const lamp of ['daw-lamp', 'daw-lamp-over']) {
+            const element = document.createElement(tag);
+            element.className = lamp;
+            for (const [name, value] of Object.entries(attributes)) {
+                element.setAttribute(name, value);
+            }
+
+            expect(selectors.some((selector) => element.matches(selector))).toBe(lit);
+        }
     });
 });

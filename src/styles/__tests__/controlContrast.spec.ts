@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -10,25 +10,29 @@ import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { Fader } from '#/components/daw/Fader';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
+import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
+import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
+    bulbColors,
     CONTROL_FACES,
-    flatSurface,
     gradientSurfaces,
     keyTextColor,
     lampColor,
     lampGround,
     litKeyRule,
     litKeySurface,
+    recordGlyphColors,
     shortfalls,
     textColor,
     tokenColor,
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
+import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { colorDistance, contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
@@ -62,6 +66,18 @@ const LED_TONES = [
     'copper',
 ] as const;
 
+const primaryButton = (): ReactElement => createElement(Button, { variant: 'primary' }, 'Play');
+
+/** What draws each control face. */
+const CONTROL_ELEMENTS: Record<(typeof CONTROL_FACES)[number]['utility'], () => ReactElement> = {
+    'daw-key-on': () => createElement(LatchButton, { active: true }, 'On'),
+    'daw-brass': primaryButton,
+    'daw-brass-hover': primaryButton,
+    'daw-brass-pressed': primaryButton,
+    'daw-cap': () => createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }),
+    'daw-knob-cap': () => createElement(RotaryKnob, { value: 50, onChange: () => undefined, label: 'Gain' }),
+};
+
 /** The colour the element's label takes under a variant prefix, falling back to its unprefixed one. */
 function labelColor(theme: Theme, element: Element, prefix = ''): Painted {
     for (const wanted of [prefix, '']) {
@@ -81,6 +97,35 @@ function labelColor(theme: Theme, element: Element, prefix = ''): Painted {
     }
     throw new Error(`No label colour among: ${element.className}`);
 }
+
+/** The grounds under a radio that is not chosen, at rest and under the pointer, and the classes that colour it there. */
+const IDLE_RADIOS = [
+    {
+        name: 'ghost Button on the control strip',
+        element: () => createElement(Button, { variant: 'ghost', role: 'radio', 'aria-checked': false }, 'PFL'),
+        rest: '[&[role=radio]]:',
+        hover: '[&[role=radio]]:hover:[--color-choice-idle:var(--color-text-primary)]',
+        grounds: (theme: Theme) =>
+            surfaceBackdrops(theme, 'daw-control-strip').map((color, end) => ({ name: `strip stop ${end}`, color })),
+        hoverGrounds: (theme: Theme) => [tokenColor(theme, '--color-accent')],
+    },
+    {
+        name: 'key Button',
+        element: () => createElement(Button, { role: 'radio', 'aria-checked': false }, 'PFL'),
+        rest: '[&[role=radio]]:',
+        hover: '[&[role=radio]]:hover:[--color-choice-idle:var(--color-text-primary)]',
+        grounds: (theme: Theme) => gradientSurfaces(theme, 'daw-key'),
+        hoverGrounds: (theme: Theme) => gradientSurfaces(theme, 'daw-key-hover'),
+    },
+    {
+        name: 'chip',
+        element: () => createElement(DawPluginChip, { role: 'radio', 'aria-checked': false }, 'PFL'),
+        rest: '',
+        hover: 'hover:text-text-primary',
+        grounds: (theme: Theme) => gradientSurfaces(theme, 'daw-key'),
+        hoverGrounds: (theme: Theme) => gradientSurfaces(theme, 'daw-key-hover'),
+    },
+];
 
 describe('contrastRatio', () => {
     it.each([
@@ -276,6 +321,20 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         ).toEqual([]);
     });
 
+    it.each(IDLE_RADIOS)('keeps the idle label of a radio $name at 4.5:1 or better at rest and hovered', (radio) => {
+        render(radio.element());
+        const key = screen.getByRole('radio', { name: 'PFL', checked: false });
+        const resting = labelColor(theme, key, radio.rest);
+        // Without the class that answers the pointer, the label keeps its resting colour.
+        const hovered = key.classList.contains(radio.hover) ? tokenColor(theme, '--color-text-primary') : resting;
+
+        expect([
+            ...shortfalls(theme, resting, radio.grounds(theme), 4.5),
+            ...shortfalls(theme, hovered, radio.hoverGrounds(theme), 4.5),
+        ]).toEqual([]);
+        expect(hovered.name).toBe('--color-text-primary');
+    });
+
     it.each(CHIP_TONES)('keeps the %s chip label at 4.5:1 or better on its key', (tone) => {
         render(createElement(DawPluginChip, { active: true, tone }, tone));
         const chip = screen.getByRole('button', { name: tone });
@@ -308,13 +367,14 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             ...gradientSurfaces(theme, 'daw-brass-pressed'),
         ];
 
-        expect(surfaces).toHaveLength(6);
+        // Three faces, each at its two stops bare and at the label's two ends under the light and the dark stripe.
+        expect(surfaces).toHaveLength(18);
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
     });
 
     // surfaceContrast.spec leaves exactly these faces to this case.
     it.each(CONTROL_FACES)('measures what the $utility face carries', (control) => {
-        const { container } = render(control.element());
+        const { container } = render(CONTROL_ELEMENTS[control.utility]());
         const face = Array.from(container.querySelectorAll('*')).find((element) =>
             Array.from(element.classList).some(
                 (className) => className === control.utility || className.endsWith(`:${control.utility}`)
@@ -344,16 +404,16 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     // Dark reads the bulb itself against the floor; light reads its dark socket, and the bulb inside that.
     it('keeps the lit switch bulb at 3:1 or better on what lies round it', () => {
         const floor = tokenColor(theme, '--color-switch-floor');
-        const bulb = tokenColor(theme, '--color-lamp');
+        const { bulb, socket } = bulbColors(theme);
 
+        let failures: string[];
         if (theme === 'dark') {
-            expect(shortfalls(theme, bulb, [floor], 3)).toEqual([]);
-            return;
+            failures = shortfalls(theme, bulb, [floor], 3);
+        } else {
+            failures = [...shortfalls(theme, socket, [floor], 3), ...shortfalls(theme, bulb, [socket], 3)];
         }
-        const socket = tokenColor(theme, '--color-lamp-seat');
 
-        expect(shortfalls(theme, socket, [floor], 3)).toEqual([]);
-        expect(shortfalls(theme, bulb, [socket], 3)).toEqual([]);
+        expect(failures).toEqual([]);
     });
 
     it.each([
@@ -431,15 +491,15 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     it("keeps the transport's Record circle readable at rest and recording", () => {
         const floor = [tokenColor(theme, '--color-recess-floor')];
         const raised = gradientSurfaces(theme, 'daw-key');
-        const outline = tokenColor(theme, '--color-record-outline');
+        const { outline, rest, recording } = recordGlyphColors(theme);
         // The outline draws the circle and holds 3:1. Two of the mockup's fills fall just short of it, light's
         // recording red at 2.99:1 and dark's resting red at 2.89:1; they are held there.
         const recordingFloor = theme === 'light' ? 2.95 : 3;
         const restFloor = theme === 'dark' ? 2.85 : 3;
 
         expect([
-            ...shortfalls(theme, tokenColor(theme, '--color-lamp-record'), floor, recordingFloor),
-            ...shortfalls(theme, tokenColor(theme, '--color-record-rest'), raised, restFloor),
+            ...shortfalls(theme, recording, floor, recordingFloor),
+            ...shortfalls(theme, rest, raised, restFloor),
             ...shortfalls(theme, outline, floor, 3),
             ...shortfalls(theme, outline, raised, 3),
         ]).toEqual([]);

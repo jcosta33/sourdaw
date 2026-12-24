@@ -233,7 +233,7 @@ function ChannelTrackHeader({
                     <TrackRowActions track={track} />
                     <MuteButton track={track} toggleMute={toggleMute} />
                     <SoloButton track={track} />
-                    <TrackLevelIndicator trackId={track.id} height={meterHeight} />
+                    {track.kind === 'vca' ? null : <TrackLevelIndicator trackId={track.id} height={meterHeight} />}
                 </div>
 
                 <ResizeHandle

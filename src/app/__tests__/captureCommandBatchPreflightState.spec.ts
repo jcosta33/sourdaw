@@ -50,7 +50,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     findActiveVcaTrack: vi.fn(),
     soloModeStore: { value: null, subscribe: vi.fn(() => () => {}) },
     deriveVcaMultiplier: vi.fn(() => 1),
-    getVcaGroupsState: vi.fn(() => ({})),
     shouldCreateLiveTrackStrip: vi.fn(() => false),
     deriveEffectiveAudibility: vi.fn(() => true),
     warpStates: new Map(),

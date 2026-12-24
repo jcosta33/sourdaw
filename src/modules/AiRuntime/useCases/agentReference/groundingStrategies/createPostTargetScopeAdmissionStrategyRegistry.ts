@@ -12,7 +12,7 @@ export const postTargetScopeActionNames = [
     'removeClip',
     'renameClip',
     'clearSolos',
-    'removeFromVca',
+    'setTrackVca',
     'quantizeNotes',
     'transposeNotes',
     'invertNotes',

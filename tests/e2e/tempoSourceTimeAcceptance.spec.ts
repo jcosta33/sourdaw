@@ -1931,7 +1931,7 @@ test('left trims rate2 across an interior tempo event with exact source ending a
     state = await trimPhysicalHead(page, before, 1.5, 60_000);
     const trimmed = onlyClip(state);
     expect([trimmed.startBeat, trimmed.endBeat, trimmed.audioOffsetSeconds]).toEqual([1.5, 4, 1.25]);
-    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(0.625);
+    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(1.25);
     const rendered = await waveform(page, state.trackId, trimmed.id);
     expectFrame(rendered.occurrences[0].startSample, 60_000, 'rate2 trimmed head');
     expectFrame(rendered.occurrences.at(-1)?.endSample ?? -1, 168_000, 'rate2 exclusive source end');

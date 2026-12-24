@@ -1230,6 +1230,21 @@ describe('TrackListView', () => {
         expect(addTrack).not.toHaveBeenCalled();
     });
 
+    it('adds a VCA track through the registered addTrack action from the add-track menu', async () => {
+        const { executeUserAppAction } = await import('#/modules/Command/useCases');
+        renderWithTooltip(<TrackListView />);
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1 });
+        await waitFor(() => {
+            expect(screen.getByTestId('add-track-vca')).toBeInTheDocument();
+        });
+        fireEvent.click(screen.getByTestId('add-track-vca'));
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addTrack',
+            payload: { kind: 'vca' },
+        });
+    });
+
     it('seeds the canonical prompt draft without submitting the request', async () => {
         const { injectPromptDraft } = await import('#/modules/AiRuntime/useCases');
         renderWithTooltip(<TrackListView />);

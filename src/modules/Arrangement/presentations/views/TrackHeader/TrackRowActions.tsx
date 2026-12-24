@@ -133,21 +133,28 @@ export const MoreSlot = ({ track }: { track: Track }): ReactElement => (
  * It takes back the line's gap, so it lies against the name. In a narrow column `main.css` orders its
  * keys among the line's own items.
  */
-export const TrackRowActions = ({ track }: { track: Track }): ReactElement => (
-    <div className="track-row-actions -ml-2 flex items-center">
-        {track.showVariationLanes === true ? (
-            <Slot shownAtRest holdsVariation>
-                <VariationLanesButton trackName={track.name} onHide={() => toggleVariationLanes(track.id)} />
-            </Slot>
-        ) : null}
-        {track.kind === 'audio' || track.kind === 'midi' ? (
-            <Slot shownAtRest={track.inputMonitoring === 'on'}>
-                <MonitorButton track={track} />
-            </Slot>
-        ) : null}
-        <Slot shownAtRest={track.armed}>
-            <ArmButton track={track} />
-        </Slot>
-        <MoreSlot track={track} />
-    </div>
-);
+export const TrackRowActions = ({ track }: { track: Track }): ReactElement => {
+    // A VCA has no audio path: nothing to arm and no clips for a lane to hold.
+    const isVca = track.kind === 'vca';
+
+    return (
+        <div className="track-row-actions -ml-2 flex items-center">
+            {!isVca && track.showVariationLanes === true ? (
+                <Slot shownAtRest holdsVariation>
+                    <VariationLanesButton trackName={track.name} onHide={() => toggleVariationLanes(track.id)} />
+                </Slot>
+            ) : null}
+            {track.kind === 'audio' || track.kind === 'midi' ? (
+                <Slot shownAtRest={track.inputMonitoring === 'on'}>
+                    <MonitorButton track={track} />
+                </Slot>
+            ) : null}
+            {isVca ? null : (
+                <Slot shownAtRest={track.armed}>
+                    <ArmButton track={track} />
+                </Slot>
+            )}
+            <MoreSlot track={track} />
+        </div>
+    );
+};
