@@ -10,6 +10,9 @@ import { type PadView } from './getPadView';
 import { PadElement } from './PadElement';
 import { type PadPress } from './usePadPress';
 
+/** The quietest text on a pad. It steps up while the pad is pressed in, whose face is darker. */
+const QUIET_TEXT = 'text-text-tertiary in-data-struck:text-text-secondary';
+
 type ToasterPadProps = {
     index: number;
     view: PadView;
@@ -32,7 +35,7 @@ function PadNameLine({ view }: { view: PadView }): ReactElement {
                 {view.name}
             </span>
             {view.chokeGroup > 0 ? (
-                <span className="shrink-0 text-[11px]/[13px] text-text-tertiary tabular-nums">C{view.chokeGroup}</span>
+                <span className={cn('shrink-0 text-[11px]/[13px] tabular-nums', QUIET_TEXT)}>C{view.chokeGroup}</span>
             ) : null}
         </span>
     );
@@ -45,13 +48,13 @@ function PadEngineLine({ view }: { view: PadView }): ReactElement {
                 data-pad-engine=""
                 className={cn(
                     'min-w-0 truncate',
-                    view.chosen === true || view.levelText !== null ? 'text-(--pad-text)' : 'text-text-tertiary'
+                    view.chosen === true || view.levelText !== null ? 'text-(--pad-text)' : QUIET_TEXT
                 )}
                 title={view.engineType}
             >
                 {getDrumEngineLabel(view.engineType)}
             </span>
-            {view.muted ? <span className="shrink-0 text-text-tertiary">Mute</span> : null}
+            {view.muted ? <span className={cn('shrink-0', QUIET_TEXT)}>Mute</span> : null}
         </span>
     );
 }
