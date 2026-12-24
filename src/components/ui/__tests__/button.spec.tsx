@@ -125,7 +125,9 @@ describe('Button', () => {
         );
         const button = screen.getByRole('button', { name: 'Loop', pressed });
 
-        expect(button).not.toHaveClass('daw-lamp', 'daw-lamp-over', 'daw-lamp-line');
+        for (const lamp of ['daw-lamp', 'daw-lamp-over', 'daw-lamp-line']) {
+            expect(button).not.toHaveClass(lamp);
+        }
         expect(button.className).not.toMatch(/(?:^|\s)daw-lamp/u);
         // The one rule that draws the line waits for the pressed state.
         expect(button).toHaveClass('aria-pressed:daw-lamp-line');
@@ -243,9 +245,11 @@ describe('Button', () => {
                 'active:bg-choice-fill',
                 'active:text-choice'
             );
-            expect(button).not.toHaveClass('daw-recess', 'bg-choice-fill');
+            expect(button).not.toHaveClass('daw-recess');
+            expect(button).not.toHaveClass('bg-choice-fill');
             expect(button).not.toHaveClass('daw-forced-on');
-            expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
+            expect(button).not.toHaveClass('daw-key-on');
+            expect(button).not.toHaveClass('active:daw-key-on');
             expect(button).not.toHaveClass('daw-key');
         }
         for (const button of [
@@ -255,7 +259,8 @@ describe('Button', () => {
         ]) {
             expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
             expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
-            expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
+            expect(button).not.toHaveClass('daw-key-on');
+            expect(button).not.toHaveClass('active:daw-key-on');
         }
         // No border in either state, so the face reaches the key's edge and choosing a key moves nothing.
         for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked|Selected|Expanded)$/u)) {
@@ -278,7 +283,9 @@ describe('Button', () => {
 
         for (const button of screen.getAllByRole('button')) {
             expect(button).toHaveClass('text-xs', 'font-[450]', 'rounded-md');
-            expect(button).not.toHaveClass('text-[11px]', 'font-medium', 'rounded-sm', 'rounded-micro');
+            for (const other of ['text-[11px]', 'font-medium', 'rounded-sm', 'rounded-micro']) {
+                expect(button).not.toHaveClass(other);
+            }
         }
     });
 
@@ -299,7 +306,9 @@ describe('Button', () => {
 
         const row = screen.getByRole('button', { name: 'Line' });
         expect(row).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
-        expect(row).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '));
+        for (const idle of PICK_ONE_ROW_CLASS_NAMES.idle.split(' ')) {
+            expect(row).not.toHaveClass(idle);
+        }
         expect(row).not.toHaveClass('hover:bg-surface-raised/60');
     });
 
@@ -318,7 +327,9 @@ describe('Button', () => {
         );
 
         const row = screen.getByRole('button', { name: 'Line' });
-        expect(row).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+        for (const selected of PICK_ONE_ROW_CLASS_NAMES.selected.split(' ')) {
+            expect(row).not.toHaveClass(selected);
+        }
         expect(row).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), 'hover:bg-surface-raised/60');
         expect(row).toHaveClass('w-full', 'justify-start');
     });

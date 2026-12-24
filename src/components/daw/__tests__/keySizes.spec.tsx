@@ -117,6 +117,7 @@ describe('a key that is one of several', () => {
         const chip = screen.getByRole('radio');
 
         expect(chip).toHaveClass('daw-key', 'text-choice-idle');
-        expect(chip).not.toHaveClass('text-text-secondary', 'hover:text-text-primary');
+        expect(chip).not.toHaveClass('text-text-secondary');
+        expect(chip).not.toHaveClass('hover:text-text-primary');
     });
 });

@@ -117,14 +117,17 @@ describe('the lamp and the line', () => {
         const unselectedTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
         expect(tab).toHaveClass('daw-recess', 'text-choice');
-        expect(tab).not.toHaveClass(
+        for (const mark of [
             'shadow-[inset_0_-1.5px_0_var(--color-lit)]',
             'daw-lamp',
             'daw-key-on',
             'daw-key-on-line',
-            'aria-selected:daw-key-on'
-        );
-        expect(unselectedTab).not.toHaveClass('daw-recess', 'text-choice');
+            'aria-selected:daw-key-on',
+        ]) {
+            expect(tab).not.toHaveClass(mark);
+        }
+        expect(unselectedTab).not.toHaveClass('daw-recess');
+        expect(unselectedTab).not.toHaveClass('text-choice');
         expect(unselectedTab).toHaveClass('text-choice-idle');
     });
 
