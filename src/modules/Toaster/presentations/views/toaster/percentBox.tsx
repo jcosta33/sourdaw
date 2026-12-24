@@ -89,6 +89,7 @@ function usePercentDrag(percent: number, { onStep, onRelease, onCancel }: Percen
     }
 
     return {
+        isRunning: () => dragRef.current?.moved === true,
         start,
         move,
         release: (event: PointerEvent<HTMLInputElement>) => end(event, onRelease),
@@ -120,7 +121,10 @@ export const PercentBox = (props: PercentBoxProps): ReactElement => {
             return;
         }
         if (event.key === 'Escape') {
-            event.preventDefault();
+            // With nothing typed or dragged the press is not the box's, and the panel may use it.
+            if (draft !== null || drag.isRunning()) {
+                event.preventDefault();
+            }
             drag.drop();
             setDraft(null);
             onCancel();

@@ -15,7 +15,7 @@ describe('a Toaster pad under forced colours', () => {
         expect(forced(".toaster-pad[aria-pressed='true']").get('border')).toBe('4px solid Highlight');
     });
 
-    it('marks a struck pad with a dashed inner frame, which a muted pad does not have', () => {
+    it('marks a struck pad with a dashed inner frame', () => {
         expect(forced('.toaster-pad[data-struck]::after').get('border')).toBe('2px dashed CanvasText');
     });
 });

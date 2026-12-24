@@ -53,6 +53,8 @@ vi.mock('../toaster/useToasterPanel', async (importOriginal) => {
 });
 
 const DEVICE_ID = 'toaster-pad-playhead';
+/** The answer the suite's setup gives, put back after a case that changes it. */
+const defaultMatchMedia = vi.mocked(window.matchMedia).getMockImplementation();
 
 const lit: string[] = [];
 /** The opacity each light started at. */
@@ -109,7 +111,10 @@ describe('the pads while a pattern plays', () => {
         cleanup();
         reset();
         Reflect.deleteProperty(HTMLElement.prototype, 'animate');
-        vi.mocked(window.matchMedia).mockClear();
+        vi.mocked(window.matchMedia).mockReset();
+        if (defaultMatchMedia) {
+            vi.mocked(window.matchMedia).mockImplementation(defaultMatchMedia);
+        }
     });
 
     it('light on the steps that sound them without the panel, the grid or a pad rendering', () => {
@@ -156,7 +161,6 @@ describe('the pads while a pattern plays', () => {
         renderPanel();
 
         expect(playTo(1)).toEqual([]);
-        vi.mocked(window.matchMedia).mockImplementation((media) => ({ ...answer, media, matches: false }));
     });
 
     it('start no light from the pattern in 16 Levels, where they are not the pattern’s pads', () => {

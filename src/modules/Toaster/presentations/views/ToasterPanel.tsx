@@ -1,48 +1,43 @@
 import { type ReactElement } from 'react';
 
-import { Row, Stack } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
 
+import { closeKitsOnEscape } from './toaster/kitsKey';
 import { PadsColumn } from './toaster/padsColumn';
 import { PanelFooter } from './toaster/panelFooter';
 import { PanelHeader } from './toaster/panelHeader';
 import { SequenceColumn } from './toaster/sequenceColumn';
-import { getSequenceBoxId } from './toaster/sequenceBoxId';
-import { KitShelf } from './toaster/kitShelf';
-import { type ToasterPanelModel, useToasterPanel } from './toaster/useToasterPanel';
-
-function NoPadsFallback({ panel }: { panel: ToasterPanelModel }): ReactElement {
-    return (
-        <Stack className="device-window-content h-full min-h-0 py-4">
-            <PanelHeader panel={panel} hasViews={false} />
-            {panel.isKitsOpen ? (
-                <div id={getSequenceBoxId(panel.deviceId)} className="min-h-0 flex-1">
-                    <KitShelf panel={panel} />
-                </div>
-            ) : (
-                <Row justify="center" className="min-h-0 flex-1 text-center">
-                    <Stack gap={2}>
-                        <div className="text-xs font-[450] text-text-primary">This kit has no pads</div>
-                        <div className="text-[11px] text-text-tertiary">Choose one from Kits to get playing.</div>
-                    </Stack>
-                </Row>
-            )}
-        </Stack>
-    );
-}
+import { useToasterPanel } from './toaster/useToasterPanel';
 
 export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const panel = useToasterPanel(deviceId);
-    if (!panel.selectedPad) {
-        return <NoPadsFallback panel={panel} />;
-    }
+    const selectedPad = panel.selectedPad;
+    // A kit without pads keeps this root, header and sequence column, so choosing a kit there loses no focus.
     return (
-        <div className="@container flex min-h-full min-w-0 flex-col" role="region" aria-label="Toaster controls">
-            <PanelHeader panel={panel} hasViews />
-            <div className="device-window-content flex flex-1 flex-col gap-[18px] pt-[14px] @min-[936px]:flex-row @min-[936px]:gap-2.5">
-                <PadsColumn panel={panel} />
+        <div
+            className={cn(
+                '@container flex min-w-0 flex-col outline-none',
+                selectedPad ? 'min-h-full' : 'device-window-content h-full min-h-0 py-4'
+            )}
+            role="region"
+            aria-label="Toaster controls"
+            // A press on blank space leaves the focus in the panel, where Escape can reach the kit list.
+            tabIndex={-1}
+            onKeyDown={(event) => closeKitsOnEscape(event, panel)}
+        >
+            <PanelHeader panel={panel} hasViews={selectedPad !== undefined} />
+            <div
+                className={cn(
+                    'flex flex-1 flex-col',
+                    selectedPad
+                        ? 'device-window-content gap-[18px] pt-[14px] @min-[936px]:flex-row @min-[936px]:gap-2.5'
+                        : 'min-h-0'
+                )}
+            >
+                {selectedPad ? <PadsColumn panel={panel} /> : null}
                 <SequenceColumn panel={panel} />
             </div>
-            <PanelFooter panel={panel} selectedPad={panel.selectedPad} />
+            {selectedPad ? <PanelFooter panel={panel} selectedPad={selectedPad} /> : null}
         </div>
     );
 };

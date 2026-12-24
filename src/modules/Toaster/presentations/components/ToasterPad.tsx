@@ -82,7 +82,7 @@ export const ToasterPad = ({ index, view, struck, press }: ToasterPadProps): Rea
         onKeyUp={(event) => press.keyUp(index, event)}
         onBlur={() => press.blur(index)}
     >
-        <PadElement index={index} out={view.elementOut} />
+        <PadElement index={index} out={view.elementOut} isLevel={view.levelText !== null} />
         <span data-pad-content="" className="absolute inset-0">
             <PadNameLine view={view} />
             <PadEngineLine view={view} />

@@ -135,6 +135,32 @@ describe('a struck pad', () => {
         expect(lit[1]?.cancel).not.toHaveBeenCalled();
     });
 
+    it('ends the fade before it when a pad is hit again', () => {
+        render(grid());
+        strike(1);
+        expect(lit[0]?.cancel).not.toHaveBeenCalled();
+
+        strike(1);
+
+        expect(lit).toHaveLength(2);
+        expect(lit[0]?.cancel).toHaveBeenCalled();
+        expect(lit[1]?.cancel).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['into', undefined, 'velocity'],
+        ['out of', 'velocity', undefined],
+    ] as const)('ends running fades on the way %s 16 Levels, where each pad stands for another', (_way, from, to) => {
+        const view = render(grid({}, 0, from));
+        strike(1);
+        strike(5);
+
+        view.rerender(grid({}, 0, to));
+
+        expect(lit[0]?.cancel).toHaveBeenCalled();
+        expect(lit[1]?.cancel).toHaveBeenCalled();
+    });
+
     it("starts no light on a pad silenced by another pad's solo", () => {
         render(grid({ 2: { soloed: true } }));
 
