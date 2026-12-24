@@ -15,7 +15,11 @@ test.describe('Fermenter preset search', () => {
         const ryeReese = panel.getByRole('button', { name: 'Rye Reese', exact: true });
         const blankDough = panel.getByRole('button', { name: 'Blank Dough', exact: true });
 
-        await panel.getByRole('button', { name: 'Presets', exact: true }).click();
+        // The key is in the window's title row, outside the panel's own element.
+        await page
+            .getByRole('dialog', { name: 'Fermenter', exact: true })
+            .getByRole('button', { name: 'Presets', exact: true })
+            .click();
         await expect(blankDough).toBeVisible();
         await expect(ryeReese).toBeVisible();
 

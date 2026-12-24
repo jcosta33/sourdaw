@@ -84,7 +84,11 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         // slider is present and the Effects chip is not rendered at all.
         await expect(panel.getByRole('slider', { name: 'Level', exact: true })).toBeVisible();
         await expect(panel.getByRole('button', { name: 'Dist', exact: true })).toHaveCount(0);
-        await panel.getByRole('tab', { name: 'Effects', exact: true }).click();
+        // The tabs are in the window's tab row, outside the panel's own element.
+        await page
+            .getByRole('dialog', { name: 'Fermenter', exact: true })
+            .getByRole('tab', { name: 'Effects', exact: true })
+            .click();
         await expect(panel.getByRole('button', { name: 'Dist', exact: true })).toHaveAttribute('aria-pressed', 'true');
         // After the switch the Oscillator content is gone, not merely hidden.
         await expect(panel.getByRole('slider', { name: 'Level', exact: true })).toHaveCount(0);
@@ -186,31 +190,30 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         expect(desktopRight.top).toBe(desktopLeft.top);
         expect(desktopRight.left).toBeGreaterThan(desktopLeft.left + desktopLeft.width);
         expect(desktopRight.width).toBe(364);
-        // The drawn frame: x from the editor's content box, y from the tab row's top.
-        const editor = dialog.getByRole('region', { name: 'Fermenter editor controls', exact: true });
-        const frame = await editor.evaluate((element) => {
-            const rect = element.getBoundingClientRect();
-            const left = Math.round(rect.left) + element.clientLeft;
-            return { top: Math.round(rect.top), left, right: left + element.clientWidth };
-        });
+        // The drawn frame: x from the window's edges, y from the tab row under the window's title row.
+        const frame = await bounds(dialog);
+        const frameRight = frame.left + frame.width;
+        const tabRow = await bounds(dialog.getByTestId('floating-device-panel-tabs'));
         const tabs = dialog.getByRole('tab');
         const firstTab = await bounds(tabs.nth(0));
         const secondTab = await bounds(tabs.nth(1));
+        const firstShape = tabs.nth(0).locator('[data-slot="tab-shape"]');
+        const firstShapeBounds = await bounds(firstShape);
         const body = await bounds(macros.locator('..'));
         const rightMeter = await bounds(dialog.getByRole('meter', { name: 'Right output level' }));
-        expect(firstTab.left - frame.left).toBe(8);
+        expect(firstTab.left - frame.left).toBe(16);
         expect(secondTab.left - (firstTab.left + firstTab.width)).toBe(2);
-        expect(firstTab.bottom - firstTab.top).toBe(26);
+        expect(firstShapeBounds.bottom - firstShapeBounds.top).toBe(26);
         await expect(tabs.nth(0)).toHaveCSS('font-size', '12.5px');
         await expect(tabs.nth(0)).toHaveCSS('font-weight', '400');
         await expect(tabs.nth(0)).toHaveCSS('line-height', '16.25px');
-        await expect(tabs.nth(0)).toHaveCSS('padding-left', '11px');
-        expect(body.top - frame.top).toBe(36);
+        await expect(firstShape).toHaveCSS('padding-left', '11px');
+        expect(body.top - tabRow.top).toBe(36);
         expect(desktopLeft.top - body.top).toBe(14);
         expect(desktopLeft.left - frame.left).toBe(16);
-        expect(frame.right - (desktopRight.left + desktopRight.width)).toBe(16);
-        expect(desktopLeft.width).toBe(frame.right - frame.left - 32 - 364 - 36);
-        expect(rightMeter.left + rightMeter.width).toBe(frame.right - 16);
+        expect(frameRight - (desktopRight.left + desktopRight.width)).toBe(16);
+        expect(desktopLeft.width).toBe(frame.width - 32 - 364 - 36);
+        expect(rightMeter.left + rightMeter.width).toBe(frameRight - 16);
         // The upright divider: a 2px groove from the columns' top to the foot of the body's content.
         const divider = macros.locator('xpath=preceding-sibling::*[1]');
         const dividerBounds = await bounds(divider);
