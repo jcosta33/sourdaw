@@ -72,6 +72,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     hostsPadOutputs: vi.fn(() => false),
     rearmCommittedTrackInputMonitoring: vi.fn(),
     setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
     setTrackMute: vi.fn(),
     setTrackSoloGate: vi.fn(),
 }));

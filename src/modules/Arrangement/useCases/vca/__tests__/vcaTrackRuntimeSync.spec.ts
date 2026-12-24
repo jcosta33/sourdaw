@@ -25,11 +25,16 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     stopTrackInputMonitoring: mocks.stopTrackInputMonitoring,
     getTrackStrip: mocks.getTrackStrip,
     hostsPadOutputs: mocks.hostsPadOutputs,
+    hasPadOutputHost: vi.fn(() => false),
+    resolveToasterPadBinding: vi.fn(() => null),
+    clearReportedLatency: vi.fn(),
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
     recordAutomationValue: mocks.recordAutomationValue,
     removeAutomationLanesForTrack: vi.fn(),
+    getAutomationLanes: vi.fn(() => []),
+    removeAutomationLane: vi.fn(),
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({

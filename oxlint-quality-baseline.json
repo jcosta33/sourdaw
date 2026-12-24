@@ -5338,9 +5338,6 @@
         }
     },
     "src/modules/Arrangement/handlers/restore/handleRestoreTrack.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -8294,7 +8291,7 @@
             "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 10
+            "count": 8
         }
     },
     "src/modules/AudioEngine/repositories/nativeGraph/serializeAudioGraphCommandBatch.ts": {
@@ -8848,7 +8845,7 @@
     },
     "src/modules/AudioEngine/useCases/exportStems.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 2
@@ -9023,7 +9020,7 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/pumpNativeLiveAutomationWriter.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -9037,9 +9034,6 @@
     },
     "src/modules/AudioEngine/useCases/livePlayback/readLiveAutomationWrites.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
         }
     },
@@ -9173,9 +9167,6 @@
         }
     },
     "src/modules/AudioEngine/useCases/offlineRender/buildOfflineWebAudioGraph.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
@@ -16113,7 +16104,7 @@
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/__tests__/TrackVcaSection.command.integration.spec.tsx": {
         "vitest/no-conditional-expect": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/__tests__/deviceParameterGestureUndo.integration.spec.tsx": {
@@ -16788,11 +16779,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 4
-        }
-    },
-    "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts": {
