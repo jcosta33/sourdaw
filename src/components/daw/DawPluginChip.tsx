@@ -134,7 +134,7 @@ export const DawPluginChip = ({
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
-                caps ? 'uppercase tracking-[0.18em]' : '',
+                caps ? 'uppercase' : '',
                 // An omitted `active` is a one-shot chip, which draws as one that is off.
                 keyClassNames({ active: active === true, radio, tone }),
                 hoverClassNames({ active: active === true, radio, inert }),
