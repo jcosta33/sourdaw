@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { Play, Pause, Square, Circle, Repeat, Scissors, ListOrdered, Layers, SlidersHorizontal } from 'lucide-react';
+import { Square, Circle, Repeat, Scissors, ListOrdered, Layers, SlidersHorizontal } from 'lucide-react';
 
 import { DawTransportCluster } from '#/components/daw/DawTransportCluster';
 import { LatchButton } from '#/components/daw/LatchButton';
@@ -38,6 +38,15 @@ type TransportControlsProps = {
     countInBars: number;
     compact?: boolean;
 };
+
+const PLAY_GLYPH = 'M8 4.8v14.4L19.5 12z';
+const PAUSE_GLYPH = 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z';
+
+const TransportGlyph = ({ path }: { path: string }): ReactElement => (
+    <svg className="size-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d={path} />
+    </svg>
+);
 
 type TransportSettingsContentProps = {
     includeSecondaryActions: boolean;
@@ -261,11 +270,7 @@ export const TransportControls = ({
                         data-onboarding="transport-play"
                         data-testid="transport-play"
                     >
-                        {isPlaying ? (
-                            <Pause className="size-4" aria-hidden="true" />
-                        ) : (
-                            <Play className="size-4" aria-hidden="true" />
-                        )}
+                        <TransportGlyph path={isPlaying ? PAUSE_GLYPH : PLAY_GLYPH} />
                     </LatchButton>
                 </TooltipTrigger>
                 <TooltipContent>{isPlaying ? 'Pause' : 'Play'} (Space)</TooltipContent>

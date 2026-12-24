@@ -80,6 +80,19 @@ describe('TransportControls', () => {
         });
     });
 
+    it.each([
+        { isPlaying: false, name: 'Play', path: 'M8 4.8v14.4L19.5 12z' },
+        { isPlaying: true, name: 'Pause', path: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z' },
+    ])('draws the $name key as a filled shape with no stroke', ({ isPlaying, name, path }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} isPlaying={isPlaying} />);
+        const glyph = screen.getByRole('button', { name }).querySelector('svg');
+
+        expect(glyph).toHaveAttribute('fill', 'currentColor');
+        expect(glyph).not.toHaveAttribute('stroke');
+        expect(glyph).toHaveAttribute('aria-hidden', 'true');
+        expect(glyph?.querySelector('path')).toHaveAttribute('d', path);
+    });
+
     describe('record button label (recordButtonLabel)', () => {
         it('labels the record tooltip "Record" when idle and no tracks armed', () => {
             const { container } = renderWithTooltip(<TransportControls {...defaultProps} />);

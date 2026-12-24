@@ -2985,6 +2985,14 @@ describe('ExportDialog', () => {
         expect(shadows).toEqual([]);
     });
 
+    it("draws the Export key's flame in the label's full colour", () => {
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        const flame = screen.getByTestId('export-start').querySelector('svg');
+
+        expect(flame?.getAttribute('class')).not.toMatch(/(^|[\s:])opacity-/u);
+    });
+
     it('surfaces a native destination error without rendering and allows retry', async () => {
         mocks.selectNativeAudioExportFile.mockRejectedValueOnce(new Error('Permission denied'));
 

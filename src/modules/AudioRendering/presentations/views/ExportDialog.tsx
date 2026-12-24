@@ -1142,7 +1142,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     }
                     aria-describedby={browserExportDescriptionId}
                 >
-                    <Flame className="mr-1.5 size-3.5 opacity-80" />
+                    <Flame className="mr-1.5 size-3.5" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
                 </Button>
             </>
