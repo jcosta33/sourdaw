@@ -58,7 +58,8 @@ function KitPresetButton({
             </Row>
             <span
                 id={descriptionId}
-                className="truncate text-[11px] leading-[14px] text-text-tertiary"
+                // Drawn up into the name's line box, so the pair reads as one kit and stands off the next.
+                className="-mt-0.5 truncate text-[11px] leading-[14px] text-text-tertiary"
                 title={preset.description}
             >
                 {preset.description}
