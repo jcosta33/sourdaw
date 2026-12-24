@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { Row } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
 
 import { STEP_NAME_COLUMN_CLASS_NAME } from './stepRowGeometry';
 
@@ -41,7 +42,7 @@ export const StepSequencerRuler = ({ stepCount, currentStep, isPlaying }: StepSe
             className="sticky top-0 z-10 -mr-2.5 bg-(--color-recess-floor) pt-2 pr-2.5"
         >
             <Row data-testid="toaster-step-ruler" className="h-[15px] gap-[3px]">
-                <span aria-hidden="true" className={STEP_NAME_COLUMN_CLASS_NAME} />
+                <span aria-hidden="true" className={cn(STEP_NAME_COLUMN_CLASS_NAME, 'self-stretch')} />
                 {stepIndices.map((stepIndex) => (
                     <StepSequencerRulerStep
                         key={`step-${stepIndex + 1}`}
