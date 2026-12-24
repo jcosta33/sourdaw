@@ -545,7 +545,8 @@ describe('Gluten complete editor through the real project action', () => {
         for (const name of ['VCA', 'Opto', 'FET', 'Diode', 'Glue', 'Punch', 'Smooth', 'Pump']) {
             expect(primary.getByRole('button', { name })).toBeVisible();
         }
-        const threshold = primary.getByRole('slider', { name: 'Threshold' });
+        const curve = within(screen.getByRole('region', { name: 'Curve' }));
+        const threshold = curve.getByRole('slider', { name: 'Threshold' });
 
         for (const { name, sliders, buttons } of SECTION_CONTROLS) {
             openSection(name);
@@ -559,10 +560,13 @@ describe('Gluten complete editor through the real project action', () => {
             for (const key of ['Delta', 'Match']) {
                 expect(screen.getByRole('button', { name: key })).toBeVisible();
             }
-            for (const label of ['Ratio', 'Attack', 'Release', 'Knee', 'Makeup', 'Mix']) {
+            for (const label of ['Ratio', 'Knee']) {
+                expect(curve.getByRole('slider', { name: label })).toBeVisible();
+            }
+            for (const label of ['Attack', 'Release', 'Makeup', 'Mix']) {
                 expect(primary.getByRole('slider', { name: label })).toBeVisible();
             }
-            expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
+            expect(curve.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
             expect(threshold).toHaveAttribute('aria-valuenow', '-27');
             expect(screen.getByRole('meter', { name: 'Init gain reduction meter' })).toBeVisible();
             expectPatchName('Init');
@@ -571,7 +575,7 @@ describe('Gluten complete editor through the real project action', () => {
         openPresets();
         expect(screen.getByRole('searchbox', { name: 'Search Gluten presets' })).toBeVisible();
         expect(screen.getByRole('button', { name: /Bus Glue/ })).toBeVisible();
-        expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
+        expect(curve.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
     });
 
     it('opens the complete editor with no saved disclosure and navigates without a project edit', () => {

@@ -212,6 +212,9 @@ const CONTROL_LOCATORS: Record<string, () => HTMLElement[]> = {
     thrust: () => [chipFor('Thrust off'), chipFor('Thrust med'), chipFor('Thrust loud')],
 };
 
+/** The controls whose reason is their description and tooltip, where the others carry a `title`. */
+const DESCRIBED_CONTROLS = new Set(['ratio', 'knee']);
+
 /**
  * A patch that has no *patch-state* gap active, so this sweep measures only the
  * topology census.
@@ -270,11 +273,18 @@ describe('every censused control is actually refused on the screen', () => {
                     `${paramKey} on ${gap.topology} (${element.getAttribute('aria-label') ?? element.textContent})`
                 ).toBe(expectedInert ? 'true' : null);
 
-                if (expectedInert) {
-                    // The reason has to travel with the disabled state, on the
-                    // same node — a greyed control that cannot say why is the
-                    // half-fix `RotaryKnob`'s `disabled`/`title` pairing exists
-                    // to prevent.
+                if (!expectedInert) {
+                    continue;
+                }
+                // The reason has to travel with the disabled state, on the
+                // same node — a greyed control that cannot say why is the
+                // half-fix `RotaryKnob`'s `disabled` pairing exists to
+                // prevent.
+                if (DESCRIBED_CONTROLS.has(paramKey)) {
+                    // A title as well would say the reason twice.
+                    expect(element).not.toHaveAttribute('title');
+                    expect(element).toHaveAccessibleDescription(/.{41,}/);
+                } else {
                     expect((element.getAttribute('title') ?? '').length).toBeGreaterThan(40);
                 }
             }
@@ -440,16 +450,39 @@ describe('a refused control’s reason is readable without a pointer', () => {
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
         const reason = primary.getByText(/inert here/);
         expect(reason).toBeVisible();
-        expect(reason).toHaveTextContent('Knee');
         expect(reason).toHaveTextContent('Release');
         expect(reason).toHaveTextContent('Select VCA');
+        // Knee stands under the curve and carries its reason itself, so the card does not repeat it.
+        expect(reason).not.toHaveTextContent('Knee');
+        const knee = within(screen.getByRole('region', { name: 'Curve' })).getByRole('slider', { name: 'Knee' });
+        expect(knee).toHaveAccessibleDescription(/Knee is not implemented on the Diode topology/);
+        expect(knee).toHaveAccessibleDescription(/Select VCA, or run VCA in Stage two, to use this\./);
+    });
+
+    it('reads Auto on the Ratio knob Opto ignores, with the reason on the knob', () => {
+        renderPanel({ topology: 'opto', ratio: 8, scEqGain: 6, blendTopology: 'vca' });
+
+        const ratio = knobFor('Ratio');
+        expect(ratio).toHaveAttribute('aria-valuetext', 'Auto');
+        expect(ratio).toHaveAttribute('aria-disabled', 'true');
+        expect(ratio).toHaveAccessibleDescription(/Ratio does not apply to the Opto topology/);
+        expect(screen.queryByText('8.0:1')).toBeNull();
+    });
+
+    it('reads the number on the Ratio knob once a second stage hears it', () => {
+        renderPanel({ topology: 'opto', ratio: 8, blendTopology: 'vca', blendAmount: 0.5 });
+
+        expect(knobFor('Ratio')).toHaveAttribute('aria-valuetext', '8.0:1');
+        expect(knobFor('Ratio')).not.toHaveAttribute('aria-disabled');
     });
 
     it('shows no refusal in the fully live primary card', () => {
         renderPanel({ topology: 'vca', scEqGain: 6, blendTopology: 'opto' });
 
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
-        expect(primary.getByRole('slider', { name: 'Knee' })).not.toHaveAttribute('aria-disabled');
+        const knee = within(screen.getByRole('region', { name: 'Curve' })).getByRole('slider', { name: 'Knee' });
+        expect(knee).not.toHaveAttribute('aria-disabled');
+        expect(knee).not.toHaveAttribute('aria-describedby');
         expect(primary.queryByText(/inert here/)).toBeNull();
     });
 });

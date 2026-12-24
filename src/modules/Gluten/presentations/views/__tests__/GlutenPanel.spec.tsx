@@ -108,6 +108,32 @@ describe('GlutenPanel', () => {
         expect(setGlutenParamWithAudio).toHaveBeenCalledWith(DEVICE_ID, 'threshold', value + 0.5, false);
     });
 
+    it('puts Threshold, Ratio and Knee under the curve, in that order', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const curve = within(screen.getByRole('region', { name: 'Curve' }));
+
+        expect(curve.getByRole('img', { name: 'Gluten compressor transfer curve' })).toBeVisible();
+        expect(curve.getAllByRole('slider').map((knob) => knob.getAttribute('aria-label'))).toEqual([
+            'Threshold',
+            'Ratio',
+            'Knee',
+        ]);
+    });
+
+    it.each([
+        ['Threshold', 'threshold', 0.5],
+        ['Ratio', 'ratio', 0.5],
+        ['Knee', 'knee', 0.5],
+    ])('writes one keyboard step of %s', (name, param, step) => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const knob = screen.getByRole('slider', { name });
+        const value = Number(knob.getAttribute('aria-valuenow'));
+
+        fireEvent.keyDown(knob, { key: 'ArrowUp' });
+
+        expect(setGlutenParamWithAudio).toHaveBeenCalledWith(DEVICE_ID, param, value + step, false);
+    });
+
     it('exposes primary topology as a named group of controls with the current selection', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const topology = within(screen.getByRole('group', { name: 'Primary topology' }));
