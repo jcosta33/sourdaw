@@ -1762,9 +1762,6 @@
         }
     },
     "src/modules/AiRuntime/presentations/views/GenerativeAiPanel.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },
