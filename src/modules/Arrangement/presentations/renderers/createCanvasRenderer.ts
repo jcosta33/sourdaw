@@ -18,7 +18,6 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
-    folderRowTitle,
     SELECTED_ROW_LINE_ALPHA,
     SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
@@ -148,17 +147,6 @@ function drawRows(
         } else {
             fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + track.height - 1, width, 1);
         }
-        if (isFolder) {
-            fillLaneText(
-                ctx,
-                folderRowTitle(track),
-                palette.textSecondary.css,
-                10,
-                top + track.height / 2 + 4,
-                width - 20
-            );
-        }
-
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneTop = top + track.height + index * VARIATION_LANE_HEIGHT;
             ctx.fillStyle = palette.folderRow.css;

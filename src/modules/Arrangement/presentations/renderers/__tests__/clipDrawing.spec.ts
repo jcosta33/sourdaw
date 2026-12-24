@@ -391,10 +391,12 @@ describe('drawClip (Coordinate Conventions)', () => {
             const clip = hats({ endBeat: 64, loopEnabled: true, loopLength: 0.002, midiNotes: graced(8) });
 
             // The view alone spans 8000 cycles.
-            const bars = full(drawn(clip, 40, 20)).length;
+            const bars = full(drawn(clip, 40, 20));
 
-            expect(bars).toBeGreaterThan(4000);
-            expect(bars).toBeLessThanOrEqual(4096);
+            expect(bars.length).toBeGreaterThan(4000);
+            expect(bars.length).toBeLessThanOrEqual(4096);
+            // The capped walk reaches into the view rather than stopping at its left edge.
+            expect(Math.max(...bars.map((shape) => shape.x))).toBeGreaterThan(160);
         });
 
         it('draws the longer of two notes whose loop onsets differ only by rounding', () => {
@@ -470,6 +472,96 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             expect(near.length).toBeGreaterThan(70);
             expect(in_beats(12)).toEqual(near);
+        });
+    });
+
+    describe('drum clip previews', () => {
+        const noteArea = resolveMidiClipFrame(false, 0, 0, 0, 80);
+        const foot = noteArea.contentTop + noteArea.contentHeight;
+        const note = (id: string, pitch: number, startBeat: number, velocity: number) => ({
+            id,
+            pitch,
+            startBeat,
+            duration: 0.5,
+            velocity,
+        });
+        const clip = (overrides: Partial<ClipRenderModel>): ClipRenderModel => ({
+            id: 'kit',
+            startBeat: 0,
+            endBeat: 8,
+            name: 'Kit',
+            type: 'midi',
+            color: '#000',
+            muted: false,
+            midiNotes: [],
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            drumNotes: true,
+            ...overrides,
+        });
+        const drawn = (model: ClipRenderModel, viewportStartBeat = 0) => {
+            const content = readTimelinePalette().clipInk('#000', 'rest').content.css;
+            const shapes: { x: number; top: number; height: number; alpha: number }[] = [];
+            mockCtx.fillRect = vi.fn((x: number, y: number, _width: number, height: number) => {
+                if (mockCtx.fillStyle === content && y >= noteArea.contentTop - 1e-6 && y + height <= foot + 1e-6) {
+                    shapes.push({ x, top: y, height, alpha: Math.round(mockCtx.globalAlpha * 1000) / 1000 });
+                }
+            });
+            const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16, pixelsPerBeat: 25 };
+            drawClip(mockCtx, model, create_test_model(view), 0, 80);
+            return shapes;
+        };
+        const standing = (height: number) => ({
+            top: expect.closeTo(foot - height, 6),
+            height: expect.closeTo(height, 6),
+        });
+
+        it('stands every note on the bottom of the note area, as tall as its velocity, whatever its pitch', () => {
+            const midiNotes = [note('loud', 36, 0, 127), note('soft', 42, 2, 64), note('other', 50, 4, 127)];
+
+            expect(drawn(clip({ midiNotes }))).toEqual([
+                expect.objectContaining(standing(noteArea.contentHeight)),
+                expect.objectContaining(standing((64 / 127) * noteArea.contentHeight)),
+                expect.objectContaining(standing(noteArea.contentHeight)),
+            ]);
+        });
+
+        it('keeps the quietest note 3 px tall', () => {
+            expect(drawn(clip({ midiNotes: [note('ghost', 38, 1, 1)] }))).toEqual([
+                expect.objectContaining(standing(3)),
+            ]);
+        });
+
+        it('draws a crowded band at the mean height of its pitch, wherever the view starts', () => {
+            // Notes 0.5 px apart, loud and soft by turns.
+            const midiNotes = Array.from({ length: 400 }, (_unused, index) => ({
+                ...note(`hat-${index}`, 42, index * 0.02, index % 2 === 0 ? 127 : 63),
+                duration: 0.01,
+            }));
+            const mean = (95 / 127) * noteArea.contentHeight;
+            // A band's edges sit on whole pixels.
+            const band = {
+                top: expect.closeTo(foot - mean, 0),
+                height: expect.closeTo(mean, 0),
+                alpha: 0.2,
+            };
+
+            const near = drawn(clip({ midiNotes }));
+
+            expect(near).toEqual([expect.objectContaining(band)]);
+            expect(drawn(clip({ midiNotes }), 4).map(({ top, height }) => [top, height])).toEqual(
+                near.map(({ top, height }) => [top, height])
+            );
+        });
+
+        it('leaves a melodic clip on its pitch rows, whatever the velocities', () => {
+            const midiNotes = [note('low', 36, 0, 1), note('high', 48, 2, 127)];
+
+            const [low, high] = drawn(clip({ midiNotes, drumNotes: false }));
+
+            expect(low?.height).toBeCloseTo(noteArea.contentHeight / 13, 6);
+            expect(high?.height).toBeCloseTo(noteArea.contentHeight / 13, 6);
+            expect((low?.top ?? 0) - (high?.top ?? 0)).toBeCloseTo((noteArea.contentHeight * 12) / 13, 6);
         });
     });
 

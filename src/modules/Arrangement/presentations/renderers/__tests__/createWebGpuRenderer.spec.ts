@@ -2703,7 +2703,7 @@ describe('createWebGpuRenderer frame composition', () => {
         });
     });
 
-    it('fills a folder row in the folder ink and names it', async () => {
+    it('fills a folder row in the folder ink and writes nothing on it', async () => {
         const folder: TrackRenderModel = { ...track_of('Drums', 0, []), kind: 'folder', height: 26 };
 
         const { handles, rects } = await render([folder], 48);
@@ -2712,7 +2712,7 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(rects_in(rects, palette.folderLane.rgba)).toContainEqual(
             expect.objectContaining({ x1: 0, y1: 0, x2: 1600, y2: 26 })
         );
-        expect(handles.labelFillText).toHaveBeenCalledWith('DRUMS', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
+        expect(handles.labelFillText).not.toHaveBeenCalled();
     });
 
     /** Where a quad sits and how opaque it is. */
@@ -3283,7 +3283,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         ...changes,
     });
 
-    it('writes a muted folder row and then only the hint, once, on the first empty row whose clips play', async () => {
+    it('writes only the hint, once, on the first empty row whose clips play, and nothing on a folder', async () => {
         const { inks } = await frame([
             empty_row(0, { name: 'Drums', kind: 'folder', muted: true }),
             empty_row(1, { name: 'Group', kind: 'bus' }),
@@ -3292,10 +3292,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         ]);
 
         const palette = readTimelinePalette();
-        expect(inks).toEqual([
-            { text: 'MUTED  ·  DRUMS', color: palette.textSecondary.css },
-            { text: 'Drop audio/MIDI here or use Draw tool', color: palette.textTertiary.css },
-        ]);
+        expect(inks).toEqual([{ text: 'Drop audio/MIDI here or use Draw tool', color: palette.textTertiary.css }]);
     });
 
     it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(

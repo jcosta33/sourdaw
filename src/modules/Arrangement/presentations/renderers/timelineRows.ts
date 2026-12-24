@@ -16,15 +16,6 @@ export function findEmptyHintTrackId(tracks: readonly TrackRenderModel[]): strin
     return track?.id ?? null;
 }
 
-/**
- * The words of a row say it is muted, so that colour is not the only sign. They come first, so
- * that fitting a long name into a narrow row never cuts them.
- */
-export function folderRowTitle(track: { name: string; muted: boolean }): string {
-    const mutedPrefix = track.muted ? 'MUTED  ·  ' : '';
-    return `${mutedPrefix}${track.name.toUpperCase()}`;
-}
-
 /** A selected row keeps its ground and is marked by a line along its top and along its bottom. */
 export const SELECTED_ROW_LINE_ALPHA = 0.35;
 export const SELECTED_ROW_LINE_CSS_PX = 1;

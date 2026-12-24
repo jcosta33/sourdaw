@@ -1152,6 +1152,31 @@ describe('buildTimelineRenderModel — clip mapping', () => {
         expect(notes.map((n) => n.pitch)).toEqual([60, 64]);
     });
 
+    it.each([
+        ['builtin-drum-kit', true],
+        ['builtin-synth', false],
+    ])('carries note velocities and marks every clip of a track on %s as drum notes: %s', (type, drum) => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't', name: 'T', kind: 'midi' }),
+                    devices: [{ id: 'd1', name: 'Instrument', type, bypassed: false, parameterValues: {} }],
+                    clips: [clip({ id: 'c1' })],
+                    alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+                    activeAlternativeId: 'alt',
+                    showVariationLanes: true,
+                },
+            ],
+            midiByClip: { c1: [note({ velocity: 37 })] },
+        });
+
+        const track = buildTimelineRenderModel().tracks[0]!;
+
+        expect(track.clips[0]!.midiNotes.map((n) => n.velocity)).toEqual([37]);
+        expect(track.clips[0]!.drumNotes).toBe(drum);
+        expect(track.variationLanes![0]!.clips[0]!.drumNotes).toBe(drum);
+    });
+
     it('marks a clip linked when it is a linked instance or has a parentClipId', () => {
         seedStores({
             tracks: [

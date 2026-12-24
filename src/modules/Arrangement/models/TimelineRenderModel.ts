@@ -60,6 +60,7 @@ export type MiniNoteRenderModel = {
     pitch: number;
     startBeat: number;
     duration: number;
+    velocity: number;
 };
 
 export type ClipRenderModel = {
@@ -71,6 +72,8 @@ export type ClipRenderModel = {
     type: 'audio' | 'midi';
     muted: boolean;
     midiNotes: MiniNoteRenderModel[];
+    /** The notes play a drum instrument, so a closed clip draws them by velocity rather than pitch. */
+    drumNotes?: boolean;
     audioBufferId?: string;
     /** Beats into the audio buffer at which playback starts. Needed by the
      *  waveform renderer so that trimmed or split clips show the correct

@@ -3,7 +3,7 @@ import { countClipLoopPasses } from '#/utils/clipLoopProjection';
 import {
     forEachMidiNoteRect,
     type InlineMidiFrame,
-    type InlineMidiGeometryClip,
+    type InlineMidiTimingClip,
     type MidiNoteLayout,
     type MidiNoteRectStyle,
     type MidiPitchWindow,
@@ -12,15 +12,27 @@ import {
     resolveMidiRowTop,
     visitMidiNoteRect,
 } from './InlineMidiGeometry';
+import { type ClipRenderModel } from './TimelineRenderModel';
 
 /**
  * How a closed clip previews its notes. Notes of one pitch too close together to tell apart are
- * drawn as one flat band, which blends into separate notes as the zoom opens them up. The inline
- * editor and the hit test place every note and do not come through here.
+ * drawn as one flat band, which blends into separate notes as the zoom opens them up. A drum
+ * clip's notes stand on the bottom of the note area, as tall as they are hard. The inline editor
+ * and the hit test place every note by pitch and do not come through here.
  *
  * Everything that decides the picture comes from the notes, the clip's timing and the zoom. The
  * view only limits which loop passes are walked, so scrolling never changes how a run looks.
  */
+
+type PreviewClip = InlineMidiTimingClip & Pick<ClipRenderModel, 'midiNotes' | 'drumNotes'>;
+
+const MAX_VELOCITY = 127;
+/** The shortest a drum note is drawn, so the softest hit still shows. */
+const MIN_DRUM_NOTE_HEIGHT_CSS_PX = 3;
+
+/** How tall a drum note of this velocity stands. `shortest` is in the frame's units. */
+const resolveDrumNoteHeight = (frame: InlineMidiFrame, shortest: number, velocity: number): number =>
+    Math.min(frame.contentHeight, Math.max(shortest, (velocity / MAX_VELOCITY) * frame.contentHeight));
 
 /** Note starts closer than this, in CSS pixels, form a run. */
 const CROWDED_GAP_CSS_PX = 2.5;
@@ -33,7 +45,7 @@ const PITCH_COUNT = 128;
 /** The most loop cycles one pitch walks, the same as the pass cap of `forEachMidiNoteRect`. */
 const MAX_WALKED_CYCLES = 4096;
 
-type Note = InlineMidiGeometryClip['midiNotes'][number];
+type Note = PreviewClip['midiNotes'][number];
 
 /**
  * A note placed in the loop: it starts `start` beats into the clip on its first pass, which is
@@ -53,12 +65,12 @@ export type MidiPreviewStyle = Pick<MidiNoteRectStyle, 'pixelScale' | 'visibleBe
 /** `strength` multiplies the clip's alpha. */
 type ShapeVisitor = (x: number, y: number, width: number, height: number, strength: number) => void;
 
-const sortedByNotes = new WeakMap<InlineMidiGeometryClip['midiNotes'], SortedOnsets>();
+const sortedByNotes = new WeakMap<PreviewClip['midiNotes'], SortedOnsets>();
 
 /** The mean crowded gap of each pitch in CSS pixels, 0 when it has none. Refilled by every call. */
 const crowdedGapByPitch = new Float64Array(PITCH_COUNT);
 
-function sortOnsets(notes: InlineMidiGeometryClip['midiNotes'], loopLength: number, offset: number): readonly Onset[] {
+function sortOnsets(notes: PreviewClip['midiNotes'], loopLength: number, offset: number): readonly Onset[] {
     const cached = sortedByNotes.get(notes);
     if (cached && cached.loopLength === loopLength && cached.offset === offset) {
         return cached.onsets;
@@ -124,6 +136,29 @@ function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: nu
     return { meanGap: count === 0 ? 0 : sum / count, open, longest };
 }
 
+/**
+ * Draws one note where its pitch row puts it, or standing on the bottom for a drum clip, which
+ * passes its shortest note height. A clip whose notes sit on pitch rows passes 0.
+ */
+function visitNoteShape(
+    frame: InlineMidiFrame,
+    shortestDrumNote: number,
+    note: Note,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    strength: number,
+    visit: ShapeVisitor
+): void {
+    if (shortestDrumNote === 0) {
+        visit(x, y, width, height, strength);
+        return;
+    }
+    const bar = resolveDrumNoteHeight(frame, shortestDrumNote, note.velocity);
+    visit(x, frame.contentTop + frame.contentHeight - bar, width, bar, strength);
+}
+
 type Pitch = {
     clip: Clip;
     layout: MidiNoteLayout;
@@ -133,8 +168,36 @@ type Pitch = {
     meanGap: number;
     longest: number;
     devicePixelsPerUnit: number;
+    shortestDrumNote: number;
+    /** The mean height of the pitch's drum notes, which its bands take. */
+    drumBandHeight: number;
     visit: ShapeVisitor;
 };
+
+/** The mean drum height of one pitch's notes, over the same notes `measurePitch` measures. */
+function meanDrumHeight(
+    clip: Clip,
+    onsets: readonly Onset[],
+    from: number,
+    to: number,
+    frame: InlineMidiFrame,
+    shortestDrumNote: number
+): number {
+    if (shortestDrumNote === 0) {
+        return 0;
+    }
+    let sum = 0;
+    let count = 0;
+    for (let index = from; index < to; index++) {
+        const onset = onsets[index]!;
+        if (clip.loopLength === 0 && !isDrawn(clip, onset.note, onset.start)) {
+            continue;
+        }
+        sum += resolveDrumNoteHeight(frame, shortestDrumNote, onset.note.velocity);
+        count += 1;
+    }
+    return count === 0 ? 0 : sum / count;
+}
 
 /** One flat shape from a run's first start to its last start plus the mean gap, on device pixels. */
 function visitBand(pitch: Pitch, noteStrength: number, runStart: number, lastStart: number): void {
@@ -145,9 +208,14 @@ function visitBand(pitch: Pitch, noteStrength: number, runStart: number, lastSta
     const end = Math.min(clip.duration, lastStart + meanGap / clip.cssPixelsPerBeat);
     const left = snap(frame.x + (Math.max(0, runStart) / clip.duration) * frame.width);
     const right = Math.max(left + smallest, snap(frame.x + (end / clip.duration) * frame.width));
-    const rowTop = resolveMidiRowTop(layout, pitch.onsets[pitch.from]!.note.pitch);
+    let rowTop = resolveMidiRowTop(layout, pitch.onsets[pitch.from]!.note.pitch);
+    let rowFoot = rowTop + resolveMidiRowHeight(layout);
+    if (pitch.shortestDrumNote > 0) {
+        rowFoot = frame.contentTop + frame.contentHeight;
+        rowTop = rowFoot - pitch.drumBandHeight;
+    }
     const top = snap(rowTop);
-    const bottom = Math.max(top + smallest, snap(rowTop + resolveMidiRowHeight(layout)));
+    const bottom = Math.max(top + smallest, snap(rowFoot));
     visit(left, top, right - left, bottom - top, BAND_STRENGTH * (1 - noteStrength));
 }
 
@@ -200,7 +268,7 @@ function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreview
 
     const drawNote = (note: Note, relStart: number, strength: number): void => {
         visitMidiNoteRect(layout, note, relStart, (_note, x, y, width, height) => {
-            visit(x, y, width, height, strength);
+            visitNoteShape(layout.frame, pitch.shortestDrumNote, note, x, y, width, height, strength, visit);
         });
     };
 
@@ -263,7 +331,7 @@ function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreview
  * be told apart, by their spacing or their own length. `visibleBeats` are arrangement beats.
  */
 export function forEachMidiPreviewShape(
-    clip: InlineMidiGeometryClip,
+    clip: PreviewClip,
     frame: InlineMidiFrame,
     window: MidiPitchWindow,
     { pixelScale = 1, devicePixelsPerUnit = 1, visibleBeats }: MidiPreviewStyle,
@@ -288,6 +356,8 @@ export function forEachMidiPreviewShape(
         to: visibleBeats.to - clip.startBeat,
     };
 
+    const shortestDrumNote = clip.drumNotes ? MIN_DRUM_NOTE_HEIGHT_CSS_PX * pixelScale : 0;
+
     let crowded = false;
     let from = 0;
     while (from < onsets.length) {
@@ -300,7 +370,20 @@ export function forEachMidiPreviewShape(
         crowdedGapByPitch[pitch] = meanGap;
         if (meanGap > 0) {
             crowded = true;
-            const run = { clip: shape, layout, onsets, from, to, meanGap, longest, devicePixelsPerUnit, visit };
+            const drumBandHeight = meanDrumHeight(shape, onsets, from, to, frame, shortestDrumNote);
+            const run = {
+                clip: shape,
+                layout,
+                onsets,
+                from,
+                to,
+                meanGap,
+                longest,
+                devicePixelsPerUnit,
+                shortestDrumNote,
+                drumBandHeight,
+                visit,
+            };
             const noteStrength = Math.min(Math.max(meanGap - BAND_ONLY_GAP_CSS_PX, 0), 1);
             const long = noteLengthStrength(shape, longest) > 0;
             if (noteStrength === 0 && !open && !long && shape.loopLength > 0) {
@@ -315,7 +398,7 @@ export function forEachMidiPreviewShape(
     // Pitches with room between their notes draw as every note does.
     forEachMidiNoteRect(clip, frame, window, { inline: false, pixelScale, visibleBeats }, (note, x, y, w, h) => {
         if (!crowded || crowdedGapByPitch[note.pitch] === 0) {
-            visit(x, y, w, h, 1);
+            visitNoteShape(frame, shortestDrumNote, note, x, y, w, h, 1, visit);
         }
     });
 }

@@ -13,7 +13,6 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
-    folderRowTitle,
     SELECTED_ROW_LINE_ALPHA,
     SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
@@ -166,16 +165,7 @@ function drawRows(
             batch.rect(0, bottom - dpr, width, bottom, palette.rowLine.rgba);
         }
 
-        if (isFolder) {
-            addLabel(
-                folderRowTitle(track),
-                CLIP_LABEL_FONT,
-                palette.textSecondary.css,
-                10,
-                topCss + track.height / 2 + 4,
-                widthCss - 20
-            );
-        } else if (track.id === hintTrackId) {
+        if (track.id === hintTrackId) {
             const baseline = topCss + track.height / 2 + 4;
             addLabel(EMPTY_TRACK_HINT, CLIP_LABEL_FONT, palette.textTertiary.css, 8, baseline, widthCss - 16);
         }

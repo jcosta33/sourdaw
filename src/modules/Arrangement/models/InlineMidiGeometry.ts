@@ -1,6 +1,6 @@
 import { countClipLoopPasses } from '#/utils/clipLoopProjection';
 
-import { type ClipRenderModel } from './TimelineRenderModel';
+import { type ClipRenderModel, type MiniNoteRenderModel } from './TimelineRenderModel';
 
 /** The clip fields that place its content in time. */
 export type InlineMidiTimingClip = Pick<
@@ -9,7 +9,7 @@ export type InlineMidiTimingClip = Pick<
 >;
 
 /** The clip fields the inline MIDI geometry law reads. */
-export type InlineMidiGeometryClip = InlineMidiTimingClip & Pick<ClipRenderModel, 'midiNotes'>;
+export type InlineMidiGeometryClip = InlineMidiTimingClip & { midiNotes: Omit<MiniNoteRenderModel, 'velocity'>[] };
 
 /** Where a clip's note area sits, in whatever pixel space the caller works in (canvas or content). */
 export type InlineMidiFrame = {
@@ -238,8 +238,10 @@ export const resolveMidiRowTop = ({ frame, window }: MidiNoteLayout, pitch: numb
 export const resolveMidiRowHeight = ({ frame, window, heightInset }: MidiNoteLayout): number =>
     Math.max(1, frame.contentHeight / (window.pitchRange + 1)) - heightInset;
 
-type MidiNoteVisitor = (
-    note: InlineMidiGeometryClip['midiNotes'][number],
+type GeometryNote = InlineMidiGeometryClip['midiNotes'][number];
+
+type MidiNoteVisitor<Note extends GeometryNote> = (
+    note: Note,
     x: number,
     y: number,
     width: number,
@@ -247,11 +249,11 @@ type MidiNoteVisitor = (
 ) => void;
 
 /** Visits the rectangle of a note starting `relStart` beats into the clip, clipped to the clip, if any shows. */
-export const visitMidiNoteRect = (
+export const visitMidiNoteRect = <Note extends GeometryNote>(
     layout: MidiNoteLayout,
-    note: InlineMidiGeometryClip['midiNotes'][number],
+    note: Note,
     relStart: number,
-    visit: MidiNoteVisitor
+    visit: MidiNoteVisitor<Note>
 ): void => {
     const { clipDuration, frame, minWidth } = layout;
     if (relStart >= clipDuration || relStart + note.duration <= 0) {
@@ -274,12 +276,12 @@ export const visitMidiNoteRect = (
  * in iteration order. Scalars rather than objects: a clip can hold very many
  * notes and this runs every frame.
  */
-export const forEachMidiNoteRect = (
-    clip: InlineMidiGeometryClip,
+export const forEachMidiNoteRect = <Note extends GeometryNote>(
+    clip: InlineMidiTimingClip & { midiNotes: Note[] },
     frame: InlineMidiFrame,
     window: MidiPitchWindow,
     style: MidiNoteRectStyle,
-    visit: MidiNoteVisitor
+    visit: MidiNoteVisitor<Note>
 ): void => {
     const clipDuration = clip.endBeat - clip.startBeat;
     if (clipDuration <= 0) {

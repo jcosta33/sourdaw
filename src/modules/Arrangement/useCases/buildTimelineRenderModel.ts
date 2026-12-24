@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { isDrumDevice } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type Preferences } from '#/modules/Preferences/stores';
 import { TRACK_HEIGHT_VALUES } from '#/modules/Preferences/useCases';
@@ -136,6 +137,7 @@ function projectMidiNotes(notes: SourceMidiNotes): ClipRenderModel['midiNotes'] 
             pitch: note.pitch,
             startBeat: note.startBeat,
             duration: note.duration,
+            velocity: note.velocity,
         }));
         miniNotesBySource.set(notes, projected);
     }
@@ -283,6 +285,7 @@ export function buildTimelineRenderModel(
                 }
             }
 
+            const drumNotes = track.devices.some((device) => isDrumDevice(device.type));
             const mappedClips: ClipRenderModel[] = track.clips.map((clip) => {
                 const notes = midiState?.notesByClipId[clip.id] ?? [];
                 return {
@@ -294,6 +297,7 @@ export function buildTimelineRenderModel(
                     type: clip.type,
                     muted: clip.muted,
                     midiNotes: projectMidiNotes(notes),
+                    drumNotes,
                     audioBufferId: clip.audioBufferId,
                     audioProgramme:
                         clip.type === 'audio' && hasAudibleProgramme ? (programmeByClip.get(clip.id) ?? []) : undefined,
@@ -335,6 +339,7 @@ export function buildTimelineRenderModel(
                     type: ghost.type,
                     muted: ghost.muted,
                     midiNotes: projectMidiNotes(midiState?.notesByClipId[ghost.id] ?? []),
+                    drumNotes,
                     audioBufferId: ghost.audioBufferId,
                     loopEnabled: ghost.loopEnabled,
                     loopLength: ghost.loopLength,
@@ -387,6 +392,7 @@ export function buildTimelineRenderModel(
                                       type: clip.type,
                                       muted: clip.muted,
                                       midiNotes: projectMidiNotes(notes),
+                                      drumNotes,
                                       audioBufferId: clip.audioBufferId,
                                       loopEnabled: clip.loopEnabled,
                                       loopLength: clip.loopLength,

@@ -322,7 +322,7 @@ describe('createCanvasRenderer', () => {
         expect(fills.map((entry) => entry.fillStyle)).toEqual([lane.css]);
     });
 
-    it('draws a folder row at its model height in the folder ink, named, also when selected', () => {
+    it('draws a folder row at its model height as empty folder ink, also when selected', () => {
         const tracks = [
             createTestTrack({ id: 't0', index: 0, height: 40 }),
             createTestTrack({ id: 't1', index: 1, height: 40 }),
@@ -335,7 +335,7 @@ describe('createCanvasRenderer', () => {
         const { folderLane } = readTimelinePalette();
         const folderFills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 80 && entry.h === 60);
         expect(folderFills.map((entry) => entry.fillStyle)).toEqual([folderLane.css]);
-        expect(fillTextLog.some((entry) => entry.text === 'DRUMS BUS')).toBe(true);
+        expect(fillTextLog.filter((entry) => /drums bus/iu.test(entry.text))).toEqual([]);
     });
 
     it('culls off-screen clips from drawClip, and draws/highlights take rows only for a matching lane', () => {
@@ -506,7 +506,7 @@ describe('createCanvasRenderer muted rows', () => {
         vi.restoreAllMocks();
     });
 
-    it('says MUTED on a muted folder row in the secondary ink', () => {
+    it('writes nothing on a muted folder row, whose state its header shows', () => {
         applyTimelineTestTokens();
         const { ctx, fillTextLog } = createMockCtx();
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
@@ -521,10 +521,7 @@ describe('createCanvasRenderer muted rows', () => {
             })
         );
 
-        const { textSecondary } = readTimelinePalette();
-        expect(fillTextLog).toEqual([
-            expect.objectContaining({ text: 'MUTED  ·  DRUMS', fillStyle: textSecondary.css }),
-        ]);
+        expect(fillTextLog).toEqual([]);
     });
 
     it('writes only the hint, once, on the first empty row whose clips play, wherever the rows are scrolled', () => {
@@ -545,34 +542,13 @@ describe('createCanvasRenderer muted rows', () => {
         renderer.render(createTestModel({ tracks }));
 
         const { textTertiary } = readTimelinePalette();
-        const hints = () => fillTextLog.filter((entry) => entry.text !== 'DRUMS');
-        expect(hints()).toEqual([
+        expect(fillTextLog).toEqual([
             { fillStyle: textTertiary.css, text: 'Drop audio/MIDI here or use Draw tool', x: 8, y: 104 },
         ]);
 
         // With the hinted row scrolled out of view, the next empty row does not take it over.
         fillTextLog.length = 0;
         renderer.render(createTestModel({ tracks, scrollY: 120 }));
-        expect(hints()).toEqual([]);
-    });
-
-    it('still says MUTED when a long name is cut to fit the row', () => {
-        applyTimelineTestTokens();
-        const { ctx, fillTextLog } = createMockCtx();
-        vi.mocked(ctx.measureText).mockImplementation((text) => ({ width: text.length * 7 }) as TextMetrics);
-        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-            (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext
-        );
-        const renderer = createCanvasRenderer(document.createElement('canvas'));
-        renderer.resize(200, 200);
-        const name = 'Upright piano, second take, close pair';
-
-        renderer.render(
-            createTestModel({ tracks: [createTestTrack({ id: 'f0', index: 0, kind: 'folder', name, muted: true })] })
-        );
-
-        const title = fillTextLog.find((entry) => entry.text.startsWith('MUTED'))?.text;
-        expect(title).toMatch(/^MUTED {2}· {2}UPRIGHT.*…$/);
-        expect(title).not.toContain(name.toUpperCase());
+        expect(fillTextLog).toEqual([]);
     });
 });
