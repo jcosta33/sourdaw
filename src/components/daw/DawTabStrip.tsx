@@ -310,7 +310,12 @@ export const DawTabStrip = <TId extends string>({
         event.preventDefault();
         // The global shortcut layer would otherwise read Home and End as playhead seeks.
         event.stopPropagation();
-        tabs[nextIndex]?.focus();
+        const nextTab = tabs[nextIndex];
+        nextTab?.focus();
+        // Native focus() does not scroll a tab that sits under the arrow, so the strip reveals it here.
+        if (nextTab) {
+            revealTab(scroller, nextTab, fadePx);
+        }
     };
 
     return (

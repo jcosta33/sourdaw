@@ -569,6 +569,20 @@ describe('DawTabStrip reveal on selection', () => {
         // Beta ends at 420; it must clear the 36px fade at 264, so 156px of scroll.
         expect(metrics.scrollLeft).toBe(156);
     });
+
+    it('scrolls a keyboard-focused tab that sits under the arrow clear of it', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Gamma: [320, 420] });
+        renderStrip({ activeId: 'a' });
+        tab('Alpha').focus();
+
+        fireEvent.keyDown(tab('Alpha'), { key: 'ArrowRight' });
+        fireEvent.keyDown(tab('Beta'), { key: 'ArrowRight' });
+
+        expect(tab('Gamma')).toHaveFocus();
+        // Gamma ends at 420; it must clear the 36px fade at 264, so 156px of scroll.
+        expect(metrics.scrollLeft).toBe(156);
+    });
 });
 
 describe('DawTabStrip overflow affordance', () => {
