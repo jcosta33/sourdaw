@@ -1,65 +1,44 @@
 /**
- * Which size band the panel's window is in, for the parts that change place rather than only size.
- * CSS cannot move a part to another place in the page, so the window is measured.
+ * Which width band the panel's window is in, for the two parts that change place rather than only size.
+ * CSS cannot move a part to another place in the page, so the width is measured.
  */
 import { useLayoutEffect, useState } from 'react';
 
-const READOUTS_IN_BODY_BELOW_WIDTH_PX = 640;
-const COMPACT_STATUS_BELOW_WIDTH_PX = 900;
-// Below this the fixed rows leave too little for even one control.
-const TABS_IN_BODY_BELOW_HEIGHT_PX = 240;
+// The measured row spans the window inside its two 1px borders, so each limit is the window's width less 2px.
+const READOUTS_IN_BODY_BELOW_ROW_PX = 640 - 2;
+const COMPACT_STATUS_BELOW_ROW_PX = 900 - 2;
 
-type Bands = {
+type DeviceWindowBands = {
+    /** Goes on the tab row, which is as wide as the window. */
+    rowRef: (element: HTMLElement | null) => void;
     /** Too narrow for the voice count and meters to stay in the tab row. */
     readoutsInBody: boolean;
     /** Too narrow for the title row to spell out the patch's state. */
     compactStatus: boolean;
-    /** Too low for the tab row to stay fixed above the scrolling content. */
-    tabsInBody: boolean;
-};
-
-// Without a window, or before it is laid out, everything counts as wide and high.
-const UNMEASURED: Bands = { readoutsInBody: false, compactStatus: false, tabsInBody: false };
-
-function bandsOf(width: number, height: number): Bands {
-    return {
-        readoutsInBody: width > 0 && width < READOUTS_IN_BODY_BELOW_WIDTH_PX,
-        compactStatus: width > 0 && width < COMPACT_STATUS_BELOW_WIDTH_PX,
-        tabsInBody: height > 0 && height < TABS_IN_BODY_BELOW_HEIGHT_PX,
-    };
-}
-
-function sameBands(first: Bands, second: Bands): boolean {
-    return (
-        first.readoutsInBody === second.readoutsInBody &&
-        first.compactStatus === second.compactStatus &&
-        first.tabsInBody === second.tabsInBody
-    );
-}
-
-type DeviceWindowBands = Bands & {
-    /** Goes on the panel's root, which is what finds the window round it. */
-    panelRef: (element: HTMLElement | null) => void;
 };
 
 export function useDeviceWindowBands(): DeviceWindowBands {
-    const [panel, setPanel] = useState<HTMLElement | null>(null);
-    const [bands, setBands] = useState(UNMEASURED);
+    // State rather than a ref: the window's row mounts what is drawn into it after the panel's first commit.
+    const [row, setRow] = useState<HTMLElement | null>(null);
+    const [rowWidth, setRowWidth] = useState(0);
 
     useLayoutEffect(() => {
-        const deviceWindow = panel?.closest<HTMLElement>('[role="dialog"]');
-        if (!deviceWindow) {
+        if (!row) {
             return undefined;
         }
-        const measure = (): void => {
-            const next = bandsOf(deviceWindow.offsetWidth, deviceWindow.offsetHeight);
-            setBands((current) => (sameBands(current, next) ? current : next));
-        };
+        const measure = (): void => setRowWidth(row.clientWidth);
         measure();
         const observer = new ResizeObserver(measure);
-        observer.observe(deviceWindow);
+        observer.observe(row);
         return () => observer.disconnect();
-    }, [panel]);
+    }, [row]);
 
-    return { panelRef: setPanel, ...bands };
+    // No width means nothing is laid out yet, so the window counts as wide.
+    const narrowerThan = (limit: number): boolean => rowWidth > 0 && rowWidth < limit;
+
+    return {
+        rowRef: setRow,
+        readoutsInBody: narrowerThan(READOUTS_IN_BODY_BELOW_ROW_PX),
+        compactStatus: narrowerThan(COMPACT_STATUS_BELOW_ROW_PX),
+    };
 }

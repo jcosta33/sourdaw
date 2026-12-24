@@ -366,7 +366,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const presetsRef = useRef<HTMLElement>(null);
     const editorRef = useRef<HTMLElement>(null);
     const presetsKeyRef = useRef<HTMLButtonElement>(null);
-    const focusedTabRef = useRef<string | null>(null);
     const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
     const presetsOpen = leftView === 'presets';
     const bands = useDeviceWindowBands();
@@ -653,27 +652,23 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         onStepPreset: loadPreset,
     });
 
-    // One row, drawn either in the window's tab slot or first in the scrolling content.
-    const sectionRow = (
-        <SectionRow
-            inBody={bands.tabsInBody}
-            focusedTabRef={focusedTabRef}
-            deviceId={deviceId}
-            showReadouts={!bands.readoutsInBody}
-            active={section}
-            onChange={showSection}
-            idPrefix={sectionTabIdPrefix}
-            panelId={sectionPanelId}
-        />
-    );
-
     return (
-        <Stack ref={bands.panelRef} className="fermenter-faceplate h-full min-h-0 min-w-0">
+        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
             <PatchHeader
                 patchName={patch.name}
                 modified={modified}
                 compactStatus={bands.compactStatus}
-                tabs={bands.tabsInBody ? null : sectionRow}
+                tabs={
+                    <SectionRow
+                        rowRef={bands.rowRef}
+                        deviceId={deviceId}
+                        showReadouts={!bands.readoutsInBody}
+                        active={section}
+                        onChange={showSection}
+                        idPrefix={sectionTabIdPrefix}
+                        panelId={sectionPanelId}
+                    />
+                }
                 canStepPreset={presetList.canStep}
                 onStepPreset={presetList.stepPreset}
                 presetList={{ keyRef: presetsKeyRef, id: presetsId, open: presetsOpen, onToggle: togglePresets }}
@@ -691,8 +686,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 tabIndex={0}
                 className="@container/editor flex flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
-                {bands.tabsInBody ? sectionRow : null}
-
                 <div className="device-window-content flex min-w-0 shrink-0 grow flex-col">
                     {/* In a narrow window the readouts scroll away with the content rather than take a fixed row. */}
                     {bands.readoutsInBody ? (
