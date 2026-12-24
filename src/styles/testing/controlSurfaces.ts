@@ -6,13 +6,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { createElement, type ReactElement } from 'react';
-
-import { LatchButton } from '#/components/daw/LatchButton';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Button } from '#/components/ui/button';
-import { Slider } from '#/components/ui/slider';
-
 import { stylesheetRules } from './mainStylesheetRules';
 import { readColour, surfaceBackdrops } from './surfaceBackdrops';
 import {
@@ -70,7 +63,7 @@ const TOKEN_STOP =
     /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+(?:[\d.]+(?:px|%)|calc\(100% - [\d.]+px\)))?$/u;
 
 /** The slider cap's line, read from the layer that draws it across the middle of the cap. */
-function sliderCapLine(theme: Theme, face: Element): Painted | undefined {
+export function sliderCapLine(theme: Theme, face: Element): Painted | undefined {
     const token =
         /linear-gradient\(\s*var\(--cap-line-turn, 90deg\),\s*transparent calc\(50% - 0\.5px\),\s*var\((--[\w-]+)\) 0 calc\(50% \+ 0\.5px\),\s*transparent 0\s*\)/u.exec(
             utilityBody('daw-cap')
@@ -390,73 +383,14 @@ export function conicSurfaces(theme: Theme, utility: string): Surface[] {
 }
 
 /** The colour of the pointer line, which a face draws itself or on a pseudo element. */
-function pointerColor(theme: Theme, container: HTMLElement): Painted | undefined {
+export function pointerColor(theme: Theme, container: HTMLElement): Painted | undefined {
     const classes = Array.from(container.querySelectorAll('*'), (element) => Array.from(element.classList)).flat();
     const name = classes.map((className) => /^(?:after:)?bg-(cap-pointer)$/u.exec(className)?.[1]).find(Boolean);
     return name === undefined ? undefined : tokenColor(theme, `--color-${name}`);
 }
 
 /** The colour of a key's label: the first text colour on the face, or on the span inside it. */
-function faceLabelColor(theme: Theme, face: Element): Painted | undefined {
+export function faceLabelColor(theme: Theme, face: Element): Painted | undefined {
     const classes = [face, ...face.querySelectorAll('span')].flatMap((element) => Array.from(element.classList));
     return classes.map((className) => textColor(theme, className, face)).find((painted) => painted !== undefined);
 }
-
-/**
- * A surface utility that is a control face: it carries one known label or pointer, not every text
- * level. Each entry says what is measured on it, so that a face cannot be listed without being measured.
- */
-export type ControlFace = {
-    readonly utility: string;
-    readonly element: () => ReactElement;
-    readonly surfaces: (theme: Theme, face: Element) => Surface[];
-    readonly foreground: (theme: Theme, face: Element, container: HTMLElement) => Painted | undefined;
-    readonly minimum: 3 | 4.5;
-};
-
-const primaryButton = (): ReactElement => createElement(Button, { variant: 'primary' }, 'Play');
-
-export const CONTROL_FACES: readonly ControlFace[] = [
-    {
-        utility: 'daw-key-on',
-        element: () => createElement(LatchButton, { active: true }, 'On'),
-        surfaces: (theme) => [litKeySurface(theme)],
-        foreground: faceLabelColor,
-        minimum: 4.5,
-    },
-    {
-        utility: 'daw-brass',
-        element: primaryButton,
-        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass'),
-        foreground: faceLabelColor,
-        minimum: 4.5,
-    },
-    {
-        utility: 'daw-brass-hover',
-        element: primaryButton,
-        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-hover'),
-        foreground: faceLabelColor,
-        minimum: 4.5,
-    },
-    {
-        utility: 'daw-brass-pressed',
-        element: primaryButton,
-        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-pressed'),
-        foreground: faceLabelColor,
-        minimum: 4.5,
-    },
-    {
-        utility: 'daw-cap',
-        element: () => createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }),
-        surfaces: (theme) => gradientSurfaces(theme, 'daw-cap'),
-        foreground: (theme, face) => sliderCapLine(theme, face),
-        minimum: 3,
-    },
-    {
-        utility: 'daw-knob-cap',
-        element: () => createElement(RotaryKnob, { value: 50, onChange: () => undefined, label: 'Gain' }),
-        surfaces: (theme) => conicSurfaces(theme, 'daw-knob-cap'),
-        foreground: (theme, _face, container) => pointerColor(theme, container),
-        minimum: 3,
-    },
-];

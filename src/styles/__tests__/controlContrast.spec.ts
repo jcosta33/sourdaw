@@ -14,7 +14,6 @@ import { Switch } from '#/components/ui/switch';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
-    CONTROL_FACES,
     gradientSurfaces,
     keyTextColor,
     lampColor,
@@ -28,6 +27,8 @@ import {
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
 import { colorDistance, contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+
+import { CONTROL_FACES } from './controlFaces';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
