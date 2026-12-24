@@ -17,12 +17,15 @@ describe('the amount a macro moves its target by', () => {
         ['ampAttack', 0.006, '+0.006 s'],
         ['warpAmount', 0, '0%'],
         ['stereoWidth', 0.7, '+70%'],
-        ['oscLevel', 0.5, '+0.5'],
+        ['oscLevel', 0.5, '+50%'],
+        ['pulseWidth', 0.25, '+25%'],
+        ['noiseLevel', -0.22, '−22%'],
+        ['grainSpray', 0.5, '+0.5'],
     ])('reads %s %d as %s', (paramId, depth, text) => {
         expect(formatMacroAmount(paramId, depth)).toBe(text);
     });
 
-    it('reads as percent exactly the parameters the panel shows as percent elsewhere', () => {
+    it('reads as percent exactly the parameters marked for it', () => {
         const percent = FERMENTER_PARAMS.filter((param) => param.shownAs === 'percent').map((param) => param.id);
 
         expect(percent.sort()).toEqual(
@@ -40,7 +43,10 @@ describe('the amount a macro moves its target by', () => {
                 'ksBrightness',
                 'ksDamping',
                 'masterGain',
+                'noiseLevel',
+                'oscLevel',
                 'phaserMix',
+                'pulseWidth',
                 'reverbMix',
                 'samplerEnd',
                 'samplerStart',
@@ -55,7 +61,7 @@ describe('the amount a macro moves its target by', () => {
 describe('the field values', () => {
     it('shows the depth signed and with its unit, and the others bare in the same unit', () => {
         expect(formatMacroDepth('warpAmount', 0.275)).toBe('+27.5%');
-        expect(formatMacroDepth('filterCutoff', 5910)).toBe('+5.91 kHz');
+        expect(formatMacroDepth('filterCutoff', 5910)).toBe('+5910 Hz');
         expect(formatMacroValue('warpAmount', 0.42)).toBe('42');
         expect(formatMacroValue('filterCutoff', 6090)).toBe('6090');
         expect(formatMacroValue('compThreshold', -32)).toBe('−32');

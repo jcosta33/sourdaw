@@ -66,15 +66,14 @@ export function formatMacroAmount(paramId: string, depth: number): string {
     return `${signed(shown, roundedDigits(shown, suffix))}${suffix}`;
 }
 
-/** The depth field: written like the amount, but to the last digit, so that it can be edited. */
+/**
+ * The depth field: signed like the amount, but to the last digit and never in thousands, so that a number
+ * typed over the old one is read in the unit that was shown.
+ */
 export function formatMacroDepth(paramId: string, depth: number): string {
     const { scale, suffix } = targetUnit(paramId);
     const shown = shownNumber(depth, scale);
 
-    if (suffix === ' Hz' && Math.abs(shown) >= 1000) {
-        const kilo = shownNumber(shown, 0.001);
-        return `${signed(kilo, String(kilo))} kHz`;
-    }
     return `${signed(shown, String(shown))}${suffix}`;
 }
 

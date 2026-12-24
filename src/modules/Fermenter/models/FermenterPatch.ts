@@ -375,10 +375,19 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     // Oscillator
     { id: 'oscEngine', label: 'Engine', min: 0, max: 6, default: 0, unit: '', step: 1, group: 'osc' },
     { id: 'oscWaveform', label: 'Waveform', min: 0, max: 3, default: 1, unit: '', step: 1, group: 'osc' },
-    { id: 'oscLevel', label: 'Osc Level', min: 0, max: 1, default: 0.8, unit: '', group: 'osc' },
+    { id: 'oscLevel', label: 'Osc Level', min: 0, max: 1, default: 0.8, unit: '', group: 'osc', shownAs: 'percent' },
     { id: 'oscCoarse', label: 'Coarse', min: -24, max: 24, default: 0, unit: 'st', step: 1, group: 'osc' },
     { id: 'oscFine', label: 'Fine', min: -100, max: 100, default: 0, unit: 'ct', group: 'osc' },
-    { id: 'pulseWidth', label: 'Pulse Width', min: 0.05, max: 0.95, default: 0.5, unit: '', group: 'osc' },
+    {
+        id: 'pulseWidth',
+        label: 'Pulse Width',
+        min: 0.05,
+        max: 0.95,
+        default: 0.5,
+        unit: '',
+        group: 'osc',
+        shownAs: 'percent',
+    },
 
     // Unison
     { id: 'unisonVoices', label: 'Unison', min: 1, max: 16, default: 1, unit: '', step: 1, group: 'unison' },
@@ -395,7 +404,7 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     },
 
     // Noise
-    { id: 'noiseLevel', label: 'Noise', min: 0, max: 1, default: 0, unit: '', group: 'noise' },
+    { id: 'noiseLevel', label: 'Noise', min: 0, max: 1, default: 0, unit: '', group: 'noise', shownAs: 'percent' },
     { id: 'noiseColor', label: 'Color', min: 0, max: 2, default: 0, unit: '', step: 1, group: 'noise' },
 
     // Drift

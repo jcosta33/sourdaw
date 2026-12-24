@@ -264,7 +264,7 @@ describe('MacroRig fields', () => {
 
         expect(['Center', 'Depth', 'Min', 'Max'].map((name) => field(name).value)).toEqual([
             '6090',
-            '+5.91 kHz',
+            '+5910 Hz',
             '180',
             '12000',
         ]);
@@ -287,6 +287,17 @@ describe('MacroRig fields', () => {
     });
 
     const WARP_ONLY: FermenterMacroMapping[] = [{ targets: [{ ...OSC_LEVEL_TARGET, target: 'warpAmount' }] }];
+
+    it('reads a number replaced on its own in the Hz depth as that many Hz', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig onMappingsChange={onMappingsChange} />);
+
+        type('Depth', field('Depth').value.replace(/[\d.]+/u, '6'));
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[0]?.targets[0]?.depth).toBe(6);
+        expect(field('Depth')).toHaveValue('+6 Hz');
+    });
 
     it('writes a percentage as its fraction on Enter', () => {
         const onMappingsChange = vi.fn();
