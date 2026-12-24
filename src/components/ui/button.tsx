@@ -110,9 +110,22 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
 /** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
 const SEGMENT_LABEL = 'text-xs font-[450] rounded-md';
 
+/** A device panel's segment lies flat: a quiet fill says it is chosen, and holding it down presses nothing in. */
+const PANEL_SEGMENT_CLASS_NAMES = {
+    selected: 'bg-choice-fill daw-forced-on text-choice',
+    idle: 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice',
+} as const;
+
 /** The looks of `segment` and `row` that depend on whether the button is the selected one. */
-function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
+function selectionClassName(
+    variant: string | null,
+    size: string | null,
+    props: ComponentProps<'button'>
+): string | undefined {
     const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
+    if (variant === 'segment' && size === 'panel-segment') {
+        return cn(SEGMENT_LABEL, selected ? PANEL_SEGMENT_CLASS_NAMES.selected : PANEL_SEGMENT_CLASS_NAMES.idle);
+    }
     if (variant === 'segment') {
         return cn(
             SEGMENT_LABEL,
@@ -158,7 +171,7 @@ function Button({
             data-size={size}
             className={cn(
                 buttonVariants({ variant, size, fullWidth, grow }),
-                selectionClassName(variant, props),
+                selectionClassName(variant, size, props),
                 // After the looks, whose text size would otherwise drop it from the merged classes.
                 size === 'panel-segment' && 'leading-[1.3]',
                 className

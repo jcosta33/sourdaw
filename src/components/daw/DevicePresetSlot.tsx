@@ -4,6 +4,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type DevicePresetSlotProps = ClosedProps<{
     name: string;
@@ -12,12 +14,14 @@ type DevicePresetSlotProps = ClosedProps<{
     previousLabel: string;
     nextLabel: string;
     disabled?: boolean;
+    /** `compact` is for a short name, such as a pattern's. */
+    width?: 'compact';
 }>;
 
 const KEY_CLASS_NAME =
     'grid h-6 w-[26px] shrink-0 place-items-center rounded-micro text-text-tertiary hover:text-text-primary';
 
-/** The preset a device is on, between the keys that step to its neighbours. */
+/** What a device is on, such as a preset or a pattern, between the keys that step to its neighbours. */
 export const DevicePresetSlot = ({
     name,
     onPrevious,
@@ -25,8 +29,16 @@ export const DevicePresetSlot = ({
     previousLabel,
     nextLabel,
     disabled = false,
+    width,
 }: DevicePresetSlotProps): ReactElement => (
-    <div className="daw-recess flex h-7 w-[214px] shrink-0 items-center rounded-sm px-0.5">
+    <div
+        className={cn(
+            'daw-recess flex h-7',
+            width === 'compact' ? 'w-[128px]' : 'w-[214px]',
+            'shrink-0 items-center rounded-sm px-0.5',
+            FORCED_EDGE_CLASS_NAME
+        )}
+    >
         <Button
             type="button"
             variant="bare"

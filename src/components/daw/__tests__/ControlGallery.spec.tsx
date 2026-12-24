@@ -20,7 +20,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(296);
+        expect(rows).toHaveLength(298);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -162,6 +162,17 @@ describe('ControlGallery', () => {
             const keys = within(region('Panel key slot').getByRole('group', { name })).getAllByRole('button');
             expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(Array(3).fill('panel-segment'));
         }
+        for (const name of ['Pattern A1', 'Breakbeat with ghost notes']) {
+            expect(region('Preset slot').getByText(name).parentElement).toHaveClass('w-[128px]');
+        }
+        const packed = region('Panel key slot').getByRole('group', { name: 'Packed panel keys' });
+        expect(within(packed).getAllByRole('button')).toHaveLength(8);
+        expect(packed).toHaveClass('flex-wrap', '*:px-2');
+        const columns = region('Panel key slot').getByRole('group', { name: 'Column panel keys' });
+        expect(within(columns).getAllByRole('button')).toHaveLength(8);
+        expect(columns.style.gridTemplateColumns).toBe(
+            'repeat(auto-fill, minmax(max(min(48px, 100%), 25% - 1.52px), 1fr))'
+        );
         for (const size of ['regular', 'browser', 'panel']) {
             expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
         }

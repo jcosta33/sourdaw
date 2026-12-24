@@ -687,7 +687,8 @@ describe('DawTabStrip panel size', () => {
             expect(tab(name)).not.toHaveClass('before:absolute');
             expect(tab(name)).not.toHaveClass('daw-recess');
         }
-        expect(screen.getByRole('tablist')).toHaveClass('gap-0.5', 'px-2');
+        // 8px in, unless a frame round the strip gives its own inner edge.
+        expect(screen.getByRole('tablist')).toHaveClass('gap-0.5', 'px-[var(--daw-tab-strip-side-padding,8px)]');
     });
 
     it('draws the 26px pressed shape inside the box, pressed in only on the selected tab', () => {
@@ -708,11 +709,15 @@ describe('DawTabStrip panel size', () => {
         expect(tab('Alpha')).toHaveClass(
             'focus-visible:after:absolute',
             'focus-visible:after:inset-0',
-            'focus-visible:after:ring-2',
+            'focus-visible:after:ring-1',
             'focus-visible:after:ring-inset',
             'focus-visible:after:ring-ring',
             'focus-visible:daw-forced-focus'
         );
+        // The box's own ring would show as a second line round the one drawn over it.
+        expect(tab('Alpha')).toHaveClass('focus-visible:ring-0');
+        expect(tab('Alpha')).not.toHaveClass('focus-visible:ring-1');
+        expect(tab('Alpha')).not.toHaveClass('focus-visible:ring-2');
     });
 
     it('draws the foot line under the tabs, and only at this size', () => {
@@ -724,7 +729,7 @@ describe('DawTabStrip panel size', () => {
         rerender({ size: 'browser' });
         expect(row()).not.toHaveClass('border-b');
         expect(row()).not.toHaveClass('shadow-[0_1px_0_var(--color-edge-sheet)]');
-        expect(screen.getByRole('tablist')).not.toHaveClass('px-2');
+        expect(screen.getByRole('tablist')).not.toHaveClass('px-[var(--daw-tab-strip-side-padding,8px)]');
         expect(shape('Alpha')).toBeNull();
     });
 

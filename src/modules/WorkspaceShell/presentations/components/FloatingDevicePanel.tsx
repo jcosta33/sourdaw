@@ -36,6 +36,12 @@ const DEFAULT_SIZE: Size = { width: 1200, height: 760 };
 const MIN_SIZE: Size = { width: 320, height: 160 };
 // The device window's row takes two lines below 640px, which its window's two 1px borders make 642.
 const TWO_LINE_ROW_BELOW_WINDOW_PX = 642;
+// Everything on a device window's inner edge lines up 16px in from the window's outer edge, and 8px in a window
+// narrower than 384px, which has no room to spare. The property is that distance less the window's 1px border.
+// The title row, the tab row and `device-window-content` read it.
+const NARROW_EDGE_BELOW_WINDOW_PX = 384;
+const WIDE_EDGE_CLASS_NAME = '[--device-window-inset:15px]';
+const NARROW_EDGE_CLASS_NAME = '[--device-window-inset:7px]';
 
 function fitGeometry(preferred: DevicePanelGeometry | null, area: Size): DevicePanelGeometry {
     const width = Math.min((preferred ?? DEFAULT_SIZE).width, area.width);
@@ -53,7 +59,6 @@ function fitGeometry(preferred: DevicePanelGeometry | null, area: Size): DeviceP
 type FloatingDevicePanelProps = {
     label: string;
     labelColor: string;
-    borderColor: string;
     /** Turns the title row into the device window's row, which panels can put controls in. */
     deviceColor?: string;
     geometry: DevicePanelGeometry | null;
@@ -366,10 +371,12 @@ function useTitleMovement(
 const FLAT_SHEET_HANDLE =
     'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:after:opacity-100';
 
-// Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the handles that lie over its
-// edges. The queries read inside the window's 1px border, hence 2px less.
+// Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the 5px handles that lie over its
+// edges. At the bottom they clear it whole. At the right a scrollbar's outer 2px lie under it, so that content can
+// end on the window's inner edge: 1px of border, 3px of room, 11px of scrollbar and 1px of padding make 16px.
+// The queries read inside the window's 1px border, hence 2px less.
 const DEVICE_BODY_SCROLLBAR_ROOM =
-    '@max-[1198px]/device-window:mr-[5px] @max-[1198px]/device-window:mb-[5px] [@container_device-window_(height<654px)]:mr-[5px] [@container_device-window_(height<654px)]:mb-[5px]';
+    '@max-[1198px]/device-window:mr-[3px] @max-[1198px]/device-window:mb-[5px] [@container_device-window_(height<654px)]:mr-[3px] [@container_device-window_(height<654px)]:mb-[5px]';
 
 function DevicePanelResizeHandles({
     label,
@@ -435,7 +442,6 @@ function useWorkspaceArea(workspaceRef: RefObject<HTMLDivElement | null>): Size 
 export function FloatingDevicePanel({
     label,
     labelColor,
-    borderColor,
     deviceColor,
     geometry,
     openingPointer,
@@ -453,8 +459,12 @@ export function FloatingDevicePanel({
     // update is applied before the first paint.
     const [presetHost, setPresetHost] = useState<HTMLDivElement | null>(null);
     const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
-    const headerHosts = deviceColor === undefined ? null : { preset: presetHost, actions: actionsHost };
+    const [tabsHost, setTabsHost] = useState<HTMLDivElement | null>(null);
+    const headerHosts = deviceColor === undefined ? null : { preset: presetHost, actions: actionsHost, tabs: tabsHost };
     const bounds = fitGeometry(geometry, area);
+    // No width means the workspace is not measured yet, so the window counts as wide.
+    const narrowerThan = (limit: number): boolean => bounds.width > 0 && bounds.width < limit;
+    const edgeClassName = narrowerThan(NARROW_EDGE_BELOW_WINDOW_PX) ? NARROW_EDGE_CLASS_NAME : WIDE_EDGE_CLASS_NAME;
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
     useOpeningPointerAdmission(dialogRef, openingPointer);
@@ -496,9 +506,10 @@ export function FloatingDevicePanel({
                     }
                 }}
                 // The device window's row and body size themselves against the window.
-                className={`pointer-events-auto absolute isolate focus:outline-none ${borderColor}${
-                    deviceColor === undefined ? '' : ' [container:device-window/size]'
-                }`}
+                className={cn(
+                    'pointer-events-auto absolute isolate focus:outline-none',
+                    deviceColor !== undefined && ['[container:device-window/size]', edgeClassName]
+                )}
             >
                 {deviceColor === undefined ? (
                     <Row
@@ -526,8 +537,7 @@ export function FloatingDevicePanel({
                     </Row>
                 ) : (
                     <DeviceTitleRow
-                        // No width means the workspace is not measured yet, so the window counts as wide.
-                        stacked={bounds.width > 0 && bounds.width < TWO_LINE_ROW_BELOW_WINDOW_PX}
+                        stacked={narrowerThan(TWO_LINE_ROW_BELOW_WINDOW_PX)}
                         label={label}
                         titleId={titleId}
                         deviceColor={deviceColor}
@@ -537,11 +547,23 @@ export function FloatingDevicePanel({
                         onDismiss={dismiss}
                     />
                 )}
+                {deviceColor === undefined ? null : (
+                    // Outside the body, so it stays put and its line runs the full width. The width handle lies
+                    // over its right end, which a tab strip's scroll key has to stay clear of. The window clips at
+                    // its border, so the keys' focus outlines are drawn inside them.
+                    <div
+                        ref={setTabsHost}
+                        data-testid="floating-device-panel-tabs"
+                        className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset"
+                    />
+                )}
                 <div
                     data-testid="floating-device-panel-body"
                     className={cn(
                         'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
-                        deviceColor === undefined ? 'mr-[5px]' : DEVICE_BODY_SCROLLBAR_ROOM
+                        deviceColor === undefined
+                            ? 'mr-[5px]'
+                            : ['[--device-window-width:100cqw]', DEVICE_BODY_SCROLLBAR_ROOM]
                     )}
                 >
                     <DevicePanelHeaderProvider hosts={headerHosts}>{children}</DevicePanelHeaderProvider>

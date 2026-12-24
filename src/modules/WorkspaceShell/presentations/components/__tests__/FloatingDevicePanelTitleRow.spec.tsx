@@ -78,7 +78,6 @@ function Workspace(): ReactElement {
                 <FloatingDevicePanel
                     label="Gluten"
                     labelColor="text-lit"
-                    borderColor="border-lit"
                     deviceColor="var(--color-device-gluten)"
                     otherSurfaceOwnsEscape={() => false}
                     geometry={geometry}
@@ -378,6 +377,14 @@ describe('FloatingDevicePanel device window row', () => {
         );
     });
 
+    it("draws the device's name at weight 500", () => {
+        openEditor();
+        const name = screen.getByText('Gluten');
+
+        expect(name).toHaveClass('font-[500]');
+        expect(name).not.toHaveClass('font-medium');
+    });
+
     it('draws Close as the 28px panel key with a 15px cross', () => {
         openEditor();
         const close = screen.getByRole('button', { name: 'Close Gluten' });
@@ -508,7 +515,6 @@ function renderWindow(children: ReactElement, deviceColor?: string): HTMLElement
         <FloatingDevicePanel
             label="Gluten"
             labelColor="text-lit"
-            borderColor="border-lit"
             deviceColor={deviceColor}
             otherSurfaceOwnsEscape={() => false}
             geometry={null}
@@ -520,6 +526,18 @@ function renderWindow(children: ReactElement, deviceColor?: string): HTMLElement
     );
     return screen.getByRole('dialog', { name: 'Gluten' });
 }
+
+describe('FloatingDevicePanel window edge', () => {
+    it.each([
+        { kind: 'with a device colour', deviceColor: 'var(--color-device-gluten)' },
+        { kind: 'without a device colour', deviceColor: undefined },
+    ])("leaves a window $kind to the sheet's own edge, with no border colour of its own", ({ deviceColor }) => {
+        const dialog = renderWindow(<p>Body</p>, deviceColor);
+
+        expect(dialog).toHaveClass('daw-floating-surface');
+        expect(Array.from(dialog.classList).filter((name) => /(^|:)border(-|$)/.test(name))).toEqual([]);
+    });
+});
 
 describe('FloatingDevicePanel window slots', () => {
     it('leaves the slots in the panel body of a window without a device colour', () => {

@@ -9,6 +9,7 @@ import { DawTabStrip } from './DawTabStrip';
 import { DeviceKnob } from './DeviceKnob';
 
 const SLOT_CHOICES = ['Clean', 'Warm', 'Hard'] as const;
+const COLUMN_CHOICES = ['Sine', 'Saw', 'Square', 'Pulse', 'Noise', 'Sub', 'FM', 'Ring'] as const;
 const DEVICE_KNOB_SIZES = [
     { size: 'panel-xs', name: 'Attack', valueText: '12 ms' },
     { size: 'panel-sm', name: 'Release', valueText: '180 ms' },
@@ -25,6 +26,7 @@ const SELECT_SIZES = ['micro', 'sm', 'panel'] as const;
 
 function PanelKeySlotGallery(): ReactElement {
     const [choice, setChoice] = useState<string>('Clean');
+    const [column, setColumn] = useState<string>('Sine');
     return (
         <GallerySection title="Panel key slot">
             {[false, true].map((fullWidth) => (
@@ -50,6 +52,41 @@ function PanelKeySlotGallery(): ReactElement {
                     </DawKeySlot>
                 </div>
             ))}
+            <div className="w-64">
+                <DawKeySlot size="panel" keepKeyWidths role="group" aria-label="Packed panel keys">
+                    {COLUMN_CHOICES.map((label) => (
+                        <Button
+                            key={label}
+                            variant="segment"
+                            size="panel-segment"
+                            aria-pressed={column === label}
+                            onClick={() => setColumn(label)}
+                        >
+                            {label}
+                        </Button>
+                    ))}
+                </DawKeySlot>
+            </div>
+            <div className="w-64">
+                <DawKeySlot
+                    size="panel"
+                    columns={{ most: 4, minWidth: 48 }}
+                    role="group"
+                    aria-label="Column panel keys"
+                >
+                    {COLUMN_CHOICES.map((label) => (
+                        <Button
+                            key={label}
+                            variant="segment"
+                            size="panel-segment"
+                            aria-pressed={column === label}
+                            onClick={() => setColumn(label)}
+                        >
+                            {label}
+                        </Button>
+                    ))}
+                </DawKeySlot>
+            </div>
         </GallerySection>
     );
 }
