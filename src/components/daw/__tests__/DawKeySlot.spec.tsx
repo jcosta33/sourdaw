@@ -74,7 +74,7 @@ describe('DawKeySlot', () => {
         expect(slot).not.toHaveAttribute('fullwidth');
     });
 
-    it('rims panel keys by 2px and lets them grow from their own widths across the parent', () => {
+    it('rims panel keys 2px above and below and lets them grow from their own widths across the parent', () => {
         render(
             <DawKeySlot role="group" aria-label="Panel" size="panel">
                 Keys
@@ -82,10 +82,63 @@ describe('DawKeySlot', () => {
         );
 
         const slot = screen.getByRole('group', { name: 'Panel' });
-        expect(slot).toHaveClass('flex', 'flex-wrap', 'gap-0.5', 'p-0.5', '*:flex-auto');
+        expect(slot).toHaveClass('flex', 'flex-wrap', 'gap-0.5', 'py-0.5', '*:flex-auto');
         expect(slot).not.toHaveClass('w-fit');
         expect(slot).not.toHaveClass('inline-flex');
         expect(slot).not.toHaveAttribute('size');
+    });
+
+    it.each([
+        { layout: 'grown', props: { size: 'panel' } as const },
+        { layout: 'equal', props: { size: 'panel', fullWidth: true } as const },
+        { layout: 'column', props: { size: 'panel', columns: { most: 4, minWidth: 56 } } as const },
+        { layout: 'packed', props: { size: 'panel', keepKeyWidths: true } as const },
+    ])("brings the end keys of the $layout layout to the slot's edges", ({ props }) => {
+        render(
+            <DawKeySlot role="group" aria-label="Edges" {...props}>
+                Keys
+            </DawKeySlot>
+        );
+
+        const sidePadding = Array.from(screen.getByRole('group', { name: 'Edges' }).classList).filter((name) =>
+            /^p[xlr]?-/u.test(name)
+        );
+        expect(sidePadding).toEqual([]);
+    });
+
+    it('packs keys at their own widths, wrapping, with the side padding of a list row', () => {
+        render(
+            <DawKeySlot role="group" aria-label="Categories" size="panel" keepKeyWidths>
+                Keys
+            </DawKeySlot>
+        );
+
+        const slot = screen.getByRole('group', { name: 'Categories' });
+        expect(slot).toHaveClass('flex', 'flex-wrap', 'gap-0.5', 'py-0.5', '*:px-2');
+        expect(slot).not.toHaveClass('*:flex-auto');
+        expect(slot).not.toHaveClass('justify-center');
+        expect(slot).not.toHaveClass('grid');
+        expect(slot).not.toHaveAttribute('keepkeywidths');
+        expect(slot).not.toHaveAttribute('style');
+    });
+
+    it('keeps key widths only at the panel size, and never with another layout', () => {
+        render(
+            <>
+                {/* @ts-expect-error keeping key widths comes with the panel size */}
+                <DawKeySlot keepKeyWidths>a</DawKeySlot>
+                {/* @ts-expect-error full width stretches the keys */}
+                <DawKeySlot size="panel" fullWidth keepKeyWidths>
+                    b
+                </DawKeySlot>
+                {/* @ts-expect-error columns set the key widths */}
+                <DawKeySlot size="panel" keepKeyWidths columns={{ most: 4, minWidth: 56 }}>
+                    c
+                </DawKeySlot>
+            </>
+        );
+
+        expect(screen.getByText('c')).toBeInTheDocument();
     });
 
     it('keeps the equal columns of a full-width panel slot inside the same rim', () => {
@@ -96,7 +149,7 @@ describe('DawKeySlot', () => {
         );
 
         const slot = screen.getByRole('group', { name: 'Equal' });
-        expect(slot).toHaveClass('grid', 'w-full', 'auto-cols-fr', 'grid-flow-col', 'gap-0.5', 'p-0.5');
+        expect(slot).toHaveClass('grid', 'w-full', 'auto-cols-fr', 'grid-flow-col', 'gap-0.5', 'py-0.5');
         expect(slot).not.toHaveClass('*:flex-auto');
     });
 
@@ -122,7 +175,7 @@ describe('DawKeySlot', () => {
 
         const slot = screen.getByRole('group', { name: 'Columns' });
         expect(slot.style.gridTemplateColumns).toBe(template);
-        expect(slot).toHaveClass('grid', 'w-full', 'gap-0.5', 'p-0.5');
+        expect(slot).toHaveClass('grid', 'w-full', 'gap-0.5', 'py-0.5');
         expect(slot).not.toHaveClass('flex-wrap');
         expect(slot).not.toHaveClass('*:flex-auto');
         expect(slot).not.toHaveClass('grid-flow-col');
