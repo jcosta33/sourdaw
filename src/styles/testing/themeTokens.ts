@@ -134,6 +134,12 @@ function fromOklab([level, green, blue]: readonly [number, number, number]): str
     return `#${channels.join('')}`;
 }
 
+/** The OKLCH hue of a colour, in degrees. */
+export function hueOf(hex: string): number {
+    const [, a, b] = oklab(hex);
+    return (Math.atan2(b, a) * 180) / Math.PI;
+}
+
 /** Euclidean OKLab distance, times 100. */
 export function colorDistance(first: string, second: string): number {
     const [firstL, firstA, firstB] = oklab(first);
