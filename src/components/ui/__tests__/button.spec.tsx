@@ -68,6 +68,27 @@ describe('Button', () => {
         }
     );
 
+    // A dot would push the icon of a small key off centre, so these take the line, and only while on.
+    it.each(
+        (['icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+            (['default', 'ghost'] as const).flatMap((variant) =>
+                [false, true].map((pressed) => ({ size, variant, pressed }))
+            )
+        )
+    )('gives a $variant $size key no dot and a line only while on (on: $pressed)', ({ size, variant, pressed }) => {
+        render(
+            <Button type="button" variant={variant} size={size} aria-pressed={pressed} aria-label="Loop">
+                <svg />
+            </Button>
+        );
+        const button = screen.getByRole('button', { name: 'Loop', pressed });
+
+        expect(button).not.toHaveClass('daw-lamp', 'daw-lamp-over', 'daw-lamp-line');
+        expect(button.className).not.toMatch(/(?:^|\s)daw-lamp/u);
+        // The one rule that draws the line waits for the pressed state.
+        expect(button).toHaveClass('aria-pressed:daw-lamp-line');
+    });
+
     it('should forward an explicit menuitem role', () => {
         render(
             <Button type="button" variant="bare" size="bare" role="menuitem">

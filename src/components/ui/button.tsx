@@ -15,7 +15,7 @@ const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const QUIET_KEY = `text-text-secondary hover:text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
-/** A key too small for a lamp dot carries the line while it is on. */
+/** A key with no room for a lamp dot beside its icon carries the line while it is on. */
 const ON_LINE =
     'aria-pressed:daw-lamp-line [&[role=switch][aria-checked=true]]:daw-lamp-line [&[role=checkbox][aria-checked=true]]:daw-lamp-line';
 
@@ -66,9 +66,9 @@ const buttonVariants = cva(
             { variant: [...KEY_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...KEY_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: [...KEY_VARIANTS], size: 'lg', class: 'px-[25px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'lg', 'icon-wide'], class: 'daw-lamp' },
+            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'lg'], class: 'daw-lamp' },
             { variant: [...LAMP_VARIANTS], size: ['icon', 'icon-lg'], class: 'daw-lamp-over' },
-            { variant: [...LAMP_VARIANTS], size: ['icon-xs', 'icon-sm'], class: ON_LINE },
+            { variant: [...LAMP_VARIANTS], size: ['icon-xs', 'icon-sm', 'icon-wide'], class: ON_LINE },
         ],
         defaultVariants: {
             variant: 'default',

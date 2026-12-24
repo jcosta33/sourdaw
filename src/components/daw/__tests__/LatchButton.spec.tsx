@@ -74,8 +74,6 @@ describe('LatchButton — meaning of the light', () => {
         ['lg', 'daw-lamp'],
         ['transport', 'daw-lamp-over'],
         ['transport-toggle', 'daw-lamp-over'],
-        ['icon', 'aria-pressed:daw-lamp-line'],
-        ['icon-sm', 'aria-pressed:daw-lamp-line'],
     ] as const)('gives a %s lit latch its lamp whether it is on or off', (size, lamp) => {
         const { rerender } = render(<LatchButton size={size}>Key</LatchButton>);
         const btn = screen.getByRole('button', { name: 'Key' });
@@ -87,6 +85,22 @@ describe('LatchButton — meaning of the light', () => {
             </LatchButton>
         );
         expect(btn).toHaveClass(lamp);
+        expect(btn.querySelector('span')).toHaveClass('text-text-primary');
+    });
+
+    // PRE and POST in a send announce no pressed state, and the line is still their mark.
+    it.each(['icon', 'icon-sm'] as const)('gives a %s lit latch the line while it is on', (size) => {
+        const { rerender } = render(<LatchButton size={size}>Key</LatchButton>);
+        const btn = screen.getByRole('button', { name: 'Key' });
+        expect(btn).not.toHaveAttribute('aria-pressed');
+        expect(btn.className).not.toContain('daw-lamp');
+
+        rerender(
+            <LatchButton size={size} active>
+                Key
+            </LatchButton>
+        );
+        expect(btn).toHaveClass('daw-lamp-line');
         expect(btn.querySelector('span')).toHaveClass('text-text-primary');
     });
 
