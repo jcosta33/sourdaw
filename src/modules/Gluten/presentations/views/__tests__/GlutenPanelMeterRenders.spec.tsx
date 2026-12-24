@@ -5,7 +5,24 @@ import { glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stor
 import { reductionY } from '../../helpers/glutenLevelHistory';
 import { GlutenPanel } from '../GlutenPanel';
 
-const renders = vi.hoisted(() => ({ panel: 0, curve: 0 }));
+const renders = vi.hoisted(() => ({ panel: 0, curve: 0, knobRow: 0 }));
+
+// The row calls no hook of its own, and the compiler skips its plain calls, so a profiler counts its renders.
+vi.mock('../GlutenKnobRow', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../GlutenKnobRow')>();
+    const { Profiler } = await import('react');
+    const GlutenKnobRow: typeof original.GlutenKnobRow = (props) => (
+        <Profiler
+            id="knob-row"
+            onRender={() => {
+                renders.knobRow += 1;
+            }}
+        >
+            <original.GlutenKnobRow {...props} />
+        </Profiler>
+    );
+    return { GlutenKnobRow };
+});
 
 // A hook runs on every render of its component, so counting its calls counts those renders. The panel is
 // the one reader of the track list here, and the curve the one user of the threshold drag.
@@ -47,7 +64,7 @@ describe('GlutenPanel meter ticks', () => {
         glutenMeterStore.set({});
     });
 
-    it('redraws the readings, the dot and the history, and neither the panel nor the curve', () => {
+    it('redraws the readings, the dot and the history, and not the panel, the curve or the knob row', () => {
         let now = 16_000;
         let frames: FrameRequestCallback[] = [];
         const runFrames = (): void => {
@@ -65,6 +82,7 @@ describe('GlutenPanel meter ticks', () => {
         const before = { ...renders };
         expect(before.panel).toBeGreaterThan(0);
         expect(before.curve).toBeGreaterThan(0);
+        expect(before.knobRow).toBeGreaterThan(0);
 
         for (const tick of TICKS) {
             // Far enough apart that no two ticks share a point of the history.
