@@ -414,7 +414,10 @@ describe('createCanvasRenderer', () => {
             expect(Math.max(...boxes.map((box) => box.bottom))).toBeLessThanOrEqual(40 + height);
             expect(boxes.every((box) => box.bottom > box.top)).toBe(true);
             const named = fillTextLog.filter((entry) => entry.text.startsWith('Take '));
-            expect(named).toHaveLength((height - 2) / count >= 14 ? count : 0);
+            // A name shows where its row holds it and starts under the 18 px the clip's name takes.
+            const rowHeight = Math.min(16, (height - 2) / count);
+            const shown = takes.filter((_take, index) => rowHeight >= 14 && height - rowHeight * (index + 1) - 2 >= 18);
+            expect(named).toHaveLength(shown.length);
         });
     });
 

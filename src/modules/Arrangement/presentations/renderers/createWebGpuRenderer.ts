@@ -14,11 +14,11 @@ import {
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
     getRowStacking,
-    MIN_NAMED_TAKE_ROW_HEIGHT,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_FOOT_GAP,
     takeBoxHeight,
+    takeNameShows,
     takeRowHeight,
 } from './timelineRows';
 import {
@@ -233,7 +233,8 @@ function drawTakeLanes(
     const perBeat = model.pixelsPerBeat * dpr;
 
     for (const { lane, trackTop, trackBottom } of getVisibleTakeLanes(model, size)) {
-        const rowHeight = takeRowHeight((trackBottom - trackTop) / dpr, lane.takes.length);
+        const laneHeight = (trackBottom - trackTop) / dpr;
+        const rowHeight = takeRowHeight(laneHeight, lane.takes.length);
         // A box under a device pixel can fall between pixel centres and not be drawn at all.
         const boxHeight = Math.max(1, takeBoxHeight(rowHeight) * dpr);
         // Border lines no thicker than the box, which keeps them inside it.
@@ -251,7 +252,7 @@ function drawTakeLanes(
             batch.rect(left, bottom - line, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
             batch.rect(left, top, left + dpr, bottom, ink, TAKE_BORDER_ALPHA[state]);
             batch.rect(right - dpr, top, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
-            if (rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT) {
+            if (takeNameShows(laneHeight, rowHeight, index)) {
                 addLabel(
                     take.name,
                     WEBGPU_LABEL_FONT,

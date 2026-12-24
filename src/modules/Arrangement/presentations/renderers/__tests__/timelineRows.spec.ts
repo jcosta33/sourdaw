@@ -8,6 +8,7 @@ import {
     forEachBodySegment,
     getRowStacking,
     takeBoxHeight,
+    takeNameShows,
     takeRowHeight,
 } from '../timelineRows';
 
@@ -31,6 +32,25 @@ describe('takeRowHeight', () => {
     it('keeps the box of a row thinner than a pixel from turning inside out', () => {
         expect(takeBoxHeight(16)).toBe(15);
         expect(takeBoxHeight(takeRowHeight(25, 40))).toBeGreaterThan(0);
+    });
+});
+
+describe('takeNameShows', () => {
+    const named = (laneHeight: number, takes: number) =>
+        Array.from({ length: takes }, (_unused, index) =>
+            takeNameShows(laneHeight, takeRowHeight(laneHeight, takes), index)
+        );
+
+    it.each([
+        // The clip name's band ends 18 px down the lane.
+        { laneHeight: 40, takes: 2, shown: [true, false] },
+        { laneHeight: 30, takes: 1, shown: [false] },
+        { laneHeight: 36, takes: 1, shown: [true] },
+        { laneHeight: 80, takes: 3, shown: [true, true, true] },
+        // Rows too thin for text of their own.
+        { laneHeight: 40, takes: 3, shown: [false, false, false] },
+    ])('names the takes of a $laneHeight px lane with $takes below the clip name', ({ laneHeight, takes, shown }) => {
+        expect(named(laneHeight, takes)).toEqual(shown);
     });
 });
 

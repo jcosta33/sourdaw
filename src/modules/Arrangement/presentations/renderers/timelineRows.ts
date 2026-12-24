@@ -8,6 +8,7 @@ import {
 import { getTrackEligibility } from '../../stores/trackEligibility';
 
 import { CLIP_GAP_CSS_PX } from './clipAppearance';
+import { CLIP_LABEL_BASELINE_CSS_PX, CLIP_LABEL_DESCENT_CSS_PX } from './clipLabel';
 
 export const EMPTY_TRACK_HINT = 'Drop audio/MIDI here or use Draw tool';
 
@@ -26,11 +27,19 @@ const TAKE_ROW_HEIGHT = 16;
 /** The space takes leave above the foot of their lane. */
 export const TAKE_FOOT_GAP = 2;
 /** The shortest take row that still holds its name. */
-export const MIN_NAMED_TAKE_ROW_HEIGHT = 14;
+const MIN_NAMED_TAKE_ROW_HEIGHT = 14;
+/** Where the band of a clip's name ends, down from the top of its row. */
+const CLIP_NAME_BAND_BOTTOM = CLIP_LABEL_BASELINE_CSS_PX + CLIP_LABEL_DESCENT_CSS_PX;
 
 /** The height of each of a lane's take rows: a full row, or less where that many would leave the lane. */
 export function takeRowHeight(laneHeight: number, takeCount: number): number {
     return Math.min(TAKE_ROW_HEIGHT, (laneHeight - TAKE_FOOT_GAP) / takeCount);
+}
+
+/** Whether take `index`, counted up from the foot of the lane, can show its name clear of a clip's. */
+export function takeNameShows(laneHeight: number, rowHeight: number, index: number): boolean {
+    const rowTop = laneHeight - TAKE_FOOT_GAP - rowHeight * (index + 1);
+    return rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT && rowTop >= CLIP_NAME_BAND_BOTTOM;
 }
 
 /** The height of the box in a take row: a pixel under it, or half of a row too thin to spare one. */

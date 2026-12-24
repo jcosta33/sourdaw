@@ -2927,7 +2927,12 @@ describe('createWebGpuRenderer frame composition', () => {
                 expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
                 expect(drawn.every((rect) => rect.y2 > rect.y1)).toBe(true);
                 const named = handles.labelFillText.mock.calls.filter(([text]) => String(text).startsWith('Take '));
-                expect(named.length > 0).toBe((height - 2) / count >= 14);
+                // A name shows where its row holds it and starts under the 18 px the clip's name takes.
+                const rowHeight = Math.min(16, (height - 2) / count);
+                const shown = takes.filter(
+                    (_take, index) => rowHeight >= 14 && height - rowHeight * (index + 1) - 2 >= 18
+                );
+                expect(named).toHaveLength(shown.length);
             });
         });
 

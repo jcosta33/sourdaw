@@ -19,11 +19,11 @@ import {
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
     getRowStacking,
-    MIN_NAMED_TAKE_ROW_HEIGHT,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_FOOT_GAP,
     takeBoxHeight,
+    takeNameShows,
     takeRowHeight,
 } from './timelineRows';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
@@ -337,7 +337,7 @@ function drawTakeLanes(
             ctx.strokeRect(x + side, y + line / 2, w - side * 2, boxHeight - line);
             ctx.globalAlpha = 1;
 
-            if (rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT) {
+            if (takeNameShows(h, rowHeight, index)) {
                 fillLaneText(ctx, take.name, palette.textSecondary.css, x + 2, y + 12, w - 4);
             }
         }
