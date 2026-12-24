@@ -98,7 +98,8 @@ describe('DeviceKnob', () => {
         expect(knob()).not.toHaveAttribute('aria-disabled');
         for (const text of ['Ratio', '4.0:1']) {
             expect(screen.getByText(text)).toHaveClass('text-text-tertiary');
-            expect(screen.getByText(text)).not.toHaveClass('text-text-primary', 'opacity-45');
+            expect(screen.getByText(text)).not.toHaveClass('text-text-primary');
+            expect(screen.getByText(text)).not.toHaveClass('opacity-45');
         }
         expect(knob().parentElement).not.toHaveClass('opacity-45');
     });
