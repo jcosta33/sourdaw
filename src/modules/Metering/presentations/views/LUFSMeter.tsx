@@ -389,7 +389,14 @@ export const LUFSMeter = ({
                     <div ref={boxRef} className="min-h-0 flex-1">
                         {meterCanvas}
                     </div>
-                    <ScreenReadout value={integratedText} />
+                    <ScreenReadout
+                        value={
+                            <>
+                                <span className="sr-only">Integrated </span>
+                                {integratedText}
+                            </>
+                        }
+                    />
                 </Stack>
             </ScreenFrame>
         </Stack>

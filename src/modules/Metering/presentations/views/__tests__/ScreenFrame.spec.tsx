@@ -15,7 +15,7 @@ describe('ScreenFrame', () => {
         expect(screen.getByText('body')).toHaveClass('shadow-elevation-inset');
     });
 
-    it('drops its own shadow when any ancestor is a daw-display-surface', () => {
+    it('carries the class that drops its shadow inside a daw-display-surface', () => {
         render(<ScreenFrame>body</ScreenFrame>);
         expect(screen.getByText('body')).toHaveClass(nestedInDisplaySurface);
     });

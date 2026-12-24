@@ -363,10 +363,12 @@ describe('LUFSMeter — readout inside the screen', () => {
         expect(value.className).toContain('text-[var(--color-screen-label)]');
     });
 
-    it('shows the value alone, centred under the bars, by default', () => {
+    it('centres the value under the bars and names it for screen readers only, by default', () => {
         render(<LUFSMeter />);
-        expect(screen.queryByText('Integrated')).toBeNull();
-        expect(screen.getByText('-∞ LUFS').parentElement).toHaveClass('justify-center');
+        const value = screen.getByText('-∞ LUFS');
+        expect(value.parentElement).toHaveClass('justify-center');
+        expect(screen.getByText('Integrated')).toHaveClass('sr-only');
+        expect(value.textContent).toBe('Integrated -∞ LUFS');
     });
 
     it('beside puts the Integrated label and value to the right of the bars, in the screen', () => {
