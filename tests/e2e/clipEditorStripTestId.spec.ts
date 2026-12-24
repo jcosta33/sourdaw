@@ -93,7 +93,6 @@ test.describe('Clip editor strip beside long names', () => {
 
         const stripBox = await boxOf(strip);
         const keyHeight = (await boxOf(keys.first())).height;
-        console.log(`strip height without overflow ${heightWithoutOverflow}, with overflow ${stripBox.height}`);
         expect(stripBox.height).toBe(heightWithoutOverflow);
         expect(stripBox.height).toBeLessThan(2 * keyHeight);
         expectInside(await boxOf(page.getByTestId('toggle-automation-tray-button')), stripBox);
