@@ -76,7 +76,8 @@ describe('the Gluten preset list', () => {
     it('prints a row as its name, settings with a minus sign, and category', () => {
         const list = renderOpenList();
 
-        expect(row(list, /Bus Glue/)).toHaveTextContent('Bus GlueVCA · 4.0:1 · −18.0 dBbus');
+        const presets = within(list).getByRole('group', { name: 'Factory presets' });
+        expect(row(presets, /Bus Glue/)).toHaveTextContent('Bus GlueVCA · 4.0:1 · −18.0 dBbus');
     });
 
     it('marks only the current preset and scrolls the list down to it when it opens', async () => {

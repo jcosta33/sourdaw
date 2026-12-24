@@ -89,7 +89,11 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                     ))}
                 </DawKeySlot>
                 {filteredPresets.length > 0 ? (
-                    <div className="relative grid min-h-0 grid-cols-[minmax(0,1fr)_auto_auto] content-start gap-x-3 overflow-y-auto">
+                    <div
+                        role="group"
+                        aria-label="Factory presets"
+                        className="relative grid min-h-0 grid-cols-[minmax(0,1fr)_auto_auto] content-start gap-x-3 overflow-y-auto"
+                    >
                         {filteredPresets.map((preset) => {
                             const current = preset.patch.name === presetName;
                             return (
