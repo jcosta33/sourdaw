@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { PAD_LIGHT_REST } from '#/modules/Toaster/presentations/components/padLight';
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
 import {
@@ -17,6 +16,21 @@ import {
 } from '../testing/themeTokens';
 
 const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(/\s+/gu, ' ');
+
+/** The strength of a pad's resting light, read from its source: a spec out here may not import a module's internals. */
+function restingLight(): number {
+    const source = readFileSync(
+        resolve(process.cwd(), 'src/modules/Toaster/presentations/components/padLight.ts'),
+        'utf8'
+    );
+    const value = /export const PAD_LIGHT_REST = ([\d.]+);/u.exec(source)?.[1];
+    if (value === undefined) {
+        throw new Error('padLight.ts declares no PAD_LIGHT_REST');
+    }
+    return Number(value);
+}
+
+const PAD_LIGHT_REST = restingLight();
 
 // The mixes the arithmetic below repeats. A changed one would leave these cases measuring a colour nobody sees.
 const DECLARED = [

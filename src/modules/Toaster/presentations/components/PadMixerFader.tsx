@@ -40,6 +40,10 @@ export const PadMixerFader = ({ padName, volume, muted, onVolume, startDrag }: P
             aria-valuenow={percent}
             aria-valuetext={`${percent}%`}
             onKeyDown={(event) => {
+                // With Cmd, Ctrl or Alt held the key is the app's shortcut.
+                if (event.metaKey || event.ctrlKey || event.altKey) {
+                    return;
+                }
                 const next = volumeForKey(event.key, event.shiftKey, volume);
                 if (next !== null) {
                     event.preventDefault();

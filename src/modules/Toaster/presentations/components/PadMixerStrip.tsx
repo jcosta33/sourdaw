@@ -14,7 +14,8 @@ import { type StartFaderDrag } from './useFaderDrag';
 
 // Drawn 19 by 18. The pseudo element makes 24 by 24 to hit: each key reaches 4px outward and 1px into the
 // 2px between them, so the two areas meet and never overlap.
-const KEY_CLASS_NAME = 'h-[18px] w-[19px] rounded-micro font-[450] after:-inset-y-[3px]';
+// Under forced colours a key has a border, which the areas make up for in `main.css`.
+const KEY_CLASS_NAME = 'toaster-strip-key h-[18px] w-[19px] rounded-micro font-[450] after:-inset-y-[3px]';
 
 type PadMixerStripProps = {
     pad: PadState;
@@ -31,6 +32,7 @@ function StripKeys({ pad, onParam }: Pick<PadMixerStripProps, 'pad' | 'onParam'>
                 active={pad.muted}
                 variant="mute"
                 size="icon-sm"
+                data-strip-key="mute"
                 aria-label={`Mute ${pad.name}`}
                 aria-pressed={pad.muted}
                 title={`Mute ${pad.name}`}
@@ -43,6 +45,7 @@ function StripKeys({ pad, onParam }: Pick<PadMixerStripProps, 'pad' | 'onParam'>
                 active={pad.soloed}
                 variant="solo"
                 size="icon-sm"
+                data-strip-key="solo"
                 aria-label={`Solo ${pad.name}`}
                 aria-pressed={pad.soloed}
                 title={`Solo ${pad.name}`}

@@ -28,4 +28,10 @@ describe('a Toaster pattern step under forced colours', () => {
     it("fills the chosen pad's row name", () => {
         expect(forced(".toaster-row-name[aria-pressed='true']").get('background')).toBe('Highlight');
     });
+
+    it("rings a focused chosen pad's row name in the text colour of its fill", () => {
+        expect(forced(".toaster-row-name[aria-pressed='true']:focus-visible").get('outline-color')).toBe(
+            'HighlightText'
+        );
+    });
 });
