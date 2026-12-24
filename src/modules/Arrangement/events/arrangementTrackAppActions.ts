@@ -169,7 +169,7 @@ export type ArrangementTrackAppAction =
           type: 'removeTrack';
           payload: {
               trackId: string;
-              expectedKind?: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+              expectedKind?: TrackKind;
               expectedMuted?: boolean;
               expectedClipIds?: readonly string[];
               expectedAlternativeClipIds?: readonly string[];
@@ -465,6 +465,14 @@ export type ArrangementTrackAppAction =
     | { type: 'assignToVca'; payload: { trackId: string; vcaGroupId: string } }
     | { type: 'removeFromVca'; payload: { trackId: string } }
     | { type: 'setVcaGain'; payload: { vcaGroupId: string; gain?: number; gainDb?: number; deltaDb?: number } }
+    | {
+          type: 'setTrackVca';
+          payload: {
+              trackId: string;
+              vcaTrackId: string | null;
+              expectedVcaTrackId?: string | null;
+          };
+      }
     | {
           /** Internal inverse only: conditionally restores the fields touched by one
            *  legacy VCA action. This is not a canonical/user/AI VCA action and is absent

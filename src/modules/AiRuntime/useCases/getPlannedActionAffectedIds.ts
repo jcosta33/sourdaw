@@ -466,6 +466,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     setVcaGain: unaffected,
     restoreLegacyVcaState: unaffected,
     setMidiOutput: unaffected,
+    setTrackVca: unaffected,
     clearMidiOutput: unaffected,
     restoreMidiOutput: unaffected,
     addNotes: unaffected,

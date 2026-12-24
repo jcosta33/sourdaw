@@ -320,6 +320,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     setVcaGain: noSupportPath,
     restoreLegacyVcaState: noSupportPath,
     setMidiOutput: noSupportPath,
+    setTrackVca: noSupportPath,
     clearMidiOutput: noSupportPath,
     restoreMidiOutput: noSupportPath,
     addNotes: noSupportPath,

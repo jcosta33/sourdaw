@@ -312,6 +312,7 @@ export const automationReferenceByActionType: {
     setVcaGain: automationReferenceRules.namesLaneOrContent,
     restoreLegacyVcaState: automationReferenceRules.namesLaneOrContent,
     setMidiOutput: automationReferenceRules.namesLaneOrContent,
+    setTrackVca: automationReferenceRules.namesLaneOrContent,
     clearMidiOutput: automationReferenceRules.namesLaneOrContent,
     restoreMidiOutput: automationReferenceRules.namesLaneOrContent,
     addNotes: automationReferenceRules.namesLaneOrContent,

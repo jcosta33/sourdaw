@@ -338,6 +338,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     setVcaGain: replayRoute,
     restoreLegacyVcaState: replayRoute,
     setMidiOutput: replayRoute,
+    setTrackVca: replayRoute,
     clearMidiOutput: replayRoute,
     restoreMidiOutput: replayRoute,
     addNotes: replayRoute,

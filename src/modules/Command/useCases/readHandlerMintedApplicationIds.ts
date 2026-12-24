@@ -367,6 +367,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setVcaGain: noHandlerMintedIds,
     restoreLegacyVcaState: noHandlerMintedIds,
     setMidiOutput: noHandlerMintedIds,
+    setTrackVca: noHandlerMintedIds,
     clearMidiOutput: noHandlerMintedIds,
     restoreMidiOutput: noHandlerMintedIds,
     addNotes: noHandlerMintedIds,

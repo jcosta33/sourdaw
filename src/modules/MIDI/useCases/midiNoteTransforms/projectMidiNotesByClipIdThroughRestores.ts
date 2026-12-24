@@ -506,6 +506,7 @@ const notesProjectionByActionType: {
     setVcaGain: noNotesProjection,
     restoreLegacyVcaState: noNotesProjection,
     setMidiOutput: noNotesProjection,
+    setTrackVca: noNotesProjection,
     clearMidiOutput: noNotesProjection,
     restoreMidiOutput: noNotesProjection,
     addNotes: projectNotes,

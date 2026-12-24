@@ -5,6 +5,13 @@ import { updateTrack } from '../../useCases/updateTrack';
 
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
+function isVcaMidiRoute(
+    track: { readonly kind: string } | null | undefined,
+    destination: { readonly kind: string } | null | undefined
+): boolean {
+    return track?.kind === 'vca' || destination?.kind === 'vca';
+}
+
 /**
  * Inverse of `setMidiOutput` and `clearMidiOutput`, guarded against a newer routing
  * change. Only ever dispatched as an inverse or redo action (with `skipUndo`) from the
@@ -15,7 +22,11 @@ export const handleRestoreMidiOutput = createHandler<'restoreMidiOutput'>({
     canReapplyAfterDivergence: () => true,
     validate: (action, context) => {
         const track = readPlannedDisplayTrack(action.payload.trackId, context);
-        if (track === null) {
+        let destination;
+        if (action.payload.replacement !== null) {
+            destination = readPlannedDisplayTrack(action.payload.replacement, context);
+        }
+        if (track === null || isVcaMidiRoute(track, destination)) {
             return false;
         }
         let plannedMidiOutputTrackId = track.midiOutputTrackId;
@@ -31,8 +42,13 @@ export const handleRestoreMidiOutput = createHandler<'restoreMidiOutput'>({
         return plannedMidiOutputTrackId === action.payload.expected;
     },
     execute: (action) => {
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track || track.midiOutputTrackId !== action.payload.expected) {
+        const tracks = getTrackStoreState()?.tracks;
+        const track = tracks?.find((candidate) => candidate.id === action.payload.trackId);
+        let destination;
+        if (action.payload.replacement !== null) {
+            destination = tracks?.find((candidate) => candidate.id === action.payload.replacement);
+        }
+        if (!track || isVcaMidiRoute(track, destination) || track.midiOutputTrackId !== action.payload.expected) {
             return { status: 'conflict' };
         }
         if (track.midiOutputTrackId === action.payload.replacement) {
@@ -43,9 +59,16 @@ export const handleRestoreMidiOutput = createHandler<'restoreMidiOutput'>({
     },
     describe: () => ({ label: 'Restore MIDI output routing', inverseAction: null }),
     isNoop: (action) => {
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        const tracks = getTrackStoreState()?.tracks;
+        const track = tracks?.find((candidate) => candidate.id === action.payload.trackId);
+        let destination;
+        if (action.payload.replacement !== null) {
+            destination = tracks?.find((candidate) => candidate.id === action.payload.replacement);
+        }
+        if (!track || isVcaMidiRoute(track, destination)) {
+            return false;
+        }
         return (
-            track !== undefined &&
             track.midiOutputTrackId === action.payload.expected &&
             track.midiOutputTrackId === action.payload.replacement
         );

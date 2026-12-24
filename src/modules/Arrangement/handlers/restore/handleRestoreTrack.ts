@@ -21,6 +21,7 @@ import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdF
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
 import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
+import { applySoloLogic } from '../../useCases/toggleTrackState/applySoloLogic';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
@@ -144,6 +145,9 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
+                if (restored.track.kind === 'vca' && (restored.track.muted || restored.track.soloed)) {
+                    effects.push(() => applySoloLogic());
+                }
                 effects.push(
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
@@ -179,6 +183,9 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                             ensureBusStrip(committedTrack.id);
                         }
                     });
+                }
+                if (committedTrack.kind === 'vca' && (committedTrack.muted || committedTrack.soloed)) {
+                    effects.push(() => applySoloLogic());
                 }
                 for (const patch of routingPatches) {
                     if (committedState.tracks.some((track) => track.id === patch.trackId)) {
@@ -350,5 +357,9 @@ function restoreStateMatches(
         presentTrackIds,
         occupiedClipIds,
         resolvePatchTargetRouting: (trackId) => getPlannedTrackState(context, trackId) ?? undefined,
+        resolvePatchTargetVcaGroupId: (trackId) => {
+            const planned = getPlannedTrackState(context, trackId);
+            return planned ? (planned.vcaGroupId ?? null) : undefined;
+        },
     });
 }

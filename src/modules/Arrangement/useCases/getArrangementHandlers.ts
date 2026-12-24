@@ -133,6 +133,7 @@ import { handleAssignToVca } from '../handlers/vca/handleAssignToVca';
 import { handleCreateVcaGroup } from '../handlers/vca/handleCreateVcaGroup';
 import { handleRemoveFromVca } from '../handlers/vca/handleRemoveFromVca';
 import { handleRestoreLegacyVcaState } from '../handlers/vca/handleRestoreLegacyVcaState';
+import { handleSetTrackVca } from '../handlers/vca/handleSetTrackVca';
 import { handleSetVcaGain } from '../handlers/vca/handleSetVcaGain';
 
 /**
@@ -239,6 +240,7 @@ export function getArrangementHandlers() {
         assignToVca: handleAssignToVca,
         removeFromVca: handleRemoveFromVca,
         setVcaGain: handleSetVcaGain,
+        setTrackVca: handleSetTrackVca,
         restoreLegacyVcaState: handleRestoreLegacyVcaState,
         enableWarping: handleEnableWarping,
         setClipWarpState: handleSetClipWarpState,

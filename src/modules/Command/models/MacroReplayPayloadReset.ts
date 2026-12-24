@@ -375,6 +375,7 @@ export const macroReplayPayloadResetByActionType: {
     setVcaGain: keepRecordedPayload,
     restoreLegacyVcaState: keepRecordedPayload,
     setMidiOutput: keepRecordedPayload,
+    setTrackVca: keepRecordedPayload,
     clearMidiOutput: keepRecordedPayload,
     restoreMidiOutput: keepRecordedPayload,
     addNotes: keepRecordedPayload,

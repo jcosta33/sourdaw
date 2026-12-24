@@ -474,6 +474,7 @@ const addActionSourceOwnersByActionType: {
     setVcaGain: addNoOwners,
     restoreLegacyVcaState: addNoOwners,
     setMidiOutput: addNoOwners,
+    setTrackVca: addNoOwners,
     clearMidiOutput: addNoOwners,
     restoreMidiOutput: addNoOwners,
     addNotes: addNoOwners,

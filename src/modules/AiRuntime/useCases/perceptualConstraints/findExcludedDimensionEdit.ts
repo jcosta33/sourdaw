@@ -479,6 +479,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     setVcaGain: readEffectDeclaredEdits,
     restoreLegacyVcaState: readEffectDeclaredEdits,
     setMidiOutput: readEffectDeclaredEdits,
+    setTrackVca: readEffectDeclaredEdits,
     clearMidiOutput: readEffectDeclaredEdits,
     restoreMidiOutput: readEffectDeclaredEdits,
     addNotes: readEffectDeclaredEdits,

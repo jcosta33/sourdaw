@@ -355,6 +355,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     setVcaGain: noUnprojectedWrite,
     restoreLegacyVcaState: noUnprojectedWrite,
     setMidiOutput: noUnprojectedWrite,
+    setTrackVca: noUnprojectedWrite,
     clearMidiOutput: noUnprojectedWrite,
     restoreMidiOutput: noUnprojectedWrite,
     addNotes: noUnprojectedWrite,
