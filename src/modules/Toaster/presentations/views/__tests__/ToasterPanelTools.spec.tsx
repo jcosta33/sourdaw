@@ -246,6 +246,49 @@ describe('Toaster footer tools', () => {
         expect(mocks.setMorphPosition.mock.calls).toEqual([[DEVICE_ID, 0.1]]);
     });
 
+    it('raises no alert when an arrow repeats before the first write has landed', async () => {
+        // As the real write does: each waits for the one before, and refuses a position already there.
+        let tail: Promise<unknown> = Promise.resolve();
+        mocks.setMorphPosition.mockImplementation((deviceId, position) => {
+            const write = tail.then(() => {
+                if (toasterStore.value?.[deviceId]?.kit.morph?.position === position) {
+                    return false;
+                }
+                updateKit(deviceId, { morph: { enabled: false, targetPatternId: 'B1', position } });
+                return true;
+            });
+            tail = write;
+            return write;
+        });
+        renderPanel();
+        addMorphTarget();
+        const position = screen.getByRole('spinbutton', { name: 'Morph position' });
+
+        await act(async () => {
+            fireEvent.keyDown(position, { key: 'ArrowUp' });
+            fireEvent.keyDown(position, { key: 'ArrowUp' });
+        });
+
+        expect(mocks.setMorphPosition.mock.calls).toEqual([
+            [DEVICE_ID, 0.01],
+            [DEVICE_ID, 0.01],
+        ]);
+        expect(position).toHaveValue('1%');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('raises an alert when a morph position write is refused', async () => {
+        mocks.setMorphPosition.mockResolvedValue(false);
+        renderPanel();
+        addMorphTarget();
+
+        await act(async () => {
+            fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Morph position' }), { key: 'ArrowUp' });
+        });
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not change morph position.');
+    });
+
     it('shows the written morph position again after the panel is mounted anew', () => {
         mocks.setMorphPosition.mockImplementation(async (deviceId, position) => {
             updateKit(deviceId, { morph: { enabled: false, targetPatternId: 'B1', position } });
