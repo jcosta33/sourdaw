@@ -18,7 +18,7 @@ import { timelineViewStore, type TimelineViewState } from '../../stores/timeline
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
 import { useThemeRevision } from '../hooks/useThemeRevision';
 
-import { isSameRulerBeat, RULER_NUMBER_INSET, type RulerFlag } from './rulerFlagLayout';
+import { type BarNumber, isSameRulerBeat, RULER_NUMBER_INSET, type RulerFlag } from './rulerFlagLayout';
 import { RulerMarkerFlags } from './RulerMarkerFlags';
 import { RulerPlayhead } from './RulerPlayhead';
 import { getRulerFont } from './rulerText';
@@ -58,8 +58,8 @@ const readRulerInk = (): RulerInk => ({
 const isStyled = (ink: RulerInk): boolean => !Object.values(ink).includes(UNSTYLED_TOKEN_COLOR);
 
 /**
- * A full-height line and a number at each numbered bar, and the marker names. A flag moves its own
- * bar's number right of its cloth. Names are drawn here to share the numbers' baseline.
+ * A full-height line and a number at each numbered bar, and the marker names, each where the flag
+ * layout put it. Names are drawn here to share the numbers' baseline.
  */
 function drawNumberedBars(
     ctx: CanvasRenderingContext2D,
@@ -67,7 +67,7 @@ function drawNumberedBars(
     viewportStartBeat: number,
     pixelsPerBeat: number,
     ink: RulerInk,
-    flags: readonly RulerFlag[],
+    { flags, barNumbers }: { flags: readonly RulerFlag[]; barNumbers: readonly BarNumber[] },
     height: number,
     dpr: number
 ): void {
@@ -78,12 +78,16 @@ function drawNumberedBars(
 
     for (const { bar, startBeat } of getNumberedBars(grid, pixelsPerBeat)) {
         const barX = (startBeat - viewportStartBeat) * pixelsPerBeat;
-        const flag = flags.find(({ beat, numberX }) => numberX !== null && isSameRulerBeat(beat, startBeat));
+        const placed = barNumbers.find((candidate) => isSameRulerBeat(candidate.startBeat, startBeat));
+        // A bar past the laid out span has no flag to make way for.
+        const numberX = placed ? placed.x : barX + RULER_NUMBER_INSET;
         ctx.fillStyle = ink.barLine;
         // On a whole device pixel, where the grid rules the same bar below.
         ctx.fillRect(Math.round(barX * dpr) / dpr, 0, 1, height);
-        ctx.fillStyle = ink.label;
-        ctx.fillText(String(bar), flag?.numberX ?? barX + RULER_NUMBER_INSET, baseline);
+        if (numberX !== null) {
+            ctx.fillStyle = ink.label;
+            ctx.fillText(String(bar), numberX, baseline);
+        }
     }
 
     ctx.font = getRulerFont('name');
@@ -204,7 +208,7 @@ export const BeatRulerBar = ({
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink, markerFlags.flags, h, dpr);
+        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink, markerFlags, h, dpr);
     };
 
     const setCanvas = (el: HTMLCanvasElement | null) => {

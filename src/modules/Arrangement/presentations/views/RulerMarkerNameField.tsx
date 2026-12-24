@@ -15,7 +15,8 @@ const keepFromRuler = (event: SyntheticEvent): void => {
 };
 
 export const RulerMarkerNameField = ({ name, left, onDone }: RulerMarkerNameFieldProps): ReactElement => {
-    const [draft, setDraft] = useState(name);
+    /** Null until typed in, so that an untouched field follows the name and writes nothing. */
+    const [draft, setDraft] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     // The blur that follows Enter or Escape must not end the edit a second time.
     const doneRef = useRef(false);
@@ -40,7 +41,8 @@ export const RulerMarkerNameField = ({ name, left, onDone }: RulerMarkerNameFiel
             aria-label="Marker name"
             className="pointer-events-auto absolute top-1 z-10 h-[18px] w-36 bg-surface-base px-1 text-[11px]"
             style={{ left }}
-            value={draft}
+            dir="auto"
+            value={draft ?? name}
             onChange={(event) => setDraft(event.target.value)}
             onBlur={() => finish(draft, false)}
             onPointerDown={keepFromRuler}
@@ -48,7 +50,8 @@ export const RulerMarkerNameField = ({ name, left, onDone }: RulerMarkerNameFiel
             onDoubleClick={keepFromRuler}
             onContextMenu={keepFromRuler}
             onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== 'Escape') {
+                // While an input method composes, these keys are its own.
+                if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) {
                     return;
                 }
                 event.preventDefault();

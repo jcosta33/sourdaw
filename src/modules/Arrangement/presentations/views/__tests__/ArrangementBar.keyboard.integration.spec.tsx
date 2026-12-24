@@ -306,6 +306,23 @@ describe('section bar against the real shortcut listener and action path', () =>
         expect(selectedClips()).toEqual([]);
     });
 
+    it('writes nothing for an untouched name field, though the section was renamed meanwhile', async () => {
+        render(<Host />);
+        await press(focusSection('Verse'), 'Enter');
+        const field = screen.getByRole('textbox', { name: 'Section name' });
+        const state = markerStore.value!;
+        const sections = state.sections.map((candidate) =>
+            candidate.id === 'sec-2' ? { ...candidate, name: 'Bridge' } : candidate
+        );
+        await act(async () => markerStore.set({ ...state, sections }));
+        expect(field).toHaveValue('Bridge');
+
+        await press(field, 'Enter');
+
+        expect(section('Bridge')).toHaveFocus();
+        expect(undoSteps()).toBe(0);
+    });
+
     it('renames on Enter in the field and returns focus to the section', async () => {
         render(<Host />);
         await press(focusSection('Verse'), 'Enter');

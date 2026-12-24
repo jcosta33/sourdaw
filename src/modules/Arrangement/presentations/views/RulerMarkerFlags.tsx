@@ -30,6 +30,8 @@ import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 /** Room left beside a flag scrolled into view. */
 const REVEAL_MARGIN_PX = 24;
 const FLAG_REACH_PX = RULER_POLE_WIDTH + RULER_CLOTH_WIDTH;
+/** The width the name field's `w-36` gives it. */
+const NAME_FIELD_WIDTH = 144;
 
 type RulerMarkerFlagsProps = {
     /** How far below the ruler's top the flags' own layout starts; their poles still reach its foot. */
@@ -295,7 +297,10 @@ export const RulerMarkerFlags = ({
                                 {isNaming ? (
                                     <RulerMarkerNameField
                                         name={marker.name}
-                                        left={Math.max(0, flag.poleX + FLAG_REACH_PX)}
+                                        left={Math.max(
+                                            0,
+                                            Math.min(flag.poleX + FLAG_REACH_PX, viewWidth - NAME_FIELD_WIDTH)
+                                        )}
                                         onDone={(name, returnFocus) => finishRename(marker, name, returnFocus)}
                                     />
                                 ) : null}
@@ -308,6 +313,11 @@ export const RulerMarkerFlags = ({
             {menu ? (
                 <RulerMarkerMenu
                     menu={menu}
+                    markerColor={
+                        menu.kind === 'marker'
+                            ? markers.find((marker) => marker.id === menu.markerId)?.color
+                            : undefined
+                    }
                     onClose={() => model.setMenu(null)}
                     onAdd={addMarkerAt}
                     onRename={model.startRename}

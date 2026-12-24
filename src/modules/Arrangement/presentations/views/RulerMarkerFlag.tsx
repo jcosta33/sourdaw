@@ -30,7 +30,7 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
                 aria-hidden="true"
                 data-testid="marker-pole"
                 className={cn(
-                    'absolute bottom-0 top-[7px]',
+                    'absolute bottom-0 top-[7px] forced-colors:bg-[CanvasText]',
                     flag.tint === null
                         ? 'bg-text-secondary/40'
                         : 'bg-[color-mix(in_oklab,var(--flag-ink)_40%,transparent)]'
@@ -41,8 +41,8 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
             <button
                 type="button"
                 className={cn(
-                    'pointer-events-auto absolute top-1.5 block h-4 cursor-grab rounded-micro p-0 outline-none',
-                    'focus-visible:ring-1 focus-visible:ring-border-focus/70 active:cursor-grabbing',
+                    'pointer-events-auto absolute top-1.5 block h-4 cursor-grab rounded-micro p-0 outline-hidden',
+                    'focus-visible:ring-1 focus-visible:ring-border-focus active:cursor-grabbing',
                     flag.tint === null ? 'text-text-secondary' : 'text-[color:var(--flag-ink)]'
                 )}
                 style={{ left: hitLeft, width: HIT_WIDTH }}
@@ -53,7 +53,7 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
                 <span
                     aria-hidden="true"
                     data-testid="marker-cloth"
-                    className="absolute top-px h-1.5 bg-current [clip-path:polygon(0_0,100%_0,65%_50%,100%_100%,0_100%)]"
+                    className="absolute top-px h-1.5 bg-current [clip-path:polygon(0_0,100%_0,65%_50%,100%_100%,0_100%)] forced-colors:bg-[CanvasText]"
                     style={{ left: HIT_LEFT_OF_POLE + RULER_POLE_WIDTH, width: RULER_CLOTH_WIDTH }}
                 />
                 {flag.nameSpan ? (

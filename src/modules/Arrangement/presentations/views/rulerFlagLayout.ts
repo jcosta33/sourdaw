@@ -17,6 +17,8 @@ const SAME_BEAT = 1e-6;
 /** The colours a marker is given when nobody picks one: a new marker's, and a project template's. */
 const DEFAULT_MARKER_COLORS: ReadonlySet<string> = new Set([MARKER_COLOR_PRESETS[0], MARKER_COLOR_PRESETS[4]]);
 
+export const isDefaultMarkerColor = (color: string): boolean => DEFAULT_MARKER_COLORS.has(color);
+
 export type RulerTextKind = 'name' | 'number';
 
 export type NumberedBar = { bar: number; startBeat: number };
@@ -28,8 +30,6 @@ export type RulerFlag = {
     /** Null for a default flag, which stays neutral. */
     tint: string | null;
     poleX: number;
-    /** Where the number of the bar this flag stands on is drawn, right of its cloth. */
-    numberX: number | null;
     /** The name after the number or the cloth; null where it does not fit whole. */
     nameSpan: { x: number; width: number } | null;
 };
@@ -51,7 +51,7 @@ type RulerFlagsInput = {
     measureText: (text: string, kind: RulerTextKind) => number;
 };
 
-type PlacedMarker = { marker: Marker; poleX: number; endsBeat: boolean };
+type PlacedMarker = { marker: Marker; poleX: number };
 
 /** Markers in beat order; a later one on the same beat stands a cloth's width to the right. */
 function placePoles(markers: readonly Marker[], pixelsPerBeat: number, scrollX: number): PlacedMarker[] {
@@ -60,14 +60,43 @@ function placePoles(markers: readonly Marker[], pixelsPerBeat: number, scrollX: 
 
     return sorted.map((marker, index) => {
         const previous = sorted[index - 1];
-        const next = sorted[index + 1];
         stacked = previous && isSameRulerBeat(previous.beat, marker.beat) ? stacked + 1 : 0;
 
-        return {
-            marker,
-            poleX: marker.beat * pixelsPerBeat - scrollX + stacked * RULER_CLOTH_WIDTH,
-            endsBeat: !next || !isSameRulerBeat(next.beat, marker.beat),
-        };
+        return { marker, poleX: marker.beat * pixelsPerBeat - scrollX + stacked * RULER_CLOTH_WIDTH };
+    });
+}
+
+/** A numbered bar with the place of its number; null where the flags leave it no room. */
+export type BarNumber = NumberedBar & { x: number | null; width: number };
+
+/**
+ * Each number stands beside its bar line unless a pole or a cloth would be drawn over it. It then
+ * moves right past what crosses it, and is left out if that would take it to the next bar line.
+ */
+function placeBarNumbers(
+    numberedBars: readonly NumberedBar[],
+    placed: readonly PlacedMarker[],
+    { pixelsPerBeat, scrollX, measureText }: Pick<RulerFlagsInput, 'pixelsPerBeat' | 'scrollX' | 'measureText'>
+): BarNumber[] {
+    // Left to right, so each flag passed can only push the number on towards a later one.
+    const poles = placed.map(({ poleX }) => poleX).toSorted((first, second) => first - second);
+
+    return numberedBars.map((numbered, index) => {
+        const besideLine = numbered.startBeat * pixelsPerBeat - scrollX + RULER_NUMBER_INSET;
+        const width = measureText(String(numbered.bar), 'number');
+
+        let x = besideLine;
+        for (const poleX of poles) {
+            const clothEnd = poleX + RULER_POLE_WIDTH + RULER_CLOTH_WIDTH;
+            if (poleX < x + width && clothEnd > x) {
+                x = clothEnd + CLOTH_GAP;
+            }
+        }
+
+        const nextBar = numberedBars[index + 1];
+        const nextLineX = nextBar ? nextBar.startBeat * pixelsPerBeat - scrollX : Infinity;
+        const isCrowdedOut = x !== besideLine && x + width > nextLineX;
+        return { ...numbered, x: isCrowdedOut ? null : x, width };
     });
 }
 
@@ -81,68 +110,59 @@ export function getRulerFlags({
     viewWidth,
     activeId,
     measureText,
-}: RulerFlagsInput): { flags: RulerFlag[]; tabStopId: string | null } {
+}: RulerFlagsInput): { flags: RulerFlag[]; barNumbers: BarNumber[]; tabStopId: string | null } {
     const placed = placePoles(markers, pixelsPerBeat, scrollX);
+    const barNumbers = placeBarNumbers(numberedBars, placed, { pixelsPerBeat, scrollX, measureText });
     const isInView = ({ poleX }: PlacedMarker): boolean =>
         poleX + RULER_POLE_WIDTH + RULER_CLOTH_WIDTH >= 0 && poleX <= viewWidth;
     const active = placed.find(({ marker }) => marker.id === activeId);
     const tabStopId = (active ?? placed.find(isInView) ?? placed[0])?.marker.id ?? null;
 
-    /** How far right a number moved by an earlier flag reaches. */
-    let takenUpTo = -Infinity;
     const flags: RulerFlag[] = [];
 
     for (const [index, entry] of placed.entries()) {
-        const { marker, poleX, endsBeat } = entry;
+        const { marker, poleX } = entry;
         if (!isInView(entry) && marker.id !== tabStopId) {
             continue;
         }
 
         const clothEnd = poleX + RULER_POLE_WIDTH + RULER_CLOTH_WIDTH;
-        const ownBar = numberedBars.find((bar) => isSameRulerBeat(bar.startBeat, marker.beat));
-        let numberX: number | null = null;
-        let nameX = clothEnd + CLOTH_GAP;
-        if (ownBar && endsBeat) {
-            numberX = clothEnd + CLOTH_GAP;
-            nameX = numberX + measureText(String(ownBar.bar), 'number') + NAME_CLEARANCE;
-        }
+        // A number standing right after the cloth comes before the name.
+        const followed = barNumbers.find(({ x }) => x !== null && x >= clothEnd && x <= clothEnd + CLOTH_GAP);
+        const nameX =
+            followed && followed.x !== null ? followed.x + followed.width + NAME_CLEARANCE : clothEnd + CLOTH_GAP;
 
         const width = Math.ceil(measureText(marker.name, 'name'));
         const nameRight = nameX + width;
         const nextPoleX = placed[index + 1]?.poleX ?? Infinity;
-        const meetsBar = numberedBars.some((bar) => {
-            if (isSameRulerBeat(bar.startBeat, marker.beat)) {
+        const meetsBar = barNumbers.some((number) => {
+            if (number === followed) {
                 return false;
             }
-            const barX = bar.startBeat * pixelsPerBeat - scrollX;
-            const numberRight = barX + RULER_NUMBER_INSET + measureText(String(bar.bar), 'number');
-            return barX < nameRight + NAME_CLEARANCE && numberRight + NAME_CLEARANCE > nameX;
+            const barX = number.startBeat * pixelsPerBeat - scrollX;
+            // The flag's own bar line runs under its pole; only the number can be in the way.
+            const left = isSameRulerBeat(number.startBeat, marker.beat) ? number.x : barX;
+            if (left === null) {
+                return false;
+            }
+            const right = number.x === null ? barX : number.x + number.width;
+            return left < nameRight + NAME_CLEARANCE && right + NAME_CLEARANCE > nameX;
         });
         // The section band above already shows this name at this place.
         const repeatsSectionName = sections.some(
             (section) => isSameRulerBeat(section.startBeat, marker.beat) && section.name === marker.name
         );
-        const fitsWhole =
-            nameX >= 0 &&
-            nameRight <= viewWidth &&
-            nameRight <= nextPoleX - NAME_CLEARANCE &&
-            nameX >= takenUpTo + NAME_CLEARANCE &&
-            !meetsBar;
-
-        if (ownBar && numberX !== null) {
-            takenUpTo = numberX + measureText(String(ownBar.bar), 'number');
-        }
+        const fitsWhole = nameX >= 0 && nameRight <= viewWidth && nameRight <= nextPoleX - NAME_CLEARANCE && !meetsBar;
 
         flags.push({
             id: marker.id,
             beat: marker.beat,
             name: marker.name,
-            tint: DEFAULT_MARKER_COLORS.has(marker.color) ? null : marker.color,
+            tint: isDefaultMarkerColor(marker.color) ? null : marker.color,
             poleX,
-            numberX,
             nameSpan: fitsWhole && !repeatsSectionName ? { x: nameX, width } : null,
         });
     }
 
-    return { flags, tabStopId };
+    return { flags, barNumbers, tabStopId };
 }

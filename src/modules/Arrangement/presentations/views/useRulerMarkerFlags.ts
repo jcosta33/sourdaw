@@ -90,7 +90,7 @@ export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter 
                   }),
                   pixelsPerBeat
               );
-    const { flags, tabStopId } = getRulerFlags({
+    const { flags, barNumbers, tabStopId } = getRulerFlags({
         markers: shownMarkers,
         sections,
         numberedBars,
@@ -105,6 +105,7 @@ export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter 
         markers,
         // The name being edited gives way to its field, on the canvas too.
         flags: flags.map((flag) => (flag.id === editingId ? { ...flag, nameSpan: null } : flag)),
+        barNumbers,
         tabStopId,
         viewWidth,
         drag,

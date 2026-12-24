@@ -36,15 +36,17 @@ const flagsOf = (input: Layout) => layOut(input).flags;
 describe('getRulerFlags', () => {
     it('puts the number right of the cloth and the name after the number on a numbered bar', () => {
         // Beat 8 at 20px: pole 160, cloth to 168, bar 3 at 171, a 7px number and 4px before the name.
-        expect(flagsOf({ markers: [marker('Verse', 8)] })).toMatchObject([
-            { poleX: 160, numberX: 171, nameSpan: { x: 182, width: 30 } },
-        ]);
+        const { flags, barNumbers } = layOut({ markers: [marker('Verse', 8)] });
+
+        expect(flags).toMatchObject([{ poleX: 160, nameSpan: { x: 182, width: 30 } }]);
+        expect(barNumbers[2]).toMatchObject({ bar: 3, x: 171 });
     });
 
     it('stands the name right after the cloth on a bar without a number', () => {
-        expect(flagsOf({ markers: [marker('Verse', 9)] })).toMatchObject([
-            { poleX: 180, numberX: null, nameSpan: { x: 191, width: 30 } },
-        ]);
+        const { flags, barNumbers } = layOut({ markers: [marker('Verse', 9)] });
+
+        expect(flags).toMatchObject([{ poleX: 180, nameSpan: { x: 191, width: 30 } }]);
+        expect(barNumbers.map(({ x }) => x)).toEqual(bars.map(({ startBeat }) => startBeat * 20 + 5));
     });
 
     it.each([
@@ -66,12 +68,13 @@ describe('getRulerFlags', () => {
     });
 
     it('stands the later of two flags on one beat a cloth to the right, and names it alone', () => {
-        const flags = flagsOf({ markers: [marker('One', 8), marker('Two', 8)] });
+        const { flags, barNumbers } = layOut({ markers: [marker('One', 8), marker('Two', 8)] });
 
         expect(flags).toMatchObject([
-            { id: 'One', poleX: 160, numberX: null, nameSpan: null },
-            { id: 'Two', poleX: 167, numberX: 178, nameSpan: { x: 189, width: 18 } },
+            { id: 'One', poleX: 160, nameSpan: null },
+            { id: 'Two', poleX: 167, nameSpan: { x: 189, width: 18 } },
         ]);
+        expect(barNumbers[2]?.x).toBe(178);
     });
 
     it('lays flags out in beat order, whatever the array order', () => {
@@ -119,5 +122,37 @@ describe('getRulerFlags', () => {
         });
 
         expect(flags.map((flag) => flag.tint)).toEqual([null, null, MARKER_COLOR_PRESETS[5]]);
+    });
+});
+
+describe('bar numbers beside flags that do not stand on their bar', () => {
+    // At 12px a beat every other bar is numbered: bar 11 starts at 480px, bar 13 at 576px.
+    const numbered = Array.from({ length: 7 }, (_, index) => ({ bar: index * 2 + 1, startBeat: index * 8 }));
+    const numberOf = (beats: number[]) =>
+        layOut({
+            markers: beats.map((beat) => marker(`m${beat}`, beat)),
+            numberedBars: numbered,
+            pixelsPerBeat: 12,
+        }).barNumbers.find((number) => number.bar === 11)?.x;
+
+    it.each([
+        { spot: 'no flag', beats: [], x: 485 },
+        { spot: 'a cloth ending short of it', beats: [39.5], x: 485 },
+        { spot: 'a flag on the second beat of its bar', beats: [41], x: 503 },
+        { spot: 'two flags one beat apart', beats: [40, 41], x: 503 },
+        { spot: 'flags that leave it just room', beats: [40, 41, 42, 43, 44, 45], x: 551 },
+        { spot: 'flags that leave it none', beats: [40, 41, 42, 43, 44, 45, 46], x: null },
+    ])('keeps a number clear beside $spot', ({ beats, x }) => {
+        expect(numberOf(beats)).toBe(x);
+    });
+
+    it('stands a name after the number its flag pushed on', () => {
+        const [flag] = layOut({
+            markers: [marker('Aaaa', 41)],
+            numberedBars: numbered,
+            pixelsPerBeat: 12,
+        }).flags;
+
+        expect(flag?.nameSpan?.x).toBe(503 + 14 + 4);
     });
 });

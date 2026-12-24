@@ -433,7 +433,7 @@ describe('the marker menus', () => {
         render(<BeatRulerBar />);
         openMenu(flag('Intro'), 120);
 
-        fireEvent.click(screen.getByRole('button', { name: `Set color ${MARKER_COLOR_PRESETS[2]}` }));
+        fireEvent.click(screen.getByRole('button', { name: 'Set color amber' }));
 
         expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setMarkerColor',
@@ -712,6 +712,17 @@ describe('the flags by keyboard', () => {
 
         act(() => ruler().blur());
         expect(ruler()).not.toHaveAttribute('tabindex');
+    });
+
+    it('moves the focus on after a delete from a menu a key opened', async () => {
+        render(<BeatRulerBar />);
+        await pressKey(focusFlag('Verse'), { key: 'F10', shiftKey: true });
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Marker' }));
+        });
+
+        expect(flag('Outro')).toHaveFocus();
     });
 
     it('does not work through the markers while Delete is held', async () => {
@@ -1025,5 +1036,139 @@ describe('long press for touch and pen', () => {
 
         expect(screen.getByRole('menu')).toBeInTheDocument();
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+});
+
+describe('the name field near the right edge', () => {
+    it('stays wholly inside the ruler', () => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
+        // Beat 17 at 10px: a pole at 170px, 30px from the edge, for a 144px field.
+        seedMarkers(marker('Verse', 17));
+        render(<BeatRulerBar />);
+
+        fireEvent.doubleClick(flag('Verse'));
+
+        expect(screen.getByRole('textbox')).toHaveStyle({ left: '56px' });
+    });
+});
+
+describe('the name typed at the flag', () => {
+    beforeEach(() => {
+        seedMarkers(marker('Intro', 10));
+    });
+
+    const openField = (): HTMLElement => {
+        render(<BeatRulerBar />);
+        fireEvent.doubleClick(flag('Intro'));
+        return screen.getByRole('textbox');
+    };
+
+    it('writes nothing for an untouched field, though the marker was renamed meanwhile', () => {
+        const input = openField();
+        act(() => seedMarkers({ ...marker('Intro', 10), name: 'Bridge' }));
+        expect(input).toHaveValue('Bridge');
+
+        fireEvent.blur(input);
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it.each(['Enter', 'Escape'])('stays open for the %s that only ends an IME composition', (key) => {
+        const input = openField();
+        fireEvent.change(input, { target: { value: 'Brid' } });
+
+        fireEvent.keyDown(input, { key, isComposing: true });
+
+        expect(input).toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('takes its writing direction from the name', () => {
+        expect(openField()).toHaveAttribute('dir', 'auto');
+    });
+});
+
+describe('the colours of the flag menu', () => {
+    const openColours = (color: string): void => {
+        seedMarkers({ ...marker('Intro', 10), color });
+        render(<BeatRulerBar />);
+        openMenu(flag('Intro'), 120);
+    };
+    const swatch = (name: string) => screen.getByRole('button', { name });
+    const chosen = () =>
+        screen
+            .getAllByRole('button')
+            .filter((button) => button.getAttribute('aria-pressed') === 'true')
+            .map((button) => button.getAttribute('aria-label'));
+
+    it('offers Default and the seven colours that tint a flag, each by name', () => {
+        openColours(MARKER_COLOR_PRESETS[2]);
+
+        const names = screen
+            .getAllByRole('button', { name: /^(Default|Set color)/ })
+            .map((button) => button.getAttribute('aria-label'));
+
+        expect(names).toEqual([
+            'Default',
+            'Set color sage',
+            'Set color amber',
+            'Set color rose',
+            'Set color coral',
+            'Set color blue',
+            'Set color terracotta',
+            'Set color plum',
+        ]);
+    });
+
+    it.each([
+        { color: MARKER_COLOR_PRESETS[2], name: 'Set color amber' },
+        { color: MARKER_COLOR_PRESETS[0], name: 'Default' },
+        // The other colour a marker gets unasked, which the flag shows as neutral too.
+        { color: MARKER_COLOR_PRESETS[4], name: 'Default' },
+    ])('marks $name as chosen for $color', ({ color, name }) => {
+        openColours(color);
+
+        expect(chosen()).toEqual([name]);
+    });
+
+    it('writes the colour a new marker has for Default', () => {
+        openColours(MARKER_COLOR_PRESETS[2]);
+
+        fireEvent.click(swatch('Default'));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'setMarkerColor',
+            payload: { markerId: 'Intro', color: MARKER_COLOR_PRESETS[0] },
+        });
+    });
+
+    it.each([
+        { color: MARKER_COLOR_PRESETS[2], name: 'Set color amber' },
+        { color: MARKER_COLOR_PRESETS[0], name: 'Default' },
+    ])('writes nothing when $name is picked again', ({ color, name }) => {
+        openColours(color);
+
+        fireEvent.click(swatch(name));
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+});
+
+describe('a flag in forced colours and under the keyboard', () => {
+    beforeEach(() => {
+        seedMarkers(marker('Intro', 10));
+    });
+
+    it('draws its pole and cloth in a system colour', () => {
+        render(<BeatRulerBar />);
+
+        expect(within(group()).getByTestId('marker-pole')).toHaveClass('forced-colors:bg-[CanvasText]');
+        expect(within(group()).getByTestId('marker-cloth')).toHaveClass('forced-colors:bg-[CanvasText]');
+    });
+
+    it('keeps an outline for forced colours and rings in the full focus colour', () => {
+        render(<BeatRulerBar />);
+
+        expect(flag('Intro')).toHaveClass('outline-hidden', 'focus-visible:ring-border-focus');
     });
 });
