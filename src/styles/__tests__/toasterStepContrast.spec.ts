@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+
+import { PAD_COLORS } from '#/utils/UI/padColors';
+
+import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { contrastRatio, mix, readThemeToken, THEMES, withLightnessAndChroma, type Theme } from '../testing/themeTokens';
+
+// The least a velocity drag writes, through to a full hit.
+const STRENGTHS = [0.05, 0.15, 0.25, 0.35, 0.4, 0.43, 0.46, 0.55, 0.65, 0.75, 0.85, 0.95, 1];
+
+const EMPTY = '.toaster-step';
+const CHOSEN = '[data-chosen] .toaster-step';
+const HIT = ".toaster-step[aria-checked='true']";
+const PLAYING_HIT = ".toaster-step[aria-checked='true'][data-current]";
+
+/** A declaration of the rule outside any query, with its line breaks folded to single spaces. */
+function declared(selector: string, property: string): string {
+    const rule = stylesheetRules().find(
+        (candidate) => candidate.selector === selector && candidate.conditional.length === 0
+    );
+    const value = rule?.declarations.find((declaration) => declaration.property === property)?.value;
+    if (value === undefined) {
+        throw new Error(`main.css declares no ${property} on ${selector}`);
+    }
+    return value.replaceAll(/\s+/gu, ' ').replaceAll('( ', '(').replaceAll(' )', ')');
+}
+
+/** The colour token a rule's one `var()` names, in the theme. */
+function tokenColour(theme: Theme, selector: string, property: string): string {
+    const token = /^var\((--[\w-]+)\)$/u.exec(declared(selector, property))?.[1];
+    if (token === undefined) {
+        throw new Error(`${selector} does not take its ${property} from one token`);
+    }
+    return readThemeToken(theme, token);
+}
+
+function number(theme: Theme, token: string): number {
+    return Number(readThemeToken(theme, token));
+}
+
+/** The formulas below stand for these declarations, so a changed rule fails here first. */
+function assertHitRule(): void {
+    for (const end of ['top', 'bottom']) {
+        expect(declared(HIT, `--pad-step-${end}`)).toBe(
+            `calc(var(--pad-step-${end}-l) + var(--pad-step-${end}-l-rise) * var(--pad-step-strength))`
+        );
+    }
+    expect(declared(HIT, '--pad-step-hit-chroma')).toBe(
+        'calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise) * var(--pad-step-strength))'
+    );
+    expect(declared(HIT, 'background')).toBe(
+        'linear-gradient(180deg, var(--color-pad-step-hit-line) 0 1px, transparent 1px), ' +
+            'linear-gradient(180deg, ' +
+            'oklch(from var(--pad) var(--pad-step-top) var(--pad-step-hit-chroma) h), ' +
+            'oklch(from var(--pad) var(--pad-step-bottom) var(--pad-step-hit-chroma) h))'
+    );
+    expect(declared(HIT, '--pad-step-light-ink')).toBe(
+        'clamp(0, (var(--pad-step-ink-flip) - (var(--pad-step-top) + var(--pad-step-bottom)) / 2) * 1000, 1)'
+    );
+    expect(declared(HIT, 'color')).toBe(
+        'color-mix(in srgb, var(--color-pad-step-ink-light) calc(var(--pad-step-light-ink) * 100%), ' +
+            'var(--color-pad-step-ink-dark))'
+    );
+}
+
+function lightness(theme: Theme, end: 'top' | 'bottom', strength: number): number {
+    return number(theme, `--pad-step-${end}-l`) + number(theme, `--pad-step-${end}-l-rise`) * strength;
+}
+
+function fill(theme: Theme, pad: string, end: 'top' | 'bottom', strength: number): string {
+    const chroma = number(theme, '--pad-step-chroma') + number(theme, '--pad-step-chroma-rise') * strength;
+    return withLightnessAndChroma(pad, lightness(theme, end, strength), chroma);
+}
+
+function markInk(theme: Theme, strength: number): string {
+    const middle = (lightness(theme, 'top', strength) + lightness(theme, 'bottom', strength)) / 2;
+    const lightShare = Math.min(1, Math.max(0, (number(theme, '--pad-step-ink-flip') - middle) * 1000));
+    return mix(
+        readThemeToken(theme, '--color-pad-step-ink-light'),
+        readThemeToken(theme, '--color-pad-step-ink-dark'),
+        lightShare
+    );
+}
+
+/** How light a colour looks, near enough to compare the sizes of steps. */
+function perceivedLightness(colour: string): number {
+    return Math.cbrt(contrastRatio(colour, '#000000') * 0.05 - 0.05);
+}
+
+describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
+    it('draws every hit from the tokens these cases read', () => {
+        assertHitRule();
+    });
+
+    it.each([
+        ['an empty step', EMPTY],
+        ["an empty step of the chosen pad's row", CHOSEN],
+    ])('tells the weakest hit of every pad from %s at 3:1 or better', (_name, selector) => {
+        const empty = tokenColour(theme, selector, 'background');
+        const ratios = PAD_COLORS.map((pad) => contrastRatio(fill(theme, pad, 'top', 0.05), empty));
+
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('takes every pad further from the empty step, by even amounts, as the velocity rises', () => {
+        const empty = tokenColour(theme, EMPTY, 'background');
+        const fifths = [0.05, 0.24, 0.43, 0.62, 0.81, 1];
+
+        for (const pad of PAD_COLORS) {
+            const colours = fifths.map((strength) => fill(theme, pad, 'top', strength));
+            const ratios = colours.map((colour) => contrastRatio(colour, empty));
+            const steps = colours
+                .slice(1)
+                .map((colour, i) => Math.abs(perceivedLightness(colour) - perceivedLightness(colours[i] ?? colour)));
+
+            expect(ratios, pad).toEqual([...ratios].sort((a, b) => a - b));
+            expect(Math.min(...steps), pad).toBeGreaterThan(Math.max(...steps) / 2);
+        }
+    });
+
+    it('keeps the marks at 3:1 or better on every fill, at every velocity', () => {
+        const ratios = PAD_COLORS.flatMap((pad) =>
+            STRENGTHS.flatMap((strength) =>
+                (['top', 'bottom'] as const).map((end) =>
+                    contrastRatio(markInk(theme, strength), fill(theme, pad, end, strength))
+                )
+            )
+        );
+
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('keeps the marks at 3:1 or better on the playing step', () => {
+        const ink = tokenColour(theme, PLAYING_HIT, 'color');
+
+        expect(declared(PLAYING_HIT, 'background')).toBe(
+            'linear-gradient(180deg, var(--color-pad-step-now-top), var(--color-pad-step-now-bottom))'
+        );
+        for (const token of ['--color-pad-step-now-top', '--color-pad-step-now-bottom']) {
+            expect(contrastRatio(ink, readThemeToken(theme, token)), token).toBeGreaterThanOrEqual(3);
+        }
+    });
+});
+
+describe('a Toaster pattern step', () => {
+    it('declares no transition or animation in any state', () => {
+        const rules = stylesheetRules().filter(({ selector }) => /\.toaster-(?:step|row-name)\b/u.test(selector));
+        const moving = rules.flatMap(({ selector, declarations }) =>
+            declarations
+                .filter(({ property }) => /^(?:transition|animation)/u.test(property))
+                .map(({ property }) => `${selector} ${property}`)
+        );
+
+        expect(rules.length).toBeGreaterThan(0);
+        expect(moving).toEqual([]);
+    });
+});
