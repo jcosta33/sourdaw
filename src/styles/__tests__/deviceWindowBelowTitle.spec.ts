@@ -21,7 +21,10 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
 const css = compiler.build(['device-window-below-title']);
 const rule = css.slice(css.indexOf('.device-window-below-title {')).replaceAll(/\s+/gu, ' ');
 /** Everything the rule says before its height query, and from the query on. */
-const [tall = '', low = ''] = rule.split('@container device-window (height < 238px)');
+const [tall = '', query = ''] = rule.split('} @container device-window (height < 238px)');
+/** `main.css` writes whole selectors. Read the scroller's own as `&:has(...)`, and as `&` where it leads another. */
+const scroller = '.device-window-below-title:has(> :first-child:not(:empty))';
+const low = query.replaceAll(`${scroller} {`, '&:has(> :first-child:not(:empty)) {').replaceAll(scroller, '&');
 
 describe('device-window-below-title', () => {
     it('is no box in a window 240px high or more, so nothing there moves', () => {
