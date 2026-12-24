@@ -13,7 +13,7 @@ const LABEL_CLASS_NAME =
     'absolute right-2.5 flex items-center font-display text-[11px] leading-[13px] text-screen-label [text-shadow:0_0_3px_var(--color-screen),0_0_3px_var(--color-screen)]';
 // A square names its level in a colour that shows at its size; the area it names is drawn quieter. Under
 // forced colours the two squares are a thin fill and an outline, as the two levels are.
-const SQUARE_CLASS_NAME = 'mr-1 size-2';
+const SQUARE_CLASS_NAME = 'mr-1 size-2 rounded-[1px]';
 
 /** A device's level going in and coming out over the last few seconds, with its gain reduction below. */
 export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -65,10 +65,6 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
                     className="stroke-screen-reduction forced-colors:stroke-[CanvasText]"
                 />
             </svg>
-            <span
-                aria-hidden="true"
-                className="absolute inset-y-0 right-0 w-px bg-screen-now forced-colors:bg-[CanvasText]"
-            />
             <span className={cn(LABEL_CLASS_NAME, 'top-[7px] gap-2')}>
                 <span className="flex items-center">
                     <span

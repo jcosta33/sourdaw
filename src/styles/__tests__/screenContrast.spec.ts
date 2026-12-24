@@ -59,7 +59,6 @@ describe('a device screen', () => {
         expect(contrastRatio(readThemeToken(theme, '--color-screen-reduction'), reductionFill)).toBeGreaterThanOrEqual(
             3
         );
-        expect(contrastOnScreen(theme, '--color-screen-now')).toBeGreaterThanOrEqual(3);
         expect(contrastOnScreen(theme, '--color-screen-before-key')).toBeGreaterThanOrEqual(3);
     });
 
