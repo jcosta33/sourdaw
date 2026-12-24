@@ -780,6 +780,20 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
         expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
     });
 
+    it('lights the playing step without a fade', () => {
+        const pattern = makePattern(1, 4);
+        pattern.tracks[0]!.steps[0] = { ...baseStep, active: true };
+
+        renderSeq({ pattern, currentStep: 0, isPlaying: true });
+
+        const cell = screen.getByTestId('toaster-step-0-0');
+        expect(cell).toHaveAttribute('data-current', 'true');
+        const hitBar = cell.firstElementChild;
+        expect(hitBar).toHaveStyle({ height: '80%' });
+        expect(cell.className).not.toMatch(/\btransition/);
+        expect(hitBar?.getAttribute('class')).not.toMatch(/\btransition/);
+    });
+
     it('keeps the sticky header containing legible edit guidance, live step readout, and ruler', () => {
         renderSeq({ pattern: makePattern(2, 16), currentStep: 3, isPlaying: false });
 

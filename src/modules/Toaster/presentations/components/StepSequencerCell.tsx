@@ -77,7 +77,7 @@ export const StepSequencerCell = ({
                 step.probability < 1 ? `, probability ${Math.round(step.probability * 100)}%` : ''
             }${step.microTiming !== 0 ? `, nudge ${Math.round(step.microTiming * 100)}%` : ''}`}
             title="Click to toggle · Alt-drag up/down to set velocity · Right-click or press L to sound-lock"
-            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] transition-colors ${groupMarginClass} ${surfaceClass}`}
+            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] ${groupMarginClass} ${surfaceClass}`}
             style={{
                 height: STEP_HEIGHT,
                 background: isCurrent
@@ -105,7 +105,7 @@ export const StepSequencerCell = ({
         >
             {step.active ? (
                 <div
-                    className="absolute bottom-[2px] left-[2px] right-[2px] rounded-[7px] transition-all"
+                    className="absolute bottom-[2px] left-[2px] right-[2px] rounded-[7px]"
                     style={{
                         height: `${step.velocity * 100}%`,
                         background:
