@@ -621,7 +621,7 @@
     .toaster-step[data-current]::after {
         content: '';
         position: absolute;
-        inset: 0;
+        inset: -2px;
         border: 2px solid Highlight;
         border-radius: inherit;
         pointer-events: none;
