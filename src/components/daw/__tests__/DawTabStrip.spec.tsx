@@ -649,17 +649,17 @@ describe('DawTabStrip overflow affordance', () => {
         expect(screen.queryAllByRole('tab')).toHaveLength(0);
     });
 
-    it('keeps the regular strip at 25px tall with tabs that shrink to fit their label', () => {
+    it('keeps the regular strip at 25px tall with tabs at their natural width', () => {
         renderStrip();
 
-        expect(tab('Alpha')).toHaveClass('h-[25px]', 'shrink');
+        expect(tab('Alpha')).toHaveClass('h-[25px]', 'shrink-0');
         expect(tab('Alpha')).not.toHaveClass('h-[26px]', 'flex-1', 'min-w-max');
     });
 
-    it('makes the browser strip 26px tall and lets its tabs shrink to fit their label', () => {
+    it('makes the browser strip 26px tall and leaves its tabs at their natural width', () => {
         renderStrip({ size: 'browser' });
 
-        expect(tab('Alpha')).toHaveClass('h-[26px]', 'shrink');
+        expect(tab('Alpha')).toHaveClass('h-[26px]', 'shrink-0');
         expect(tab('Alpha')).not.toHaveClass('h-[25px]', 'flex-1');
     });
 
