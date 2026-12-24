@@ -128,7 +128,7 @@ export const TimelineSurface = (): ReactElement => {
         const scrollY = currentViewStore.scrollY ?? 0;
 
         const left = Math.max(0, marqueeSelection.startBeat * pixelsPerBeat - scrollX);
-        const width = (marqueeSelection.endBeat - marqueeSelection.startBeat) * pixelsPerBeat;
+        const right = marqueeSelection.endBeat * pixelsPerBeat - scrollX;
 
         // The marquee spans the same rendered rows as the canvas.
         const rows = buildTimelineRenderModel(inlineAutomation, heightMode).tracks;
@@ -144,7 +144,7 @@ export const TimelineSurface = (): ReactElement => {
             }
         }
 
-        if (topRow === -1) {
+        if (topRow === -1 || right <= 0) {
             return null;
         }
 
@@ -154,7 +154,7 @@ export const TimelineSurface = (): ReactElement => {
         return {
             left,
             top: top - scrollY,
-            width,
+            width: right - left,
             height: bottom - top,
         };
     })();
