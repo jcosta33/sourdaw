@@ -187,6 +187,7 @@ describe('handleRestoreTrackGroupMemberships — execute (folder groups)', () =>
                     { trackId: 't1', parentId: null },
                     { trackId: 't3', parentId: null },
                 ],
+                expectedTrackOrder: ['f1', 't1', 't3', 't2'],
                 replacementTrackOrder: ['t1', 't2', 't3'],
             },
         });
@@ -380,13 +381,44 @@ describe('handleRestoreTrackGroupMemberships — execute (folder groups)', () =>
             payload: { expected: [], replacement: [], expectedTrackOrder: [] },
         };
 
+        const emptyOrderWithReplacement = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: {
+                expected: [],
+                replacement: [],
+                expectedTrackOrder: [],
+                replacementTrackOrder: ['t2', 't1'],
+            },
+        };
+        const foreignOrderReplacement = {
+            type: 'restoreTrackGroupMemberships' as const,
+            payload: {
+                expected: [],
+                replacement: [],
+                expectedTrackOrder: ['t1', 't2'],
+                replacementTrackOrder: ['t3', 't1', 't2'],
+            },
+        };
+
         expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(unguardedReplacement)).toBe(false);
         expect(handleRestoreTrackGroupMemberships.execute(unguardedReplacement)).toEqual({ status: 'conflict' });
         expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(unguardedParents)).toBe(false);
         expect(handleRestoreTrackGroupMemberships.execute(unguardedParents)).toEqual({ status: 'conflict' });
         expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(unguardedOrder)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.isNoop?.(unguardedOrder)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.execute(unguardedOrder)).toEqual({ status: 'conflict' });
         expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(emptyParents)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.isNoop?.(emptyParents)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.execute(emptyParents)).toEqual({ status: 'conflict' });
         expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(emptyOrder)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.isNoop?.(emptyOrder)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.execute(emptyOrder)).toEqual({ status: 'conflict' });
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(emptyOrderWithReplacement)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.isNoop?.(emptyOrderWithReplacement)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.execute(emptyOrderWithReplacement)).toEqual({ status: 'conflict' });
+        expect(handleRestoreTrackGroupMemberships.canReapplyAfterDivergence?.(foreignOrderReplacement)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.isNoop?.(foreignOrderReplacement)).toBe(false);
+        expect(handleRestoreTrackGroupMemberships.execute(foreignOrderReplacement)).toEqual({ status: 'conflict' });
         expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
     });
 

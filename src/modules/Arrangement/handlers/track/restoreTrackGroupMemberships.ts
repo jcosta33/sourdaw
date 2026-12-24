@@ -239,9 +239,13 @@ function hasCoveredReplacements(payload: RestoreGroupPayload): boolean {
     );
 }
 
+function hasCompleteGroupGuards(payload: RestoreGroupPayload): boolean {
+    return hasAnyGroupGuard(payload) && hasCoveredReplacements(payload) && hasCoveredTrackOrder(payload);
+}
+
 function hasRestoreConflict(state: TrackStoreStateValue, payload: RestoreGroupPayload): boolean {
     const { expected, expectedParents, removeFolderId, restoreFolder } = payload;
-    if (!hasCoveredReplacements(payload)) {
+    if (!hasCompleteGroupGuards(payload)) {
         return true;
     }
     if (expected.length > 0 && !membershipsMatch(expected)) {
@@ -336,11 +340,7 @@ function folderGroupMatchesState(tracks: readonly Track[], payload: RestoreGroup
 
 export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGroupMemberships'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) =>
-        hasAnyGroupGuard(action.payload) &&
-        allTrackIdsCovered(action.payload.replacement, action.payload.expected) &&
-        allTrackIdsCovered(action.payload.replacementParents ?? [], action.payload.expectedParents) &&
-        hasCoveredTrackOrder(action.payload),
+    canReapplyAfterDivergence: (action) => hasCompleteGroupGuards(action.payload),
     validate: (action) => {
         const state = getTrackStoreState();
         return state !== null && !hasRestoreConflict(state, action.payload);
