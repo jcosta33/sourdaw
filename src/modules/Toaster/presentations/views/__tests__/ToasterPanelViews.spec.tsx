@@ -109,13 +109,17 @@ describe('Toaster views', () => {
         expect(mocks.setToasterPadParam).toHaveBeenCalledWith(DEVICE_ID, 0, 'drive', expect.any(Number));
     });
 
-    it('shows the kit shelf while the Kits key is pressed, with neither view pressed', () => {
+    it('opens the kit shelf from the Kits key as an expanded list, with neither view pressed', () => {
         renderPanel();
+        const kits = screen.getByRole('button', { name: 'Kits' });
         expect(screen.queryByRole('textbox', { name: 'Search Toaster kits' })).not.toBeInTheDocument();
+        expect(kits).toHaveAttribute('aria-expanded', 'false');
 
         press('Kits');
-        expect(screen.getByRole('button', { name: 'Kits' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('textbox', { name: 'Search Toaster kits' })).toBeInTheDocument();
+        expect(kits).toHaveAttribute('aria-expanded', 'true');
+        expect(kits).not.toHaveAttribute('aria-pressed');
+        const box = document.getElementById(kits.getAttribute('aria-controls') ?? '');
+        expect(box).toContainElement(screen.getByRole('textbox', { name: 'Search Toaster kits' }));
         expect(screen.getByRole('button', { name: 'Pattern' })).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByRole('button', { name: 'Mixer' })).toHaveAttribute('aria-pressed', 'false');
 

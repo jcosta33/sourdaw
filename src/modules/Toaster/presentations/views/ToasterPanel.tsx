@@ -6,6 +6,7 @@ import { PadsColumn } from './toaster/padsColumn';
 import { PanelFooter } from './toaster/panelFooter';
 import { PanelHeader } from './toaster/panelHeader';
 import { SequenceColumn } from './toaster/sequenceColumn';
+import { getSequenceBoxId } from './toaster/sequenceBoxId';
 import { KitShelf } from './toaster/kitShelf';
 import { type ToasterPanelModel, useToasterPanel } from './toaster/useToasterPanel';
 
@@ -14,7 +15,7 @@ function NoPadsFallback({ panel }: { panel: ToasterPanelModel }): ReactElement {
         <Stack className="h-full min-h-0 p-4">
             <PanelHeader panel={panel} hasViews={false} />
             {panel.isKitsOpen ? (
-                <div className="min-h-0 flex-1">
+                <div id={getSequenceBoxId(panel.deviceId)} className="min-h-0 flex-1">
                     <KitShelf panel={panel} />
                 </div>
             ) : (

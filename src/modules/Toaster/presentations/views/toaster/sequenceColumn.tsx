@@ -11,6 +11,7 @@ import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 import { KitShelf } from './kitShelf';
 import { PatternPicker } from './patternPicker';
 import { PatternWell } from './patternWell';
+import { getSequenceBoxId } from './sequenceBoxId';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type PanelSectionProps = { panel: ToasterPanelModel };
@@ -101,7 +102,7 @@ export const SequenceColumn = ({ panel }: PanelSectionProps): ReactElement => (
     <section aria-label="Sequence" className="flex min-w-0 flex-1 flex-col gap-2.5">
         <SequenceTools panel={panel} />
         {/* The box's content fills it and scrolls inside it, so a long pattern never grows the panel. */}
-        <div className="relative min-h-[406px] flex-1">
+        <div id={getSequenceBoxId(panel.deviceId)} className="relative min-h-[406px] flex-1">
             <div className="absolute inset-0">
                 <SequenceBox panel={panel} />
             </div>

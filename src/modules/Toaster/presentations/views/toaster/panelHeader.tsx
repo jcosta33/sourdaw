@@ -5,6 +5,7 @@ import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
 
+import { getSequenceBoxId } from './sequenceBoxId';
 import { type ToasterPanelModel, type ToasterView } from './useToasterPanel';
 
 const TOASTER_VIEWS: readonly ToasterView[] = ['Pattern', 'Mixer'];
@@ -21,7 +22,13 @@ function KitChooser({ panel }: PanelSectionProps): ReactElement {
                 onPrevious={panel.onPreviousKit}
                 onNext={panel.onNextKit}
             />
-            <Button type="button" size="panel" aria-pressed={panel.isKitsOpen} onClick={panel.onToggleKits}>
+            <Button
+                type="button"
+                size="panel"
+                aria-expanded={panel.isKitsOpen}
+                aria-controls={panel.isKitsOpen ? getSequenceBoxId(panel.deviceId) : undefined}
+                onClick={panel.onToggleKits}
+            >
                 Kits
             </Button>
         </>
