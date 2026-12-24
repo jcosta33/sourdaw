@@ -12,7 +12,7 @@ export const DawCompactCheckbox = ({
     <input
         type={type}
         className={cn(
-            'size-3 rounded-sm focus-visible:ring-1 focus-visible:ring-ring',
+            'size-3 rounded-sm daw-inset-surface accent-[var(--color-lit)] focus-visible:ring-1 focus-visible:ring-ring',
             className
         )}
         {...props}
