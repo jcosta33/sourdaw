@@ -592,6 +592,48 @@ describe('ClipView', () => {
         expect(selectClip).toHaveBeenCalledWith('clip-a');
     });
 
+    it('lays every clip key out in one line inside a sideways scroller that holds nothing else', () => {
+        const clips = Array.from({ length: 8 }, (_, index) =>
+            makeClip({ id: `clip-${index}`, name: `Take ${index}`, type: 'audio' })
+        );
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        const firstKey = screen.getByRole('button', { name: 'Take 0' });
+        const scroller = firstKey.closest('.overflow-x-auto');
+        expect(scroller).toHaveClass('min-w-0');
+        // The max-content box is what stops the key slot wrapping; jsdom lays nothing out.
+        const line = firstKey.closest('.w-max');
+        expect(scroller).toContainElement(line as HTMLElement);
+        for (const clip of clips) {
+            expect(line).toContainElement(screen.getByRole('button', { name: clip.name }));
+        }
+        expect(scroller).not.toContainElement(screen.getByRole('button', { name: 'Waveform' }));
+        expect(scroller).not.toContainElement(screen.getByRole('button', { name: 'Knead (Pitch)' }));
+    });
+
+    it('scrolls a keyboard-focused clip key fully into view', () => {
+        const scrollIntoView = vi.fn();
+        const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        const key = screen.getByRole('button', { name: 'Clip B' });
+        key.scrollIntoView = scrollIntoView;
+        act(() => key.focus());
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+    });
+
     it('should fall back to the first clip when no selection matches', () => {
         const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
         const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });

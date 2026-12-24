@@ -1,4 +1,4 @@
-import { type ReactElement, type SetStateAction, useEffect, useState, useRef } from 'react';
+import { type FocusEvent, type ReactElement, type SetStateAction, useEffect, useState, useRef } from 'react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawControlStrip } from '#/components/daw/DawControlStrip';
@@ -40,6 +40,14 @@ function editorSelectionScope(
         openedClipIds,
         key: JSON.stringify([track?.id, clip?.id, clip?.type, [...new Set(openedClipIds ?? [])].sort()]),
     };
+}
+
+// A key that is only partly in view counts as visible to native focus scrolling. Keyboard focus only: moving
+// a key on mouse down would take it from under the pointer before the click lands.
+function revealFocusedClipKey(event: FocusEvent<HTMLDivElement>): void {
+    if (event.target.matches(':focus-visible')) {
+        event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
 }
 
 export const ClipView = (): ReactElement => {
@@ -147,7 +155,7 @@ export const ClipView = (): ReactElement => {
             return null;
         }
         return (
-            <div className="ml-4">
+            <div className="ml-4 shrink-0">
                 <DawKeySlot>
                     <Button
                         variant="segment"
@@ -203,7 +211,7 @@ export const ClipView = (): ReactElement => {
 
     return (
         <DawPanelSurface>
-            <DawControlStrip className="px-3 py-1.5">
+            <DawControlStrip className="px-3 py-1.5 whitespace-nowrap">
                 <span className="text-xs font-medium text-foreground">{selectedTrack.name}</span>
                 {selectedClip ? <span className="text-xs text-muted-foreground">— {selectedClip.name}</span> : null}
                 {selectedClip ? (
@@ -232,20 +240,26 @@ export const ClipView = (): ReactElement => {
                     </span>
                 ) : null}
                 {selectedTrack.clips.length > 1 ? (
-                    <div className="ml-2">
-                        <DawKeySlot>
-                            {selectedTrack.clips.map((clip) => (
-                                <Button
-                                    key={clip.id}
-                                    variant="segment"
-                                    size="sm"
-                                    aria-pressed={clip.id === selectedClip?.id}
-                                    onClick={() => handleSelectClip(clip.id)}
-                                >
-                                    {clip.name}
-                                </Button>
-                            ))}
-                        </DawKeySlot>
+                    // The padding keeps a key's focus ring inside the clipping box; the margins take it back.
+                    <div
+                        className="-my-0.5 ml-1.5 min-w-0 scroll-px-0.5 overflow-x-auto p-0.5"
+                        onFocus={revealFocusedClipKey}
+                    >
+                        <div className="flex w-max">
+                            <DawKeySlot>
+                                {selectedTrack.clips.map((clip) => (
+                                    <Button
+                                        key={clip.id}
+                                        variant="segment"
+                                        size="sm"
+                                        aria-pressed={clip.id === selectedClip?.id}
+                                        onClick={() => handleSelectClip(clip.id)}
+                                    >
+                                        {clip.name}
+                                    </Button>
+                                ))}
+                            </DawKeySlot>
+                        </div>
                     </div>
                 ) : null}
                 {renderAudioEditModeToggle()}
