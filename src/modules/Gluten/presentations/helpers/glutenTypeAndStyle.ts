@@ -1,5 +1,3 @@
-import { Flame, Radio, Sun, Zap } from 'lucide-react';
-
 import { type GlutenPatch, type GlutenStyle, type GlutenTopology } from '../../models/GlutenPatch';
 import { GLUTEN_TOPOLOGIES, GLUTEN_TOPOLOGY_LABELS } from '../../models/GlutenTopologyGating';
 
@@ -7,7 +5,6 @@ export const TOPOLOGY_META: Record<
     GlutenTopology,
     {
         label: string;
-        icon: typeof Zap;
         color: string;
         description: string;
         detail: string;
@@ -15,28 +12,24 @@ export const TOPOLOGY_META: Record<
 > = {
     vca: {
         label: GLUTEN_TOPOLOGY_LABELS.vca,
-        icon: Zap,
         color: 'var(--color-accent-lavender)',
         description: 'Clean glue and disciplined pull.',
         detail: 'Bus duty',
     },
     opto: {
         label: GLUTEN_TOPOLOGY_LABELS.opto,
-        icon: Sun,
         color: 'var(--color-accent-mint)',
         description: 'Slow glow and easy leveling.',
         detail: 'Settle',
     },
     fet: {
         label: GLUTEN_TOPOLOGY_LABELS.fet,
-        icon: Flame,
         color: 'var(--color-state-danger)',
         description: 'Fast grab with extra bark.',
         detail: 'Snap',
     },
     diode: {
         label: GLUTEN_TOPOLOGY_LABELS.diode,
-        icon: Radio,
         color: 'var(--color-accent-lavender)',
         description: 'Dense, thick, and a little stern.',
         detail: 'Weight',

@@ -30,6 +30,13 @@ describe('a device screen', () => {
         expect(contrastOnScreen(theme, '--color-lit')).toBeGreaterThanOrEqual(3);
     });
 
+    it.each(THEMES)("shows Gluten's needle meter in the %s theme", (theme) => {
+        // The marks and the name are 11px text; the needle and the hot arc are graphics.
+        expect(contrastOnScreen(theme, '--color-lit')).toBeGreaterThanOrEqual(4.5);
+        expect(contrastOnScreen(theme, '--color-text-primary')).toBeGreaterThanOrEqual(3);
+        expect(contrastOnScreen(theme, '--color-meter-clip')).toBeGreaterThanOrEqual(3);
+    });
+
     it('draws the grid and the reference line as visibly in light as in dark', () => {
         const gridDifference =
             tintContrast('light', '--color-screen-grid') - tintContrast('dark', '--color-screen-grid');

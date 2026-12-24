@@ -90,9 +90,8 @@ describe('GlutenPanel', () => {
     });
 
     it('should give the GR meter a per-instance accessible label derived from the patch name', () => {
-        // The panel must pass a `label` to GrMeter so every open Gluten panel's
-        // meter is distinguishable, rather than all sharing the default
-        // 'Gain reduction meter'. The default patch is named 'Init'.
+        // The panel labels its meter from the patch, so two open Gluten panels' meters
+        // are distinguishable. The default patch is named 'Init'.
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const meter = screen.getByLabelText('Init gain reduction meter');
         expect(meter.getAttribute('role')).toBe('meter');

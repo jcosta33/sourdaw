@@ -638,7 +638,6 @@
                 "src/modules/Fermenter/presentations/views/TransformPad.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets.ts",
                 "src/modules/Gluten/presentations/components/GlutenCurve.tsx",
-                "src/modules/Gluten/presentations/components/GrMeter.tsx",
                 "src/modules/Gluten/presentations/views/GlutenPanel.tsx",
                 "src/modules/Gluten/useCases/glutenParamBridge/hydrateGlutenPatchFromProject.ts",
                 "src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx",

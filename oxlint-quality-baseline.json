@@ -12957,14 +12957,6 @@
             "count": 2
         }
     },
-    "src/modules/Gluten/presentations/components/GrMeter.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Gluten/presentations/views/GlutenPanel.tsx": {
         "eslint/complexity": {
             "count": 1
