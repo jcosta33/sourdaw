@@ -135,6 +135,8 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
+    --color-choice-edge: #76716c;
 
     /* == Layer 6: Component Visuals == */
     /* Meters */
@@ -383,6 +385,7 @@
 
     --color-choice: #171411;
     --color-choice-idle: #6c635b;
+    --color-choice-edge: #776e66;
 
     --color-accent-cyan: #0f343a;
     --color-accent-mint: #1f523a;

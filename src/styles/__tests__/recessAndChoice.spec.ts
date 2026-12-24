@@ -16,6 +16,19 @@ const SHEETS = ['--surface-base', '--surface-default', '--surface-plate-top', '-
 // The face of a key under the pointer: the mockup's in the dark theme, today's in the light one.
 const HOVER_FACE: Record<Theme, string> = { dark: '#1b1a18', light: '#f3eee6' };
 
+// Every sheet and well a checkbox or radio can sit on; a dialog section is a well of `--color-bg-recess`.
+const BOX_GROUNDS = [...SHEETS, '--surface-overlay', '--surface-dialog', '--color-bg-recess'] as const;
+
+describe('choice edge', () => {
+    it.each(THEMES)('shows the line round an empty box at 3:1 on every ground it sits on (%s)', (theme) => {
+        const line = readThemeToken(theme, '--color-choice-edge');
+
+        const short = BOX_GROUNDS.filter((ground) => contrastRatio(line, readThemeToken(theme, ground)) < 3);
+
+        expect(short).toEqual([]);
+    });
+});
+
 describe('choice colours', () => {
     it.each(THEMES)('tells the chosen one from the others at 3:1 (%s)', (theme) => {
         const ratio = contrastRatio(

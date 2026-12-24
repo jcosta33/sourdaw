@@ -319,6 +319,75 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* A checkbox or radio: a small recess with a flat line round it, so that an empty one can be found. The mark is
+ * masked out of a fill so that it follows the theme token. */
+@layer components {
+    .daw-choice-box {
+        @apply daw-recess;
+        position: relative;
+        flex-shrink: 0;
+        width: 14px;
+        height: 14px;
+        appearance: none;
+        border-radius: 3px;
+        --tw-inset-ring-shadow: inset 0 0 0 1px var(--color-choice-edge);
+    }
+
+    .daw-choice-box[type='radio'] {
+        border-radius: 50%;
+    }
+
+    .daw-choice-box:hover:not(:disabled) {
+        --tw-inset-ring-shadow: inset 0 0 0 1px var(--color-choice-idle);
+    }
+
+    .daw-choice-box:disabled {
+        opacity: 0.5;
+    }
+
+    .daw-choice-box:focus-visible {
+        outline: 2px solid var(--color-ring);
+        outline-offset: 2px;
+    }
+
+    .daw-choice-box:checked::after,
+    .daw-choice-box[type='checkbox']:indeterminate::after {
+        content: '';
+        position: absolute;
+        background-color: var(--color-choice);
+    }
+
+    .daw-choice-box[type='checkbox']:checked::after {
+        inset: 0;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3.5 7.5 6 10 10.5 5.5' fill='none' stroke='currentColor' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+            center / 100% no-repeat;
+    }
+
+    .daw-choice-box[type='radio']:checked::after {
+        inset: 4px;
+        border-radius: 50%;
+    }
+
+    /* A radio group with nothing chosen also matches `:indeterminate`, so the bar is the checkbox's alone. */
+    .daw-choice-box[type='checkbox']:indeterminate::after {
+        inset: 6px 3px;
+        mask: none;
+    }
+
+    /* Forced colours drop the recess and the line, so the system's own control takes over. */
+    @media (forced-colors: active) {
+        .daw-choice-box {
+            appearance: auto;
+            box-shadow: none;
+        }
+
+        .daw-choice-box[type]:checked::after,
+        .daw-choice-box[type]:indeterminate::after {
+            content: none;
+        }
+    }
+}
+
 /* The seam of a face level with its sheet, over whatever fill it has. */
 @utility daw-flush {
     --tw-shadow: var(--shadow-seam);

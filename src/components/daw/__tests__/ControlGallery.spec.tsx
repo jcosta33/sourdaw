@@ -20,7 +20,25 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(251);
+        expect(rows).toHaveLength(252);
+    });
+
+    it('shows every state of the checkbox and the radio', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const row = within(screen.getByRole('region', { name: 'Checkbox and radio' }));
+
+        for (const role of ['checkbox', 'radio']) {
+            expect(row.getByRole(role, { name: `Unchecked ${role}` })).not.toBeChecked();
+            expect(row.getByRole(role, { name: `Checked ${role}` })).toBeChecked();
+            expect(row.getByRole(role, { name: `Disabled ${role}` })).toBeDisabled();
+            expect(row.getByRole(role, { name: `Disabled checked ${role}` })).toBeChecked();
+            expect(row.getByRole(role, { name: `Disabled checked ${role}` })).toBeDisabled();
+        }
+        expect(row.getByRole('checkbox', { name: 'Mixed checkbox' })).toBePartiallyChecked();
+
+        const unchecked = row.getByRole('checkbox', { name: 'Unchecked checkbox' });
+        fireEvent.click(unchecked);
+        expect(unchecked).toBeChecked();
     });
 
     it('renders every exact Dark value and only source-declared Light overrides', () => {

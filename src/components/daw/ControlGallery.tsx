@@ -8,6 +8,7 @@ import { Switch } from '#/components/ui/switch';
 import tokenSource from '#/styles/tokens.css?raw';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
+import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
 import { DawMeterBar } from './DawMeterBar';
@@ -198,6 +199,47 @@ function ToggleGallery(): ReactElement {
                 />
                 <span aria-live="polite">{enabled ? 'Enabled' : 'Bypassed'}</span>
             </div>
+        </GallerySection>
+    );
+}
+
+const CHOICE_BOX_STATES = [
+    { state: 'Unchecked', checked: false, disabled: false },
+    { state: 'Checked', checked: true, disabled: false },
+    { state: 'Disabled', checked: false, disabled: true },
+    { state: 'Disabled checked', checked: true, disabled: true },
+] as const;
+
+function markMixed(node: HTMLInputElement | null): void {
+    if (node) {
+        node.indeterminate = true;
+    }
+}
+
+function ChoiceBoxGallery(): ReactElement {
+    return (
+        <GallerySection title="Checkbox and radio">
+            {(['checkbox', 'radio'] as const).map((type) => (
+                <div key={type} className="flex flex-wrap items-center gap-4 text-[11px] text-text-secondary">
+                    {CHOICE_BOX_STATES.map(({ state, checked, disabled }) => (
+                        <label key={state} className="flex items-center gap-1.5">
+                            <DawCompactCheckbox
+                                type={type}
+                                name={disabled ? undefined : `gallery-${type}`}
+                                defaultChecked={checked}
+                                disabled={disabled}
+                            />
+                            {`${state} ${type}`}
+                        </label>
+                    ))}
+                    {type === 'checkbox' ? (
+                        <label className="flex items-center gap-1.5">
+                            <DawCompactCheckbox ref={markMixed} />
+                            Mixed checkbox
+                        </label>
+                    ) : null}
+                </div>
+            ))}
         </GallerySection>
     );
 }
@@ -534,6 +576,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <KnobGallery />
                 <FaderGallery />
                 <ToggleGallery />
+                <ChoiceBoxGallery />
                 <ButtonGallery />
                 <KeySlotGallery />
                 <RowGallery />

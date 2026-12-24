@@ -26,6 +26,8 @@ A key is an inlay whose face sits level with the sheet: darkest at the top, meet
 
 Picking one of several in a slot (the `segment` button) has no lamp and no tray. The chosen one is pressed in with `daw-recess` and its label takes `text-choice`; the others draw no face and take `text-choice-idle`. `DawKeySlot` only groups them.
 
+A checkbox or radio (`DawCompactCheckbox`, drawn by `daw-choice-box`) is a 14px `daw-recess` with a flat line all round in `--color-choice-edge`, which holds 3:1 against its sheet so an empty one can be found; only these two parts use that colour. The tick, dot and mixed bar are `--color-choice`. Under the pointer the line takes `--color-choice-idle`, and under forced colours the system's own control takes over.
+
 `daw-key` is the resting key and `daw-key-hover` its face under the pointer. A key that is on has a light under it, coloured by `--key-light`: `daw-key-on` shows a short lamp, for pressed keys, and `daw-key-on-line` a line across the whole foot, for switches and selected tabs. `daw-key-light` gives the same lamp and glow as the `--key-lamp` and `--key-glow` layers, for a face of another colour or gradient to lay over itself. An inset shade must stay off the lamp, or it darkens it. `daw-brass`, with `daw-brass-hover` under the pointer and `daw-brass-pressed`, is for the primary action only, which includes the transport Play latch. Under forced colours the keys that are on, the chosen segment and the pressed brass take a `Highlight` edge.
 
 Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added to panels, gaps or empty working areas beyond the metal's own tone.
