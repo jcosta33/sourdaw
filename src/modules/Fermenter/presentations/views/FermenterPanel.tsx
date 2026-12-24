@@ -48,14 +48,10 @@ import { selectFermenterOscillatorEngine } from '../../useCases/selectFermenterO
 import { subscribeToFermenterPatchOwner } from '../../useCases/subscribeToFermenterPatchOwner';
 import { loadUserPatches } from '../../useCases/user-patches/load-user-patches';
 import { saveUserPatch } from '../../useCases/user-patches/save-user-patch';
-import { AdditiveSection } from '../components/AdditiveSection';
-import { CrumbsSection } from '../components/CrumbsSection';
 import { EffectsSection } from '../components/EffectsSection';
+import { EngineControls } from '../components/EngineControls';
 import { EnvelopeSection } from '../components/EnvelopeSection';
 import { FilterSection } from '../components/FilterSection';
-import { FmSection } from '../components/FmSection';
-import { GranularSection } from '../components/GranularSection';
-import { KarplusSection } from '../components/KarplusSection';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
 import { MacroMatrixEditor } from '../components/MacroMatrixEditor';
@@ -63,13 +59,12 @@ import { MacroStrip } from '../components/MacroStrip';
 import { ModulationSection } from '../components/ModulationSection';
 import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
-import { Oscilloscope } from '../components/Oscilloscope';
 import { OutputMeter } from '../components/OutputMeter';
 import { PresetBrowser } from '../components/PresetBrowser';
+import { ResponsiveOutputTrace } from '../components/ResponsiveOutputTrace';
 import { SectionNav, type FermenterSection } from '../components/SectionNav';
 import { SignalFlowView } from '../components/SignalFlowView';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
-import { UnisonSection } from '../components/UnisonSection';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
 import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
@@ -92,108 +87,6 @@ type AuditionSession = {
     b: AuditionSlot;
     active: 'a' | 'b';
 };
-
-function renderEngineControls(patch: FermenterPatch, onParam: (key: string, value: number) => void): ReactElement {
-    if (patch.oscEngine === 2) {
-        return (
-            <FmSection
-                rotaryKnob={MidiLearnRotaryKnob}
-                algorithm={patch.fmAlgorithm}
-                ratios={[patch.fmRatio1, patch.fmRatio2, patch.fmRatio3, patch.fmRatio4]}
-                levels={[patch.fmLevel1, patch.fmLevel2, patch.fmLevel3, patch.fmLevel4]}
-                feedback={patch.fmFeedback}
-                modAmount={patch.fmModAmount}
-                onParam={onParam}
-            />
-        );
-    }
-
-    if (patch.oscEngine === 3) {
-        return (
-            <KarplusSection
-                damping={patch.ksDamping}
-                brightness={patch.ksBrightness}
-                onDampingChange={(value) => onParam('ksDamping', value)}
-                onBrightnessChange={(value) => onParam('ksBrightness', value)}
-            />
-        );
-    }
-
-    if (patch.oscEngine === 4) {
-        return (
-            <GranularSection
-                density={patch.grainDensity}
-                size={patch.grainSize}
-                position={patch.grainPosition}
-                spray={patch.grainSpray}
-                pitchVar={patch.grainPitchVar}
-                panSpread={patch.grainPanSpread}
-                onParam={onParam}
-            />
-        );
-    }
-
-    if (patch.oscEngine === 5) {
-        return (
-            <AdditiveSection
-                partials={patch.additivePartials}
-                tilt={patch.additiveTilt}
-                oddEmphasis={patch.additiveOdd}
-                inharmonicity={patch.additiveInharm}
-                onParam={onParam}
-            />
-        );
-    }
-
-    if (patch.oscEngine === 6) {
-        return (
-            <CrumbsSection
-                mode={patch.samplerMode}
-                start={patch.samplerStart}
-                end={patch.samplerEnd}
-                onParam={onParam}
-            />
-        );
-    }
-
-    return (
-        <UnisonSection
-            rotaryKnob={MidiLearnRotaryKnob}
-            voices={patch.unisonVoices}
-            detune={patch.unisonDetune}
-            spread={patch.unisonSpread}
-            onVoicesChange={(value) => onParam('unisonVoices', value)}
-            onDetuneChange={(value) => onParam('unisonDetune', value)}
-            onSpreadChange={(value) => onParam('unisonSpread', value)}
-        />
-    );
-}
-
-function ResponsiveOutputTrace({ deviceId }: { deviceId: string }): ReactElement {
-    const containerRef = useRef<HTMLDivElement>(null);
-    const [width, setWidth] = useState(360);
-
-    useEffect(() => {
-        const container = containerRef.current;
-        if (!container) {
-            return undefined;
-        }
-        const observer = new ResizeObserver(([entry]) => {
-            const measuredWidth = Math.floor(entry?.contentRect.width ?? 0);
-            if (measuredWidth > 0) {
-                setWidth(Math.min(measuredWidth, 1200));
-            }
-        });
-        observer.observe(container);
-        return () => observer.disconnect();
-    }, []);
-
-    return (
-        <div ref={containerRef} className="min-w-0 [&>canvas]:max-w-full">
-            <Oscilloscope deviceId={deviceId} width={width} height={96} />
-        </div>
-    );
-}
 
 function SectionContent({
     section,
@@ -279,7 +172,7 @@ function SectionContent({
                     onPulseWidthChange={(value) => onParam('pulseWidth', value)}
                 />
                 <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
-                    {renderEngineControls(patch, onParam)}
+                    <EngineControls patch={patch} onParam={onParam} />
                     <NoiseSection
                         rotaryKnob={MidiLearnRotaryKnob}
                         noiseLevel={patch.noiseLevel}
@@ -584,7 +477,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
-        if (!isPlainEscapePress(event.nativeEvent)) {
+        if (event.nativeEvent.isComposing || !isPlainEscapePress(event.nativeEvent)) {
             return;
         }
         // The floating device window closes on any Escape that nothing inside it has claimed.
