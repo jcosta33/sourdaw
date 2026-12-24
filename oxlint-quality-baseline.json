@@ -14252,11 +14252,8 @@
         }
     },
     "src/modules/Metering/presentations/views/Oscilloscope.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Metering/presentations/views/PhaseCorrelationDisplay.tsx": {

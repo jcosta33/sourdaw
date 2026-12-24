@@ -20,6 +20,8 @@ type OscilloscopeProps = {
 
 type Canvas2D = CanvasRenderingContext2D;
 
+type ScreenSize = { width: number; height: number };
+
 /** Snaps a coordinate to the centre of a device pixel so a 1px line stays crisp. */
 const snapToPixel = (value: number): number => Math.round(value) + 0.5;
 
@@ -52,10 +54,10 @@ const drawGrid = (ctx: Canvas2D, width: number, height: number): void => {
 };
 
 /** Builds the waveform path once, strokes a wide faint pass then a sharp pass over it. */
-const drawTrace = (ctx: Canvas2D, width: number, height: number, data: Float32Array, traceColor: string): void => {
-    const midY = height / 2;
+const drawTrace = (ctx: Canvas2D, plot: ScreenSize, data: Float32Array, traceColor: string): void => {
+    const midY = plot.height / 2;
     const bufferLength = data.length;
-    const sliceWidth = width / bufferLength;
+    const sliceWidth = plot.width / bufferLength;
     let x = 0;
 
     ctx.beginPath();
@@ -93,6 +95,7 @@ export const Oscilloscope = ({ trackId, width = 200, height = 80, color }: Oscil
         }
 
         sizeScreenCanvas(canvas, ctx, width, height);
+        const plot: ScreenSize = { width, height };
         let rafId = 0;
         // Reused across frames — reallocated only if frequencyBinCount changes.
         let data: Float32Array<ArrayBuffer> | null = null;
@@ -111,7 +114,7 @@ export const Oscilloscope = ({ trackId, width = 200, height = 80, color }: Oscil
             ctx.fillRect(0, 0, width, height);
 
             drawGrid(ctx, width, height);
-            drawTrace(ctx, width, height, data, color ?? screenColor.traceWave());
+            drawTrace(ctx, plot, data, color ?? screenColor.traceWave());
 
             rafId = requestAnimationFrame(draw);
         };
