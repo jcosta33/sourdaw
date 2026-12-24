@@ -367,9 +367,9 @@ function useTitleMovement(
 }
 
 // A device window is one flat sheet, so its handles draw only while they are pointed at, held or focused. They
-// lie over the body and the title row.
+// lie over the body and the title row. They lie on the window's edge, which clips, so their focus ring is inside.
 const FLAT_SHEET_HANDLE =
-    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:after:opacity-100';
+    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:ring-inset focus-visible:after:opacity-100';
 
 // Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the 5px handles that lie over its
 // edges. At the bottom they clear it whole. At the right a scrollbar's outer 2px lie under it, so that content can

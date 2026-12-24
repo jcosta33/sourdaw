@@ -543,6 +543,16 @@ describe('FloatingDevicePanel window edge', () => {
         expect(dialog).toHaveClass('daw-floating-surface');
         expect(Array.from(dialog.classList).filter((name) => /(^|:)border(-|$)/.test(name))).toEqual([]);
     });
+
+    it.each(['width', 'height'])(
+        "draws the %s handle's focus ring inside it, where the window cannot clip it",
+        (axis) => {
+            renderWindow(<p>Body</p>, 'var(--color-device-gluten)');
+
+            const handle = screen.getByRole('separator', { name: `Resize Gluten ${axis}` });
+            expect(handle).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
+        }
+    );
 });
 
 describe('FloatingDevicePanel window slots', () => {
