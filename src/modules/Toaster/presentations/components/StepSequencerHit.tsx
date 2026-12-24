@@ -4,6 +4,8 @@ import { cn } from '#/utils/Styles/cn';
 
 import { type DrumEngineType, type Step, type StepCondition } from '../../models/ToasterKit';
 
+import { isBelowFullChance } from './stepChoices';
+
 type CellPosition = { padIndex: number; stepIndex: number };
 
 // Two rows of 7px inside the 19px cell, so the marks of one never reach into the other.
@@ -89,7 +91,7 @@ type StepSequencerHitProps = CellPosition & {
 /** The marks on a step that is on. The hit itself is the cell's own fill. */
 export const StepSequencerHit = ({ padIndex, stepIndex, step, narrowSteps }: StepSequencerHitProps): ReactElement => {
     const hasRatchet = step.retriggerCount > 0;
-    const hasProbability = step.probability < 1;
+    const hasProbability = isBelowFullChance(step.probability);
 
     return (
         <>

@@ -1,5 +1,7 @@
 import { type Step } from '../../models/ToasterKit';
 
+import { isBelowFullChance, isOffBeat } from './stepChoices';
+
 /** The cell's accessible name: the pad, the step, then whatever is set on the step. */
 export function getStepCellName(padName: string, stepIndex: number, step: Step): string {
     let name = `${padName} step ${stepIndex + 1}`;
@@ -18,10 +20,10 @@ export function getStepCellName(padName: string, stepIndex: number, step: Step):
     if (step.condition && step.condition !== 'always') {
         name += `, condition ${step.condition}`;
     }
-    if (step.probability < 1) {
+    if (isBelowFullChance(step.probability)) {
         name += `, probability ${Math.round(step.probability * 100)}%`;
     }
-    if (step.microTiming !== 0) {
+    if (isOffBeat(step.microTiming)) {
         name += `, nudge ${Math.round(step.microTiming * 100)}%`;
     }
 

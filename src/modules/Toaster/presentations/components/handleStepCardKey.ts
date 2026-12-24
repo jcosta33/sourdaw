@@ -76,7 +76,7 @@ function moveFocus(card: HTMLElement, from: Element, key: string): void {
     moveWithinRow(items, index, key)?.focus();
 }
 
-// The card takes no chord: Cmd, Ctrl and Shift+Escape are left as they were pressed.
+// Of the chords, only those with Cmd or Ctrl, and Shift+Escape, are left to the app as they were pressed.
 function isLeftToTheApp(event: KeyboardEvent): boolean {
     return event.ctrlKey || event.metaKey || (event.key === 'Escape' && event.shiftKey);
 }

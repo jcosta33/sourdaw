@@ -440,6 +440,10 @@ describe('StepSettingsCard placement', () => {
 });
 
 describe('StepSettingsCard opening', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
     it.each(['L', 'ContextMenu'])('opens on "%s"', (key) => {
         const { cell } = renderStepGrid();
         cell.focus();
@@ -456,7 +460,6 @@ describe('StepSettingsCard opening', () => {
         fireEvent.contextMenu(cell, { clientX: 250, clientY: 20 });
 
         expect(screen.getByRole('menu', { name: 'Step Settings' }).style.left).toBe('8px');
-        vi.unstubAllGlobals();
     });
 
     it('shows only the settings something can write', () => {
@@ -469,7 +472,7 @@ describe('StepSettingsCard opening', () => {
         expect(screen.queryByRole('group', { name: 'Sound' })).toBeNull();
     });
 
-    it('takes the arrows after a click on a label', () => {
+    it('takes the arrows while the card itself holds the focus', () => {
         const { cell } = renderStepGrid();
         const card = openCardByKeyboard(cell);
         card.focus();
