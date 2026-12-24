@@ -102,11 +102,16 @@ export function beginFermenterMacroGesture(deviceId: string) {
                 cancel();
                 return false;
             }
-            const next = applyFermenterMacroMapping({
-                patch: applyFermenterMacroMapping({ patch: base, index: 0, value: x }),
-                index: 1,
-                value: y,
-            });
+            // Applying a macro at the value it already holds still moves its targets, so a
+            // pair back where the drag started is the starting patch, not a fresh mapping of it.
+            let next = base;
+            if (x !== base.macros[0] || y !== base.macros[1]) {
+                next = applyFermenterMacroMapping({
+                    patch: applyFermenterMacroMapping({ patch: base, index: 0, value: x }),
+                    index: 1,
+                    value: y,
+                });
+            }
             latest = next;
             frames.schedule(deviceId, next, (_key, value) => {
                 if (!closed && isCurrent()) {
@@ -122,6 +127,10 @@ export function beginFermenterMacroGesture(deviceId: string) {
             if (closed || !isCurrent()) {
                 cancel();
                 return false;
+            }
+            if (latest === base) {
+                cancel();
+                return true;
             }
             closed = true;
             frames.cancel(deviceId);

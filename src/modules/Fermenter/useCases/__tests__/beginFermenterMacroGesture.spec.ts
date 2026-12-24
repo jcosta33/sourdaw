@@ -214,6 +214,41 @@ describe('Fermenter atomic macro pointer gesture', () => {
         await harness.frame();
         expect(harness.updateDevicePatch).toHaveBeenCalledTimes(2);
     });
+    it('writes nothing when both values are the ones the drag started from', async () => {
+        const original = harness.patch();
+        const history = undoHistoryStore.value;
+        const [x, y] = original.macros;
+        const session = beginFermenterMacroGesture('d1');
+
+        expect(session?.preview(x, y)).toBe(true);
+        expect(await session?.commit()).toBe(true);
+        await harness.frame();
+
+        expect(harness.patch()).toEqual(original);
+        expect(getFermenterState('d1').patch).toEqual(original);
+        expect(undoHistoryStore.value).toEqual(history);
+        expect(harness.updateDevicePatch).not.toHaveBeenCalled();
+    });
+
+    it('takes a delivered preview back when the release returns to where the drag started', async () => {
+        const original = harness.patch();
+        const history = undoHistoryStore.value;
+        const [x, y] = original.macros;
+        const session = beginFermenterMacroGesture('d1');
+        expect(session?.preview(0.1, 0.9)).toBe(true);
+        await harness.frame();
+
+        expect(session?.preview(x, y)).toBe(true);
+        expect(await session?.commit()).toBe(true);
+        await harness.frame();
+
+        const originalDsp = mapFermenterPatchToDspPatch({ patch: original });
+        expect(harness.updateDevicePatch.mock.lastCall?.[2]).toEqual(originalDsp);
+        expect(harness.updateDevicePatch).toHaveBeenCalledTimes(2);
+        expect(harness.patch()).toEqual(original);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
     it('refuses a same-ID device after its project identity is replaced', async () => {
         const session = beginFermenterMacroGesture('d1');
         expect(session?.preview(0.1, 0.9)).toBe(true);
