@@ -70,6 +70,12 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                   '--track-indent-level': indentLevel,
               }
             : {};
+    const rowStyle: CSSProperties & { '--track-row-height': string } = {
+        height: trackHeight,
+        '--track-row-height': `${String(trackHeight)}px`,
+        ...indentStyle,
+        ...trackColorStyle(track.color),
+    };
 
     return (
         <TrackContextMenu track={track}>
@@ -80,7 +86,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
-                style={{ height: trackHeight, ...indentStyle, ...trackColorStyle(track.color) }}
+                style={rowStyle}
             >
                 {/* The key is wider than the 13px chevron it draws; the negative margins keep the glyph on the row's grid. */}
                 <Button

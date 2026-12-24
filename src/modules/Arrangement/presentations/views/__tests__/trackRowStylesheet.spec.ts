@@ -48,6 +48,8 @@ describe('track row rules in main.css', () => {
         const heights = rulesNaming('.track-row-channel').flatMap((rule) =>
             rule.declarations
                 .filter(({ property }) => property === 'height' && rule.selector.includes('[data-track-key]'))
+                // The square a key is pressed over is its own layer, not the key.
+                .filter(() => !rule.selector.includes('::after'))
                 .map(({ value }) => ({ selector: rule.selector, value }))
         );
 
@@ -83,6 +85,45 @@ describe('track row rules in main.css', () => {
             '@container track-header (max-width: 196px)',
             '@container track-list (max-width: 205px)',
         ]);
+    });
+
+    it('presses every key over a 24px square centred on it, no taller than the row', () => {
+        const target = stylesheetRules()
+            .flatMap((rule) => rule.declarations)
+            .filter(({ property }) => property === '--track-key-target')
+            .map(({ value }) => value);
+        const layers = stylesheetRules().filter(
+            (rule) => rule.selector.includes('.track-row-') && rule.selector.includes('::after')
+        );
+        const declared = Object.fromEntries(
+            layers.flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]))
+        );
+
+        expect(target).toEqual(['24px']);
+        expect(layers).toHaveLength(1);
+        for (const part of ['[data-track-key]', '[data-rest] > button', '.track-row-name button', '[data-more]']) {
+            expect(layers[0]?.selector).toContain(part);
+        }
+        expect(declared).toMatchObject({
+            top: '50%',
+            left: '50%',
+            translate: '-50% -50%',
+            width: 'var(--track-key-target)',
+            height: 'min(var(--track-key-target), calc(var(--track-row-height) - 1px))',
+        });
+    });
+
+    it('sets a narrow row’s keys 4px apart wherever they are drawn', () => {
+        const margins = rulesNaming('.track-row-channel').flatMap((rule) =>
+            rule.declarations
+                .filter(({ property }) => property === 'margin-left' && !rule.selector.includes('canvas'))
+                .map(({ value }) => value)
+        );
+
+        expect(margins.length).toBeGreaterThan(0);
+        for (const margin of margins) {
+            expect(['0', '0.25rem', 'calc(var(--track-unlit-shown, 0) * 0.25rem)']).toContain(margin);
+        }
     });
 
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
