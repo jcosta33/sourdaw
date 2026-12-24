@@ -66,7 +66,10 @@ function PresetNameField({
         if (event.key === 'Enter') {
             // Focus moves to the save key during this press, whose default action would then click it.
             event.preventDefault();
-            onSubmit();
+            // A repeat is Enter still held from the press that opened the field.
+            if (!event.repeat) {
+                onSubmit();
+            }
             return;
         }
         if (isPlainEscapePress(event.nativeEvent)) {
@@ -89,6 +92,13 @@ function PresetNameField({
             autoFocus
         />
     );
+}
+
+/** For a key that takes focus after an action: the Enter still held from that action must not press it. */
+function claimRepeatedEnter(event: KeyboardEvent<HTMLButtonElement>): void {
+    if (event.key === 'Enter' && event.repeat) {
+        event.preventDefault();
+    }
 }
 
 function CompareKeys({ activeSlot, onShowSlot }: Pick<PatchHeaderProps, 'activeSlot' | 'onShowSlot'>): ReactElement {
@@ -167,6 +177,7 @@ function PatchKeys({
                 ref={presetList.keyRef}
                 type="button"
                 size="panel"
+                onKeyDown={claimRepeatedEnter}
                 aria-controls={presetList.id}
                 aria-expanded={presetList.open}
                 onClick={presetList.onToggle}
@@ -185,6 +196,7 @@ function PatchKeys({
                     ref={draft.saveKeyRef}
                     type="button"
                     size="icon-panel"
+                    onKeyDown={claimRepeatedEnter}
                     onClick={draft.pressSaveKey}
                     aria-label={naming ? 'Save preset' : 'Open save preset dialog'}
                 >
