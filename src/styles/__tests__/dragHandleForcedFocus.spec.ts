@@ -31,6 +31,32 @@ function positionOf(className: string): number {
     return position;
 }
 
+const frame = readFileSync(
+    resolve(process.cwd(), 'src/modules/WorkspaceShell/presentations/components/FloatingDevicePanel.tsx'),
+    'utf8'
+);
+const frameForced = frame.match(/forced-colors:[\w:-]*border-\[\w+\]/gu) ?? [];
+const frameCss = compiler.build([...frameForced, 'border-transparent']);
+
+describe("a device window's resize handle under forced colours", () => {
+    it('takes the background for its border at rest, and a line when pointed at or dragged', () => {
+        expect(frameForced).toEqual([
+            'forced-colors:border-[Canvas]',
+            'forced-colors:hover:border-[CanvasText]',
+            'forced-colors:active:border-[CanvasText]',
+        ]);
+    });
+
+    it('emits the lines after the resting border, so they show', () => {
+        const at = (selector: string): number => frameCss.indexOf(selector);
+        const rest = at('.forced-colors\\:border-\\[Canvas\\]');
+
+        expect(rest).toBeGreaterThan(-1);
+        expect(at('.forced-colors\\:hover\\:border-\\[CanvasText\\]')).toBeGreaterThan(rest);
+        expect(at('.forced-colors\\:active\\:border-\\[CanvasText\\]')).toBeGreaterThan(rest);
+    });
+});
+
 describe('resize handle forced focus', () => {
     it('draws a solid 2px CanvasText outline inside the handle', () => {
         expect(forced).toEqual([

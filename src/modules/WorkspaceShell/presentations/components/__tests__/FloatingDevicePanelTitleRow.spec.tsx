@@ -551,6 +551,8 @@ describe('FloatingDevicePanel window edge', () => {
 
             const handle = screen.getByRole('separator', { name: `Resize Gluten ${axis}` });
             expect(handle).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
+            // Forced colours would paint its transparent border as a bar along the window's edge.
+            expect(handle).toHaveClass('forced-colors:border-[Canvas]');
         }
     );
 });
