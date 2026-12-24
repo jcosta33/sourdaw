@@ -378,6 +378,14 @@ describe('FloatingDevicePanel device window row', () => {
         );
     });
 
+    it("draws the device's name at weight 500", () => {
+        openEditor();
+        const name = screen.getByText('Gluten');
+
+        expect(name).toHaveClass('font-[500]');
+        expect(name).not.toHaveClass('font-medium');
+    });
+
     it('draws Close as the 28px panel key with a 15px cross', () => {
         openEditor();
         const close = screen.getByRole('button', { name: 'Close Gluten' });

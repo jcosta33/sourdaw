@@ -162,6 +162,11 @@ describe('ControlGallery', () => {
             const keys = within(region('Panel key slot').getByRole('group', { name })).getAllByRole('button');
             expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(Array(3).fill('panel-segment'));
         }
+        const columns = region('Panel key slot').getByRole('group', { name: 'Column panel keys' });
+        expect(within(columns).getAllByRole('button')).toHaveLength(8);
+        expect(columns.style.gridTemplateColumns).toBe(
+            'repeat(auto-fill, minmax(max(min(48px, 100%), 25% - 1.52px), 1fr))'
+        );
         for (const size of ['regular', 'browser', 'panel']) {
             expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
         }
