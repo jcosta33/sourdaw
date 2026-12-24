@@ -14,19 +14,28 @@ export const GlutenDividedRow = ({ children }: { children: ReactNode }): ReactEl
     </div>
 );
 
+/** How a group is named, where what stands in it doesn't name itself: by words of its own, or by a printed one. */
+type GroupName =
+    | { name?: string; labelledBy?: never }
+    | {
+          name?: never;
+          /** The id of the heading the group prints. */
+          labelledBy: string;
+      };
+
 export const GlutenDividedGroup = ({
     name,
+    labelledBy,
     className,
     children,
-}: {
-    /** Names the group, where what stands in it doesn't name itself. */
-    name?: string;
+}: GroupName & {
     className?: string;
     children: ReactNode;
 }): ReactElement => (
     <div
-        role={name === undefined ? undefined : 'group'}
+        role={name === undefined && labelledBy === undefined ? undefined : 'group'}
         aria-label={name}
+        aria-labelledby={labelledBy}
         className={cn('relative ml-[38px] min-w-0', className)}
     >
         <div aria-hidden="true" className="daw-groove-y absolute inset-y-0 -left-5 w-0.5" />

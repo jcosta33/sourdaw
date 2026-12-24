@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { OVERSAMPLING_FACTORS, type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
@@ -32,6 +32,7 @@ const OVERSAMPLING_OPTIONS = OVERSAMPLING_FACTORS.map((factor) => ({ value: fact
 /** How finely the audio is worked, how far ahead the detector looks and each running type's own controls. */
 export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
     const stages = characterStagesFor(patch);
+    const headingIdPrefix = useId();
 
     return (
         <GlutenDividedRow>
@@ -80,10 +81,18 @@ export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; pat
                             // With one stage its controls need no heading.
                             const heading = stages.length > 1 ? `${role} — ${label}` : null;
 
+                            const headingId = `${headingIdPrefix}-${topology}`;
+
                             return (
-                                <GlutenDividedGroup key={topology} name={heading ?? label}>
+                                <GlutenDividedGroup
+                                    key={topology}
+                                    {...(heading === null ? { name: label } : { labelledBy: headingId })}
+                                >
                                     {heading === null ? null : (
-                                        <div className="mb-1.5 text-[11px] leading-[13px] text-text-tertiary">
+                                        <div
+                                            id={headingId}
+                                            className="mb-1.5 text-[11px] leading-[13px] text-text-tertiary"
+                                        >
                                             {heading}
                                         </div>
                                     )}
