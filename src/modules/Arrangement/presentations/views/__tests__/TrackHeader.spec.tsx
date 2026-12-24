@@ -9,6 +9,7 @@ import { setTrackHeight } from '#/modules/Preferences/useCases';
 
 // Import mocked functions
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { toggleFolderCollapse } from '../../../useCases/folder/toggleFolderCollapse';
 import { setInputMonitoring } from '../../../useCases/setTrackGainPan/setInputMonitoring';
 import { TrackHeader } from '../TrackHeader';
@@ -233,11 +234,11 @@ describe('TrackHeader', () => {
             const readHeights = () =>
                 ['Test Track', 'Taller Track', 'Folder Track'].map((name) => getHeader(name).style.height);
 
-            expect(readHeights()).toEqual(['64px', '80px', '26px']);
+            expect(readHeights()).toEqual(['64px', '80px', '27px']);
             act(() => setTrackHeight('large'));
-            expect(readHeights()).toEqual(['96px', '120px', '26px']);
+            expect(readHeights()).toEqual(['96px', '120px', '27px']);
             act(() => setTrackHeight('compact'));
-            expect(readHeights()).toEqual(['40px', '50px', '26px']);
+            expect(readHeights()).toEqual(['40px', '50px', '27px']);
             expect(executeUserAppAction).not.toHaveBeenCalled();
             expect(tallerTrack.height).toBe(80);
         } finally {
@@ -460,7 +461,47 @@ describe('TrackHeader', () => {
         }
     });
 
-    it('renders a drum-machine folder with the drum icon and toaster device', () => {
+    it.each([
+        ['two direct children and a grandchild', ['folder1', 'folder1', 'sub'], '2', '2 tracks'],
+        ['one child', ['folder1'], '1', '1 track'],
+        ['no children', [], '0', '0 tracks'],
+    ] as const)('counts the direct children of a folder with %s', (_case, parents, shown, spoken) => {
+        const children = parents.map((parentId, index) =>
+            TrackDummy.create({ id: index === 1 ? 'sub' : `child-${index}`, kind: 'audio', parentId })
+        );
+        trackStore.set({ ...defaultTrackState, tracks: [mockFolderTrack, ...children] });
+
+        renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
+
+        expect(screen.getByText(shown)).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByText(spoken)).toBeInTheDocument();
+        trackStore.set(defaultTrackState);
+    });
+
+    it('draws a folder row as its name in its own case behind a single chevron', () => {
+        const drumFolder = {
+            ...mockFolderTrack,
+            name: 'Drum Bus',
+            devices: [{ id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+        };
+        const { container } = renderWithTooltip(<TrackHeader track={drumFolder} isSelected={false} />);
+
+        expect(screen.getByText('Drum Bus')).not.toHaveClass('uppercase');
+        expect(container.querySelectorAll('svg')).toHaveLength(1);
+    });
+
+    it('gives a selected folder row the selection wash in the folder colour', () => {
+        const { unmount } = renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={false} />);
+        expect(getHeader('Folder Track')).not.toHaveAttribute('data-selected');
+        unmount();
+
+        renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={true} />);
+        const row = getHeader('Folder Track');
+        expect(row).toHaveAttribute('data-selected', 'true');
+        expect(row.style.getPropertyValue('--signal')).toMatch(/^oklch\(/u);
+    });
+
+    it('renders a drum-machine folder like any other folder', () => {
         const drumFolder = {
             ...mockFolderTrack,
             devices: [{ id: 'd1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],

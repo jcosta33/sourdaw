@@ -460,6 +460,34 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* The sheet an arrangement track or folder row lies on. `--track-paint` carries the ground, so a
+ * part laid over the row can repaint exactly what it covers. A selected row is washed with its
+ * `--signal` colour. */
+@layer components {
+    .track-row-ground {
+        --track-paint: linear-gradient(var(--color-surface-default), var(--color-surface-default));
+        background: var(--track-paint);
+        border-bottom: 1px solid var(--color-recess-cut);
+        box-shadow: var(--track-row-light);
+    }
+
+    .track-row-ground:hover {
+        --track-paint: linear-gradient(var(--color-surface-raised), var(--color-surface-raised));
+    }
+
+    .track-row-ground[data-selected] {
+        --track-paint: linear-gradient(
+            90deg,
+            color-mix(
+                in oklab,
+                var(--signal, var(--color-text-tertiary)) var(--track-wash-weight),
+                var(--color-surface-default)
+            ),
+            var(--color-surface-overlay) 75%
+        );
+    }
+}
+
 @utility grinder-faceplate {
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.036), rgba(255, 255, 255, 0.014)),

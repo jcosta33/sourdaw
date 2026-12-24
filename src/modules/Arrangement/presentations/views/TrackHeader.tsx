@@ -4,32 +4,30 @@ import {
     Circle,
     ChevronRight,
     ChevronDown,
-    Folder,
     Music,
     AudioLines,
     Radio,
     Monitor,
-    Drum,
     Snowflake,
     AlertCircle,
 } from 'lucide-react';
 
-import { DawHierarchyRow } from '#/components/daw/DawHierarchyRow';
 import { DawMeterBar } from '#/components/daw/DawMeterBar';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
-import { hasPadOutputHost } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { cn } from '#/utils/Styles/cn';
+import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { getTimelineTrackHeight } from '../../models/TimelineTrackExtent';
 import { type Track, type InputMonitoring } from '../../models/Track';
 import { getTimelineTrackHeightScale } from '../../stores/timelineTrackHeightPreference';
 import { timelineViewStore } from '../../stores/timelineViewStore';
+import { trackStore } from '../../stores/trackStore';
 import { toggleFolderCollapse } from '../../useCases/folder/toggleFolderCollapse';
 import { setInputMonitoring } from '../../useCases/setTrackGainPan/setInputMonitoring';
 import { soloTrack } from '../../useCases/toggleTrackState/soloTrack';
@@ -172,67 +170,49 @@ function getFreezeErrorContent(track: Track): ReactElement | null {
 }
 
 function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent }: HeaderState): ReactElement {
-    const isDrumMachine = hasPadOutputHost(track.devices);
-    const FolderIcon = isDrumMachine ? Drum : Folder;
+    const childCount = useStoreSelector(
+        trackStore,
+        (state) => state?.tracks.filter((candidate) => candidate.parentId === track.id).length ?? 0
+    );
+    const childCountLabel = childCount === 1 ? '1 track' : `${String(childCount)} tracks`;
 
     return (
         <TrackContextMenu track={track}>
-            <DawHierarchyRow
-                as="div"
-                active={isSelected}
+            <div
                 className={cn(
-                    'relative shrink-0 border-b border-border-soft px-1 py-0',
-                    isSelected ? 'bg-surface-overlay' : '',
-                    getHiddenTrackRowClass(track.hidden),
-                    isDrumMachine ? 'bg-surface-panel hover:bg-surface-base' : 'bg-surface-tray hover:bg-surface-base'
+                    'track-row-ground relative flex shrink-0 items-center gap-[7px] pr-[9px] pl-3 select-none',
+                    getHiddenTrackRowClass(track.hidden)
                 )}
-                title={track.name}
-                titleClassName="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
-                startSlot={
-                    <>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={
-                                track.collapsed ? `Expand folder ${track.name}` : `Collapse folder ${track.name}`
-                            }
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                toggleFolderCollapse(track.id);
-                            }}
-                            className="size-5 shrink-0"
-                        >
-                            {track.collapsed ? (
-                                <ChevronRight className="size-3" aria-hidden="true" />
-                            ) : (
-                                <ChevronDown className="size-3" aria-hidden="true" />
-                            )}
-                        </Button>
-                        <FolderIcon
-                            className={cn(
-                                'size-3 shrink-0',
-                                isDrumMachine
-                                    ? 'text-[var(--color-accent-blue)]/80'
-                                    : 'text-[var(--color-accent-peach)]/70'
-                            )}
-                            aria-hidden="true"
-                        />
-                    </>
-                }
-                endSlot={
-                    <>
-                        <HiddenTrackBadge hidden={track.hidden} />
-                        {freezeErrorContent}
-                    </>
-                }
-                style={{
-                    height: trackHeight,
-                    boxShadow: isSelected
-                        ? 'inset 0 1px 3px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.03)'
-                        : 'inset 0 1px 0 rgba(255,255,255,0.03)',
-                    borderTop: '1px solid rgba(255,255,255,0.04)',
-                }}
-            />
+                data-selected={isSelected ? true : undefined}
+                style={{ height: trackHeight, ...signalColorStyle(track.color) }}
+            >
+                {/* The key is wider than the 13px chevron it draws; the negative margins keep the glyph on the row's grid. */}
+                <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={track.collapsed ? `Expand folder ${track.name}` : `Collapse folder ${track.name}`}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        toggleFolderCollapse(track.id);
+                    }}
+                    className="-mx-[3.5px] size-5 shrink-0 text-text-tertiary"
+                >
+                    {track.collapsed ? (
+                        <ChevronRight className="size-[13px]" aria-hidden="true" />
+                    ) : (
+                        <ChevronDown className="size-[13px]" aria-hidden="true" />
+                    )}
+                </Button>
+                <span className="min-w-0 flex-1 truncate text-xs tracking-[0.01em] text-text-secondary">
+                    {track.name}
+                </span>
+                <HiddenTrackBadge hidden={track.hidden} />
+                {freezeErrorContent}
+                <span className="font-mono text-[11px] tracking-[0.01em] text-text-tertiary" aria-hidden="true">
+                    {childCount}
+                </span>
+                <span className="sr-only">{childCountLabel}</span>
+            </div>
         </TrackContextMenu>
     );
 }

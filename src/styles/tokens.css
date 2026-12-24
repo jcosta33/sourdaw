@@ -331,6 +331,11 @@
 
 :root {
     color-scheme: dark;
+
+    /* The lamp's light on the top edge of an arrangement track row, and how much of the track
+       colour its selected wash carries. */
+    --track-row-light: inset 0 1px var(--color-border-hairline);
+    --track-wash-weight: 17%;
 }
 
 /* Light mode preserves the warm material hierarchy with semantic, measured text and surface pairs. */
@@ -447,4 +452,7 @@
     --color-switch-edge: #6b6158;
     --key-light-strength: 12%;
     --key-label-tone: 80%;
+
+    --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
+    --track-wash-weight: 13%;
 }
