@@ -24,9 +24,12 @@ const ALIGN_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['align']>, str
     right: 'text-right',
 };
 
-// The chevron's 24px lane. It comes after the caller's className, so cn drops any padding-right a caller
-// passes instead of letting it cover the chevron.
-const CHEVRON_CLASS_NAME = 'daw-select-chevron pr-6';
+// Each size's chevron lane and its arrow offset from the right edge. It comes after the caller's className,
+// so cn drops any padding-right a caller passes instead of letting it cover the arrow.
+const CHEVRON_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
+    micro: 'daw-select-chevron [--select-chevron-inset:6px] pr-4',
+    sm: 'daw-select-chevron [--select-chevron-inset:10px] pr-6',
+};
 
 export const DawCompactSelect = ({
     size = 'sm',
@@ -44,7 +47,7 @@ export const DawCompactSelect = ({
             TONE_CLASS_NAMES[tone],
             ALIGN_CLASS_NAMES[align],
             className,
-            CHEVRON_CLASS_NAME
+            CHEVRON_CLASS_NAMES[size]
         )}
         {...props}
     >

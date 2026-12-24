@@ -224,10 +224,11 @@
 }
 
 @utility daw-floating-surface {
+    /* The metal gradient paints the padding box only. The solid sheet colour is the last layer, and the
+       last clip applies to the colour, so it paints under the border too. The see-through hairline then
+       sits on that solid colour, so what lies behind the sheet never shows through the edge. */
     background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
-    /* The fill stops at the padding edge, so the sheet colour never shows through the border. The border
-       is the one hairline, at the outer edge, and it stays visible in forced colours. */
-    background-clip: padding-box;
+    background-clip: padding-box, border-box;
     border: 1px solid var(--color-edge-sheet);
     border-top-color: var(--color-edge-sheet);
     box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
@@ -322,34 +323,25 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
-/* A select's own arrow, drawn as a quiet chevron in the text colour about 10px from the right edge. Its
-   lane is the caller's padding-right, pr-6. Forced colours keep the browser's arrow, which they can draw. */
+/* A select's own arrow: a small solid triangle pointing down, two 4px gradient halves side by side. The
+   halves sit at --select-chevron-inset from the right edge (10px by default, 6px on micro), and the
+   component keeps the lane free. Forced colours keep the browser's arrow, which they can draw. */
 @utility daw-select-chevron {
     appearance: none;
+    /* Important, because an inset surface's background shorthand also sets the background and can sort
+       after this utility, which would wipe the arrow out. Longhands, so the select's own fill stays. */
     background-image:
-        linear-gradient(
-            45deg,
-            transparent calc(50% - 0.6px),
-            var(--color-text-secondary) calc(50% - 0.6px),
-            var(--color-text-secondary) calc(50% + 0.6px),
-            transparent calc(50% + 0.6px)
-        ),
-        linear-gradient(
-            -45deg,
-            transparent calc(50% - 0.6px),
-            var(--color-text-secondary) calc(50% - 0.6px),
-            var(--color-text-secondary) calc(50% + 0.6px),
-            transparent calc(50% + 0.6px)
-        );
-    background-repeat: no-repeat;
-    background-size: 5px 5px;
+        linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
+        linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0) !important;
+    background-repeat: no-repeat !important;
+    background-size: 4px 4px !important;
     background-position:
-        right 15px center,
-        right 10px center;
+        right calc(var(--select-chevron-inset, 10px) + 4px) center,
+        right var(--select-chevron-inset, 10px) center !important;
 
     @media (forced-colors: active) {
         appearance: auto;
-        background-image: none;
+        background-image: none !important;
     }
 }
 

@@ -14,7 +14,7 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
     });
 
-    it('draws its own chevron and reserves a 24px lane for it', () => {
+    it('draws its own chevron in a 24px lane 10px from the edge on the default size', () => {
         render(
             <DawCompactSelect aria-label="Shape">
                 <option value="a">A</option>
@@ -24,10 +24,25 @@ describe('DawCompactSelect', () => {
 
         expect(select).toHaveClass('daw-select-chevron');
         expect(select).toHaveClass('pr-6');
+        expect(select).toHaveClass('[--select-chevron-inset:10px]');
     });
 
-    it('keeps the 24px lane when a caller pads the select', () => {
+    it('draws the micro chevron in a 16px lane 6px from the edge', () => {
         render(
+            <DawCompactSelect aria-label="Shape" size="micro">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(select).toHaveClass('daw-select-chevron');
+        expect(select).toHaveClass('pr-4');
+        expect(select).toHaveClass('[--select-chevron-inset:6px]');
+        expect(select).not.toHaveClass('pr-6');
+    });
+
+    it('keeps the lane when a caller pads the select, on either size', () => {
+        const { unmount } = render(
             <DawCompactSelect aria-label="Shape" className="px-4 pr-0">
                 <option value="a">A</option>
             </DawCompactSelect>
@@ -37,5 +52,17 @@ describe('DawCompactSelect', () => {
         expect(select).toHaveClass('px-4');
         expect(select).toHaveClass('pr-6');
         expect(select).not.toHaveClass('pr-0');
+        unmount();
+
+        render(
+            <DawCompactSelect aria-label="Shape" size="micro" className="px-0.5 pr-2">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const micro = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(micro).toHaveClass('px-0.5');
+        expect(micro).toHaveClass('pr-4');
+        expect(micro).not.toHaveClass('pr-2');
     });
 });
