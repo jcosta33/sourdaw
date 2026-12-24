@@ -290,7 +290,13 @@ export const DawTabStrip = <TId extends string>({
                             tabIndex={item.id === tabStopId ? 0 : -1}
                             variant={selected ? 'secondary' : 'ghost'}
                             size="xs"
-                            className={cn(tabClassName, item.className, selected ? item.activeClassName : undefined)}
+                            // A tab is one of several: no lamp, and the label says which one is chosen.
+                            className={cn(
+                                selected ? 'text-choice' : 'text-choice-idle',
+                                tabClassName,
+                                item.className,
+                                selected ? item.activeClassName : undefined
+                            )}
                             onClick={() => onChange(item.id)}
                             onFocus={handleTabFocus}
                             onBlur={handleTabBlur}

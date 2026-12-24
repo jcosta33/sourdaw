@@ -77,11 +77,12 @@ describe('a key that is one of several', () => {
                 </Button>
             );
 
+            // `daw-lamp` draws nothing on a radio: flatKeys.spec holds its selectors to that.
             expect(screen.getByRole('radio')).toHaveClass(
-                '[&[role=radio]]:bg-none',
                 '[&[role=radio]]:text-choice-idle',
                 '[&[role=radio][aria-checked=true]]:text-choice'
             );
+            expect(screen.getByRole('radio')).not.toHaveAttribute('aria-pressed');
         }
     );
 
@@ -93,7 +94,8 @@ describe('a key that is one of several', () => {
         );
         const chip = screen.getByRole('radio');
 
-        expect(chip).toHaveClass('daw-key-on', '[&[role=radio]]:bg-none', 'text-choice');
+        expect(chip).toHaveClass('daw-key-on', 'text-choice');
+        expect(chip).not.toHaveAttribute('aria-pressed');
         expect(chip.className).not.toContain('--key-light');
     });
 

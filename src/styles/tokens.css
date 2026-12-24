@@ -124,14 +124,30 @@
     --shadow-recess:
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
         0 0.5px 0 rgb(255 238 214 / 0.016);
-    /* The recess of a key with a lamp at its foot (`daw-key-on`), whose 4px haze would lie over the lamp
-       and take the faintest one under 3:1. A stopgap until the lamp is its own part above the shadow. */
-    --shadow-recess-lamp: inset 0 1.5px 0.5px #020202, 0 -0.5px 0 rgb(0 0 0 / 0.25), 0 0.5px 0 rgb(255 238 214 / 0.016);
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+
+    /* The lamp of a key that is on or off by itself: unlit, lit, and lit by what the key means. */
+    --color-lamp-off: #3b332a;
+    --color-lamp: #f0b36a;
+    --color-lamp-record: #ff5b45;
+    --color-lamp-mute: #f2a8a3;
+    --color-lamp-solo: #ebdf66;
+    --color-lamp-play: #7cc497;
+    /* The letter of a mute or solo key that is on. */
+    --color-letter-mute: #f2a8a3;
+    --color-letter-solo: #ebdf66;
+    /* The mute and solo line: how far above the foot it stands. */
+    --lamp-line-foot: 1px;
+    /* What a lit lamp sits in: a dark socket and its lip in light, its own glow in dark. */
+    --color-lamp-seat: transparent;
+    --color-lamp-seat-lip: transparent;
+    --lamp-glow: 60%;
+    /* The share of a chip or key tone in its lamp, the rest white. */
+    --lamp-tint: 100%;
 
     /* == Layer 6: Component Visuals == */
     /* Meters */
@@ -370,14 +386,25 @@
     --shadow-recess:
         inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
-    /* This recess has no haze, so a lamp key takes all of it. */
-    --shadow-recess-lamp:
-        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
-        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
-    --shadow-seam: inset 0 0 0 1px rgba(58, 44, 30, 0.22), 0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
 
     --color-choice: #171411;
     --color-choice-idle: #6c635b;
+
+    /* A light lamp is read through its dark socket, which the file draws round it. */
+    --color-lamp-off: #9a9187;
+    --color-lamp: #f09a2c;
+    --color-lamp-record: #e8352c;
+    --color-lamp-mute: #e4607c;
+    --color-lamp-solo: #f6e043;
+    --color-lamp-play: #3fcf86;
+    --color-letter-mute: #6b3a3c;
+    --color-letter-solo: #5a4c0c;
+    --lamp-line-foot: 1.5px;
+    --color-lamp-seat: #2a231e;
+    --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
+    --lamp-glow: 0%;
+    --lamp-tint: 45%;
 
     --color-accent-cyan: #0f343a;
     --color-accent-mint: #1f523a;

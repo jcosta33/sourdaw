@@ -49,7 +49,7 @@ describe('Button', () => {
     });
 
     it.each(['danger', 'destructive'] as const)(
-        'takes the mixed key label on a lit %s button and stays in the danger colour at rest',
+        'keeps a %s button in the danger colour on and off, and puts that colour in its lamp',
         (variant) => {
             render(
                 <Button type="button" variant={variant}>
@@ -60,12 +60,11 @@ describe('Button', () => {
             const button = screen.getByRole('button', { name: 'Remove' });
             expect(button).toHaveClass(
                 'text-state-danger',
-                'active:text-key-label',
-                'aria-pressed:text-key-label',
-                'aria-checked:text-key-label',
-                'aria-selected:text-key-label'
+                '[--key-light:var(--color-state-danger)]',
+                'daw-lamp-tone',
+                'daw-lamp'
             );
-            expect(button).not.toHaveClass('text-key-label');
+            expect(button.className).not.toMatch(/:text-(?:key-label|text-primary)/u);
         }
     );
 
