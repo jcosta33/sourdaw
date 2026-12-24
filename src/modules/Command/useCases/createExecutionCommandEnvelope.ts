@@ -340,6 +340,7 @@ const seedMaterializerByActionType: {
     setVcaGain: leaveSeedUnminted,
     restoreLegacyVcaState: leaveSeedUnminted,
     setMidiOutput: leaveSeedUnminted,
+    setTrackVca: leaveSeedUnminted,
     clearMidiOutput: leaveSeedUnminted,
     restoreMidiOutput: leaveSeedUnminted,
     addNotes: leaveSeedUnminted,

@@ -16,14 +16,7 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-import {
-    flatSurface,
-    gradientSurfaces,
-    litKeySurface,
-    textColor,
-    tokenColor,
-    type LitKeyUtility,
-} from '../testing/controlSurfaces';
+import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { backgroundPaint } from '../testing/backgroundPaint';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
@@ -180,10 +173,10 @@ const utilityBlock = (utility: string): string =>
     new RegExp(`@utility ${utility}\\s*\\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1] ?? '';
 
 /** The surfaces the label of an on key sits on in Light: the floor, its resting face and its lit one. */
-const litKeySurfaces = (key: Element, utility: LitKeyUtility = 'daw-key-on') => [
+const litKeySurfaces = () => [
     tokenColor('light', '--color-recess-floor'),
     ...gradientSurfaces('light', 'daw-key'),
-    litKeySurface('light', key, utility),
+    litKeySurface('light'),
 ];
 
 const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
@@ -797,17 +790,21 @@ describe('semantic light theme', () => {
         if (button === null) {
             throw new Error(`Missing rendered ${variant} button`);
         }
+        // Ghost changes its text class; a key moves the variable its one text class reads.
+        const label = {
+            ghost: ['text-text-secondary', 'active:text-text-primary'],
+            outline: [
+                'text-(--key-text)',
+                '[--key-text:var(--color-text-secondary)]',
+                'active:[--key-text:var(--color-text-primary)]',
+            ],
+        }[variant];
         expect([...button.classList]).toEqual(
-            expect.arrayContaining([
-                'text-text-secondary',
-                'active:daw-key-on',
-                'aria-selected:daw-key-on',
-                'active:text-text-primary',
-            ])
+            expect.arrayContaining([...label, 'active:daw-key-on', 'aria-selected:daw-key-on'])
         );
 
         const primary = readToken(lightBlock, '--color-text-primary');
-        for (const surface of [...litKeySurfaces(button), ...litKeySurfaces(button, 'daw-key-on-line')]) {
+        for (const surface of litKeySurfaces()) {
             expect(contrast(primary, surface.color), `${variant} on ${surface.name}`).toBeGreaterThanOrEqual(4.5);
         }
     });
@@ -935,7 +932,7 @@ describe('semantic light theme', () => {
             }
             // The chip is measured on its own key alone, which holds only while the lit key's floor
             // and every stop it is measured on are opaque: nothing behind shows.
-            for (const utility of ['daw-key', 'daw-recess', 'daw-key-on', 'daw-key-on-line']) {
+            for (const utility of ['daw-key', 'daw-recess', 'daw-key-on']) {
                 const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1];
                 expect(body, utility).toBeDefined();
                 expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|filter)\s*:/u);
@@ -952,7 +949,7 @@ describe('semantic light theme', () => {
             const surfaces = [
                 flatSurface('light', 'daw-recess'),
                 ...gradientSurfaces('light', 'daw-key'),
-                litKeySurface('light', chip),
+                litKeySurface('light'),
             ];
             for (const surface of surfaces) {
                 expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
@@ -1192,7 +1189,7 @@ describe('semantic light theme', () => {
                 throw new Error(`Grinder uses a chip tone this case does not measure: ${tone}`);
             }
             const { chip, foreground } = renderActiveChip(chipTone);
-            for (const surface of litKeySurfaces(chip)) {
+            for (const surface of litKeySurfaces()) {
                 expect(
                     contrast(foreground.color, surface.color),
                     `${component} ${tone} on ${surface.name}`
@@ -1214,7 +1211,7 @@ describe('semantic light theme', () => {
         expect(categoryChip).toContain('tone="amber"');
         expect(categoryChip).not.toContain('className=');
         const { chip, foreground } = renderActiveChip('amber');
-        for (const surface of litKeySurfaces(chip)) {
+        for (const surface of litKeySurfaces()) {
             expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
         }
     });

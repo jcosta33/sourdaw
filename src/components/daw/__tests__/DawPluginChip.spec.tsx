@@ -41,7 +41,22 @@ describe('DawPluginChip', () => {
         expect(chip.className).not.toContain('text-white');
     });
 
-    it.each([false, true])("draws the latch's keyboard focus ring (active=%s)", (active) => {
+    it.each([
+        { name: 'chip', props: {}, label: 'active:text-text-primary' },
+        { name: 'one of several', props: { role: 'radio', 'aria-checked': false }, label: 'active:text-choice' },
+    ])('presses a $name that is off into the recess while held, with the bright label', ({ props, label }) => {
+        const { container } = render(<DawPluginChip {...props}>Edit</DawPluginChip>);
+
+        expect(container.querySelector('button')).toHaveClass('active:daw-key-on', label);
+    });
+
+    it('gives an inert chip no pressed look', () => {
+        render(<DawPluginChip aria-disabled>Edit</DawPluginChip>);
+
+        expect(screen.getByRole('button', { name: 'Edit' }).className).not.toContain('active:');
+    });
+
+    it.each([false, true])("draws the chip's keyboard focus ring (active=%s)", (active) => {
         render(<DawPluginChip active={active}>Edit</DawPluginChip>);
 
         expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass(

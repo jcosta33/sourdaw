@@ -147,4 +147,26 @@ describe('getBulkDeviceInsertionTrackScope', () => {
         expect(getBulkDeviceInsertionTrackScope('Add EQ to the bass track', context)).toBeNull();
         expect(getBulkDeviceInsertionTrackScope('Add EQ to every synth track', context)).toBeNull();
     });
+
+    it('excludes canonical vca tracks even when their name matches the family pattern', () => {
+        const contextWithVca: ProjectContext = {
+            ...context,
+            tracks: [
+                ...context.tracks,
+                {
+                    ...createTrack('track-bass-vca', 'Bass VCA'),
+                    kind: 'vca',
+                    outputId: '',
+                    devices: [],
+                    deviceCount: 0,
+                },
+            ],
+        };
+
+        expect(getBulkDeviceInsertionTrackScope('Add EQ to every bass track', contextWithVca)).toEqual({
+            targetIds: ['track-bass-di', 'track-bass-amp'],
+            anchors: [],
+            excludedFrozenTrackIds: ['track-bass-frozen'],
+        });
+    });
 });

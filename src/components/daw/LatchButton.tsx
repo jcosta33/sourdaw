@@ -94,8 +94,8 @@ export function LatchButton({
         keyClassName = cn('daw-key-on', ON_LOOKS[variant].key, lampClassName(variant, size, active));
         labelClassName = ON_LOOKS[variant].label;
     } else {
-        keyClassName = cn('daw-key hover:daw-key-hover', lampClassName(variant, size, active));
-        labelClassName = 'text-text-secondary hover:text-text-primary';
+        keyClassName = cn('daw-key hover:daw-key-hover active:daw-key-on', lampClassName(variant, size, active));
+        labelClassName = 'text-text-secondary group-hover/latch:text-text-primary group-active/latch:text-text-primary';
     }
 
     return (
@@ -105,7 +105,7 @@ export function LatchButton({
             data-active={active}
             className={cn(
                 // Base structure & smooth DAW transitions
-                'relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
+                'group/latch relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 'disabled:opacity-50 disabled:pointer-events-none',

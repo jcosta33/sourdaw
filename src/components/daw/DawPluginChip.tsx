@@ -87,7 +87,7 @@ function keyClassNames(active: boolean, radio: boolean, tone: NonNullable<DawPlu
     return active ? cn('daw-key-on text-text-primary', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary';
 }
 
-/** A chip that is off answers the pointer, unless it is inert. */
+/** A chip that is off answers the pointer, and reads as pressed while held, unless it is inert. */
 function hoverClassNames(active: boolean, inert: boolean, radio: boolean): string {
     // Hover feedback is a promise that the control will respond, so an inert chip must not make it. Chosen here
     // rather than with an `aria-disabled:hover:` variant because two variants of the same property resolve by
@@ -95,7 +95,9 @@ function hoverClassNames(active: boolean, inert: boolean, radio: boolean): strin
     if (active || inert) {
         return '';
     }
-    return radio ? 'hover:daw-key-hover' : 'hover:daw-key-hover hover:text-text-primary';
+    return radio
+        ? 'hover:daw-key-hover active:daw-key-on active:text-choice'
+        : 'hover:daw-key-hover hover:text-text-primary active:daw-key-on active:text-text-primary';
 }
 
 export const DawPluginChip = ({

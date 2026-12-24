@@ -351,7 +351,10 @@ vi.mock('../createOfflineTrackStrip', async (importOriginal) => {
             ...args: Parameters<typeof original.createOfflineTrackStrip>
         ): ReturnType<typeof original.createOfflineTrackStrip> => {
             const strip = await original.createOfflineTrackStrip(...args);
-            mocks.builtFaderGains.set(stripKeyForGain(args[1].gain), strip.faderNode.gain.value);
+            mocks.builtFaderGains.set(
+                stripKeyForGain(args[1].gain),
+                strip.faderNode.gain.value * strip.vcaGainNode.gain.value
+            );
             mocks.builtStripsById.set(args[1].id, strip as unknown as HarnessStrip);
             return strip;
         },

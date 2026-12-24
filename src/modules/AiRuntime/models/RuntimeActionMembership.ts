@@ -246,6 +246,7 @@ const runtimeActionMembershipByActionType = {
     searchSamples: false,
     setControlSurface: true,
     setMidiOutput: false,
+    setTrackVca: false,
     setRaveBlend: false,
     setVcaGain: true,
     setWarpAlgorithm: false,

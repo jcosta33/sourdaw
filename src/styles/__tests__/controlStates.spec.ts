@@ -17,7 +17,6 @@ import { stylesheetRules } from '../testing/mainStylesheetRules';
 const onClasses = [
     'daw-key-on',
     'aria-pressed:daw-key-on',
-    'daw-key-on-line',
     'aria-selected:daw-key-on',
     'daw-brass-pressed',
     'active:daw-brass-pressed',
@@ -72,7 +71,8 @@ function ruleOf(className: string): string {
     const start = positionOf(className);
     let depth = 0;
     for (let index = css.indexOf('{', start); index < css.length; index += 1) {
-        depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
+        depth += css[index] === '{' ? 1 : 0;
+        depth -= css[index] === '}' ? 1 : 0;
         if (depth === 0) {
             return css.slice(start, index + 1);
         }
@@ -158,6 +158,38 @@ describe('lamp under forced colours', () => {
             { lit: false, paints: ['border: 1px solid CanvasText', 'background-color: Canvas'] },
             { lit: true, paints: ['border-color: Highlight', 'background-color: Highlight'] },
         ]);
+    });
+});
+
+/** The body of every forced-colours block as `main.css` writes it, nested rules included. */
+function forcedBlocks(): string[] {
+    const source = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+    return Array.from(source.matchAll(/@media \(forced-colors: active\) \{/gu), (match) => {
+        const start = match.index + match[0].length;
+        let depth = 1;
+        let end = start;
+        while (depth > 0 && end < source.length) {
+            depth += source[end] === '{' ? 1 : 0;
+            depth -= source[end] === '}' ? 1 : 0;
+            end += 1;
+        }
+        return source.slice(start, end - 1);
+    });
+}
+
+// A browser forces `background-image` to none for anything but a file, so a gradient draws no mark there.
+describe('marks under forced colours', () => {
+    it('paints none of them with a gradient', () => {
+        expect(forcedBlocks().length).toBeGreaterThan(0);
+        expect(forcedBlocks().filter((block) => block.includes('gradient('))).toEqual([]);
+    });
+
+    // A block that only recolours a gradient drawn outside it has to keep that gradient.
+    it('keeps the gradient wherever a block only hands it a system colour', () => {
+        const recolouring = forcedBlocks().filter((block) => /(?:^|[{;\s])--[\w-]+:\s*CanvasText/u.test(block));
+
+        expect(recolouring.length).toBeGreaterThan(0);
+        expect(recolouring.filter((block) => !block.includes('forced-color-adjust: none;'))).toEqual([]);
     });
 });
 

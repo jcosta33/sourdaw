@@ -424,6 +424,120 @@ describe('Automation conflict guards and undo step-over (#8414 Slice 2b)', () =>
         expect(legacy.payload.expectedPoint).toBeUndefined();
     });
 
+    it('returns no-write for identified removeAutomationPoint when the point or lane is gone while refusing malformed expectedPoint and missing index-only removals', async () => {
+        const removeHandler = getHandler('removeAutomationPoint');
+        const expectedPoint: AutomationPoint = { id: 'pt-1', beat: 1, value: 0.5, curve: 'linear', tension: 0 };
+
+        expect(
+            removeHandler.isNoop?.({
+                type: 'removeAutomationPoint',
+                payload: {
+                    laneId: LANE_ID,
+                    pointIndex: 1,
+                    pointId: 'missing-point',
+                    expectedPoint: { ...expectedPoint, id: 'missing-point' },
+                },
+            })
+        ).toBe(true);
+
+        expect(
+            removeHandler.isNoop?.({
+                type: 'removeAutomationPoint',
+                payload: { laneId: LANE_ID, pointIndex: 99 },
+            })
+        ).toBe(false);
+
+        expect(
+            removeHandler.isNoop?.({
+                type: 'removeAutomationPoint',
+                payload: {
+                    laneId: 'missing-lane',
+                    pointIndex: 0,
+                    pointId: 'pt-1',
+                    expectedPoint: { ...expectedPoint, id: 'other-id' },
+                },
+            })
+        ).toBe(false);
+
+        expect(
+            await removeHandler.execute({
+                type: 'removeAutomationPoint',
+                payload: {
+                    laneId: LANE_ID,
+                    pointIndex: 1,
+                    pointId: 'missing-point',
+                    expectedPoint: { ...expectedPoint, id: 'missing-point' },
+                },
+            })
+        ).toEqual({ status: 'no-write' });
+
+        expect(
+            await removeHandler.execute({
+                type: 'removeAutomationPoint',
+                payload: { laneId: 'missing-lane', pointIndex: 0, pointId: 'pt-1', expectedPoint },
+            })
+        ).toEqual({ status: 'no-write' });
+
+        expect(
+            await removeHandler.execute({
+                type: 'removeAutomationPoint',
+                payload: { laneId: LANE_ID, pointIndex: 99 },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            await removeHandler.execute({
+                type: 'removeAutomationPoint',
+                payload: {
+                    laneId: 'missing-lane',
+                    pointIndex: 0,
+                    pointId: 'pt-1',
+                    expectedPoint: { ...expectedPoint, id: 'other-id' },
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        await executeAppAction({
+            type: 'addAutomationPoint',
+            payload: { laneId: LANE_ID, pointId: 'pt-added', beat: 5, value: 0.6 },
+        });
+        mutateLanePoints(BASE_POINTS);
+        flushAutomergeStorageWrites();
+
+        const result = await undo();
+        expect(result.headConsumed).toBe(true);
+        expect(notifications).toEqual([]);
+        expect(automationStore.value?.lanes[0]?.points).toEqual(BASE_POINTS);
+        expect(undoStore.value?.past).toEqual([]);
+    });
+
+    it('refuses empty pointId as a conflict instead of settling as no-op/no-write or falling back to pointIndex', async () => {
+        const removeHandler = getHandler('removeAutomationPoint');
+        const missingIndexAction: Extract<AppAction, { type: 'removeAutomationPoint' }> = {
+            type: 'removeAutomationPoint',
+            payload: { laneId: LANE_ID, pointIndex: 99, pointId: '' },
+        };
+        const existingIndexAction: Extract<AppAction, { type: 'removeAutomationPoint' }> = {
+            type: 'removeAutomationPoint',
+            payload: { laneId: LANE_ID, pointIndex: 0, pointId: '' },
+        };
+
+        expect(removeHandler.isNoop?.(missingIndexAction)).toBe(false);
+        expect(removeHandler.validate?.(missingIndexAction, { actions: [missingIndexAction], actionIndex: 0 })).toBe(
+            false
+        );
+        expect(removeHandler.canReapplyAfterDivergence?.(missingIndexAction)).toBe(false);
+        expect(await removeHandler.execute(missingIndexAction)).toEqual({ status: 'conflict' });
+
+        expect(removeHandler.isNoop?.(existingIndexAction)).toBe(false);
+        expect(removeHandler.validate?.(existingIndexAction, { actions: [existingIndexAction], actionIndex: 0 })).toBe(
+            false
+        );
+        expect(removeHandler.canReapplyAfterDivergence?.(existingIndexAction)).toBe(false);
+        expect(await removeHandler.execute(existingIndexAction)).toEqual({ status: 'conflict' });
+        expect(automationStore.value?.lanes[0]?.points).toEqual(BASE_POINTS);
+    });
+
     it.each(TRANSFORM_CASES)(
         '$type stamps expectedPoints, skips stamping on replay, and conflicts on divergence',
         async (rawAction) => {

@@ -84,6 +84,16 @@ describe('primary colour use', () => {
         expect(others).not.toMatch(primaryUse);
     });
 
+    // The copper is the brass key's: a part that wants it uses the key, not its colours.
+    it('lets only main.css read the brass colours', () => {
+        const brassColour = /--color-brass-|(?:bg|text|border|from|via|to|fill|stroke|ring|shadow|outline)-brass-/u;
+        const readers = listPresentationSources()
+            .filter((path) => path !== 'styles/tokens.css')
+            .filter((path) => brassColour.test(readFileSync(join(sourceRoot, path), 'utf8')));
+
+        expect(readers).toEqual(['styles/main.css']);
+    }, 60_000);
+
     it('keeps primary to the button and the listed skip links and error screen', () => {
         const filesUsingPrimary = listPresentationSources().filter((path) =>
             primaryUse.test(readFileSync(join(sourceRoot, path), 'utf8'))

@@ -4,6 +4,7 @@ import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionI
 import { type Track } from '../stores/trackStore';
 
 import { applyRestoreTrackRoutingPatch } from './applyRestoreTrackRoutingPatch';
+import { applyRestoreTrackVcaMemberPatch } from './applyRestoreTrackVcaMemberPatch';
 
 type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
 
@@ -30,8 +31,16 @@ export function buildRestoredTracks(
     restoredTrack: Track
 ): Track[] {
     const tracks = existingTracks.map((track) => {
-        const patchedRouting = applyRestoreTrackRoutingPatch(track, payload);
-        return patchedRouting ? { ...track, ...patchedRouting } : track;
+        let next = track;
+        const patchedRouting = applyRestoreTrackRoutingPatch(next, payload);
+        if (patchedRouting) {
+            next = { ...next, ...patchedRouting };
+        }
+        const patchedVca = applyRestoreTrackVcaMemberPatch(next, payload);
+        if (patchedVca) {
+            next = { ...next, ...patchedVca };
+        }
+        return next;
     });
     tracks.splice(resolveTrackInsertionIndex(existingTracks, payload), 0, restoredTrack);
     return tracks;

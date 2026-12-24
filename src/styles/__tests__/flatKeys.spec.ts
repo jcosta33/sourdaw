@@ -21,14 +21,7 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
         return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
     },
 });
-const css = compiler.build([
-    'daw-key',
-    'daw-key-hover',
-    'daw-key-on',
-    'daw-key-on-line',
-    'aria-checked:daw-key-on',
-    'active:daw-key-on',
-]);
+const css = compiler.build(['daw-key', 'daw-key-hover', 'daw-key-on', 'aria-checked:daw-key-on', 'active:daw-key-on']);
 
 function positionOf(className: string): number {
     const escaped = `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`;
@@ -80,7 +73,7 @@ describe('flat keys', () => {
         expect(forcedBlockOf('daw-key')).toContain('border: 1px solid ButtonBorder;');
     });
 
-    it.each(['daw-key-on', 'daw-key-on-line'])('presses %s into the shared recess, with no border', (utility) => {
+    it.each(['daw-key-on'])('presses %s into the shared recess, with no border', (utility) => {
         const { normal } = ruleOf(utility);
 
         expect(normal).toContain('var(--color-recess-floor)');

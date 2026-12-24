@@ -22,6 +22,8 @@ export const DawMeterBar = ({
     <div
         className={cn(
             'relative overflow-hidden rounded-full bg-bg-well shadow-[0_1px_0_var(--color-light-edge)]',
+            // Forced colours override background colours: the outline, which takes no room, and Highlight remain.
+            'forced-colors:outline-1 forced-colors:outline-[CanvasText]',
             size === 'sm' ? 'h-1.5' : 'h-2',
             className,
             trackClassName
@@ -30,7 +32,10 @@ export const DawMeterBar = ({
     >
         <div
             ref={fillRef}
-            className={cn('h-full rounded-full bg-meter-safe transition-[width] duration-150', fillClassName)}
+            className={cn(
+                'h-full rounded-full bg-meter-safe transition-[width] duration-150 forced-colors:bg-[Highlight]',
+                fillClassName
+            )}
             style={{ width: `${String(value)}%` }}
         />
         {/* The segments are painted once over the fill, so a level change only ever moves a width. */}

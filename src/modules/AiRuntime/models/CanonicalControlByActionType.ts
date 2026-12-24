@@ -306,6 +306,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     setVcaGain: 'setTrackGain',
     restoreLegacyVcaState: ownControl,
     setMidiOutput: ownControl,
+    setTrackVca: ownControl,
     clearMidiOutput: ownControl,
     restoreMidiOutput: ownControl,
     addNotes: ownControl,

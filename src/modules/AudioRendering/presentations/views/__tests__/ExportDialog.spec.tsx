@@ -255,6 +255,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         clipHasActiveGainEnvelope: actual.clipHasActiveGainEnvelope,
         deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
+        findActiveVcaTrack: actual.findActiveVcaTrack,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getVcaGroupsState: actual.getVcaGroupsState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -370,6 +371,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         isNativeProgrammeOutputOwned: () => false,
+        setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -2992,11 +2994,12 @@ describe('ExportDialog', () => {
     it('leaves the Export key its own shadow, so a press shows', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
-        const shadows = screen
-            .getByTestId('export-start')
-            .className.split(' ')
-            .filter((name) => /(^|:)shadow-/u.test(name));
+        const key = screen.getByTestId('export-start');
+        const shadows = key.className.split(' ').filter((name) => /(^|:)shadow-/u.test(name));
 
+        expect(key).toBeEnabled();
+        // The pressed rule carries the deeper shadow (controlContrast.spec), and no caller class replaces it.
+        expect(key).toHaveClass('daw-brass', 'active:daw-brass-pressed');
         expect(shadows).toEqual([]);
     });
 

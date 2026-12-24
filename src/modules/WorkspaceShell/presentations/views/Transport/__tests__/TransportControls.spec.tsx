@@ -93,6 +93,50 @@ describe('TransportControls', () => {
         expect(glyph?.querySelector('path')).toHaveAttribute('d', path);
     });
 
+    it('draws Stop as a filled square with rounded corners, in the label colour', () => {
+        renderWithTooltip(<TransportControls {...defaultProps} />);
+        const stop = screen.getByTestId('transport-stop');
+        const glyph = stop.querySelector('svg');
+
+        expect(stop).toHaveAccessibleName('Stop');
+        // 24px, the size of the latches beside it.
+        expect(stop).toHaveClass('size-6');
+        // No colour of its own at rest, so it takes the key's label colour in every state.
+        expect(glyph).toHaveClass('size-[11.3px]', 'forced-colors:text-[ButtonText]');
+        expect(glyph).not.toHaveClass('text-text-primary');
+        expect(glyph).toHaveAttribute('fill', 'currentColor');
+        expect(glyph).toHaveAttribute('stroke', 'currentColor');
+        expect(glyph).toHaveAttribute('aria-hidden', 'true');
+        expect(glyph?.querySelector('rect')).toHaveAttribute('width', '12');
+        expect(glyph?.querySelector('rect')).toHaveAttribute('rx', '1.5');
+    });
+
+    it.each([
+        {
+            isRecording: false,
+            name: 'Record',
+            fills: ['fill-record-rest', 'forced-colors:fill-transparent'],
+            key: 'daw-key',
+        },
+        {
+            isRecording: true,
+            name: 'Stop recording',
+            fills: ['fill-lamp-record', 'forced-colors:fill-[ButtonText]'],
+            key: 'daw-key-on',
+        },
+    ])('draws the $name key as an outlined disc on its $key face', ({ isRecording, name, fills, key }) => {
+        renderWithTooltip(<TransportControls {...defaultProps} isRecording={isRecording} />);
+        const record = screen.getByTestId('transport-record');
+        const glyph = record.querySelector('svg');
+
+        expect(record).toHaveAccessibleName(name);
+        expect(record).toHaveAttribute('aria-pressed', String(isRecording));
+        expect(record).toHaveClass(key);
+        expect(glyph).toHaveClass('stroke-record-outline', 'forced-colors:stroke-[ButtonText]', ...fills);
+        expect(glyph).toHaveAttribute('aria-hidden', 'true');
+        expect(glyph?.querySelector('circle')).toHaveAttribute('r', '7');
+    });
+
     describe('record button label (recordButtonLabel)', () => {
         it('labels the record tooltip "Record" when idle and no tracks armed', () => {
             const { container } = renderWithTooltip(<TransportControls {...defaultProps} />);

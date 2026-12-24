@@ -64,6 +64,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         isNativeProgrammeOutputOwned: () => false,
+        setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         configureAudioDeviceRuntimeSink: actual.configureAudioDeviceRuntimeSink,
@@ -973,7 +974,9 @@ describe('track-state guarded undo integration', () => {
         };
 
         it('conflicts rather than overwriting a take re-frozen after the unfreeze, and reverts nothing', async () => {
-            await run({ type: 'disableTrack', payload: { trackId: 'track-1', disabled: true } });
+            // Manual `soloTrack` stays intentionally unflagged (`soloTrack.ts`), whereas
+            // `disableTrack` now unwinds through conflict-capable `restoreTrackDisabled` (#2881).
+            await run({ type: 'soloTrack', payload: { trackId: 'track-1', soloed: true } });
             divergeTrack('track-1', frozenState);
             await run({ type: 'unfreezeTrack', payload: { trackId: 'track-1' } });
             divergeTrack('track-1', reFrozenState);
@@ -990,17 +993,17 @@ describe('track-state guarded undo integration', () => {
                 freezeState: { freezeId: 'freeze-9' },
             });
 
-            // The older `disableTrack` edit is not reverted in its place. Reaching past
+            // The older manual `soloTrack` edit is not reverted in its place. Reaching past
             // a blocked entry means replaying an inverse that may not be able to refuse
             // a write against the diverged document, which would clobber the very change
             // that caused the conflict. The history beneath stays blocked while the
             // divergence stands; see #2881.
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.soloed).toBe(true);
 
             // Retrying while the divergence stands does not skip the failed inverse
             // either: the conflicted entry stays at the top of history for retry.
             await undo();
-            expect(track('track-1')?.disabled).toBe(true);
+            expect(track('track-1')?.soloed).toBe(true);
         });
 
         it('keeps a conflicted entry undoable once the divergence that blocked it is gone', async () => {

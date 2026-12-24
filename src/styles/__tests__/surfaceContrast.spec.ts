@@ -12,9 +12,18 @@ const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
 // A scrollbar thumb carries no text, the card header's gradient is a one-pixel rule, the lamp line is a
-// 10px mark under a label, and only a switch, which has no label on it, draws the line across its foot.
-// controlContrast.spec measures the lamp and the switch's moving part.
-const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header', 'daw-lamp-line', 'daw-key-on-line'];
+// 10px mark under a label, and a switch's bulb is a 4px dot with no label on it.
+// controlContrast.spec measures the lamp and the bulb. The fader's cap carries only its line,
+// which the same spec measures, and its marks are 1px rules beside the slot.
+const gradientsWithoutText = [
+    'daw-scrollbar-thumb',
+    'daw-analysis-card-header',
+    'daw-lamp-line',
+    'daw-bulb',
+    'daw-fader-cap',
+    'daw-fader-tick',
+    'daw-fader-mark',
+];
 // Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
 const controlFaces = CONTROL_FACES.map(({ utility }) => utility);
 const textBearingGradientSurfaces = gradientSurfaceNames.filter(

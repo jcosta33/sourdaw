@@ -128,9 +128,10 @@ describe('handleRestoreTrackHeights', () => {
         ).toBe(true);
     });
 
-    it('is not undoable', () => {
+    it('is not undoable and declares canReportConflict', () => {
         // An inverse that records its own undo entry stops undo from converging.
         expect(handleRestoreTrackHeights.undoable).toBe(false);
+        expect(handleRestoreTrackHeights.canReportConflict).toBe(true);
     });
 
     describe('batch validation', () => {

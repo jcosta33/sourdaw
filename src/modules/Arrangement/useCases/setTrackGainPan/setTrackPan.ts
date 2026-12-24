@@ -40,6 +40,10 @@ export function setTrackPan(
     isTransient = false,
     options: AutomationRecordingOptions = {}
 ): void {
+    const track = getTrackById(trackId);
+    if (track?.kind === 'vca') {
+        return;
+    }
     const clamped = clampTrackPan(pan);
     engineSetTrackPan(trackId, clamped);
     syncToasterPadParam(trackId, 'pan', clamped / PAN_FIELD_FULL_SCALE, { updateDeviceParam, getAllTracks });

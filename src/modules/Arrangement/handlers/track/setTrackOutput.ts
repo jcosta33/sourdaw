@@ -8,6 +8,7 @@ import { getPlannedTrackState } from '../getPlannedTrackState';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 
 export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedOutputId !== undefined,
     validate: (action, context) => {
         const track = getPlannedTrackState(context, action.payload.trackId);
@@ -71,6 +72,14 @@ export const handleSetTrackOutput = createHandler<'setTrackOutput'>({
                     trackId: action.payload.trackId,
                     outputId: track.outputId,
                     expectedOutputId: action.payload.outputId,
+                },
+            },
+            redoAction: {
+                type: 'setTrackOutput',
+                payload: {
+                    trackId: action.payload.trackId,
+                    outputId: action.payload.outputId,
+                    expectedOutputId: track.outputId,
                 },
             },
         };

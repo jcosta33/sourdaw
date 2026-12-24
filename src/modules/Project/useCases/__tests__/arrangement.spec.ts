@@ -20,6 +20,8 @@ const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPrepared
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        scheduleTrackVcaMultiplier: vi.fn(),
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -322,6 +324,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         appendMidiNotes: vi.fn(),
         getMidiClipNotesSnapshot: vi.fn(),
         matchesArpeggioProjection: vi.fn(),
+        areMidiNoteSnapshotsEqual: vi.fn(() => false),
         projectArpeggio: vi.fn(),
         readArpeggioSettings: vi.fn(),
         isValidMidiNoteSnapshot: actual.isValidMidiNoteSnapshot,

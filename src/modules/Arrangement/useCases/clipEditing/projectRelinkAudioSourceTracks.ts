@@ -423,6 +423,7 @@ const relinkPrefixStepByActionType: {
     setVcaGain: keepTracks,
     restoreLegacyVcaState: keepTracks,
     setMidiOutput: keepTracks,
+    setTrackVca: keepTracks,
     clearMidiOutput: keepTracks,
     restoreMidiOutput: keepTracks,
     addNotes: keepTracks,

@@ -43,7 +43,10 @@ function captureCreatePatch(action: Extract<AppAction, { type: 'createVcaGroup' 
     const groups = getVcaGroupsState();
     const tracks = getAllTracks();
     const trackById = new Map(tracks.map((track) => [track.id, track]));
-    const validTrackIds = [...new Set(action.payload.trackIds)].filter((trackId) => trackById.has(trackId));
+    const validTrackIds = [...new Set(action.payload.trackIds)].filter((trackId) => {
+        const track = trackById.get(trackId);
+        return track !== undefined && track.kind !== 'vca';
+    });
     const groupMemberships: RestoreLegacyVcaStatePayload['groupMemberships'][number][] = [];
 
     for (const group of groups) {
@@ -101,7 +104,7 @@ function captureAssignPatch(action: Extract<AppAction, { type: 'assignToVca' }>)
     const groups = getVcaGroupsState();
     const targetGroup = groups.find((group) => group.id === action.payload.vcaGroupId);
     const track = getAllTracks().find((candidate) => candidate.id === action.payload.trackId);
-    if (!targetGroup || !track) {
+    if (!targetGroup || !track || track.kind === 'vca') {
         return emptyPatch();
     }
 

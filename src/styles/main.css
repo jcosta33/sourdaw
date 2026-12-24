@@ -465,29 +465,21 @@
     background-repeat: no-repeat;
 }
 
-/* The lamp of a key or chip with a colour of its own (`--key-light`). Dark accents are lifted in light,
- * where the lamp is read against its dark socket. */
+/* The lamp of a key or chip with a colour of its own (`--key-light`). Light's accents are dark inks, so the
+ * theme keeps their hue and sets how light and how strong the lamp is, to be read lit on its dark socket. */
 @utility daw-lamp-tone {
-    --lamp: color-mix(in srgb, var(--key-light) var(--lamp-tint), white);
+    --lamp: oklch(from var(--key-light) var(--lamp-lightness) var(--lamp-chroma) h);
 }
 
-/* A switch that is on keeps the light as a line across its whole foot. */
-@utility daw-key-on-line {
-    @apply daw-recess;
-    background:
-        radial-gradient(
-            ellipse 80% 90% at 50% 115%,
-            color-mix(in srgb, var(--key-light, var(--color-lit)) var(--key-light-strength), transparent),
-            transparent 75%
-        ),
-        var(--color-recess-floor);
-    --tw-shadow: inset 0 -1px 0 var(--key-light, var(--color-lit)), var(--shadow-recess);
+/* The lit bulb a switch's cap uncovers, on its dark socket in light. */
+@utility daw-bulb {
+    background-color: var(--color-lamp);
     box-shadow:
-        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
-        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+        0 0 0 1px var(--color-lamp-seat),
+        0 1px 0 1px var(--color-lamp-seat-lip),
+        0 0 5px color-mix(in srgb, var(--color-lamp) var(--lamp-glow), transparent);
     @media (forced-colors: active) {
-        border: 1px solid Highlight;
-        border-bottom: 3px solid Highlight;
+        background-color: Highlight;
     }
 }
 
@@ -545,38 +537,120 @@
     }
 }
 
+/* The slider's cap. The line crosses the direction of travel: `--cap-line-turn` lays it down on a standing one. */
 @utility daw-cap {
-    background: linear-gradient(180deg, var(--color-cap-low), var(--color-cap-mid) 45%, var(--color-cap-high));
-    border-width: 1px;
-    border-style: solid;
-    border-color: var(--color-shadow-edge);
-    --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
+    background:
+        linear-gradient(
+            var(--cap-line-turn, 90deg),
+            transparent calc(50% - 0.5px),
+            var(--color-slider-cap-line) 0 calc(50% + 0.5px),
+            transparent 0
+        ),
+        linear-gradient(
+            180deg,
+            var(--color-slider-cap-crown),
+            var(--color-slider-cap-bevel) 1px,
+            var(--color-slider-cap-shoulder) 2px,
+            var(--color-slider-cap-face) calc(100% - 2px),
+            var(--color-slider-cap-foot)
+        );
+    --tw-shadow: var(--shadow-slider-cap);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the shadow and the gradients: an outline, with the line the slider draws, is the cap. */
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
+}
+
+/* The fader's cap. The line is the top layer, over the shaded sides; a caller's tone sets `--fader-line`. */
+@utility daw-fader-cap {
+    background:
+        linear-gradient(
+            180deg,
+            transparent 13.5px,
+            var(--fader-line, var(--color-fader-cap-line)) 0 14.5px,
+            transparent 0
+        ),
+        linear-gradient(
+            90deg,
+            var(--color-fader-cap-side),
+            transparent 1px calc(100% - 1px),
+            var(--color-fader-cap-side)
+        ),
+        linear-gradient(
+            180deg,
+            var(--color-fader-cap-crown) 0,
+            var(--color-fader-cap-bevel) 1.75px,
+            var(--color-fader-cap-shoulder) 2.75px,
+            var(--color-fader-cap-mid) 14px,
+            var(--color-fader-cap-lower) 25px,
+            var(--color-fader-cap-chamfer) 25.75px,
+            var(--color-fader-cap-heel) 26.75px,
+            var(--color-fader-cap-foot) 28px
+        );
+    --tw-shadow: var(--shadow-fader-cap);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the shadow and the gradients: an outline, with the line the fader draws, is the cap. */
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
+}
+
+@utility daw-fader-slot {
+    background-color: var(--color-fader-slot);
+    --tw-shadow: var(--shadow-fader-slot);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
+}
+
+/* A pair of marks, one each side of the slot, painted by one element as wide as the pair. */
+@utility daw-fader-tick {
+    --mark: var(--color-fader-tick);
+    width: 28px;
+    height: 1px;
+    background: linear-gradient(90deg, var(--mark) 7px, transparent 0 21px, var(--mark) 0);
+    /* Forced colours would drop the image, which is the mark itself. */
+    @media (forced-colors: active) {
+        --mark: CanvasText;
+        forced-color-adjust: none;
+    }
+}
+
+/* The longer pair at unity. */
+@utility daw-fader-mark {
+    --mark: var(--color-fader-mark);
+    width: 34px;
+    height: 1px;
+    background: linear-gradient(90deg, var(--mark) 11px, transparent 0 23px, var(--mark) 0);
+    @media (forced-colors: active) {
+        --mark: CanvasText;
+        forced-color-adjust: none;
+    }
 }
 
 @utility daw-knob-cap {
     background:
-        radial-gradient(
-            ellipse 90% 80% at 50% 8%,
-            color-mix(in srgb, var(--color-recess-cut) 72%, transparent),
-            transparent 72%
-        ),
+        radial-gradient(ellipse 90% 80% at 50% 8%, var(--color-knob-cap-shade), transparent 72%),
         conic-gradient(
             from 20deg,
-            var(--color-cap-mid),
+            var(--color-cap-seam),
             var(--color-cap-high) 9%,
             var(--color-cap-mid) 22%,
             var(--color-cap-low) 38%,
-            var(--color-cap-high) 55%,
-            var(--color-cap-mid) 70%,
+            var(--color-cap-glint) 55%,
+            var(--color-cap-dim) 70%,
             var(--color-cap-low) 84%,
-            var(--color-cap-mid)
+            var(--color-cap-seam)
         );
-    --tw-shadow:
-        inset 0 1px 3px var(--color-recess-cut), inset 0 0 0 1px var(--color-shadow-edge),
-        0 1px 0 var(--color-light-edge);
+    --tw-shadow: var(--shadow-knob-cap);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
