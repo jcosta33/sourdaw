@@ -31,7 +31,7 @@ export const StepSequencerCell = ({
 }: StepSequencerCellProps): ReactElement => {
     const beatStart = isBeatStart(stepIndex);
     const alternateBeat = isAlternateBeatGroup(stepIndex);
-    const look = getStepCellLook({ isCurrent, beatStart, alternateBeat, stepIndex });
+    const look = getStepCellLook({ isCurrent, alternateBeat });
     const groupMarginClass = getStepGroupMarginClass(stepIndex);
     const input = getStepCellInput({ padIndex, stepIndex, onPointerDown, onToggle, onOpenMenu });
 
