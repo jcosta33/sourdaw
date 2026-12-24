@@ -40,10 +40,26 @@ describe('the Toaster mixer under forced colours', () => {
         expect(chosen.get('text-decoration')).toBe('underline 2px');
     });
 
-    it('rings a focused chosen name in the text colour of its fill', () => {
-        expect(forced(".toaster-strip-name[aria-pressed='true']:focus-visible").get('outline-color')).toBe(
-            'HighlightText'
-        );
+    // A ring is seen against what lies directly beside it, so it takes that ground's own text colour. Off the
+    // fill's edge, with a gap, that ground is the page; on the edge it would be the fill and the page both.
+    it('rings a focused chosen name outside its fill, with page colour between them', () => {
+        const fill = forced(".toaster-strip-name[aria-pressed='true']").get('background');
+        const ring = forced(".toaster-strip-name[aria-pressed='true']:focus-visible");
+        const [, width, colour] = /^(\d+)px solid (\w+)$/u.exec(ring.get('outline') ?? '') ?? [];
+        const offset = Number.parseInt(ring.get('outline-offset') ?? '', 10);
+        const beside = offset >= 1 ? ['Canvas'] : [fill, 'Canvas'];
+
+        expect(beside.map((ground) => (ground === 'Canvas' ? 'CanvasText' : 'HighlightText'))).toEqual([colour]);
+        expect([width, offset]).toEqual(['2', 1]);
+    });
+
+    // The mixer scrolls, so it clips: it needs room for the ring under every name and beside the end ones,
+    // whose fill stands 1px inside the strip.
+    it("leaves the ring room inside the mixer's scroller, moving nothing above it", () => {
+        const mixer = forced('.toaster-mixer');
+
+        expect(mixer.get('padding')).toBe('0 2px 3px');
+        expect(mixer.get('height')).toBe('calc(100% + 3px)');
     });
 
     // A key held down takes the thicker foot before it latches, and a click that lands there must still count.
