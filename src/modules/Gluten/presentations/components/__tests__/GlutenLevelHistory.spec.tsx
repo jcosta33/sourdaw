@@ -100,6 +100,16 @@ describe('GlutenLevelHistory', () => {
         }
     });
 
+    it('keeps the fill of the "Before" square under forced colours', () => {
+        render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
+
+        // jsdom has no forced colours: the classes that opt the square out of the replacement are what can be read.
+        expect(screen.getByText('Before').querySelector('[aria-hidden="true"]')).toHaveClass(
+            'forced-colors:forced-color-adjust-none',
+            'forced-colors:bg-[CanvasText]/30'
+        );
+    });
+
     it('draws both levels round their middle line and the reduction from the divider down', () => {
         const { container } = render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
 
