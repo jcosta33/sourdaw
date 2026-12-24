@@ -29,6 +29,14 @@ describe('mainStylesheetRules', () => {
         expect(floatingSurface).not.toContain('rgba(255, 249, 242');
     });
 
+    it('registers --pad as an inherited colour with a grey initial value', () => {
+        const registration = /@property --pad \{([^{}]*)\}/u.exec(mainStylesheet)?.[1];
+
+        expect(registration).toContain("syntax: '<color>';");
+        expect(registration).toContain('inherits: true;');
+        expect(registration).toContain('initial-value: #808080;');
+    });
+
     it('uses theme colors and restores native scrollbars in forced colors', () => {
         const rules = stylesheetRules();
         expect(rules).toContainEqual(
