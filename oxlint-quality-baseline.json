@@ -5460,11 +5460,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/handlers/track/reorderTrack.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/track/restoreFreezeState.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

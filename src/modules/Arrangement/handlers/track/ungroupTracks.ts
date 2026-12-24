@@ -1,4 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import {
     type FolderGroupTrackSnapshot,
@@ -77,8 +78,84 @@ function hasFolderWithId(groupId: string): boolean {
     return tracks.some((track) => track.id === groupId && track.kind === 'folder');
 }
 
+type UngroupTracksAction = Extract<AppAction, { type: 'ungroupTracks' }>;
+
+function matchesExpectedParents(
+    tracks: readonly Track[],
+    groupId: string,
+    expectedParents: readonly TrackParentMembershipSnapshot[]
+): boolean {
+    if (findDissolvableFolder(groupId) === null) {
+        return false;
+    }
+    const expectedIds = new Set(expectedParents.map((entry) => entry.trackId));
+    const liveDirectChildren = tracks.filter((track) => track.parentId === groupId);
+    if (
+        expectedIds.size !== expectedParents.length ||
+        liveDirectChildren.length !== expectedParents.length ||
+        liveDirectChildren.some((track) => !expectedIds.has(track.id))
+    ) {
+        return false;
+    }
+    return expectedParents.every(
+        (entry) =>
+            entry.parentId === groupId &&
+            tracks.find((candidate) => candidate.id === entry.trackId)?.parentId === groupId
+    );
+}
+
+function matchesExpectedMemberships(
+    tracks: readonly Track[],
+    groupId: string,
+    expectedMemberships: readonly TrackGroupMembershipSnapshot[]
+): boolean {
+    const expectedIds = new Set(expectedMemberships.map((entry) => entry.trackId));
+    const liveMemberships = tracks.filter((track) => track.groupId === groupId);
+    if (
+        expectedIds.size !== expectedMemberships.length ||
+        liveMemberships.length !== expectedMemberships.length ||
+        liveMemberships.some((track) => !expectedIds.has(track.id))
+    ) {
+        return false;
+    }
+    return expectedMemberships.every(
+        (entry) =>
+            entry.groupId === groupId && tracks.find((candidate) => candidate.id === entry.trackId)?.groupId === groupId
+    );
+}
+
+function matchesUngroupPreconditions(action: UngroupTracksAction): boolean {
+    const { groupId, expectedParents, expectedMemberships } = action.payload;
+    if (expectedParents === undefined && expectedMemberships === undefined) {
+        return true;
+    }
+    if (hasFolderWithId(groupId) && expectedParents === undefined) {
+        return false;
+    }
+    const tracks = getTrackStoreState()?.tracks;
+    if (!tracks) {
+        return false;
+    }
+    if (expectedParents !== undefined && !matchesExpectedParents(tracks, groupId, expectedParents)) {
+        return false;
+    }
+    if (expectedMemberships !== undefined && !matchesExpectedMemberships(tracks, groupId, expectedMemberships)) {
+        return false;
+    }
+    return true;
+}
+
 export const handleUngroupTracks = createHandler<'ungroupTracks'>({
+    canReportConflict: true,
+    batchExecution: 'singleton',
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedParents !== undefined ||
+        (action.payload.expectedMemberships !== undefined && action.payload.expectedMemberships.length > 0),
+    validate: (action) => matchesUngroupPreconditions(action),
     execute: (action) => {
+        if (!matchesUngroupPreconditions(action)) {
+            return { status: 'conflict' };
+        }
         const { groupId } = action.payload;
         if (hasFolderWithId(groupId)) {
             const dissolved = ungroupTracks(groupId);
@@ -154,6 +231,9 @@ export const handleUngroupTracks = createHandler<'ungroupTracks'>({
         };
     },
     isNoop: (action) => {
+        if (!matchesUngroupPreconditions(action)) {
+            return false;
+        }
         const { groupId } = action.payload;
         if (hasFolderWithId(groupId)) {
             return findDissolvableFolder(groupId) === null;
