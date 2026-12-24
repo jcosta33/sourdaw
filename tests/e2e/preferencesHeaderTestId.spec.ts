@@ -88,6 +88,9 @@ test.describe('Preferences page header', () => {
             const dialog = await openPreferences(page);
             await page.setViewportSize(viewport);
             const close = dialog.getByRole('button', { name: 'Close' });
+            // Read once, without retrying: a dialog that eases to its new height holds its header above the window.
+            const closeTop = await close.evaluate((element) => element.getBoundingClientRect().top);
+            expect(closeTop, 'the close button stays in the window as it resizes').toBeGreaterThanOrEqual(0);
 
             for (const { nav, title } of PAGES) {
                 await dialog.getByRole('navigation').getByRole('button', { name: nav, exact: true }).click();
