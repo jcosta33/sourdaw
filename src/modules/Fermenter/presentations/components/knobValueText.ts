@@ -4,7 +4,10 @@
  */
 import { signed } from './macroTargetValue';
 
-/** One decimal at most, which is the finest step any of these knobs has in its printed unit. */
+/**
+ * One decimal at most. A knob's Shift step is a tenth of its step, which in percent and on Detune is 0.1 of
+ * the spoken unit. Rounding also drops the noise of binary fractions.
+ */
 const exact = (value: number): number => Number(value.toFixed(1));
 
 export const formatPercent = (value: number): string => `${Math.round(value * 100)}%`;
@@ -20,6 +23,7 @@ export function formatOffset(value: number, unit: string): string {
 }
 
 export function speakOffset(value: number, unit: string): string {
-    const shown = exact(value);
+    // Two decimals: Fine's Shift step is a hundredth of a cent.
+    const shown = Number(value.toFixed(2));
     return `${signed(shown, String(shown))} ${unit}`;
 }

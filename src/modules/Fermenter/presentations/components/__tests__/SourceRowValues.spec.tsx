@@ -72,7 +72,11 @@ describe('Source, Unison and Noise values', () => {
         ['oscFine', 'Fine', 6.7, '+7 ct', '+6.7 ct'],
         ['oscFine', 'Fine', -6.3, '−6 ct', '−6.3 ct'],
         ['oscFine', 'Fine', -6.7, '−7 ct', '−6.7 ct'],
-        ['oscFine', 'Fine', 0.123, '0 ct', '+0.1 ct'],
+        ['oscFine', 'Fine', 0.123, '0 ct', '+0.12 ct'],
+        ['oscFine', 'Fine', 0.01, '0 ct', '+0.01 ct'],
+        ['oscFine', 'Fine', -0.004, '0 ct', '0 ct'],
+        ['oscFine', 'Fine', 0.1 + 0.2, '0 ct', '+0.3 ct'],
+        ['oscFine', 'Fine', 12.34, '+12 ct', '+12.34 ct'],
         ['unisonDetune', 'Detune', 0, '0 ct', '0 ct'],
         ['unisonDetune', 'Detune', 23.4, '23 ct', '23.4 ct'],
         ['unisonDetune', 'Detune', 23.66, '24 ct', '23.7 ct'],
@@ -84,6 +88,41 @@ describe('Source, Unison and Noise values', () => {
         expect(holder?.lastElementChild?.textContent).toBe(printed);
         expect(knob(name)).toHaveAttribute('aria-valuetext', spoken);
     });
+
+    // Voices is left out: a Shift step is a fraction of a voice, which the engine does not play.
+    const STARTS = [
+        ['Level', 'oscLevel', [0, 0.1, 0.555, 0.8, 0.98]],
+        ['Coarse', 'oscCoarse', [-24, -1, 0, 7, 22]],
+        ['Fine', 'oscFine', [-100, -0.01, 0, 0.1, 12.31, 12.34, 99]],
+        ['Pulse width', 'pulseWidth', [0.05, 0.215, 0.5, 0.93]],
+        ['Detune', 'unisonDetune', [0, 0.1, 15, 23.6, 98]],
+        ['Spread', 'unisonSpread', [0, 0.004, 0.7, 0.98]],
+        ['Noise level', 'noiseLevel', [0, 0.081, 0.5, 0.98]],
+    ] as const;
+    const STEPS = STARTS.flatMap(([name, key, starts]) =>
+        starts.flatMap((start) => [false, true].map((shiftKey) => ({ name, key, start, shiftKey })))
+    );
+
+    it.each(STEPS)(
+        'says something new after a step of $name up from $start (Shift: $shiftKey)',
+        ({ name, key, start, shiftKey }) => {
+            const onParam = vi.fn<OnParam>();
+            const row = (value: number) => <SourceRow patch={{ ...DEFAULT_PATCH, [key]: value }} onParam={onParam} />;
+            const view = render(row(start));
+            const spoken = () => knob(name).getAttribute('aria-valuetext');
+            const before = spoken();
+
+            fireEvent.keyDown(knob(name), { key: 'ArrowUp', shiftKey });
+            const next = onParam.mock.lastCall?.[1];
+            if (next === undefined) {
+                throw new Error(`${name} did not step`);
+            }
+            view.rerender(row(next));
+
+            expect(spoken()).not.toBe(before);
+            expect(spoken()).not.toMatch(/\.\d{3}/u);
+        }
+    );
 
     it.each([
         [-2, '1'],
