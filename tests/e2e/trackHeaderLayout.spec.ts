@@ -369,7 +369,7 @@ for (const scale of [100, 125]) {
         const midi = trackRow(app, MIDI_NAME);
         const timeline = app.getByLabel('Timeline editor surface');
         const layoutWidth = async () => timeline.evaluate((element) => element.getBoundingClientRect().width);
-        await expect(widthHandle).toHaveAttribute('aria-valuenow', '220');
+        await expect(widthHandle).toHaveAttribute('aria-valuenow', '246');
         await audio.click({ position: { x: 6, y: 8 } });
         await expect(audio).toHaveAttribute('aria-selected', 'true');
         await expect(midi).toHaveAttribute('aria-selected', 'false');

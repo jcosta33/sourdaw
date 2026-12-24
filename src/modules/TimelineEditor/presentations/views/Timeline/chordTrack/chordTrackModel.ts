@@ -36,28 +36,13 @@ export type ChordTrackViewState = {
 
 export const defaultChordTrackState: ChordTrackViewState = { enabled: false, events: [] };
 
-export const CHORD_TRACK_LANE_HEIGHT = 26;
+export const CHORD_TRACK_LANE_HEIGHT = 20;
 
-/**
- * oklch-based colors per root note — muted and metallic to match
- * the deep-black theme, with enough saturation to be distinguishable.
- */
-const ROOT_COLORS = [
-    'oklch(0.42 0.08 250)', // C  - steel blue
-    'oklch(0.38 0.08 280)', // C# - indigo
-    'oklch(0.38 0.08 300)', // D  - violet
-    'oklch(0.38 0.08 320)', // D# - purple
-    'oklch(0.40 0.08 350)', // E  - rose
-    'oklch(0.40 0.08 25)', // F  - red/coral
-    'oklch(0.42 0.08 55)', // F# - orange
-    'oklch(0.42 0.08 80)', // G  - amber
-    'oklch(0.42 0.08 100)', // G# - gold
-    'oklch(0.38 0.08 150)', // A  - emerald
-    'oklch(0.38 0.08 175)', // A# - teal
-    'oklch(0.40 0.08 200)', // B  - cyan
-] as const;
-
-export const chordRootColor = (root: number): string => ROOT_COLORS[root % ROOT_COLORS.length] ?? ROOT_COLORS[0];
+/** Where the chord picker's next chord goes: after the last one, else at the start. */
+export function getNextChordBeat(events: readonly ChordTrackEvent[]): number {
+    const lastEvent = events.at(-1);
+    return lastEvent ? lastEvent.beat + lastEvent.duration : 0;
+}
 
 /** Chord qualities offered in the quick-add menu. */
 export const ADD_MENU_QUALITIES: ChordQuality[] = ['major', 'minor', '7', 'maj7', 'min7', 'dim', 'sus4'];

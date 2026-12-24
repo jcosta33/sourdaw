@@ -8,6 +8,7 @@ import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 
+import { getChordDisplayName } from './chordLabel';
 import {
     ADD_MENU_QUALITIES,
     ROOT_NAMES,
@@ -97,7 +98,12 @@ const ChordEventMenu = ({
     onDeleteChord,
 }: ChordEventMenuProps): ReactElement => (
     <>
-        <DawMenuMutedRow className="px-2">{formatChordName(contextMenu.event)}</DawMenuMutedRow>
+        <DawMenuMutedRow className="px-2">
+            {getChordDisplayName(
+                formatChordName({ ...contextMenu.event, quality: 'major' }),
+                contextMenu.event.quality
+            )}
+        </DawMenuMutedRow>
         <DawMenuMutedRow className="px-2">Quality</DawMenuMutedRow>
         <ChordQualityOptions event={contextMenu.event} pending={pending} onPickQuality={onPickQuality} />
         <DawMenuMutedRow className="px-2">Root</DawMenuMutedRow>
@@ -278,10 +284,10 @@ export const ChordPickerPopover = ({
                             size="bare"
                             type="button"
                             key={`${name}-${quality}`}
-                            className="rounded px-1.5 py-0.5 text-[9px] text-popover-foreground/80 hover:bg-accent hover:text-accent-foreground transition-colors"
+                            className="rounded px-1.5 py-0.5 text-[11px] text-popover-foreground/80 hover:bg-accent hover:text-accent-foreground transition-colors"
                             onClick={() => onPick(rootIdx, quality)}
                         >
-                            {quality === 'major' ? name : `${name}${quality}`}
+                            {getChordDisplayName(name, quality)}
                         </Button>
                     ))}
                 </Row>

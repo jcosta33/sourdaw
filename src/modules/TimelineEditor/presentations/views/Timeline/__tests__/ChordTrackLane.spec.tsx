@@ -1,9 +1,17 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render as renderBare, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { type ReactElement } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
 
 import { ChordTrackLane } from '../ChordTrackLane';
+
+// The suite stubs tooltips out; the key's own is asserted here.
+vi.unmock('#/components/ui/tooltip');
+
+/** The options key carries a tooltip, which the app provides for at its root. */
+const render = (ui: ReactElement) => renderBare(ui, { wrapper: TooltipProvider });
 
 let mockChordState: { enabled: boolean; events: Array<Record<string, unknown>> } = { enabled: false, events: [] };
 
@@ -95,12 +103,63 @@ describe('ChordTrackLane', () => {
         expect(screen.getByRole('menuitem', { name: 'Clear all chords' })).not.toHaveAttribute('aria-disabled');
     });
 
-    it('clips a chord name without spending width on an ellipsis', () => {
-        renderChordLane();
+    it('shows no part of a name on a chip too narrow for it, and keeps the chord named', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, duration: 0.25 }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
 
-        const label = within(getChordBlock()).getByText('C');
-        expect(label).toHaveClass('overflow-hidden', 'text-clip', 'px-0.5');
-        expect(label).not.toHaveClass('text-ellipsis');
+        const chip = screen.getByRole('button', { name: 'C chord at beat 4' });
+        expect(chip).toHaveTextContent(/^$/);
+        expect(chip).toHaveAttribute('title', 'C — 0.25 beats');
+    });
+
+    it('shows a minor chord in its short form and keeps the stored form in its accessible name', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, root: 5, quality: 'min7' }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        const chip = screen.getByRole('button', { name: 'Fmin7 chord at beat 4' });
+        expect(chip).toHaveTextContent('Fm7');
+        expect(chip).toHaveAttribute('title', 'Fm7 — 4 beats');
+    });
+
+    it('gives the options key a tooltip, and keeps the open menu marked on the key', async () => {
+        renderChordLane();
+        const key = getOptionsKey();
+
+        fireEvent.focus(key);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Chord track options');
+
+        openOptions();
+
+        // The lane shows the key by this state while its menu is open.
+        expect(key).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('fits a chip again once a font has finished loading', async () => {
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const context = document.createElement('canvas').getContext('2d')!;
+        let measuredWidth = 1000;
+        const measureSpy = vi
+            .spyOn(context, 'measureText')
+            .mockImplementation(() => ({ width: measuredWidth }) as TextMetrics);
+        try {
+            mockChordState = { enabled: false, events: [{ ...oneEvent, root: 6, quality: 'dim' }] };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const chip = screen.getByRole('button', { name: 'F#dim chord at beat 4' });
+            expect(chip).toHaveTextContent(/^$/);
+
+            measuredWidth = 10;
+            await act(async () => {
+                fonts.dispatchEvent(new Event('loadingdone'));
+                await Promise.resolve();
+            });
+
+            expect(chip).toHaveTextContent('F#dim');
+        } finally {
+            measureSpy.mockRestore();
+            Reflect.deleteProperty(document, 'fonts');
+        }
     });
 
     it('culls chord blocks that scroll off-screen', () => {
@@ -110,7 +169,7 @@ describe('ChordTrackLane', () => {
         };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
         expect(screen.getByText('C')).toBeInTheDocument();
-        expect(screen.queryByText('Dmin7')).not.toBeInTheDocument();
+        expect(screen.queryByText('Dm7')).not.toBeInTheDocument();
     });
 
     it('culls against the real viewport width instead of a fixed guess', () => {

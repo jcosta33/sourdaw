@@ -11,7 +11,13 @@ type ResizeHandleProps = {
     onResize: (delta: number) => void;
     onSetSize: (size: number) => void;
     onResizeEnd?: () => void;
+    /** A vertical handle that takes no width: it lies over the right edge of what is left of it. */
+    overlay?: boolean;
 };
+
+/** Nothing to see at rest; the handle's look comes back under the pointer or the keyboard. */
+const OVERLAY_CLASS =
+    'z-30 -ml-[5px] border-x-transparent bg-transparent after:bg-transparent hover:border-x-border-hairline hover:after:bg-border-soft focus-visible:after:bg-border-soft';
 
 export const ResizeHandle = ({
     direction,
@@ -22,8 +28,10 @@ export const ResizeHandle = ({
     onResize,
     onSetSize,
     onResizeEnd,
+    overlay = false,
 }: ResizeHandleProps): ReactElement => (
     <DragResizeHandle
+        className={overlay ? OVERLAY_CLASS : undefined}
         direction={direction}
         aria-label={label}
         aria-valuenow={Math.round(valueNow)}

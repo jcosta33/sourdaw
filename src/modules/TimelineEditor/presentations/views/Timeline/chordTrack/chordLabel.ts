@@ -1,56 +1,71 @@
-/** Which form of a chord name a block shows, so a name is never cut mid-word. */
+/** How a chord's name reads on screen, and which form of it a chip shows, so a name is never cut. */
+
+import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type ChordQuality } from './chordTrackModel';
-
-/** The block label's own type: 11px at the medium weight in the app font. */
-const LABEL_FONT = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
 /** A character's rough advance at that size, for where there is no canvas to measure with. */
 const ESTIMATED_CHARACTER_WIDTH = 6.5;
 
-/** Short symbols, so a narrow block does not read as a plain major chord; the other qualities have none. */
-const SHORT_SUFFIXES: Partial<Record<ChordQuality, string>> = {
+/** Minor chords read in their short form. Stored names, accessible names and exports keep the long one. */
+const DISPLAY_SUFFIXES: Partial<Record<ChordQuality, string>> = {
     minor: 'm',
+    min7: 'm7',
+    min6: 'm6',
+    min9: 'm9',
+};
+
+/** Short symbols, so a narrow chip does not read as a plain major chord; the other qualities have none. */
+const SHORT_SUFFIXES: Partial<Record<ChordQuality, string>> = {
     dim: '°',
     dim7: '°7',
     aug: '+',
     aug7: '+7',
     maj7: 'M7',
     sus4: 'sus',
-    min7: 'm7',
-    min6: 'm6',
-    min9: 'm9',
 };
 
+/** The name shown for a chord on `rootName`. A major chord is its root alone. */
+export function getChordDisplayName(rootName: string, quality: ChordQuality): string {
+    if (quality === 'major') {
+        return rootName;
+    }
+    return `${rootName}${DISPLAY_SUFFIXES[quality] ?? quality}`;
+}
+
 type ChordNameParts = {
-    fullName: string;
     rootName: string;
     quality: ChordQuality;
 };
 
-/** A bare root names a major chord, so any other chord is cut to "root…" or left blank. */
+/** The whole name, else its short symbol, else nothing. */
 export function fitChordLabel(
-    { fullName, rootName, quality }: ChordNameParts,
+    { rootName, quality }: ChordNameParts,
     innerWidth: number,
     measure: (text: string) => number
 ): string {
-    const forms = [fullName];
+    const forms = [getChordDisplayName(rootName, quality)];
     const suffix = SHORT_SUFFIXES[quality];
     if (suffix !== undefined) {
         forms.push(`${rootName}${suffix}`);
-    }
-    if (quality !== 'major') {
-        forms.push(`${rootName}…`);
     }
     return forms.find((form) => measure(form) <= innerWidth) ?? '';
 }
 
 /** Undefined until first use; null where the platform has no 2d canvas. */
 let measuringContext: CanvasRenderingContext2D | null | undefined;
-/** A name is measured once, however often its block redraws. */
+/** A name is measured once, however often its chip redraws, until a font finishes loading. */
 const measuredWidths = new Map<string, number>();
+let measuredFontRevision = 0;
 
-export function measureChordLabel(text: string): number {
-    const known = measuredWidths.get(text);
+export function measureChordLabel(text: string, fontRevision: number): number {
+    if (fontRevision !== measuredFontRevision) {
+        measuredWidths.clear();
+        measuredFontRevision = fontRevision;
+    }
+    // The chip inherits the app's sans face at 11px and the regular weight.
+    const font = `400 11px ${resolveToken('--font-sans', 'sans-serif')}`;
+    const key = `${font}|${text}`;
+    const known = measuredWidths.get(key);
     if (known !== undefined) {
         return known;
     }
@@ -60,8 +75,8 @@ export function measureChordLabel(text: string): number {
     if (!measuringContext) {
         return text.length * ESTIMATED_CHARACTER_WIDTH;
     }
-    measuringContext.font = LABEL_FONT;
+    measuringContext.font = font;
     const { width } = measuringContext.measureText(text);
-    measuredWidths.set(text, width);
+    measuredWidths.set(key, width);
     return width;
 }

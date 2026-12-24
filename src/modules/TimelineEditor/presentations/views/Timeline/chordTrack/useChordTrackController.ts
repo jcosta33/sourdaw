@@ -28,6 +28,7 @@ import {
     type DragState,
     PAGE_CONTROL_SELECTOR,
     findChordEventAtLocalX,
+    getNextChordBeat,
 } from './chordTrackModel';
 
 type ChordTrackUiState = {
@@ -174,6 +175,12 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         viewportWidth: options.viewportWidth,
         dragSession,
     };
+};
+
+/** Opens the chord picker for a control outside the lane, which gets the focus back when it closes. */
+export const openChordPicker = (controller: ChordTrackController, opener: HTMLElement | null): void => {
+    controller.menuOpenerRef.current = opener;
+    controller.setShowAddMenu(true);
 };
 
 type DispatchChordAction = (action: Parameters<typeof executeAppAction>[0], effects?: ActionEffects) => Promise<void>;
@@ -455,8 +462,7 @@ const handleAddAtBeat = (context: ChordTrackActionContext, beat: number, root: n
 
 // ── Add chord from top-bar "+" button ─────────────────────────────
 const handleQuickAdd = (context: ChordTrackActionContext, root: number, quality: ChordQuality): void => {
-    const lastEvent = context.state.events[context.state.events.length - 1];
-    const beat = lastEvent ? lastEvent.beat + lastEvent.duration : 0;
+    const beat = getNextChordBeat(context.state.events);
     void context.dispatchAction(
         { type: 'addChordEvent', payload: { beat, root, quality, duration: 4 } },
         { onApplied: () => context.setShowAddMenu(false) }

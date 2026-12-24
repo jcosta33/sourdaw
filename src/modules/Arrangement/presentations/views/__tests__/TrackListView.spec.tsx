@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode } from 'react';
+import { type ReactElement } from 'react';
 
 import { act, render, screen, fireEvent, waitFor, createEvent, within } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
@@ -21,11 +21,6 @@ type TrackHeaderMockProps = {
         name: string;
     };
     isSelected: boolean;
-};
-
-type HeaderBandMockProps = {
-    children: ReactNode;
-    actions: ReactNode;
 };
 
 type EmptyStateMockProps = {
@@ -58,23 +53,6 @@ vi.mock('../TrackHeader', () => ({
         <div data-testid={`track-${track.id}`} data-selected={isSelected}>
             {track.name}
             {isSelected ? <input data-testid="inline-rename-input" aria-label="Rename track" /> : null}
-        </div>
-    ),
-}));
-
-vi.mock('../MiniMasterSpectrum', () => ({
-    MiniMasterSpectrum: () => (
-        <div data-testid="master-spectrum" role="button" tabIndex={0}>
-            Master
-        </div>
-    ),
-}));
-
-vi.mock('#/components/daw/DawHeaderBand', () => ({
-    DawHeaderBand: ({ children, actions }: HeaderBandMockProps): ReactElement => (
-        <div data-testid="header-band">
-            {children}
-            {actions}
         </div>
     ),
 }));
@@ -155,6 +133,11 @@ vi.mock('../../../useCases/getTrackTemplates', () => ({
 
 const renderWithTooltip = (ui: ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
+};
+
+// Radix DropdownMenu triggers open on pointerdown.
+const openTrackOptions = (): void => {
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Track options' }), { pointerId: 1, button: 0 });
 };
 
 describe('TrackListView', () => {
@@ -277,26 +260,37 @@ describe('TrackListView', () => {
             expect(screen.queryByTestId('track-t2')).toBeNull();
             expect(screen.getByTestId('track-t1')).toBeInTheDocument();
 
-            const toggle = screen.getByRole('button', { name: 'Show hidden tracks (1)' });
-            expect(toggle).toHaveAttribute('aria-pressed', 'false');
-            fireEvent.click(toggle);
+            const readToggle = () => screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' });
+            openTrackOptions();
+            expect(readToggle()).toHaveAttribute('aria-checked', 'false');
+            fireEvent.click(readToggle());
 
-            expect(toggle).toHaveAttribute('aria-pressed', 'true');
             expect(screen.getByTestId('track-t2')).toBeInTheDocument();
 
-            fireEvent.click(toggle);
+            openTrackOptions();
+            expect(readToggle()).toHaveAttribute('aria-checked', 'true');
+            fireEvent.click(readToggle());
 
-            expect(toggle).toHaveAttribute('aria-pressed', 'false');
             expect(screen.queryByTestId('track-t2')).toBeNull();
+            openTrackOptions();
+            expect(readToggle()).toHaveAttribute('aria-checked', 'false');
             expect(executeUserAppAction).not.toHaveBeenCalled();
         } finally {
             timelineEditingStore.set(defaultTimelineEditingState);
         }
     });
 
-    it('should render master spectrum in header', () => {
+    it('selects the master track from Track options in the header', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [normalizeTrack({ id: 'master', name: 'Master', kind: 'master' })],
+            selectedTrackId: null,
+        });
         renderWithTooltip(<TrackListView />);
-        expect(screen.getByTestId('master-spectrum')).toBeInTheDocument();
+
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Select master track' }));
+
+        expect(selectTrack).toHaveBeenCalledWith('master');
     });
 
     it('should have correct track grid role', () => {
@@ -972,7 +966,7 @@ describe('TrackListView', () => {
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
     });
 
-    it('claims Delete pressed on the header-band spectrum for a hidden selection (#3602)', async () => {
+    it('claims Delete pressed on a header-band key for a hidden selection (#3602)', async () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         const { confirmUser } = await import('#/utils/Notification/confirmUser');
         const mockedUseTracks = vi.mocked(useTracks);
@@ -1003,7 +997,7 @@ describe('TrackListView', () => {
                     height: 64,
                 }),
             ],
-            // The spectrum is focusable and sits beside the rows, and the
+            // The band's keys are focusable and sit beside the rows, and the
             // master track never appears in `visibleTracks` — the claim on
             // the outermost element must still cut the key from window.
             selectedTrackId: 't3',
@@ -1011,7 +1005,7 @@ describe('TrackListView', () => {
         const windowKeyDown = vi.fn();
         window.addEventListener('keydown', windowKeyDown);
         renderWithTooltip(<TrackListView />);
-        fireEvent.keyDown(screen.getByTestId('master-spectrum'), { key: 'Delete' });
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Inline automation' }), { key: 'Delete' });
         expect(windowKeyDown).not.toHaveBeenCalled();
         window.removeEventListener('keydown', windowKeyDown);
         await Promise.resolve();
@@ -1020,13 +1014,13 @@ describe('TrackListView', () => {
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
     });
 
-    it('claims Delete pressed on the header-band spectrum and confirms for a visible selection (#3602)', async () => {
+    it('claims Delete pressed on a header-band key and confirms for a visible selection (#3602)', async () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         const { confirmUser } = await import('#/utils/Notification/confirmUser');
         const windowKeyDown = vi.fn();
         window.addEventListener('keydown', windowKeyDown);
         renderWithTooltip(<TrackListView />);
-        fireEvent.keyDown(screen.getByTestId('master-spectrum'), { key: 'Delete' });
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Inline automation' }), { key: 'Delete' });
         // Synchronous: the outermost-element claim cuts the bubble path to
         // window even though the gesture started in the header band, and
         // the header-band Delete opens the same confirmed track deletion
@@ -1056,18 +1050,20 @@ describe('TrackListView', () => {
         });
     });
 
-    it('cycles track height on the height button click', async () => {
+    it('cycles track height from the Track options item', async () => {
         const { setTrackHeight } = await import('#/modules/Preferences/useCases');
         renderWithTooltip(<TrackListView />);
-        fireEvent.click(screen.getByLabelText(/Track height/));
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Track height: Normal' }));
         // 'normal' -> next in [compact, normal, large] = 'large'.
         expect(setTrackHeight).toHaveBeenCalledWith('large');
     });
 
-    it('creates a folder on the add-folder button click', async () => {
+    it('creates a folder from the Track options item', async () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         renderWithTooltip(<TrackListView />);
-        fireEvent.click(screen.getByLabelText('Add folder'));
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder' }));
         // The undoable `createFolder` action, not the bare use case (#4617).
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'createFolder',
@@ -1102,7 +1098,8 @@ describe('TrackListView', () => {
     it('seeds the canonical prompt draft without submitting the request', async () => {
         const { injectPromptDraft } = await import('#/modules/AiRuntime/useCases');
         renderWithTooltip(<TrackListView />);
-        fireEvent.click(screen.getByLabelText('Auto-organize with AI'));
+        openTrackOptions();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
         expect(injectPromptDraft).toHaveBeenCalledWith(expect.stringContaining('Auto-organize'));
     });
 

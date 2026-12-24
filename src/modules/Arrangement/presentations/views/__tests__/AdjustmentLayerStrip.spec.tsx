@@ -87,12 +87,22 @@ describe('AdjustmentLayerStrip', () => {
 
     const renderStrip = () => render(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={0} />);
 
+    // The strip stands only once there is a layer; the track list's "+" menu makes the first.
+    const oneLayer = (): MockLayer[] => [{ ...layerWithRegion(), regions: [] }];
+
     it('should render without crashing', () => {
+        mocks.layers = oneLayer();
         const { container } = renderStrip();
         expect(container.firstChild).not.toBeNull();
     });
 
+    it('renders nothing while there are no layers', () => {
+        const { container } = renderStrip();
+        expect(container).toBeEmptyDOMElement();
+    });
+
     it('should expose a region role with an accessible name', () => {
+        mocks.layers = oneLayer();
         renderStrip();
         const region = screen.getByRole('region', { name: /adjustment layers/i });
         expect(region).toBeInTheDocument();
@@ -209,6 +219,7 @@ describe('AdjustmentLayerStrip', () => {
     });
 
     it('should open the Add menu when the add button is clicked', () => {
+        mocks.layers = oneLayer();
         renderStrip();
         const addButton = screen.getByRole('button', { name: /add adjustment layer/i });
         fireEvent.click(addButton);
@@ -216,6 +227,7 @@ describe('AdjustmentLayerStrip', () => {
     });
 
     it('Add menu items sit inside a [role="menu"] surface', () => {
+        mocks.layers = oneLayer();
         renderStrip();
         fireEvent.click(screen.getByRole('button', { name: /add adjustment layer/i }));
 
@@ -243,7 +255,7 @@ describe('AdjustmentLayerStrip', () => {
         return call[0];
     };
 
-    it.each([0, 3])('opens the full Add menu outside the clipped strip with %i existing layers', (layerCount) => {
+    it.each([1, 3])('opens the full Add menu outside the clipped strip with %i existing layers', (layerCount) => {
         mocks.layers = Array.from({ length: layerCount }, (_, index) => ({
             ...layerWithRegion(),
             id: `layer-${index}`,
@@ -285,6 +297,7 @@ describe('AdjustmentLayerStrip', () => {
     });
 
     it('dismisses the Add menu on an outside press and when clicking the trigger again', () => {
+        mocks.layers = oneLayer();
         render(
             <>
                 <button type="button">Outside</button>

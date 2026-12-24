@@ -1,7 +1,7 @@
 import { useRef, useEffect, type MouseEvent } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
-import { transportStore, playheadPositionRef, timeSignatureMapStore } from '#/modules/Transport/stores';
+import { transportStore, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
     defaultTransportState,
     seekPlayhead,
@@ -9,85 +9,81 @@ import {
     disableLooping,
     getTimelineRulerGrid,
 } from '#/modules/Transport/useCases';
-import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { resolveToken } from '#/utils/UI/resolveToken';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
+import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
 import { useThemeRevision } from '../hooks/useThemeRevision';
-import { isStrongBarLine } from '../renderers/timelineGrid';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 
-export const BEAT_RULER_HEIGHT = 18;
+export const BEAT_RULER_HEIGHT = 22;
 const EMPTY_METER_MAP = { changes: [] };
-const PLAYHEAD_HALF_HEAD = 3.5;
-const PLAYHEAD_HEAD_HEIGHT = 5;
+const LOOP_LINE_TOP = 3;
 const LOOP_LINE_HEIGHT = 2;
-const LOOP_MARK_WIDTH = 2;
-const LOOP_MARK_HEIGHT = 6;
+// Half a pixel above the 8px the box model would give, where the canvas sets this face half a pixel low.
+const NUMBER_TOP = 7.5;
+const NUMBER_LINE_HEIGHT = 13;
+/** A bar number starts 4px right of its 1px bar line. */
+const NUMBER_INSET = 5;
+/** Numbered bars stand at least this far apart. */
+const MIN_NUMBER_SPACING = 56;
 
 type RulerInk = {
     ground: string;
     barLine: string;
-    beatLine: string;
-    strongLabel: string;
     label: string;
-    lit: string;
-    seam: string;
+    loop: string;
+    loopOff: string;
 };
 
 const readRulerInk = (): RulerInk => ({
-    ground: resolveToken('--color-bg-well', UNSTYLED_TOKEN_COLOR),
-    barLine: resolveToken('--color-timeline-grid-bar', UNSTYLED_TOKEN_COLOR),
-    beatLine: resolveToken('--color-timeline-grid-beat', UNSTYLED_TOKEN_COLOR),
-    strongLabel: resolveToken('--color-text-secondary', UNSTYLED_TOKEN_COLOR),
+    ground: resolveToken('--color-timeline-header-slot', UNSTYLED_TOKEN_COLOR),
+    barLine: resolveToken('--color-timeline-ruler-bar', UNSTYLED_TOKEN_COLOR),
     label: resolveToken('--color-text-tertiary', UNSTYLED_TOKEN_COLOR),
-    lit: resolveToken('--color-lit', UNSTYLED_TOKEN_COLOR),
-    seam: resolveToken('--color-border-soft', UNSTYLED_TOKEN_COLOR),
+    loop: resolveToken('--color-timeline-loop', UNSTYLED_TOKEN_COLOR),
+    loopOff: resolveToken('--color-timeline-loop-off', UNSTYLED_TOKEN_COLOR),
 });
 
 /** False while the stylesheet is still loading, so the fallback colour is never kept. */
 const isStyled = (ink: RulerInk): boolean => !Object.values(ink).includes(UNSTYLED_TOKEN_COLOR);
 
-function drawLine(ctx: CanvasRenderingContext2D, x: number, fromY: number, toY: number, color: string): void {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, fromY);
-    ctx.lineTo(x, toY);
-    ctx.stroke();
+// To be replaced by the renderer's bar step: 1, 2, 4, 8... bars from bar 1; `bar` counts from zero.
+function isBarNumbered(bar: number, barPixels: number): boolean {
+    if (bar < 0 || barPixels <= 0) {
+        return false;
+    }
+    let step = 1;
+    while (step * barPixels < MIN_NUMBER_SPACING) {
+        step *= 2;
+    }
+    return bar % step === 0;
 }
 
-function drawTimelineGrid(
+/** A full-height line and a number at each numbered bar. */
+function drawNumberedBars(
     ctx: CanvasRenderingContext2D,
     grid: ReturnType<typeof getTimelineRulerGrid>,
     viewportStartBeat: number,
     pixelsPerBeat: number,
     ink: RulerInk
 ): void {
-    const h = BEAT_RULER_HEIGHT;
-    ctx.font = '400 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+    ctx.font = `400 11px ${resolveToken('--font-mono', 'monospace')}`;
+    // The baseline that sets the face as CSS would in a 13px line starting at NUMBER_TOP.
+    const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = ctx.measureText('0');
+    const baseline = NUMBER_TOP + (NUMBER_LINE_HEIGHT - (ascent + descent)) / 2 + ascent;
+
     for (const piece of grid) {
-        const bar = piece.bar - 1;
-        const barX = (piece.startBeat - viewportStartBeat) * pixelsPerBeat;
-        const barPixels = piece.nominalBeats * pixelsPerBeat;
-        const labelEvery = barPixels < 40 ? Math.ceil(40 / barPixels) : 1;
-        drawLine(ctx, barX, 0, h, isStrongBarLine(bar, barPixels) ? ink.barLine : ink.beatLine);
-        if (bar % labelEvery === 0 && bar >= 0) {
-            ctx.fillStyle = bar % 4 === 0 ? ink.strongLabel : ink.label;
-            ctx.fillText(String(piece.bar), barX + 3, 11);
-        }
-        if (barPixels <= 25) {
+        if (!isBarNumbered(piece.bar - 1, piece.nominalBeats * pixelsPerBeat)) {
             continue;
         }
-        for (const tick of piece.ticks) {
-            const beatX = (tick.beat - viewportStartBeat) * pixelsPerBeat;
-            const isHalf = tick.index === Math.floor(piece.numerator / 2);
-            const tickH = isHalf ? 7 : 4;
-            drawLine(ctx, beatX, h - tickH, h, isHalf ? ink.barLine : ink.beatLine);
-        }
+        const barX = (piece.startBeat - viewportStartBeat) * pixelsPerBeat;
+        ctx.fillStyle = ink.barLine;
+        ctx.fillRect(barX, 0, 1, BEAT_RULER_HEIGHT);
+        ctx.fillStyle = ink.label;
+        ctx.fillText(String(piece.bar), barX + NUMBER_INSET, baseline);
     }
 }
 
@@ -100,12 +96,13 @@ export const BeatRulerBar = (): React.ReactElement => {
     /** Active scrub drag (R-B6): normal drag scrubs the playhead without setting a loop. */
     const scrubDragRef = useRef<boolean>(false);
     /**
-     * §182.1 — per-canvas cache of last-seen dimensions, so the rAF draw loop
+     * §182.1 — per-canvas cache of last-seen dimensions, so a redraw
      * doesn't reset the canvas backing store + DPR scale when nothing changed.
      */
     const canvasCacheRef = useRef<{ cssWidth: number; cssHeight: number; dpr: number } | null>(null);
     const themeRevision = useThemeRevision();
-    /** The token colours of one theme, so a playing ruler does not rebuild them every frame. */
+    const fontRevision = useFontRevision();
+    /** The token colours of one theme, so a scrolling ruler does not rebuild them every frame. */
     const inkCacheRef = useRef<{ themeRevision: number; ink: RulerInk } | null>(null);
 
     const defaultTimelineView: TimelineViewState = {
@@ -124,10 +121,9 @@ export const BeatRulerBar = (): React.ReactElement => {
     const loopStart = transport.loopStart;
     const loopEnd = transport.loopEnd;
     const isLooping = transport.isLooping;
-    const isPlaying = transport.isPlaying;
 
-    // Draw the ruler via canvas
-    const drawRuler = (canvas: HTMLCanvasElement, playhead: number = playheadPositionRef.current) => {
+    // Draw the ruler via canvas. The playhead is not drawn here, so playback alone moves nothing.
+    const drawRuler = (canvas: HTMLCanvasElement) => {
         const ctx = canvas.getContext('2d');
         if (!ctx) {
             return;
@@ -161,18 +157,12 @@ export const BeatRulerBar = (): React.ReactElement => {
         const effectiveLoopStart = loopPreviewRef.current?.start ?? loopStart;
         const effectiveLoopEnd = loopPreviewRef.current?.end ?? loopEnd;
         const effectiveIsLooping = isLooping || loopPreviewRef.current !== null;
-        if (effectiveIsLooping && effectiveLoopEnd > effectiveLoopStart) {
+        // The line lies under the bar lines, and stays in its off colour while the loop is off.
+        if (effectiveLoopEnd > effectiveLoopStart) {
             const lx = effectiveLoopStart * pixelsPerBeat - scrollX;
             const lw = (effectiveLoopEnd - effectiveLoopStart) * pixelsPerBeat;
-            ctx.fillStyle = ink.lit;
-            ctx.fillRect(lx, 0, lw, LOOP_LINE_HEIGHT);
-            // A short mark at each end in view; the grid draws over them, so bar numbers stay readable.
-            if (lx >= 0 && lx <= w) {
-                ctx.fillRect(lx, 0, LOOP_MARK_WIDTH, LOOP_MARK_HEIGHT);
-            }
-            if (lx + lw >= 0 && lx + lw <= w) {
-                ctx.fillRect(lx + lw - LOOP_MARK_WIDTH, 0, LOOP_MARK_WIDTH, LOOP_MARK_HEIGHT);
-            }
+            ctx.fillStyle = effectiveIsLooping ? ink.loop : ink.loopOff;
+            ctx.fillRect(lx, LOOP_LINE_TOP, lw, LOOP_LINE_HEIGHT);
         }
 
         // The subscribed map also repaints this grid while playback is stopped.
@@ -184,44 +174,8 @@ export const BeatRulerBar = (): React.ReactElement => {
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawTimelineGrid(ctx, grid, viewportStartBeat, pixelsPerBeat, ink);
-
-        // The only playhead head; the line snaps to device pixels as the lanes' line below it does.
-        const phX = Math.round((playhead - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
-        if (phX >= 0 && phX <= w) {
-            ctx.fillStyle = ink.lit;
-            ctx.fillRect(phX, 0, 1, h);
-            ctx.beginPath();
-            ctx.moveTo(phX + 0.5 - PLAYHEAD_HALF_HEAD, 0);
-            ctx.lineTo(phX + 0.5 + PLAYHEAD_HALF_HEAD, 0);
-            ctx.lineTo(phX + 0.5, PLAYHEAD_HEAD_HEIGHT);
-            ctx.closePath();
-            ctx.fill();
-        }
-
-        // Bottom border — crisp separator
-        ctx.strokeStyle = ink.seam;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, h - 0.5);
-        ctx.lineTo(w, h - 0.5);
-        ctx.stroke();
+        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink);
     };
-
-    // Continuous playhead redraw via rAF — reads from the non-reactive ref
-    useEffect(() => {
-        if (!isPlaying) {
-            return undefined;
-        }
-        const id = crypto.randomUUID();
-        const loop = () => {
-            if (canvasRef.current) {
-                drawRuler(canvasRef.current, playheadPositionRef.current);
-            }
-        };
-        animationScheduler.register(`beat-ruler-${id}`, loop);
-        return () => animationScheduler.unregister(`beat-ruler-${id}`);
-    }, [isPlaying, drawRuler]);
 
     const setCanvas = (el: HTMLCanvasElement | null) => {
         canvasRef.current = el;
@@ -230,16 +184,16 @@ export const BeatRulerBar = (): React.ReactElement => {
         }
     };
 
-    // A stopped ruler has no frame loop, so a theme change repaints it here.
+    // Neither a theme change nor a late font renders anything new, so either one repaints here.
     useEffect(() => {
         if (canvasRef.current) {
             drawRuler(canvasRef.current);
         }
-    }, [themeRevision]);
+    }, [themeRevision, fontRevision]);
 
-    // Redraw on discrete state change (non-playhead)
+    // Redraw on discrete state change
     if (canvasRef.current) {
-        drawRuler(canvasRef.current, playheadPositionRef.current);
+        drawRuler(canvasRef.current);
     }
 
     const getBeat = (clientX: number): number => {
@@ -300,7 +254,7 @@ export const BeatRulerBar = (): React.ReactElement => {
         if (hi - lo >= 0.25) {
             loopPreviewRef.current = { start: Math.floor(lo), end: Math.ceil(hi) };
             if (canvasRef.current) {
-                drawRuler(canvasRef.current, playheadPositionRef.current);
+                drawRuler(canvasRef.current);
             }
         }
     };
@@ -330,7 +284,7 @@ export const BeatRulerBar = (): React.ReactElement => {
         loopPreviewRef.current = null;
         scrubDragRef.current = false;
         if (canvasRef.current) {
-            drawRuler(canvasRef.current, playheadPositionRef.current);
+            drawRuler(canvasRef.current);
         }
         return true;
     };
@@ -363,6 +317,7 @@ export const BeatRulerBar = (): React.ReactElement => {
     return (
         <TimelineChromeSurface
             ref={containerRef}
+            tone="slot"
             className="cursor-col-resize select-none"
             style={{ height: BEAT_RULER_HEIGHT }}
             onMouseDown={handleMouseDown}

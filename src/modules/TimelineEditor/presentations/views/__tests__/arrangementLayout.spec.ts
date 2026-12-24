@@ -16,6 +16,9 @@ vi.mock('../Timeline/ChordTrackLane', () => ({
 
 const bareChrome = { adjustmentLayerCount: 0, hasMarkers: false, minimapHeight: 0, hasChords: false };
 
+/** The frame around the arrangement, above and below it. */
+const FRAME = 2 * 5;
+
 describe('getArrangementChromeHeight', () => {
     it('is the arrangement bar plus the beat ruler when nothing optional is shown', () => {
         expect(getArrangementChromeHeight(bareChrome)).toBe(22 + 18);
@@ -32,19 +35,19 @@ describe('getArrangementChromeHeight', () => {
 });
 
 describe('getArrangementMinimumHeight', () => {
-    it('is the chrome, one track row and the horizontal scrollbar strip', () => {
+    it('is the chrome, one track row, the horizontal scrollbar strip and the frame', () => {
         expect(getArrangementMinimumHeight({ ...bareChrome, surfaceMinimumHeight: 64, scratchPadHeight: 0 })).toBe(
-            22 + 18 + 64 + 10
+            22 + 18 + 64 + 10 + FRAME
         );
     });
 
     it('adds an open scratch pad', () => {
         expect(getArrangementMinimumHeight({ ...bareChrome, surfaceMinimumHeight: 64, scratchPadHeight: 150 })).toBe(
-            22 + 18 + 64 + 10 + 150
+            22 + 18 + 64 + 10 + 150 + FRAME
         );
     });
 
-    it('sums every optional strip with the row, the scrollbar and the pad', () => {
+    it('sums every optional strip with the row, the scrollbar, the pad and the frame', () => {
         expect(
             getArrangementMinimumHeight({
                 adjustmentLayerCount: 1,
@@ -54,6 +57,6 @@ describe('getArrangementMinimumHeight', () => {
                 surfaceMinimumHeight: 26,
                 scratchPadHeight: 100,
             })
-        ).toBe(22 + 46 + 20 + 28 + 18 + 26 + 26 + 10 + 100);
+        ).toBe(22 + 46 + 20 + 28 + 18 + 26 + 26 + 10 + 100 + FRAME);
     });
 });

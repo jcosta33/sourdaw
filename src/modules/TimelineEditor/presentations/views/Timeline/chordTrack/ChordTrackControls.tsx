@@ -10,6 +10,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
 import { ChordPickerPopover } from './ChordTrackMenu';
@@ -39,40 +40,46 @@ export const ChordTrackControls = ({
     onQuickAdd,
     onClear,
 }: ChordTrackControlsProps): ReactElement => (
-    <div className="absolute right-0 top-1 z-30" ref={addRef}>
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    className={cn(
-                        'flex h-[18px] w-6 items-center justify-center rounded-micro bg-surface-base text-text-tertiary hover:bg-surface-raised hover:text-text-primary',
-                        'opacity-0 group-hover/chords:opacity-100 group-focus-within/chords:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
-                        showAddMenu && 'opacity-100'
-                    )}
-                    aria-label="Chord track options"
-                >
-                    <Ellipsis className="size-3" aria-hidden="true" />
-                </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={4} className="w-48">
-                <DropdownMenuCheckboxItem checked={enabled} disabled={pending} onCheckedChange={onToggleEnabled}>
-                    Harmonic following
-                </DropdownMenuCheckboxItem>
-                <DropdownMenuItem disabled={pending} onClick={onOpenAddMenu}>
-                    Add chord
-                </DropdownMenuItem>
-                <DropdownMenuItem disabled={pending || eventCount === 0} onClick={onClear}>
-                    Clear all chords
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
+    <div className="absolute right-0 top-px z-30" ref={addRef}>
+        <Tooltip>
+            <DropdownMenu>
+                {/* The tooltip takes over `data-state`, so the open menu is read from `aria-expanded`. */}
+                <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="bare"
+                            size="bare"
+                            type="button"
+                            className={cn(
+                                'flex h-[18px] w-6 items-center justify-center rounded-[2px] bg-timeline-chord-chip text-text-secondary hover:text-text-primary',
+                                'opacity-0 group-hover/chords:opacity-100 group-focus-within/chords:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
+                                showAddMenu && 'opacity-100'
+                            )}
+                            aria-label="Chord track options"
+                        >
+                            <Ellipsis className="size-3" aria-hidden="true" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <DropdownMenuContent align="end" sideOffset={4} className="w-48">
+                    <DropdownMenuCheckboxItem checked={enabled} disabled={pending} onCheckedChange={onToggleEnabled}>
+                        Harmonic following
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuItem disabled={pending} onClick={onOpenAddMenu}>
+                        Add chord
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled={pending || eventCount === 0} onClick={onClear}>
+                        Clear all chords
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+            <TooltipContent side="top">Chord track options</TooltipContent>
+        </Tooltip>
         {enabled ? (
             // After the key in the DOM so that it shows over it, until the key itself is shown.
             <span
                 aria-hidden="true"
-                className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[data-state=open]]/chords:hidden [@media(hover:none)]:hidden"
+                className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
             />
         ) : null}
         {showAddMenu ? <ChordPickerPopover className="left-auto right-0" onPick={onQuickAdd} /> : null}

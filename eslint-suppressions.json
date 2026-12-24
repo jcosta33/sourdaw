@@ -134,11 +134,6 @@
       "count": 2
     }
   },
-  "src/modules/Arrangement/presentations/views/MiniMasterSpectrum.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 1
-    }
-  },
   "src/modules/Arrangement/presentations/views/TimelineClipNavigator.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 1
@@ -156,11 +151,6 @@
     },
     "react-hooks/refs": {
       "count": 1
-    }
-  },
-  "src/modules/Arrangement/presentations/views/TrackListView.tsx": {
-    "no-void": {
-      "count": 2
     }
   },
   "src/modules/Arrangement/presentations/views/__tests__/TimelineClipNavigator.spec.tsx": {

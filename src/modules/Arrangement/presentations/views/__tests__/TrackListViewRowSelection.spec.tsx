@@ -28,10 +28,6 @@ vi.mock('../../hooks/useTrackMuteToggle', () => ({
     useTrackMuteToggle: () => vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../MiniMasterSpectrum', () => ({
-    MiniMasterSpectrum: () => null,
-}));
-
 vi.mock('../TrackContextMenu', () => ({
     TrackContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

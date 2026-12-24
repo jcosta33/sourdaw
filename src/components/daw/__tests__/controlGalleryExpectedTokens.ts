@@ -81,6 +81,32 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         lightValue: 'rgba(61, 50, 42, 0.12)',
     },
     { name: '--color-clip-edge', darkValue: '#d8c8b0', lightValue: '#3d322a' },
+    { name: '--color-timeline-header-slot', darkValue: '#060505', lightValue: 'var(--color-bg-well)' },
+    {
+        name: '--color-timeline-band-line',
+        darkValue: 'rgba(255, 240, 218, 0.12)',
+        lightValue: 'rgba(255, 254, 250, 0.5)',
+    },
+    { name: '--color-timeline-loop', darkValue: '#d98a45', lightValue: '#a35512' },
+    { name: '--color-timeline-loop-off', darkValue: '#2b2927', lightValue: '#9a9187' },
+    { name: '--color-timeline-ruler-bar', darkValue: 'rgba(255, 240, 218, 0.2)', lightValue: 'rgba(48, 42, 36, 0.3)' },
+    { name: '--color-timeline-chord-chip', darkValue: '#0f0e0d', lightValue: 'var(--surface-base)' },
+    { name: '--color-timeline-section-base', darkValue: '#0b0a0a', lightValue: 'var(--color-bg-well)' },
+    { name: '--color-timeline-section-ink', darkValue: '#fff0da', lightValue: '#26221f' },
+    { name: '--color-timeline-section-line', darkValue: '#f0dcc0', lightValue: '#2a1a0e' },
+    { name: '--timeline-section-line-mix', darkValue: '82%', lightValue: '72%' },
+    {
+        name: '--shadow-timeline-header',
+        darkValue: '0 3px 6px rgba(0, 0, 0, 0.6)',
+        lightValue: '0 2px 4px rgba(48, 40, 32, 0.25)',
+    },
+    {
+        name: '--shadow-timeline-well',
+        darkValue:
+            'inset 0 1.5px 0.5px #020202, inset 0 0 4px rgba(0, 0, 0, 0.3), 0 -0.5px 0 rgba(0, 0, 0, 0.25),\n        0 0.5px 0 rgba(255, 238, 214, 0.016)',
+        lightValue:
+            'inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),\n        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27)',
+    },
     { name: '--color-led-off-green', darkValue: '#0d1e0d', lightValue: '#d5e3d2' },
     { name: '--color-led-off-amber', darkValue: '#1e180d', lightValue: '#e8dfca' },
     { name: '--color-led-off-red', darkValue: '#1e0d0d', lightValue: '#e8d2cd' },

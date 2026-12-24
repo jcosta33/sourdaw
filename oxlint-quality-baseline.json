@@ -5857,17 +5857,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/views/MiniMasterSpectrum.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/presentations/views/TakeLanesView.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -5932,7 +5921,7 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 4
         }
     },
     "src/modules/Arrangement/presentations/views/__tests__/BeatRulerBar.meterMap.integration.spec.tsx": {

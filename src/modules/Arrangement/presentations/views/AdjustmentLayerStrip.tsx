@@ -27,13 +27,13 @@ import { SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS, signalColorStyle } from '#/utils/
 import {
     adjustmentLayerStore,
     EFFECT_PRESETS,
-    type AdjustmentEffectType,
     type AdjustmentLayer,
     type AdjustmentLayerState,
     type AdjustmentRegion,
 } from '../../stores/adjustmentLayer';
 import { trackStore, defaultTrackState } from '../../stores/trackStore';
 
+import { createAdjustmentLayerOfType } from './adjustmentEffectTypes';
 import { AdjustmentLayerAddMenu } from './AdjustmentLayerAddMenu';
 import {
     handleLayerRowKeyDown,
@@ -94,12 +94,25 @@ const LAYER_CONTROLS_WIDTH = 110;
 const MIN_DRAG_PX = 3;
 const DISABLED_BAND_OPACITY = 0.4;
 
-export const getAdjustmentLayerStripHeight = (layerCount: number): number =>
-    Math.max(ROW_HEIGHT, layerCount * ROW_HEIGHT) + ROW_HEIGHT;
+/** A project with no layers has no strip; otherwise a title row and one row per layer. */
+export const getAdjustmentLayerStripHeight = (layerCount: number): number => {
+    if (layerCount === 0) {
+        return 0;
+    }
+    return layerCount * ROW_HEIGHT + ROW_HEIGHT;
+};
 
 const defaultState: AdjustmentLayerState = { layers: [] };
 
-export const AdjustmentLayerStrip = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripProps): ReactElement => {
+export const AdjustmentLayerStrip = (props: AdjustmentLayerStripProps): ReactElement | null => {
+    const { layers } = useStore(adjustmentLayerStore, defaultState);
+    if (layers.length === 0) {
+        return null;
+    }
+    return <AdjustmentLayerRows {...props} />;
+};
+
+const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripProps): ReactElement => {
     const state = useStore(adjustmentLayerStore, defaultState);
     const trackState = useStore(trackStore, defaultTrackState);
     const layers = state.layers;
@@ -167,7 +180,7 @@ export const AdjustmentLayerStrip = ({ pixelsPerBeat, scrollX }: AdjustmentLayer
         };
     }, [contextMenu.kind]);
 
-    const rowsHeight = Math.max(ROW_HEIGHT, layers.length * ROW_HEIGHT);
+    const rowsHeight = layers.length * ROW_HEIGHT;
 
     const startRegionDrag = (
         e: ReactMouseEvent,
@@ -321,14 +334,6 @@ export const AdjustmentLayerStrip = ({ pixelsPerBeat, scrollX }: AdjustmentLayer
     // These wrappers dispatch commands from UI handlers (click / slider / lane
     // click). The resulting state is observed reactively via the store, so each
     // dispatch is fire-and-forget — no rejection to await at the call site.
-    const createLayer = (effectType: AdjustmentEffectType) => {
-        const label = `${effectType.charAt(0).toUpperCase()}${effectType.slice(1)} Layer`;
-        void executeUserAppAction({
-            type: 'createAdjustmentLayer',
-            payload: { name: label, effectType },
-        });
-    };
-
     const toggleLayer = (layerId: string) => {
         void executeUserAppAction({ type: 'toggleAdjustmentLayer', payload: { layerId } });
     };
@@ -433,14 +438,13 @@ export const AdjustmentLayerStrip = ({ pixelsPerBeat, scrollX }: AdjustmentLayer
             style={{ height: rowsHeight + ROW_HEIGHT }}
             role="region"
             aria-label="Adjustment layers"
-            data-onboarding="adjustment-layer-strip"
         >
             <Row justify="between" className="border-b border-border-soft px-2" style={{ height: ROW_HEIGHT }}>
                 <Row gap={1.5} className="text-[11px] font-medium uppercase tracking-wider text-text-tertiary">
                     <Layers className="size-2.5" />
                     Adjustment Layers
                 </Row>
-                <AdjustmentLayerAddMenu onCreate={createLayer} />
+                <AdjustmentLayerAddMenu onCreate={createAdjustmentLayerOfType} />
             </Row>
 
             {/* Static wrapper: the rows stay positioned against the strip surface. */}

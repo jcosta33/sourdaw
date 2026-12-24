@@ -3,13 +3,14 @@ import { type ComponentPropsWithRef, type ReactElement, type ReactNode } from 'r
 import { cn } from '#/utils/Styles/cn';
 
 type TimelineChromeSurfaceProps = ComponentPropsWithRef<'div'> & {
-    tone?: 'band' | 'subtle';
+    tone?: 'band' | 'subtle' | 'slot';
     children?: ReactNode;
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<TimelineChromeSurfaceProps['tone']>, string> = {
     band: 'daw-header-band',
     subtle: 'border-b border-border/30 bg-surface-base',
+    slot: 'bg-timeline-header-slot',
 };
 
 export const TimelineChromeSurface = ({

@@ -16,6 +16,8 @@ import { Button } from '#/components/ui/button';
 
 import { type AdjustmentEffectType } from '../../stores/adjustmentLayer';
 
+import { ADJUSTMENT_EFFECT_TYPES, getAdjustmentEffectLabel } from './adjustmentEffectTypes';
+
 type MenuAnchor = { x: number; y: number };
 
 type AdjustmentLayerAddMenuProps = {
@@ -24,18 +26,6 @@ type AdjustmentLayerAddMenuProps = {
 
 const ADD_MENU_WIDTH = 200;
 const ADD_MENU_HEIGHT = 300;
-
-const ALL_EFFECT_TYPES: AdjustmentEffectType[] = [
-    'eq',
-    'compressor',
-    'reverb',
-    'delay',
-    'saturation',
-    'filter',
-    'stereo-width',
-    'volume',
-    'pan',
-];
 
 type AdjustmentLayerEffectMenuProps = AdjustmentLayerAddMenuProps & {
     ref: Ref<HTMLDivElement>;
@@ -82,7 +72,7 @@ const AdjustmentLayerEffectMenu = ({
             aria-label="New Adjustment Layer"
         >
             <DawMenuMutedRow className="px-2">New Adjustment Layer</DawMenuMutedRow>
-            {ALL_EFFECT_TYPES.map((effectType) => (
+            {ADJUSTMENT_EFFECT_TYPES.map((effectType) => (
                 <DawMenuButton
                     key={effectType}
                     role="menuitem"
@@ -91,7 +81,7 @@ const AdjustmentLayerEffectMenu = ({
                         onClose();
                     }}
                 >
-                    {effectType.charAt(0).toUpperCase() + effectType.slice(1)}
+                    {getAdjustmentEffectLabel(effectType)}
                 </DawMenuButton>
             ))}
         </DawContextMenuSurface>

@@ -8,14 +8,14 @@ import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
+import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
 import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 
+import { addSectionAt } from './addSectionAt';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 
 type ArrangementBarProps = {
@@ -40,10 +40,15 @@ type DragState = {
     originalEnd: number;
 } | null;
 
-export const ARRANGEMENT_BAR_HEIGHT = 22;
+/** 18px of sections below the 3px of empty slot at the header's top. */
+export const ARRANGEMENT_BAR_HEIGHT = 21;
 const EDGE_ZONE = 6; // px from edge to detect resize handle
 
 const defaultMarkerState: MarkerStoreState = { markers: [], sections: [] };
+
+/** A square box whose tint, text and top line are all mixed from the section's colour. */
+const SECTION_CLASS =
+    'absolute bottom-0 top-[3px] items-start overflow-hidden text-[color:color-mix(in_oklab,var(--signal)_30%,var(--color-timeline-section-ink))] bg-[linear-gradient(180deg,color-mix(in_oklab,var(--signal)_26%,var(--color-timeline-section-base)),var(--color-timeline-section-base))] shadow-[inset_0_1.5px_color-mix(in_oklab,var(--signal)_var(--timeline-section-line-mix),var(--color-timeline-section-line))]';
 
 export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps): ReactElement => {
     const markerState = useStore(markerStore, defaultMarkerState);
@@ -250,10 +255,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
         if (contextMenu.kind !== 'empty') {
             return;
         }
-        const name = 'New Section';
-        const startBeat = Math.floor(contextMenu.beat);
-        const endBeat = startBeat + 16;
-        void executeUserAppAction({ type: 'addSection', payload: { startBeat, endBeat, name } });
+        addSectionAt(contextMenu.beat);
         setContextMenu({ kind: 'none' });
     };
 
@@ -319,12 +321,15 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
     return (
         <TimelineChromeSurface
             ref={barRef}
+            tone="slot"
             className="select-none"
             style={{ height: ARRANGEMENT_BAR_HEIGHT }}
             onContextMenu={handleBarContextMenu}
             role="region"
             aria-label="Arrangement sections"
         >
+            {/* Names the row on hover; it stands under the sections, so they keep their own tooltips. */}
+            <div className="absolute inset-y-0 left-0 w-4" title="Sections" aria-hidden="true" />
             {sections.map((section, index) => {
                 const isDragging = dragPreview?.sectionId === section.id;
                 const displayStart = isDragging ? dragPreview.startBeat : section.startBeat;
@@ -341,19 +346,24 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
 
                 const color = getSectionColor(section, index);
                 const isEditing = editing?.sectionId === section.id;
+                // The box ends with the view, so that the name's ellipsis is in sight; a section that
+                // ends in view leaves one pixel free to part it from the next.
+                const visibleLeft = Math.max(0, left);
+                const isEndInView = left + width <= rightBound;
+                const drawnWidth = isEndInView
+                    ? Math.max(0, left + width - visibleLeft - 1)
+                    : Math.max(0, rightBound - visibleLeft);
 
                 return (
                     <Row
                         key={section.id}
-                        className={cn(
-                            'absolute top-0.5 bottom-0.5 rounded-micro overflow-hidden',
-                            SIGNAL_TINT_CLASS,
-                            SIGNAL_TOP_LINE_CLASS
-                        )}
+                        role="group"
+                        aria-label={section.name}
+                        className={SECTION_CLASS}
                         style={{
                             ...signalColorStyle(color),
-                            left: Math.max(0, left),
-                            width: left < 0 ? width + left : width,
+                            left: visibleLeft,
+                            width: drawnWidth,
                             cursor: getCursorForSection(section),
                             opacity: isDragging ? 0.7 : 1,
                             transition: isDragging ? 'none' : undefined,
@@ -392,15 +402,17 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
                                 }}
                             />
                         ) : (
-                            <span className="text-[11px] leading-[17px] font-medium px-1.5 truncate">
+                            <span className="min-w-0 truncate px-[7px] pt-px text-[11px] font-medium leading-[17px]">
                                 {section.name}
                             </span>
                         )}
                         {/* Right resize handle visual */}
-                        <div
-                            className="absolute right-0 top-0 bottom-0 w-[3px] hover:bg-text-primary/20 transition-colors"
-                            style={{ cursor: 'col-resize' }}
-                        />
+                        {isEndInView ? (
+                            <div
+                                className="absolute right-0 top-0 bottom-0 w-[3px] hover:bg-text-primary/20 transition-colors"
+                                style={{ cursor: 'col-resize' }}
+                            />
+                        ) : null}
                     </Row>
                 );
             })}

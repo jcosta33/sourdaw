@@ -4,11 +4,10 @@ import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
-import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
+import { useFontRevision } from '#/utils/UI/useFontRevision';
 
-import { fitChordLabel, measureChordLabel } from './chordLabel';
-import { type ChordTrackEvent, type DragState, beatToX, chordRootColor, isChordBlockCulled } from './chordTrackModel';
+import { fitChordLabel, getChordDisplayName, measureChordLabel } from './chordLabel';
+import { type ChordTrackEvent, type DragState, beatToX, isChordBlockCulled } from './chordTrackModel';
 
 type ChordTrackDragHandlers = Pick<
     ComponentPropsWithoutRef<'div'>,
@@ -32,7 +31,6 @@ type ChordTrackBlockProps = {
     event: ChordTrackEvent;
     x: number;
     width: number;
-    color: string;
     pending: boolean;
     expanded: boolean;
     onKeyDown: (keyboardEvent: KeyboardEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
@@ -43,51 +41,44 @@ const ChordTrackBlock = ({
     event,
     x,
     width,
-    color,
     pending,
     expanded,
     onKeyDown,
     onPointerDown,
-}: ChordTrackBlockProps): ReactElement => (
-    <Button
-        variant="bare"
-        size="bare"
-        type="button"
-        className={cn(
-            'absolute top-1 bottom-1 rounded-micro flex items-center p-0 text-left cursor-grab active:cursor-grabbing',
-            'hover:brightness-110 transition-all',
-            SIGNAL_TINT_CLASS,
-            SIGNAL_TOP_LINE_CLASS
-        )}
-        style={{
-            ...signalColorStyle(color),
-            left: x,
-            width: Math.max(width, 24),
-        }}
-        aria-disabled={pending}
-        aria-expanded={expanded}
-        aria-haspopup="menu"
-        aria-label={`${formatChordName(event)} chord at beat ${String(event.beat)}`}
-        data-chord-event-id={event.id}
-        onKeyDown={(keyboardEvent) => onKeyDown(keyboardEvent, event)}
-        onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
-        title={`${formatChordName(event)} — ${event.duration} beats`}
-    >
-        {/* The label is chosen to fit; the clip only guards a font that measures differently. */}
-        <span className="text-[11px] leading-[17px] font-medium whitespace-nowrap overflow-hidden text-clip px-0.5">
-            {fitChordLabel(
-                {
-                    fullName: formatChordName(event),
-                    rootName: formatChordName({ ...event, quality: 'major' }),
-                    quality: event.quality,
-                },
-                // The block's width less the label's 2px of padding on each side.
-                Math.max(width, 24) - 4,
-                measureChordLabel
-            )}
-        </span>
-    </Button>
-);
+}: ChordTrackBlockProps): ReactElement => {
+    // The pixel left free parts one chip from the next.
+    const chipWidth = Math.max(width - 1, 0);
+    const rootName = formatChordName({ ...event, quality: 'major' });
+    const fontRevision = useFontRevision();
+
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            // Top-aligned: the 17px line in an 18px chip would otherwise be centred a pixel low.
+            className="absolute top-px bottom-px flex items-start justify-center overflow-hidden rounded-[2px] bg-timeline-chord-chip p-0 text-center text-text-secondary cursor-grab hover:brightness-110 active:cursor-grabbing"
+            style={{ left: x, width: chipWidth }}
+            aria-disabled={pending}
+            aria-expanded={expanded}
+            aria-haspopup="menu"
+            aria-label={`${formatChordName(event)} chord at beat ${String(event.beat)}`}
+            data-chord-event-id={event.id}
+            onKeyDown={(keyboardEvent) => onKeyDown(keyboardEvent, event)}
+            onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
+            title={`${getChordDisplayName(rootName, event.quality)} — ${event.duration} beats`}
+        >
+            <span className="text-[11px] leading-[17px] font-normal whitespace-nowrap">
+                {fitChordLabel(
+                    { rootName, quality: event.quality },
+                    // The chip's width less 2px of free room on each side.
+                    chipWidth - 4,
+                    (text) => measureChordLabel(text, fontRevision)
+                )}
+            </span>
+        </Button>
+    );
+};
 
 export const ChordTrackBlocks = ({
     events,
@@ -102,6 +93,8 @@ export const ChordTrackBlocks = ({
     onChordPointerDown,
 }: ChordTrackBlocksProps): ReactElement => (
     <div className="relative flex-1 h-full" {...dragHandlers}>
+        {/* Names the row on hover; it stands under the chips, so they keep their own tooltips. */}
+        <div className="absolute inset-y-0 left-0 w-4" title="Chords" aria-hidden="true" />
         {events.map((event) => {
             const dragPreviewBeat = dragState?.eventId === event.id ? dragState.previewBeat : null;
             const displayedBeat = dragPreviewBeat ?? event.beat;
@@ -120,7 +113,6 @@ export const ChordTrackBlocks = ({
                     event={event}
                     x={x}
                     width={width}
-                    color={chordRootColor(event.root)}
                     pending={pending}
                     expanded={expandedChordId === event.id}
                     onKeyDown={onChordKeyDown}

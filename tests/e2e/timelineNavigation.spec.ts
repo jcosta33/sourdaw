@@ -18,6 +18,12 @@ test.describe('Timeline Navigation & Editing Surface', () => {
         const adj_layers = page.getByRole('region', { name: 'Adjustment layers' });
         const beat_ruler = page.getByLabel('Beat ruler');
 
+        // The adjustment layer strip shows once the project holds a layer.
+        await expect(adj_layers).toHaveCount(0);
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
+
         await expect(minimap).toBeVisible();
         await expect(sections).toBeVisible();
         await expect(adj_layers).toBeVisible();

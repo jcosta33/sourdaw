@@ -28,6 +28,9 @@ export function getArrangementChromeHeight(chrome: ArrangementChrome): number {
     );
 }
 
+/** How much of its frame shows round the arrangement, on each side. */
+export const ARRANGE_FRAME_PADDING = 5;
+
 type ArrangementMinimumHeightInput = ArrangementChrome & {
     /** Height of the one track row the lanes must always keep visible. */
     surfaceMinimumHeight: number;
@@ -36,11 +39,12 @@ type ArrangementMinimumHeightInput = ArrangementChrome & {
 };
 
 /**
- * The least height the arrangement can be given while still showing its chrome,
- * one track row, the horizontal scrollbar strip, and an open scratch pad.
+ * The least height the arrangement can be given while still showing its frame and
+ * chrome, one track row, the horizontal scrollbar strip, and an open scratch pad.
  */
 export function getArrangementMinimumHeight(input: ArrangementMinimumHeightInput): number {
     return (
+        ARRANGE_FRAME_PADDING * 2 +
         getArrangementChromeHeight(input) +
         input.surfaceMinimumHeight +
         TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT +

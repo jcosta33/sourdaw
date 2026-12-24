@@ -71,6 +71,21 @@
     --color-timeline-grid-beat: rgba(255, 255, 255, 0.035);
     --color-timeline-row-line: rgba(255, 255, 255, 0.035);
     --color-clip-edge: #d8c8b0;
+    /* Timeline header: the slot its rows sit in, the track list band, and the well round the arrangement. */
+    --color-timeline-header-slot: #060505;
+    --color-timeline-band-line: rgba(255, 240, 218, 0.12);
+    --color-timeline-loop: #d98a45;
+    --color-timeline-loop-off: #2b2927;
+    --color-timeline-ruler-bar: rgba(255, 240, 218, 0.2);
+    --color-timeline-chord-chip: #0f0e0d;
+    --color-timeline-section-base: #0b0a0a;
+    --color-timeline-section-ink: #fff0da;
+    --color-timeline-section-line: #f0dcc0;
+    --timeline-section-line-mix: 82%;
+    --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
+    --shadow-timeline-well:
+        inset 0 1.5px 0.5px #020202, inset 0 0 4px rgba(0, 0, 0, 0.3), 0 -0.5px 0 rgba(0, 0, 0, 0.25),
+        0 0.5px 0 rgba(255, 238, 214, 0.016);
 
     /* LED tinted off-states */
     --color-led-off-green: #0d1e0d;
@@ -400,6 +415,20 @@
     --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
     --color-timeline-row-line: rgba(61, 50, 42, 0.12);
     --color-clip-edge: #3d322a;
+    --color-timeline-header-slot: var(--color-bg-well);
+    --color-timeline-band-line: rgba(255, 254, 250, 0.5);
+    --color-timeline-loop: #a35512;
+    --color-timeline-loop-off: #9a9187;
+    --color-timeline-ruler-bar: rgba(48, 42, 36, 0.3);
+    --color-timeline-chord-chip: var(--surface-base);
+    --color-timeline-section-base: var(--color-bg-well);
+    --color-timeline-section-ink: #26221f;
+    --color-timeline-section-line: #2a1a0e;
+    --timeline-section-line-mix: 72%;
+    --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
+    --shadow-timeline-well:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
     --color-primary: #c08f4c;
 
     --color-led-off-green: #d5e3d2;

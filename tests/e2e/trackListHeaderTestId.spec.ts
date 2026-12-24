@@ -16,26 +16,32 @@ test.describe('Track list header — test-id targeted', () => {
         await addFirstTrack(page);
     });
 
-    test('track height cycle button is present via test ID', async ({ page }) => {
+    const openTrackOptions = async (page: import('@playwright/test').Page): Promise<void> => {
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+    };
+
+    test('track height cycle item is present via test ID', async ({ page }) => {
+        await openTrackOptions(page);
         const height = page.getByTestId('track-height-cycle');
         await expect(height).toBeVisible({ timeout: 10_000 });
-        // The aria-label should contain a height label.
-        const label = await height.getAttribute('aria-label');
-        expect(label).toContain('Track height');
+        // The item names the current height.
+        await expect(height).toContainText('Track height');
     });
 
     test('clicking track height cycle changes the label', async ({ page }) => {
+        await openTrackOptions(page);
         const height = page.getByTestId('track-height-cycle');
         await expect(height).toBeVisible({ timeout: 10_000 });
 
-        const before = await height.getAttribute('aria-label');
+        const before = (await height.textContent()) ?? '';
         await height.click();
-        await page.waitForTimeout(300);
-        const after = await height.getAttribute('aria-label');
-        expect(after).not.toBe(before);
+        await openTrackOptions(page);
+        await expect(height).toContainText('Track height');
+        await expect(height).not.toHaveText(before);
     });
 
-    test('add folder button is present via test ID', async ({ page }) => {
+    test('add folder item is present via test ID', async ({ page }) => {
+        await openTrackOptions(page);
         const folder = page.getByTestId('add-folder-button');
         await expect(folder).toBeVisible({ timeout: 10_000 });
     });
@@ -44,6 +50,7 @@ test.describe('Track list header — test-id targeted', () => {
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
         const initialRows = await trackList.getByRole('row').count();
 
+        await openTrackOptions(page);
         const folder = page.getByTestId('add-folder-button');
         await folder.click();
         await page.waitForTimeout(500);
@@ -52,8 +59,9 @@ test.describe('Track list header — test-id targeted', () => {
         expect(afterRows).toBeGreaterThan(initialRows);
     });
 
-    test('add track button is present alongside height and folder buttons', async ({ page }) => {
+    test('add track button is present alongside the height and folder items', async ({ page }) => {
         await expect(page.getByTestId('add-track-button')).toBeVisible({ timeout: 10_000 });
+        await openTrackOptions(page);
         await expect(page.getByTestId('track-height-cycle')).toBeVisible({ timeout: 10_000 });
         await expect(page.getByTestId('add-folder-button')).toBeVisible({ timeout: 10_000 });
     });

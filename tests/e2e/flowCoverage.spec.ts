@@ -191,11 +191,11 @@ test.describe('Adjustment layer interactions', () => {
     });
 
     test('Creating a volume adjustment layer adds a named row', async ({ page }) => {
+        // The strip appears with the first layer, which the track list's add menu creates.
         const strip = page.getByRole('region', { name: 'Adjustment layers' });
-        await strip.getByRole('button', { name: 'Add adjustment layer' }).click();
-        // The effect-type picker is a floating surface (not role=menu); click by text.
-        await page.getByText('Volume', { exact: true }).click();
-        await page.waitForTimeout(500);
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
     });

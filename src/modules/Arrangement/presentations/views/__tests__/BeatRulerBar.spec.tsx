@@ -11,13 +11,11 @@ import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteracti
 import { BeatRulerBar } from '../BeatRulerBar';
 
 const RULER_TOKENS = [
-    '--color-bg-well',
-    '--color-timeline-grid-bar',
-    '--color-timeline-grid-beat',
-    '--color-text-secondary',
+    '--color-timeline-header-slot',
+    '--color-timeline-ruler-bar',
     '--color-text-tertiary',
-    '--color-lit',
-    '--color-border-soft',
+    '--color-timeline-loop',
+    '--color-timeline-loop-off',
 ];
 
 // Controllable store snapshots so individual tests can seed transport/view state.
@@ -61,17 +59,10 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     playheadPositionRef: { current: 0 },
 }));
 
-// Capture the rAF loop registered while playing so we can drive it directly.
-const loopCallbacks = vi.hoisted(() => new Map<string, () => void>());
-
 vi.mock('#/utils/DOM/AnimationScheduler', () => ({
     animationScheduler: {
-        register: vi.fn((id: string, cb: () => void) => {
-            loopCallbacks.set(id, cb);
-        }),
-        unregister: vi.fn((id: string) => {
-            loopCallbacks.delete(id);
-        }),
+        register: vi.fn(),
+        unregister: vi.fn(),
     },
 }));
 
@@ -116,7 +107,7 @@ describe('BeatRulerBar', () => {
     it('should call seekPlayhead on mouse down', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         fireEvent.mouseDown(surface, { button: 0, clientX: 100 });
         expect(seekPlayhead).toHaveBeenCalled();
     });
@@ -131,7 +122,7 @@ describe('BeatRulerBar', () => {
     it('scrubs the playhead during a normal drag (no loop region set)', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         fireEvent.mouseDown(surface, { button: 0, clientX: 100 });
         fireEvent.mouseMove(surface, { clientX: 200, buttons: 1 });
         // Scrub seeks to the cursor beat (200px / 12ppb ≈ 16.67 → max(0, 16.67)).
@@ -144,7 +135,7 @@ describe('BeatRulerBar', () => {
     it('establishes and commits a loop region on shift+drag', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         // Shift+drag from beat ~8.3 (100px) to beat ~25 (300px) → >= 0.25 beats.
         fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
         fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
@@ -157,7 +148,7 @@ describe('BeatRulerBar', () => {
     it('does not establish a loop region for a sub-threshold shift+drag', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         // Shift+drag only 1px → below the 0.25-beat threshold; no loop committed.
         fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
         fireEvent.mouseMove(surface, { clientX: 101, buttons: 1 });
@@ -168,7 +159,7 @@ describe('BeatRulerBar', () => {
     it('ignores mouse move with no button held and no active drag', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         // buttons !== 1 → early-return path (clears any stale drag refs).
         vi.mocked(seekPlayhead).mockClear();
         fireEvent.mouseMove(surface, { clientX: 150, buttons: 0 });
@@ -185,7 +176,7 @@ describe('BeatRulerBar', () => {
     it('does not scrub when a mouse-move arrives with buttons held but no scrub/loop drag started', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         vi.mocked(seekPlayhead).mockClear();
         // buttons=1 but neither scrub nor loop drag is active → no-op.
         fireEvent.mouseMove(surface, { clientX: 150, buttons: 1 });
@@ -195,7 +186,7 @@ describe('BeatRulerBar', () => {
     it('Escape cancels a shift+drag loop-region preview without committing it', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
         fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
 
@@ -213,7 +204,7 @@ describe('BeatRulerBar', () => {
     it('window blur cancels a shift+drag loop-region preview without committing it', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
-        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 18 }) as DOMRect;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
         fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
         fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
 
@@ -225,49 +216,47 @@ describe('BeatRulerBar', () => {
         expect(setLoopRegion).not.toHaveBeenCalled();
     });
 
-    it('registers and drives a rAF redraw loop while playing', () => {
+    it('runs no redraw loop while playing, since it draws no playhead', () => {
         snapshots.transport.isPlaying = true;
-        const { container, unmount } = render(<BeatRulerBar />);
-        // While playing, BeatRulerBar registers a redraw loop keyed by a random id.
-        expect(animationScheduler.register).toHaveBeenCalled();
-        const firstCall = vi.mocked(animationScheduler.register).mock.calls[0];
-        const loopId = firstCall?.[0] as string;
-        const loop = loopCallbacks.get(loopId);
-        expect(loop).toBeTruthy();
 
-        // Drive the loop with an advanced playhead position — this exercises the
-        // canvasRef.current redraw guard inside the playing branch.
-        const canvas = container.querySelector('canvas')!;
-        const ctx = canvas.getContext('2d')!;
-        const fillSpy = vi.spyOn(ctx, 'fillRect');
-        playheadPositionRef.current = 3;
-        loop!();
-        expect(fillSpy).toHaveBeenCalled();
+        render(<BeatRulerBar />);
 
-        unmount();
-        expect(animationScheduler.unregister).toHaveBeenCalled();
+        expect(animationScheduler.register).not.toHaveBeenCalled();
     });
 
-    /** Paints a 200px ruler with known well and lit colours and returns what was filled. */
-    function paintRuler(): { rectangle: number[]; style: unknown }[] {
+    /** Paints a ruler `width` px wide with known slot and loop colours and returns what was drawn. */
+    function paintRuler(width = 200) {
         const root = document.documentElement;
         for (const token of RULER_TOKENS) {
             root.style.setProperty(token, '#000001');
         }
-        root.style.setProperty('--color-bg-well', '#010203');
-        root.style.setProperty('--color-lit', '#abcdef');
+        root.style.setProperty('--color-timeline-header-slot', '#010203');
+        root.style.setProperty('--color-timeline-ruler-bar', '#bbbbbb');
+        root.style.setProperty('--color-timeline-loop', '#abcdef');
+        root.style.setProperty('--color-timeline-loop-off', '#fedcba');
         resetResolvedTokenCache();
         const context = document.createElement('canvas').getContext('2d')!;
         const fills: { rectangle: number[]; style: unknown }[] = [];
+        const labels: { text: string; x: number }[] = [];
         const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+            // The ground covers the whole ruler, so it opens each paint; only the last paint stays on screen.
+            const [x, y, fillWidth, height] = rectangle;
+            if (x === 0 && y === 0 && fillWidth === width && height === 22) {
+                fills.length = 0;
+                labels.length = 0;
+            }
             fills.push({ rectangle, style: context.fillStyle });
         });
-        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+        const textSpy = vi.spyOn(context, 'fillText').mockImplementation((text, x) => {
+            labels.push({ text, x });
+        });
+        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(width);
         try {
             render(<BeatRulerBar />);
-            return fills;
+            return { fills, labels };
         } finally {
             fillSpy.mockRestore();
+            textSpy.mockRestore();
             widthSpy.mockRestore();
             for (const token of RULER_TOKENS) {
                 root.style.removeProperty(token);
@@ -276,48 +265,55 @@ describe('BeatRulerBar', () => {
         }
     }
 
-    const litRectangles = (fills: { rectangle: number[]; style: unknown }[]): string[] => [
-        ...new Set(fills.filter(({ style }) => style === '#abcdef').map(({ rectangle }) => rectangle.join(','))),
+    const rectanglesIn = (colour: string, fills: { rectangle: number[]; style: unknown }[]): string[] => [
+        ...new Set(fills.filter(({ style }) => style === colour).map(({ rectangle }) => rectangle.join(','))),
     ];
 
-    it('paints a flat well ground', () => {
+    it('paints a flat slot ground', () => {
         const gradientSpy = vi.spyOn(document.createElement('canvas').getContext('2d')!, 'createLinearGradient');
 
-        const fills = paintRuler();
+        const { fills } = paintRuler();
 
-        expect(fills).toContainEqual({ rectangle: [0, 0, 200, 18], style: '#010203' });
+        expect(fills).toContainEqual({ rectangle: [0, 0, 200, 22], style: '#010203' });
         expect(gradientSpy).not.toHaveBeenCalled();
         gradientSpy.mockRestore();
     });
 
-    it('marks both ends of a loop in view with short marks and no full-height edge', () => {
-        playheadPositionRef.current = 0;
+    it('draws a loop as a thin line over the looped beats and nothing else', () => {
         snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
 
-        expect(litRectangles(paintRuler())).toEqual(['48,0,48,2', '48,0,2,6', '94,0,2,6', '0,0,1,18']);
+        expect(rectanglesIn('#abcdef', paintRuler().fills)).toEqual(['48,3,48,2']);
     });
 
-    it('gives a loop end past the right of the view no mark', () => {
-        playheadPositionRef.current = 0;
+    it('runs the loop line on past the right of the view', () => {
         snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 40 };
 
-        expect(litRectangles(paintRuler())).toEqual(['48,0,432,2', '48,0,2,6', '0,0,1,18']);
+        expect(rectanglesIn('#abcdef', paintRuler().fills)).toEqual(['48,3,432,2']);
     });
 
-    it('gives a loop start scrolled out on the left no mark', () => {
-        playheadPositionRef.current = 8;
+    it('starts the loop line left of the view when its start is scrolled out', () => {
         snapshots.view = { ...snapshots.view, scrollX: 72 };
         snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
 
-        expect(litRectangles(paintRuler())).toEqual(['-24,0,48,2', '22,0,2,6', '24,0,1,18']);
+        expect(rectanglesIn('#abcdef', paintRuler().fills)).toEqual(['-24,3,48,2']);
     });
 
-    it('draws nothing lit but the playhead with the loop off', () => {
-        // 10.1 beats at 12px is 121.2px, which snaps to the device pixel at 121.
+    it('keeps the line in its off colour with the loop off, and draws no playhead', () => {
+        // 10.1 beats at 12px is 121.2px, between two bar lines.
         playheadPositionRef.current = 10.1;
         snapshots.transport = { ...snapshots.transport, isLooping: false, loopStart: 4, loopEnd: 8 };
 
-        expect(litRectangles(paintRuler())).toEqual(['121,0,1,18']);
+        const { fills } = paintRuler();
+
+        expect(rectanglesIn('#fedcba', fills)).toEqual(['48,3,48,2']);
+        expect(rectanglesIn('#abcdef', fills)).toEqual([]);
+        expect(fills.some(({ rectangle }) => Math.floor(rectangle[0]!) === 121)).toBe(false);
+    });
+
+    it('draws no loop line where no loop region is set', () => {
+        const { fills } = paintRuler();
+
+        expect(fills.filter(({ rectangle }) => rectangle[3] === 2)).toEqual([]);
     });
 
     it('repaints the loop line when the theme changes', async () => {
@@ -327,7 +323,7 @@ describe('BeatRulerBar', () => {
         for (const token of RULER_TOKENS) {
             root.style.setProperty(token, '#000001');
         }
-        root.style.setProperty('--color-lit', '#abcdef');
+        root.style.setProperty('--color-timeline-loop', '#abcdef');
         resetResolvedTokenCache();
         const context = document.createElement('canvas').getContext('2d')!;
         const fills: { rectangle: number[]; style: unknown }[] = [];
@@ -337,13 +333,13 @@ describe('BeatRulerBar', () => {
 
         try {
             render(<BeatRulerBar />);
-            expect(fills).toContainEqual({ rectangle: [48, 0, 48, 2], style: '#abcdef' });
+            expect(fills).toContainEqual({ rectangle: [48, 3, 48, 2], style: '#abcdef' });
 
             fills.length = 0;
             act(() => {
-                root.style.setProperty('--color-lit', '#123456');
+                root.style.setProperty('--color-timeline-loop', '#123456');
             });
-            await waitFor(() => expect(fills).toContainEqual({ rectangle: [48, 0, 48, 2], style: '#123456' }));
+            await waitFor(() => expect(fills).toContainEqual({ rectangle: [48, 3, 48, 2], style: '#123456' }));
         } finally {
             fillSpy.mockRestore();
             for (const token of RULER_TOKENS) {
@@ -353,44 +349,59 @@ describe('BeatRulerBar', () => {
         }
     });
 
-    it('gives only every fourth bar line the bar ink once bars are narrower than 40px', () => {
-        // 8px a beat makes a 4/4 bar 32px wide.
-        snapshots.view = { ...snapshots.view, pixelsPerBeat: 8 };
-        const root = document.documentElement;
-        for (const token of RULER_TOKENS) {
-            root.style.setProperty(token, '#000001');
-        }
-        root.style.setProperty('--color-timeline-grid-bar', '#bbbbbb');
-        root.style.setProperty('--color-timeline-grid-beat', '#444444');
-        resetResolvedTokenCache();
+    // Numbered bars stand 1, 2, 4, 8... bars apart from bar 1, the first step at least 56px wide.
+    it.each([
+        { pixelsPerBeat: 14, bars: [1, 2, 3, 4, 5, 6, 7, 8] },
+        { pixelsPerBeat: 13, bars: [1, 3, 5, 7] },
+        { pixelsPerBeat: 8, bars: [1, 3, 5, 7, 9, 11, 13] },
+        { pixelsPerBeat: 4, bars: [1, 5, 9, 13, 17, 21, 25] },
+        { pixelsPerBeat: 2, bars: [1, 9, 17, 25, 33, 41, 49] },
+    ])('numbers every bar it rules at $pixelsPerBeat px a beat', ({ pixelsPerBeat, bars }) => {
+        snapshots.view = { ...snapshots.view, pixelsPerBeat };
+
+        const { fills, labels } = paintRuler(400);
+
+        const inView = labels.filter(({ x }) => x - 5 < 400);
+        expect(inView.map(({ text }) => text)).toEqual(bars.map(String));
+        const lineStarts = fills
+            .filter(({ style, rectangle }) => style === '#bbbbbb' && rectangle[0]! < 400)
+            .map(({ rectangle }) => rectangle);
+        // Every number has its full-height line 5px to its left, and no line lacks a number.
+        expect(lineStarts).toEqual(inView.map(({ x }) => [x - 5, 0, 1, 22]));
+    });
+
+    // A mount paints from the canvas ref and from the effect. Only fonts still loading call for more.
+    it.each([
+        { status: 'loaded', repaints: false },
+        { status: 'loading', repaints: true },
+    ])('paints again after mount only while the fonts are loading: $status', async ({ status, repaints }) => {
+        const fonts = Object.assign(new EventTarget(), { status, ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
         const context = document.createElement('canvas').getContext('2d')!;
-        let lineStart = 0;
-        const inkByX = new Map<number, unknown>();
-        const moveSpy = vi.spyOn(context, 'moveTo').mockImplementation((x) => {
-            lineStart = x;
+        let painted = 0;
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((x, y, _width, height) => {
+            if (x === 0 && y === 0 && height === 22) {
+                painted += 1;
+            }
         });
-        const strokeSpy = vi.spyOn(context, 'stroke').mockImplementation(() => {
-            inkByX.set(lineStart, context.strokeStyle);
-        });
-        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
 
         try {
             render(<BeatRulerBar />);
+            const paintedOnMount = painted;
+            await act(async () => {
+                await fonts.ready;
+            });
 
-            expect([32, 64, 96, 128].map((x) => inkByX.get(x))).toEqual(['#444444', '#444444', '#444444', '#bbbbbb']);
+            expect(paintedOnMount).toBe(2);
+            expect(painted > paintedOnMount).toBe(repaints);
         } finally {
-            moveSpy.mockRestore();
-            strokeSpy.mockRestore();
-            widthSpy.mockRestore();
-            for (const token of RULER_TOKENS) {
-                root.style.removeProperty(token);
-            }
-            resetResolvedTokenCache();
+            fillSpy.mockRestore();
+            Reflect.deleteProperty(document, 'fonts');
         }
     });
 
     it('takes up the token colours when the stylesheet arrives after the first paint', async () => {
-        snapshots.transport = { ...snapshots.transport, isPlaying: true, isLooping: true, loopStart: 4, loopEnd: 8 };
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
         resetResolvedTokenCache();
         const context = document.createElement('canvas').getContext('2d')!;
         const loopFills: unknown[] = [];
@@ -403,17 +414,19 @@ describe('BeatRulerBar', () => {
         stylesheet.textContent = `:root { ${RULER_TOKENS.map((token) => `${token}: #123456;`).join(' ')} }`;
 
         try {
-            const { unmount } = render(<BeatRulerBar />);
+            const { container, unmount } = render(<BeatRulerBar />);
             expect(loopFills.at(-1)).toBe(UNSTYLED_TOKEN_COLOR);
 
-            // A new stylesheet moves no theme revision, so only the next frame can pick it up.
+            // A new stylesheet moves no theme revision, so only the next redraw can pick it up.
             await act(async () => {
                 document.head.append(stylesheet);
                 await Promise.resolve();
             });
-            for (const loop of loopCallbacks.values()) {
-                loop();
-            }
+            const surface = container.firstChild as HTMLElement;
+            surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
+            // A loop drag redraws the ruler directly.
+            fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
+            fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
 
             expect(loopFills.at(-1)).toBe('#123456');
             unmount();

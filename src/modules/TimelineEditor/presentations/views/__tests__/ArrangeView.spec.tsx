@@ -1,7 +1,7 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { setScrollX } from '#/modules/Arrangement/stores';
+import { adjustmentLayerStore, markerStore, setScrollX } from '#/modules/Arrangement/stores';
 import {
     getTimelineHorizontalContentWidth,
     importMidiFile,
@@ -9,13 +9,10 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { decodeAudioFile, discardDecodedAudioFile } from '#/modules/AudioEngine/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
+import { chordTrackStore } from '#/modules/MIDI/stores';
 import { defaultWorkspaceState } from '#/modules/WorkspaceShell/stores';
 import { setSessionViewWidth, setTrackListWidth, updateWorkspaceState } from '#/modules/WorkspaceShell/useCases';
-import {
-    ARRANGE_RESIZE_HANDLE_WIDTH,
-    MIN_TIMELINE_COLUMN_WIDTH,
-    MIN_TRACK_LIST_WIDTH,
-} from '#/utils/Layout/allocateMainFirstWidths';
+import { MIN_TIMELINE_COLUMN_WIDTH, MIN_TRACK_LIST_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip, type Track } from '../../../models/TrackViewTypes';
@@ -34,13 +31,26 @@ const preferencesMocks = vi.hoisted(() => ({
     setTimelineMinimapHeight: vi.fn(),
 }));
 
+// What a case puts in a store, over the fallback the view would otherwise read.
+const storeValues = vi.hoisted(() => new Map<unknown, unknown>());
+const chordPickerMocks = vi.hoisted(() => ({ openChordPicker: vi.fn() }));
+
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((store: { value: unknown }, fallback?: unknown) => {
         if (store === preferencesMocks.store) {
             return preferencesMocks.store.value;
         }
-        return fallback ?? store.value;
+        return storeValues.get(store) ?? fallback ?? store.value;
     }),
+}));
+
+vi.mock('../Timeline/chordTrack/useChordTrackController', () => ({
+    useChordTrackController: () => ({ showAddMenu: false }),
+    openChordPicker: chordPickerMocks.openChordPicker,
+}));
+
+vi.mock('../Timeline/ChordTimelinePicker', () => ({
+    ChordTimelinePicker: () => null,
 }));
 
 // Non-spread listing of only the names ArrangeView imports — avoids loading real
@@ -78,8 +88,20 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
             {children}
         </div>
     ),
-    TrackListView: ({ style, extraHeaderHeight }: { style?: React.CSSProperties; extraHeaderHeight?: number }) => (
-        <div data-testid="track-list-view" style={style} data-extra-height={extraHeaderHeight} />
+    TrackListView: ({
+        style,
+        extraHeaderHeight,
+        onAddChord,
+    }: {
+        style?: React.CSSProperties;
+        extraHeaderHeight?: number;
+        onAddChord?: (opener: HTMLElement | null) => void;
+    }) => (
+        <div data-testid="track-list-view" style={style} data-extra-height={extraHeaderHeight}>
+            <button type="button" onClick={(event) => onAddChord?.(event.currentTarget)}>
+                Add chord
+            </button>
+        </div>
     ),
     ARRANGEMENT_BAR_HEIGHT: 22,
     BEAT_RULER_HEIGHT: 18,
@@ -392,6 +414,7 @@ const expectValueWithinAnnouncedBounds = (separator: HTMLElement): void => {
 describe('ArrangeView', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        storeValues.clear();
         projectEpoch.reset();
         createdTrackCounter = 0;
         vi.mocked(executeAppActionBatch).mockResolvedValue({
@@ -692,11 +715,70 @@ describe('ArrangeView', () => {
 
         render(<ArrangeView />);
 
+        // The row sits in the well, which sits in the frame that fills the height.
         const row = screen.getByTestId('track-list-view').parentElement;
-        const column = screen.getByTestId('arrangement-bar').parentElement;
-        expect(row).toHaveClass('h-full');
+        const column = screen.getByTestId('timeline-surface').parentElement;
+        expect(row?.parentElement).toHaveClass('h-full');
         expect(row).not.toHaveClass('min-h-min');
+        expect(row?.parentElement).not.toHaveClass('min-h-min');
         expect(column).not.toHaveClass('min-h-min');
+    });
+
+    // The band over the track column and the rows over the timeline must end at the same height.
+    it.each([
+        { markers: false, chords: false, layers: 0, minimap: false },
+        { markers: true, chords: false, layers: 0, minimap: false },
+        { markers: false, chords: true, layers: 0, minimap: false },
+        { markers: false, chords: false, layers: 2, minimap: false },
+        { markers: false, chords: false, layers: 0, minimap: true },
+        { markers: true, chords: true, layers: 2, minimap: true },
+    ])(
+        'gives the track list band the height of the timeline rows (markers $markers, chords $chords, layers $layers, minimap $minimap)',
+        ({ markers, chords, layers, minimap }) => {
+            preferencesMocks.store.value = {
+                preferencesSchemaVersion: 1,
+                showMinimap: minimap,
+                timelineMinimapHeight: 72,
+            };
+            storeValues.set(markerStore, { markers: markers ? [{ id: 'm1' }] : [], sections: [] });
+            storeValues.set(chordTrackStore, { enabled: chords, events: [] });
+            storeValues.set(adjustmentLayerStore, { layers: Array.from({ length: layers }, (_, id) => ({ id })) });
+            vi.mocked(useTracks).mockReturnValue({
+                tracks: [makeTrack({ clipEndBeat: 32 })],
+                selectedTrackId: 'track-1',
+            });
+
+            render(<ArrangeView />);
+
+            // The heights the mocked rows stand for. The strip draws nothing without a layer.
+            const rowHeights: [string, number][] = [
+                ['arrangement-bar', 22],
+                ['beat-ruler', 18],
+                ['marker-lane', 20],
+                ['chord-track-lane', 26],
+                ['timeline-minimap', 72],
+                ['adjustment-layer-strip', layers > 0 ? 28 + layers * 18 : 0],
+            ];
+            const shown = rowHeights.filter(([testId]) => screen.queryByTestId(testId) !== null);
+            const total = shown.reduce((sum, [, height]) => sum + height, 0);
+
+            expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', String(total));
+            expect(screen.queryByTestId('chord-track-lane') !== null).toBe(chords);
+        }
+    );
+
+    it('opens the chord picker for the track list without adding a chord row', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ clipEndBeat: 32 })],
+            selectedTrackId: 'track-1',
+        });
+        render(<ArrangeView />);
+        const key = screen.getByRole('button', { name: 'Add chord' });
+
+        fireEvent.click(key);
+
+        expect(chordPickerMocks.openChordPicker).toHaveBeenCalledWith({ showAddMenu: false }, key);
+        expect(screen.queryByTestId('chord-track-lane')).not.toBeInTheDocument();
     });
 
     it('should coalesce horizontal scrollbar drag writes through the Arrangement use case', () => {
@@ -953,7 +1035,8 @@ describe('ArrangeView', () => {
         const timelineColumn = screen.getByTestId('timeline-surface').parentElement;
         expect(trackListWidth).toBeGreaterThan(0);
         expect(trackListWidth).toBeLessThan(220);
-        expect(trackListWidth + ARRANGE_RESIZE_HANDLE_WIDTH + MIN_TIMELINE_COLUMN_WIDTH).toBeLessThanOrEqual(150);
+        // The track list's resize handle lies over its edge and takes no width of the row.
+        expect(trackListWidth + MIN_TIMELINE_COLUMN_WIDTH).toBeLessThanOrEqual(150);
         expect(timelineColumn).toHaveClass('min-w-0');
         expect(timelineColumn).toHaveStyle({ minWidth: `${MIN_TIMELINE_COLUMN_WIDTH}px` });
     });

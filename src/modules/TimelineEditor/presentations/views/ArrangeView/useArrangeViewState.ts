@@ -123,6 +123,7 @@ export const useArrangeViewState = () => {
     return {
         ...minimap,
         minimapHeight,
+        chordState,
         hasMarkers,
         hasChords,
         adjustmentLayerCount,
