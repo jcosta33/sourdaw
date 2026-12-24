@@ -131,7 +131,8 @@ describe('mix state save/load round-trip', () => {
         expect(built!.data.vcaGroups).toBeUndefined();
         expect(built!.data.vcaTracksMigrated).toBe(true);
 
-        const onDisk: unknown = JSON.parse(JSON.stringify(built!.data));
+        const serializedJson = JSON.stringify(built!.data);
+        const onDisk: unknown = JSON.parse(serializedJson);
         setTrackStoreState(defaultTrackState);
         vcaGroupStore.set({ groups: [] });
         arrangementStore.set(defaultArrangementStoreState);
