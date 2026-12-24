@@ -45,6 +45,12 @@ function stored(): Record<string, number> | undefined {
     return trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
 }
 
+function place(parameterValues: Record<string, number>): void {
+    const track = createTrack({ id: 't1', name: 'Bus', kind: 'bus' });
+    track.devices = [{ id: 'gluten-1', name: 'Gluten', type: 'gluten', bypassed: false, parameterValues }];
+    trackStore.set({ ...defaultTrackState, tracks: [track] });
+}
+
 function setAmount(value: number): Extract<AppAction, { type: 'setDeviceParameter' }> {
     return { type: 'setDeviceParameter', payload: { deviceId: 'gluten-1', paramId: 'amount', value } };
 }
@@ -54,11 +60,7 @@ describe('a parameter that sets others along with it', () => {
         vi.clearAllMocks();
         mocks.isPlaying = false;
         configureAutomergeStoragePort(null);
-        const track = createTrack({ id: 't1', name: 'Bus', kind: 'bus' });
-        track.devices = [
-            { id: 'gluten-1', name: 'Gluten', type: 'gluten', bypassed: false, parameterValues: { ...SAVED } },
-        ];
-        trackStore.set({ ...defaultTrackState, tracks: [track] });
+        place({ ...SAVED });
     });
 
     afterEach(() => {
@@ -127,19 +129,103 @@ describe('a parameter that sets others along with it', () => {
         expect(stored()).toEqual({ amount: 50, threshold: -12, ratio: 5 });
     });
 
-    it('keeps an undo it described across a reload', () => {
-        const action = setAmount(50);
-        const { inverseAction, redoAction } = handleSetDeviceParameter.describe(action);
-
-        expect(handleSetDeviceParameter.validateSessionEntry?.({ action, inverseAction, redoAction })).toBe(true);
-    });
-
-    it('still runs an undo recorded before values were set along, deriving them from its Amount', () => {
+    it('runs an undo recorded before values were set along and keeps the saved ones', () => {
         const recorded = setAmount(50);
         recorded.payload.expectedValue = 90;
         recorded.payload.expectedValuePresent = true;
 
-        expect(handleSetDeviceParameter.execute(recorded)).not.toEqual({ status: 'conflict' });
-        expect(stored()).toEqual({ amount: 50, threshold: -22.5, ratio: 5 });
+        const context = { actions: [recorded], actionIndex: 0, replaysRecordedHistory: true };
+
+        expect(handleSetDeviceParameter.execute(recorded, context)).not.toEqual({ status: 'conflict' });
+        expect(stored()).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+        expect(engineWrites()).toEqual([
+            ['amount', 50],
+            ['threshold', -18],
+            ['ratio', 4],
+        ]);
+    });
+
+    it.each([
+        { saved: { amount: 90 }, amount: 90, derived: [-36.5, 2 + 6 * 0.9] },
+        { saved: {}, amount: 50, derived: [-18, 4] },
+    ])('takes the engine back to what $saved plays after an aborted write', ({ saved, amount, derived }) => {
+        place({ ...saved });
+        const abort = handleSetDeviceParameter.prepareAbort?.(setAmount(40));
+        setDeviceParameter('gluten-1', 'amount', 40);
+        mocks.updateDeviceParam.mockClear();
+
+        void abort?.();
+
+        expect(engineWrites()).toEqual([
+            ['amount', amount],
+            ['threshold', derived[0]],
+            ['ratio', derived[1]],
+        ]);
+    });
+
+    it.each([
+        { saved: { amount: 90 }, restored: 90, derived: [-36.5, 2 + 6 * 0.9] },
+        { saved: { threshold: -12, ratio: 3 }, restored: 50, derived: [-12, 3] },
+        { saved: {}, restored: 50, derived: [-18, 4] },
+    ])('takes the engine back to what $saved plays after a cancelled preview', ({ saved, restored, derived }) => {
+        place({ ...saved });
+        setDeviceParameter('gluten-1', 'amount', 20, { transient: true });
+        mocks.updateDeviceParam.mockClear();
+
+        setDeviceParameter('gluten-1', 'amount', restored, { transient: true });
+
+        expect(engineWrites()).toEqual([
+            ['amount', restored],
+            ['threshold', derived[0]],
+            ['ratio', derived[1]],
+        ]);
+        expect(stored()).toEqual(saved);
+    });
+
+    it.each([
+        ['an id the mapping does not give', 'amount', { makeup: { value: 3, expectedValue: null } }],
+        ['a value that is not finite', 'amount', { threshold: { value: Number.NaN, expectedValue: -18 } }],
+        ['an expectation that is not finite', 'amount', { threshold: { value: -12, expectedValue: Number.NaN } }],
+        ['a value that is text', 'amount', { threshold: { value: '-12' as unknown as number, expectedValue: -18 } }],
+        ['values along a parameter that sets none', 'threshold', { ratio: { value: 2, expectedValue: 4 } }],
+    ])('refuses a write carrying %s', (_name, paramId, linkedValues) => {
+        const action = setAmount(90);
+        action.payload.paramId = paramId;
+        action.payload.value = paramId === 'amount' ? 90 : -18;
+        action.payload.linkedValues = linkedValues;
+
+        expect(handleSetDeviceParameter.isNoop?.(action)).toBe(false);
+        expect(handleSetDeviceParameter.execute(action)).toEqual({ status: 'conflict' });
+        expect(stored()).toEqual(SAVED);
+        expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
+    });
+
+    it('clamps a value set along like any other write', () => {
+        const action = setAmount(80);
+        action.payload.linkedValues = { threshold: { value: -999, expectedValue: -18 } };
+
+        expect(handleSetDeviceParameter.isNoop?.(action)).toBe(false);
+        void handleSetDeviceParameter.execute(action);
+
+        expect(stored()).toEqual({ amount: 80, threshold: -60, ratio: 4 });
+    });
+
+    it('takes a removed Threshold back to what the saved Amount derives', () => {
+        place({ amount: 90 });
+        const abort = handleSetDeviceParameter.prepareAbort?.({
+            type: 'setDeviceParameter',
+            payload: { deviceId: 'gluten-1', paramId: 'threshold', value: -12 },
+        });
+        setDeviceParameter('gluten-1', 'threshold', -12);
+        mocks.updateDeviceParam.mockClear();
+
+        void abort?.();
+        setDeviceParameter('gluten-1', 'threshold', -18, { deleteParameter: true });
+
+        expect(engineWrites()).toEqual([
+            ['threshold', -36.5],
+            ['threshold', -36.5],
+        ]);
+        expect(stored()).toEqual({ amount: 90 });
     });
 });

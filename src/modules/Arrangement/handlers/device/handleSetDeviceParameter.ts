@@ -4,12 +4,13 @@ import { captureAutomationRecordingRollback } from '#/modules/Automation/useCase
 import { createHandler } from '#/utils/createHandler';
 import { normalizeDeviceParameterValueUnit, type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
-import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
+import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { getPluginById } from '../../models/DeviceParameter';
 import { clampDeviceParameterValue, findDeviceParameterDefault } from '../../models/DeviceParameterLaw';
 import {
+    isLinkedParameterReplayFor,
     type LinkedParameterPlan,
     type LinkedParameterReplay,
     planLinkedParameterWrites,
@@ -161,6 +162,7 @@ function executionGuardsMatch(
         (action.payload.expectedValue === undefined ||
             (valuePresent && device.parameterValues[action.payload.paramId] === action.payload.expectedValue)) &&
         (action.payload.expectedTrackFrozen === undefined || owner.frozen === action.payload.expectedTrackFrozen) &&
+        isLinkedParameterReplayFor(device.type, action.payload.paramId, action.payload.linkedValues ?? {}) &&
         Object.entries(action.payload.linkedValues ?? {}).every(
             ([linkedId, entry]) => (device.parameterValues[linkedId] ?? null) === entry.expectedValue
         )
@@ -195,6 +197,17 @@ function valueForParameterWrite(action: {
     return valueWhenParameterIsAbsent(device, paramId) ?? value;
 }
 
+/**
+ * A replay of history that carries no values set along was recorded before they
+ * were saved, so it leaves the saved ones alone.
+ */
+function recordedLinkedValues(
+    linkedValues: LinkedParameterReplay | undefined,
+    context: HandlerValidationContext | undefined
+): LinkedParameterReplay | undefined {
+    return linkedValues ?? (context?.replaysRecordedHistory ? {} : undefined);
+}
+
 function handleGuardedSetDeviceParameter(
     action: {
         payload: {
@@ -219,7 +232,7 @@ function handleGuardedSetDeviceParameter(
         valueForParameterWrite(action),
         {
             ...(action.payload.deleteParameter ? { deleteParameter: true } : {}),
-            ...(action.payload.linkedValues ? { linkedValues: action.payload.linkedValues } : {}),
+            linkedValues: recordedLinkedValues(action.payload.linkedValues, context),
             ...(context?.executionMode === 'isolated-preview' || (runtimeAuthority && !runtimeAuthority.isCurrent())
                 ? { projectOnly: true }
                 : {}),
@@ -295,19 +308,23 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
         );
         const device = owner?.devices.find((candidate) => candidate.id === action.payload.deviceId);
         const previousValue = device?.parameterValues[action.payload.paramId];
-        const defaultValue = device ? valueWhenParameterIsAbsent(device, action.payload.paramId) : undefined;
+        const absentValue = device
+            ? (derivedDeviceParameterValue(device.type, action.payload.paramId, device.parameterValues) ??
+              valueWhenParameterIsAbsent(device, action.payload.paramId))
+            : undefined;
         // The saved values, which after an abort must win over what the engine derives again.
         const previousLinked = device
             ? planLinkedParameterWrites({
                   device,
                   paramId: action.payload.paramId,
-                  value: action.payload.value,
-                  deleteParameter: true,
+                  value: previousValue ?? action.payload.value,
+                  deleteParameter: previousValue === undefined,
+                  replay: {},
               }).writes
             : [];
         return () => {
             const effects: Array<() => void> = rollbackAutomationRecording ? [rollbackAutomationRecording] : [];
-            const runtimeRollbackValue = previousValue ?? defaultValue;
+            const runtimeRollbackValue = previousValue ?? absentValue;
             if (owner && runtimeRollbackValue !== undefined && (!runtimeAuthority || runtimeAuthority.isCurrent())) {
                 effects.unshift(() => {
                     try {

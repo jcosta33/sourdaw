@@ -14,11 +14,16 @@ import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/
 import { getArrangementHandlers, getPluginById } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
+    captureUndoHistory,
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    executeVersionedCommandEnvelope,
+    migrateLegacyAppActionToVersionedCommandEnvelope,
+    serializeVersionedCommandEnvelope,
     redo,
     resetActionReplayAuthority,
+    restoreUndoHistory,
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
@@ -33,6 +38,7 @@ import {
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 
 import { GlutenInstance, initSync } from '../../../../../../public/wasm/daw-dsp/daw_dsp.js';
+import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { glutenStore } from '../../../stores/glutenStore';
 import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
@@ -124,6 +130,11 @@ function placeGluten(overrides: Record<string, number> = {}): void {
         throw new Error('Expected the Gluten descriptor');
     }
     const placed = Object.fromEntries(plugin.parameters.map((parameter) => [parameter.id, parameter.value]));
+    placeSaved({ ...placed, ...overrides });
+}
+
+/** A Gluten saved with exactly these values. */
+function placeSaved(parameterValues: Record<string, number>): void {
     trackStore.set({
         ...defaultTrackState,
         tracks: sanitizeTrackSnapshot({
@@ -138,7 +149,7 @@ function placeGluten(overrides: Record<string, number> = {}): void {
                             name: 'Gluten',
                             type: 'gluten',
                             bypassed: false,
-                            parameterValues: { ...placed, ...overrides },
+                            parameterValues,
                         },
                     ],
                 },
@@ -154,7 +165,7 @@ function savedSettings(): number[] {
 }
 
 function panelSettings(): number[] {
-    const { amount, threshold, ratio } = glutenStore.value![DEVICE_ID]!.patch;
+    const { amount, threshold, ratio } = glutenStore.value?.[DEVICE_ID]?.patch ?? DEFAULT_PATCH;
     return [amount, threshold, ratio];
 }
 
@@ -169,6 +180,51 @@ function projectDocument() {
 
 function nextFrame(): Promise<unknown> {
     return new Promise((resolve) => requestAnimationFrame(resolve));
+}
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+
+type Write = Readonly<{ paramId: string; value: number }>;
+
+const AMOUNT_90 = { paramId: 'amount', value: 90 };
+const THRESHOLD_MINUS_20 = { paramId: 'threshold', value: -20 };
+
+function commitGroup(writes: readonly Write[]) {
+    return executeAppActionBatch(
+        writes.map(({ paramId, value }) => ({
+            type: 'setDeviceParameter' as const,
+            payload: { deviceId: DEVICE_ID, paramId, value },
+        })),
+        { groupId: 'amount-and-threshold', groupLabel: 'Amount and Threshold' }
+    );
+}
+
+/** Takes the replay values off the history, as it was recorded before they existed. */
+function recordHistoryAsBefore(): void {
+    const history = captureUndoHistory();
+    const past = history.past.map((entry) => {
+        if (entry.kind === 'callback') {
+            return entry;
+        }
+        const older = structuredClone(entry);
+        for (const action of [older.inverseAction, older.redoAction]) {
+            if (action?.type === 'setDeviceParameter') {
+                delete action.payload.linkedValues;
+                // Amount saved nothing else then, so a Threshold write after it found the placed one.
+                if (action.payload.paramId === 'threshold' && action === older.inverseAction) {
+                    action.payload.value = -18;
+                }
+                if (action.payload.paramId === 'threshold' && action === older.redoAction) {
+                    action.payload.expectedValue = -18;
+                }
+            }
+        }
+        return older;
+    });
+    restoreUndoHistory({ ...history, past });
+}
+
+function replayedNow(): [string, number][] {
+    return orderDeviceParametersForReplay('gluten', savedParameters());
 }
 
 describe('Gluten Amount survives save and reopen', () => {
@@ -324,22 +380,112 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(savedSettings()).toEqual([90, -10, 2 + 6 * 0.9]);
     });
 
-    it('undoes and redoes a grouped Amount and Threshold write to the exact values', async () => {
+    it.each([
+        { order: 'Threshold then Amount', writes: [THRESHOLD_MINUS_20, AMOUNT_90], saved: [90, -36.5, 2 + 6 * 0.9] },
+        { order: 'Amount then Threshold', writes: [AMOUNT_90, THRESHOLD_MINUS_20], saved: [90, -20, 2 + 6 * 0.9] },
+    ])('undoes a group of $order in one step and redoes it', async ({ writes, saved }) => {
         placeGluten();
+        await commitGroup(writes);
+        expect(savedSettings()).toEqual(saved);
 
-        await executeAppActionBatch([
-            { type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 } },
-            { type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId: 'threshold', value: -10 } },
-        ]);
-        expect(savedSettings()).toEqual([90, -10, 2 + 6 * 0.9]);
-
-        await undo();
-        expect(savedSettings()).toEqual([90, -36.5, 2 + 6 * 0.9]);
         await undo();
         expect(savedSettings()).toEqual([50, -18, 4]);
 
         await redo();
+        expect(savedSettings()).toEqual(saved);
+    });
+
+    it.each([
+        { history: 'Threshold then Amount', writes: [THRESHOLD_MINUS_20, AMOUNT_90], threshold: -20 },
+        { history: 'Amount then Threshold', writes: [AMOUNT_90, THRESHOLD_MINUS_20], threshold: -20 },
+        { history: 'Amount alone', writes: [AMOUNT_90], threshold: -18 },
+    ])('undoes and redoes $history recorded before Amount saved the others', async ({ writes, threshold }) => {
+        placeGluten();
+        await commitGroup(writes);
+        // What that older write saved: Amount and, if turned, Threshold. Nothing derived.
+        placeGluten({ amount: 90, threshold });
+        recordHistoryAsBefore();
+        const opened = replayedNow();
+        engineWrites.length = 0;
+
+        await undo();
+        expect(savedSettings()).toEqual([50, -18, 4]);
+        expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(replayedNow()), 6);
+
         await redo();
-        expect(savedSettings()).toEqual([90, -10, 2 + 6 * 0.9]);
+        expect(savedSettings()).toEqual([90, threshold, 4]);
+        expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(opened), 6);
+
+        await undo();
+        expect(savedSettings()).toEqual([50, -18, 4]);
+    });
+
+    it.each<{ name: string; saved: Record<string, number>; shown: number[] }>([
+        { name: 'only its Amount', saved: { amount: 90 }, shown: [90, -36.5, 2 + 6 * 0.9] },
+        { name: 'no Amount', saved: {}, shown: [50, -18, 4] },
+    ])('sounds and shows as before after undo on a song with $name', async ({ saved, shown }) => {
+        placeSaved(saved);
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+        expect(panelSettings()).toEqual(shown);
+        const opened = replayedNow();
+
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 40 },
+        });
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+        await undo();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+
+        expect(savedParameters()).toEqual(saved);
+        expect(panelSettings()).toEqual(shown);
+        expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(opened), 6);
+    });
+
+    it('lets no queued preview overwrite what undo restored', async () => {
+        placeGluten();
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 },
+        });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 30, true);
+        await undo();
+        await nextFrame();
+
+        expect(savedSettings()).toEqual([50, -18, 4]);
+        expect(engineWrites.slice(-3)).toEqual([
+            ['amount', 50],
+            ['threshold', -18],
+            ['ratio', 4],
+        ]);
+    });
+
+    it.each([
+        { id: 'threshold', admitted: true },
+        { id: 'makeup', admitted: false },
+    ])('admits a command envelope carrying a value for $id: $admitted', async ({ id, admitted }) => {
+        placeGluten();
+        const stored = savedParameters()[id]!;
+        const envelope = migrateLegacyAppActionToVersionedCommandEnvelope({
+            action: {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: DEVICE_ID,
+                    paramId: 'amount',
+                    value: 90,
+                    linkedValues: { [id]: { value: -12, expectedValue: stored } },
+                },
+            },
+        });
+
+        const outcome = await executeVersionedCommandEnvelope(serializeVersionedCommandEnvelope(envelope)).then(
+            () => 'executed',
+            (error: unknown) => (error instanceof Error ? `${error.name}: ${error.message}` : 'unknown')
+        );
+
+        expect(outcome).toContain(admitted ? 'executed' : 'AppActionConflictError');
+        expect(savedParameters().amount).toBe(admitted ? 90 : 50);
+        expect(savedParameters()[id]).toBe(admitted ? -12 : stored);
     });
 });

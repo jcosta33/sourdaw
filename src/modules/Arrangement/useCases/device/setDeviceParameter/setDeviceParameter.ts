@@ -2,6 +2,7 @@ import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
+import { derivedDeviceParameterValue } from '#/utils/linkedDeviceParameters';
 
 import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../models/DeviceParameterLaw';
 import {
@@ -109,13 +110,18 @@ export function setDeviceParameter(
         value: clamped,
         deleteParameter: options.deleteParameter,
         replay: options.linkedValues,
+        transient: options.transient,
     });
 
     if (!options.projectOnly) {
         // Update audio engine (non-blocking)
         const runtimeOwner: [] | [symbol] = options.runtimeOwner === undefined ? [] : [options.runtimeOwner];
         // The values set along go after the parameter, which makes the engine derive its own.
-        for (const write of [{ paramId, engine: clamped }, ...linked.writes]) {
+        // A removed value that another parameter sets goes back to what that one derives.
+        const derivedOnRemoval = options.deleteParameter
+            ? derivedDeviceParameterValue(targetDevice.type, paramId, targetDevice.parameterValues)
+            : undefined;
+        for (const write of [{ paramId, engine: derivedOnRemoval ?? clamped }, ...linked.writes]) {
             updateDeviceParam(target.trackId, target.deviceId, write.paramId, write.engine, ...runtimeOwner);
         }
     }

@@ -10,6 +10,13 @@ function getAllTracks(): Track[] {
     return trackStore.value?.tracks ?? [];
 }
 
+/** What the project saves for one of a device's parameters; `undefined` when it saves none. */
+export function savedGlutenValue(deviceId: string, key: string): number | undefined {
+    return getAllTracks()
+        .flatMap((track) => track.devices)
+        .find((device) => device.id === deviceId)?.parameterValues[key];
+}
+
 export { createFindDeviceRef };
 export type { DeviceRef, GetAllTracksFn };
 

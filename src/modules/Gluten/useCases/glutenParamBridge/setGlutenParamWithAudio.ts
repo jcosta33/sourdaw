@@ -5,7 +5,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
-import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
+import { bridgeDeps, encodeGlutenValue, paramBatcher, savedGlutenValue } from './helpers';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
@@ -61,7 +61,9 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
 
     // Amount sets Threshold and Ratio along with it, so the panel moves them too.
     // Back at the saved Amount they show, and play, the saved ones.
-    const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
+    const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue, {
+        transient: isTransient,
+    });
     for (const { paramId, engine } of linked.writes) {
         if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
             setGlutenParam(deviceId, paramId, engine);
@@ -71,7 +73,13 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     const compositeKey = `${deviceId}:${key}`;
     const entry = { deviceId, key, value: encodedValue, linked: linked.writes };
     if (isTransient) {
-        paramBatcher.schedule(compositeKey, entry, previewParam);
+        // An undo before the frame restores the saved value and the engine; this preview is then stale.
+        const savedAtGesture = savedGlutenValue(deviceId, key);
+        paramBatcher.schedule(compositeKey, entry, (scheduledKey, scheduled) => {
+            if (Object.is(savedGlutenValue(deviceId, key), savedAtGesture)) {
+                previewParam(scheduledKey, scheduled);
+            }
+        });
         return;
     }
 

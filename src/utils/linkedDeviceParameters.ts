@@ -20,6 +20,25 @@ const LINKED_LAWS: ReadonlyMap<string, ReadonlyMap<string, LinkedLaw>> = new Map
     ['gluten', new Map([['amount', glutenAmount]])],
 ]);
 
+/**
+ * What an engine holds for `paramId` when a project saves no value for it: the
+ * one a saved parameter sets along, or nothing when no saved parameter sets it.
+ */
+export function derivedDeviceParameterValue(
+    deviceType: string,
+    paramId: string,
+    savedValues: Readonly<Record<string, number>>
+): number | undefined {
+    for (const [sourceId, law] of LINKED_LAWS.get(deviceType) ?? []) {
+        const source = savedValues[sourceId];
+        const derived = source === undefined ? undefined : law(source)[paramId];
+        if (derived !== undefined) {
+            return derived;
+        }
+    }
+    return undefined;
+}
+
 /** The values `paramId` sets along with itself at `value`, in the order an engine takes them after it. */
 export function linkedDeviceParameterValues(
     deviceType: string,

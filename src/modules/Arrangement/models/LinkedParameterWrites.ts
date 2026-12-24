@@ -1,11 +1,16 @@
-import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
+import { type AppAction } from '#/utils/handlerContract';
+import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 
 import { clampDeviceParameterValue, findDeviceParameterDefault } from './DeviceParameterLaw';
 import { type Device } from './Track';
 
 type LinkedDevice = Readonly<Pick<Device, 'type' | 'parameterValues'>>;
 
-/** What a recorded undo or redo writes for each value set along, and what must be there first. `null` is absent. */
+/**
+ * What a recorded undo or redo writes for each value set along, and what must be
+ * there first. `null` is absent. A value it does not name stays as saved, so an
+ * empty replay is what a history recorded without these says.
+ */
 export type LinkedParameterReplay = Readonly<
     Record<string, Readonly<{ value: number | null; expectedValue: number | null }>>
 >;
@@ -31,11 +36,39 @@ type Input = Readonly<{
     value: number;
     deleteParameter?: boolean;
     replay?: LinkedParameterReplay;
+    /** A preview rests at the default when nothing is saved, so that moves nothing. */
+    transient?: boolean;
 }>;
 
-function toWrite(device: LinkedDevice, paramId: string, saved: number | null): LinkedParameterWrite[] {
-    const engine = saved ?? findDeviceParameterDefault({ deviceType: device.type, paramId });
-    return engine === undefined ? [] : [{ paramId, saved, engine }];
+function restsAtSavedValue({ device, paramId, value, transient }: Input): boolean {
+    const saved = device.parameterValues[paramId];
+    if (transient && saved === undefined) {
+        return value === findDeviceParameterDefault({ deviceType: device.type, paramId });
+    }
+    return Object.is(saved, value);
+}
+
+/** The value of `paramId` the project holds once the write is done, or once its preview is left. */
+function sourceAfterWrite(input: Input, keepsSaved: boolean): number | undefined {
+    if (input.deleteParameter) {
+        return undefined;
+    }
+    return keepsSaved ? input.device.parameterValues[input.paramId] : input.value;
+}
+
+function replayedValue(
+    device: LinkedDevice,
+    paramId: string,
+    replay: LinkedParameterReplay | undefined
+): number | null {
+    const entry = replay?.[paramId];
+    if (!entry) {
+        return device.parameterValues[paramId] ?? null;
+    }
+    if (entry.value === null) {
+        return null;
+    }
+    return clampDeviceParameterValue({ deviceType: device.type, paramId, value: entry.value });
 }
 
 /**
@@ -44,41 +77,60 @@ function toWrite(device: LinkedDevice, paramId: string, saved: number | null): L
  * resting at its saved value leaves the saved ones in charge: an older project
  * can hold values its parameter would not derive, and it must keep them.
  */
-export function planLinkedParameterWrites({
-    device,
-    paramId,
-    value,
-    deleteParameter,
-    replay,
-}: Input): LinkedParameterPlan {
-    if (replay) {
-        return {
-            writes: Object.entries(replay).flatMap(([linkedId, entry]) => toWrite(device, linkedId, entry.value)),
-            changesProject: true,
-        };
-    }
-
+export function planLinkedParameterWrites(input: Input): LinkedParameterPlan {
+    const { device, paramId, value, replay } = input;
     const derived = Object.entries(linkedDeviceParameterValues(device.type, paramId, value));
-    const keepsSaved = deleteParameter === true || Object.is(device.parameterValues[paramId], value);
-    if (keepsSaved) {
-        return {
-            writes: derived.flatMap(([linkedId]) =>
-                toWrite(device, linkedId, device.parameterValues[linkedId] ?? null)
-            ),
-            changesProject: false,
-        };
+    const keepsSaved = input.deleteParameter === true || restsAtSavedValue(input);
+
+    if (replay !== undefined || keepsSaved) {
+        const source = sourceAfterWrite(input, keepsSaved);
+        const sourceValues: Record<string, number> = source === undefined ? {} : { [paramId]: source };
+        const writes = derived.flatMap(([linkedId]) => {
+            const saved = replayedValue(device, linkedId, replay);
+            const engine =
+                saved ??
+                derivedDeviceParameterValue(device.type, linkedId, sourceValues) ??
+                findDeviceParameterDefault({ deviceType: device.type, paramId: linkedId });
+            return engine === undefined ? [] : [{ paramId: linkedId, saved, engine }];
+        });
+        return { writes, changesProject: derived.some(([linkedId]) => replay?.[linkedId] !== undefined) };
     }
 
     return {
-        writes: derived.flatMap(([linkedId, linkedValue]) =>
-            toWrite(
-                device,
-                linkedId,
-                clampDeviceParameterValue({ deviceType: device.type, paramId: linkedId, value: linkedValue })
-            )
-        ),
+        writes: derived.map(([linkedId, linkedValue]) => {
+            const clamped = clampDeviceParameterValue({
+                deviceType: device.type,
+                paramId: linkedId,
+                value: linkedValue,
+            });
+            return { paramId: linkedId, saved: clamped, engine: clamped };
+        }),
         changesProject: derived.length > 0,
     };
+}
+
+function isSavedValue(value: unknown): boolean {
+    return value === null || Number.isFinite(value);
+}
+
+/** Whether a replay names only values `paramId` sets on this device, each a number or an absence. */
+export function isLinkedParameterReplayFor(
+    deviceType: string,
+    paramId: string,
+    replay: LinkedParameterReplay
+): boolean {
+    const linkedIds = new Set(Object.keys(linkedDeviceParameterValues(deviceType, paramId, 0)));
+    return Object.entries(replay).every(
+        ([linkedId, entry]) => linkedIds.has(linkedId) && isSavedValue(entry.value) && isSavedValue(entry.expectedValue)
+    );
+}
+
+/** A prior sibling of a replayed group, projected as its replay will write it. */
+export function asRecordedReplay(action: AppAction, replaysRecordedHistory: boolean | undefined): AppAction {
+    if (!replaysRecordedHistory || action.type !== 'setDeviceParameter' || action.payload.linkedValues) {
+        return action;
+    }
+    return { ...action, payload: { ...action.payload, linkedValues: {} } };
 }
 
 /** Applies a plan's project half to a parameter map the caller owns. */
