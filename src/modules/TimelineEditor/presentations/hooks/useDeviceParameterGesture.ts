@@ -273,7 +273,8 @@ function handleKnobChange(
         return;
     }
     if (leavesUnsavedSourceAtDefault(gesture, nextValue)) {
-        settleGesture(context);
+        releaseGestureTouchAutomation(gesture);
+        finishGesture(context, gesture);
         return;
     }
     commitGesture(context, gesture, nextValue);

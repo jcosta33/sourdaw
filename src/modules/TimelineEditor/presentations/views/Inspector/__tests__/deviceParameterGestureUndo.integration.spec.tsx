@@ -742,6 +742,30 @@ describe('Inspector continuous parameter gestures through real history', () => {
         expect(values(GLUTEN_ID)).toEqual({ threshold: -12, ratio: 3 });
     });
 
+    it('commits the default over a saved Amount that was elsewhere', async () => {
+        placeGluten({ amount: 80, threshold: -12, ratio: 3 });
+        render(<Control deviceId={GLUTEN_ID} paramId="amount" />);
+        const control = screen.getByRole('slider', { name: 'Amount' });
+
+        beginKnob(control);
+        moveKnob(145, control);
+        endKnob(control);
+
+        await expectCommitted('amount', 50, 1, GLUTEN_ID);
+    });
+
+    it('still saves a parameter that sets nothing along when its drag returns to an unsaved default', async () => {
+        trackStore.set({ ...trackStore.value!, tracks: [testTrack([{ ...synth, parameterValues: { gain: 0.3 } }])] });
+        render(<Control />);
+
+        beginKnob();
+        moveKnob(85);
+        moveKnob(100);
+        endKnob();
+
+        await expectCommitted('detune', 0, 1);
+    });
+
     it('refuses an unmounted preview without committing a ghost edit', async () => {
         const view = render(<Control />);
         beginKnob();
