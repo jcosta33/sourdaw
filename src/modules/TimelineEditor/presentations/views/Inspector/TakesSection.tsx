@@ -70,12 +70,13 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
                     <ChoiceCard
                         key={take.id}
                         className="flex flex-col justify-center gap-2"
+                        selection="pick-one"
                         selected={take.selected}
                         interactive={false}
                     >
                         <Row justify="between" className="w-full">
                             <div className="min-w-0 flex-1">
-                                <span className="text-xs text-foreground font-medium truncate block">{take.name}</span>
+                                <span className="text-xs font-medium truncate block">{take.name}</span>
                                 <MetaText>
                                     beat {take.startBeat}–{take.endBeat}
                                 </MetaText>
