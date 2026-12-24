@@ -10,7 +10,7 @@ import { GlutenControlReason } from '../components/GlutenControlReason';
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GlutenLevelDot } from '../components/GlutenLevelDot';
 import { formatRatio, formatValue } from '../helpers/formatGlutenValue';
-import { clampToRange, type GlutenControlRange, glutenRatioRange } from '../helpers/glutenControlRanges';
+import { clampToRange, glutenRatioRange } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
@@ -22,7 +22,8 @@ const CurveKnob = ({
     name,
     value,
     valueText,
-    range,
+    min,
+    max,
     step,
     defaultValue,
     gate,
@@ -32,7 +33,8 @@ const CurveKnob = ({
     name: string;
     value: number;
     valueText: string;
-    range: GlutenControlRange;
+    min: number;
+    max: number;
     step: number;
     defaultValue: number;
     gate: GlutenControlGate;
@@ -45,8 +47,8 @@ const CurveKnob = ({
                 name={name}
                 valueText={valueText}
                 value={value}
-                min={range.min}
-                max={range.max}
+                min={min}
+                max={max}
                 step={step}
                 defaultValue={defaultValue}
                 disabled={gate.isInert}
@@ -86,7 +88,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Threshold"
                     value={patch.threshold}
                     valueText={formatValue(patch.threshold, 'dB')}
-                    range={{ min: -60, max: 0 }}
+                    min={-60}
+                    max={0}
                     step={0.5}
                     defaultValue={-18}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.threshold, 'Threshold')}
@@ -97,7 +100,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Ratio"
                     value={ratio}
                     valueText={formatRatio(patch)}
-                    range={ratioRange}
+                    min={ratioRange.min}
+                    max={ratioRange.max}
                     step={0.5}
                     defaultValue={clampToRange(4, ratioRange)}
                     gate={ratioGate}
@@ -108,7 +112,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Knee"
                     value={patch.knee}
                     valueText={formatValue(patch.knee, 'dB-width')}
-                    range={{ min: 0, max: 30 }}
+                    min={0}
+                    max={30}
                     step={0.5}
                     defaultValue={6}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.knee, 'Knee')}
