@@ -59,7 +59,16 @@ type Stop = { readonly token: string; readonly white: number };
 
 // A token on its own or lifted toward white, with an optional position.
 const TOKEN_STOP =
-    /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+[\d.]+%)?$/u;
+    /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+(?:[\d.]+(?:px|%)|calc\(100% - [\d.]+px\)))?$/u;
+
+/** The slider cap's line, read from the layer that draws it across the middle of the cap. */
+function sliderCapLine(theme: Theme, face: Element): Painted | undefined {
+    const token =
+        /linear-gradient\(\s*var\(--cap-line-turn, 90deg\),\s*transparent calc\(50% - 0\.5px\),\s*var\((--[\w-]+)\) 0 calc\(50% \+ 0\.5px\),\s*transparent 0\s*\)/u.exec(
+            utilityBody('daw-cap')
+        )?.[1];
+    return token !== undefined && face.classList.contains('daw-cap') ? tokenColor(theme, token) : undefined;
+}
 
 /** The stops the utility's plain (not repeating) vertical gradient runs through. */
 function gradientStops(utility: string): Stop[] {
@@ -414,7 +423,7 @@ export const CONTROL_FACES: readonly ControlFace[] = [
         utility: 'daw-cap',
         element: () => createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }),
         surfaces: (theme) => gradientSurfaces(theme, 'daw-cap'),
-        foreground: (theme, _face, container) => pointerColor(theme, container),
+        foreground: (theme, face) => sliderCapLine(theme, face),
         minimum: 3,
     },
     {

@@ -237,11 +237,11 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(shortfalls(theme, foreground, surfaces, control.minimum)).toEqual([]);
     });
 
-    it('keeps the cap pointer at 3:1 or better against every shade of the cap', () => {
+    it("keeps the slider cap's line at 3:1 or better against every shade of the cap", () => {
         const surfaces = gradientSurfaces(theme, 'daw-cap');
 
-        expect(surfaces).toHaveLength(3);
-        expect(shortfalls(theme, tokenColor(theme, '--color-cap-pointer'), surfaces, 3)).toEqual([]);
+        expect(surfaces).toHaveLength(5);
+        expect(shortfalls(theme, tokenColor(theme, '--color-slider-cap-line'), surfaces, 3)).toEqual([]);
     });
 
     it.each(

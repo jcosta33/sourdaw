@@ -517,15 +517,31 @@
     }
 }
 
+/* The slider's cap. The line crosses the direction of travel: `--cap-line-turn` lays it down on a standing one. */
 @utility daw-cap {
-    background: linear-gradient(180deg, var(--color-cap-low), var(--color-cap-mid) 45%, var(--color-cap-high));
-    border-width: 1px;
-    border-style: solid;
-    border-color: var(--color-shadow-edge);
-    --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
+    background:
+        linear-gradient(
+            var(--cap-line-turn, 90deg),
+            transparent calc(50% - 0.5px),
+            var(--color-slider-cap-line) 0 calc(50% + 0.5px),
+            transparent 0
+        ),
+        linear-gradient(
+            180deg,
+            var(--color-slider-cap-crown),
+            var(--color-slider-cap-bevel) 1px,
+            var(--color-slider-cap-shoulder) 2px,
+            var(--color-slider-cap-face) calc(100% - 2px),
+            var(--color-slider-cap-foot)
+        );
+    --tw-shadow: var(--shadow-slider-cap);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the shadow and the gradients: an outline, with the line the slider draws, is the cap. */
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
 }
 
 /* The fader's cap. The line is the top layer, over the shaded sides; a caller's tone sets `--fader-line`. */

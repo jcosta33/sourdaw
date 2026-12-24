@@ -39,8 +39,8 @@ const surfaces = [
     ['daw-key-hover', 'recolouredBorderless'],
     ['daw-key-on', 'recolouredBorderless'],
     ['daw-key-on-line', 'recolouredBorderless'],
-    ['daw-cap', 'fullyRecoloured'],
-    // Brass and the knob's cap are drawn as images, which a fill class does not cover.
+    // Brass and the slider's and knob's caps are drawn as images, which a fill class does not cover.
+    ['daw-cap', 'shadowOnly'],
     ['daw-brass', 'shadowOnly'],
     ['daw-brass-hover', 'shadowOnly'],
     ['daw-brass-pressed', 'shadowOnly'],

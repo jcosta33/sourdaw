@@ -3,6 +3,10 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { cn } from '#/utils/Styles/cn';
+
+import { readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+
 type Rgba = { r: number; g: number; b: number; a: number };
 
 const readSource = (path: string): string => readFileSync(resolve(process.cwd(), path), 'utf8');
@@ -87,10 +91,9 @@ const surfaceTokens = [
     '--surface-overlay',
     '--surface-dialog',
 ];
-const fills = ['cyan', 'peach', 'lavender'].flatMap((hue) => [
-    `--color-control-fill-${hue}-top`,
-    `--color-control-fill-${hue}-bottom`,
-]);
+const darkFills = ['patina', 'peach', 'lavender'];
+// Patina has no light case: the mockup draws #085457 on a #8f877d slot, which is 2.45:1.
+const lightFills = ['peach', 'lavender'];
 
 const classTokens = (classList: string): string[] => classList.split(/\s+/).filter((name) => name !== '');
 
@@ -102,37 +105,41 @@ const capture = (source: string, pattern: RegExp, label: string): string => {
     return value;
 };
 
-type RailOwner = { name: string; track: string; range: string };
+/** The class literals the shared slider gives one of its parts, before whatever its caller adds. */
+const sharedClasses = (slot: string, override: string): string => {
+    const body = capture(
+        sliderSource,
+        new RegExp(`data-slot="${slot}"\\s*className=\\{cn\\(([\\s\\S]*?)${override}\\s*\\)\\}`),
+        `${slot} classes`
+    );
+    return Array.from(body.matchAll(/'([^'\n]*)'/g), (literal) => literal[1] ?? '').join(' ');
+};
+
+const sharedTrack = sharedClasses('slider-track', 'trackClassName');
+const sharedRange = sharedClasses('slider-range', 'rangeClassName');
+
+/** What a caller passes to the shared slider under `prop`, or nothing. */
+const passed = (source: string, prop: string): string => new RegExp(`${prop}="([^"]*)"`).exec(source)?.[1] ?? '';
+
+type RailOwner = { name: string; track: string; range: string; fill: string };
+
+const railOwner = (name: string, source: string, fill: string): RailOwner => ({
+    name,
+    track: cn(sharedTrack, passed(source, 'trackClassName')),
+    range: cn(sharedRange, passed(source, 'rangeClassName')),
+    fill,
+});
 
 const railOwners: RailOwner[] = [
-    {
-        name: 'shared slider',
-        track: capture(sliderSource, /data-slot="slider-track"\s*className=\{cn\(\s*'([^']*)'/, 'shared track classes'),
-        range: capture(
-            sliderSource,
-            /data-slot="slider-range"\s*className=\{cn\(\s*'[^']*',\s*'([^']*)'/,
-            'shared fill'
-        ),
-    },
-    {
-        name: 'Hammond drawbar',
-        track: capture(hammondSource, /trackClassName="([^"]*)"/, 'drawbar track classes'),
-        range: capture(hammondSource, /rangeClassName="([^"]*)"/, 'drawbar fill'),
-    },
-    {
-        name: 'virtual keyboard velocity',
-        track: capture(
-            keyboardSource,
-            /trackClassName="([^"]*)"\s*rangeClassName="[^"]*"\s*thumbClassName="[^"]*"\s*aria-label="Note velocity"/,
-            'velocity track classes'
-        ),
-        range: capture(
-            keyboardSource,
-            /rangeClassName="([^"]*)"\s*thumbClassName="[^"]*"\s*aria-label="Note velocity"/,
-            'velocity fill'
-        ),
-    },
+    railOwner('shared slider', '', 'patina'),
+    railOwner('Hammond drawbar', hammondSource, 'peach'),
+    railOwner('virtual keyboard velocity', keyboardSource, 'lavender'),
 ];
+
+const themedContrast = (theme: Theme, top: string, under: string): number => {
+    const ground = parseColor(readThemeToken(theme, under));
+    return contrast(over(parseColor(readThemeToken(theme, top)), ground), ground);
+};
 
 describe('slider rail contrast (WCAG 1.4.11)', () => {
     it.each(surfaceTokens)('should keep the rail edge at 3:1 or more against %s', (surface) => {
@@ -150,22 +157,58 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
         }
     );
 
-    it.each(fills)('should keep fill %s at 3:1 or more against the dark interior', (fill) => {
-        const interior = color('--color-bg-panelInset');
-        expect(contrast(over(color(fill), interior), interior)).toBeGreaterThanOrEqual(3);
+    describe.each(THEMES)('the line in the slot, %s', (theme) => {
+        it.each(surfaceTokens)('should keep the slot line at 3:1 or more against %s', (surface) => {
+            expect(themedContrast(theme, '--color-slider-line', surface)).toBeGreaterThanOrEqual(3);
+        });
+
+        it.each(['--surface-overlay', '--surface-dialog'])(
+            'should keep the slot line at 3:1 or more on the whole floating surface over %s',
+            (base) => {
+                const line = parseColor(readThemeToken(theme, '--color-slider-line'));
+                const baseColor = parseColor(readThemeToken(theme, base));
+                for (const background of floatingSurfaceBackgrounds(baseColor)) {
+                    expect(contrast(line, background)).toBeGreaterThanOrEqual(3);
+                }
+            }
+        );
     });
 
-    it.each(railOwners)('should give the $name track a border, the edge colour and the inset interior', (owner) => {
+    it.each(darkFills)('should keep the %s fill at 3:1 or more against the dark slot', (hue) => {
+        expect(themedContrast('dark', `--color-control-fill-${hue}`, '--color-slider-slot')).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(lightFills)('should keep the %s fill at 3:1 or more against the light slot', (hue) => {
+        expect(themedContrast('light', `--color-control-fill-${hue}`, '--color-slider-slot')).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(railOwners)('should draw the line along the middle of the $name slot', (owner) => {
         const names = new Set(classTokens(owner.track));
-        expect(names).toContain('border');
-        expect(names).toContain('border-control-rail-edge');
-        expect(names).toContain('bg-surface-inset');
+        expect(names).toContain('bg-slider-slot');
+        expect(names).toContain('before:absolute');
+        expect(names).toContain('before:bg-slider-line');
+        for (const part of ['inset-x-0', 'top-px', 'h-px']) {
+            expect(names).toContain(`data-[orientation=horizontal]:before:${part}`);
+        }
+        for (const part of ['inset-y-0', 'left-px', 'w-px']) {
+            expect(names).toContain(`data-[orientation=vertical]:before:${part}`);
+        }
+        expect(names).toContain('data-[orientation=horizontal]:h-[3px]');
+        expect(names).toContain('data-[orientation=vertical]:w-[3px]');
     });
 
-    it.each(railOwners)('should paint the $name fill from the fill tokens, never a colour literal', (owner) => {
-        const gradient = capture(owner.range, /\[background:([^\]]*)\]/, `${owner.name} fill gradient`);
-        expect(gradient).toMatch(/var\(--color-control-fill-[a-z]+-top\)/);
-        expect(gradient).toMatch(/var\(--color-control-fill-[a-z]+-bottom\)/);
-        expect(gradient).not.toMatch(/rgba?\(|hsla?\(|#[0-9a-f]{3,8}/i);
+    it.each([
+        { ...railOwners[0]!, axis: 'horizontal', inset: 'mx-0.5' },
+        { ...railOwners[1]!, axis: 'vertical', inset: 'my-1' },
+        { ...railOwners[2]!, axis: 'horizontal', inset: 'mx-0' },
+    ])('should end the $name track where its cap stops', ({ track, axis, inset }) => {
+        // Half of what the thumb box is wider than the 12px cap: 16px, 20px and 12px boxes.
+        const insets = classTokens(track).filter((name) => name.startsWith(`data-[orientation=${axis}]:m`));
+        expect(insets).toEqual([`data-[orientation=${axis}]:${inset}`]);
+    });
+
+    it.each(railOwners)('should paint the $name fill flat from its fill token', (owner) => {
+        const paints = classTokens(owner.range).filter((name) => /^(?:bg-|\[background)/.test(name));
+        expect(paints).toEqual([`bg-control-fill-${owner.fill}`]);
     });
 });

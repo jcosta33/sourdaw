@@ -169,12 +169,20 @@
     /* Control rail: the dark inset interior makes the fill read; the edge identifies the control (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
-    --color-control-fill-cyan-top: rgba(127, 184, 196, 0.92);
-    --color-control-fill-cyan-bottom: rgba(127, 184, 196, 0.62);
-    --color-control-fill-peach-top: rgba(201, 160, 122, 0.92);
-    --color-control-fill-peach-bottom: rgba(201, 160, 122, 0.6);
-    --color-control-fill-lavender-top: rgba(170, 135, 200, 0.95);
-    --color-control-fill-lavender-bottom: rgba(170, 135, 200, 0.62);
+    /* The slider: a flat slot, a line along its middle where it is empty, a flat fill and a small copper cap. */
+    --color-slider-slot: #030303;
+    /* Equals `--color-choice-edge`; one can point to the other once both are on main. */
+    --color-slider-line: #76716c;
+    --color-control-fill-patina: #6bb3b4;
+    --color-control-fill-peach: rgba(201, 160, 122, 0.92);
+    --color-control-fill-lavender: rgba(170, 135, 200, 0.95);
+    --color-slider-cap-line: #ffeed6;
+    --color-slider-cap-crown: #5c3721;
+    --color-slider-cap-bevel: #865234;
+    --color-slider-cap-shoulder: #6e432a;
+    --color-slider-cap-face: #7a4b30;
+    --color-slider-cap-foot: #3a2113;
+    --shadow-slider-cap: 0 1.5px 1.5px -0.5px #000000;
 
     /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
        stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
@@ -460,12 +468,18 @@
     --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 
     --color-control-rail-edge: #6b625a;
-    --color-control-fill-cyan-top: rgba(47, 111, 123, 0.92);
-    --color-control-fill-cyan-bottom: rgba(47, 111, 123, 0.68);
-    --color-control-fill-peach-top: rgba(138, 85, 52, 0.92);
-    --color-control-fill-peach-bottom: rgba(138, 85, 52, 0.66);
-    --color-control-fill-lavender-top: rgba(108, 86, 140, 0.92);
-    --color-control-fill-lavender-bottom: rgba(108, 86, 140, 0.68);
+    --color-slider-slot: #8f877d;
+    --color-slider-line: #776e66;
+    --color-control-fill-patina: #085457;
+    --color-control-fill-peach: #642d08;
+    --color-control-fill-lavender: #472d78;
+    --color-slider-cap-line: #fff3e2;
+    --color-slider-cap-crown: #643c25;
+    --color-slider-cap-bevel: #b8734a;
+    --color-slider-cap-shoulder: #955c3b;
+    --color-slider-cap-face: #a5653f;
+    --color-slider-cap-foot: #5d3822;
+    --shadow-slider-cap: 0 1.5px 1.5px -0.5px rgba(48, 30, 16, 0.55);
 
     --color-key-bottom: #e9e4dc;
     --color-key-hover-bottom: #f2ede6;
