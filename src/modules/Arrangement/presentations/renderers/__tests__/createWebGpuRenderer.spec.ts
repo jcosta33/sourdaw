@@ -1104,9 +1104,9 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
                             // drives the `param < minPitch` branch and a later
                             // higher note the `param > maxPitch` branch.
                             midiNotes: [
-                                { id: 'n1', pitch: 60, startBeat: 0, duration: 2 },
-                                { id: 'n2', pitch: 72, startBeat: 2, duration: 2 },
-                                { id: 'n3', pitch: 48, startBeat: 4, duration: 2 },
+                                { id: 'n1', pitch: 60, velocity: 100, startBeat: 0, duration: 2 },
+                                { id: 'n2', pitch: 72, velocity: 100, startBeat: 2, duration: 2 },
+                                { id: 'n3', pitch: 48, velocity: 100, startBeat: 4, duration: 2 },
                             ],
                             loopEnabled: true,
                             loopLength: 4,
@@ -1140,6 +1140,7 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         const manyNotes = Array.from({ length: 400 }, (_, index) => ({
             id: `n${index}`,
             pitch: 60,
+            velocity: 100,
             startBeat: index * 0.01,
             duration: 0.01,
         }));
@@ -1187,7 +1188,7 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
                             // (0.05 beats * 25px/beat = 1.25px < 4px). Any note
                             // inside it has finalX1 = cx1+2 > finalX2 = cx2-2, so
                             // the rect is suppressed (guard at line 396).
-                            midiNotes: [{ id: 'sn', pitch: 60, startBeat: 0, duration: 0.001 }],
+                            midiNotes: [{ id: 'sn', pitch: 60, velocity: 100, startBeat: 0, duration: 0.001 }],
                             loopEnabled: false,
                             loopLength: 0,
                             midiOffsetBeats: 0,
@@ -1329,7 +1330,7 @@ describe('createWebGpuRenderer render-path branches', () => {
                             color: 'oklch(0.62 0.18 35)',
                             type: 'midi',
                             muted: false,
-                            midiNotes: [{ id: 'on', pitch: 60, startBeat: 0, duration: 2 }],
+                            midiNotes: [{ id: 'on', pitch: 60, velocity: 100, startBeat: 0, duration: 2 }],
                             loopEnabled: false,
                             midiOffsetBeats: 0,
                             fadeInBeats: 0,
@@ -1343,7 +1344,7 @@ describe('createWebGpuRenderer render-path branches', () => {
                             color: 'oklch(0.002 0 0)',
                             type: 'midi',
                             muted: false,
-                            midiNotes: [{ id: 'dn', pitch: 60, startBeat: 0, duration: 2 }],
+                            midiNotes: [{ id: 'dn', pitch: 60, velocity: 100, startBeat: 0, duration: 2 }],
                             loopEnabled: false,
                             midiOffsetBeats: 0,
                             fadeInBeats: 0,
@@ -2141,7 +2142,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     const TRACK_HEIGHT = 80;
 
     type MidiClipOptions = Partial<TimelineRenderModel['tracks'][number]['clips'][number]> & {
-        notes: Array<{ id: string; pitch: number; startBeat: number; duration: number }>;
+        notes: TimelineRenderModel['tracks'][number]['clips'][number]['midiNotes'];
     };
 
     const midi_model = (options: MidiClipOptions, view: Partial<TimelineRenderModel> = {}): TimelineRenderModel => {
@@ -2209,7 +2210,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const clip: InlineMidiGeometryClip = {
             startBeat: 2,
             endBeat: 10,
-            midiNotes: [{ id: 'n1', pitch: 71, startBeat: 0, duration: 2 }],
+            midiNotes: [{ id: 'n1', pitch: 71, velocity: 100, startBeat: 0, duration: 2 }],
         };
         const frame = resolveMidiClipFrame(true, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
         const pitch_window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
@@ -2236,8 +2237,8 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             loopEnabled: true,
             loopLength: 3,
             midiNotes: [
-                { id: 'a', pitch: 64, startBeat: 1.5, duration: 1 },
-                { id: 'b', pitch: 55, startBeat: 2.5, duration: 0.5 },
+                { id: 'a', pitch: 64, velocity: 100, startBeat: 1.5, duration: 1 },
+                { id: 'b', pitch: 55, velocity: 100, startBeat: 2.5, duration: 0.5 },
             ],
         };
         const frame = resolveMidiClipFrame(true, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
@@ -2263,8 +2264,8 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             midi_model({
                 isInlineEditing: true,
                 notes: [
-                    { id: 'first', pitch: 60, startBeat: 0, duration: 1 },
-                    { id: 'second', pitch: 60, startBeat: 1, duration: 1 },
+                    { id: 'first', pitch: 60, velocity: 100, startBeat: 0, duration: 1 },
+                    { id: 'second', pitch: 60, velocity: 100, startBeat: 1, duration: 1 },
                 ],
             })
         );
@@ -2302,8 +2303,8 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             startBeat: 2,
             endBeat: 10,
             midiNotes: [
-                { id: 'lo', pitch: 50, startBeat: 0, duration: 1 },
-                { id: 'hi', pitch: 70, startBeat: 1, duration: 1 },
+                { id: 'lo', pitch: 50, velocity: 100, startBeat: 0, duration: 1 },
+                { id: 'hi', pitch: 70, velocity: 100, startBeat: 1, duration: 1 },
             ],
         };
         const frame = resolveMidiClipFrame(false, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
@@ -2325,6 +2326,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         Array.from({ length: Math.round(beats / spacing) }, (_unused, index) => ({
             id: `hat-${index}`,
             pitch: 60,
+            velocity: 100,
             startBeat: index * spacing,
             duration: spacing / 2,
         }));
@@ -2342,8 +2344,8 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
 
     it('keeps a held note at full strength beside a grace note', async () => {
         const notes = [
-            { id: 'grace', pitch: 60, startBeat: 0, duration: 0.02 },
-            { id: 'held', pitch: 60, startBeat: 0.04, duration: 4 },
+            { id: 'grace', pitch: 60, velocity: 100, startBeat: 0, duration: 0.02 },
+            { id: 'held', pitch: 60, velocity: 100, startBeat: 0.04, duration: 4 },
         ];
 
         const rects = await render_midi(midi_model({ notes }));
@@ -2368,7 +2370,13 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     });
 
     it('keeps a sparse pitch of the same clip at full strength', async () => {
-        const sparse = [1, 5].map((startBeat) => ({ id: `kick-${startBeat}`, pitch: 72, startBeat, duration: 1 }));
+        const sparse = [1, 5].map((startBeat) => ({
+            id: `kick-${startBeat}`,
+            pitch: 72,
+            velocity: 100,
+            startBeat,
+            duration: 1,
+        }));
 
         const rects = await render_midi(midi_model({ notes: [...packed(0.02), ...sparse] }));
 
@@ -2414,6 +2422,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const notes = Array.from({ length: 400 }, (_unused, index) => ({
             id: `n${index}`,
             pitch: 60 + (index % 12),
+            velocity: 100,
             startBeat: index * 0.02,
             duration: 0.02,
         }));
@@ -2431,7 +2440,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
                 isInlineEditing: true,
                 loopEnabled: true,
                 loopLength: 1,
-                notes: [{ id: 'n1', pitch: 60, startBeat: 0, duration: 0.5 }],
+                notes: [{ id: 'n1', pitch: 60, velocity: 100, startBeat: 0, duration: 0.5 }],
             },
             { viewportStartBeat: 118, viewportEndBeat: 126 }
         );
@@ -2902,8 +2911,8 @@ describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () 
                             audioBufferId: undefined,
                             isInlineEditing: true,
                             midiNotes: [
-                                { id: 'a', pitch: 60, startBeat: 0, duration: 1 },
-                                { id: 'b', pitch: 62, startBeat: 2, duration: 1 },
+                                { id: 'a', pitch: 60, velocity: 100, startBeat: 0, duration: 1 },
+                                { id: 'b', pitch: 62, velocity: 100, startBeat: 2, duration: 1 },
                             ],
                         })
                     );
@@ -3018,6 +3027,7 @@ describe('createWebGpuRenderer vertex budget', () => {
         const notes = Array.from({ length: 10 }, (_, index) => ({
             id: `note-${index}`,
             pitch: 60 + index,
+            velocity: 100,
             startBeat: index,
             duration: 0.5,
         }));
@@ -3249,8 +3259,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
                 type: 'midi',
                 audioBufferId: undefined,
                 midiNotes: [
-                    { id: 'lo', pitch: 60, startBeat: 0, duration: 1 },
-                    { id: 'hi', pitch: 64, startBeat: 2, duration: 1 },
+                    { id: 'lo', pitch: 60, velocity: 100, startBeat: 0, duration: 1 },
+                    { id: 'hi', pitch: 64, velocity: 100, startBeat: 2, duration: 1 },
                 ],
             });
 

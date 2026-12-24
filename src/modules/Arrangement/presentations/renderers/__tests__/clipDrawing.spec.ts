@@ -182,7 +182,7 @@ describe('drawClip (Coordinate Conventions)', () => {
         it('places a note of a clip that starts at beat 8 by its offset and clip-relative beat', () => {
             const clip = inlineClip({
                 midiOffsetBeats: 1,
-                midiNotes: [{ id: 'n1', startBeat: 1.5, duration: 1, pitch: 60 }],
+                midiNotes: [{ id: 'n1', startBeat: 1.5, duration: 1, pitch: 60, velocity: 100 }],
             });
 
             drawClip(mockCtx, clip, create_test_model(), 0, 80);
@@ -212,7 +212,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             const clip = inlineClip({
                 isInlineEditing: false,
                 midiOffsetBeats: 1,
-                midiNotes: [{ id: 'n1', startBeat: 1.5, duration: 1, pitch: 60 }],
+                midiNotes: [{ id: 'n1', startBeat: 1.5, duration: 1, pitch: 60, velocity: 100 }],
             });
 
             drawClip(mockCtx, clip, create_test_model(), 0, 80);
@@ -306,6 +306,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             Array.from({ length: Math.round(beats / spacing) }, (_unused, index) => ({
                 id: `hat-${index}`,
                 pitch: 60,
+                velocity: 100,
                 startBeat: index * spacing,
                 duration: spacing / 2,
             }));
@@ -340,8 +341,8 @@ describe('drawClip (Coordinate Conventions)', () => {
         };
         /** A grace note 1 px before a note of `duration` beats, at 20 px a beat. */
         const graced = (duration: number) => [
-            { id: 'grace', pitch: 60, startBeat: 0, duration: 0.02 },
-            { id: 'held', pitch: 60, startBeat: 0.05, duration },
+            { id: 'grace', pitch: 60, velocity: 100, startBeat: 0, duration: 0.02 },
+            { id: 'held', pitch: 60, velocity: 100, startBeat: 0.05, duration },
         ];
         const full = (shapes: ReturnType<typeof drawn>) => shapes.filter((shape) => shape.alpha === 1);
         const bar = (x: number, width: number) => ({
@@ -401,10 +402,10 @@ describe('drawClip (Coordinate Conventions)', () => {
 
         it('draws the longer of two notes whose loop onsets differ only by rounding', () => {
             const midiNotes = [
-                { id: 'short', pitch: 60, startBeat: 0.1, duration: 0.02 },
-                { id: 'near', pitch: 60, startBeat: 0.15, duration: 0.02 },
+                { id: 'short', pitch: 60, velocity: 100, startBeat: 0.1, duration: 0.02 },
+                { id: 'near', pitch: 60, velocity: 100, startBeat: 0.15, duration: 0.02 },
                 // One loop of 0.96 after `short`: the same onset, a rounding error apart.
-                { id: 'long', pitch: 60, startBeat: 1.06, duration: 4 },
+                { id: 'long', pitch: 60, velocity: 100, startBeat: 1.06, duration: 4 },
             ];
             const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.96, midiNotes });
 
@@ -438,7 +439,13 @@ describe('drawClip (Coordinate Conventions)', () => {
         });
 
         it('keeps a sparse pitch of the same clip at full strength', () => {
-            const sparse = [1, 5].map((startBeat) => ({ id: `kick-${startBeat}`, pitch: 72, startBeat, duration: 1 }));
+            const sparse = [1, 5].map((startBeat) => ({
+                id: `kick-${startBeat}`,
+                pitch: 72,
+                velocity: 100,
+                startBeat,
+                duration: 1,
+            }));
 
             const shapes = drawn(hats({ midiNotes: [...packed(0.02), ...sparse] }));
 
