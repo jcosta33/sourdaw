@@ -191,17 +191,21 @@ function capturedMidiIdentitiesAreAvailable(
 function restoredTargetExistsAndPlacementMatches(
     action: RestoreClipAction,
     projected: NonNullable<ReturnType<typeof projectClipReplayPrefix>>,
-    liveTracks: readonly { readonly id: string }[],
+    liveTracks: readonly { readonly id: string; readonly frozen?: boolean }[],
     projectedPriorActions: readonly AppAction[]
 ): boolean {
-    let resolvedTrackIds: readonly string[];
+    let targetPresentAndWritable: boolean;
     if (projected.tracks) {
-        resolvedTrackIds = projected.tracks.map((track) => track.id);
+        const targetTrack = projected.tracks.find((track) => track.id === action.payload.trackId);
+        targetPresentAndWritable = targetTrack !== undefined && targetTrack.frozen !== true;
     } else {
-        resolvedTrackIds = resolveTrackIdsThroughActions(liveTracks, projectedPriorActions);
+        const resolvedTrackIds = resolveTrackIdsThroughActions(liveTracks, projectedPriorActions);
+        targetPresentAndWritable =
+            resolvedTrackIds.includes(action.payload.trackId) &&
+            liveTracks.find((track) => track.id === action.payload.trackId)?.frozen !== true;
     }
     return (
-        resolvedTrackIds.includes(action.payload.trackId) &&
+        targetPresentAndWritable &&
         !projected.clips.some((owner) => owner.clip.id === action.payload.clipId) &&
         resolveClipRestoreInsertionIndex(
             projected.clips
@@ -250,7 +254,7 @@ function restoreStateMatches(
 
 function liveRestoreInsertionIndex(payload: RestoreClipAction['payload']): number | null {
     const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === payload.trackId);
-    if (!track) {
+    if (!track || track.frozen === true) {
         return null;
     }
     return resolveClipRestoreInsertionIndex(track.clips, payload);

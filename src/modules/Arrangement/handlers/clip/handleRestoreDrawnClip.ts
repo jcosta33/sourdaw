@@ -9,6 +9,7 @@ import { restoreTakesForClip } from '../../useCases/comping/restoreTakesForClip'
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { rippleInsertClip } from '../../useCases/rippleInsert/rippleInsertClip';
 
+import { clipIdExists } from './clipIdExists';
 import { pairedInverseForRedo } from './takeRetirementRedo';
 
 type RestoreDrawnClipAction = Extract<AppAction, { type: 'restoreDrawnClip' }>;
@@ -48,21 +49,6 @@ function hasValidRestorePayload(action: RestoreDrawnClipAction): boolean {
         Number.isFinite(endBeat) &&
         startBeat >= 0 &&
         endBeat > startBeat
-    );
-}
-
-function clipIdExists(clipId: string): boolean {
-    const state = getTrackStoreState();
-    if (!state) {
-        return false;
-    }
-    if (Array.isArray(state.ghostClips) && state.ghostClips.some((clip) => clip.id === clipId)) {
-        return true;
-    }
-    return state.tracks.some(
-        (track) =>
-            track.clips.some((clip) => clip.id === clipId) ||
-            track.alternatives.some((alternative) => alternative.clips.some((clip) => clip.id === clipId))
     );
 }
 

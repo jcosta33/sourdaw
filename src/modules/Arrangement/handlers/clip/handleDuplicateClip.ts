@@ -9,6 +9,7 @@ import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplica
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { clipIdExists } from './clipIdExists';
 import { isDuplicateClipSessionEntry } from './isDuplicateClipSessionEntry';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
@@ -68,7 +69,7 @@ function isDuplicateClipNoop(action: DuplicateClipAction, context?: HandlerNoopC
         return true;
     }
 
-    return resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing';
+    return clipIdExists(targetClipId) || resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing';
 }
 
 function findOwningTrackId(clipId: string): string | undefined {
@@ -137,6 +138,7 @@ export const handleDuplicateClip = createHandler<'duplicateClip'>({
         }
         if (
             state.targetClipId.length === 0 ||
+            clipIdExists(state.targetClipId) ||
             resolveEligibleClipWriteTarget({ clipId: state.targetClipId }).status !== 'missing'
         ) {
             return { status: 'conflict' };

@@ -8,6 +8,7 @@ import { duplicateClipToNextBar } from '../../useCases/clip/duplicateClipToNextB
 import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplicateClipTargetId';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { clipIdExists } from './clipIdExists';
 import { isDuplicateClipToNextBarSessionEntry } from './isDuplicateClipSessionEntry';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
@@ -67,7 +68,7 @@ function isDuplicateClipToNextBarNoop(action: DuplicateClipToNextBarAction, cont
         return true;
     }
 
-    return resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing';
+    return clipIdExists(targetClipId) || resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing';
 }
 
 function findDestinationProtectionRefusal(action: DuplicateClipToNextBarAction): string | null {
@@ -102,6 +103,7 @@ export const handleDuplicateClipToNextBar = createHandler<'duplicateClipToNextBa
         }
         if (
             state.targetClipId.length === 0 ||
+            clipIdExists(state.targetClipId) ||
             resolveEligibleClipWriteTarget({ clipId: state.targetClipId }).status !== 'missing'
         ) {
             return { status: 'conflict' };

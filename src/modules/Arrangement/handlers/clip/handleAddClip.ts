@@ -11,6 +11,7 @@ import { getPlannedTrackState } from '../getPlannedTrackState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isAddClipSessionEntry } from '../validateCreationSessionEntries';
 
+import { clipIdExists } from './clipIdExists';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { admitWriteTargets } from './writeProtection';
 
@@ -39,21 +40,6 @@ function getAddClipState(action: AddClipAction): AddClipState {
 
 function findLiveTrack(trackId: string) {
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId);
-}
-
-function clipIdExists(clipId: string): boolean {
-    const state = getTrackStoreState();
-    if (!state) {
-        return false;
-    }
-    if (Array.isArray(state.ghostClips) && state.ghostClips.some((clip) => clip.id === clipId)) {
-        return true;
-    }
-    return state.tracks.some(
-        (track) =>
-            track.clips.some((clip) => clip.id === clipId) ||
-            track.alternatives.some((alternative) => alternative.clips.some((clip) => clip.id === clipId))
-    );
 }
 
 function hasValidClipSpan(startBeat: number, endBeat: number): boolean {

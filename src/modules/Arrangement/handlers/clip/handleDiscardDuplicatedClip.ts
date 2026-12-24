@@ -39,12 +39,12 @@ export const handleDiscardDuplicatedClip = createHandler<'discardDuplicatedClip'
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.generatedMidiStateGuard !== undefined,
     validate: (action, context) => {
+        if (isOwningTrackFrozen(action.payload.clipId)) {
+            return false;
+        }
         const guard = action.payload.generatedMidiStateGuard;
         if (!guard) {
             return true;
-        }
-        if (isOwningTrackFrozen(action.payload.clipId)) {
-            return false;
         }
         return isGeneratedMidiStateCurrent({
             entityId: action.payload.clipId,
@@ -55,15 +55,17 @@ export const handleDiscardDuplicatedClip = createHandler<'discardDuplicatedClip'
         });
     },
     execute: (alpha) => {
+        if (isOwningTrackFrozen(alpha.payload.clipId)) {
+            return { status: 'conflict' };
+        }
         const guard = alpha.payload.generatedMidiStateGuard;
         if (
             guard &&
-            (isOwningTrackFrozen(alpha.payload.clipId) ||
-                !isGeneratedMidiStateCurrent({
-                    entityId: alpha.payload.clipId,
-                    entityType: 'clip',
-                    guard,
-                }))
+            !isGeneratedMidiStateCurrent({
+                entityId: alpha.payload.clipId,
+                entityType: 'clip',
+                guard,
+            })
         ) {
             return { status: 'conflict' };
         }

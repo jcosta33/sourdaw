@@ -1,6 +1,6 @@
 import { commitRedoInverseCapture } from '#/modules/Command/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapshots';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
@@ -9,6 +9,7 @@ import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplica
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isDuplicateClipAtSessionEntry } from '../validateCreationSessionEntries';
 
+import { clipIdExists } from './clipIdExists';
 import { createdClipMidiCapture } from './createdClipMidiCapture';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
@@ -79,6 +80,31 @@ function findDestinationProtectionRefusal(action: DuplicateClipAtAction): string
     return findWriteProtectionRefusal({ trackIds: [action.payload.destinationTrackId] });
 }
 
+function isDuplicateClipAtNoop(action: DuplicateClipAtAction, context?: HandlerNoopContext): boolean {
+    if (context?.replaysRecordedHistory === true) {
+        return false;
+    }
+    if (!Number.isFinite(action.payload.startBeat) || action.payload.startBeat < 0) {
+        return true;
+    }
+    const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
+    if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
+        return true;
+    }
+    if (resolveEligibleClipWriteTarget({ trackId: action.payload.destinationTrackId }).status !== 'eligible') {
+        return true;
+    }
+    const targetClipId = action.payload.targetClipId;
+    if (targetClipId === undefined) {
+        return false;
+    }
+    return (
+        targetClipId.length === 0 ||
+        clipIdExists(targetClipId) ||
+        resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing'
+    );
+}
+
 function findDuplicateAtExecutionConflict(
     action: DuplicateClipAtAction,
     targetClipId: string
@@ -97,7 +123,11 @@ function findDuplicateAtExecutionConflict(
     if (protectionRefusal !== null) {
         return { status: 'conflict', reason: protectionRefusal };
     }
-    if (targetClipId.length === 0 || resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing') {
+    if (
+        targetClipId.length === 0 ||
+        clipIdExists(targetClipId) ||
+        resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing'
+    ) {
         return { status: 'conflict' };
     }
     return null;
@@ -123,9 +153,10 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
         if (resolveEligibleClipWriteTarget({ trackId: action.payload.destinationTrackId }).status !== 'eligible') {
             return false;
         }
+        const targetClipId = getDuplicateClipAtState(action).targetClipId;
         if (
-            resolveEligibleClipWriteTarget({ clipId: getDuplicateClipAtState(action).targetClipId }).status !==
-            'missing'
+            clipIdExists(targetClipId) ||
+            resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing'
         ) {
             return false;
         }
@@ -191,6 +222,7 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
         };
     },
     undoable: true,
+    isNoop: isDuplicateClipAtNoop,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     validateSessionEntry: isDuplicateClipAtSessionEntry,
