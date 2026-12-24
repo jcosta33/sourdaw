@@ -2,11 +2,11 @@ import { type ReactElement, useState } from 'react';
 
 import { Sparkles } from 'lucide-react';
 
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawStatusDot } from '#/components/daw/DawStatusDot';
 import { Grid, Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
 import { Separator } from '#/components/ui/separator';
 import { MODEL_RELEASE_ADMISSION } from '#/infra/release/modelReleaseAdmission';
 import { useStore } from '#/infra/store/useStore';
@@ -313,14 +313,14 @@ export const AiSection = (): ReactElement => {
                         </DawCompactSelect>
                         {provider === 'openai-compatible' ? (
                             <div>
-                                <Input
+                                <DawCompactInput
                                     value={model}
                                     onChange={(event) => {
                                         setModel(event.target.value);
                                         setConfigurationError(null);
                                     }}
                                     placeholder="Model identifier from your provider"
-                                    className="h-8 text-xs font-mono"
+                                    monospace
                                     aria-label="Hosted AI model"
                                 />
                                 <p className="mt-1 text-caption leading-tight text-muted-foreground">
@@ -347,14 +347,15 @@ export const AiSection = (): ReactElement => {
                         )}
                     </Grid>
                     {customFirstPartyModel ? (
-                        <Input
+                        <DawCompactInput
                             value={model}
                             onChange={(event) => {
                                 setModel(event.target.value);
                                 setConfigurationError(null);
                             }}
                             placeholder="Model ID from your provider account"
-                            className="h-8 text-xs font-mono mb-1.5"
+                            monospace
+                            className="mb-1.5"
                             aria-label={`Custom ${getProviderLabel(provider)} model ID`}
                         />
                     ) : null}
@@ -421,7 +422,7 @@ export const AiSection = (): ReactElement => {
                                 <option value="enabled">Enabled (fixed budget)</option>
                             </DawCompactSelect>
                             {thinking === 'enabled' ? (
-                                <Input
+                                <DawCompactInput
                                     id="hosted-ai-thinking-budget"
                                     type="number"
                                     min={HOSTED_ANTHROPIC_THINKING_MIN_BUDGET_TOKENS}
@@ -430,21 +431,23 @@ export const AiSection = (): ReactElement => {
                                         setThinkingBudget(event.target.value);
                                         setConfigurationError(null);
                                     }}
-                                    className="h-8 text-xs font-mono mt-1.5"
+                                    monospace
+                                    className="mt-1.5"
                                     aria-label="Thinking budget tokens"
                                 />
                             ) : null}
                         </div>
                     ) : null}
                     {provider === 'openai-compatible' ? (
-                        <Input
+                        <DawCompactInput
                             value={baseUrl}
                             onChange={(event) => {
                                 setBaseUrl(event.target.value);
                                 setConfigurationError(null);
                             }}
                             placeholder="https://provider.example/v1"
-                            className="h-8 text-xs font-mono mb-1.5"
+                            monospace
+                            className="mb-1.5"
                             aria-label="OpenAI-compatible base URL"
                         />
                     ) : null}
@@ -472,7 +475,7 @@ export const AiSection = (): ReactElement => {
                         API key
                         {provider === 'openai-compatible' ? ' (required when API-key authentication is selected)' : ''}
                     </label>
-                    <Input
+                    <DawCompactInput
                         id="hosted-ai-api-key"
                         type="password"
                         value={apiKey}
@@ -491,7 +494,8 @@ export const AiSection = (): ReactElement => {
                         autoComplete="new-password"
                         disabled={authentication === 'none'}
                         maxLength={MAX_API_KEY_BYTES}
-                        className="h-8 text-xs font-mono mb-1.5"
+                        monospace
+                        className="mb-1.5"
                         aria-label="Hosted AI API key"
                     />
                     <Row align="stretch" justify="end">

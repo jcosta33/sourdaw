@@ -3,6 +3,7 @@ import { type ReactElement, useEffect, useState, useRef } from 'react';
 import { Flame, X, CheckCircle2 } from 'lucide-react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
@@ -1343,7 +1344,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     <p className="text-dense text-muted-foreground">
                                         Loudness and peak targets apply before encoding. MP3 encoding can alter peaks.
                                     </p>
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Episode title"
                                         placeholder="Episode title"
                                         disabled={exporting}
@@ -1352,7 +1353,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             setPodcastMetadata({ ...podcastMetadata, title: event.target.value })
                                         }
                                     />
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Artist"
                                         placeholder="Artist"
                                         disabled={exporting}
@@ -1361,7 +1362,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             setPodcastMetadata({ ...podcastMetadata, artist: event.target.value })
                                         }
                                     />
-                                    <Input
+                                    <DawCompactInput
                                         aria-label="Description"
                                         placeholder="Description"
                                         disabled={exporting}
