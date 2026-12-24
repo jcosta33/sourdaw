@@ -44,7 +44,9 @@ describe('DawPickerRow', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
-            expect(button).not.toHaveClass(...HOVER_ROW_CLASS_NAME.split(' '));
+            for (const hover of HOVER_ROW_CLASS_NAME.split(' ')) {
+                expect(button).not.toHaveClass(hover);
+            }
         });
 
         it('applies the flat idle and hover classes when active is false', () => {
@@ -52,7 +54,9 @@ describe('DawPickerRow', () => {
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...HOVER_ROW_CLASS_NAME.split(' '));
             expect(button).not.toHaveClass('daw-recess');
-            expect(button).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+            for (const selected of PICK_ONE_ROW_CLASS_NAMES.selected.split(' ')) {
+                expect(button).not.toHaveClass(selected);
+            }
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
