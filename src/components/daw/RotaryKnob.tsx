@@ -97,6 +97,8 @@ export type RotaryKnobProps = {
      * lane may still be writing it.
      */
     disabled?: boolean;
+    /** Fade the dial of a control that has no effect right now but can still be set. `disabled` wins over it. */
+    dimmed?: boolean;
     /**
      * Hover/description text on the control itself.
      *
@@ -177,6 +179,7 @@ export const RotaryKnob = ({
     'aria-valuetext': ariaValueText,
     'aria-describedby': ariaDescribedBy,
     disabled = false,
+    dimmed = false,
     title,
 }: RotaryKnobProps): ReactElement => {
     // Derive sensible defaults from range when not explicitly provided
@@ -536,7 +539,12 @@ export const RotaryKnob = ({
                 <div className="absolute top-0 right-0 size-2 rounded-full bg-[var(--color-accent-lavender)]/80 pointer-events-none z-10" />
             ) : null}
             {/* The well: its own background is the value arc */}
-            <div className="relative rounded-full" style={{ width: px, height: px, background: arcBg }}>
+            <div
+                // A dimmed knob fades here and not on the root: it is still usable, so its focus ring, label and
+                // MIDI marks keep their strength.
+                className={cn('relative rounded-full', dimmed && !disabled && 'opacity-45')}
+                style={{ width: px, height: px, background: arcBg }}
+            >
                 {/* R-C1: Modulation halo arcs — one layer per connected modulator */}
                 {modulations?.map((mod, index) => {
                     const sweepDeg = Math.min(270, Math.abs(mod.amount * 270));
