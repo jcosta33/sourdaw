@@ -303,8 +303,8 @@ type ClipGround = { body: Rgba; edge: Rgba; underName: Rgba; underNotes: Rgba };
 function clipGrounds(palette: TimelinePalette, color: string): ClipGround[] {
     const lane = palette.lane.rgba;
     return CLIP_LOOKS.flatMap(({ muted, selected, ghost }) => {
-        const ink = palette.clipInk(color, clipInkVariant(muted, selected));
-        const fade = clipFade(muted, ghost);
+        const ink = palette.clipInk(color, clipInkVariant({ muted, selected }));
+        const fade = clipFade({ muted, ghost });
         return [ink.bodyTop, ink.bodyBottom].map((paint) => {
             const body = over(paint.rgba, fade.body, lane);
             return {
@@ -423,8 +423,8 @@ const HELD_COLOURS = [
 ];
 
 const SELECTED_LOOKS = [
-    { variant: 'selected', fades: [clipFade(false, false), clipFade(false, true)] },
-    { variant: 'mutedSelected', fades: [clipFade(true, false)] },
+    { variant: 'selected', fades: [clipFade({ muted: false, ghost: false }), clipFade({ muted: false, ghost: true })] },
+    { variant: 'mutedSelected', fades: [clipFade({ muted: true, ghost: false })] },
 ] as const;
 
 describe.each(['dark', 'light'] as const)('selection marks in the %s theme', (theme) => {

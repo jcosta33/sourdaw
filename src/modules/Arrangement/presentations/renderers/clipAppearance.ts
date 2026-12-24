@@ -91,15 +91,20 @@ export function clipColor(clip: ClipRenderModel, trackColor: string): string {
     return clip.color || trackColor || TRACK_COLOR_PALETTE[0];
 }
 
-export function clipInkVariant(muted: boolean, selected: boolean): ClipInkVariant {
+/**
+ * What a clip's look depends on. `muted` covers the clip's own mute and its track's, which look the
+ * same and do not add up. Each renderer keeps one and fills it per clip.
+ */
+export type ClipState = { muted: boolean; selected: boolean; ghost: boolean };
+
+export function clipInkVariant({ muted, selected }: Pick<ClipState, 'muted' | 'selected'>): ClipInkVariant {
     if (muted) {
         return selected ? 'mutedSelected' : 'muted';
     }
     return selected ? 'selected' : 'rest';
 }
 
-/** `muted` covers the clip's own mute and its track's, which look the same and do not add up. */
-export function clipFade(muted: boolean, ghost: boolean): ClipFade {
+export function clipFade({ muted, ghost }: Pick<ClipState, 'muted' | 'ghost'>): ClipFade {
     if (muted) {
         return MUTED_FADE;
     }

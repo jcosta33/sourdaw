@@ -10,6 +10,7 @@ import {
     clipDisplayName,
     clipFade,
     clipInkVariant,
+    type ClipState,
     generatingBodyAlpha,
     NAME_VEIL_PAD_CSS_PX,
     NAME_VEIL_ROW_HEIGHT_CSS_PX,
@@ -63,6 +64,7 @@ export function countVisibleWaveformBins(clip: ClipRenderModel, model: TimelineR
 }
 
 const NO_TAKE_NAMES: readonly TakeNameBox[] = [];
+const state: ClipState = { muted: false, selected: false, ghost: false };
 
 /** Where the clip is drawn between, in device px. */
 type DrawnSides = { left: number; right: number };
@@ -80,18 +82,21 @@ function layOutClip(
     const box = { left: sides.left, right: sides.right, top: body.top, bottom: body.top + body.height, from, to };
     const selected = clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
     const muted = clip.muted || row.muted;
+    state.muted = muted;
+    state.selected = selected;
+    state.ghost = clip.isGhost ?? false;
 
     return {
         clip,
         box,
-        ink: palette.clipInk(clipColor(clip, row.color), clipInkVariant(muted, selected)),
+        ink: palette.clipInk(clipColor(clip, row.color), clipInkVariant(state)),
         trackTop: row.top,
         trackHeight: row.height,
         covers: stacking && stacking.covers.length > 0 ? stacking.covers : null,
         ground: palette[row.ground],
         cutLeft: cutsLeftSide(clip, stacking, box.right - box.left, dpr),
         cutRight: cutsRightSide(stacking, box.right - box.left, dpr),
-        fade: clipFade(muted, clip.isGhost ?? false),
+        fade: clipFade(state),
         muted,
         selected,
         nameRoom: clipNameRoom(clip, stacking, pass.view, CLIP_LABEL_INSET_CSS_PX),

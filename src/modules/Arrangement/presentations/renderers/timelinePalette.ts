@@ -104,10 +104,10 @@ const BODY_WEIGHTS: Record<ClipInkVariant, { top: number; bottom: number; chroma
 const CLIP_VARIANTS: readonly ClipInkVariant[] = ['rest', 'selected', 'muted', 'mutedSelected'];
 /** The fades a clip of each variant is drawn at: playing or ghost, or muted. */
 const VARIANT_FADES: Record<ClipInkVariant, readonly ClipFade[]> = {
-    rest: [clipFade(false, false), clipFade(false, true)],
-    selected: [clipFade(false, false), clipFade(false, true)],
-    muted: [clipFade(true, false)],
-    mutedSelected: [clipFade(true, false)],
+    rest: [clipFade({ muted: false, ghost: false }), clipFade({ muted: false, ghost: true })],
+    selected: [clipFade({ muted: false, ghost: false }), clipFade({ muted: false, ghost: true })],
+    muted: [clipFade({ muted: true, ghost: false })],
+    mutedSelected: [clipFade({ muted: true, ghost: false })],
 };
 const CLIP_MARK_WEIGHT = 0.7;
 const CONTENT_WEIGHT = 0.52;
@@ -239,6 +239,17 @@ function ringInk(
 
 type ThemeSettings = { liftsColour: boolean; edgeWeight: number; handleAlpha: number; tintsTakes: boolean };
 
+/**
+ * The colour a clip's inks are mixed from. A lifted one is clamped before it is mixed; a stored one is
+ * mixed whole, as color-mix does.
+ */
+function mixedColour(color: string, lifts: boolean): Rgba {
+    if (lifts) {
+        return clampRgba(parseCssColor(liftSignalColor(color)) ?? UNPARSABLE_CLIP_COLOUR);
+    }
+    return parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR;
+}
+
 function createClipInkCache(
     tokens: Record<TokenName, TimelineInk>,
     { liftsColour, edgeWeight }: ThemeSettings
@@ -256,18 +267,15 @@ function createClipInkCache(
             return cached;
         }
         const weights = BODY_WEIGHTS[variant];
-        // A lifted colour is clamped before it is mixed; a stored one is mixed whole, as color-mix does.
-        const parsed = liftsColour
-            ? clampRgba(parseCssColor(liftSignalColor(color)) ?? UNPARSABLE_CLIP_COLOUR)
-            : (parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR);
-        const source = scaleChroma(parsed, weights.chroma);
+        const source = scaleChroma(mixedColour(color, liftsColour), weights.chroma);
         const body = bodySource(source, weights, tokens);
         const bodyTop = inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba));
         const bodyBottom = inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba));
-        const mixed = mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba);
-        const content = liftsColour
-            ? mixed
-            : readableNotes(mixed, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
+        // A lifted colour's notes read as mixed; a stored one's may have to be moved.
+        let content = mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba);
+        if (!liftsColour) {
+            content = readableNotes(content, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
+        }
         const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
         const ink: ClipInk = {
             bodyTop,
@@ -349,6 +357,18 @@ function lightestStockGrounds(sources: DarkTakeSources): StockGrounds {
 }
 
 /**
+ * The outline of a take that is not chosen: the grey, faded as far as it still reads. A bright clip
+ * can be too light for the grey itself; then it is brought up to read.
+ */
+function otherTakeLine(reads: (line: Rgba) => boolean, tokens: Record<TokenName, TimelineInk>): Rgba {
+    const grey = tokens.textSecondary.rgba;
+    if (reads(grey)) {
+        return fadedTo(grey, tokens.lane.rgba, reads);
+    }
+    return fadedTo(tokens.textPrimary.rgba, grey, reads);
+}
+
+/**
  * The outlines of a dark take keep just over 3:1 on every body it can lie on and on its own fill, a
  * comp region's tint over both: the chosen one in the track colour, lifted only that far, the others
  * in a grey, faded only as far.
@@ -367,12 +387,7 @@ function tintedTakeInk(sources: DarkTakeSources): TimelinePalette['takeInk'] {
         const stored = clampRgba(parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR);
         const grounds = [stock.body, clipInk(color, 'selected').bodyTop.rgba];
         if (!chosen) {
-            const reads = readsOn(grounds);
-            const grey = tokens.textSecondary.rgba;
-            // A bright clip can be too light for the grey itself; then it is brought up to read.
-            const line = reads(grey)
-                ? fadedTo(grey, tokens.lane.rgba, reads)
-                : fadedTo(tokens.textPrimary.rgba, grey, reads);
+            const line = otherTakeLine(readsOn(grounds), tokens);
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
         }
         const fill = takeFill(stored, [stock.underName, ...takeNameGrounds(color, sources)], tokens);
@@ -395,7 +410,7 @@ function createTakeInkCache(sources: DarkTakeSources, tintsTakes: boolean): Time
     const chosenCache = new Map<string, TakeInk>();
     const otherCache = new Map<string, TakeInk>();
     return (color, chosen) => {
-        const source = color || TRACK_COLOR_PALETTE[0]!;
+        const source = color || TRACK_COLOR_PALETTE[0];
         const cache = chosen ? chosenCache : otherCache;
         const cached = cache.get(source);
         if (cached) {

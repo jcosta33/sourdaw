@@ -96,7 +96,8 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
             if (!hasRecClip) {
                 return track;
             }
-            const clonedTrack = { ...track };
+            // Made before its clips: each handle holds the track that will hold them.
+            const clonedTrack: TrackRenderModel = { ...track, clips: [] };
             clonedTrack.clips = track.clips.map((clip) => {
                 if (!recIds.has(clip.id)) {
                     return clip;

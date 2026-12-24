@@ -67,7 +67,7 @@ function rgbaToOklab([red, green, blue]: Rgba): Oklab {
 }
 
 function parseHex(digits: string): Rgba {
-    const pairs = digits.length === 3 ? [...digits].map((digit) => digit + digit) : (digits.match(/../g) ?? []);
+    const pairs = digits.length === 3 ? Array.from(digits, (digit) => digit + digit) : (digits.match(/../g) ?? []);
     const [red = 0, green = 0, blue = 0, alpha = 255] = pairs.map((pair) => parseInt(pair, 16));
     return [red / 255, green / 255, blue / 255, alpha / 255];
 }

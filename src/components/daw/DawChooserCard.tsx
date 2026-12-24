@@ -20,6 +20,15 @@ type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'
         compact?: boolean;
     };
 
+/** A chosen card keeps its mark under the pointer; one that is not answers it. */
+function choiceClassName(selection: NonNullable<RowChoice['selection']>, active: boolean): string {
+    const choice = ROW_SELECTION_CLASS_NAMES[selection];
+    if (active) {
+        return choice.selected;
+    }
+    return cn(choice.idle, 'daw-flush', HOVER_ROW_CLASS_NAME);
+}
+
 export const DawChooserCard = ({
     title,
     description,
@@ -41,9 +50,7 @@ export const DawChooserCard = ({
             'my-px w-full rounded-sm text-left transition-all',
             compact ? 'px-2 py-2' : 'px-3 py-3',
             selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
-            active
-                ? ROW_SELECTION_CLASS_NAMES[selection].selected
-                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
+            choiceClassName(selection, active),
             FOCUS_ROW_CLASS_NAME,
             dimmed ? 'text-text-tertiary' : '',
             className

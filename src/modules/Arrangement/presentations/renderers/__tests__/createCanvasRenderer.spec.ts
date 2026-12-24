@@ -819,8 +819,8 @@ describe('createCanvasRenderer', () => {
             );
             const bodies = colours.flatMap((color) =>
                 looks.flatMap(({ muted, selected, ghost }) => {
-                    const ink = palette.clipInk(color, clipInkVariant(muted, selected));
-                    const alpha = clipFade(muted, ghost).body;
+                    const ink = palette.clipInk(color, clipInkVariant({ muted, selected }));
+                    const alpha = clipFade({ muted, ghost }).body;
                     return [ink.bodyTop, ink.bodyBottom].map((body) => over(body.rgba, alpha, lane));
                 })
             );

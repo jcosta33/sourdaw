@@ -79,8 +79,11 @@ function isAriaDisabled(value: DawPluginChipProps['aria-disabled']): boolean {
     return value === true || value === 'true';
 }
 
+/** What a chip's classes depend on: whether it is on, whether it is inert and whether it is one of several. */
+type ChipState = { active: boolean; inert: boolean; radio: boolean };
+
 /** The key and label of a chip, by whether it is on and whether it is one of several. */
-function keyClassNames(active: boolean, radio: boolean, tone: NonNullable<DawPluginChipProps['tone']>): string {
+function keyClassNames({ active, radio }: ChipState, tone: NonNullable<DawPluginChipProps['tone']>): string {
     if (radio) {
         return active ? 'daw-key-on text-choice' : 'daw-key text-choice-idle';
     }
@@ -88,7 +91,7 @@ function keyClassNames(active: boolean, radio: boolean, tone: NonNullable<DawPlu
 }
 
 /** A chip that is off answers the pointer, and reads as pressed while held, unless it is inert. */
-function hoverClassNames(active: boolean, inert: boolean, radio: boolean): string {
+function hoverClassNames({ active, inert, radio }: ChipState): string {
     // Hover feedback is a promise that the control will respond, so an inert chip must not make it. Chosen here
     // rather than with an `aria-disabled:hover:` variant because two variants of the same property resolve by
     // stylesheet order, not by class-list order, and this has to win.
@@ -115,6 +118,8 @@ export const DawPluginChip = ({
     const inert = isAriaDisabled(props['aria-disabled']);
     // One of several has no lamp and no tone: the pressed shape and the label say which is chosen.
     const radio = props.role === 'radio';
+    // An omitted `active` is a one-shot chip, which draws as one that is off.
+    const chip: ChipState = { active: active === true, inert, radio };
 
     return (
         <button
@@ -129,9 +134,8 @@ export const DawPluginChip = ({
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
                 caps ? 'uppercase tracking-[0.18em]' : '',
-                // An omitted `active` is a one-shot chip, which draws as one that is off.
-                keyClassNames(active === true, radio, tone),
-                hoverClassNames(active === true, inert, radio),
+                keyClassNames(chip, tone),
+                hoverClassNames(chip),
                 // Not `pointer-events-none`: the reason lives in `title`, and
                 // suppressing pointer events would take the explanation away
                 // with the interactivity.

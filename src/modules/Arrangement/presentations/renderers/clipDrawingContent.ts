@@ -78,10 +78,10 @@ function paintContent(drawn: DrawnCanvasClip, paint: ContentPaint): void {
         return;
     }
     // Nearly every clip lies on a row with no take names, and nothing is built for it.
-    const names =
-        drawn.takeNames.length === 0
-            ? drawn.takeNames
-            : drawn.takeNames.filter((name) => name.right > x && name.left < x + w);
+    let names = drawn.takeNames;
+    if (names.length > 0) {
+        names = names.filter((name) => name.right > x && name.left < x + w);
+    }
     if (names.length === 0) {
         paint(ink.content.css, 0);
         return;

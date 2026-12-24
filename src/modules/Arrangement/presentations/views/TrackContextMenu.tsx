@@ -52,6 +52,14 @@ const TRACK_KIND_NAME: Record<Track['kind'], string> = {
     vca: 'VCA',
 };
 
+/** Only an audio track takes an input device. */
+function getAudioInputItems(track: Track, open: () => void): MenuItem[] {
+    if (track.kind !== 'audio') {
+        return [];
+    }
+    return [{ label: 'Audio Input…', action: open }];
+}
+
 function getHideTrackItem(track: Track, close: () => void): { label: string; action: () => void } {
     return {
         label: track.hidden ? 'Show Track' : 'Hide Track',
@@ -140,10 +148,10 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     }, [showColorPicker, showInputMon, showAudioInputs]);
 
     // Only a loaded list can say the stored device is not on this machine.
-    const inputChoices: { id: string | null; label: string }[] = [
-        { id: null, label: 'Default' },
-        ...(inputDevices ?? []),
-    ];
+    const inputChoices: { id: string | null; label: string }[] = [{ id: null, label: 'Default' }];
+    if (inputDevices !== null) {
+        inputChoices.push(...inputDevices);
+    }
     if (inputDevices !== null && !inputChoices.some((choice) => choice.id === track.inputId)) {
         inputChoices.push({ id: track.inputId, label: 'Unavailable device' });
     }
@@ -336,7 +344,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                   },
               ]
             : []),
-        ...(track.kind === 'audio' ? [{ label: 'Audio Input…', action: () => setShowAudioInputs(true) }] : []),
+        ...getAudioInputItems(track, () => setShowAudioInputs(true)),
         ...getVariationLanesItems(track, close),
         {
             label: freezeLabel,

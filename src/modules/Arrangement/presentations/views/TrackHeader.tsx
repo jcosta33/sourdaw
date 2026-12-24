@@ -58,6 +58,17 @@ function trackColorStyle(color: string): CSSProperties & { '--track-color'?: str
     return parseCssColor(color) === null ? {} : { '--track-color': color };
 }
 
+/** A folder inside folders indents by them; one at the top keeps the row's own padding. */
+function folderIndentStyle(indentLevel: number): CSSProperties & { '--track-indent-level'?: number } {
+    if (indentLevel <= 0) {
+        return {};
+    }
+    return {
+        paddingLeft: FOLDER_ROW_PADDING + FOLDER_INDENT_STEP * indentLevel,
+        '--track-indent-level': indentLevel,
+    };
+}
+
 function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent }: HeaderState): ReactElement {
     const childCount = useStoreSelector(
         trackStore,
@@ -65,17 +76,10 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
     );
     const childCountLabel = childCount === 1 ? '1 track' : `${String(childCount)} tracks`;
     const indentLevel = useStoreSelector(trackStore, (state) => getFolderIndentLevel(track, state?.tracks ?? []));
-    const indentStyle: CSSProperties & { '--track-indent-level'?: number } =
-        indentLevel > 0
-            ? {
-                  paddingLeft: FOLDER_ROW_PADDING + FOLDER_INDENT_STEP * indentLevel,
-                  '--track-indent-level': indentLevel,
-              }
-            : {};
     const rowStyle: CSSProperties & { '--track-row-height': string } = {
         height: trackHeight,
         '--track-row-height': `${String(trackHeight)}px`,
-        ...indentStyle,
+        ...folderIndentStyle(indentLevel),
         ...trackColorStyle(track.color),
     };
 

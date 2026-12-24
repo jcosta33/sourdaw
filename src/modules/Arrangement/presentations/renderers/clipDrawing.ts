@@ -17,6 +17,7 @@ import {
     clipDisplayName,
     clipFade,
     clipInkVariant,
+    type ClipState,
     generatingBodyAlpha,
     generatingDashShift,
     GENERATING_DASH_CSS_PX,
@@ -174,6 +175,7 @@ const drawClipName = (
 
 /** Rewritten for each clip, so none is made per clip. */
 const view: DeviceView = { viewportStartBeat: 0, pixelsPerBeat: 1, dpr: 1 };
+const state: ClipState = { muted: false, selected: false, ghost: false };
 
 const NO_TAKE_NAMES: readonly TakeNameBox[] = [];
 
@@ -209,14 +211,17 @@ function layOutClip(
     const selected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
     const palette = readTimelinePalette();
     const muted = clip.muted || trackMuted;
+    state.muted = muted;
+    state.selected = selected;
+    state.ghost = clip.isGhost ?? false;
 
     return {
         ctx,
         model,
         clip,
         palette,
-        ink: palette.clipInk(clipColor(clip, ''), clipInkVariant(muted, selected)),
-        fade: clipFade(muted, clip.isGhost ?? false),
+        ink: palette.clipInk(clipColor(clip, ''), clipInkVariant(state)),
+        fade: clipFade(state),
         muted,
         selected,
         covers: stacking && stacking.covers.length > 0 ? stacking.covers : null,
