@@ -46,7 +46,7 @@ test.describe('Transport recording flow', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Chord track (Pop Song) — follow toggle flips aria-pressed.
+// Chord track (Pop Song) — follow toggle flips aria-checked.
 // ---------------------------------------------------------------------------
 
 test.describe('Chord track with template', () => {
@@ -59,14 +59,19 @@ test.describe('Chord track with template', () => {
         await wait_for_workspace_ready(page);
     });
 
-    test('Harmonic-follow toggle flips aria-pressed', async ({ page }) => {
+    test('Harmonic-follow toggle flips aria-checked', async ({ page }) => {
         const chord_track = page.getByRole('region', { name: 'Chord track' });
         await expect(chord_track).toBeVisible();
 
-        const follow = chord_track.getByRole('button', { name: /harmonic following/i });
-        const before = await follow.getAttribute('aria-pressed');
+        const options = page.getByRole('button', { name: 'Chord track options' });
+        const follow = page.getByRole('menuitemcheckbox', { name: /harmonic following/i });
+        await chord_track.hover();
+        await options.click();
+        const before = await follow.getAttribute('aria-checked');
         await follow.click();
-        await expect(follow).not.toHaveAttribute('aria-pressed', before ?? '');
+        await chord_track.hover();
+        await options.click();
+        await expect(follow).not.toHaveAttribute('aria-checked', before ?? '');
     });
 });
 

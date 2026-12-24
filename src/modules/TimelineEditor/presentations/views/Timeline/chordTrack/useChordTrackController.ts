@@ -494,6 +494,14 @@ const deleteChordFromMenu = (context: ChordTrackActionContext): void => {
     );
 };
 
+const toggleFollowing = (context: ChordTrackActionContext, effects?: ActionEffects): void => {
+    void context.dispatchAction({ type: 'toggleChordTrack', payload: { enabled: !context.state.enabled } }, effects);
+};
+
+const clearChords = (context: ChordTrackActionContext, effects?: ActionEffects): void => {
+    void context.dispatchAction({ type: 'clearChordTrack' }, effects);
+};
+
 export type ChordTrackHandlers = {
     handleContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
     handleMenuKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -505,8 +513,10 @@ export type ChordTrackHandlers = {
     onPickRoot: (root: number) => void;
     onDeleteChord: () => void;
     onToggleEnabled: () => void;
-    onToggleAddMenu: () => void;
+    onOpenAddMenu: () => void;
     onClear: () => void;
+    onMenuToggleEnabled: () => void;
+    onMenuClear: () => void;
 };
 
 export const buildChordTrackHandlers = (controller: ChordTrackController): ChordTrackHandlers => {
@@ -521,16 +531,11 @@ export const buildChordTrackHandlers = (controller: ChordTrackController): Chord
         onPickQuality: (quality) => pickChordQuality(context, quality),
         onPickRoot: (root) => pickChordRoot(context, root),
         onDeleteChord: () => deleteChordFromMenu(context),
-        onToggleEnabled: () => {
-            void context.dispatchAction({
-                type: 'toggleChordTrack',
-                payload: { enabled: !context.state.enabled },
-            });
-        },
-        onToggleAddMenu: () => context.setShowAddMenu(!context.showAddMenu),
-        onClear: () => {
-            void context.dispatchAction({ type: 'clearChordTrack' });
-        },
+        onToggleEnabled: () => toggleFollowing(context),
+        onOpenAddMenu: () => context.setShowAddMenu(true),
+        onClear: () => clearChords(context),
+        onMenuToggleEnabled: () => toggleFollowing(context, { onApplied: () => context.closeContextMenu(true) }),
+        onMenuClear: () => clearChords(context, { onApplied: () => context.closeContextMenu(true) }),
     };
 };
 
@@ -543,7 +548,7 @@ export const buildChordTrackControlsProps = (
     pending: controller.pending,
     showAddMenu: controller.showAddMenu,
     onToggleEnabled: handlers.onToggleEnabled,
-    onToggleAddMenu: handlers.onToggleAddMenu,
+    onOpenAddMenu: handlers.onOpenAddMenu,
     onQuickAdd: handlers.handleQuickAdd,
     onClear: handlers.onClear,
 });
@@ -576,4 +581,8 @@ export const buildChordTrackMenuProps = (
     onPickQuality: handlers.onPickQuality,
     onPickRoot: handlers.onPickRoot,
     onDeleteChord: handlers.onDeleteChord,
+    enabled: controller.state.enabled,
+    eventCount: controller.state.events.length,
+    onToggleEnabled: handlers.onMenuToggleEnabled,
+    onClear: handlers.onMenuClear,
 });

@@ -2,11 +2,11 @@
  * ChordTrackLane — global chord track rendered above the timeline.
  *
  * This is a **view** (not a component) because it imports use cases directly.
- * Renders colored chord blocks with right-click context menu, drag-to-move,
- * and a compact control strip matching the deep-black metallic DAW aesthetic.
+ * Renders colored chord blocks with right-click context menu and drag-to-move. The lane holds only
+ * the blocks, so they share the ruler's origin; the track's controls are laid over its right end.
  */
 
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -43,23 +43,34 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
     const handlers = buildChordTrackHandlers(controller);
     const { contextMenu, pending, actionStatus, actionError } = controller;
     const { menuRef, addRef } = controller;
+    const followingId = useId();
 
     return (
-        <Row
-            shrink={false}
-            className="relative border-b border-border-soft bg-bg-well select-none overflow-hidden"
-            style={{ height: CHORD_TRACK_LANE_HEIGHT }}
-            onContextMenu={handlers.handleContextMenu}
-            role="region"
-            aria-label="Chord track"
-            aria-busy={pending}
-        >
+        // The controls sit beside the lane, which clips what hangs below it, and before it in the tab order.
+        <div className="group/chords relative shrink-0">
             <ChordTrackControls {...buildChordTrackControlsProps(controller, handlers)} addRef={addRef} />
-            <ChordTrackStatus pending={pending} actionStatus={actionStatus} actionError={actionError} />
-            <ChordTrackBlocks {...buildChordTrackBlocksProps(controller, handlers)} />
-            {contextMenu.kind !== 'none' ? (
-                <ChordTrackMenu {...buildChordTrackMenuProps(controller, handlers, contextMenu)} menuRef={menuRef} />
-            ) : null}
-        </Row>
+            <span id={followingId} className="sr-only">
+                {state.enabled ? 'Harmonic following on' : 'Harmonic following off'}
+            </span>
+            <Row
+                shrink={false}
+                className="relative border-b border-border-soft bg-bg-well select-none overflow-hidden"
+                style={{ height: CHORD_TRACK_LANE_HEIGHT }}
+                onContextMenu={handlers.handleContextMenu}
+                role="region"
+                aria-label="Chord track"
+                aria-describedby={followingId}
+                aria-busy={pending}
+            >
+                <ChordTrackStatus pending={pending} actionStatus={actionStatus} actionError={actionError} />
+                <ChordTrackBlocks {...buildChordTrackBlocksProps(controller, handlers)} />
+                {contextMenu.kind !== 'none' ? (
+                    <ChordTrackMenu
+                        {...buildChordTrackMenuProps(controller, handlers, contextMenu)}
+                        menuRef={menuRef}
+                    />
+                ) : null}
+            </Row>
+        </div>
     );
 };

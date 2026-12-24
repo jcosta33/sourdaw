@@ -1,5 +1,7 @@
 import { type KeyboardEvent, type ReactElement, type RefObject } from 'react';
 
+import { Check } from 'lucide-react';
+
 import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -116,13 +118,28 @@ const ChordEventMenu = ({
     </>
 );
 
+const TRACK_ACTION_CLASS =
+    'flex w-full items-center rounded-sm px-2 py-1 text-xs text-popover-foreground hover:bg-accent hover:text-accent-foreground';
+
 type ChordEmptyMenuProps = {
     contextMenu: Extract<ChordContextMenu, { kind: 'empty' }>;
     pending: boolean;
+    enabled: boolean;
+    eventCount: number;
     onAddAtBeat: (beat: number, root: number, quality: ChordQuality) => void;
+    onToggleEnabled: () => void;
+    onClear: () => void;
 };
 
-const ChordEmptyMenu = ({ contextMenu, pending, onAddAtBeat }: ChordEmptyMenuProps): ReactElement => (
+const ChordEmptyMenu = ({
+    contextMenu,
+    pending,
+    enabled,
+    eventCount,
+    onAddAtBeat,
+    onToggleEnabled,
+    onClear,
+}: ChordEmptyMenuProps): ReactElement => (
     <>
         <DawMenuMutedRow className="px-2">Beat {Math.floor(contextMenu.beat)}</DawMenuMutedRow>
         {ROOT_NAMES.slice(0, 7).map((name, rootIdx) => (
@@ -140,12 +157,43 @@ const ChordEmptyMenu = ({ contextMenu, pending, onAddAtBeat }: ChordEmptyMenuPro
                 Add {name}
             </Button>
         ))}
+        <DawMenuSeparator className="my-0.5 border-border/50" />
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            className={TRACK_ACTION_CLASS}
+            disabled={pending}
+            onClick={onToggleEnabled}
+            role="menuitemcheckbox"
+            aria-checked={enabled}
+            tabIndex={-1}
+        >
+            <Check className={cn('mr-1 size-3', !enabled && 'invisible')} aria-hidden="true" />
+            Harmonic following
+        </Button>
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            className={TRACK_ACTION_CLASS}
+            disabled={pending || eventCount === 0}
+            onClick={onClear}
+            role="menuitem"
+            tabIndex={-1}
+        >
+            Clear all chords
+        </Button>
     </>
 );
 
 export type ChordTrackMenuProps = {
     contextMenu: ChordContextMenu;
     pending: boolean;
+    enabled: boolean;
+    eventCount: number;
+    onToggleEnabled: () => void;
+    onClear: () => void;
     menuRef: RefObject<HTMLDivElement | null>;
     onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
     onAddAtBeat: (beat: number, root: number, quality: ChordQuality) => void;
@@ -163,6 +211,10 @@ export const ChordTrackMenu = ({
     onPickQuality,
     onPickRoot,
     onDeleteChord,
+    enabled,
+    eventCount,
+    onToggleEnabled,
+    onClear,
 }: ChordTrackMenuProps): ReactElement => (
     <div
         ref={menuRef}
@@ -176,7 +228,15 @@ export const ChordTrackMenu = ({
         tabIndex={-1}
     >
         {contextMenu.kind === 'empty' ? (
-            <ChordEmptyMenu contextMenu={contextMenu} pending={pending} onAddAtBeat={onAddAtBeat} />
+            <ChordEmptyMenu
+                contextMenu={contextMenu}
+                pending={pending}
+                enabled={enabled}
+                eventCount={eventCount}
+                onAddAtBeat={onAddAtBeat}
+                onToggleEnabled={onToggleEnabled}
+                onClear={onClear}
+            />
         ) : null}
         {contextMenu.kind === 'chord' ? (
             <ChordEventMenu
@@ -194,11 +254,16 @@ export const ChordTrackMenu = ({
 
 export const ChordPickerPopover = ({
     onPick,
+    className,
 }: {
     onPick: (root: number, quality: ChordQuality) => void;
+    className?: string;
 }): ReactElement => (
     <div
-        className="daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-56 w-48 overflow-y-auto rounded-md p-1.5"
+        className={cn(
+            'daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-56 w-48 overflow-y-auto rounded-md p-1.5',
+            className
+        )}
         role="menu"
     >
         {ROOT_NAMES.map((name, rootIdx) => (
