@@ -16,8 +16,10 @@ export const ChoiceCard = ({
 }: ChoiceCardProps): ReactElement => (
     <div
         className={cn(
-            'rounded-md border border-border/50 p-2 shadow-none transition-colors',
-            selected ? 'daw-recess daw-forced-on text-foreground' : 'bg-surface-base',
+            'rounded-md p-2 transition-colors',
+            selected
+                ? 'daw-recess daw-forced-on text-foreground'
+                : 'border border-border/50 bg-surface-base shadow-none',
             interactive ? 'cursor-pointer' : '',
             interactive && !selected ? 'hover:bg-surface-raised' : '',
             className
