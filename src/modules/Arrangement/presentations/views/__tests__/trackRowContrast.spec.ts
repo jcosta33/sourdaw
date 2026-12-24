@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { clampRgba, mixOklab, parseCssColor, scaleLightness, type Rgba } from '#/utils/UI/signalInk';
 
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { readThemeToken, THEMES, type Theme } from '../../../../../styles/testing/themeTokens';
 import { TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 
@@ -80,12 +81,24 @@ const washGround = (theme: Theme, color: Rgba): Rgba => {
     return scaleLightness(mixed, washLightness(theme, color) / oklabLightness(mixed));
 };
 
+/** The token the selected row's wash ends in, as `main.css` draws it. */
+const washEndToken = (): string => {
+    const background = stylesheetRules()
+        .find((rule) => rule.selector === '.track-row-ground[data-selected]')
+        ?.declarations.find(({ property }) => property === 'background')?.value;
+    const end = /var\((--[\w-]+)\) 75%\s*\)$/u.exec(background ?? '')?.[1];
+    if (end === undefined) {
+        throw new Error('the selected track row does not end its wash in a colour token');
+    }
+    return end;
+};
+
 /** Every ground a row puts its text and marks on: at rest, under the pointer and across the wash. */
 const grounds = (theme: Theme, color: Rgba): Rgba[] => [
     token(theme, '--color-surface-panel'),
     token(theme, '--color-surface-raised'),
     washGround(theme, color),
-    token(theme, '--color-surface-overlay'),
+    token(theme, washEndToken()),
 ];
 
 const worst = (theme: Theme, ink: (color: Rgba) => Rgba): number =>
@@ -95,6 +108,16 @@ const worst = (theme: Theme, ink: (color: Rgba) => Rgba): number =>
             return grounds(theme, color).map((ground) => contrast(ink(color), ground));
         })
     );
+
+describe('the selected track row', () => {
+    it('fades into the idle row ground on light paper', () => {
+        expect(token('light', washEndToken())).toEqual(token('light', '--color-surface-panel'));
+    });
+
+    it('fades into the overlay in the dark theme', () => {
+        expect(readThemeToken('dark', washEndToken())).toBe('#171615');
+    });
+});
 
 describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
     it.each(['--color-text-primary', '--color-text-secondary', '--color-text-tertiary'])(

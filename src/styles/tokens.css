@@ -348,6 +348,7 @@
     --track-strip-min-lightness: 0.53;
     --track-strip-max-lightness: 1;
     --color-track-wash-base: #121110;
+    --color-track-wash-end: var(--color-surface-overlay);
     --color-track-strip-mix: #fff0d6;
 
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
@@ -486,6 +487,7 @@
     /* Keeps the row text readable on the wash of a near-black track colour. */
     --track-wash-min-lightness: 0.86;
     --color-track-wash-base: var(--color-surface-panel);
+    --color-track-wash-end: var(--color-surface-panel);
     --color-track-strip-mix: #2a1a0e;
     --track-strip-min-lightness: 0;
     --track-strip-max-lightness: 0.56;

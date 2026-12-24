@@ -477,7 +477,7 @@
                     )
                     max(var(--track-wash-min-lightness), l) c h
             ),
-            var(--color-surface-overlay) 75%
+            var(--color-track-wash-end) 75%
         );
     }
 
