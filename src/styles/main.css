@@ -539,43 +539,42 @@
 }
 
 /* A track column under 140px holds each arrangement row's controls on one line. These rules are
- * unlayered so that they can override the utilities on the row's parts. */
+ * unlayered so that they can override the utilities on the row's parts.
+ *
+ * What a row draws at rest stays where it is: a key that joins appears on the name's side of it. From
+ * the name to the meter the line holds unlit monitor, unlit arm, More and the variation key, then M
+ * and S, then the lit monitor and arm keys. */
 
-/* The right padding gives way to the line: 117px at rest with four keys lit, 110px with all drawn. It
- * sits outside the container query because a container cannot style itself; 126px and up gets 9px. */
-.track-row-channel {
-    padding-right: clamp(0px, calc(100% - var(--track-low-width, 117px)), 9px);
-}
-
-/* A button holding the keyboard draws every key; the name and the meter give their width to them. */
+/* A button holding the keyboard draws every key, and the name gives up its width. */
 .track-row-channel:has(button:focus-visible) {
-    --track-low-width: 110px;
-    --track-line-start: -10px;
     --track-name-min: 0px;
     --track-name-flex: 0 0 0px;
     --track-name-opacity: 0;
-    --track-meter: none;
     --track-unlit-width: 1.25rem;
+    --track-unlit-shown: 1;
     --track-unlit-opacity: 1;
     --track-unlit-border: 1px;
     --track-unlit-overflow: visible;
-    --track-unlit-slot-gap: 2px;
-    --track-mute-gap: -6px;
-    --track-solo-gap: 0px;
 }
 
 /* Touch cannot hover, so the selected row draws More too, and the name takes what is left. */
 @media (hover: none) {
     .track-row-channel[data-selected]:not(:has(input, button:focus-visible)) {
-        --track-low-width: 119px;
         --track-name-min: 0px;
     }
 }
 
 @container track-header (max-width: 139px) {
+    /* The line reaches into the row's gap and padding, which the row cannot change for itself. */
     .track-row-channel .track-row-line {
-        margin-left: var(--track-line-start, -6px);
+        gap: 0;
+        margin-inline: -6px -7px;
         justify-content: flex-end;
+    }
+
+    /* The keys join the line's own items, to be ordered among M, S and the meter. */
+    .track-row-channel .track-row-actions {
+        display: contents;
     }
 
     .track-row-channel .track-row-name {
@@ -584,17 +583,30 @@
         opacity: var(--track-name-opacity, 1);
     }
 
-    .track-row-channel .track-row-actions {
-        flex-wrap: nowrap;
+    .track-row-channel [data-variation] {
+        order: 1;
+        margin-left: 0;
     }
 
-    .track-row-channel > canvas {
-        display: var(--track-meter, block);
+    .track-row-channel [data-track-key] {
+        order: 2;
+        margin-left: var(--track-key-gap, 2px);
     }
 
+    .track-row-channel [data-rest='shown']:not([data-variation]) {
+        order: 3;
+        margin-left: var(--track-key-gap, 2px);
+    }
+
+    .track-row-channel .track-row-line > canvas {
+        order: 4;
+        margin-left: 2px;
+    }
+
+    /* An unlit key that joins touches its neighbour, which leaves room for it. */
     .track-row-channel [data-rest='hidden'] {
         width: var(--track-unlit-width, 0px);
-        margin-left: var(--track-unlit-slot-gap, 0px);
+        margin-left: 0;
         overflow: var(--track-unlit-overflow, clip);
         opacity: var(--track-unlit-opacity, 0);
     }
@@ -602,40 +614,21 @@
     /* The variation key is left to the menu unless it holds the keyboard, when it takes More's place. */
     .track-row-channel [data-variation]:not(:has(:focus-visible)) {
         width: 0;
-        margin-left: 0;
         overflow: clip;
         opacity: 0;
     }
 
     .track-row-channel:has([data-variation] :focus-visible) [data-more] {
         width: 0;
-        margin-left: 0;
         overflow: clip;
         opacity: 0;
     }
 
-    /* The negative margins take the row's 8px gap down to 2px, or to nothing beside a key that is
-     * not drawn. */
-    .track-row-channel > [data-track-key='mute'] {
-        margin-right: -6px;
-    }
-
-    .track-row-channel > [data-track-key='solo'] {
-        margin-right: var(--track-solo-gap, -6px);
-    }
-
     /* A lit monitor or arm key takes the room of an unlit M or S. A key that is not drawn gives up its
      * side borders too, which would keep 2px under the pointer; `daw-key` draws them at 1px. */
-    .track-row-channel:has([data-rest='shown']:not([data-variation])) > [data-track-key='mute'][data-lit='false'] {
+    .track-row-channel:has([data-rest='shown']:not([data-variation])) [data-track-key][data-lit='false'] {
         width: var(--track-unlit-width, 0px);
-        margin-right: var(--track-mute-gap, -8px);
-        border-inline-width: var(--track-unlit-border, 0px);
-        opacity: var(--track-unlit-opacity, 0);
-    }
-
-    .track-row-channel:has([data-rest='shown']:not([data-variation])) > [data-track-key='solo'][data-lit='false'] {
-        width: var(--track-unlit-width, 0px);
-        margin-right: var(--track-solo-gap, -8px);
+        margin-left: calc(var(--track-unlit-shown, 0) * var(--track-key-gap, 2px));
         border-inline-width: var(--track-unlit-border, 0px);
         opacity: var(--track-unlit-opacity, 0);
     }
@@ -643,17 +636,17 @@
     /* A selected, focused or pointed-at row draws M and S beside its name, which stays under the
      * pointer: an unlit arm or monitor key there would take the click meant for the name. */
     .track-row-channel:is([data-selected], [role='row']:focus-visible *):not(:has(input, button:focus-visible))
-        > [data-track-key][data-lit='false'] {
+        [data-track-key][data-lit='false'] {
         width: 1.25rem;
-        margin-right: -6px;
+        margin-left: var(--track-key-gap, 2px);
         border-inline-width: 1px;
         opacity: 1;
     }
 
     @media (hover: hover) {
-        .track-row-channel:hover:not(:has(input, button:focus-visible)) > [data-track-key][data-lit='false'] {
+        .track-row-channel:hover:not(:has(input, button:focus-visible)) [data-track-key][data-lit='false'] {
             width: 1.25rem;
-            margin-right: -6px;
+            margin-left: var(--track-key-gap, 2px);
             border-inline-width: 1px;
             opacity: 1;
         }
@@ -662,7 +655,6 @@
     @media (hover: none) {
         .track-row-channel[data-selected]:not(:has(input, button:focus-visible)) [data-more] {
             width: 1.25rem;
-            margin-left: 2px;
             overflow: visible;
             opacity: 1;
         }
@@ -671,6 +663,19 @@
     /* No key is taller than the row's content, which is a pixel under the row. */
     .track-row-channel :is([data-rest], [data-rest] > button, [data-track-key], .track-row-name button) {
         height: min(1.25rem, calc(var(--track-row-height) - 1px));
+    }
+}
+
+/* A row under 119px, as beside a visible scrollbar: the meter gives way and the keys close up. It goes
+ * by the row's width, not its state, so nothing moves under the pointer. */
+@container track-header (width < 110px) {
+    .track-row-channel .track-row-line {
+        --track-key-gap: 1px;
+        margin-inline: -7px -8px;
+    }
+
+    .track-row-channel .track-row-line > canvas {
+        display: none;
     }
 }
 

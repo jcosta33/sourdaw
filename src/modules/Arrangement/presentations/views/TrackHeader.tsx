@@ -204,8 +204,8 @@ function ChannelTrackHeader({
                     className="track-row-strip mr-1 w-0.5 shrink-0 self-stretch @max-[139px]/track-header:mr-0"
                 />
 
-                {/* In a column under 140px this takes its gaps too, so the keys fit beside the name. */}
-                <div className="track-row-line flex min-w-0 flex-1 items-center self-stretch @max-[139px]/track-header:-mx-1.5">
+                {/* One line, so that a column under 140px can order every key and the meter; see `main.css`. */}
+                <div className="track-row-line flex min-w-0 flex-1 items-center gap-2 self-stretch">
                     <div className="track-row-name flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />
                         <InlineTrackName track={track} />
@@ -213,11 +213,10 @@ function ChannelTrackHeader({
                         <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
                     </div>
                     <TrackRowActions track={track} />
+                    <MuteButton track={track} toggleMute={toggleMute} />
+                    <SoloButton track={track} />
+                    <TrackLevelIndicator trackId={track.id} height={meterHeight} />
                 </div>
-
-                <MuteButton track={track} toggleMute={toggleMute} />
-                <SoloButton track={track} />
-                <TrackLevelIndicator trackId={track.id} height={meterHeight} />
 
                 <ResizeHandle
                     trackId={track.id}

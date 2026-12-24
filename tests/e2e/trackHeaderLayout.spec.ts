@@ -420,17 +420,29 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
         }
         await expectControlsInside(audio);
     };
-    const expectDrawnOnHoverAndSelection = async (drawn: readonly ControlKind[]) => {
+    const leftEdges = async (kinds: readonly ControlKind[]) => {
+        const edges: number[] = [];
+        for (const kind of kinds) {
+            edges.push((await hitArea(trackControl(audio, kind))).left);
+        }
+        return edges;
+    };
+    /** A key drawn at rest stays where it is while others join it. */
+    const expectDrawnOnHoverAndSelection = async (atRest: readonly ControlKind[], drawn: readonly ControlKind[]) => {
+        const restingEdges = await leftEdges(atRest);
         await audio.hover({ position: { x: 4, y: 8 } });
         await expectDrawn(drawn);
+        expect(await leftEdges(atRest), 'the keys stay on hover').toEqual(restingEdges);
         await audio.click({ position: { x: 4, y: 8 } });
         await pointAway(app);
         await expect(audio).toHaveAttribute('aria-selected', 'true');
         await expectDrawn(drawn);
+        expect(await leftEdges(atRest), 'the keys stay once selected').toEqual(restingEdges);
     };
 
     await expectDrawn(['mute', 'solo']);
-    await expectDrawnOnHoverAndSelection(['mute', 'solo']);
+    await expectDrawnOnHoverAndSelection(['mute', 'solo'], ['mute', 'solo']);
+    const unlitEdges = await leftEdges(['mute', 'solo']);
 
     // The keyboard reaches the keys the pointer leaves out.
     await arm.focus();
@@ -439,6 +451,7 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
     for (const kind of oneLine) {
         expect((await hitArea(trackControl(audio, kind))).centreHit, `${kind} is drawn`).toBe(true);
     }
+    expect(await leftEdges(['mute', 'solo'])).toEqual(unlitEdges);
     await expectControlsInside(audio);
 
     await pressKey(arm);
@@ -449,8 +462,16 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
     await expectDrawn(['monitor', 'arm']);
     expect((await hitArea(monitor)).pressAreaHit).toBe(true);
     expect((await hitArea(arm)).pressAreaHit).toBe(true);
-    await expectDrawnOnHoverAndSelection(['monitor', 'arm', 'mute', 'solo']);
+    const litEdges = await leftEdges(['monitor', 'arm']);
+    await expectDrawnOnHoverAndSelection(['monitor', 'arm'], ['monitor', 'arm', 'mute', 'solo']);
     await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: On`);
+
+    // With both lit, More is the one key the keyboard adds to them.
+    await trackControl(audio, 'solo').focus();
+    await page.keyboard.press('Shift+Tab');
+    await expectKeyboardFocus(trackControl(audio, 'mute'), 'outline');
+    expect(await leftEdges(['monitor', 'arm'])).toEqual(litEdges);
+    await expectControlsInside(audio);
 
     await pressKey(arm);
     await pressKey(monitor);
@@ -459,6 +480,21 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
     await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
     await leaveTrackList(app);
     await pointAway(app);
+}
+
+/** Tests hide scrollbars; a shown one takes 11px of the list, which the padding stands in for. */
+async function expectOneLineRowBesideScrollbar(page: Page, app: FrameLocator, audio: Locator, midi: Locator) {
+    await expectOneLineRow(page, app, audio, midi);
+    const scroller = app.getByRole('grid', { name: 'Track list', exact: true }).locator('..');
+    const fullWidth = (await bounds(audio)).width;
+    await scroller.evaluate((element) => {
+        element.style.paddingRight = '11px';
+    });
+    await expect.poll(async () => fullWidth - (await bounds(audio)).width).toBeCloseTo(11, 1);
+    await expectOneLineRow(page, app, audio, midi);
+    await scroller.evaluate((element) => {
+        element.style.paddingRight = '';
+    });
 }
 
 for (const scale of [100, 125]) {
@@ -515,13 +551,13 @@ for (const scale of [100, 125]) {
 
         const resize = audio.getByRole('separator', { name: `Resize ${AUDIO_NAME} height` });
         await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT));
-        await expectOneLineRow(page, app, audio, midi);
+        await expectOneLineRowBesideScrollbar(page, app, audio, midi);
 
         await resize.press('ArrowUp');
         await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT - 10));
         await expectMuteAndSolo(audio);
         expect((await hitArea(trackControl(audio, 'mute'))).bottom).toBeLessThanOrEqual((await bounds(resize)).top);
         expect((await bounds(midi)).top).toBeGreaterThanOrEqual((await bounds(audio)).bottom);
-        await expectOneLineRow(page, app, audio, midi);
+        await expectOneLineRowBesideScrollbar(page, app, audio, midi);
     });
 }

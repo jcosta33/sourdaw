@@ -133,10 +133,11 @@ export const MoreSlot = ({ track }: { track: Track }): ReactElement => (
 
 /**
  * The row's secondary controls, after the name, which shortens to make room for the ones drawn.
- * They can wrap in a column too tight for them; `main.css` holds them to one line under 140px.
+ * It takes back the line's gap, so it lies against the name. The keys can wrap in a column too tight
+ * for them; `main.css` holds them to one line under 140px.
  */
 export const TrackRowActions = ({ track }: { track: Track }): ReactElement => (
-    <div className="track-row-actions flex max-w-full min-w-0 flex-wrap content-center items-center justify-end">
+    <div className="track-row-actions -ml-2 flex max-w-full min-w-0 flex-wrap content-center items-center justify-end">
         {track.showVariationLanes === true ? (
             <Slot shownAtRest holdsVariation>
                 <VariationLanesButton trackName={track.name} onHide={() => toggleVariationLanes(track.id)} />
