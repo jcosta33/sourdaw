@@ -9,6 +9,7 @@ import { getStraightGrooveTemplateId } from '#/modules/MIDI/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
+import { type SixteenLevelsTarget } from '../../../models/SixteenLevelsTarget';
 import { TOASTER_PAD_COUNT, getValidMorphState, type PadState, type Pattern } from '../../../models/ToasterKit';
 import {
     getToasterViewState,
@@ -35,7 +36,6 @@ import { setMorphPosition } from '../../../useCases/setMorphPosition/setMorphPos
 import { setMorphTarget } from '../../../useCases/setMorphPosition/setMorphTarget';
 import { toggleMorph } from '../../../useCases/setMorphPosition/toggleMorph';
 import { setPadParamImmediate } from '../../../useCases/setPadParamImmediate';
-import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
 import { startNoteRepeat } from '../../../useCases/startNoteRepeat';
 import { startSequencer } from '../../../useCases/startSequencer';
 import { stopNoteRepeat } from '../../../useCases/stopNoteRepeat';

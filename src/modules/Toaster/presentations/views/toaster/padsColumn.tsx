@@ -6,8 +6,8 @@ import { Button } from '#/components/ui/button';
 
 import { type NoteRepeatRate } from '../../../useCases/noteRepeat';
 import { PadGrid } from '../../components/PadGrid';
-import { PadPlayheadLights } from '../../components/PadPlayheadLights';
 
+import { PadPlayheadLights } from './padPlayheadLights';
 import { SixteenLevelsTargetSelect } from './panelControls';
 import { type ToasterPanelModel } from './useToasterPanel';
 
