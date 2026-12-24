@@ -7,6 +7,7 @@ import {
     getRenderedTrackTops,
     VARIATION_LANE_HEIGHT,
 } from '../../models/TimelineTrackExtent';
+import { type Take } from '../../models/TakeLane';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { drawClip } from './clipDrawing';
@@ -21,10 +22,11 @@ import {
     findEmptyHintTrackId,
     drawOrderClips,
     getRowStacking,
-    TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
-    TAKE_FOOT_GAP,
-    takeBoxHeight,
+    TAKE_LINE,
+    TAKE_NAME_INK,
+    takeBox,
+    takeLinePixels,
     takeNameShows,
     takeRowHeight,
 } from './timelineRows';
@@ -55,7 +57,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         drawVariationLaneNames(ctx, model, palette, width, height);
         drawClips(ctx, model, palette, width, height);
         drawInlineAutomation(ctx, model, palette, width, height);
-        drawTakeLanes(ctx, model, palette, height);
+        drawTakeLanes(ctx, model, palette, height, dpr);
         ctx.restore();
 
         drawPlayhead(ctx, model, palette, height, dpr);
@@ -205,7 +207,7 @@ function drawClips(
 ): void {
     const { tracks, pixelsPerBeat, viewportStartBeat } = model;
     const yOffsets = getRenderedTrackTops(tracks);
-    const hintTrackId = findEmptyHintTrackId(tracks);
+    const hintTrackId = findEmptyHintTrackId(tracks, takeLaneStore.value?.lanes ?? []);
 
     // Horizontal viewport cull — mirrors the WebGPU renderer. Skip any clip whose
     // x-range lies entirely left of 0 or right of the canvas width.
@@ -316,7 +318,8 @@ function drawTakeLanes(
     ctx: CanvasRenderingContext2D,
     model: TimelineRenderModel,
     palette: TimelinePalette,
-    viewportHeight: number
+    viewportHeight: number,
+    dpr: number
 ): void {
     const takeState = takeLaneStore.value;
     if (!takeState || takeState.lanes.length === 0) {
@@ -339,25 +342,26 @@ function drawTakeLanes(
         }
 
         const rowHeight = takeRowHeight(h, lane.takes.length);
-        const boxHeight = takeBoxHeight(rowHeight);
+        const boxOf = (take: Take, index: number) => {
+            const box = takeBox(take, model, (trackY + h) * dpr, rowHeight, index, dpr);
+            const x = box.left / dpr;
+            const y = box.top / dpr;
+            return { x, y, w: box.right / dpr - x, h: box.bottom / dpr - y };
+        };
         for (let index = 0; index < lane.takes.length; index++) {
             const take = lane.takes[index]!;
-            const x = (take.startBeat - viewportStartBeat) * pixelsPerBeat;
-            const w = (take.endBeat - take.startBeat) * pixelsPerBeat;
-            const y = trackY + h - rowHeight * (index + 1) - TAKE_FOOT_GAP;
+            const { x, y, w, h: boxHeight } = boxOf(take, index);
 
             const state = take.selected ? 'selected' : 'unselected';
 
             fillWithAlpha(ctx, palette.textPrimary.css, TAKE_FILL_ALPHA[state], x, y, w, boxHeight);
-            ctx.globalAlpha = TAKE_BORDER_ALPHA[state];
-            ctx.strokeStyle = palette.textPrimary.css;
+            ctx.strokeStyle = palette[TAKE_LINE[state].ink].css;
             // A stroke centres on its path, so this one is inset to lie inside the box, as WebGPU draws it.
             // A take being recorded has no width yet, and Canvas ignores a line width of zero.
-            const line = Math.min(1, w || 1, boxHeight);
+            const line = Math.min(takeLinePixels(take.selected, dpr) / dpr, w || 1, boxHeight);
             const side = Math.min(line, w) / 2;
             ctx.lineWidth = line;
             ctx.strokeRect(x + side, y + line / 2, w - side * 2, boxHeight - line);
-            ctx.globalAlpha = 1;
         }
 
         for (const region of lane.activeCompRegions) {
@@ -367,12 +371,10 @@ function drawTakeLanes(
         }
 
         // After the tint, so no comp region covers a name.
-        for (const [index, take] of lane.takes.entries()) {
-            if (takeNameShows(h, rowHeight, index)) {
-                const x = (take.startBeat - viewportStartBeat) * pixelsPerBeat;
-                const w = (take.endBeat - take.startBeat) * pixelsPerBeat;
-                const y = trackY + h - rowHeight * (index + 1) - TAKE_FOOT_GAP;
-                fillLaneText(ctx, take.name, palette.textSecondary.css, x + 2, y + 12, w - 4);
+        if (takeNameShows(rowHeight)) {
+            for (const [index, take] of lane.takes.entries()) {
+                const { x, y, w } = boxOf(take, index);
+                fillLaneText(ctx, take.name, palette[TAKE_NAME_INK].css, x + 2, y + 12, w - 4);
             }
         }
     }

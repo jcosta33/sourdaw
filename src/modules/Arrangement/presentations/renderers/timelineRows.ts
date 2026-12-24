@@ -1,5 +1,6 @@
 /** Row facts both timeline renderers draw from. */
 
+import { type TakeLane } from '../../models/TakeLane';
 import {
     type ClipRenderModel,
     type TimelineRenderModel,
@@ -14,11 +15,18 @@ export const EMPTY_TRACK_HINT = 'Drop audio/MIDI here or use Draw tool';
 
 /**
  * The one row that carries the empty-track hint: the first empty one in project order whose clips
- * play. A clip drawn on a bus or folder row is never heard, so the hint would mislead there.
+ * play, with no takes drawn on it. A clip drawn on a bus or folder row is never heard, so the hint
+ * would mislead there.
  */
-export function findEmptyHintTrackId(tracks: readonly TrackRenderModel[]): string | null {
+export function findEmptyHintTrackId(
+    tracks: readonly TrackRenderModel[],
+    takeLanes: readonly TakeLane[]
+): string | null {
     const track = tracks.find(
-        (candidate) => candidate.clips.length === 0 && getTrackEligibility(candidate.kind).rendersTrackContent
+        (candidate) =>
+            candidate.clips.length === 0 &&
+            getTrackEligibility(candidate.kind).rendersTrackContent &&
+            !takeLanes.some((lane) => lane.trackId === candidate.id && lane.takes.length > 0)
     );
     return track?.id ?? null;
 }
@@ -30,16 +38,20 @@ export const TAKE_FOOT_GAP = 2;
 const MIN_NAMED_TAKE_ROW_HEIGHT = 14;
 /** Where the band of a clip's name ends, down from the top of its row. */
 const CLIP_NAME_BAND_BOTTOM = CLIP_LABEL_BASELINE_CSS_PX + CLIP_LABEL_DESCENT_CSS_PX;
+/** The least height takes get, even where it reaches into that band. */
+const MIN_TAKE_SHARE = 6;
 
-/** The height of each of a lane's take rows: a full row, or less where that many would leave the lane. */
+/**
+ * The height of each of a lane's take rows: the takes share what lies under the clip name's band, a
+ * full row each at most. A lane too low to leave them 6 px gives them its lowest 6 px.
+ */
 export function takeRowHeight(laneHeight: number, takeCount: number): number {
-    return Math.min(TAKE_ROW_HEIGHT, (laneHeight - TAKE_FOOT_GAP) / takeCount);
+    const share = Math.max(MIN_TAKE_SHARE, laneHeight - TAKE_FOOT_GAP - CLIP_NAME_BAND_BOTTOM);
+    return Math.min(TAKE_ROW_HEIGHT, share / takeCount);
 }
 
-/** Whether take `index`, counted up from the foot of the lane, can show its name clear of a clip's. */
-export function takeNameShows(laneHeight: number, rowHeight: number, index: number): boolean {
-    const rowTop = laneHeight - TAKE_FOOT_GAP - rowHeight * (index + 1);
-    return rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT && rowTop >= CLIP_NAME_BAND_BOTTOM;
+export function takeNameShows(rowHeight: number): boolean {
+    return rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT;
 }
 
 /** The height of the box in a take row: a pixel under it, or half of a row too thin to spare one. */
@@ -47,9 +59,41 @@ export function takeBoxHeight(rowHeight: number): number {
     return Math.max(rowHeight - 1, rowHeight / 2);
 }
 
-export const TAKE_FILL_ALPHA = { selected: 0.08, unselected: 0.03 };
-export const TAKE_BORDER_ALPHA = { selected: 0.2, unselected: 0.08 };
+/**
+ * The box of take `index`, counted up from the foot of its lane, on whole device pixels so that a
+ * hairline outline stays sharp. `laneBottom` is in device px, `rowHeight` in CSS px.
+ */
+export function takeBox(
+    take: BeatSpan,
+    view: BeatView,
+    laneBottom: number,
+    rowHeight: number,
+    index: number,
+    dpr: number
+): { left: number; right: number; top: number; bottom: number } {
+    const top = Math.round(laneBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * dpr);
+    return {
+        left: beatPixel(take.startBeat, view, dpr),
+        right: beatPixel(take.endBeat, view, dpr),
+        top,
+        bottom: top + Math.max(1, Math.round(takeBoxHeight(rowHeight) * dpr)),
+    };
+}
+
+export const TAKE_FILL_ALPHA = { selected: 0.2, unselected: 0.03 };
+/** The solid outline of a take. Tertiary ink fails 3:1 on a selected clip under a light comp region. */
+export const TAKE_LINE = {
+    selected: { ink: 'textPrimary', widthCssPx: 1 },
+    unselected: { ink: 'textSecondary', widthCssPx: 0.5 },
+} as const;
+/** Secondary ink is under 4.5:1 on a take over a light clip. */
+export const TAKE_NAME_INK = 'textPrimary';
 export const COMP_REGION_ALPHA = 0.12;
+
+/** The width of a take's outline, in device px. */
+export function takeLinePixels(selected: boolean, dpr: number): number {
+    return Math.max(1, TAKE_LINE[selected ? 'selected' : 'unselected'].widthCssPx * dpr);
+}
 
 export const AUTOMATION_LINE_CSS_PX = 2;
 

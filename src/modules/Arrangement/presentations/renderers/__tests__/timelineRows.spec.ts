@@ -14,17 +14,17 @@ import {
 
 describe('takeRowHeight', () => {
     it.each([
-        [25, 1, 16],
-        [25, 3, 23 / 3],
-        [25, 12, 23 / 12],
+        // Under 26 px there are less than 6 px below the clip name, so takes get the lowest 6.
+        [18.75, 1, 6],
+        [25, 1, 6],
+        [25, 3, 2],
         [40, 1, 16],
-        [40, 2, 16],
-        [40, 3, 38 / 3],
-        [40, 12, 38 / 12],
+        [40, 2, 10],
+        [40, 3, 20 / 3],
+        [64, 3, 44 / 3],
         [80, 3, 16],
-        [80, 4, 16],
-        [80, 5, 15.6],
-        [80, 12, 6.5],
+        [80, 4, 15],
+        [80, 12, 5],
     ])('gives a %d px lane with %d takes rows of %d px', (laneHeight, takes, rowHeight) => {
         expect(takeRowHeight(laneHeight, takes)).toBeCloseTo(rowHeight);
     });
@@ -36,21 +36,14 @@ describe('takeRowHeight', () => {
 });
 
 describe('takeNameShows', () => {
-    const named = (laneHeight: number, takes: number) =>
-        Array.from({ length: takes }, (_unused, index) =>
-            takeNameShows(laneHeight, takeRowHeight(laneHeight, takes), index)
-        );
-
     it.each([
-        // The clip name's band ends 18 px down the lane.
-        { laneHeight: 40, takes: 2, shown: [true, false] },
-        { laneHeight: 30, takes: 1, shown: [false] },
-        { laneHeight: 36, takes: 1, shown: [true] },
-        { laneHeight: 80, takes: 3, shown: [true, true, true] },
-        // Rows too thin for text of their own.
-        { laneHeight: 40, takes: 3, shown: [false, false, false] },
-    ])('names the takes of a $laneHeight px lane with $takes below the clip name', ({ laneHeight, takes, shown }) => {
-        expect(named(laneHeight, takes)).toEqual(shown);
+        { laneHeight: 40, takes: 1, shown: true },
+        { laneHeight: 40, takes: 2, shown: false },
+        { laneHeight: 30, takes: 1, shown: false },
+        { laneHeight: 34, takes: 1, shown: true },
+        { laneHeight: 64, takes: 3, shown: true },
+    ])('names $takes takes of a $laneHeight px lane only from 14 px a row', ({ laneHeight, takes, shown }) => {
+        expect(takeNameShows(takeRowHeight(laneHeight, takes))).toBe(shown);
     });
 });
 

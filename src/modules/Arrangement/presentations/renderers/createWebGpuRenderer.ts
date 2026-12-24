@@ -20,10 +20,11 @@ import {
     findEmptyHintTrackId,
     drawOrderClips,
     getRowStacking,
-    TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
-    TAKE_FOOT_GAP,
-    takeBoxHeight,
+    TAKE_LINE,
+    TAKE_NAME_INK,
+    takeBox,
+    takeLinePixels,
     takeNameShows,
     takeRowHeight,
 } from './timelineRows';
@@ -145,7 +146,7 @@ function drawRows(
     addLabel: AddTimelineLabel
 ): void {
     let top = -model.scrollY * dpr;
-    const hintTrackId = findEmptyHintTrackId(model.tracks);
+    const hintTrackId = findEmptyHintTrackId(model.tracks, takeLaneStore.value?.lanes ?? []);
     for (const track of model.tracks) {
         const rowHeight = track.height * dpr;
         const extent = getRenderedTrackExtent(track) * dpr;
@@ -243,30 +244,25 @@ function drawTakeLanes(
     const perBeat = model.pixelsPerBeat * dpr;
 
     for (const { lane, trackTop, trackBottom } of getVisibleTakeLanes(model, size)) {
-        const laneHeight = (trackBottom - trackTop) / dpr;
-        const rowHeight = takeRowHeight(laneHeight, lane.takes.length);
-        // A box under a device pixel can fall between pixel centres and not be drawn at all.
-        const boxHeight = Math.max(1, takeBoxHeight(rowHeight) * dpr);
-        // Border lines no thicker than the box, which keeps them inside it.
-        const line = Math.min(thinMarkPixels(dpr), boxHeight);
+        const rowHeight = takeRowHeight((trackBottom - trackTop) / dpr, lane.takes.length);
         for (const [index, take] of lane.takes.entries()) {
-            const left = (take.startBeat - model.viewportStartBeat) * perBeat;
-            const right = (take.endBeat - model.viewportStartBeat) * perBeat;
-            const top = trackBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * dpr;
-            const bottom = top + boxHeight;
+            const { left, right, top, bottom } = takeBox(take, model, trackBottom, rowHeight, index, dpr);
             const state = take.selected ? 'selected' : 'unselected';
-            const ink = palette.textPrimary.rgba;
+            const lineInk = palette[TAKE_LINE[state].ink].rgba;
+            const width = takeLinePixels(take.selected, dpr);
+            // Border lines no thicker than the box, which keeps them inside it.
+            const line = Math.min(width, bottom - top);
 
-            batch.rect(left, top, right, bottom, ink, TAKE_FILL_ALPHA[state]);
-            batch.rect(left, top, right, top + line, ink, TAKE_BORDER_ALPHA[state]);
-            batch.rect(left, bottom - line, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
-            batch.rect(left, top, left + thinMarkPixels(dpr), bottom, ink, TAKE_BORDER_ALPHA[state]);
-            batch.rect(right - thinMarkPixels(dpr), top, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
-            if (takeNameShows(laneHeight, rowHeight, index)) {
+            batch.rect(left, top, right, bottom, palette.textPrimary.rgba, TAKE_FILL_ALPHA[state]);
+            batch.rect(left, top, right, top + line, lineInk);
+            batch.rect(left, bottom - line, right, bottom, lineInk);
+            batch.rect(left, top, left + width, bottom, lineInk);
+            batch.rect(right - width, top, right, bottom, lineInk);
+            if (takeNameShows(rowHeight)) {
                 addLabel(
                     take.name,
                     WEBGPU_LABEL_FONT,
-                    palette.textSecondary.css,
+                    palette[TAKE_NAME_INK].css,
                     left / dpr + 2,
                     top / dpr + 12,
                     (right - left) / dpr - 4

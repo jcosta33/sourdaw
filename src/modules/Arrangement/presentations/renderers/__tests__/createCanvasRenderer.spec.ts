@@ -1,15 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
+import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
+import { clampRgba, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+
+import {
+    applyShippedTheme,
+    applyTimelineTestTokens,
+    removeShippedTheme,
+    removeTimelineTestTokens,
+} from '../../../__tests__/timelineThemeTokens';
+import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import {
     type ClipRenderModel,
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
+import { clipFade, clipInkVariant } from '../clipAppearance';
 import { createCanvasRenderer } from '../createCanvasRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
-import { type ClipStacking } from '../timelineRows';
+import { type ClipStacking, COMP_REGION_ALPHA } from '../timelineRows';
 
 type DrawClipMock = (
     ctx: CanvasRenderingContext2D,
@@ -502,10 +512,9 @@ describe('createCanvasRenderer', () => {
             expect(Math.max(...boxes.map((box) => box.bottom))).toBeLessThanOrEqual(40 + height);
             expect(boxes.every((box) => box.bottom > box.top)).toBe(true);
             const named = fillTextLog.filter((entry) => entry.text.startsWith('Take '));
-            // A name shows where its row holds it and starts under the 18 px the clip's name takes.
-            const rowHeight = Math.min(16, (height - 2) / count);
-            const shown = takes.filter((_take, index) => rowHeight >= 14 && height - rowHeight * (index + 1) - 2 >= 18);
-            expect(named).toHaveLength(shown.length);
+            // Takes share the lane under the 18 px of the clip's name; a name needs 14 px.
+            const rowHeight = Math.min(16, Math.max(6, height - 20) / count);
+            expect(named).toHaveLength(rowHeight >= 14 ? count : 0);
         });
     });
 
@@ -566,6 +575,171 @@ describe('createCanvasRenderer', () => {
         renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
 
         expect(strokes).toEqual([{ lineWidth: 1, w: 0, h: 14 }]);
+    });
+
+    const takes_of = (count: number, selected = false) =>
+        Array.from({ length: count }, (_unused, index) => ({
+            id: `take-${index}`,
+            name: `Take ${index}`,
+            startBeat: 0,
+            endBeat: 4,
+            selected,
+        }));
+
+    /** Every box stroked, to the outer edges of its line, and every take fill, with the alpha of each. */
+    const recordTakes = () => {
+        const borders: { top: number; bottom: number; width: number; ink: string; alpha: number }[] = [];
+        const fills: { ink: string; alpha: number; h: number }[] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((_x, y, _w, h) => {
+            const half = ctx.lineWidth / 2;
+            borders.push({
+                top: y - half,
+                bottom: y + h + half,
+                width: ctx.lineWidth,
+                ink: String(ctx.strokeStyle),
+                alpha: ctx.globalAlpha,
+            });
+        });
+        vi.mocked(ctx.fillRect).mockImplementation((_x, _y, _w, h) => {
+            fills.push({ ink: String(ctx.fillStyle), alpha: ctx.globalAlpha, h });
+        });
+        return { borders, fills };
+    };
+
+    describe.each([18.75, 25, 40, 64])('the place of takes on a %s px lane', (height) => {
+        it.each([1, 2, 3, 6])('keeps %d takes under the clip name where 6 px are left for them', (count) => {
+            takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(count), activeCompRegions: [] }] };
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const { borders } = recordTakes();
+
+            renderer.render(
+                createTestModel({
+                    tracks: [createTestTrack({ id: 't0', index: 0 }), createTestTrack({ id: 't1', index: 1, height })],
+                })
+            );
+
+            expect(borders).toHaveLength(count);
+            // The name's band ends 18 px down the lane, which starts 40 px down. Boxes land on whole pixels.
+            const highest = height - 20 >= 6 ? 40 + 18 : 40 + height - 8;
+            expect(Math.min(...borders.map((box) => box.top))).toBeGreaterThanOrEqual(highest - 0.5);
+            expect(Math.max(...borders.map((box) => box.bottom))).toBeLessThanOrEqual(40 + height - 1);
+        });
+    });
+
+    it('names all of three takes on a 64 px lane', () => {
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(3), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        expect(fillTextLog.map((entry) => entry.text).filter((text) => text.startsWith('Take '))).toHaveLength(3);
+    });
+
+    it('draws the selected take with a line of 2 device px and the others of 1 at ratio 2', () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        const takes = [...takes_of(1, true), { ...takes_of(1)[0]!, id: 'other' }];
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { borders } = recordTakes();
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        expect(borders.map((box) => box.width * 2)).toEqual([2, 1]);
+    });
+
+    it('gives the hint to the next empty row when the first one holds takes', () => {
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't0', takes: takes_of(1), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({
+                tracks: [createTestTrack({ id: 't0', index: 0 }), createTestTrack({ id: 't1', index: 1 })],
+            })
+        );
+
+        const hints = fillTextLog.filter((entry) => entry.text.startsWith('Drop audio'));
+        expect(hints.map((entry) => entry.y)).toEqual([64]);
+    });
+
+    describe.each(['dark', 'light'] as const)('takes composited as drawn in the %s theme', (theme) => {
+        beforeEach(() => applyShippedTheme(theme));
+        afterEach(removeShippedTheme);
+
+        const rgbaOf = (css: string): Rgba => clampRgba(parseCssColor(css)!);
+
+        const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => {
+            const share = ink[3] * alpha;
+            const mix = (channel: 0 | 1 | 2) => ink[channel] * share + ground[channel] * (1 - share);
+            return [mix(0), mix(1), mix(2), 1];
+        };
+
+        const luminance = ([red, green, blue]: Rgba) => {
+            const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+        };
+
+        const contrast = (first: Rgba, second: Rgba) => {
+            const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+            return (high! + 0.05) / (low! + 0.05);
+        };
+
+        /** The lane, and every clip body a track can show, as each is composited over the lane. */
+        const grounds = (): Rgba[] => {
+            const palette = readTimelinePalette();
+            const lane = palette.lane.rgba;
+            const colours = [
+                ...new Set([...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS]),
+            ];
+            const looks = [false, true].flatMap((muted) =>
+                [false, true].flatMap((selected) => [false, true].map((ghost) => ({ muted, selected, ghost })))
+            );
+            const bodies = colours.flatMap((color) =>
+                looks.flatMap(({ muted, selected, ghost }) => {
+                    const ink = palette.clipInk(color, clipInkVariant(muted, selected));
+                    const alpha = clipFade(muted, ghost).body;
+                    return [ink.bodyTop, ink.bodyBottom].map((body) => over(body.rgba, alpha, lane));
+                })
+            );
+            return [lane, palette.folderLane.rgba, ...bodies];
+        };
+
+        it.each([
+            { state: 'selected', selected: true },
+            { state: 'unselected', selected: false },
+        ])('reads the outline and name of a $state take, under a comp region too', ({ selected }) => {
+            takeLaneMock.takeLanes = {
+                lanes: [{ trackId: 't1', takes: takes_of(1, selected), activeCompRegions: [] }],
+            };
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const { borders, fills } = recordTakes();
+
+            renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+            const palette = readTimelinePalette();
+            const line = borders[0]!;
+            const fill = fills.find((entry) => entry.h === 15 && entry.ink === palette.textPrimary.css)!;
+            const name = fillTextLog.find((entry) => entry.text === 'Take 0')!;
+            expect(fill.alpha).toBe(selected ? 0.2 : 0.03);
+
+            // A comp region is tinted over the take's box and line, and under its name.
+            const tints = [
+                (colour: Rgba) => colour,
+                (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
+            ];
+            for (const tint of tints) {
+                for (const ground of grounds()) {
+                    const drawnLine = over(rgbaOf(line.ink), line.alpha, ground);
+                    expect(contrast(tint(drawnLine), tint(ground))).toBeGreaterThanOrEqual(3);
+                    const behind = tint(over(rgbaOf(fill.ink), fill.alpha, ground));
+                    expect(contrast(rgbaOf(name.fillStyle), behind)).toBeGreaterThanOrEqual(4.5);
+                }
+            }
+        });
     });
 
     it('starts the next track row below the variation lanes of the track above, and draws lanes in that gap', () => {

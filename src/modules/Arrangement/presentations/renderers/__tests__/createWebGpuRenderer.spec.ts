@@ -23,7 +23,7 @@ import { drawClip } from '../clipDrawing';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { getPlayheadShape } from '../playheadShape';
-import { COMP_REGION_ALPHA, TAKE_BORDER_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
+import { COMP_REGION_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
@@ -2950,27 +2950,59 @@ describe('createWebGpuRenderer frame composition', () => {
             mocks.takeLanes = { lanes: [] };
         });
 
+        /** Take fills and selected outlines are in the primary ink, other outlines in the secondary. */
+        const take_quads = (rects: DecodedRect[]) => {
+            const { textPrimary, textSecondary } = readTimelinePalette();
+            return [...rects_in(rects, textPrimary.rgba), ...rects_in(rects, textSecondary.rgba)];
+        };
+
+        /** A take's fill, then its four solid lines. */
+        const slot = (left: number, right: number, top: number, height: number, selected: boolean, line: number) => {
+            const bottom = top + height;
+            return [
+                [left, top, right, bottom, selected ? TAKE_FILL_ALPHA.selected : TAKE_FILL_ALPHA.unselected],
+                [left, top, right, top + line, 1],
+                [left, bottom - line, right, bottom, 1],
+                [left, top, left + line, bottom, 1],
+                [right - line, top, right, bottom, 1],
+            ];
+        };
+
         it('stacks named takes up from the foot of the row, the selected one more opaque', async () => {
             mocks.takeLanes = { lanes: [lane_on('t')] };
 
             const { handles, rects } = await render(tracks(), 160);
 
             // Takes are 15 px tall in 16 px slots, the first 2 px above the foot of the row.
-            const slot = (left: number, right: number, top: number, state: 'selected' | 'unselected') => {
-                const bottom = top + 15;
-                const border = TAKE_BORDER_ALPHA[state];
-                return [
-                    [left, top, right, bottom, TAKE_FILL_ALPHA[state]],
-                    [left, top, right, top + 1, border],
-                    [left, bottom - 1, right, bottom, border],
-                    [left, top, left + 1, bottom, border],
-                    [right - 1, top, right, bottom, border],
-                ];
-            };
-            const drawn = rects_in(rects, readTimelinePalette().textPrimary.rgba);
-            expect(drawn.map(box_of)).toEqual([...slot(50, 150, 94, 'selected'), ...slot(150, 250, 78, 'unselected')]);
+            const { textPrimary, textSecondary } = readTimelinePalette();
+            const primary = rects_in(rects, textPrimary.rgba).map(box_of);
+            expect(primary).toEqual([...slot(50, 150, 94, 15, true, 1), slot(150, 250, 78, 15, false, 1)[0]]);
+            expect(rects_in(rects, textSecondary.rgba).map(box_of)).toEqual(slot(150, 250, 78, 15, false, 1).slice(1));
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
+        });
+
+        it('draws the selected take with a line of 2 device px and the others of 1 at ratio 2', async () => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+
+            const { rects } = await render(tracks(), 320);
+
+            const { textPrimary, textSecondary } = readTimelinePalette();
+            expect(rects_in(rects, textPrimary.rgba).map(box_of)).toEqual([
+                ...slot(100, 300, 188, 30, true, 2),
+                slot(300, 500, 156, 30, false, 1)[0],
+            ]);
+            expect(rects_in(rects, textSecondary.rgba).map(box_of)).toEqual(slot(300, 500, 156, 30, false, 1).slice(1));
+        });
+
+        it('gives the hint to the next empty row when the first one holds takes', async () => {
+            mocks.takeLanes = { lanes: [lane_on('above')] };
+
+            const { handles } = await render([track_of('above', 0, []), track_of('below', 1, [])], 96);
+
+            const texts = handles.labelFillText.mock.calls.map(([text]) => String(text));
+            expect(texts.filter((text) => text.startsWith('Drop audio'))).toHaveLength(1);
         });
 
         describe.each([25, 40, 80])('on a %d px lane', (height) => {
@@ -2984,18 +3016,15 @@ describe('createWebGpuRenderer frame composition', () => {
                 );
 
                 // A fill and four border lines a take, on a lane that starts below a 48 px track.
-                const drawn = rects_in(rects, readTimelinePalette().textPrimary.rgba);
+                const drawn = take_quads(rects);
                 expect(drawn).toHaveLength(count * 5);
                 expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48);
                 expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
                 expect(drawn.every((rect) => rect.y2 > rect.y1)).toBe(true);
                 const named = handles.labelFillText.mock.calls.filter(([text]) => String(text).startsWith('Take '));
-                // A name shows where its row holds it and starts under the 18 px the clip's name takes.
-                const rowHeight = Math.min(16, (height - 2) / count);
-                const shown = takes.filter(
-                    (_take, index) => rowHeight >= 14 && height - rowHeight * (index + 1) - 2 >= 18
-                );
-                expect(named).toHaveLength(shown.length);
+                // Takes share the lane under the 18 px of the clip's name; a name needs 14 px.
+                const rowHeight = Math.min(16, Math.max(6, height - 20) / count);
+                expect(named).toHaveLength(rowHeight >= 14 ? count : 0);
             });
         });
 
@@ -3007,7 +3036,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
                 const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
 
-                const drawn = rects_in(rects, readTimelinePalette().textPrimary.rgba);
+                const drawn = take_quads(rects);
                 expect(drawn).toHaveLength(500);
                 // The decoded positions are rounded to a thousandth of a pixel.
                 const slack = 2e-3;
@@ -3906,8 +3935,8 @@ describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
         const marks = {
             'row line': rects_in(rects, palette.rowLine.rgba),
             'top line': rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba),
-            // The take's fill is the one quad with room to spare; the rest are its borders.
-            'take border': rects_in(rects, palette.textPrimary.rgba).slice(1),
+            // An unselected take's borders are in the secondary ink.
+            'take border': rects_in(rects, palette.textSecondary.rgba),
         };
         for (const [name, drawn] of Object.entries(marks)) {
             expect(drawn.length, name).toBeGreaterThan(0);
