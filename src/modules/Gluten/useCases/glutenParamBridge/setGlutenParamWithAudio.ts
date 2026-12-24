@@ -61,9 +61,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
 
     // Amount sets Threshold and Ratio along with it, so the panel moves them too.
     // Back at the saved Amount they show, and play, the saved ones.
-    const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue, {
-        transient: isTransient,
-    });
+    const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
     for (const { paramId, engine } of linked.writes) {
         if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
             setGlutenParam(deviceId, paramId, engine);
@@ -84,10 +82,11 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     }
 
     paramBatcher.cancel(compositeKey);
-    // A gesture that ends on the saved value commits nothing, so nothing else
-    // would take the engine back from the last preview.
+    // A gesture that ends where the project rests writes nothing, so the engine comes back from
+    // the last preview here. Writing an unsaved default would derive over the values that play.
     if (!linked.changesProject && linked.writes.length > 0) {
         previewParam(compositeKey, entry);
+        return;
     }
     void bridgeDeps.executeUserAppAction({
         type: 'setDeviceParameter',

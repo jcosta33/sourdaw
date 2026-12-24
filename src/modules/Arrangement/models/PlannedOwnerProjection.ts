@@ -2,6 +2,7 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
 import { projectDeviceChainAction } from './DeviceChainActionProjection';
 import { type PluginDescriptor } from './DeviceParameterTypes';
+import { isLinkedParameterReplayFor } from './LinkedParameterWrites';
 import { type PlannedDeviceWrite } from './PlannedDeviceWrite';
 import { type Device, createTrack } from './Track';
 
@@ -35,6 +36,7 @@ function deviceMatchesExpectation(device: Device, p: ParameterExpectation): bool
         (p.expectedDeviceType === undefined || device.type === p.expectedDeviceType) &&
         (p.expectedValuePresent === undefined || present === p.expectedValuePresent) &&
         (p.expectedValue === undefined || (present && device.parameterValues[p.paramId] === p.expectedValue)) &&
+        isLinkedParameterReplayFor(device.type, p.paramId, p.linkedValues ?? {}) &&
         Object.entries(p.linkedValues ?? {}).every(
             ([linkedId, entry]) => (device.parameterValues[linkedId] ?? null) === entry.expectedValue
         )

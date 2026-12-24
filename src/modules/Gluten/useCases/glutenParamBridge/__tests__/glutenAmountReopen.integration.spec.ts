@@ -227,6 +227,14 @@ function replayedNow(): [string, number][] {
     return orderDeviceParametersForReplay('gluten', savedParameters());
 }
 
+/** Lets the action a released gesture dispatched finish: it queues behind this one, which changes nothing. */
+async function settleActions(): Promise<void> {
+    await executeAppAction({
+        type: 'setDeviceParameter',
+        payload: { deviceId: DEVICE_ID, paramId: 'attack', value: 10, deleteParameter: true },
+    });
+}
+
 describe('Gluten Amount survives save and reopen', () => {
     beforeEach(() => {
         engineWrites.length = 0;
@@ -442,18 +450,39 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(opened), 6);
     });
 
-    it('shows and plays the saved values again when a drag returns to the default Amount', async () => {
-        placeSaved({ threshold: -12, ratio: 3 });
+    it.each<{ name: string; saved: Record<string, number>; shown: number[] }>([
+        { name: 'an older Threshold and Ratio', saved: { threshold: -12, ratio: 3 }, shown: [50, -12, 3] },
+        { name: 'nothing', saved: {}, shown: [50, -18, 4] },
+        { name: 'Amount at the default', saved: { amount: 50, threshold: -12, ratio: 3 }, shown: [50, -12, 3] },
+    ])('writes nothing when a released drag returns to the default over $name', async ({ saved, shown }) => {
+        placeSaved(saved);
         hydrateGlutenPatchFromProject(DEVICE_ID);
         const opened = replayedNow();
 
         setGlutenParamWithAudio(DEVICE_ID, 'amount', 20, true);
         await nextFrame();
         setGlutenParamWithAudio(DEVICE_ID, 'amount', 50, true);
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 50);
         await nextFrame();
+        await settleActions();
 
-        expect(panelSettings()).toEqual([50, -12, 3]);
+        expect(savedParameters()).toEqual(saved);
+        expect(captureUndoHistory().past).toEqual([]);
+        expect(panelSettings()).toEqual(shown);
         expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(opened), 6);
+    });
+
+    it('saves all three in one undo step when a released drag ends elsewhere', async () => {
+        placeSaved({ threshold: -12, ratio: 3 });
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 20, true);
+        await nextFrame();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await settleActions();
+
+        expect(savedSettings()).toEqual([90, -36.5, 2 + 6 * 0.9]);
+        await undo();
+        expect(savedParameters()).toEqual({ threshold: -12, ratio: 3 });
     });
 
     it('lets no queued preview overwrite what undo restored', async () => {

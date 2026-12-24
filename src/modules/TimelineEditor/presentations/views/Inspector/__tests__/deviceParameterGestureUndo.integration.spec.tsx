@@ -201,6 +201,13 @@ const compressor: Device = {
     bypassed: false,
     parameterValues: { 'comp-threshold': -20, 'comp-ratio': 4 },
 };
+const GLUTEN_ID = 'gluten-1';
+function placeGluten(parameterValues: Record<string, number>): void {
+    const gluten: Device = { id: GLUTEN_ID, name: 'Gluten', type: 'gluten', bypassed: false, parameterValues };
+    installEngineDevice(gluten);
+    trackStore.set({ tracks: [testTrack([gluten, compressor])], selectedTrackId: 'track-1', ghostClips: [] });
+    settlePendingProjectWritesAndCaptureRevision();
+}
 function values(deviceId = synth.id): Record<string, number> {
     const device = trackStore.value?.tracks[0]?.devices.find((candidate) => candidate.id === deviceId);
     if (!device) {
@@ -695,6 +702,45 @@ describe('Inspector continuous parameter gestures through real history', () => {
             expect(writes()).toEqual([25, 25, 25]);
         }
     );
+
+    it.each<{ name: string; saved: Record<string, number>; played: number[] }>([
+        { name: 'an older Threshold and Ratio', saved: { threshold: -12, ratio: 3 }, played: [50, -12, 3] },
+        { name: 'nothing', saved: {}, played: [50, -18, 4] },
+        { name: 'Amount at the default', saved: { amount: 50, threshold: -12, ratio: 3 }, played: [50, -12, 3] },
+    ])('writes nothing when an Amount drag returns to the default over $name', async ({ saved, played }) => {
+        placeGluten(saved);
+        render(<Control deviceId={GLUTEN_ID} paramId="amount" />);
+        const control = screen.getByRole('slider', { name: 'Amount' });
+
+        beginKnob(control);
+        moveKnob(145, control);
+        moveKnob(100, control);
+        endKnob(control);
+        await executeUserAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: compressor.id, paramId: 'comp-ratio', value: 4 },
+        });
+
+        expect(values(GLUTEN_ID)).toEqual(saved);
+        expect(depth()).toBe(0);
+        expect(engineWrites.slice(-3).map((write) => write.value)).toEqual(played);
+        expect(control).toHaveAttribute('aria-valuenow', '50');
+    });
+
+    it('saves Amount with Threshold and Ratio in one undo step when the drag ends elsewhere', async () => {
+        placeGluten({ threshold: -12, ratio: 3 });
+        render(<Control deviceId={GLUTEN_ID} paramId="amount" />);
+        const control = screen.getByRole('slider', { name: 'Amount' });
+
+        beginKnob(control);
+        moveKnob(145, control);
+        endKnob(control);
+
+        await waitFor(() => expect(depth()).toBe(1));
+        expect(Object.keys(values(GLUTEN_ID)).sort()).toEqual(['amount', 'ratio', 'threshold']);
+        await act(() => undo());
+        expect(values(GLUTEN_ID)).toEqual({ threshold: -12, ratio: 3 });
+    });
 
     it('refuses an unmounted preview without committing a ghost edit', async () => {
         const view = render(<Control />);

@@ -113,6 +113,11 @@ function isSavedValue(value: unknown): boolean {
     return value === null || Number.isFinite(value);
 }
 
+/** A replay arrives from outside, so an entry's shape is checked before anything reads it. */
+function isReplayEntry(entry: unknown): boolean {
+    return typeof entry === 'object' && entry !== null && 'value' in entry && isSavedValue(entry.value);
+}
+
 /** Whether a replay names only values `paramId` sets on this device, each a number or an absence. */
 export function isLinkedParameterReplayFor(
     deviceType: string,
@@ -120,7 +125,7 @@ export function isLinkedParameterReplayFor(
     replay: LinkedParameterReplay
 ): boolean {
     const linkedIds = new Set(Object.keys(linkedDeviceParameterValues(deviceType, paramId, 0)));
-    return Object.entries(replay).every(([linkedId, entry]) => linkedIds.has(linkedId) && isSavedValue(entry.value));
+    return Object.entries(replay).every(([linkedId, entry]) => linkedIds.has(linkedId) && isReplayEntry(entry));
 }
 
 /** A prior sibling of a replayed group, projected as its replay will write it. */

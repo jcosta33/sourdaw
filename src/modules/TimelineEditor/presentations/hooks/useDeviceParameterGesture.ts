@@ -17,6 +17,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { createDeviceAutomationTargetId } from '#/utils/automationDeviceTarget';
+import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type DeviceParameterView as DeviceParameter } from '../../models/PluginDescriptorViewTypes';
@@ -271,7 +272,20 @@ function handleKnobChange(
     if (isTransient) {
         return;
     }
+    if (leavesUnsavedSourceAtDefault(gesture, nextValue)) {
+        settleGesture(context);
+        return;
+    }
     commitGesture(context, gesture, nextValue);
+}
+
+/**
+ * Nothing is saved for a parameter that sets others along, and the gesture ends
+ * at its default: writing that would derive over the values that play.
+ */
+function leavesUnsavedSourceAtDefault(gesture: ParameterGesture, value: number): boolean {
+    const linked = linkedDeviceParameterValues(gesture.deviceType, gesture.paramId, value);
+    return !gesture.valuePresent && value === gesture.defaultValue && Object.keys(linked).length > 0;
 }
 
 function commitGesture(context: GestureContext, gesture: ParameterGesture, nextValue: number): void {

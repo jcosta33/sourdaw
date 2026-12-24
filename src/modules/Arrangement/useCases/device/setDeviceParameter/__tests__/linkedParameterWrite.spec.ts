@@ -189,6 +189,7 @@ describe('a parameter that sets others along with it', () => {
         ['an expectation that is not finite', 'amount', { threshold: { value: -12, expectedValue: Number.NaN } }],
         ['a value that is text', 'amount', { threshold: { value: '-12' as unknown as number, expectedValue: -18 } }],
         ['values along a parameter that sets none', 'threshold', { ratio: { value: 2, expectedValue: 4 } }],
+        ['an entry that is null', 'amount', JSON.parse('{"threshold":null}')],
     ])('refuses a write carrying %s', (_name, paramId, linkedValues) => {
         const action = setAmount(90);
         action.payload.paramId = paramId;
@@ -247,4 +248,15 @@ describe('a parameter that sets others along with it', () => {
             expect(after.devices[0]?.parameterValues).toEqual(projected);
         }
     );
+
+    it('refuses, after a prior sibling with a null entry, without throwing', () => {
+        const prior = setAmount(90);
+        prior.payload.linkedValues = JSON.parse('{"threshold":null}');
+        const next = setAmount(80);
+        next.payload.expectedTrackId = 't1';
+
+        const context = { actions: [prior, next], actionIndex: 1 };
+
+        expect(() => handleSetDeviceParameter.validate?.(next, context)).not.toThrow();
+    });
 });
