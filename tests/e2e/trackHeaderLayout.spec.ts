@@ -1046,15 +1046,24 @@ for (const scale of [100, 125]) {
     });
 }
 
-/** A click in the middle of the name's place selects the row, whether or not the pointer drew its keys first. */
-async function expectNameAreaSelects(page: Page, app: FrameLocator, row: Locator, other: Locator): Promise<void> {
-    for (const hovered of [false, true]) {
+/**
+ * A click in the middle of the name's place selects the row. The place is measured with the pointer on the row,
+ * and in a narrow column also at rest: there nothing the pointer draws may stand where the name was.
+ */
+async function expectNameAreaSelects(
+    page: Page,
+    app: FrameLocator,
+    row: Locator,
+    other: Locator,
+    measured: readonly ('at rest' | 'pointed at')[]
+): Promise<void> {
+    for (const when of measured) {
         await other.click({ position: { x: 8, y: 8 } });
         await leaveTrackList(app);
         await row.scrollIntoViewIfNeeded();
         await pointAway(app);
         await expect(row).toHaveAttribute('aria-selected', 'false');
-        if (hovered) {
+        if (when === 'pointed at') {
             await row.hover({ position: { x: 4, y: 8 } });
         }
         const area = await row.locator('.track-row-name').boundingBox();
@@ -1259,7 +1268,8 @@ for (const scale of [100, 125]) {
         const audioEdges = await expectHoveredRow(audio, AUDIO_NAME);
         expect(await expectHoveredRow(midi, MIDI_NAME)).toEqual(audioEdges);
         await checkControlInteractions(page, app, audio, midi);
-        await expectNameAreaSelects(page, app, audio, midi);
+        // At this width the joining keys take the end of the name's place, so only the pointed-at place is the name's.
+        await expectNameAreaSelects(page, app, audio, midi, ['pointed at']);
         await expectSpacePlaysAfterRowMenu(page, app, audio);
         const widthAt220 = await layoutWidth();
 
@@ -1291,7 +1301,7 @@ for (const scale of [100, 125]) {
         const resize = audio.getByRole('separator', { name: `Resize ${AUDIO_NAME} height` });
         await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT));
         await expectOneLineRowBesideScrollbar(page, app, audio, midi);
-        await expectNameAreaSelects(page, app, audio, midi);
+        await expectNameAreaSelects(page, app, audio, midi, ['at rest', 'pointed at']);
         await expectVariationKeyByKeyboard(page, app, audio);
         await expectWholeRowAcrossWidths(page, app, scale, audio);
 
