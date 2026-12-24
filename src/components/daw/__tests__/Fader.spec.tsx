@@ -104,7 +104,7 @@ describe('Fader', () => {
         expect(box).toHaveClass('flex', 'items-center', 'justify-center');
     });
 
->    it('keeps half a cap of room past each end of the travel, so the cap covers no neighbour', () => {
+    it('keeps half a cap of room past each end of the travel, so the cap covers no neighbour', () => {
         render(<Fader value={0} onChange={vi.fn()} height={100} />);
         const face = screen.getByRole('slider').querySelector('[data-role="fader-cap"] > div');
 
