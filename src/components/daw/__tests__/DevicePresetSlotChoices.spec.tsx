@@ -84,6 +84,16 @@ describe('DevicePresetSlot with choices', () => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
+    it('asks for a list at least as wide as the box: the name button and the two keys and padding beside it', () => {
+        render(<DevicePresetSlot name="Pattern A1" choices={choices()} {...keys()} />);
+        openList();
+
+        expect(screen.getByRole('menu')).toHaveClass(
+            'min-w-[max(10rem,calc(var(--radix-dropdown-menu-trigger-width)+56px))]'
+        );
+        expect(screen.getByRole('menu')).toHaveAttribute('data-align', 'start');
+    });
+
     it('keeps both step keys working beside the name', () => {
         const stepKeys = keys();
         render(<DevicePresetSlot name="Pattern A1" choices={choices()} {...stepKeys} />);

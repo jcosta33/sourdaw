@@ -451,6 +451,12 @@ describe('FloatingDevicePanel device window row', () => {
         expect(scroller('actions')).not.toContainElement(close);
     });
 
+    it.each(['preset', 'actions'] as const)('scrolls the %s slot without drawing a scrollbar', (slot) => {
+        openEditor();
+
+        expect(scroller(slot)).toHaveClass('overflow-y-auto', 'scrollbar-none!');
+    });
+
     it('moves the window from the move control behind the row and not from a slot control', () => {
         mockWorkspaceSize();
         const dialog = openEditor();
@@ -537,6 +543,20 @@ describe('FloatingDevicePanel window edge', () => {
         expect(dialog).toHaveClass('daw-floating-surface');
         expect(Array.from(dialog.classList).filter((name) => /(^|:)border(-|$)/.test(name))).toEqual([]);
     });
+
+    it.each(['width', 'height'])(
+        "draws the %s handle's focus ring inside it, where the window cannot clip it",
+        (axis) => {
+            renderWindow(<p>Body</p>, 'var(--color-device-gluten)');
+
+            const handle = screen.getByRole('separator', { name: `Resize Gluten ${axis}` });
+            expect(handle).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
+            // Forced colours would paint its transparent border as a bar along the window's edge.
+            expect(handle).toHaveClass('forced-colors:border-[Canvas]');
+            // A border in transition there is painted in the text colour, and the line stays when it ends.
+            expect(handle).toHaveClass('transition-colors', 'forced-colors:transition-none');
+        }
+    );
 });
 
 describe('FloatingDevicePanel window slots', () => {

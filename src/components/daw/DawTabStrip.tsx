@@ -385,7 +385,8 @@ export const DawTabStrip = <TId extends string>({
                     aria-label={label}
                     style={edgeMaskStyle({ canScrollLeft, canScrollRight }, fadePx)}
                     className={cn(
-                        'flex gap-0.5 overflow-x-auto scrollbar-none',
+                        // Important, because main.css styles every scrollbar outside the layers, over any plain utility.
+                        'flex gap-0.5 overflow-x-auto scrollbar-none!',
                         // A frame with an inner edge of its own says how far in the end tabs stand.
                         size === 'panel' && 'px-[var(--daw-tab-strip-side-padding,8px)]',
                         scrollPaddingClassName(size),

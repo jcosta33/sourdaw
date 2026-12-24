@@ -5,6 +5,7 @@ import { Play, Square } from 'lucide-react';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
 import { PadMixer } from '../../components/PadMixer';
 import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
@@ -26,7 +27,12 @@ function StepReadout({ deviceId, stepCount }: { deviceId: string; stepCount: num
     const currentStep = useToasterPlayhead(deviceId);
     const isInPattern = currentStep >= 0 && currentStep < stepCount;
     return (
-        <Row align="baseline" className="shrink-0 gap-1.5" data-testid="toaster-step-readout">
+        // In a narrow window the readout takes the row's spare room, so it and To timeline end on the shared edge.
+        <Row
+            align="baseline"
+            className="shrink-0 gap-1.5 @max-[384px]:ml-auto @min-[384px]:mr-1.5"
+            data-testid="toaster-step-readout"
+        >
             <span className="text-[11px] text-text-tertiary">Step</span>
             <span className="w-[18px] text-right font-mono text-xs text-text-primary tabular-nums">
                 {isInPattern ? currentStep + 1 : '—'}
@@ -38,8 +44,14 @@ function StepReadout({ deviceId, stepCount }: { deviceId: string; stepCount: num
 /** Bake, groove and morph problems share one line in the tool row, so nothing below them moves. */
 function MessageLine({ panel }: PanelSectionProps): ReactElement {
     const message = [panel.morphFailure, panel.grooveProblem, panel.bakeNotice].filter(Boolean).join(' ');
+    // In a narrow window an empty line gives its gap up to the keys, and a message takes a row of its own.
     return (
-        <div className="min-w-0 flex-1">
+        <div
+            className={cn(
+                'min-w-0 flex-1',
+                message === '' ? '@max-[384px]:hidden' : '@max-[384px]:order-last @max-[384px]:basis-full'
+            )}
+        >
             {message === '' ? null : (
                 <p role="alert" className="truncate text-[11px] text-state-danger" title={message}>
                     {message}
@@ -54,7 +66,7 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
     const pattern = panel.activePattern;
     const stepCount = pattern ? pattern.stepsPerBar * pattern.bars : 0;
     return (
-        <Row align="center" className="min-h-7 flex-wrap gap-2.5">
+        <Row align="center" className="min-h-7 flex-wrap gap-2 @min-[384px]:gap-2.5">
             <Button
                 type="button"
                 size="panel"

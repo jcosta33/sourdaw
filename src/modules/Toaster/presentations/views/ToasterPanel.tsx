@@ -22,9 +22,7 @@ function NoPadsFallback({ panel }: { panel: ToasterPanelModel }): ReactElement {
                 <Row justify="center" className="min-h-0 flex-1 text-center">
                     <Stack gap={2}>
                         <div className="text-xs font-[450] text-text-primary">This kit has no pads</div>
-                        <div className="text-[11px] text-text-tertiary">
-                            Load a kit from the shelf to restore the pad bay.
-                        </div>
+                        <div className="text-[11px] text-text-tertiary">Choose one from Kits to get playing.</div>
                     </Stack>
                 </Row>
             )}

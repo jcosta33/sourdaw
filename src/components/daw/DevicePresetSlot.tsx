@@ -35,6 +35,9 @@ type DevicePresetSlotProps = ClosedProps<{
     choices?: DevicePresetSlotChoices;
 }>;
 
+/** From the box's left edge to the name button: its padding and the previous key. */
+const NAME_INSET_PX = 28;
+
 const KEY_CLASS_NAME =
     'grid h-6 w-[26px] shrink-0 place-items-center rounded-micro text-text-tertiary hover:text-text-primary';
 
@@ -80,7 +83,12 @@ const ChoiceName = ({
                     <SlotName name={name} id={nameId} />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent>
+            {/* The list stands on the box's left edge and is at least as wide as the box. */}
+            <DropdownMenuContent
+                align="start"
+                alignOffset={-NAME_INSET_PX}
+                className="min-w-[max(10rem,calc(var(--radix-dropdown-menu-trigger-width)+56px))]"
+            >
                 <DropdownMenuRadioGroup value={choices.chosenId} onValueChange={choices.onChoose}>
                     {choices.items.map((item) => (
                         <DropdownMenuRadioItem key={item.id} value={item.id}>

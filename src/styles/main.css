@@ -293,6 +293,36 @@
     );
 }
 
+/* What stands under a device window's title row: its tab row and body. In a window 240px high or more this is
+   not a box at all. In a lower one (238px inside its borders) it scrolls, so that the tab row scrolls away and
+   leaves the content the whole area. Without a tab row there is nothing to scroll away and it stays no box. */
+@layer utilities {
+    .device-window-below-title {
+        display: contents;
+    }
+
+    @container device-window (height < 238px) {
+        .device-window-below-title:has(> :first-child:not(:empty)) {
+            display: block;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-width: none !important;
+        }
+
+        /* The body is as high as the whole area, less the margin it keeps clear of the height handle. */
+        .device-window-below-title:has(> :first-child:not(:empty)) > :last-child {
+            height: calc(100% - 5px);
+        }
+
+        /* A panel's scroller hands the wheel and touch on at its edges, which is the way back to the tabs. */
+        .device-window-below-title:has(> :first-child:not(:empty)) * {
+            overscroll-behavior-y: auto !important;
+        }
+    }
+}
+
 @utility daw-seam {
     background: var(--color-border-soft);
 }
@@ -300,10 +330,16 @@
 /* A cut groove, 2px thick: `x` lies level with its light side below, `y` stands with it on the right. */
 @utility daw-groove-x {
     background: linear-gradient(180deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
 }
 
 @utility daw-groove-y {
     background: linear-gradient(90deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
 }
 
 @utility daw-scrollbar-thumb {
