@@ -3,6 +3,7 @@ import { type ReactElement, useRef, useState } from 'react';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
+import { padColorStyle } from '#/utils/UI/padColors';
 
 import {
     type DrumEngineType,
@@ -188,10 +189,19 @@ export const StepSequencer = ({
                     }
 
                     return (
-                        <Row align="end" gap={2} className="mb-1" key={track.padIndex}>
+                        <Row
+                            align="end"
+                            gap={2}
+                            className="pad-tint mb-1"
+                            key={track.padIndex}
+                            style={padColorStyle(pad.color)}
+                        >
                             <Row gap={2} shrink={false} className="toaster-step-label h-8 w-[88px] rounded-[14px] px-2">
-                                <div className="size-2 rounded-full" style={{ backgroundColor: pad.color }} />
-                                <span className="truncate text-[9px] font-medium" style={{ color: `${pad.color}dd` }}>
+                                <div className="size-2 rounded-full" style={{ backgroundColor: 'var(--pad-line)' }} />
+                                <span
+                                    className="truncate text-[9px] font-medium"
+                                    style={{ color: 'color-mix(in srgb, var(--pad-line) 87%, transparent)' }}
+                                >
                                     {pad.name}
                                 </span>
                             </Row>
@@ -290,11 +300,12 @@ export const StepSequencer = ({
                                                     className="absolute bottom-[2px] left-[2px] right-[2px] rounded-[7px] transition-all"
                                                     style={{
                                                         height: `${step.velocity * 100}%`,
-                                                        background: `linear-gradient(180deg, ${pad.color}, ${pad.color}aa)`,
+                                                        background:
+                                                            'linear-gradient(180deg, var(--pad-line), color-mix(in srgb, var(--pad-line) 67%, transparent))',
                                                         opacity: 0.92,
                                                         boxShadow: isCurrent
-                                                            ? `0 0 10px ${pad.color}88`
-                                                            : `0 0 6px ${pad.color}44`,
+                                                            ? '0 0 10px color-mix(in srgb, var(--pad-line) 53%, transparent)'
+                                                            : '0 0 6px color-mix(in srgb, var(--pad-line) 27%, transparent)',
                                                     }}
                                                 />
                                             ) : null}

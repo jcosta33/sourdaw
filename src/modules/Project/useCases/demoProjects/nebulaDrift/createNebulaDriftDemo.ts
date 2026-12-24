@@ -10,7 +10,7 @@
  *
  * Toaster pads: MIDI is split into **section clips** (Intro / Build / Peak / Break / Outro); empty
  * sections are omitted. Notes use **clip-relative** beats and GM pitches `36 + padIndex`.
- * Toaster folder + pad tracks use **muted oklch** strip/clip colors (not the kit’s bright PAD_COLORS).
+ * Toaster folder + pad tracks use **muted oklch** strip/clip colors (not the kit’s PAD_COLORS).
  */
 import { assertReleaseAdmittedDevices } from '#/infra/release/deviceReleaseAdmission';
 import { createTrack, projectTrackToLiveStrip, restoreMarkerSnapshot } from '#/modules/Arrangement/useCases';
@@ -109,7 +109,7 @@ const S = {
     end: TB,
 } as const;
 
-/** Muted pad / clip tints for the Toaster (low chroma; avoids bright default PAD_COLORS). */
+/** Muted pad / clip tints for the Toaster (low chroma, quieter than the default PAD_COLORS). */
 const NEBULA_TOASTER_PAD_COLORS: readonly string[] = Array.from({ length: 16 }, (_, index) => {
     const h = Math.round((index * 360) / 16);
     return `oklch(0.415 0.036 ${h})`;

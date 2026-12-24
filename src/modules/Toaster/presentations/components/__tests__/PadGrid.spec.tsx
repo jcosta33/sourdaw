@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
-import { type PadState } from '../../../models/ToasterKit';
+import { createDefaultKit, type PadState } from '../../../models/ToasterKit';
+import { fromToasterKitState, toToasterKitState } from '../../../models/ToasterKitState';
 import { PadGrid } from '../PadGrid';
 
 function makePad(index: number, overrides: Partial<PadState> = {}): PadState {
@@ -39,6 +40,24 @@ describe('PadGrid (Toaster)', () => {
         const pads = Array.from({ length: 8 }, (_, index) => makePad(index));
         render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
         expect(screen.getByText('P0')).toBeTruthy();
+    });
+
+    it('draws a saved former colour as its replacement and leaves the saved kit as it was', () => {
+        const kit = createDefaultKit();
+        const saved = toToasterKitState({
+            ...kit,
+            pads: kit.pads.map((pad) => (pad.id === 0 ? { ...pad, color: '#E06060' } : pad)),
+        });
+        const stored = structuredClone(saved);
+        const loaded = fromToasterKitState(saved);
+        render(<PadGrid pads={loaded.pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
+
+        const pad = screen.getByRole('button', { name: 'Trigger Kick' });
+        expect(pad.style.getPropertyValue('--pad')).toBe('#9d3c38');
+        expect(pad).toHaveClass('pad-tint');
+        expect(loaded.pads[0]?.color).toBe('#E06060');
+        expect(saved).toEqual(stored);
+        expect(toToasterKitState(loaded)).toEqual(stored);
     });
 
     it('should trigger a pad from the keyboard via Enter and Space', () => {

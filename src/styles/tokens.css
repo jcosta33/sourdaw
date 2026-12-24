@@ -249,6 +249,13 @@
     --color-switch-floor: #0b0a09;
     /* A key that is on: how much of its light its label keeps before the text colour takes over. */
     --key-label-tone: 90%;
+    /* A pad's colour is mixed before it is drawn: how much of it each step keeps, and toward what. */
+    --pad-line-share: 62%;
+    --pad-line-ink: #fff0d6;
+    --pad-body-top-share: 40%;
+    --pad-body-top-ground: #171412;
+    --pad-body-bottom-share: 27%;
+    --pad-body-bottom-ground: #110f0e;
 
     /* Radii */
     --radius-micro: 2px;
@@ -564,4 +571,9 @@
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
+    --pad-line-ink: #2a1a0e;
+    --pad-body-top-share: 36%;
+    --pad-body-top-ground: #d3cec7;
+    --pad-body-bottom-share: 25%;
+    --pad-body-bottom-ground: #c4beb6;
 }

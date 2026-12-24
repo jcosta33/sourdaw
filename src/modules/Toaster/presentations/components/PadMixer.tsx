@@ -6,6 +6,7 @@ import { useEffect, useRef, type ReactElement } from 'react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Row, Stack } from '#/components/layout';
+import { padColorStyle } from '#/utils/UI/padColors';
 
 import { TOASTER_PAD_COUNT, type PadState } from '../../models/ToasterKit';
 
@@ -27,7 +28,13 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
     return (
         <Row align="stretch" gap={0.5} className="overflow-x-auto pb-1">
             {pads.slice(0, TOASTER_PAD_COUNT).map((pad, index) => (
-                <Stack align="center" shrink={false} className="w-[52px]" key={pad.id}>
+                <Stack
+                    align="center"
+                    shrink={false}
+                    className="pad-tint w-[52px]"
+                    key={pad.id}
+                    style={padColorStyle(pad.color)}
+                >
                     {/* Volume fader track */}
                     <div
                         className="w-3 rounded-full relative cursor-ns-resize mb-0.5"
@@ -90,7 +97,7 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                             className="absolute bottom-0 w-full rounded-full transition-[height] duration-75"
                             style={{
                                 height: `${pad.volume * 100}%`,
-                                backgroundColor: pad.muted ? 'rgba(255,255,255,0.1)' : pad.color,
+                                backgroundColor: pad.muted ? 'rgba(255,255,255,0.1)' : 'var(--pad-line)',
                                 opacity: pad.muted ? 0.3 : 0.6,
                             }}
                         />
@@ -116,7 +123,7 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                             style={{
                                 left: `${(pad.pan + 1) * 50}%`,
                                 transform: 'translateX(-50%)',
-                                backgroundColor: pad.color,
+                                backgroundColor: 'var(--pad-line)',
                                 opacity: 0.6,
                             }}
                         />
@@ -160,7 +167,7 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                     {/* Name */}
                     <span
                         className="text-[5px] leading-tight truncate w-full text-center"
-                        style={{ color: `${pad.color}88` }}
+                        style={{ color: 'color-mix(in srgb, var(--pad-line) 53%, transparent)' }}
                     >
                         {pad.name.slice(0, 5)}
                     </span>

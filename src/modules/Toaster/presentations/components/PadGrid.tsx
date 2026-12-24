@@ -3,6 +3,7 @@ import { type ReactElement, type RefObject, useEffect, useLayoutEffect, useRef, 
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { padColorStyle } from '#/utils/UI/padColors';
 
 import { TOASTER_PAD_COUNT, type PadState } from '../../models/ToasterKit';
 
@@ -133,7 +134,9 @@ export const PadGrid = ({
                 const activeColor = sixteenLevelsTarget ? (targetPad?.color ?? pad.color) : pad.color;
                 const isSelected = index === selectedIndex;
                 const isFlashing = flashingPads.has(index);
-                const baseGlow = isSelected ? `${activeColor}55` : `${activeColor}22`;
+                const baseGlow = isSelected
+                    ? 'color-mix(in srgb, var(--pad-line) 33%, transparent)'
+                    : 'color-mix(in srgb, var(--pad-line) 13%, transparent)';
                 const effectivePadName = targetPadName ?? pad.name;
                 const levelText = sixteenLevelsTarget ? getLevelText(sixteenLevelsTarget, index) : null;
                 const ariaLabel = sixteenLevelsTarget
@@ -147,19 +150,23 @@ export const PadGrid = ({
                         key={pad.id}
                         type="button"
                         data-testid={`toaster-pad-${index}`}
-                        className="relative min-h-[clamp(64px,18cqw,96px)] min-w-0 items-stretch rounded-[16px] border whitespace-normal transition-all select-none"
+                        className="pad-tint relative min-h-[clamp(64px,18cqw,96px)] min-w-0 items-stretch rounded-[16px] border whitespace-normal transition-all select-none"
                         aria-label={ariaLabel}
                         title={ariaLabel}
                         aria-pressed={sixteenLevelsTarget ? undefined : isSelected}
                         style={{
+                            ...padColorStyle(activeColor),
                             background: isFlashing
-                                ? `linear-gradient(180deg, ${activeColor}, rgba(255,255,255,0.16))`
-                                : `linear-gradient(180deg, ${activeColor}26, rgba(0,0,0,0.18))`,
-                            borderColor: isSelected && !sixteenLevelsTarget ? `${activeColor}88` : `${activeColor}33`,
+                                ? 'linear-gradient(180deg, var(--pad-line), rgba(255,255,255,0.16))'
+                                : 'linear-gradient(180deg, color-mix(in srgb, var(--pad-line) 15%, transparent), rgba(0,0,0,0.18))',
+                            borderColor:
+                                isSelected && !sixteenLevelsTarget
+                                    ? 'color-mix(in srgb, var(--pad-line) 53%, transparent)'
+                                    : 'color-mix(in srgb, var(--pad-line) 20%, transparent)',
                             boxShadow:
                                 isSelected && !sixteenLevelsTarget
                                     ? `inset 0 1px 0 rgba(255,255,255,0.12), 0 0 22px ${baseGlow}`
-                                    : `inset 0 1px 0 rgba(255,255,255,0.08), 0 0 12px ${activeColor}12`,
+                                    : 'inset 0 1px 0 rgba(255,255,255,0.08), 0 0 12px color-mix(in srgb, var(--pad-line) 7%, transparent)',
                             transform: isFlashing ? 'scale(0.97)' : 'scale(1)',
                         }}
                         onClick={(event) => {
@@ -230,7 +237,11 @@ export const PadGrid = ({
                                     <Stack gap={0.5} className="min-w-0 flex-1">
                                         <span
                                             className="min-w-0 flex-1 wrap-anywhere text-[11px] font-semibold leading-tight"
-                                            style={{ color: isFlashing ? '#fff' : `${activeColor}ee` }}
+                                            style={{
+                                                color: isFlashing
+                                                    ? '#fff'
+                                                    : 'color-mix(in srgb, var(--pad-line) 93%, transparent)',
+                                            }}
                                         >
                                             {levelText}
                                         </span>
@@ -241,7 +252,11 @@ export const PadGrid = ({
                                 ) : (
                                     <span
                                         className="min-w-0 flex-1 wrap-anywhere text-[11px] font-semibold leading-tight"
-                                        style={{ color: isFlashing ? '#fff' : `${activeColor}ee` }}
+                                        style={{
+                                            color: isFlashing
+                                                ? '#fff'
+                                                : 'color-mix(in srgb, var(--pad-line) 93%, transparent)',
+                                        }}
                                     >
                                         {pad.name}
                                     </span>
@@ -249,7 +264,7 @@ export const PadGrid = ({
                                 {!sixteenLevelsTarget && pad.chokeGroup > 0 ? (
                                     <span
                                         className="shrink-0 rounded-full border px-1 py-0.5 text-[8px] font-medium text-white/60"
-                                        style={{ borderColor: `${activeColor}55` }}
+                                        style={{ borderColor: 'color-mix(in srgb, var(--pad-line) 33%, transparent)' }}
                                     >
                                         C{pad.chokeGroup}
                                     </span>
@@ -296,7 +311,7 @@ export const PadGrid = ({
                                             width: sixteenLevelsTarget
                                                 ? `${Math.round(((index + 1) / TOASTER_PAD_COUNT) * 100)}%`
                                                 : `${Math.round(pad.volume * 100)}%`,
-                                            backgroundColor: activeColor,
+                                            backgroundColor: 'var(--pad-line)',
                                             opacity: isFlashing ? 1 : 0.85,
                                         }}
                                     />

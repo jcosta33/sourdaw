@@ -231,6 +231,13 @@
     box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
+/* The colours a pad is drawn in, from the `--pad` its element sets. */
+@utility pad-tint {
+    --pad-line: color-mix(in oklab, var(--pad) var(--pad-line-share), var(--pad-line-ink));
+    --pad-body-top: color-mix(in oklab, var(--pad) var(--pad-body-top-share), var(--pad-body-top-ground));
+    --pad-body-bottom: color-mix(in oklab, var(--pad) var(--pad-body-bottom-share), var(--pad-body-bottom-ground));
+}
+
 @utility daw-seam {
     background: var(--color-border-soft);
 }

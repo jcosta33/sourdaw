@@ -6,6 +6,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { cn } from '#/utils/Styles/cn';
+import { padColorStyle } from '#/utils/UI/padColors';
 
 import { type PadState } from '../../../models/ToasterKit';
 import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
@@ -132,11 +133,13 @@ export function SelectedPadIdentity({
             <Row
                 justify="center"
                 shrink={false}
-                className="size-12 rounded-[16px] border"
+                className="pad-tint size-12 rounded-[16px] border"
                 style={{
-                    background: `linear-gradient(180deg, ${selectedPad.color}33, rgba(0,0,0,0.18))`,
-                    borderColor: `${selectedPad.color}66`,
-                    boxShadow: `0 0 18px ${selectedPad.color}22`,
+                    ...padColorStyle(selectedPad.color),
+                    background:
+                        'linear-gradient(180deg, color-mix(in srgb, var(--pad-line) 20%, transparent), rgba(0,0,0,0.18))',
+                    borderColor: 'color-mix(in srgb, var(--pad-line) 40%, transparent)',
+                    boxShadow: '0 0 18px color-mix(in srgb, var(--pad-line) 13%, transparent)',
                 }}
             >
                 <span className="text-[11px] font-semibold text-white/82">{selectedPadIndex + 1}</span>
