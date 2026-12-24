@@ -39,7 +39,7 @@ describe('gateFor', () => {
     it('names the control by the label it is given', () => {
         const patch = patchWith({ topology: 'diode' });
 
-        expect(gateFor(patch, 'release', 'Let go').explanation).toMatch(/^Let go does not apply to the Diode/);
+        expect(gateFor(patch, 'release', 'Let go').explanation).toMatch(/^Let go comes from Recovery on Diode\./);
     });
 });
 
@@ -50,17 +50,9 @@ describe('cardNotice', () => {
 
     it.each([
         ['vca', null],
-        [
-            'opto',
-            'Knee and Release are inert here. Select VCA, or run VCA in Stage two, to use this. ' +
-                'Select VCA or FET, or run one of them in Stage two, to use this.',
-        ],
-        ['fet', 'Knee is inert here. Select VCA, or run VCA in Stage two, to use this.'],
-        [
-            'diode',
-            'Knee and Release are inert here. Select VCA, or run VCA in Stage two, to use this. ' +
-                'Select VCA or FET, or run one of them in Stage two, to use this.',
-        ],
+        ['opto', 'Knee and Release are inert here. Choose VCA to use them.'],
+        ['fet', 'Knee is inert here. Choose VCA to use it.'],
+        ['diode', 'Knee and Release are inert here. Choose VCA to use them.'],
     ] as const)('names what %s refuses and the way back', (topology, expected) => {
         expect(cardNotice(patchWith({ topology, blendAmount: 0 }), ENTRIES)).toBe(expected);
     });
@@ -68,9 +60,7 @@ describe('cardNotice', () => {
     it('drops a control a running Stage two can hear', () => {
         const patch = patchWith({ topology: 'diode', blendTopology: 'fet', blendAmount: 0.5 });
 
-        expect(cardNotice(patch, ENTRIES)).toBe(
-            'Knee is inert here. Select VCA, or run VCA in Stage two, to use this.'
-        );
+        expect(cardNotice(patch, ENTRIES)).toBe('Knee is inert here. Choose VCA to use it.');
     });
 });
 

@@ -115,7 +115,10 @@ export type GlutenTopologyGapParam =
           readonly paramKey: keyof GlutenPatch;
           readonly kind: 'structural';
           readonly layer: GlutenGapLayer;
-          readonly note: string;
+          /** What is going on, as one short sentence that names the control. */
+          readonly note: (controlLabel: string) => string;
+          /** How the remedy after `note` ends, where "to use it" reads wrong. */
+          readonly ending?: string;
       };
 
 export type GlutenTopologyGap = {
@@ -185,38 +188,46 @@ export const GLUTEN_TOPOLOGY_GAPS: readonly GlutenTopologyGap[] = [
                 paramKey: 'ratio',
                 kind: 'structural',
                 layer: 'set-param',
-                note: 'The modelled T4 cell sets its own ratio from how far the signal is over the threshold — about 3:1 rising toward 6:1, or a flat 10:1 in Limit. Compress / Limit in the Character section is the only ratio choice this topology has, the same way an LA-2A has no ratio control.',
+                // The modelled T4 cell takes its ratio from the excess over the threshold (`ratio_for_excess`):
+                // from 3:1 toward 6:1, or toward 10:1 in Limit. An LA-2A has no ratio control either.
+                note: () => 'Opto sets its own ratio, about 3:1 to 6:1, or 10:1 in Limit.',
+                ending: 'to set it yourself',
             },
             {
                 paramKey: 'attack',
                 kind: 'structural',
                 layer: 'set-param',
-                note: "The attack is the electroluminescent panel's rise time, fixed at about 10 ms. An opto compressor exposes no attack control because there is no component whose speed a knob could set.",
+                // `tau_attack`: the electroluminescent panel's rise time, with no component a knob could set.
+                note: (label) => `${label} is fixed at about 10 ms on Opto.`,
             },
             {
                 paramKey: 'release',
                 kind: 'structural',
                 layer: 'set-param',
-                note: "Release here is the CdS cell's own charge memory — roughly 60 ms, stretching toward 5 s the longer the cell has been working. Programme material sets it, not a knob.",
+                // The CdS cell's charge memory: about 60 ms, stretching toward 5 s the longer it has worked.
+                note: (label) => `${label} follows the signal on Opto, about 60 ms to 5 s.`,
             },
             {
                 paramKey: 'autoRelease',
                 kind: 'structural',
                 layer: 'set-param',
-                note: "This cell's release is already programme-dependent, so there is no fixed release time for an auto mode to take over.",
+                // There is no fixed release time here for an auto mode to take over.
+                note: (label) => `${label} has nothing to do, as Opto's release already follows the signal.`,
             },
             {
                 paramKey: 'knee',
                 kind: 'structural',
                 layer: 'set-param',
-                note: 'This topology has no static gain computer to put a knee on. Its curve comes from the ratio rising with excess, which is a soft knee that never stops widening.',
+                // No static gain computer to put a knee on: the ratio rising with the excess is the curve.
+                note: (label) => `Opto has no ${label} setting, as its ratio rises with level.`,
             },
             { paramKey: 'range', kind: 'unbuilt', layer: 'set-param' },
             {
                 paramKey: 'oversampling',
                 kind: 'structural',
                 layer: 'set-param',
-                note: 'The opto path applies its gain reduction as a plain multiply, with no waveshaper anywhere in it, so there is no aliasing for a higher internal rate to move.',
+                // The reduction is a plain multiply with no waveshaper, so there is no aliasing to move.
+                note: (label) => `${label} has no use on Opto, which has no saturation stage.`,
             },
         ],
         reason:
@@ -249,13 +260,16 @@ export const GLUTEN_TOPOLOGY_GAPS: readonly GlutenTopologyGap[] = [
                 paramKey: 'release',
                 kind: 'structural',
                 layer: 'set-param',
-                note: 'Recovery is this topology’s release control. `update_coeffs` recomputes the release coefficient from the Recovery position on every change and overwrites whatever Release last stored, so the five fixed times — 50, 100, 400, 800 and 1500 ms — are the whole range available. That is the 33609’s own five-position recovery switch.',
+                // `update_coeffs` recomputes the release from the Recovery position on every change and overwrites
+                // what Release last stored: 50, 100, 400, 800 or 1500 ms, as on the 33609's recovery switch.
+                note: (label) => `${label} comes from Recovery on Diode.`,
             },
             {
                 paramKey: 'autoRelease',
                 kind: 'structural',
                 layer: 'set-param',
-                note: 'Release is fixed by the Recovery position here, so there is no free release time for an auto mode to steer.',
+                // With the release fixed by Recovery there is no free time for an auto mode to steer.
+                note: (label) => `${label} has nothing to do, as Recovery sets Diode's release.`,
             },
             { paramKey: 'knee', kind: 'unbuilt', layer: 'set-param' },
             { paramKey: 'range', kind: 'unbuilt', layer: 'set-param' },
@@ -310,8 +324,8 @@ export type GlutenPatchStateGap = {
     readonly paramKey: keyof GlutenPatch;
     /** Whether this patch is in the state that makes the control a no-op. */
     readonly appliesTo: (patch: GlutenPatch) => boolean;
-    /** Why. Shown to the user, immediately before the remedy. */
-    readonly note: (patch: GlutenPatch) => string;
+    /** Why, as one short sentence that names the control. Shown to the user, immediately before the remedy. */
+    readonly note: (patch: GlutenPatch, controlLabel: string) => string;
     /** The move that brings the control back, as one imperative sentence. */
     readonly remedy: (patch: GlutenPatch) => string;
 };
@@ -336,9 +350,9 @@ function stageTwoCharacterGaps(): GlutenPatchStateGap[] {
         GLUTEN_TOPOLOGY_OWNED_CONTROLS[owner].map((paramKey) => ({
             paramKey,
             appliesTo: (patch: GlutenPatch) => patch.topology !== owner && glutenBlendStage(patch) === null,
-            note: () =>
-                `Stage two names ${GLUTEN_TOPOLOGY_LABELS[owner]} but is not running it — the second stage is ` +
-                'switched off while Stage 2 sits at 0%.',
+            // Named under Stage two but not running: the engine skips the second stage at 0%.
+            note: (_patch: GlutenPatch, label: string) =>
+                `${label} is for Stage two's ${GLUTEN_TOPOLOGY_LABELS[owner]}, which is at 0%.`,
             remedy: () => 'Raise Stage 2 above 0% to use this.',
         }))
     );
@@ -348,29 +362,29 @@ export const GLUTEN_PATCH_STATE_GAPS: readonly GlutenPatchStateGap[] = [
     {
         paramKey: 'stereoLink',
         appliesTo: (patch) => patch.stereoMode === 'dual-mono',
-        note: () =>
-            'Dual mono is an unlinked detector by definition, so `apply_detector_settings` forces the link to 0 ' +
-            'while it is selected.',
+        // Dual mono is an unlinked detector by definition: `apply_detector_settings` forces the link to 0.
+        note: (_patch, label) => `Dual mono keeps the two sides apart, so ${label} does nothing.`,
         remedy: () => 'Choose Stereo, Mid or Side to use Link.',
     },
     {
         paramKey: 'blendAmount',
         appliesTo: (patch) => patch.blendTopology === patch.topology,
-        note: (patch) =>
-            'Stage two only runs when its topology differs from the primary, and both are ' +
-            `${GLUTEN_TOPOLOGY_LABELS[patch.topology]}.`,
-        remedy: () => 'Pick a different topology in the Stage two section.',
+        // The engine runs the second stage only when its type differs from the first.
+        note: (patch, label) => `${label} does nothing while both are ${GLUTEN_TOPOLOGY_LABELS[patch.topology]}.`,
+        remedy: () => 'Choose another type under Stage two.',
     },
     {
         paramKey: 'scEqFreq',
         appliesTo: (patch) => patch.scEqGain === 0,
-        note: () => 'The detector’s bell is flat until EQ Gain leaves 0 dB, so there is no bell for this to centre.',
+        // A bell with no gain is flat, so it has no centre to move.
+        note: (_patch, label) => `${label} has nothing to shape while EQ Gain is 0 dB.`,
         remedy: () => 'Set EQ Gain first.',
     },
     {
         paramKey: 'scEqQ',
         appliesTo: (patch) => patch.scEqGain === 0,
-        note: () => 'The detector’s bell is flat until EQ Gain leaves 0 dB, so there is no bell for this to widen.',
+        // A bell with no gain is flat, so it has no width to change.
+        note: (_patch, label) => `${label} has nothing to shape while EQ Gain is 0 dB.`,
         remedy: () => 'Set EQ Gain first.',
     },
     ...stageTwoCharacterGaps(),
@@ -391,7 +405,10 @@ export type GlutenControlGate = {
     readonly isInert: boolean;
     /** `null` exactly when `isInert` is false. */
     readonly kind: GlutenControlGateKind | null;
-    /** A full sentence naming the reason and ending with the remedy, or null when the control is live. */
+    /**
+     * What is going on and then the remedy, in at most two short sentences and 130 characters, or null when
+     * the control is live.
+     */
     readonly explanation: string | null;
     /**
      * The move that brings this control back, as one imperative sentence.
@@ -406,6 +423,8 @@ export type GlutenControlGate = {
      * handled rather than asserted.
      */
     readonly remedy: string | null;
+    /** The types that hear a control the chosen type does not, so a card can offer one choice for several. */
+    readonly choices?: readonly GlutenTopology[];
 };
 
 const LIVE: GlutenControlGate = { isInert: false, kind: null, explanation: null, remedy: null };
@@ -464,62 +483,36 @@ function joinWithOr(labels: readonly string[]): string {
     return `${labels.slice(0, -1).join(', ')} or ${labels.at(-1) ?? ''}`;
 }
 
-/**
- * The move that brings a topology-gated control back.
- *
- * Every one of these rows has an escape and it is always the same shape —
- * select a topology that hears the parameter, or run one behind the primary in
- * Stage two, which `process_block` gives the same writes to. An earlier
- * revision put this clause only on the detector-routing rows, so twenty-one
- * explanations named the way out and twenty-four stopped at the diagnosis —
- * while `blendHearsIt` in this very file was already honouring the escape for
- * all of them, and `stage_two_makes_release_audible_on_diode` was already
- * measuring it.
- *
- * Which topologies help is *derived* rather than phrased generically, because
- * "run another topology in Stage two" is not true: Knee and Auto rel come back
- * only under the VCA, Release under the VCA or the FET, OS under the FET or the
- * diode. A remedy that sent a user to the wrong topology would be a new version
- * of the defect this PR exists to remove.
- */
-function remedyFor(paramKey: keyof GlutenPatch): string | null {
-    const helpers = topologiesThatHear(paramKey).map((topology) => GLUTEN_TOPOLOGY_LABELS[topology]);
-    // Unreachable on today's census — every censused parameter is heard by at
-    // least one topology — and deliberately handled rather than asserted,
-    // because the alternative is a control whose explanation ends mid-sentence.
-    // `glutenTopologyGating.spec.ts` proves the unreachability rather than
-    // leaving it as a claim here, so a future row with no live topology reds in
-    // the spec instead of silently dropping the clause.
-    if (helpers.length === 0) {
-        return null;
-    }
-    const list = joinWithOr(helpers);
-    return `Select ${list}, or run ${helpers.length > 1 ? 'one of them' : list} in Stage two, to use this.`;
+function chooseSentence(types: readonly GlutenTopology[], ending: string): string {
+    return `Choose ${joinWithOr(types.map((type) => GLUTEN_TOPOLOGY_LABELS[type]))} ${ending}.`;
 }
 
-function explain({
-    gap,
-    controlLabel,
-    primary,
-    blend,
-}: {
-    gap: GlutenTopologyGapParam;
-    controlLabel: string;
-    primary: GlutenTopology;
-    blend: GlutenTopology | null;
-}): string {
-    let where = `the ${GLUTEN_TOPOLOGY_LABELS[primary]} topology`;
-    if (blend !== null) {
-        where = `${where}, or to the ${GLUTEN_TOPOLOGY_LABELS[blend]} stage behind it`;
+/**
+ * The move that brings a topology-gated control back: choose a type that hears it.
+ *
+ * Running such a type under Stage two brings the control back as well (`process_block` gives it the same
+ * writes), but the short reason offers the one move. Which types help is derived from the census, because
+ * Knee and Auto rel come back only under the VCA, Release under the VCA or the FET, OS under the FET or
+ * the diode.
+ */
+function remedyFor(gap: GlutenTopologyGapParam): string | null {
+    const types = topologiesThatHear(gap.paramKey);
+    // Unreachable on today's census, which `glutenTopologyGating.spec.ts` proves; handled so that a
+    // future row with no live type cannot end an explanation mid-sentence.
+    if (types.length === 0) {
+        return null;
     }
+    return chooseSentence(types, (gap.kind === 'structural' ? gap.ending : undefined) ?? 'to use it');
+}
 
-    const remedy = remedyFor(gap.paramKey);
-    const tail = remedy === null ? '' : ` ${remedy}`;
+function explain(gap: GlutenTopologyGapParam, controlLabel: string, primary: GlutenTopology): string {
+    const whatIsGoingOn =
+        gap.kind === 'structural'
+            ? gap.note(controlLabel)
+            : `${controlLabel} isn't built for ${GLUTEN_TOPOLOGY_LABELS[primary]} yet.`;
+    const remedy = remedyFor(gap);
 
-    if (gap.kind === 'structural') {
-        return `${controlLabel} does not apply to ${where}. ${gap.note}${tail}`;
-    }
-    return `${controlLabel} is not implemented on ${where} yet, so this engine ignores it.${tail}`;
+    return remedy === null ? whatIsGoingOn : `${whatIsGoingOn} ${remedy}`;
 }
 
 export type GlutenControlGateInput = {
@@ -549,8 +542,9 @@ export function glutenControlGate({ patch, paramKey, controlLabel }: GlutenContr
         return {
             isInert: true,
             kind: primaryGap.kind,
-            explanation: explain({ gap: primaryGap, controlLabel, primary: patch.topology, blend }),
-            remedy: remedyFor(paramKey),
+            explanation: explain(primaryGap, controlLabel, patch.topology),
+            remedy: remedyFor(primaryGap),
+            choices: topologiesThatHear(paramKey),
         };
     }
 
@@ -560,7 +554,7 @@ export function glutenControlGate({ patch, paramKey, controlLabel }: GlutenContr
         return {
             isInert: true,
             kind: 'overridden',
-            explanation: `${controlLabel} does nothing on this patch. ${patchStateGap.note(patch)} ${remedy}`,
+            explanation: `${patchStateGap.note(patch, controlLabel)} ${remedy}`,
             remedy,
         };
     }
@@ -592,13 +586,12 @@ export function glutenStageTwoOptionGate({
         return LIVE;
     }
     const label = GLUTEN_TOPOLOGY_LABELS[option];
-    const remedy = 'Pick one of the other three, or change the primary topology.';
+    const remedy = 'Choose another, or change the primary.';
+    // `process_block` skips the second stage while its type matches the first.
     return {
         isInert: true,
         kind: 'overridden',
-        explanation:
-            `${label} is already the primary topology, and Stage two runs a second, different compressor behind ` +
-            `the first — \`process_block\` skips the blend entirely while the two match. ${remedy}`,
+        explanation: `${label} is already the primary type. ${remedy}`,
         remedy,
     };
 }
@@ -618,9 +611,8 @@ export type GlutenCardNoticeInput = {
  * information on the page. `title` stays as the per-control detail, because a
  * card line cannot carry seventeen separate reasons.
  *
- * Remedies are deduplicated rather than repeated: a Detector card with twelve
- * inert controls has one remedy between them, and printing it twelve times
- * would bury the control names that make the line worth reading.
+ * Remedies are not repeated: controls gated by type share one choice that brings
+ * them all back where there is one, and any other remedy is stated once.
  */
 export function glutenCardNotice({ labels, gates }: GlutenCardNoticeInput): string | null {
     const inert = gates
@@ -631,9 +623,21 @@ export function glutenCardNotice({ labels, gates }: GlutenCardNoticeInput): stri
     }
 
     const names = [...new Set(inert.map((entry) => entry.label))];
-    const remedies = [...new Set(inert.map((entry) => entry.gate.remedy).filter((remedy) => remedy !== null))];
     const verb = names.length === 1 ? 'is' : 'are';
-    return `${joinWithAnd(names)} ${verb} inert here. ${remedies.join(' ')}`.trim();
+    return `${joinWithAnd(names)} ${verb} inert here. ${cardRemedies(inert.map((entry) => entry.gate))}`.trim();
+}
+
+function cardRemedies(inert: readonly GlutenControlGate[]): string {
+    const typeGated = inert.filter((gate) => gate.choices !== undefined);
+    const shared = GLUTEN_TOPOLOGIES.filter((type) => typeGated.every((gate) => gate.choices?.includes(type)));
+    const isShared = typeGated.length > 1 && shared.length > 0;
+
+    const unshared = isShared ? inert.filter((gate) => gate.choices === undefined) : inert;
+    const remedies = [...new Set(unshared.map((gate) => gate.remedy).filter((remedy) => remedy !== null))];
+    if (isShared) {
+        remedies.unshift(chooseSentence(shared, 'to use them'));
+    }
+    return remedies.join(' ');
 }
 
 function joinWithAnd(labels: readonly string[]): string {

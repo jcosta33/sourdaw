@@ -437,7 +437,7 @@ describe('the Stage-two chooser shows the state its reason names', () => {
         }
         const own = stageTwo.getByRole('button', { name: 'Opto' });
         expect(own.getAttribute('aria-disabled')).toBe('true');
-        expect(own.getAttribute('title') ?? '').toContain('already the primary topology');
+        expect(own.getAttribute('title') ?? '').toContain('already the primary type');
     });
 });
 
@@ -451,12 +451,11 @@ describe('a refused control’s reason is readable without a pointer', () => {
         const reason = primary.getByText(/inert here/);
         expect(reason).toBeVisible();
         expect(reason).toHaveTextContent('Release');
-        expect(reason).toHaveTextContent('Select VCA');
+        expect(reason).toHaveTextContent('Choose VCA');
         // Knee stands under the curve and carries its reason itself, so the card does not repeat it.
         expect(reason).not.toHaveTextContent('Knee');
         const knee = within(screen.getByRole('region', { name: 'Curve' })).getByRole('slider', { name: 'Knee' });
-        expect(knee).toHaveAccessibleDescription(/Knee is not implemented on the Diode topology/);
-        expect(knee).toHaveAccessibleDescription(/Select VCA, or run VCA in Stage two, to use this\./);
+        expect(knee).toHaveAccessibleDescription("Knee isn't built for Diode yet. Choose VCA to use it.");
     });
 
     it('reads Auto on the Ratio knob Opto ignores, with the reason on the knob', () => {
@@ -465,7 +464,9 @@ describe('a refused control’s reason is readable without a pointer', () => {
         const ratio = knobFor('Ratio');
         expect(ratio).toHaveAttribute('aria-valuetext', 'Auto');
         expect(ratio).toHaveAttribute('aria-disabled', 'true');
-        expect(ratio).toHaveAccessibleDescription(/Ratio does not apply to the Opto topology/);
+        expect(ratio).toHaveAccessibleDescription(
+            'Opto sets its own ratio, about 3:1 to 6:1, or 10:1 in Limit. Choose VCA, FET or Diode to set it yourself.'
+        );
         expect(screen.queryByText('8.0:1')).toBeNull();
     });
 
