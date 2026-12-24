@@ -33,6 +33,40 @@ function notifyBatchConflict(
     notifyUser(describeAppActionRefusal(actionType, reason), 'warning');
 }
 
+type ExecuteAppActionBatchResult = Awaited<ReturnType<typeof executeAppActionBatch>>;
+
+function handleBatchResult(
+    primaryActionType: AppAction['type'] | undefined,
+    result: ExecuteAppActionBatchResult
+): void {
+    if (result.status === 'conflicted') {
+        notifyBatchConflict(primaryActionType, result.reason, result.blocked === true);
+        return;
+    }
+    if (result.status === 'rejected') {
+        notifyBatchConflict(primaryActionType, result.reason, false);
+        return;
+    }
+    if (result.status === 'failed' || result.status === 'ambiguous') {
+        throw new Error(result.reason || `Batch action ${result.status}`);
+    }
+}
+
+function handleBatchError(primaryActionType: AppAction['type'] | undefined, error: unknown): void {
+    if (!(error instanceof AppActionConflictError)) {
+        throw error;
+    }
+    if (error instanceof AppActionBlockedError) {
+        notifyBatchConflict(primaryActionType, error.reason, true);
+        return;
+    }
+    if (error instanceof AppActionAdmissionRefusedError) {
+        notifyBatchConflict(primaryActionType, undefined, false);
+        return;
+    }
+    notifyBatchConflict(primaryActionType, error.reason, false);
+}
+
 /**
  * Dispatch entry point for atomic multi-action batches triggered by a person from the UI.
  *
@@ -51,29 +85,8 @@ export async function executeUserAppActionBatch(
     }
     try {
         const result = await executeAppActionBatch(actions, batchOptions);
-        if (result.status === 'conflicted') {
-            notifyBatchConflict(primaryActionType, result.reason, result.blocked === true);
-            return;
-        }
-        if (result.status === 'rejected') {
-            notifyBatchConflict(primaryActionType, result.reason, false);
-            return;
-        }
-        if (result.status === 'failed' || result.status === 'ambiguous') {
-            throw new Error(result.reason || `Batch action ${result.status}`);
-        }
+        handleBatchResult(primaryActionType, result);
     } catch (error) {
-        if (!(error instanceof AppActionConflictError)) {
-            throw error;
-        }
-        if (error instanceof AppActionBlockedError) {
-            notifyBatchConflict(primaryActionType, error.reason, true);
-            return;
-        }
-        if (error instanceof AppActionAdmissionRefusedError) {
-            notifyBatchConflict(primaryActionType, undefined, false);
-            return;
-        }
-        notifyBatchConflict(primaryActionType, error.reason, false);
+        handleBatchError(primaryActionType, error);
     }
 }

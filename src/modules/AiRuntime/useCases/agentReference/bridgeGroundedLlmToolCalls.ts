@@ -4969,9 +4969,11 @@ function groundToolCall({
                     leftMasked
                         .replaceAll(/\b(?:please|unassign|remove|detach|unlink|clear|take|pull|drop)\b/giu, '')
                         .trim().length > 0;
-                targetPrompt = hasLeftTargetEvidence
-                    ? actionScope.text.slice(0, fromSeparator.index).trim()
-                    : actionScope.text;
+                if (hasLeftTargetEvidence) {
+                    targetPrompt = actionScope.text.slice(0, fromSeparator.index).trim();
+                } else {
+                    targetPrompt = actionScope.text;
+                }
             } else {
                 targetPrompt = actionScope.text;
             }
