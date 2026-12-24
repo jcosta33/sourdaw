@@ -1,5 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
-import { isDrumDevice, isToasterDevice } from '#/modules/AudioEngine/useCases';
+import { isDrumDevice, isToasterDevice, resolveToasterPadBinding } from '#/modules/AudioEngine/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type Preferences } from '#/modules/Preferences/stores';
 import { TRACK_HEIGHT_VALUES } from '#/modules/Preferences/useCases';
@@ -285,7 +285,11 @@ export function buildTimelineRenderModel(
                 }
             }
 
-            const drumNotes = track.devices.some((device) => isDrumDevice(device.type) || isToasterDevice(device.type));
+            // A pad child's notes play on its parent's Toaster, whatever it holds itself.
+            const playsAPad =
+                track.parentId !== null && resolveToasterPadBinding(trackState?.tracks ?? [], track.id) !== undefined;
+            const drumNotes =
+                playsAPad || track.devices.some((device) => isDrumDevice(device.type) || isToasterDevice(device.type));
             const mappedClips: ClipRenderModel[] = track.clips.map((clip) => {
                 const notes = midiState?.notesByClipId[clip.id] ?? [];
                 return {

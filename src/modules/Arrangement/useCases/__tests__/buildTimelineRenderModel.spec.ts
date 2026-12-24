@@ -1178,6 +1178,45 @@ describe('buildTimelineRenderModel — clip mapping', () => {
         expect(track.variationLanes![0]!.clips[0]!.drumNotes).toBe(drum);
     });
 
+    // Playback, audition and live input send a pad child's notes to the parent's Toaster, whatever
+    // instrument the child holds itself.
+    it.each([
+        { parentDevice: 'toaster', childDevices: [], drum: true },
+        { parentDevice: 'toaster', childDevices: ['builtin-synth'], drum: true },
+        { parentDevice: 'builtin-synth', childDevices: [], drum: false },
+        { parentDevice: null, childDevices: [], drum: false },
+    ])(
+        'marks a child of a folder on $parentDevice holding $childDevices as drum notes: $drum',
+        ({ parentDevice, childDevices, drum }) => {
+            const device = (id: string, type: string) => ({
+                id,
+                name: type,
+                type,
+                bypassed: false,
+                parameterValues: {},
+            });
+            seedStores({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'kit', name: 'Kit', kind: 'folder' }),
+                        devices: parentDevice ? [device('p1', parentDevice)] : [],
+                    },
+                    {
+                        ...createTrack({ id: 'pad', name: 'Closed HH', kind: 'midi' }),
+                        parentId: 'kit',
+                        devices: childDevices.map((type, index) => device(`c${index}`, type)),
+                        clips: [clip({ id: 'c1' })],
+                    },
+                ],
+                midiByClip: { c1: [note()] },
+            });
+
+            const pad = buildTimelineRenderModel().tracks.find((track) => track.id === 'pad');
+
+            expect(pad!.clips[0]!.drumNotes).toBe(drum);
+        }
+    );
+
     it('marks a clip linked when it is a linked instance or has a parentClipId', () => {
         seedStores({
             tracks: [

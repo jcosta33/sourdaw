@@ -45,8 +45,8 @@ import {
     SELECTION_RING_CSS_PX,
     waveformGeometry,
 } from './clipAppearance';
-import { endDevicePixel, firstDevicePixel } from './devicePixels';
 import { CLIP_LABEL_FONT, computeClipLabelLayout, fitClipLabel, GENERATING_LABEL_FONT } from './clipLabel';
+import { endDevicePixel, firstDevicePixel } from './devicePixels';
 import { type ClipInk, readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
 type BodyGradients = WeakMap<ClipInk, Map<number, CanvasGradient>>;

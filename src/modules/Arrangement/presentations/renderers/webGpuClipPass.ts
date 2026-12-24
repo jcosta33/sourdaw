@@ -41,8 +41,8 @@ import {
     SELECTION_RING_CSS_PX,
     waveformGeometry,
 } from './clipAppearance';
-import { endDevicePixel, firstDevicePixel } from './devicePixels';
 import { computeClipLabelLayout, WEBGPU_GENERATING_LABEL_FONT, WEBGPU_LABEL_FONT } from './clipLabel';
+import { endDevicePixel, firstDevicePixel } from './devicePixels';
 import { type ClipInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
