@@ -1104,12 +1104,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         if (progress === 100) {
             return (
-                <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClose}
-                    className="border-green-900/50 text-green-400 hover:bg-green-950/30 hover:text-green-300"
-                >
+                <Button variant="outline" size="sm" onClick={handleClose}>
                     <CheckCircle2 className="mr-1 size-3.5" />
                     Close
                 </Button>
@@ -1496,7 +1491,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                <div className="rounded-lg p-3">
                                     <DawEyebrowLabel
                                         size="sm"
                                         className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
@@ -1526,7 +1521,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                <div className="rounded-lg p-3">
                                     <DawEyebrowLabel
                                         size="sm"
                                         className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
