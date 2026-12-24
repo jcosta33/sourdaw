@@ -688,7 +688,7 @@
         );
     }
 
-    /* The bounds keep the strip at 3:1 for a near-black or near-white track colour. */
+    /* The bounds keep the strip at 3:1: the floor in dark, the ceiling on light paper. */
     .track-row-strip {
         background: oklch(
             from

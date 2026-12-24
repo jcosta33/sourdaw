@@ -35,14 +35,20 @@ const luminance = (color: Rgba): number => {
     return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 };
 
-/** The `l` that `oklch(from …)` reads. */
-const oklabLightness = ([red, green, blue]: Rgba): number => {
+const oklab = ([red, green, blue]: Rgba): { l: number; a: number; b: number } => {
     const [r, g, b] = [linear(red), linear(green), linear(blue)];
     const long = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
     const medium = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
     const short = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    return 0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short;
+    return {
+        l: 0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short,
+        a: 1.9779984951 * long - 2.428592205 * medium + 0.4505937099 * short,
+        b: 0.0259040371 * long + 0.7827717662 * medium - 0.808675766 * short,
+    };
 };
+
+/** The `l` that `oklch(from …)` reads. */
+const oklabLightness = (color: Rgba): number => oklab(color).l;
 
 /** The background `main.css` gives one rule. */
 const backgroundOf = (selector: string): string => {
@@ -196,13 +202,6 @@ describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
         expect(worst(theme, (color) => stripInk(theme, color))).toBeGreaterThanOrEqual(3);
     });
 
-    it('leaves the strip of every offered colour and every hue at the lightness of its mix', () => {
-        for (const choice of [...OFFERED_COLORS, ...HUE_SWEEP]) {
-            const color = parse(choice);
-            expect(stripLightness(theme, color), choice).toBe(oklabLightness(stripMix(theme, color)));
-        }
-    });
-
     it('leaves the wash of every offered colour and every hue at the lightness of its mix', () => {
         for (const choice of [...OFFERED_COLORS, ...HUE_SWEEP]) {
             const color = parse(choice);
@@ -212,5 +211,49 @@ describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
 
     it('keeps the focus ring at 3:1 or better on every row ground', () => {
         expect(worst(theme, () => token(theme, '--color-border-focus'))).toBeGreaterThanOrEqual(3);
+    });
+});
+
+describe('the track colour strip in the light theme', () => {
+    it('leaves the strip of every offered colour and every hue at the lightness of its mix', () => {
+        for (const choice of [...OFFERED_COLORS, ...HUE_SWEEP]) {
+            const color = parse(choice);
+            expect(stripLightness('light', color), choice).toBe(oklabLightness(stripMix('light', color)));
+        }
+    });
+});
+
+describe('the track colour strip in the dark theme', () => {
+    /** The strip as the drawing mixes it, before the floor. */
+    const plainMix = (color: string): Rgba => mixOklab(parse(color), 0.85, parse('#131211'));
+    const floor = (): number => Number.parseFloat(readThemeToken('dark', stripTokens().min));
+    /** Light enough that every hue stays above the floor. */
+    const brightSweep = Array.from({ length: 72 }, (_unused, index) => `oklch(0.7 0.15 ${index * 5})`);
+
+    const expectStrip = (choice: string, mix: Rgba, lightness: number): void => {
+        const strip = oklab(stripInk('dark', parse(choice)));
+        expect(strip.l, choice).toBeCloseTo(lightness, 6);
+        expect(strip.a, choice).toBeCloseTo(oklab(mix).a, 6);
+        expect(strip.b, choice).toBeCloseTo(oklab(mix).b, 6);
+    };
+
+    it('gives every strip the higher of the floor and its mix, keeping the hue and chroma of the mix', () => {
+        for (const choice of [...OFFERED_COLORS, ...brightSweep]) {
+            const mix = stripMix('dark', parse(choice));
+            expectStrip(choice, mix, Math.max(floor(), oklabLightness(mix)));
+        }
+    });
+
+    it('leaves a strip above the floor at its mix', () => {
+        for (const choice of brightSweep) {
+            expect(oklabLightness(stripMix('dark', parse(choice))), choice).toBeGreaterThan(floor());
+        }
+        expectStrip('#d98a45', plainMix('#d98a45'), oklabLightness(plainMix('#d98a45')));
+    });
+
+    it('lifts a saturated colour just under the floor to it', () => {
+        const color = 'oklch(0.56 0.17 350)';
+        expect(oklabLightness(plainMix(color))).toBeLessThan(0.545);
+        expectStrip(color, plainMix(color), 0.545);
     });
 });

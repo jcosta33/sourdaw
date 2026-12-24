@@ -428,8 +428,8 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     },
     { name: '--track-wash-weight', darkValue: '17%', lightValue: '13%' },
     { name: '--track-wash-min-lightness', darkValue: '0', lightValue: '0.86' },
-    { name: '--track-strip-weight', darkValue: '62%', lightValue: null },
-    { name: '--track-strip-min-lightness', darkValue: '0.53', lightValue: '0' },
+    { name: '--track-strip-weight', darkValue: '85%', lightValue: '62%' },
+    { name: '--track-strip-min-lightness', darkValue: '0.545', lightValue: '0' },
     { name: '--track-strip-max-lightness', darkValue: '1', lightValue: '0.56' },
     { name: '--color-track-wash-base', darkValue: '#121110', lightValue: 'var(--color-surface-panel)' },
     {
@@ -437,6 +437,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         darkValue: 'var(--color-surface-overlay)',
         lightValue: 'var(--color-surface-panel)',
     },
-    { name: '--color-track-strip-mix', darkValue: '#fff0d6', lightValue: '#2a1a0e' },
+    { name: '--color-track-strip-mix', darkValue: '#131211', lightValue: '#2a1a0e' },
     { name: '--color-meter-unlit', darkValue: 'rgba(6, 5, 5, 0.88)', lightValue: 'rgba(190, 184, 176, 0.86)' },
 ];

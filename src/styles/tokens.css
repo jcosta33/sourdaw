@@ -421,12 +421,12 @@
     --track-row-light: inset 0 1px var(--color-border-hairline);
     --track-wash-weight: 17%;
     --track-wash-min-lightness: 0;
-    --track-strip-weight: 62%;
-    --track-strip-min-lightness: 0.53;
+    --track-strip-weight: 85%;
+    --track-strip-min-lightness: 0.545;
     --track-strip-max-lightness: 1;
     --color-track-wash-base: #121110;
     --color-track-wash-end: var(--color-surface-overlay);
-    --color-track-strip-mix: #fff0d6;
+    --color-track-strip-mix: #131211;
 
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
     --color-meter-unlit: rgba(6, 5, 5, 0.88);
@@ -629,6 +629,7 @@
     --color-track-wash-base: var(--color-surface-panel);
     --color-track-wash-end: var(--color-surface-panel);
     --color-track-strip-mix: #2a1a0e;
+    --track-strip-weight: 62%;
     --track-strip-min-lightness: 0;
     --track-strip-max-lightness: 0.56;
     --color-meter-unlit: rgba(190, 184, 176, 0.86);
