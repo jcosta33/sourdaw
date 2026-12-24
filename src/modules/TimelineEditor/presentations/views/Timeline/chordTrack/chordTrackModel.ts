@@ -47,6 +47,26 @@ export function getNextChordBeat(events: readonly ChordTrackEvent[]): number {
 /** Chord qualities offered in the quick-add menu. */
 export const ADD_MENU_QUALITIES: ChordQuality[] = ['major', 'minor', '7', 'maj7', 'min7', 'dim', 'sus4'];
 
+/** Marks the chord picker, which hangs from the body and so outside the control that opened it. */
+export const PICKER_ATTRIBUTE = { 'data-chord-picker': true } as const;
+export const PICKER_SELECTOR = '[data-chord-picker]';
+
+/** The picker's `w-48`, and its `max-h-56`. */
+const PICKER_WIDTH = 192;
+const PICKER_HEIGHT = 224;
+const PICKER_GAP = 4;
+const PICKER_MARGIN = 8;
+
+/** Under the control that opened it, held inside the window. */
+export function placePicker(opener: DOMRect): { left: number; top: number } {
+    const farLeft = window.innerWidth - PICKER_WIDTH - PICKER_MARGIN;
+    const farTop = window.innerHeight - PICKER_HEIGHT - PICKER_GAP - PICKER_MARGIN;
+    return {
+        left: Math.max(PICKER_MARGIN, Math.min(opener.left, farLeft)),
+        top: Math.max(PICKER_MARGIN, Math.min(opener.bottom + PICKER_GAP, farTop)),
+    };
+}
+
 export const PAGE_CONTROL_SELECTOR =
     'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]';
 

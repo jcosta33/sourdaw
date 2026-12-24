@@ -16,14 +16,13 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
 
 type HarnessProps = {
     events?: ChordTrackViewState['events'];
-    scrollX?: number;
 };
 
-const Harness = ({ events = [], scrollX = 0 }: HarnessProps): ReactElement => {
+const Harness = ({ events = [] }: HarnessProps): ReactElement => {
     const controller = useChordTrackController({
         state: { enabled: false, events },
         pixelsPerBeat: 10,
-        scrollX,
+        scrollX: 0,
         viewportWidth: 600,
     });
 
@@ -43,7 +42,7 @@ const open = (): HTMLElement => {
     return opener;
 };
 
-/** The box the picker hangs in, which carries its horizontal position. */
+/** The box the picker hangs in, which carries its position. */
 const readBox = (): HTMLElement => screen.getByRole('menu').parentElement!;
 
 describe('ChordTimelinePicker', () => {
@@ -102,16 +101,27 @@ describe('ChordTimelinePicker', () => {
     });
 
     it.each([
-        // The next chord starts where the last one ends: beat 8, 80px in.
-        { where: 'at the next beat', scrollX: 0, left: '80px' },
-        { where: 'at the left edge for a beat scrolled past', scrollX: 200, left: '0px' },
-        { where: 'inside the view for a beat past its right edge', scrollX: -900, left: '408px' },
-    ])('hangs $where', ({ scrollX, left }) => {
-        render(<Harness events={[{ id: 'c1', beat: 4, root: 0, quality: 'major', duration: 4 }]} scrollX={scrollX} />);
+        { where: 'just under its opener', opener: new DOMRect(100, 50, 24, 20), left: '100px', top: '74px' },
+        // 1024 by 768, less the picker's 192 by 228 and 8px of margin.
+        { where: 'inside the window’s far edges', opener: new DOMRect(1000, 700, 24, 20), left: '824px', top: '532px' },
+        { where: 'inside its near edges', opener: new DOMRect(-30, -40, 24, 20), left: '8px', top: '8px' },
+    ])('hangs from the body $where', ({ opener: rect, left, top }) => {
+        const { container } = render(<Harness />);
+        vi.spyOn(screen.getByRole('button', { name: 'Opener' }), 'getBoundingClientRect').mockReturnValue(rect);
 
         open();
 
-        expect(readBox()).toHaveStyle({ left });
+        expect(container).not.toContainElement(readBox());
+        expect(readBox()).toHaveStyle({ left, top });
+    });
+
+    it('stays open for a press inside it', () => {
+        render(<Harness />);
+        open();
+
+        fireEvent.mouseDown(screen.getByRole('menu'));
+
+        expect(screen.getByRole('menu')).toBeInTheDocument();
     });
 
     it('stays open for a Tab from one of its chords to the next', () => {

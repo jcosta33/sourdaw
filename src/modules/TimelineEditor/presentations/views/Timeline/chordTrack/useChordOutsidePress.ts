@@ -2,7 +2,7 @@
 
 import { type Dispatch, type RefObject, type SetStateAction, useEffect } from 'react';
 
-import { type ContextMenuState } from './chordTrackModel';
+import { type ContextMenuState, PICKER_SELECTOR } from './chordTrackModel';
 
 type OutsidePressTargets = {
     menuRef: RefObject<HTMLDivElement | null>;
@@ -27,7 +27,9 @@ export const useChordOutsidePress = ({
             if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
                 setContextMenu({ kind: 'none' });
             }
-            if (addRef.current && !addRef.current.contains(event.target as Node)) {
+            // The picker is not inside the controls that opened it, so a press in it is told by its mark.
+            const isInPicker = event.target instanceof Element && event.target.closest(PICKER_SELECTOR) !== null;
+            if (!isInPicker && addRef.current && !addRef.current.contains(event.target as Node)) {
                 setShowAddMenu(false);
             }
         };

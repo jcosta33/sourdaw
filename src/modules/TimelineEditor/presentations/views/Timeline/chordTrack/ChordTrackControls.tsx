@@ -140,7 +140,6 @@ export const ChordTrackControls = ({
                 <ChordPickerCard
                     cardRef={pickerRef}
                     openerRef={pickerOpenerRef}
-                    popoverClassName="left-auto right-0"
                     onPick={onQuickAdd}
                     onClose={onCloseAddMenu}
                 />

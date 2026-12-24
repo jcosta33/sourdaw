@@ -1,14 +1,8 @@
-import {
-    type CSSProperties,
-    type KeyboardEvent,
-    type ReactElement,
-    type RefObject,
-    useLayoutEffect,
-    useRef,
-} from 'react';
+import { type KeyboardEvent, type ReactElement, type RefObject, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 import { ChordPickerPopover } from './ChordTrackMenu';
-import { type ChordQuality } from './chordTrackModel';
+import { type ChordQuality, PICKER_ATTRIBUTE, placePicker } from './chordTrackModel';
 
 type ChordPickerCardProps = {
     cardRef: RefObject<HTMLDivElement | null>;
@@ -16,27 +10,24 @@ type ChordPickerCardProps = {
     openerRef: RefObject<HTMLElement | null>;
     onPick: (root: number, quality: ChordQuality) => void;
     onClose: () => void;
-    className?: string;
-    style?: CSSProperties;
-    popoverClassName?: string;
 };
 
-/** The chord picker as the keyboard works it: the focus goes in, and Escape or a choice sends it back. */
-export const ChordPickerCard = ({
-    cardRef,
-    openerRef,
-    onPick,
-    onClose,
-    className,
-    style,
-    popoverClassName,
-}: ChordPickerCardProps): ReactElement => {
+/**
+ * The chord picker as the keyboard works it: the focus goes in, and Escape or a choice sends it back.
+ * It hangs from the body under its opener, since the timeline column clips what reaches past it.
+ */
+export const ChordPickerCard = ({ cardRef, openerRef, onPick, onClose }: ChordPickerCardProps): ReactElement => {
     /** Set by Escape and by a choice: only those owe the opener its focus back. */
     const returnsFocusRef = useRef(false);
 
     useLayoutEffect(() => {
         const card = cardRef.current;
         const opener = openerRef.current;
+        if (card) {
+            const { left, top } = placePicker(opener?.getBoundingClientRect() ?? new DOMRect());
+            card.style.left = `${String(left)}px`;
+            card.style.top = `${String(top)}px`;
+        }
         card?.querySelector('button')?.focus();
 
         // A press outside leaves the focus to itself, even after a choice that did not close the card.
@@ -97,9 +88,10 @@ export const ChordPickerCard = ({
         }
     };
 
-    return (
-        <div ref={cardRef} className={className} style={style} onKeyDown={handleKeyDown}>
-            <ChordPickerPopover className={popoverClassName} onPick={handlePick} />
-        </div>
+    return createPortal(
+        <div ref={cardRef} className="fixed z-50 w-48" onKeyDown={handleKeyDown} {...PICKER_ATTRIBUTE}>
+            <ChordPickerPopover className="static mt-0" onPick={handlePick} />
+        </div>,
+        document.body
     );
 };
