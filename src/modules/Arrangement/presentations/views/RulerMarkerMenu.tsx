@@ -15,7 +15,7 @@ type RulerMarkerMenuProps = {
     menu: RulerMarkerMenuState;
     onClose: () => void;
     onAdd: (beat: number) => void;
-    onRename: (markerId: string) => void;
+    onRename: (markerId: string, fromKeyboard: boolean) => void;
     onColor: (markerId: string, color: string) => void;
     onDelete: (markerId: string, fromKeyboard: boolean) => void;
 };
@@ -77,7 +77,7 @@ export const RulerMarkerMenu = ({
                 <>
                     <DawMenuButton
                         onClick={() => {
-                            onRename(menu.markerId);
+                            onRename(menu.markerId, menu.fromKeyboard);
                             onClose();
                         }}
                     >

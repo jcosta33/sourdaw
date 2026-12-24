@@ -46,6 +46,10 @@ export const useSectionKeyboard = ({
     const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
     /** The section whose button, menu or name field has focus. */
     const focusOwnerRef = useRef<string | null>(null);
+    /** The same, for the render, which keeps that section mounted. */
+    const [focusedId, setFocusedId] = useState<string | null>(null);
+    /** A section being deleted by pointer, whose focus moves to no neighbour. */
+    const unrecoveredRef = useRef<string | null>(null);
     /** The order at the last render, to find the neighbour of a section that has since gone. */
     const lastOrderRef = useRef<string[]>([]);
     /** The beat each section is headed for, and how many keyboard moves have yet to settle. */
@@ -97,6 +101,9 @@ export const useSectionKeyboard = ({
             return;
         }
         focusOwnerRef.current = null;
+        if (owner === unrecoveredRef.current) {
+            return;
+        }
         if (document.activeElement !== null && document.activeElement !== document.body) {
             return;
         }
@@ -144,12 +151,17 @@ export const useSectionKeyboard = ({
         setAnnouncement(`${section.name} moved to ${position}`);
     };
 
-    const deleteSection = async (sectionId: string): Promise<void> => {
+    const deleteSection = async (sectionId: string, fromKeyboard: boolean): Promise<void> => {
         const section = sections.find((candidate) => candidate.id === sectionId);
-        if (!section || !(await removeSectionById(sectionId))) {
+        if (!section) {
             return;
         }
-        setAnnouncement(`${section.name} deleted`);
+        unrecoveredRef.current = fromKeyboard ? null : sectionId;
+        const isRemoved = await removeSectionById(sectionId);
+        unrecoveredRef.current = null;
+        if (isRemoved) {
+            setAnnouncement(`${section.name} deleted`);
+        }
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, section: ArrangementSection): void => {
@@ -185,7 +197,7 @@ export const useSectionKeyboard = ({
         if (intent.type === 'delete') {
             // A held key must not work through the whole row of sections.
             if (!event.repeat) {
-                void deleteSection(section.id);
+                void deleteSection(section.id, true);
             }
             return;
         }
@@ -195,11 +207,18 @@ export const useSectionKeyboard = ({
 
     const holdFocus = (section: ArrangementSection): void => {
         focusOwnerRef.current = section.id;
+        setFocusedId(section.id);
         setActiveId(section.id);
+    };
+    const releaseFocus = (): void => {
+        focusOwnerRef.current = null;
+        setFocusedId(null);
     };
 
     return {
         tabStopId,
+        focusedId,
+        releaseFocus,
         announcement,
         focusSection,
         deleteSection,
@@ -212,7 +231,7 @@ export const useSectionKeyboard = ({
         handleBlur: (event: FocusEvent<HTMLElement>): void => {
             // The section's own menu keeps it as the owner.
             if (!menuRef.current?.contains(event.relatedTarget)) {
-                focusOwnerRef.current = null;
+                releaseFocus();
             }
         },
         registerButton:
@@ -226,9 +245,7 @@ export const useSectionKeyboard = ({
                     buttonsRef.current.delete(sectionId);
                 };
             },
-        /** Focuses a section that is already mounted, without stopping the press that asked. */
-        pressSection: (sectionId: string): void => {
-            buttonsRef.current.get(sectionId)?.focus({ preventScroll: true });
-        },
+        /** A press takes no focus, but Tab lands on the pressed section later. */
+        pressSection: setActiveId,
     };
 };

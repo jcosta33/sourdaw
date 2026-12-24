@@ -82,7 +82,7 @@ describe('useArrangementMinimumHeight', () => {
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 18 + 64 + 10);
+        expect(result.current).toBe(FRAME + 32 + 64 + 10);
     });
 
     it('passes the current track-height mode to the row floor when only the preference changes', () => {

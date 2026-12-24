@@ -4,6 +4,7 @@ import { type timeSignatureMapStore, type transportStore } from '#/modules/Trans
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
+import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
 
 import { type Marker } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';
@@ -29,6 +30,8 @@ const REVEAL_MARGIN_PX = 24;
 const FLAG_REACH_PX = RULER_POLE_WIDTH + RULER_CLOTH_WIDTH;
 
 type RulerMarkerFlagsProps = {
+    /** How far below the ruler's top the flags' own layout starts; their poles still reach its foot. */
+    top: number;
     model: RulerMarkerFlagsModel;
     surfaceRef: RefObject<HTMLDivElement | null>;
     pixelsPerBeat: number;
@@ -38,6 +41,7 @@ type RulerMarkerFlagsProps = {
 };
 
 export const RulerMarkerFlags = ({
+    top,
     model,
     surfaceRef,
     pixelsPerBeat,
@@ -169,7 +173,7 @@ export const RulerMarkerFlags = ({
             return;
         }
         if (intent.type === 'rename') {
-            model.setEditingId(marker.id);
+            model.startRename(marker.id, true);
             return;
         }
         if (intent.type === 'delete') {
@@ -187,8 +191,8 @@ export const RulerMarkerFlags = ({
         if (name !== null) {
             renameMarkerFlag(marker.id, name);
         }
-        model.setEditingId(null);
-        if (returnFocus) {
+        model.endRename();
+        if (returnFocus && model.isNamedFromKeyboard) {
             focusFlag(marker);
         }
     };
@@ -201,6 +205,7 @@ export const RulerMarkerFlags = ({
                     role="group"
                     aria-label="Timeline markers"
                     className="pointer-events-none absolute inset-0 overflow-clip"
+                    style={{ top }}
                 >
                     {flags.map((flag) => {
                         const marker = markers.find((candidate) => candidate.id === flag.id);
@@ -224,8 +229,10 @@ export const RulerMarkerFlags = ({
                                     }}
                                     tabIndex={flag.id === tabStopId ? 0 : -1}
                                     aria-label={`${marker.name}, ${describeMarkerPosition(flag.beat, project)}`}
+                                    onBlur={() => model.setFocusedId(null)}
                                     onFocus={() => {
                                         model.setActiveId(flag.id);
+                                        model.setFocusedId(flag.id);
                                         const isOutOfView = flag.poleX + FLAG_REACH_PX < 0 || flag.poleX > viewWidth;
                                         if (isOutOfView) {
                                             reveal(marker.beat);
@@ -242,18 +249,18 @@ export const RulerMarkerFlags = ({
                                         // A press on a flag is never a seek, a scrub or a loop.
                                         event.stopPropagation();
                                         const isSecondary = event.button !== 0 || (event.ctrlKey && isMacPlatform());
-                                        // While naming, the press is left alone so that it blurs the field, which commits.
+                                        keepFocusOnPress(event);
+                                        // A press takes no focus, but Tab lands on the pressed flag later.
+                                        model.setActiveId(flag.id);
                                         if (isSecondary || isNaming || longPress.hasFired()) {
                                             return;
                                         }
-                                        event.preventDefault();
-                                        event.currentTarget.focus({ preventScroll: true });
                                         drag.start(event.clientX, marker);
                                     }}
                                     onDoubleClick={(event) => {
                                         event.stopPropagation();
                                         if (!longPress.hasFired()) {
-                                            model.setEditingId(marker.id);
+                                            model.startRename(marker.id, false);
                                         }
                                     }}
                                     onContextMenu={(event) => {
@@ -287,7 +294,7 @@ export const RulerMarkerFlags = ({
                     menu={menu}
                     onClose={() => model.setMenu(null)}
                     onAdd={addMarkerAt}
-                    onRename={model.setEditingId}
+                    onRename={model.startRename}
                     onColor={setMarkerFlagColor}
                     onDelete={(markerId, fromKeyboard) => void deleteMarker(markerId, fromKeyboard)}
                 />

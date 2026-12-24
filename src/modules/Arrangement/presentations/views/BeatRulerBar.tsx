@@ -32,6 +32,9 @@ const LOOP_LINE_HEIGHT = 2;
 const NUMBER_TOP = 7.5;
 const NUMBER_LINE_HEIGHT = 13;
 
+/** How far a taller ruler moves what stands in the middle of the usual one. */
+const getMiddleDrop = (height: number): number => (height - BEAT_RULER_HEIGHT) / 2;
+
 type RulerInk = {
     ground: string;
     barLine: string;
@@ -63,18 +66,19 @@ function drawNumberedBars(
     viewportStartBeat: number,
     pixelsPerBeat: number,
     ink: RulerInk,
-    flags: readonly RulerFlag[]
+    flags: readonly RulerFlag[],
+    height: number
 ): void {
     ctx.font = getRulerFont('number');
     // The baseline that sets the face as CSS would in a 13px line starting at NUMBER_TOP.
     const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = ctx.measureText('0');
-    const baseline = NUMBER_TOP + (NUMBER_LINE_HEIGHT - (ascent + descent)) / 2 + ascent;
+    const baseline = getMiddleDrop(height) + NUMBER_TOP + (NUMBER_LINE_HEIGHT - (ascent + descent)) / 2 + ascent;
 
     for (const { bar, startBeat } of getNumberedBars(grid, pixelsPerBeat)) {
         const barX = (startBeat - viewportStartBeat) * pixelsPerBeat;
         const flag = flags.find(({ beat, numberX }) => numberX !== null && isSameRulerBeat(beat, startBeat));
         ctx.fillStyle = ink.barLine;
-        ctx.fillRect(barX, 0, 1, BEAT_RULER_HEIGHT);
+        ctx.fillRect(barX, 0, 1, height);
         ctx.fillStyle = ink.label;
         ctx.fillText(String(bar), flag?.numberX ?? barX + RULER_NUMBER_INSET, baseline);
     }
@@ -88,7 +92,11 @@ function drawNumberedBars(
     }
 }
 
-export const BeatRulerBar = (): React.ReactElement => {
+type BeatRulerBarProps = {
+    height?: number;
+};
+
+export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps): React.ReactElement => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const loopDragRef = useRef<{ startBeat: number } | null>(null);
@@ -144,7 +152,7 @@ export const BeatRulerBar = (): React.ReactElement => {
         }
         const dpr = window.devicePixelRatio || 1;
         const w = canvas.offsetWidth;
-        const h = BEAT_RULER_HEIGHT;
+        const h = height;
 
         // §182.1 — only resize the backing store and recompute the DPR scale
         // when the dimensions actually change. Per-frame this is a cache hit.
@@ -188,7 +196,7 @@ export const BeatRulerBar = (): React.ReactElement => {
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink, markerFlags.flags);
+        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink, markerFlags.flags, h);
     };
 
     const setCanvas = (el: HTMLCanvasElement | null) => {
@@ -367,7 +375,7 @@ export const BeatRulerBar = (): React.ReactElement => {
             ref={containerRef}
             tone="slot"
             className="cursor-col-resize select-none [-webkit-touch-callout:none]"
-            style={{ height: BEAT_RULER_HEIGHT }}
+            style={{ height }}
             onPointerDown={handlePointerDown}
             onContextMenu={handleContextMenu}
             onMouseDown={handleMouseDown}
@@ -382,8 +390,9 @@ export const BeatRulerBar = (): React.ReactElement => {
             title="Click to seek · Drag to scrub · Shift+drag to set loop region · Double-click to disable loop"
             aria-label="Beat ruler"
         >
-            <canvas ref={setCanvas} className="block w-full" style={{ height: BEAT_RULER_HEIGHT }} />
+            <canvas ref={setCanvas} className="block w-full" style={{ height }} />
             <RulerMarkerFlags
+                top={getMiddleDrop(height)}
                 model={markerFlags}
                 surfaceRef={containerRef}
                 pixelsPerBeat={pixelsPerBeat}

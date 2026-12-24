@@ -74,11 +74,12 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
         </div>
     ),
     getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 22 : 0),
-    BeatRulerBar: () => (
-        <div data-testid="beat-ruler" aria-label="Beat ruler">
+    BeatRulerBar: ({ height }: { height: number }) => (
+        <div data-testid="beat-ruler" aria-label="Beat ruler" data-height={height}>
             Beat Ruler
         </div>
     ),
+    BEAT_RULER_HEIGHT: 18,
     TimelineChromeSurface: ({
         children,
         className,
@@ -775,10 +776,13 @@ describe('ArrangeView', () => {
 
             render(<ArrangeView />);
 
-            // The heights the mocked rows stand for. The strip draws nothing without a layer.
+            // The heights the mocked rows stand for. The strip draws nothing without a layer. The
+            // ruler on its own is taller than under or over another row.
+            const rulerHeight = sections || chords || layers > 0 ? 18 : 32;
+            expect(screen.getByTestId('beat-ruler')).toHaveAttribute('data-height', String(rulerHeight));
             const rowHeights: [string, number][] = [
                 ['arrangement-bar', sections ? 22 : 0],
-                ['beat-ruler', 18],
+                ['beat-ruler', rulerHeight],
                 ['chord-track-lane', 26],
                 ['adjustment-layer-strip', layers > 0 ? 28 + layers * 18 : 0],
             ];

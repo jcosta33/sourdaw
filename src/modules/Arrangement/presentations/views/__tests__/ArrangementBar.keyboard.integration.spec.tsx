@@ -6,11 +6,14 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { useStore } from '#/infra/store/useStore';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { clipSelectionStore, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
-import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -28,6 +31,7 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import { pressOutside, pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -122,6 +126,9 @@ describe('section bar against the real shortcut listener and action path', () =>
             selectedClipId: 'clip-1',
             selectedClipIds: ['clip-1'],
         });
+        // The seeds reach project truth now, as they would have by the next frame. Without it a clip
+        // delete is refused, and a test that expects the clip to stay would prove nothing.
+        flushAutomergeStorageWrites();
     });
 
     afterEach(() => {
@@ -178,7 +185,7 @@ describe('section bar against the real shortcut listener and action path', () =>
     it('claims Enter for the name field, keeps the name on Escape and returns focus', async () => {
         render(<Host />);
 
-        await press(focusSection('Verse'), 'Enter');
+        expect(await press(focusSection('Verse'), 'Enter')).toBe(false);
 
         const field = screen.getByRole('textbox', { name: 'Section name' });
         expect(field).toHaveValue('Verse');
@@ -217,6 +224,8 @@ describe('section bar against the real shortcut listener and action path', () =>
         expect(section('Chorus')).toHaveFocus();
         expect(status()).toHaveTextContent('Verse deleted');
         expect(clipIds()).toEqual(['clip-1']);
+        // An unclaimed Delete reaches the clip shortcut, which empties the selection at once.
+        expect(selectedClips()).toEqual(['clip-1']);
         expect(undoSteps()).toBe(1);
 
         await act(async () => {
@@ -359,6 +368,34 @@ describe('section bar against the real shortcut listener and action path', () =>
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
+    it.each([
+        ['a press elsewhere ends the rename', 'blur'],
+        ['the menu opened over the rename field closes on a press outside', 'menu'],
+    ])('takes no focus to a neighbour of a section removed after %s', async (_name, way) => {
+        render(<Host />);
+        await press(focusSection('Verse'), 'Enter');
+        const field = screen.getByRole('textbox', { name: 'Section name' });
+
+        if (way === 'menu') {
+            await act(async () => {
+                fireEvent.contextMenu(field, { clientX: 200, clientY: 10 });
+            });
+            act(() => pressOutside());
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        } else {
+            await act(async () => {
+                field.blur();
+            });
+        }
+        expect(document.body).toHaveFocus();
+        const before = markerStore.value!;
+        act(() => {
+            markerStore.set({ ...before, sections: before.sections.filter(({ id }) => id !== 'sec-2') });
+        });
+
+        expect(document.body).toHaveFocus();
+    });
+
     it('keeps the focused section mounted when it is scrolled away, and scrolls to one out of view', async () => {
         vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
         render(<Host />);
@@ -381,5 +418,138 @@ describe('section bar against the real shortcut listener and action path', () =>
         await press(section('Intro'), 'End');
         expect(timelineViewStore.value?.scrollX).toBe(48 * 10 + 24 - 300);
         expect(sections()).toHaveLength(AS_STARTED.length);
+    });
+
+    describe('pointer presses', () => {
+        const togglePlayback = () => vi.spyOn(getHandlerMap().togglePlayback!, 'execute').mockReturnValue(undefined);
+
+        /** Space as typed now, at whatever holds the focus. */
+        const pressSpace = async (): Promise<void> => {
+            await press(document.activeElement!, ' ', { code: 'Space' });
+        };
+
+        const rightClick = async (name: string): Promise<void> => {
+            const target = section(name);
+            pressWithMouse(target, { button: 2 });
+            await act(async () => {
+                fireEvent.contextMenu(target, { clientX: 200, clientY: 10 });
+            });
+            expect(screen.getByRole('menu')).toHaveTextContent('Loop Section');
+        };
+
+        it('takes no focus, and makes the pressed section the tab stop', () => {
+            render(<Host />);
+
+            pressWithMouse(section('Verse'), { clientX: 200 });
+
+            expect(document.body).toHaveFocus();
+            expect(section('Verse')).toHaveAttribute('tabindex', '0');
+            expect(section('Intro')).toHaveAttribute('tabindex', '-1');
+        });
+
+        it('leaves Delete to the selected clips', async () => {
+            render(<Host />);
+            pressWithMouse(section('Verse'), { clientX: 200 });
+
+            await press(document.activeElement!, 'Delete');
+
+            await expect.poll(clipIds).toEqual([]);
+            expect(sections()).toHaveLength(3);
+        });
+
+        it('leaves Space to the transport', async () => {
+            render(<Host />);
+            const toggled = togglePlayback();
+            pressWithMouse(section('Verse'), { clientX: 200 });
+
+            await pressSpace();
+
+            await expect.poll(() => toggled.mock.calls.length).toBe(1);
+        });
+
+        it.each([
+            ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape', code: 'Escape' })],
+            ['a press outside', () => pressOutside()],
+            ['a choice', () => fireEvent.click(screen.getAllByRole('button', { name: /^Set color/ })[0]!)],
+        ])('leaves Space to the transport after a right-click menu closes by %s', async (_name, close) => {
+            render(<Host />);
+            const toggled = togglePlayback();
+            await rightClick('Verse');
+
+            await act(async () => {
+                close();
+            });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+            await pressSpace();
+            await expect.poll(() => toggled.mock.calls.length).toBe(1);
+        });
+
+        it.each(['double-click', 'right-click menu'])(
+            'leaves Space to the transport after a rename started by %s',
+            async (way) => {
+                render(<Host />);
+                const toggled = togglePlayback();
+                if (way === 'double-click') {
+                    pressWithMouse(section('Verse'), { clientX: 200 });
+                    act(() => {
+                        fireEvent.doubleClick(section('Verse'));
+                    });
+                } else {
+                    await rightClick('Verse');
+                    await act(async () => {
+                        fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+                    });
+                }
+
+                await press(screen.getByRole('textbox', { name: 'Section name' }), 'Enter');
+
+                expect(document.body).toHaveFocus();
+                await pressSpace();
+                await expect.poll(() => toggled.mock.calls.length).toBe(1);
+            }
+        );
+
+        it('takes no focus to a neighbour after Delete in a menu opened by pointer', async () => {
+            render(<Host />);
+            focusSection('Verse');
+            await rightClick('Verse');
+
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+            });
+
+            await expect.poll(() => sections()?.length).toBe(2);
+            expect(document.body).toHaveFocus();
+        });
+
+        it('ends a rename when another section is pressed, without taking the focus', async () => {
+            render(<Host />);
+            await press(focusSection('Verse'), 'Enter');
+            fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Bridge' } });
+
+            await act(async () => {
+                pressWithMouse(section('Chorus'), { clientX: 400 });
+            });
+
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+            expect(section('Bridge')).not.toHaveFocus();
+            expect(section('Chorus')).not.toHaveFocus();
+        });
+
+        it('keeps the focused section mounted when another is pressed and it scrolls away', () => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+            render(<Host />);
+            const intro = focusSection('Intro');
+            pressWithMouse(section('Verse'), { clientX: 200 });
+
+            act(() => {
+                timelineViewStore.set({ ...timelineViewStore.value!, scrollX: 5000 });
+            });
+
+            expect(section('Intro')).toBe(intro);
+            expect(intro).toHaveFocus();
+        });
     });
 });

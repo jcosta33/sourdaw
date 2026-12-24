@@ -13,12 +13,20 @@ type ArrangementChrome = {
     hasChords: boolean;
 };
 
+/** The ruler with no section, adjustment layer or chord row is all the header has. */
+const LONE_RULER_HEIGHT = 32;
+
+export function getBeatRulerHeight(chrome: ArrangementChrome): number {
+    const isAlone = chrome.sectionCount === 0 && chrome.adjustmentLayerCount === 0 && !chrome.hasChords;
+    return isAlone ? LONE_RULER_HEIGHT : BEAT_RULER_HEIGHT;
+}
+
 /** Height of everything stacked above the track lanes in the timeline column. */
 export function getArrangementChromeHeight(chrome: ArrangementChrome): number {
     return (
         getArrangementBarHeight(chrome.sectionCount) +
         getAdjustmentLayerStripHeight(chrome.adjustmentLayerCount) +
-        BEAT_RULER_HEIGHT +
+        getBeatRulerHeight(chrome) +
         (chrome.hasChords ? CHORD_TRACK_LANE_HEIGHT : 0)
     );
 }

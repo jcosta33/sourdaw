@@ -271,6 +271,57 @@ describe('BeatRulerBar', () => {
         ...new Set(fills.filter(({ style }) => style === colour).map(({ rectangle }) => rectangle.join(','))),
     ];
 
+    describe('a ruler taller than usual', () => {
+        it('takes the height and repaints a backing store of the new size when it changes', () => {
+            const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+            const { container, rerender } = render(<BeatRulerBar height={32} />);
+            const surface = container.firstChild as HTMLElement;
+            const canvas = container.querySelector('canvas')!;
+            expect(surface).toHaveStyle({ height: '32px' });
+            expect(canvas).toHaveStyle({ height: '32px' });
+            expect(canvas.height).toBe(32 * window.devicePixelRatio);
+
+            const fillSpy = vi.spyOn(canvas.getContext('2d')!, 'fillRect');
+            rerender(<BeatRulerBar height={22} />);
+
+            expect(canvas).toHaveStyle({ height: '22px' });
+            expect(canvas.height).toBe(22 * window.devicePixelRatio);
+            expect(fillSpy).toHaveBeenCalledWith(0, 0, 200, 22);
+            widthSpy.mockRestore();
+            fillSpy.mockRestore();
+        });
+
+        it('keeps the loop line at the top, draws bar lines through, and moves numbers and flags down by half', () => {
+            snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+            const context = document.createElement('canvas').getContext('2d')!;
+            const fillSpy = vi.spyOn(context, 'fillRect');
+            const textSpy = vi.spyOn(context, 'fillText');
+            // The test canvas measures no face, so give it one for the baseline to sit on.
+            const measureSpy = vi
+                .spyOn(context, 'measureText')
+                .mockReturnValue({ ...context.measureText('0'), fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 });
+            const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+            const baselineAt = (height: number): number => {
+                textSpy.mockClear();
+                const view = render(<BeatRulerBar height={height} />);
+                view.unmount();
+                return textSpy.mock.calls[0]![2];
+            };
+
+            const usual = baselineAt(22);
+            fillSpy.mockClear();
+            const tall = baselineAt(32);
+
+            expect(tall - usual).toBe(5);
+            expect(fillSpy).toHaveBeenCalledWith(48, 3, 48, 2);
+            expect(fillSpy).toHaveBeenCalledWith(0, 0, 1, 32);
+            measureSpy.mockRestore();
+            widthSpy.mockRestore();
+            fillSpy.mockRestore();
+            textSpy.mockRestore();
+        });
+    });
+
     it('paints a flat slot ground', () => {
         const gradientSpy = vi.spyOn(document.createElement('canvas').getContext('2d')!, 'createLinearGradient');
 

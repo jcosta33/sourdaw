@@ -249,7 +249,7 @@ describe('ChordTrackLane', () => {
         ]);
     });
 
-    it('turns following off from the empty-spot menu, closes it and returns focus', async () => {
+    it('turns following off from the empty-spot menu, closes it and moves focus to nothing new', async () => {
         executeAppAction.mockResolvedValueOnce(undefined);
         mockChordState = { enabled: true, events: [oneEvent] };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
@@ -260,10 +260,10 @@ describe('ChordTrackLane', () => {
 
         expectAction({ type: 'toggleChordTrack', payload: { enabled: false } });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-        expect(getOptionsKey()).toHaveFocus();
+        expect(document.body).toHaveFocus();
     });
 
-    it('clears the chords from the empty-spot menu, closes it and returns focus', async () => {
+    it('clears the chords from the empty-spot menu, closes it and moves focus to nothing new', async () => {
         executeAppAction.mockResolvedValueOnce(undefined);
         renderChordLane();
         const clear = within(openEmptySpotMenu()).getByRole('menuitem', { name: 'Clear all chords' });
@@ -272,7 +272,7 @@ describe('ChordTrackLane', () => {
 
         expectAction({ type: 'clearChordTrack' });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-        expect(getOptionsKey()).toHaveFocus();
+        expect(document.body).toHaveFocus();
     });
 
     it('disables clearing in the empty-spot menu when there are no chords', () => {
@@ -707,7 +707,7 @@ describe('ChordTrackLane', () => {
         expect(globalShortcutEffect).not.toHaveBeenCalled();
     });
 
-    it('restores a nested-label pointer opener on Escape', () => {
+    it('takes no focus to a chord right-clicked on its label when Escape closes the menu', () => {
         renderChordLane();
         const block = getChordBlock();
         const label = within(block).getByText('C');
@@ -718,7 +718,7 @@ describe('ChordTrackLane', () => {
         fireEvent.keyDown(menu, { key: 'Escape' });
 
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-        expect(block).toHaveFocus();
+        expect(document.body).toHaveFocus();
     });
 
     it('owns fallback focus for body-active empty-space Tab dismissal', () => {
@@ -878,6 +878,23 @@ describe('ChordTrackLane', () => {
         expect(screen.getByRole('button', { name: 'C' }).closest('[role="menu"]')).not.toBeNull();
     });
 
+    it('opens the chord’s menu for a Ctrl-press on macOS without starting a drag', () => {
+        vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+        renderChordLane();
+        const block = getChordBlock();
+
+        fireEvent.pointerDown(block, { button: 0, ctrlKey: true, clientX: 64, pointerId: 7 });
+        fireEvent.contextMenu(block, { button: 0, ctrlKey: true, clientX: 70, clientY: 10 });
+        fireEvent.pointerMove(block, { clientX: 96, pointerId: 7 });
+        fireEvent.pointerUp(block, { clientX: 96, pointerId: 7 });
+
+        expect(screen.getByRole('menu')).toHaveTextContent('Delete');
+        expect(block).toHaveStyle({ left: '64px' });
+        expect(block.setPointerCapture).not.toHaveBeenCalled();
+        expect(executeAppAction).not.toHaveBeenCalled();
+        vi.restoreAllMocks();
+    });
+
     describe('long press for touch and pen', () => {
         beforeEach(() => {
             vi.useFakeTimers();
@@ -956,14 +973,15 @@ describe('ChordTrackLane', () => {
             expect(executeAppAction).not.toHaveBeenCalled();
         });
 
-        it('returns focus where a right-click would when the menu closes', () => {
+        it('takes no focus to the chord when the menu closes, as after a right-click', () => {
             const block = pressChord();
             holdFor(500);
 
             fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-            expect(block).toHaveFocus();
+            expect(block).not.toHaveFocus();
+            expect(document.body).toHaveFocus();
         });
 
         it('opens the add menu at the pressed beat on the empty lane', () => {

@@ -12,6 +12,8 @@ import {
 
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { formatChordName } from '#/modules/MIDI/useCases';
+import { isMacPlatform } from '#/utils/platformCapabilities';
+import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
 import { useLongPress } from '#/utils/UI/useLongPress';
 
 import { type LanePointerPosition, useLaneDragSession } from '../../../hooks/useLaneDragSession';
@@ -51,6 +53,10 @@ type ChordTrackRefs = {
     menuRef: RefObject<HTMLDivElement | null>;
     addRef: RefObject<HTMLDivElement | null>;
     menuOpenerRef: RefObject<HTMLElement | null>;
+    /** The control Tab steps on from when it leaves the chord menu. */
+    menuAnchorRef: RefObject<HTMLElement | null>;
+    /** A menu opened by pointer only gives focus back; it takes it to nothing new. */
+    menuByPointerRef: RefObject<boolean>;
     restoreAddFocusRef: RefObject<boolean>;
     mountedRef: RefObject<boolean>;
     pendingRef: RefObject<boolean>;
@@ -101,6 +107,8 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
     const menuRef = useRef<HTMLDivElement>(null);
     const addRef = useRef<HTMLDivElement>(null);
     const menuOpenerRef = useRef<HTMLElement | null>(null);
+    const menuAnchorRef = useRef<HTMLElement | null>(null);
+    const menuByPointerRef = useRef(false);
     const restoreAddFocusRef = useRef(false);
     const mountedRef = useRef(true);
     const pendingRef = useRef(false);
@@ -167,6 +175,8 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         menuRef,
         addRef,
         menuOpenerRef,
+        menuAnchorRef,
+        menuByPointerRef,
         restoreAddFocusRef,
         mountedRef,
         pendingRef,
@@ -233,7 +243,7 @@ const buildActionContext = (controller: ChordTrackController): ChordTrackActionC
     const dispatchAction = createDispatchAction(controller);
     const closeContextMenu = (restoreFocus: boolean): void => {
         controller.setContextMenu({ kind: 'none' });
-        if (restoreFocus) {
+        if (restoreFocus || controller.menuByPointerRef.current) {
             controller.menuOpenerRef.current?.focus();
         }
     };
@@ -259,14 +269,15 @@ const nextMenuItemIndex = (key: string, currentIndex: number, length: number): n
 const handleMenuTab = (context: ChordTrackActionContext, event: KeyboardEvent<HTMLDivElement>): void => {
     event.preventDefault();
     event.stopPropagation();
-    const opener = context.menuOpenerRef.current;
+    const opener = context.menuAnchorRef.current;
     const pageControls = Array.from(document.querySelectorAll<HTMLElement>(PAGE_CONTROL_SELECTOR)).filter(
         (control) => control.tabIndex >= 0 && !context.menuRef.current?.contains(control)
     );
     const openerIndex = opener ? pageControls.indexOf(opener) : -1;
     const nextIndex = openerIndex + (event.shiftKey ? -1 : 1);
     const nextControl = openerIndex >= 0 ? pageControls[nextIndex] : undefined;
-    context.closeContextMenu(false);
+    // Tab moves on by itself, so nothing is given back first.
+    context.setContextMenu({ kind: 'none' });
     nextControl?.focus();
 };
 
@@ -316,7 +327,9 @@ const handleChordPointerDown = (
         context.dragSession.cancelDrag();
         openChordMenuAt(context, { lane: block, target: block, clientX, clientY, eventId: event.id });
     });
-    if (pointerEvent.button !== 0 || context.pendingRef.current || context.dragSession.hasActiveDrag()) {
+    // Ctrl+left on macOS is a secondary click: the context menu that follows is all it asks for.
+    const isSecondary = pointerEvent.button !== 0 || (pointerEvent.ctrlKey && isMacPlatform());
+    if (isSecondary || context.pendingRef.current || context.dragSession.hasActiveDrag()) {
         return;
     }
     pointerEvent.stopPropagation();
@@ -356,7 +369,7 @@ const handleChordPointerDown = (
     context.setDragState({ eventId: event.id, previewBeat });
 };
 
-const resolveMenuOpener = (context: ChordTrackActionContext): HTMLElement | null => {
+const resolveMenuAnchor = (context: ChordTrackActionContext): HTMLElement | null => {
     const activeElement = document.activeElement;
     if (
         activeElement instanceof HTMLElement &&
@@ -385,7 +398,11 @@ function openChordMenuAt(context: ChordTrackActionContext, request: ChordMenuReq
     if (context.pendingRef.current) {
         return;
     }
-    context.menuOpenerRef.current = resolveMenuOpener(context);
+    // Only the pointer asks here; a chord's keys open its menu themselves.
+    const focused = document.activeElement;
+    context.menuByPointerRef.current = true;
+    context.menuOpenerRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+    context.menuAnchorRef.current = resolveMenuAnchor(context);
     const localX = clientX - lane.getBoundingClientRect().left;
     const hitEvent =
         eventId === undefined
@@ -395,7 +412,7 @@ function openChordMenuAt(context: ChordTrackActionContext, request: ChordMenuReq
     if (hitEvent) {
         const opener = target instanceof Element ? target.closest<HTMLButtonElement>('button') : null;
         if (opener?.dataset.chordEventId === hitEvent.id) {
-            context.menuOpenerRef.current = opener;
+            context.menuAnchorRef.current = opener;
         }
         context.setContextMenu({ kind: 'chord', x: clientX, y: clientY, event: hitEvent });
     } else if (eventId === undefined) {
@@ -434,12 +451,23 @@ const handleLanePointerDown = (context: ChordTrackActionContext, event: PointerE
     });
 };
 
-/** Stops the mouse events a browser emulates after a long press from closing its menu as outside presses. */
+/**
+ * A press on a chord takes no focus. The mouse events a browser emulates after a long press also
+ * stop here, so that they do not close its menu as outside presses.
+ */
 const handleLaneMouseDown = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
     const { target, currentTarget } = event;
-    if (context.longPress.hasFired() && target instanceof Node && currentTarget.contains(target)) {
+    // The menu is portalled out of the lane, but React still bubbles its presses here.
+    if (!(target instanceof Element) || !currentTarget.contains(target)) {
+        return;
+    }
+    if (context.longPress.hasFired()) {
         event.preventDefault();
         event.stopPropagation();
+        return;
+    }
+    if (target.closest('[data-chord-event-id]')) {
+        keepFocusOnPress(event);
     }
 };
 
@@ -464,13 +492,16 @@ const openChordMenuFromKeyboard = (
     keyboardEvent.preventDefault();
     keyboardEvent.stopPropagation();
     const rect = keyboardEvent.currentTarget.getBoundingClientRect();
+    context.menuByPointerRef.current = false;
     context.menuOpenerRef.current = keyboardEvent.currentTarget;
+    context.menuAnchorRef.current = keyboardEvent.currentTarget;
     context.setContextMenu({ kind: 'chord', x: rect.left + rect.width / 2, y: rect.bottom, event });
 };
 
-const finishKeyboardDelete = (context: ChordTrackActionContext, event: ChordTrackEvent): void => {
+/** A removal asked by key goes on to the add key; one asked by pointer takes focus nowhere new. */
+const finishRemoval = (context: ChordTrackActionContext, event: ChordTrackEvent): void => {
+    context.restoreAddFocusRef.current = !context.menuByPointerRef.current;
     context.closeContextMenu(false);
-    context.restoreAddFocusRef.current = true;
     context.setActionStatus(`Removed ${formatChordName(event)} chord at beat ${String(event.beat)}.`);
 };
 
@@ -502,9 +533,10 @@ const handleChordKeyDown = (
     if (keyboardEvent.key === 'Delete' || keyboardEvent.key === 'Backspace') {
         keyboardEvent.preventDefault();
         keyboardEvent.stopPropagation();
+        context.menuByPointerRef.current = false;
         void context.dispatchAction(
             { type: 'removeChordEvent', payload: { eventId: event.id } },
-            { onApplied: () => finishKeyboardDelete(context, event) }
+            { onApplied: () => finishRemoval(context, event) }
         );
         return;
     }
@@ -558,7 +590,7 @@ const deleteChordFromMenu = (context: ChordTrackActionContext): void => {
     const event = context.contextMenu.event;
     void context.dispatchAction(
         { type: 'removeChordEvent', payload: { eventId: event.id } },
-        { onApplied: () => finishKeyboardDelete(context, event) }
+        { onApplied: () => finishRemoval(context, event) }
     );
 };
 

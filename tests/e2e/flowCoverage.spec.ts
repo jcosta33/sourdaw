@@ -73,6 +73,47 @@ test.describe('Chord track with template', () => {
         await options.click();
         await expect(follow).not.toHaveAttribute('aria-checked', before ?? '');
     });
+
+    test('A click on a section, flag or chord leaves Space and Delete where they were', async ({ page }) => {
+        const items = [
+            page.getByRole('region', { name: 'Arrangement sections' }).getByRole('button').first(),
+            page.getByRole('group', { name: 'Timeline markers' }).getByRole('button').first(),
+            page.locator('[data-chord-event-id]').first(),
+        ];
+        const stop = page.getByTestId('transport-stop');
+        const readProject = () =>
+            page.evaluate(async () => {
+                const { trackStore, markerStore }: typeof import('../../src/modules/Arrangement/stores') =
+                    await import('/src/modules/Arrangement/stores/index.ts');
+                const { chordTrackStore }: typeof import('../../src/modules/MIDI/stores') =
+                    await import('/src/modules/MIDI/stores/index.ts');
+                const { transportStore }: typeof import('../../src/modules/Transport/stores') =
+                    await import('/src/modules/Transport/stores/index.ts');
+                return {
+                    clips: trackStore.value?.tracks.flatMap((track) => track.clips).length,
+                    sections: markerStore.value?.sections.length,
+                    markers: markerStore.value?.markers.length,
+                    chords: chordTrackStore.value?.events.length,
+                    isPlaying: transportStore.value?.isPlaying,
+                };
+            });
+        const before = await readProject();
+
+        for (const item of items) {
+            await item.click();
+            await expect(item).not.toBeFocused();
+            await page.keyboard.press('Space');
+            await expect.poll(async () => (await readProject()).isPlaying).toBe(true);
+            await stop.click();
+
+            await page.keyboard.press(`${MOD}+a`);
+            await item.click();
+            await page.keyboard.press('Delete');
+            await expect.poll(readProject).toMatchObject({ ...before, clips: 0, isPlaying: false });
+            await page.keyboard.press(`${MOD}+z`);
+            await expect.poll(async () => (await readProject()).clips).toBe(before.clips);
+        }
+    });
 });
 
 // ---------------------------------------------------------------------------

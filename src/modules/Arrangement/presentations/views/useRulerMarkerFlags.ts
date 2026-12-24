@@ -44,7 +44,10 @@ export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter 
     const fontRevision = useFontRevision();
     const [width, setWidth] = useState(0);
     const [activeId, setActiveId] = useState<string | null>(null);
-    const [editingId, setEditingId] = useState<string | null>(null);
+    const [focusedId, setFocusedId] = useState<string | null>(null);
+    /** The marker being named, and whether a key asked, which is when the focus returns to its flag. */
+    const [editing, setEditing] = useState<{ markerId: string; fromKeyboard: boolean } | null>(null);
+    const editingId = editing?.markerId ?? null;
     const [menu, setMenu] = useState<RulerMarkerMenuState | null>(null);
     const drag = useMarkerFlagDrag(pixelsPerBeat);
     const longPress = useLongPress();
@@ -86,6 +89,7 @@ export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter 
         scrollX,
         viewWidth,
         activeId: editingId ?? activeId,
+        focusedId,
         measureText: createRulerTextMeasure(fontRevision),
     });
 
@@ -98,8 +102,11 @@ export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter 
         drag,
         longPress,
         setActiveId,
+        setFocusedId,
         editingId,
-        setEditingId,
+        isNamedFromKeyboard: editing?.fromKeyboard ?? false,
+        startRename: (markerId: string, fromKeyboard: boolean) => setEditing({ markerId, fromKeyboard }),
+        endRename: () => setEditing(null),
         menu,
         setMenu,
     };

@@ -3,6 +3,8 @@ import { type MouseEvent, type ReactElement, useLayoutEffect, useRef, useState }
 import { useStore } from '#/infra/store/useStore';
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector, defaultTransportState } from '#/modules/Transport/useCases';
+import { isMacPlatform } from '#/utils/platformCapabilities';
+import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
 import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
@@ -35,7 +37,9 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     const transport = useStore(transportStore, defaultTransportState);
     const meterMap = useStore(timeSignatureMapStore, EMPTY_METER_MAP);
     const [menu, setMenu] = useState<SectionBarMenuState | null>(null);
-    const [editingId, setEditingId] = useState<string | null>(null);
+    /** The section being named, and whether a key asked, which is when the focus returns to it. */
+    const [editing, setEditing] = useState<{ sectionId: string; fromKeyboard: boolean } | null>(null);
+    const editingId = editing?.sectionId ?? null;
     const [barElement, setBarElement] = useState<HTMLDivElement | null>(null);
     const [barWidth, setBarWidth] = useState(0);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -64,11 +68,14 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         setMenu(null);
     }
     if (editingId !== null && !hasSection(editingId)) {
-        setEditingId(null);
+        setEditing(null);
     }
 
-    const openSectionMenu = (sectionId: string, x: number, y: number): void => {
-        setMenu({ kind: 'section', x, y, sectionId });
+    const openSectionMenu = (sectionId: string, x: number, y: number, fromKeyboard = false): void => {
+        setMenu({ kind: 'section', x, y, sectionId, fromKeyboard });
+    };
+    const startRename = (sectionId: string, fromKeyboard: boolean): void => {
+        setEditing({ sectionId, fromKeyboard });
     };
 
     const viewWidth = barWidth > 0 ? barWidth : Infinity;
@@ -80,8 +87,8 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         barElement,
         menuRef,
         focusAfterCollapse,
-        onRename: setEditingId,
-        onMenu: openSectionMenu,
+        onRename: (sectionId) => startRename(sectionId, true),
+        onMenu: (sectionId, x, y) => openSectionMenu(sectionId, x, y, true),
     });
 
     const project = createMusicalPositionProjector({ transport, tempoMap: null, timeSignatureMap: meterMap });
@@ -128,12 +135,17 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     };
 
     const handleSectionMouseDown = (event: MouseEvent, section: ArrangementSection): void => {
-        if (isAfterLongPress(event) || event.button !== 0 || editingId !== null) {
+        if (isAfterLongPress(event)) {
             return;
         }
-        event.preventDefault();
-        event.stopPropagation();
+        keepFocusOnPress(event);
         keyboard.pressSection(section.id);
+        // Ctrl+left on macOS is a secondary click: the context menu that follows is all it asks for.
+        const isSecondary = event.button !== 0 || (event.ctrlKey && isMacPlatform());
+        if (isSecondary || editingId !== null) {
+            return;
+        }
+        event.stopPropagation();
         drag.start(event, section);
     };
 
@@ -141,9 +153,11 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         if (name !== null) {
             renameSection(section.id, name);
         }
-        setEditingId(null);
-        if (returnFocus) {
+        setEditing(null);
+        if (returnFocus && editing?.fromKeyboard) {
             keyboard.focusSection(section);
+        } else {
+            keyboard.releaseFocus();
         }
     };
 
@@ -181,9 +195,12 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                         const left = startBeat * pixelsPerBeat - scrollX;
                         const width = (endBeat - startBeat) * pixelsPerBeat;
 
-                        // Cull sections outside the bar. The tab stop, which is also the focused
-                        // section, and the one being named stay mounted.
-                        const isKept = section.id === keyboard.tabStopId || section.id === editingId;
+                        // Cull sections outside the bar. The tab stop, the focused section and the
+                        // one being named stay mounted.
+                        const isKept =
+                            section.id === keyboard.tabStopId ||
+                            section.id === keyboard.focusedId ||
+                            section.id === editingId;
                         if (!isKept && (left + width < 0 || left > viewWidth)) {
                             return null;
                         }
@@ -219,7 +236,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                                     onMouseLeave: () => drag.leave(section),
                                     onDoubleClick: () => {
                                         if (!longPress.hasFired()) {
-                                            setEditingId(section.id);
+                                            startRename(section.id, false);
                                         }
                                     },
                                 }}
@@ -248,8 +265,8 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     sectionIndex={menuSectionIndex}
                     sectionCount={sections.length}
                     onClose={() => setMenu(null)}
-                    onRename={setEditingId}
-                    onDelete={(sectionId) => void keyboard.deleteSection(sectionId)}
+                    onRename={startRename}
+                    onDelete={(sectionId, fromKeyboard) => void keyboard.deleteSection(sectionId, fromKeyboard)}
                 />
             ) : null}
         </>

@@ -12,8 +12,7 @@ export const TrackListBandKey = ({ tooltip, variant = 'transport', ...props }: T
     <Tooltip>
         {/* A menu trigger passes its state through here to the button, over the tooltip's own. */}
         <TooltipTrigger asChild>
-            {/* The band is as short as the ruler alone while there is no section or chord row. */}
-            <Button type="button" variant={variant} size="icon-wide" className="max-h-full" {...props} />
+            <Button type="button" variant={variant} size="icon-wide" {...props} />
         </TooltipTrigger>
         <TooltipContent side="top">{tooltip}</TooltipContent>
     </Tooltip>

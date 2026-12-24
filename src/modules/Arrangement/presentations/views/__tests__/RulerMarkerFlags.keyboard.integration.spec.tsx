@@ -1,15 +1,18 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { clipSelectionStore, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
-import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -27,6 +30,7 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import { pressOutside, pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
@@ -104,6 +108,7 @@ describe('marker flags against the real shortcut listener and action path', () =
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
@@ -116,24 +121,139 @@ describe('marker flags against the real shortcut listener and action path', () =
         removeCrdtDoc('root');
     });
 
-    // A button focused from the keyboard keeps Enter to itself; one focused by a press hands it on.
-    it('keeps Enter on a clicked flag from the stop shortcut, which would drop the clip selection', async () => {
+    it('keeps Enter on a focused flag from the stop shortcut, which would drop the clip selection', async () => {
         render(<Host />);
-        const clicked = flag('Intro');
-        fireEvent.pointerDown(clicked, { pointerType: 'mouse' });
-        fireEvent.mouseDown(clicked, { button: 0 });
-        fireEvent.mouseUp(window);
-        expect(clicked).toHaveFocus();
 
-        await press(clicked, { key: 'Enter', code: 'Enter' });
+        await press(focusFlag('Intro'), { key: 'Enter', code: 'Enter' });
 
         expect(screen.getByRole('textbox')).toHaveValue('Intro');
         expect(selectedClips()).toEqual(['clip-1']);
         fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+        expect(flag('Intro')).toHaveFocus();
 
         // The same key away from the flags does reach the shortcut.
         await press(document.body, { key: 'Enter', code: 'Enter' });
         expect(selectedClips()).toEqual([]);
+    });
+
+    describe('pointer presses', () => {
+        const togglePlayback = () => vi.spyOn(getHandlerMap().togglePlayback!, 'execute').mockReturnValue(undefined);
+
+        /** Space as typed now, at whatever holds the focus. */
+        const pressSpace = async (): Promise<void> => {
+            await press(document.activeElement!, { key: ' ', code: 'Space' });
+        };
+
+        const rightClick = async (name: string): Promise<void> => {
+            const target = flag(name);
+            pressWithMouse(target, { button: 2 });
+            await act(async () => {
+                fireEvent.contextMenu(target, { clientX: 40, clientY: 10 });
+            });
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename Marker');
+        };
+
+        it('takes no focus, and makes the pressed flag the tab stop', () => {
+            render(<Host />);
+
+            pressWithMouse(flag('Verse'), { clientX: 230 });
+
+            expect(document.body).toHaveFocus();
+            expect(flag('Verse')).toHaveAttribute('tabindex', '0');
+            expect(flag('Intro')).toHaveAttribute('tabindex', '-1');
+        });
+
+        it('leaves Delete to the selected clips', async () => {
+            render(<Host />);
+            // The seeds reach project truth now, as they would have by the next frame.
+            flushAutomergeStorageWrites();
+            pressWithMouse(flag('Verse'), { clientX: 230 });
+
+            await press(document.activeElement!, { key: 'Delete', code: 'Delete' });
+
+            await expect.poll(clipIds).toEqual([]);
+            expect(markers()).toHaveLength(2);
+        });
+
+        it('leaves Space to the transport', async () => {
+            render(<Host />);
+            const toggled = togglePlayback();
+            pressWithMouse(flag('Verse'), { clientX: 230 });
+
+            await pressSpace();
+
+            await expect.poll(() => toggled.mock.calls.length).toBe(1);
+        });
+
+        it.each([
+            ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape', code: 'Escape' })],
+            ['a press outside', () => pressOutside()],
+            ['a choice', () => fireEvent.click(screen.getAllByRole('button', { name: /^Set color/ })[0]!)],
+        ])('leaves Space to the transport after a right-click menu closes by %s', async (_name, close) => {
+            render(<Host />);
+            const toggled = togglePlayback();
+            await rightClick('Verse');
+
+            await act(async () => {
+                close();
+            });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+            await pressSpace();
+            await expect.poll(() => toggled.mock.calls.length).toBe(1);
+        });
+
+        it.each(['double-click', 'right-click menu'])(
+            'leaves Space to the transport after a rename started by %s',
+            async (way) => {
+                render(<Host />);
+                const toggled = togglePlayback();
+                if (way === 'double-click') {
+                    pressWithMouse(flag('Verse'), { clientX: 230 });
+                    act(() => {
+                        fireEvent.doubleClick(flag('Verse'));
+                    });
+                } else {
+                    await rightClick('Verse');
+                    await act(async () => {
+                        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker' }));
+                    });
+                }
+
+                await press(screen.getByRole('textbox', { name: 'Marker name' }), { key: 'Enter', code: 'Enter' });
+
+                expect(document.body).toHaveFocus();
+                await pressSpace();
+                await expect.poll(() => toggled.mock.calls.length).toBe(1);
+            }
+        );
+
+        it('ends a rename when another flag is pressed, without taking the focus', async () => {
+            render(<Host />);
+            await press(focusFlag('Verse'), { key: 'Enter', code: 'Enter' });
+
+            await act(async () => {
+                pressWithMouse(flag('Intro'), { clientX: 40 });
+            });
+
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+            expect(flag('Intro')).not.toHaveFocus();
+        });
+
+        it('keeps the focused flag mounted when another is pressed and it scrolls away', () => {
+            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
+            render(<Host />);
+            const intro = focusFlag('Intro');
+            pressWithMouse(flag('Verse'), { clientX: 230 });
+
+            act(() => {
+                timelineViewStore.set({ ...timelineViewStore.value!, scrollX: 5000 });
+            });
+
+            expect(flag('Intro')).toBe(intro);
+            expect(intro).toHaveFocus();
+        });
     });
 
     it('deletes the focused marker and leaves the selected clip, in one undo step', async () => {

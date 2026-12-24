@@ -504,9 +504,10 @@ describe('renaming at the flag', () => {
         expect(disableLooping).not.toHaveBeenCalled();
     });
 
-    it('cancels on Escape and returns focus to the flag', () => {
+    it('cancels on Escape and returns focus to the flag a key opened the field from', () => {
         render(<BeatRulerBar />);
-        fireEvent.doubleClick(flag('Intro'));
+        act(() => flag('Intro').focus());
+        fireEvent.keyDown(flag('Intro'), { key: 'Enter' });
         const input = screen.getByRole('textbox');
         fireEvent.change(input, { target: { value: 'Ignore' } });
 
@@ -544,17 +545,32 @@ describe('renaming at the flag', () => {
         expect(within(flag('Intro')).getByTestId('marker-cloth')).toBeInTheDocument();
     });
 
+    it.each([
+        [22, '0px'],
+        [32, '5px'],
+    ])('keeps flags and the name field in the middle of a %ipx ruler, as far down as the numbers', (height, top) => {
+        render(<BeatRulerBar height={height} />);
+        const group = screen.getByRole('group', { name: 'Timeline markers' });
+        fireEvent.doubleClick(flag('Intro'));
+
+        expect(group).toHaveStyle({ top });
+        expect(group).toContainElement(flag('Intro'));
+        expect(group).toContainElement(screen.getByRole('textbox'));
+    });
+
     it('commits and neither drags nor seeks for a press on the flag being named', () => {
         render(<BeatRulerBar />);
         fireEvent.doubleClick(flag('Intro'));
         const input = screen.getByRole('textbox');
         fireEvent.change(input, { target: { value: 'Bridge' } });
 
-        // Not prevented, so the browser moves focus off the field.
-        expect(fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 })).toBe(true);
+        // Prevented, so the flag takes no focus; the field is ended all the same.
+        expect(fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 })).toBe(false);
         fireEvent.mouseMove(window, { clientX: 160 });
         fireEvent.mouseUp(window);
-        fireEvent.blur(input);
+
+        expect(input).not.toBeInTheDocument();
+        expect(flag('Intro')).not.toHaveFocus();
 
         expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'renameMarker',

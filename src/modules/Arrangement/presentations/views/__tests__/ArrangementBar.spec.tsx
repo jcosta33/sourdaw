@@ -525,6 +525,21 @@ describe('ArrangementBar', () => {
             });
         });
 
+        it('opens the menu for a Ctrl-press on macOS without starting a drag', () => {
+            vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+            setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+            const intro = screen.getByTitle('Intro');
+
+            fireEvent.mouseDown(intro, { button: 0, ctrlKey: true, clientX: 50 });
+            fireEvent.contextMenu(intro, { button: 0, ctrlKey: true, clientX: 50, clientY: 10 });
+            fireEvent.mouseMove(window, { clientX: 90 });
+            fireEvent.mouseUp(window);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
         it('ignores a non-primary-button mousedown on a section', () => {
             setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
             const listeners = captureWindowListeners();

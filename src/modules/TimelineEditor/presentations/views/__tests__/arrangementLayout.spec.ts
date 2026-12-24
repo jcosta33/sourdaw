@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { getArrangementChromeHeight, getArrangementMinimumHeight } from '../arrangementLayout';
+import { getArrangementChromeHeight, getArrangementMinimumHeight, getBeatRulerHeight } from '../arrangementLayout';
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
     getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 22 : 0),
@@ -23,8 +23,20 @@ describe('getArrangementChromeHeight', () => {
         expect(getArrangementChromeHeight(bareChrome)).toBe(22 + 18);
     });
 
-    it('has no bar while the project has no section', () => {
-        expect(getArrangementChromeHeight({ ...bareChrome, sectionCount: 0 })).toBe(18);
+    it('is a taller ruler alone while there is no section, layer or chord row', () => {
+        const chrome = { ...bareChrome, sectionCount: 0 };
+
+        expect(getBeatRulerHeight(chrome)).toBe(32);
+        expect(getArrangementChromeHeight(chrome)).toBe(32);
+    });
+
+    it.each([
+        ['a section', { sectionCount: 1 }],
+        ['an adjustment layer', { adjustmentLayerCount: 1 }],
+        ['a chord row', { hasChords: true }],
+        ['all three', { sectionCount: 1, adjustmentLayerCount: 1, hasChords: true }],
+    ])('keeps the usual ruler with %s', (_name, change) => {
+        expect(getBeatRulerHeight({ ...bareChrome, sectionCount: 0, ...change })).toBe(18);
     });
 
     it.each([

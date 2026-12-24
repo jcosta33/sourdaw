@@ -13,7 +13,7 @@ import { rehearseSection, reorderSection, setSectionColor } from './sectionActio
 
 export type SectionBarMenuState =
     | { kind: 'empty'; x: number; y: number; beat: number }
-    | { kind: 'section'; x: number; y: number; sectionId: string };
+    | { kind: 'section'; x: number; y: number; sectionId: string; fromKeyboard: boolean };
 
 type SectionBarMenuProps = {
     menu: SectionBarMenuState;
@@ -22,8 +22,8 @@ type SectionBarMenuProps = {
     sectionIndex: number;
     sectionCount: number;
     onClose: () => void;
-    onRename: (sectionId: string) => void;
-    onDelete: (sectionId: string) => void;
+    onRename: (sectionId: string, fromKeyboard: boolean) => void;
+    onDelete: (sectionId: string, fromKeyboard: boolean) => void;
 };
 
 export const SectionBarMenu = ({
@@ -68,7 +68,9 @@ export const SectionBarMenu = ({
                         Loop Section
                     </DawMenuButton>
                     <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
-                    <DawMenuButton onClick={() => choose(() => onRename(menu.sectionId))}>Rename</DawMenuButton>
+                    <DawMenuButton onClick={() => choose(() => onRename(menu.sectionId, menu.fromKeyboard))}>
+                        Rename
+                    </DawMenuButton>
                     <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
                     <Row align="stretch" gap={1} className="px-2 pb-1">
                         {SECTION_COLORS.map((color) => (
@@ -94,7 +96,10 @@ export const SectionBarMenu = ({
                         Move Right
                     </DawMenuButton>
                     <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
-                    <DawMenuButton tone="danger" onClick={() => choose(() => onDelete(menu.sectionId))}>
+                    <DawMenuButton
+                        tone="danger"
+                        onClick={() => choose(() => onDelete(menu.sectionId, menu.fromKeyboard))}
+                    >
                         Delete
                     </DawMenuButton>
                 </>

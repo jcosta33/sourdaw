@@ -12,6 +12,7 @@ import { closeScratchPad, updateWorkspaceState } from '#/modules/WorkspaceShell/
 import { MIN_TIMELINE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 
+import { getBeatRulerHeight } from '../arrangementLayout';
 import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTimelinePicker } from '../Timeline/ChordTimelinePicker';
 import { ChordTrackLane } from '../Timeline/ChordTrackLane';
@@ -87,7 +88,7 @@ export const ArrangeTimelineColumn = ({
                     focusAfterCollapse={focusRuler}
                 />
                 <AdjustmentLayerStrip pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
-                <BeatRulerBar />
+                <BeatRulerBar height={getBeatRulerHeight(state)} />
                 {state.hasChords ? (
                     <ChordTrackLane
                         pixelsPerBeat={state.pixelsPerBeat}
