@@ -60,7 +60,11 @@ vi.mock('#/components/daw/DawPanelSurface', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
-    BeatRulerBar: () => <div data-testid="beat-ruler">Beat Ruler</div>,
+    BeatRulerBar: ({ showsPlayhead = false }: { showsPlayhead?: boolean }) => (
+        <div data-testid="beat-ruler" data-shows-playhead={showsPlayhead}>
+            Beat Ruler
+        </div>
+    ),
     TimelineChromeSurface: ({
         children,
         className,
@@ -349,6 +353,11 @@ describe('AutomationBottomPanel', () => {
             expect(ruler.closest('.grid')).toHaveStyle({
                 gridTemplateColumns: `${200 + padding}px minmax(0,1fr)`,
             });
+        });
+
+        // No lanes under this ruler draw a playhead, so the ruler has to.
+        it.each([true, false])('asks its ruler for the playhead, track list open: %s', (trackListOpen) => {
+            expect(renderPanel(trackListOpen)).toHaveAttribute('data-shows-playhead', 'true');
         });
 
         it('keeps the frame’s inset with the track list closed', () => {

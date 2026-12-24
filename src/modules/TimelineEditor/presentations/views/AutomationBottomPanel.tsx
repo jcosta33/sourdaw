@@ -262,7 +262,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                 >
                     {/* Right panel — automation lanes aligned with timeline */}
                     {/* Beat ruler for alignment */}
-                    <BeatRulerBar />
+                    <BeatRulerBar showsPlayhead />
                     {/* Lanes area */}
                     <div className="min-h-0 flex-1 overflow-y-auto" onWheel={handleWheel}>
                         {renderLaneRows()}
@@ -301,7 +301,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                 </AutomationSidebarCell>
                 {/* Beat ruler for alignment — flex filler below matches mode row height */}
                 <Stack className="h-full min-w-0 border-b border-border/20">
-                    <BeatRulerBar />
+                    <BeatRulerBar showsPlayhead />
                     <div className="min-h-0 flex-1" aria-hidden />
                 </Stack>
                 {/* Lane labels with collapse toggle and delete */}

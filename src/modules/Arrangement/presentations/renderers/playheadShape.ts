@@ -28,6 +28,31 @@ function createShape(dpr: number): PlayheadShape {
     return { thickness, glow };
 }
 
+/**
+ * Paints the line and its glow down a 2D context scaled by `dpr`. `left` is the device pixel column
+ * the line starts on, so that the line and each column of its glow stay sharp.
+ */
+export function paintPlayhead(
+    ctx: CanvasRenderingContext2D,
+    colours: { line: string; glow: string },
+    left: number,
+    height: number,
+    dpr: number
+): void {
+    const { thickness, glow } = getPlayheadShape(dpr);
+
+    ctx.fillStyle = colours.glow;
+    for (let index = 0; index < glow.length; index++) {
+        ctx.globalAlpha = glow[index]!;
+        ctx.fillRect((left - index - 1) / dpr, 0, 1 / dpr, height);
+        ctx.fillRect((left + thickness + index) / dpr, 0, 1 / dpr, height);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = colours.line;
+    ctx.fillRect(left / dpr, 0, thickness / dpr, height);
+}
+
 /** Built once per device pixel ratio, so a frame only reads it. */
 export function getPlayheadShape(dpr: number): PlayheadShape {
     let shape = shapes.get(dpr);

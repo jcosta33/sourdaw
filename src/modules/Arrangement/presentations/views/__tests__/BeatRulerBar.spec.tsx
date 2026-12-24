@@ -297,6 +297,91 @@ describe('BeatRulerBar', () => {
         });
     });
 
+    it('seeks nothing once the pointer of a waiting press is cancelled', () => {
+        const { container } = render(<BeatRulerBar />);
+        const surface = container.firstChild as HTMLElement;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
+
+        fireEvent.pointerDown(surface, { pointerType: 'pen', pointerId: 1, clientX: 120, clientY: 10 });
+        fireEvent.mouseDown(surface, { button: 0, clientX: 120 });
+        fireEvent.pointerCancel(surface, { pointerType: 'pen', pointerId: 1 });
+        fireEvent.mouseLeave(surface);
+
+        expect(seekPlayhead).not.toHaveBeenCalled();
+    });
+
+    describe('the playhead a ruler with no lanes over it is asked to draw', () => {
+        const PLAYHEAD = '#ff0000';
+        let lines: number[][] = [];
+        let fillSpy: ReturnType<typeof vi.spyOn>;
+        let widthSpy: ReturnType<typeof vi.spyOn>;
+
+        beforeEach(() => {
+            document.documentElement.style.setProperty('--color-playhead', PLAYHEAD);
+            resetResolvedTokenCache();
+            const context = document.createElement('canvas').getContext('2d')!;
+            lines = [];
+            fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+                if (context.fillStyle === PLAYHEAD) {
+                    lines.push(rectangle);
+                }
+            });
+            widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(400);
+        });
+
+        afterEach(() => {
+            fillSpy.mockRestore();
+            widthSpy.mockRestore();
+            playheadPositionRef.current = 0;
+            document.documentElement.style.removeProperty('--color-playhead');
+            resetResolvedTokenCache();
+        });
+
+        it('stands where the transport is parked and follows a seek while stopped', () => {
+            playheadPositionRef.current = 4;
+            const { rerender } = render(<BeatRulerBar showsPlayhead />);
+            expect(lines.at(-1)).toEqual([48, 0, 1, 22]);
+
+            playheadPositionRef.current = 8;
+            snapshots.transport = { ...snapshots.transport };
+            rerender(<BeatRulerBar showsPlayhead />);
+
+            expect(lines.at(-1)).toEqual([96, 0, 1, 22]);
+            expect(animationScheduler.register).not.toHaveBeenCalled();
+        });
+
+        it('moves on each frame while playing', () => {
+            snapshots.transport.isPlaying = true;
+            render(<BeatRulerBar showsPlayhead />);
+            const frame = vi.mocked(animationScheduler.register).mock.calls.at(-1)![1];
+
+            playheadPositionRef.current = 10;
+            frame(0);
+
+            expect(lines.at(-1)).toEqual([120, 0, 1, 22]);
+        });
+
+        it('is left to the lanes by a ruler not asked for it', () => {
+            playheadPositionRef.current = 4;
+
+            render(<BeatRulerBar />);
+
+            expect(lines).toEqual([]);
+        });
+    });
+
+    it('rules bar lines on whole device pixels, as the grid does, and leaves numbers and loop where they stand', () => {
+        snapshots.view = { ...snapshots.view, scrollX: 10.4 };
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+
+        const { fills, labels } = paintRuler(200);
+
+        // Every second bar is numbered at this zoom, so the lines stand at -10.4 and 85.6 unrounded.
+        expect(rectanglesIn('#bbbbbb', fills).slice(0, 2)).toEqual(['-10,0,1,22', '86,0,1,22']);
+        expect(labels[0]!.x).toBeCloseTo(-5.4);
+        expect(fills.find(({ style }) => style === '#abcdef')!.rectangle[0]).toBeCloseTo(37.6);
+    });
+
     it('runs no redraw loop while playing, since it draws no playhead', () => {
         snapshots.transport.isPlaying = true;
 

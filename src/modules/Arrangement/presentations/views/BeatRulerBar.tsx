@@ -20,6 +20,7 @@ import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { isSameRulerBeat, RULER_NUMBER_INSET, type RulerFlag } from './rulerFlagLayout';
 import { RulerMarkerFlags } from './RulerMarkerFlags';
+import { RulerPlayhead } from './RulerPlayhead';
 import { getRulerFont } from './rulerText';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import { getNumberedBars, useRulerMarkerFlags } from './useRulerMarkerFlags';
@@ -67,7 +68,8 @@ function drawNumberedBars(
     pixelsPerBeat: number,
     ink: RulerInk,
     flags: readonly RulerFlag[],
-    height: number
+    height: number,
+    dpr: number
 ): void {
     ctx.font = getRulerFont('number');
     // The baseline that sets the face as CSS would in a 13px line starting at NUMBER_TOP.
@@ -78,7 +80,8 @@ function drawNumberedBars(
         const barX = (startBeat - viewportStartBeat) * pixelsPerBeat;
         const flag = flags.find(({ beat, numberX }) => numberX !== null && isSameRulerBeat(beat, startBeat));
         ctx.fillStyle = ink.barLine;
-        ctx.fillRect(barX, 0, 1, height);
+        // On a whole device pixel, where the grid rules the same bar below.
+        ctx.fillRect(Math.round(barX * dpr) / dpr, 0, 1, height);
         ctx.fillStyle = ink.label;
         ctx.fillText(String(bar), flag?.numberX ?? barX + RULER_NUMBER_INSET, baseline);
     }
@@ -94,9 +97,14 @@ function drawNumberedBars(
 
 type BeatRulerBarProps = {
     height?: number;
+    /** For a ruler with no timeline lanes under it, which would otherwise show no playhead. */
+    showsPlayhead?: boolean;
 };
 
-export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps): React.ReactElement => {
+export const BeatRulerBar = ({
+    height = BEAT_RULER_HEIGHT,
+    showsPlayhead = false,
+}: BeatRulerBarProps): React.ReactElement => {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const loopDragRef = useRef<{ startBeat: number } | null>(null);
@@ -144,7 +152,7 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
     /** A pen press that may still become a long press seeks only once it turns out not to be one. */
     const heldSeekRef = useRef<number | null>(null);
 
-    // Draw the ruler via canvas. The playhead is not drawn here, so playback alone moves nothing.
+    // Draw the ruler via canvas. The playhead is not drawn on it, so playback alone repaints nothing.
     const drawRuler = (canvas: HTMLCanvasElement) => {
         const ctx = canvas.getContext('2d');
         if (!ctx) {
@@ -196,7 +204,7 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink, markerFlags.flags, h);
+        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink, markerFlags.flags, h, dpr);
     };
 
     const setCanvas = (el: HTMLCanvasElement | null) => {
@@ -389,6 +397,10 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
             className="cursor-col-resize select-none [-webkit-touch-callout:none]"
             style={{ height }}
             onPointerDown={handlePointerDown}
+            // A cancelled pointer's press never became a click, so its seek goes with it.
+            onPointerCancel={() => {
+                heldSeekRef.current = null;
+            }}
             onContextMenu={handleContextMenu}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
@@ -403,6 +415,15 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
             aria-label="Beat ruler"
         >
             <canvas ref={setCanvas} className="block w-full" style={{ height }} />
+            {showsPlayhead ? (
+                <RulerPlayhead
+                    height={height}
+                    pixelsPerBeat={pixelsPerBeat}
+                    scrollX={scrollX}
+                    isPlaying={transport.isPlaying}
+                    restingBeat={transport.playheadPosition}
+                />
+            ) : null}
             <RulerMarkerFlags
                 top={getMiddleDrop(height)}
                 model={markerFlags}
