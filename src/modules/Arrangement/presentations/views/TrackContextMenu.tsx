@@ -33,6 +33,7 @@ import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 import { useTracks } from '../hooks/useTracks';
 
 import { BounceOptionsDialog } from './BounceOptionsDialog';
+import { focusTrackRow } from './TrackHeader/openTrackMenu';
 
 const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'auto', label: 'Auto' },
@@ -152,8 +153,17 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     const audioImportAuthorityRef = useRef<ReturnType<typeof captureProjectTransitionAuthority> | null>(null);
     const midiImportAuthorityRef = useRef<ReturnType<typeof captureProjectTransitionAuthority> | null>(null);
 
+    const menuRef = useRef<HTMLDivElement>(null);
+
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
         event.preventDefault();
+
+        // A menu key or Shift+F10 names no pointer. A press inside the open menu leaves focus in it.
+        const byPointer = 'pointerType' in event.nativeEvent && Boolean(event.nativeEvent.pointerType);
+        if (byPointer && menuRef.current === null) {
+            focusTrackRow(event.currentTarget);
+        }
+
         setPosition({ x: event.clientX, y: event.clientY });
     };
 
@@ -165,16 +175,15 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         setShowAudioInputs(false);
     };
 
-    const menuRef = useRef<HTMLDivElement>(null);
     useContextMenuDismiss(menuRef, close);
 
     // Opening a sub-view removes the item that held focus; the menu takes it back, so the keyboard
     // stays inside it.
     useEffect(() => {
-        if (showInputMon || showAudioInputs) {
+        if (showColorPicker || showInputMon || showAudioInputs) {
             menuRef.current?.focus();
         }
-    }, [showInputMon, showAudioInputs]);
+    }, [showColorPicker, showInputMon, showAudioInputs]);
 
     // Only a loaded list can say the stored device is not on this machine.
     const inputChoices: { id: string | null; label: string }[] = [

@@ -13,7 +13,7 @@ import { setInputMonitoring } from '../../../useCases/setTrackGainPan/setInputMo
 import { INPUT_MONITORING_CYCLE } from '../../../useCases/toggleTrackState/toggleInputMonitoring';
 import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 
-import { openTrackMenu } from './openTrackMenu';
+import { focusTrackRow, openTrackMenu } from './openTrackMenu';
 import { VariationLanesButton } from './VariationLanesButton';
 
 const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
@@ -112,6 +112,10 @@ function MoreButton({ track }: { track: Track }): ReactElement {
             className="size-5 text-text-secondary"
             onClick={(event) => {
                 event.stopPropagation();
+                // A pointer's click counts its presses; one the keyboard made counts none.
+                if (event.detail > 0) {
+                    focusTrackRow(event.currentTarget);
+                }
                 openTrackMenu(event.currentTarget);
             }}
         >

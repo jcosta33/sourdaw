@@ -8,3 +8,11 @@ export function openTrackMenu(anchor: Element): void {
         new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom })
     );
 }
+
+/**
+ * Hands the keyboard to the row before the pointer opens its menu, so that closing the menu leaves it
+ * there and not on a button that would take the next Space.
+ */
+export function focusTrackRow(element: Element): void {
+    element.closest<HTMLElement>('[role="row"]')?.focus({ preventScroll: true });
+}

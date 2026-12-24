@@ -216,10 +216,26 @@ describe('TrackListView keys inside a row, with the shortcut layer listening', (
         expect(setWorkspaceMode).not.toHaveBeenCalled();
     });
 
-    it('opens the menu again on Enter once Escape hands focus back to a mouse-clicked More', () => {
+    it('opens the clip view on Enter once Escape closes the menu of a mouse-clicked More', () => {
         const more = getButton('More actions for Audio One');
         focusByMouse(more);
         fireEvent.click(more, { detail: 1 });
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(getRow());
+        vi.clearAllMocks();
+
+        fireEvent.keyDown(getRow(), { key: 'Enter' });
+
+        expect(setWorkspaceMode).toHaveBeenCalledExactlyOnceWith('clip');
+        expect(stopPlayback).not.toHaveBeenCalled();
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('opens the menu again on Enter once Escape hands focus back to a More pressed by keyboard', () => {
+        const more = getButton('More actions for Audio One');
+        focusByScript(more);
+        press(more, 'Enter');
         fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(document.activeElement).toBe(more);
