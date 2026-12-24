@@ -15,6 +15,7 @@ import {
     getArrangementHandlers,
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
+import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -31,6 +32,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { compileToasterTrackStackActions } from '#/modules/Toaster/useCases';
 import {
     type ConfirmPayload,
@@ -109,8 +111,12 @@ describe('executePresetLoad undo on an empty project', () => {
     let notifications: NotifyPayload[] = [];
     let unsubscribeFromNotifications: () => void = () => undefined;
 
-    beforeEach(() => {
+    beforeEach(async () => {
         Container.clear();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leaveSession });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
         fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
