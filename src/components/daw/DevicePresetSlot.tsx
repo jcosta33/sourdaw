@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { type ClosedProps } from '#/components/closedProps';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type DevicePresetSlotProps = ClosedProps<{
     name: string;
@@ -34,7 +35,8 @@ export const DevicePresetSlot = ({
         className={cn(
             'daw-recess flex h-7',
             width === 'compact' ? 'w-[128px]' : 'w-[214px]',
-            'shrink-0 items-center rounded-sm px-0.5'
+            'shrink-0 items-center rounded-sm px-0.5',
+            FORCED_EDGE_CLASS_NAME
         )}
     >
         <Button
