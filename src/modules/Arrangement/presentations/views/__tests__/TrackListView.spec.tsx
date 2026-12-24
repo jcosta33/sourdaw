@@ -334,8 +334,9 @@ describe('TrackListView', () => {
         renderWithTooltip(<TrackListView />);
 
         for (const row of screen.getAllByRole('row')) {
-            expect(row).toHaveClass('outline-none', 'focus-visible:outline-none');
-            expect(row.className).not.toContain('ring-1');
+            // Every ring or outline utility on the row, under any variant.
+            const marks = row.className.split(/\s+/u).filter((name) => /(?:^|:)-?(?:ring|outline)(?:-|$)/u.test(name));
+            expect(marks.sort()).toEqual(['focus-visible:outline-none', 'outline-none']);
         }
     });
 

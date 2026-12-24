@@ -246,10 +246,26 @@ describe('the chroma a track row shows', () => {
         expect(strong[1]).not.toEqual(capped[1]);
     });
 
-    it.each(THEMES)('leaves a colour within the limit as it is in the %s theme', (theme) => {
-        const within = parse('oklch(0.61 0.12 65)');
+    it('is limited at 0.14 on light paper', () => {
+        expect(readThemeToken('light', '--track-color-max-chroma')).toBe('0.14');
+    });
 
-        expect(shownColor(theme, within)).toBe(within);
+    /** `oklch(from var(--track-color) …)` as the row's rules declare it last, worked out for one colour. */
+    const declaredColor = (theme: Theme, [l, c, h]: [number, number, number]): Rgba => {
+        const declared = stylesheetRules()
+            .filter((rule) => rule.selector === '.track-row-ground')
+            .flatMap((rule) => rule.declarations)
+            .findLast(({ property }) => property === '--track-color-shown')?.value;
+        const channels = /^oklch\(from var\(--track-color\) (?<l>l) (?<c>.+) (?<h>h)\)$/u.exec(declared ?? '')?.groups;
+        const limit = /^min\(c, var\((?<token>--[\w-]+)\)\)$/u.exec(channels?.c ?? '')?.groups?.token;
+        if (!limit) {
+            throw new Error(`cannot work out ${String(declared)}`);
+        }
+        return parse(`oklch(${l} ${Math.min(c, Number.parseFloat(readThemeToken(theme, limit)))} ${h})`);
+    };
+
+    it.each(THEMES)('leaves a colour within the limit as it is in the %s theme', (theme) => {
+        expect(declaredColor(theme, [0.61, 0.12, 65])).toEqual(parse('oklch(0.61 0.12 65)'));
     });
 });
 

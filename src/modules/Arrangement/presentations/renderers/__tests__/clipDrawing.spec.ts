@@ -1024,6 +1024,20 @@ describe('drawClip outlines and names', () => {
         }
     );
 
+    // A dark theme's ring is the lit light brought down, or back towards it on a body as bright as this.
+    it('rings a selected white clip in its own ring ink, not the lit light, in the dark theme', () => {
+        applyShippedTheme('dark');
+        const { ctx, strokes } = recording_ctx();
+
+        drawClip(ctx, clip_of({ color: '#ffffff' }), selected, 0, 40);
+
+        const palette = readTimelinePalette();
+        const { ring } = palette.clipInk('#ffffff', 'selected');
+        expect(ring.css).not.toBe(palette.lit.css);
+        expect(strokes.map((stroke) => stroke.color)).toContain(ring.css);
+        expect(strokes.map((stroke) => stroke.color)).not.toContain(palette.lit.css);
+    });
+
     it('keeps the dashes of a generating clip in their own ink in the dark theme', () => {
         applyShippedTheme('dark');
         const { ctx, strokes } = recording_ctx();

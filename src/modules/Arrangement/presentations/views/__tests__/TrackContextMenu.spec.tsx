@@ -296,6 +296,8 @@ describe('TrackContextMenu', () => {
 
         expect(screen.queryByText('Solo Safe')).not.toBeInTheDocument();
         expect(screen.queryByText('Add Clip')).not.toBeInTheDocument();
+        expect(screen.queryByText('Import Audio...')).not.toBeInTheDocument();
+        expect(screen.queryByText('Import MIDI...')).not.toBeInTheDocument();
         expect(screen.queryByText('Arm for Recording')).not.toBeInTheDocument();
         expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
         expect(screen.queryByText('Bounce...')).not.toBeInTheDocument();

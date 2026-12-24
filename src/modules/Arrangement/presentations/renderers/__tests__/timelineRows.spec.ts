@@ -119,14 +119,26 @@ describe('getRowStacking', () => {
         expect(spansOf(rows[2]?.covers)).toEqual([[4, 5]]);
     });
 
-    it('makes no new list for each clip while it stacks a row', () => {
-        const clips = [clipOf('a', 0, 5), clipOf('b', 4, 8), clipOf('c', 7, 9)];
-        const filter = vi.spyOn(Array.prototype, 'filter');
+    it('calls filter, slice and map no more often for a longer row that it stacks', () => {
+        const callsFor = (count: number): number[] => {
+            // Each clip reaches into the next, so the row is stacked.
+            const clips = Array.from({ length: count }, (_unused, index) => clipOf(`c${index}`, index, index + 1.5));
+            const spies = [
+                vi.spyOn(Array.prototype, 'filter'),
+                vi.spyOn(Array.prototype, 'slice'),
+                vi.spyOn(Array.prototype, 'map'),
+            ];
 
-        getRowStacking(clips);
+            getRowStacking(clips);
 
-        expect(filter).not.toHaveBeenCalled();
-        filter.mockRestore();
+            const calls = spies.map((spy) => spy.mock.calls.length);
+            for (const spy of spies) {
+                spy.mockRestore();
+            }
+            return calls;
+        };
+
+        expect(callsFor(30)).toEqual(callsFor(3));
     });
 
     it('answers a repeat of the same array from its cache', () => {
