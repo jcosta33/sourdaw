@@ -111,6 +111,10 @@ test.describe('Fermenter window row', () => {
 
         await expect(saveKey).toBeFocused();
         await expect(field).toHaveCount(0);
+
+        await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
+        await dialog.getByRole('button', { name: 'My Patches' }).click();
+        await expect(dialog.getByRole('button', { name: 'Morning rye', exact: true })).toBeVisible();
     });
 
     test('leaves the name field alone on an Escape that only cancels a text composition', async ({ page }) => {
@@ -196,6 +200,7 @@ test.describe('Fermenter window row', () => {
         expect(await name.evaluate((element) => getComputedStyle(element, '::before').content)).toBe('"* " / ""');
         const spoken = await dialog.getByRole('group', { name: 'Current patch', exact: true }).ariaSnapshot();
         expect(spoken).toContain('text: Init');
+        expect(spoken).toContain('Modified');
         expect(spoken).not.toContain('*');
     });
 
@@ -224,15 +229,49 @@ test.describe('Fermenter window row', () => {
         });
     }
 
-    for (const width of [480, 320]) {
-        test(`wraps save, reset and randomize together in a ${width}px window`, async ({ page }) => {
+    for (const { width, wrapped } of [
+        { width: 480, wrapped: false },
+        { width: 320, wrapped: true },
+    ]) {
+        const place = wrapped ? 'together under' : 'on the line of';
+        test(`keeps save, reset and randomize ${place} the Presets key in a ${width}px window`, async ({ page }) => {
             await setWindowWidth(page, width);
+            const presets = await box(fermenter(page).getByRole('button', { name: 'Presets', exact: true }));
 
             const [save, reset, randomize] = await patchIconKeys(fermenter(page));
 
             expect([reset.top, randomize.top]).toEqual([save.top, save.top]);
+            if (wrapped) {
+                expect(save.top).toBeGreaterThanOrEqual(presets.bottom);
+            } else {
+                expect(save.top).toBe(presets.top);
+            }
         });
     }
+
+    test('gives each narrow tab label 5px in its pressed shape and keeps Effects clear of the scroll key', async ({
+        page,
+    }) => {
+        const dialog = fermenter(page);
+        await setWindowWidth(page, 320);
+
+        for (const name of ['Oscillator', 'Filter', 'Envelopes', 'Modulation', 'Effects']) {
+            const sides = await dialog
+                .getByRole('tab', { name, exact: true })
+                .locator('[data-slot="tab-shape"]')
+                .evaluate((shape) => {
+                    const label = document.createRange();
+                    label.selectNodeContents(shape);
+                    const text = label.getBoundingClientRect();
+                    const outline = shape.getBoundingClientRect();
+                    return [Math.round(text.left - outline.left), Math.round(outline.right - text.right)];
+                });
+            expect(sides, name).toEqual([5, 5]);
+        }
+        const effects = await box(dialog.getByRole('tab', { name: 'Effects', exact: true }));
+        const key = await box(dialog.getByRole('button', { name: 'Scroll tabs right' }));
+        expect(effects.right).toBeLessThanOrEqual(key.left);
+    });
 
     for (const width of [383, 384, 385, 639, 640, 641, 895, 896, 897]) {
         test(`cuts and overlaps nothing in a ${width}px window`, async ({ page }) => {
@@ -254,7 +293,17 @@ test.describe('Fermenter window row', () => {
             await expect(inRow).toHaveCount(width < 640 ? 0 : 1);
             expect(Math.round(windowBox.right - (await box(meter)).right)).toBe(width < 384 ? 8 : 16);
 
-            const named = ['Previous preset', 'Next preset', 'Presets', 'Show patch A', 'Show patch B'];
+            const named = [
+                'Previous preset',
+                'Next preset',
+                'Presets',
+                'Open save preset dialog',
+                'Reset patch to default',
+                'Randomize patch',
+                'Show patch A',
+                'Show patch B',
+                'Close Fermenter',
+            ];
             const boxes = [];
             for (const name of named) {
                 const control = dialog.getByRole('button', { name, exact: true });
