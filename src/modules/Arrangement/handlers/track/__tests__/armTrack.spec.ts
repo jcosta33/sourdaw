@@ -283,7 +283,7 @@ describe('handleArmTrack', () => {
                 expectedMidiInputTrackId: 't1',
                 midiInputOwnerId: 'owner-before',
                 expectedMidiInputOwnerId: 'owner-forward',
-            } as never,
+            },
         });
 
         expect(result).toEqual({ status: 'conflict' });
@@ -297,13 +297,13 @@ describe('handleArmTrack', () => {
             handleArmTrack.isNoop?.({
                 type: 'armTrack',
                 payload: { trackId: 't1', armed: false, expectedArmed: true },
-            } as never)
+            })
         ).toBe(false);
         expect(
             handleArmTrack.isNoop?.({
                 type: 'armTrack',
                 payload: { trackId: 't1', armed: false, expectedArmed: false },
-            } as never)
+            })
         ).toBe(true);
     });
 
@@ -330,7 +330,7 @@ describe('handleArmTrack', () => {
         const diverged = {
             type: 'armTrack' as const,
             payload: { trackId: 't1', armed: false, expectedArmed: true },
-        } as never;
+        };
         expect(handleArmTrack.validate?.(diverged, { actions: [diverged], actionIndex: 0 })).toBe(false);
         expect(handleArmTrack.validationRefusalReason?.(diverged, { actions: [diverged], actionIndex: 0 })).toBe(
             'Track "t1" arm state changed after the edit this restores'
@@ -346,7 +346,7 @@ describe('handleArmTrack', () => {
             handleArmTrack.canReapplyAfterDivergence?.({
                 type: 'armTrack',
                 payload: { trackId: 't1', armed: false, expectedArmed: true },
-            } as never)
+            })
         ).toBe(true);
         expect(
             handleArmTrack.canReapplyAfterDivergence?.({

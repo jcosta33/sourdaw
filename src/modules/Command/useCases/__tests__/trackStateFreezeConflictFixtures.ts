@@ -99,7 +99,7 @@ export const TRACK_STATE_FREEZE_CONFLICT_FIXTURES: readonly Slice1DivergedFixtur
                 midiInputOwnerId: 'tsf-owner-replay',
                 expectedMidiInputOwnerId: 'tsf-owner-live',
             },
-        } as AppAction,
+        },
     }),
     createFixture({
         title: 'restoreTrackSoloStates refuses when live soloed state diverged',

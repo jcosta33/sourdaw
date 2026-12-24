@@ -105,7 +105,7 @@ function createFakeAudioBuffer(): AudioBuffer {
         copyToChannel: (source: Float32Array) => {
             channelData.set(source.subarray(0, channelData.length));
         },
-    } as unknown as AudioBuffer;
+    };
 }
 
 function track(trackId: string): Track | undefined {
@@ -183,10 +183,10 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
         it('flags exactly the 8 replay handlers and leaves the 13 forwarders, dual-route, and non-undoable handlers unflagged', () => {
             const handlers = getArrangementHandlers();
             for (const actionType of NEWLY_FLAGGED) {
-                expect(handlers[actionType]?.canReportConflict, actionType).toBe(true);
+                expect(handlers[actionType].canReportConflict, actionType).toBe(true);
             }
             for (const actionType of INTENTIONALLY_UNFLAGGED) {
-                expect(handlers[actionType]?.canReportConflict, actionType).not.toBe(true);
+                expect(handlers[actionType].canReportConflict, actionType).not.toBe(true);
             }
         });
 
@@ -198,7 +198,7 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
             expect(track('t-vca')?.soloSafe).toBe(false);
 
             divergeTrack('t-target', { soloSafe: false });
-            expect(getArrangementHandlers().restoreSoloSafe?.canReportConflict).toBe(true);
+            expect(getArrangementHandlers().restoreSoloSafe.canReportConflict).toBe(true);
 
             await undo();
 
@@ -496,9 +496,7 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
             const result = await runBatch(actions);
 
             expect(result.status).toBe(expectedStatus);
-            if ('reason' in result) {
-                expect(result.reason).not.toContain(NO_COMPENSATION_ERROR);
-            }
+            expect(result).not.toMatchObject({ reason: expect.stringContaining(NO_COMPENSATION_ERROR) });
         });
     });
 });

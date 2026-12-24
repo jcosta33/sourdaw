@@ -1,8 +1,16 @@
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setAutomationMode } from '../../useCases/toggleTrackState/setAutomationMode';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+
+function readTrackForDescribe(trackId: string, context: HandlerValidationContext | undefined) {
+    if (context) {
+        return getPlannedTrackState(context, trackId);
+    }
+    return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId) ?? null;
+}
 
 export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
     // Conflicts when `expectedMode` no longer matches the live track. Proven by
@@ -35,31 +43,29 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
         return !track || track.automationMode === action.payload.mode;
     },
     describe: (action, context) => {
-        const track = context
-            ? getPlannedTrackState(context, action.payload.trackId)
-            : getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        const label = `Set automation mode: ${action.payload.mode}`;
+        const track = readTrackForDescribe(action.payload.trackId, context);
+        if (!track) {
+            return { label, inverseAction: null };
+        }
         return {
-            label: `Set automation mode: ${action.payload.mode}`,
-            inverseAction: track
-                ? {
-                      type: 'setAutomationMode',
-                      payload: {
-                          trackId: action.payload.trackId,
-                          mode: track.automationMode,
-                          expectedMode: action.payload.mode,
-                      },
-                  }
-                : null,
-            redoAction: track
-                ? {
-                      type: 'setAutomationMode',
-                      payload: {
-                          trackId: action.payload.trackId,
-                          mode: action.payload.mode,
-                          expectedMode: track.automationMode,
-                      },
-                  }
-                : undefined,
+            label,
+            inverseAction: {
+                type: 'setAutomationMode',
+                payload: {
+                    trackId: action.payload.trackId,
+                    mode: track.automationMode,
+                    expectedMode: action.payload.mode,
+                },
+            },
+            redoAction: {
+                type: 'setAutomationMode',
+                payload: {
+                    trackId: action.payload.trackId,
+                    mode: action.payload.mode,
+                    expectedMode: track.automationMode,
+                },
+            },
         };
     },
     previewExecution: 'isolated-project',
