@@ -1,9 +1,9 @@
 import { type ReactElement } from 'react';
 
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
-import { SectionCard } from './panelControls';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type PanelSectionProps = { panel: ToasterPanelModel };
@@ -21,39 +21,33 @@ function KitPresetButton({
 }): ReactElement {
     return (
         <Button
-            variant="bare"
-            size="bare"
+            variant="row"
+            size="sm"
             type="button"
             aria-pressed={active}
             aria-label={`Load kit ${preset.name}`}
-            className={`toaster-window flex flex-col items-start gap-1 px-3 py-2 text-left whitespace-normal wrap-anywhere transition-all ${
-                active ? 'border-white/18 bg-white/[0.03]' : 'hover:border-white/12 hover:bg-white/[0.02]'
-            }`}
+            className="flex-col items-start gap-0.5 wrap-anywhere"
             onClick={onSelect}
         >
             <Row justify="between" align="baseline" wrap gap={2} className="w-full">
-                <span className="text-[11px] font-medium text-foreground">{preset.name}</span>
-                <span className="text-[8px] uppercase tracking-wide text-muted-foreground/60">
-                    {preset.tags[1] ?? 'kit'}
-                </span>
+                <span className="text-xs font-[450]">{preset.name}</span>
+                <span className="text-[11px] text-text-tertiary">{preset.tags[1] ?? 'kit'}</span>
             </Row>
-            <span className="text-[9px] leading-4 text-muted-foreground">{preset.description}</span>
+            <span className="text-[11px] leading-4 text-text-tertiary">{preset.description}</span>
         </Button>
     );
 }
 
 export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
-    <SectionCard title="Kit shelf" detail="Find and load a kit.">
-        <Row as="label" gap={2} className="toaster-window px-3 py-2">
-            <input
-                value={panel.presetQuery}
-                onChange={(event) => panel.setPresetQuery(event.target.value)}
-                placeholder="Find a loaf"
-                className="min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none placeholder:text-muted-foreground/45"
-                aria-label="Search Toaster kits"
-            />
-        </Row>
-        <Stack gap={2} className="p-0.5" role="region" aria-label="Kit results">
+    <div className="daw-recess flex h-full flex-col gap-2 rounded-sm p-2.5">
+        <DawCompactInput
+            size="sm"
+            value={panel.presetQuery}
+            onChange={(event) => panel.setPresetQuery(event.target.value)}
+            placeholder="Find a loaf"
+            aria-label="Search Toaster kits"
+        />
+        <Stack gap={1} className="min-h-0 flex-1 overflow-auto p-0.5" role="region" aria-label="Kit results">
             {panel.visiblePresets.map((preset) => (
                 <KitPresetButton
                     key={preset.id}
@@ -63,5 +57,5 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
                 />
             ))}
         </Stack>
-    </SectionCard>
+    </div>
 );

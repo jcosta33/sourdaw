@@ -1,0 +1,103 @@
+import { type ReactElement } from 'react';
+
+import { Play, Send, Square } from 'lucide-react';
+
+import { Row } from '#/components/layout';
+import { Button } from '#/components/ui/button';
+
+import { PadMixer } from '../../components/PadMixer';
+import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
+
+import { KitShelf } from './kitShelf';
+import { PatternPicker } from './patternPicker';
+import { PatternWell } from './patternWell';
+import { type ToasterPanelModel } from './useToasterPanel';
+
+type PanelSectionProps = { panel: ToasterPanelModel };
+
+const LIVE_ONLY_HINT =
+    'Play sounds the pattern live only. To timeline writes it to the arrangement for export and native playback.';
+
+// The playhead moves on every step, so only this readout and the grid subscribe to it.
+function StepReadout({ deviceId }: { deviceId: string }): ReactElement {
+    const currentStep = useToasterPlayhead(deviceId);
+    return (
+        <Row align="baseline" className="shrink-0 gap-1.5" data-testid="toaster-step-position">
+            <span className="text-[11px] text-text-tertiary">Step</span>
+            <span className="w-[18px] text-right font-mono text-xs text-text-primary tabular-nums">
+                {currentStep + 1}
+            </span>
+        </Row>
+    );
+}
+
+/** Bake, groove and morph problems share one line in the tool row, so nothing below them moves. */
+function MessageLine({ panel }: PanelSectionProps): ReactElement {
+    const message = [panel.morphFailure, panel.grooveProblem, panel.bakeNotice].filter(Boolean).join(' ');
+    return (
+        <div className="min-w-0 flex-1">
+            {message === '' ? null : (
+                <p role="alert" className="truncate text-[11px] text-state-danger" title={message}>
+                    {message}
+                </p>
+            )}
+        </div>
+    );
+}
+
+function SequenceTools({ panel }: PanelSectionProps): ReactElement {
+    const isPlaying = panel.state.isPlaying;
+    return (
+        <Row align="center" className="min-h-7 flex-wrap gap-2.5">
+            <Button
+                type="button"
+                size="panel"
+                disabled={!panel.isGrooveAvailable}
+                title={LIVE_ONLY_HINT}
+                onClick={panel.onTogglePlay}
+            >
+                {isPlaying ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
+                {isPlaying ? 'Stop' : 'Play'}
+            </Button>
+            <PatternPicker panel={panel} />
+            <MessageLine panel={panel} />
+            <StepReadout deviceId={panel.deviceId} />
+            <Button
+                type="button"
+                size="panel"
+                disabled={!panel.isGrooveAvailable}
+                title={LIVE_ONLY_HINT}
+                onClick={panel.onBakeToTimeline}
+            >
+                <Send className="size-3.5" />
+                To timeline
+            </Button>
+        </Row>
+    );
+}
+
+function SequenceBox({ panel }: PanelSectionProps): ReactElement {
+    if (panel.isKitsOpen) {
+        return <KitShelf panel={panel} />;
+    }
+    if (panel.view === 'Mixer') {
+        return (
+            <div data-pad-mixer="" className="daw-recess h-full overflow-auto rounded-sm px-1.5 pt-3 pb-2.5">
+                <PadMixer pads={panel.state.kit.pads} onPadParam={panel.onPadParam} />
+            </div>
+        );
+    }
+    return <PatternWell panel={panel} />;
+}
+
+export const SequenceColumn = ({ panel }: PanelSectionProps): ReactElement => (
+    <section aria-label="Sequence" className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <SequenceTools panel={panel} />
+        {/* The box's content fills it and scrolls inside it, so a long pattern never grows the panel. */}
+        <div className="relative min-h-[406px] flex-1">
+            <div className="absolute inset-0">
+                <SequenceBox panel={panel} />
+            </div>
+        </div>
+    </section>
+);

@@ -1,0 +1,59 @@
+import { type ComponentProps, type ReactElement } from 'react';
+
+import { setStepVelocity, toggleStep } from '../../../stores/toasterStore';
+import { setSoundLock } from '../../../useCases/soundLocks/setSoundLock';
+import { setStepCondition } from '../../../useCases/stepModifications/setStepCondition';
+import { setStepMicroTiming } from '../../../useCases/stepModifications/setStepMicroTiming';
+import { setStepProbability } from '../../../useCases/stepModifications/setStepProbability';
+import { setStepRetrigger } from '../../../useCases/stepModifications/setStepRetrigger';
+import { StepSequencer } from '../../components/StepSequencer';
+import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
+
+import { type ToasterPanelModel } from './useToasterPanel';
+
+type LiveStepSequencerProps = Omit<ComponentProps<typeof StepSequencer>, 'currentStep'> & { deviceId: string };
+
+// The playhead moves on every step, so only this grid and the step readout subscribe to it.
+function LiveStepSequencer({ deviceId, ...sequencerProps }: LiveStepSequencerProps): ReactElement {
+    const currentStep = useToasterPlayhead(deviceId);
+    return <StepSequencer {...sequencerProps} currentStep={currentStep} />;
+}
+
+export const PatternWell = ({ panel }: { panel: ToasterPanelModel }): ReactElement => (
+    <div
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
+        tabIndex={0}
+        className="daw-recess h-full overflow-auto rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent-peach)]"
+        role="region"
+        aria-label="Pattern steps"
+    >
+        {panel.activePattern ? (
+            <LiveStepSequencer
+                deviceId={panel.deviceId}
+                pattern={panel.activePattern}
+                pads={panel.state.kit.pads}
+                modalVoicing={panel.state.kit.modalVoicing}
+                isPlaying={panel.state.isPlaying}
+                onToggleStep={(trackId, stepIndex) => toggleStep(panel.deviceId, trackId, stepIndex)}
+                onSetVelocity={(trackId, stepIndex, velocity) =>
+                    setStepVelocity(panel.deviceId, trackId, stepIndex, velocity)
+                }
+                onSetSoundLock={(trackId, stepIndex, engine) =>
+                    setSoundLock(panel.deviceId, trackId, stepIndex, engine)
+                }
+                onSetRetrigger={(trackId, stepIndex, count) =>
+                    setStepRetrigger(panel.deviceId, trackId, stepIndex, count)
+                }
+                onSetCondition={(trackId, stepIndex, condition) =>
+                    setStepCondition(panel.deviceId, trackId, stepIndex, condition)
+                }
+                onSetProbability={(trackId, stepIndex, probability) =>
+                    setStepProbability(panel.deviceId, trackId, stepIndex, probability)
+                }
+                onSetMicroTiming={(trackId, stepIndex, microTiming) =>
+                    setStepMicroTiming(panel.deviceId, trackId, stepIndex, microTiming)
+                }
+            />
+        ) : null}
+    </div>
+);

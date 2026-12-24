@@ -1,67 +1,32 @@
 import { type ReactElement } from 'react';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Row, Stack } from '#/components/layout';
 
-import { PadMixer } from '../components/PadMixer';
-
+import { PadsColumn } from './toaster/padsColumn';
+import { PanelFooter } from './toaster/panelFooter';
+import { PanelHeader } from './toaster/panelHeader';
+import { SequenceColumn } from './toaster/sequenceColumn';
 import { KitShelf } from './toaster/kitShelf';
-import { SectionCard, SelectedPadControls } from './toaster/panelControls';
-import { PatternSection } from './toaster/patternSection';
-import { PerformanceRow } from './toaster/performanceSection';
-import { type ToasterPanelModel, type ToasterSection, useToasterPanel } from './toaster/useToasterPanel';
+import { type ToasterPanelModel, useToasterPanel } from './toaster/useToasterPanel';
 
-const TOASTER_SECTIONS: readonly ToasterSection[] = ['Kits', 'Pad', 'Pattern', 'Mixer'];
-
-type TaskPaneProps = { panel: ToasterPanelModel };
-
-function NoPadsFallback(): ReactElement {
+function NoPadsFallback({ panel }: { panel: ToasterPanelModel }): ReactElement {
     return (
-        <Row justify="center" className="toaster-faceplate h-full min-h-0 rounded-[26px] p-6 text-center">
-            <Stack gap={2}>
-                <div className="text-[12px] font-semibold text-foreground">This kit has no pads</div>
-                <div className="text-[10px] text-muted-foreground">
-                    Load a kit from the shelf to restore the pad bay.
+        <Stack className="h-full min-h-0 p-4">
+            <PanelHeader panel={panel} hasViews={false} />
+            {panel.isKitsOpen ? (
+                <div className="min-h-0 flex-1">
+                    <KitShelf panel={panel} />
                 </div>
-            </Stack>
-        </Row>
-    );
-}
-
-function ToasterTaskPane({ panel }: TaskPaneProps): ReactElement {
-    return (
-        <Stack data-testid="toaster-task-pane" gap={3} className="min-w-0">
-            <div className="text-[12px] font-semibold text-foreground">{panel.state.kit.name}</div>
-            <Row gap={1} wrap role="group" aria-label="Toaster sections">
-                {TOASTER_SECTIONS.map((name) => (
-                    <DawPluginChip
-                        key={name}
-                        type="button"
-                        size="sm"
-                        tone="peach"
-                        active={panel.section === name}
-                        aria-pressed={panel.section === name}
-                        onClick={() => panel.setSection(name)}
-                    >
-                        {name}
-                    </DawPluginChip>
-                ))}
-            </Row>
-            {panel.section === 'Kits' ? <KitShelf panel={panel} /> : null}
-            {panel.section === 'Pad' && panel.selectedPad ? (
-                <SelectedPadControls
-                    deviceId={panel.deviceId}
-                    selectedPadIndex={panel.state.selectedPadIndex}
-                    selectedPad={panel.selectedPad}
-                    capabilities={panel.capabilities}
-                />
-            ) : null}
-            {panel.section === 'Pattern' ? <PatternSection panel={panel} /> : null}
-            {panel.section === 'Mixer' ? (
-                <SectionCard title="Pad mixer" detail="Per-pad level, pan, mute, and solo.">
-                    <PadMixer pads={panel.state.kit.pads} onPadParam={panel.onPadParam} />
-                </SectionCard>
-            ) : null}
+            ) : (
+                <Row justify="center" className="min-h-0 flex-1 text-center">
+                    <Stack gap={2}>
+                        <div className="text-xs font-[450] text-text-primary">This kit has no pads</div>
+                        <div className="text-[11px] text-text-tertiary">
+                            Load a kit from the shelf to restore the pad bay.
+                        </div>
+                    </Stack>
+                </Row>
+            )}
         </Stack>
     );
 }
@@ -69,18 +34,16 @@ function ToasterTaskPane({ panel }: TaskPaneProps): ReactElement {
 export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const panel = useToasterPanel(deviceId);
     if (!panel.selectedPad) {
-        return <NoPadsFallback />;
+        return <NoPadsFallback panel={panel} />;
     }
     return (
-        <div
-            className="toaster-faceplate @container min-h-full min-w-0 rounded-[26px] p-3"
-            role="region"
-            aria-label="Toaster controls"
-        >
-            <Stack gap={3}>
-                <PerformanceRow panel={panel} />
-                <ToasterTaskPane panel={panel} />
-            </Stack>
+        <div className="@container flex min-h-full min-w-0 flex-col" role="region" aria-label="Toaster controls">
+            <PanelHeader panel={panel} hasViews />
+            <div className="flex flex-1 flex-col gap-[18px] px-4 pt-[14px] @min-[936px]:flex-row">
+                <PadsColumn panel={panel} />
+                <SequenceColumn panel={panel} />
+            </div>
+            <PanelFooter panel={panel} selectedPad={panel.selectedPad} />
         </div>
     );
 };
