@@ -223,7 +223,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
 
                             {midiIsProcessing ? (
                                 <Row align="stretch" gap={2}>
-                                    <Button variant="primary" grow disabled>
+                                    <Button variant="default" grow disabled>
                                         <Loader2 className="size-3.5 mr-2 animate-spin" /> Generating…
                                     </Button>
                                     <Button
@@ -237,7 +237,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                                 </Row>
                             ) : (
                                 <Button
-                                    variant="primary"
+                                    variant="default"
                                     fullWidth
                                     onClick={handleGenerate}
                                     disabled={!prompt.trim() && !midiGenre && !midiInstrument && !midiMood}
