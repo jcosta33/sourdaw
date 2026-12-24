@@ -289,21 +289,33 @@ describe('Fermenter engine row', () => {
         expect(engineKey('Wavetable')).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('qualifies the waveform model for each engine and keeps Width on the analog square', () => {
+    it('qualifies the waveform model for each engine and keeps Width live only on the one-voice analog square', () => {
+        const width = () => screen.getByRole('slider', { name: 'Pulse width' });
+        const dial = () => width().querySelector('.rounded-full');
         seedProjectPatch({ ...DEFAULT_PATCH, oscEngine: 1, oscWaveform: 2 });
         const view = renderPanel();
 
         expect(screen.getByText('Patch waveform model · pulse width not shown')).toBeVisible();
         expect(screen.getByRole('img', { name: 'square oscillator waveform' })).toBeInTheDocument();
-        expect(screen.getByRole('slider', { name: 'PW' })).toBeInTheDocument();
+        expect(dial()).not.toHaveClass('opacity-45');
+        // The knob's MIDI-learn title can describe it, so this asks for the missing reason.
+        expect(width()).not.toHaveAttribute('aria-describedby');
 
         view.unmount();
+        seedProjectPatch({ ...DEFAULT_PATCH, oscEngine: 1, oscWaveform: 2, unisonVoices: 3 });
+        const inUnison = renderPanel();
+
+        expect(dial()).toHaveClass('opacity-45');
+        expect(width()).toHaveAccessibleDescription('No effect while Unison has more than one voice.');
+
+        inUnison.unmount();
         seedProjectPatch({ ...DEFAULT_PATCH, oscEngine: 2 });
         renderPanel();
 
         expect(
             screen.getByText('Stored patch waveform setting · model available for Wavetable and Analog')
         ).toBeVisible();
-        expect(screen.queryByRole('slider', { name: 'PW' })).not.toBeInTheDocument();
+        expect(dial()).toHaveClass('opacity-45');
+        expect(width()).toHaveAccessibleDescription("Only the Analog engine's square wave uses Width.");
     });
 });
