@@ -12,6 +12,7 @@ import {
 import { releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
 import { executeAppAction, executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
@@ -505,17 +506,22 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
             })();
         },
         toggleVca: (vcaTrackId) => {
+            const projectIdentity = captureProjectIdentity();
             const nextVcaTrackId = track.vcaGroupId === vcaTrackId ? null : vcaTrackId;
-            void executeUserAppAction({
-                type: 'setTrackVca',
-                payload: {
-                    trackId: track.id,
-                    vcaTrackId: nextVcaTrackId,
-                    expectedVcaTrackId: track.vcaGroupId ?? null,
+            void executeUserAppAction(
+                {
+                    type: 'setTrackVca',
+                    payload: {
+                        trackId: track.id,
+                        vcaTrackId: nextVcaTrackId,
+                        expectedVcaTrackId: track.vcaGroupId ?? null,
+                    },
                 },
-            });
+                { shouldExecute: () => captureProjectIdentity() === projectIdentity }
+            );
         },
         createVcaAndAssign: () => {
+            const projectIdentity = captureProjectIdentity();
             const vcaCount = (trackStore.value?.tracks ?? []).filter((candidate) => candidate.kind === 'vca').length;
             const vcaTrackId = `track-${crypto.randomUUID()}`;
             const vcaName = `VCA ${String(vcaCount + 1)}`;
@@ -534,18 +540,25 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
                         },
                     },
                 ],
-                { groupLabel: `Create ${vcaName} and assign track` }
+                {
+                    groupLabel: `Create ${vcaName} and assign track`,
+                    shouldExecute: () => captureProjectIdentity() === projectIdentity,
+                }
             );
         },
         removeFromVca: () => {
-            void executeUserAppAction({
-                type: 'setTrackVca',
-                payload: {
-                    trackId: track.id,
-                    vcaTrackId: null,
-                    expectedVcaTrackId: track.vcaGroupId ?? null,
+            const projectIdentity = captureProjectIdentity();
+            void executeUserAppAction(
+                {
+                    type: 'setTrackVca',
+                    payload: {
+                        trackId: track.id,
+                        vcaTrackId: null,
+                        expectedVcaTrackId: track.vcaGroupId ?? null,
+                    },
                 },
-            });
+                { shouldExecute: () => captureProjectIdentity() === projectIdentity }
+            );
         },
         releaseGainAutomation: () => releaseTouch('gain'),
         releasePanAutomation: () => releaseTouch('pan'),

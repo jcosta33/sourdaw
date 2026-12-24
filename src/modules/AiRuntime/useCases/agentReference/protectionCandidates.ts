@@ -42,9 +42,12 @@ function readProtectableObjects(context: ProjectContext): ProtectableObjectName[
         .map((vcaTrack) => ({
             name: normalizeName(vcaTrack.name),
             kind: 'group' as const,
-            trackIds: context.tracks
-                .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
-                .map((candidate) => candidate.id),
+            trackIds: [
+                vcaTrack.id,
+                ...context.tracks
+                    .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
+                    .map((candidate) => candidate.id),
+            ],
         }));
     return [...tracks, ...groups];
 }

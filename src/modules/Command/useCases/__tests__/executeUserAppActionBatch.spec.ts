@@ -143,6 +143,41 @@ describe('executeUserAppActionBatch', () => {
         );
     });
 
+    it('turns a rejected batch result into a warning notification and resolves', async () => {
+        vi.mocked(executeAppActionBatch).mockResolvedValueOnce({
+            status: 'rejected',
+            reason: 'Batch admission refused',
+            actions: [],
+        });
+
+        await expect(executeUserAppActionBatch(sampleBatch)).resolves.toBeUndefined();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Add track was refused: Batch admission refused.',
+            'warning'
+        );
+    });
+
+    it('throws on failed and ambiguous batch results without notifying', async () => {
+        vi.mocked(executeAppActionBatch).mockResolvedValueOnce({
+            status: 'failed',
+            reason: 'Verification failed after commit',
+            actions: [],
+        });
+
+        await expect(executeUserAppActionBatch(sampleBatch)).rejects.toThrow('Verification failed after commit');
+        expect(notifyUser).not.toHaveBeenCalled();
+
+        vi.mocked(executeAppActionBatch).mockResolvedValueOnce({
+            status: 'ambiguous',
+            reason: 'Document commit state is ambiguous',
+            actions: [],
+        });
+
+        await expect(executeUserAppActionBatch(sampleBatch)).rejects.toThrow('Document commit state is ambiguous');
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
     it('rethrows failures that are not conflicts without notifying', async () => {
         const error = new AppActionNotDispatchedError('addTrack');
         vi.mocked(executeAppActionBatch).mockRejectedValueOnce(error);

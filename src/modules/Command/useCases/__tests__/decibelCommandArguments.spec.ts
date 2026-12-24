@@ -7,7 +7,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { type Clip, trackStore } from '#/modules/Arrangement/stores';
 import {
     createTrack,
     getArrangementHandlers,
@@ -167,7 +167,6 @@ describe('decibel arguments on level-bearing commands', () => {
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         seedProject();
-        vcaGroupStore.set({ groups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 0.75, muted: false, trackIds: [] }] });
         transportStore.set({ ...defaultTransportState, masterGain: 80 });
         const gainLane = { ...createAutomationLane(TRACK_ID, 'gain', 'Gain', 0, 1), id: LANE_ID };
         const panLane = { ...createAutomationLane(TRACK_ID, 'pan', 'Pan', -1, 1), id: PAN_LANE_ID };
@@ -185,7 +184,6 @@ describe('decibel arguments on level-bearing commands', () => {
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
-        vcaGroupStore.set({ groups: [] });
         transportStore.set(defaultTransportState);
         tempoMapStore.set({ changes: [] });
         configureAutomergeStoragePort(null);

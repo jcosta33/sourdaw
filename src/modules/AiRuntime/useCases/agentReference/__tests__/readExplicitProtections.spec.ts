@@ -845,11 +845,11 @@ describe('readExplicitProtections', () => {
             'turn Drums down 3 dB except Strings',
             'turn Drums down 3 dB but not Strings',
             'turn Drums down 3 dB, excluding Strings',
-        ])('protects the member tracks of a VCA group in "%s"', (prompt) => {
+        ])('protects the VCA track and member tracks of a VCA group in "%s"', (prompt) => {
             const reading = readExplicitProtections(prompt, context);
 
             expect(reading.unresolved).toEqual([]);
-            expect(reading.protectedTrackIds).toEqual([keys.id, bass.id]);
+            expect(reading.protectedTrackIds).toEqual(['vca-strings', keys.id, bass.id]);
         });
 
         it('does not protect a VCA group an exception carves out of a protection', () => {
@@ -862,8 +862,8 @@ describe('readExplicitProtections', () => {
 
     describe('intact exempts only a quality', () => {
         it.each([
-            ['keep Strings intact', [keys.id, bass.id], context],
-            ['Strings stays intact', [keys.id, bass.id], context],
+            ['keep Strings intact', ['vca-strings', keys.id, bass.id], context],
+            ['Strings stays intact', ['vca-strings', keys.id, bass.id], context],
             ['keep the selected track intact', [drums.id], drumsSelected],
             ['keep this track intact', [drums.id], drumsSelected],
             ['keep Keys intact', [keys.id], context],
@@ -892,7 +892,7 @@ describe('readExplicitProtections', () => {
             (prompt) => {
                 expect(readExplicitProtections(prompt, context)).toEqual({
                     ...NOTHING,
-                    protectedTrackIds: [keys.id, bass.id],
+                    protectedTrackIds: ['vca-strings', keys.id, bass.id],
                 });
             }
         );
@@ -947,11 +947,11 @@ describe('readExplicitProtections', () => {
             }
         );
 
-        it('binds a VCA group variant to its member tracks', () => {
+        it('binds a VCA group variant to its VCA track and member tracks', () => {
             expect(readExplicitProtections('turn Drums down 3 dB; leave the String group alone', context)).toEqual({
                 ...NOTHING,
-                protectedTrackIds: [keys.id, bass.id],
-                namedTrackIds: [keys.id, bass.id],
+                protectedTrackIds: ['vca-strings', keys.id, bass.id],
+                namedTrackIds: ['vca-strings', keys.id, bass.id],
             });
         });
 
@@ -1184,12 +1184,12 @@ describe('readExplicitProtections', () => {
         });
 
         it.each(['leave the Horn VCA alone', 'leave the Horn VCA group alone'])(
-            'binds "%s" to the Horns VCA group members',
+            'binds "%s" to the Horns VCA track and group members',
             (protection) => {
                 expect(readExplicitProtections(`turn the Drums down 3 dB and ${protection}`, horns)).toEqual({
                     ...NOTHING,
-                    protectedTrackIds: [keys.id],
-                    namedTrackIds: [keys.id],
+                    protectedTrackIds: ['vca-horns', keys.id],
+                    namedTrackIds: ['vca-horns', keys.id],
                 });
             }
         );
@@ -3043,5 +3043,23 @@ describe('protected name ranges', () => {
         ['turn it down 3 dB, leave Bass untouched otherwise', context],
     ])('covers no name of "%s"', (prompt, project) => {
         expect(namesAt(prompt, project)).toEqual([]);
+    });
+});
+
+describe('VCA track explicit protections', () => {
+    it('includes the VCA track itself alongside its member tracks when protected', () => {
+        const result = readExplicitProtections('leave Strings alone', context);
+        expect(result.protectedTrackIds).toEqual(expect.arrayContaining(['vca-strings', keys.id, bass.id]));
+        expect(result.resolvedTrackClauses).toHaveLength(1);
+    });
+
+    it('protects a memberless VCA track by its own track id', () => {
+        const emptyVca = createTrack('vca-empty', 'Empty VCA', { kind: 'vca' });
+        const project: ProjectContext = { ...context, tracks: [...context.tracks, emptyVca] };
+        const result = readExplicitProtections('leave Empty VCA alone', project);
+
+        expect(result.protectedTrackIds).toEqual(['vca-empty']);
+        expect(result.unresolved).toEqual([]);
+        expect(result.resolvedTrackClauses).toHaveLength(1);
     });
 });

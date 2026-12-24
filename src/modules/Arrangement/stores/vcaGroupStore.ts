@@ -1,11 +1,8 @@
 /**
- * VCA group store.
+ * Legacy VCA group store.
  *
- * §202.1 — prior to this file using \`createStore\`, the VCA groups lived
- * in a bare module-level \`let\` array, so inspector components reading
- * \`getVcaGroupsState()\` during render had no reactive subscription —
- * creating or renaming a VCA group left the dropdown options stale. The
- * store is now HMR-safe as well (§14.1 pattern).
+ * Retained only for CRDT/file migration of pre-canonical projects; canonical
+ * VCA fader state lives on `kind: 'vca'` tracks in `trackStore`.
  */
 
 import { createStore } from '#/infra/store/createStore';

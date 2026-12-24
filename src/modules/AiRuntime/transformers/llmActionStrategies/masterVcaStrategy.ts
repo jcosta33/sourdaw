@@ -69,13 +69,6 @@ function findVcaMemberTrack(context: ProjectContext, trackId: unknown) {
     return track;
 }
 
-export function normalizeVcaGroupName(name: string): string {
-    return name
-        .toLocaleLowerCase()
-        .replaceAll(/[^\p{L}\p{N}]+/gu, ' ')
-        .trim();
-}
-
 const masterVcaStrategyDefinitions = [
     {
         name: 'setMasterGain',

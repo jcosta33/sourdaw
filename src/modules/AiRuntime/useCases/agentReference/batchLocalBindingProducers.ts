@@ -65,9 +65,8 @@ export const PLAN_CREATED_OBJECT_COMMANDS: ReadonlySet<string> = new Set([
  * a single accepted proposal can put in front of a musician to review and undo, and by that measure
  * a copy and a split cost exactly what a fresh creation costs.
  *
- * Two creating commands are deliberately outside it. `importStemSet` answers to its own asset
- * budget, which bounds the same work in the unit that actually constrains it. `createVcaGroup`
- * groups tracks that already exist and leaves no new track or clip behind.
+ * `importStemSet` is deliberately outside it: it answers to its own asset
+ * budget, which bounds the same work in the unit that actually constrains it.
  */
 export const PROJECT_OBJECT_CREATING_COMMANDS: ReadonlySet<string> = new Set([
     'createBus',

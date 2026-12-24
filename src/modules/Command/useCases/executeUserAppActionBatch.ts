@@ -37,8 +37,8 @@ function notifyBatchConflict(
  * Dispatch entry point for atomic multi-action batches triggered by a person from the UI.
  *
  * Mirrors `executeUserAppAction`: turns admission refusals and handler conflicts
- * (whether returned as a `conflicted` batch result or thrown as `AppActionConflictError`)
- * into a warning notification and resolves, while propagating unexpected failures unchanged.
+ * (whether returned as a `conflicted`/`rejected` batch result or thrown as `AppActionConflictError`)
+ * into a warning notification and resolves, while propagating unexpected/ambiguous failures unchanged.
  */
 export async function executeUserAppActionBatch(
     actions: readonly AppAction[],
@@ -53,6 +53,14 @@ export async function executeUserAppActionBatch(
         const result = await executeAppActionBatch(actions, batchOptions);
         if (result.status === 'conflicted') {
             notifyBatchConflict(primaryActionType, result.reason, result.blocked === true);
+            return;
+        }
+        if (result.status === 'rejected') {
+            notifyBatchConflict(primaryActionType, result.reason, false);
+            return;
+        }
+        if (result.status === 'failed' || result.status === 'ambiguous') {
+            throw new Error(result.reason || `Batch action ${result.status}`);
         }
     } catch (error) {
         if (!(error instanceof AppActionConflictError)) {

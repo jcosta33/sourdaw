@@ -5,20 +5,14 @@ import { type Range, type Slot } from './readProtectionSlots';
 /** A project reference the masking blanked, with the ids of the objects its name denotes. */
 export type NamedRange = Range & { denotes: ReadonlySet<string> };
 
-/** The project references a slot states that name something other than tracks and VCA groups with members. */
+/** The project references a slot states that name something other than tracks and VCA tracks. */
 function readNonTrackReferences(
     slot: Slot,
     references: readonly NamedRange[],
     trackIds: ReadonlySet<string>,
     context: ProjectContext
 ): Range[] {
-    const groupIds = new Set(
-        context.tracks
-            .filter(
-                (track) => track.kind === 'vca' && context.tracks.some((candidate) => candidate.vcaGroupId === track.id)
-            )
-            .map(({ id }) => id)
-    );
+    const groupIds = new Set(context.tracks.filter((track) => track.kind === 'vca').map(({ id }) => id));
     function namesTracks(id: string): boolean {
         return trackIds.has(id) || groupIds.has(id);
     }
@@ -28,7 +22,7 @@ function readNonTrackReferences(
         .map(({ start, end }) => ({ start, end }));
 }
 
-/** The member tracks of every VCA group the slot names. */
+/** The VCA track and member tracks of every VCA group the slot names. */
 function readVcaMemberTracks(
     references: readonly NamedRange[],
     slot: Range,
@@ -51,9 +45,12 @@ function buildVcaGroupMemberMap(context: ProjectContext): Map<string, string[]> 
             .filter((track) => track.kind === 'vca')
             .map((vcaTrack) => [
                 vcaTrack.id,
-                context.tracks
-                    .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
-                    .map((candidate) => candidate.id),
+                [
+                    vcaTrack.id,
+                    ...context.tracks
+                        .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
+                        .map((candidate) => candidate.id),
+                ],
             ])
     );
 }

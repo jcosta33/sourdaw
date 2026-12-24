@@ -257,28 +257,29 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     );
 
     if (!isVca) {
-        actions.push({
-            label: track.armed ? 'Disarm' : 'Arm for Recording',
-            action: () => {
-                void executeUserAppAction({
-                    type: 'armTrack',
-                    payload: { trackId: track.id, armed: !track.armed },
-                });
-                close();
+        actions.push(
+            {
+                label: track.armed ? 'Disarm' : 'Arm for Recording',
+                action: () => {
+                    void executeUserAppAction({
+                        type: 'armTrack',
+                        payload: { trackId: track.id, armed: !track.armed },
+                    });
+                    close();
+                },
             },
-        });
+            {
+                label: track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe',
+                action: () => {
+                    void executeUserAppAction({
+                        type: 'toggleSoloSafe',
+                        payload: { trackId: track.id },
+                    });
+                    close();
+                },
+            }
+        );
     }
-
-    actions.push({
-        label: track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe',
-        action: () => {
-            void executeUserAppAction({
-                type: 'toggleSoloSafe',
-                payload: { trackId: track.id },
-            });
-            close();
-        },
-    });
 
     if (hasSoloedTracks) {
         actions.push({

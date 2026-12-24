@@ -381,14 +381,18 @@ const validators = {
             'expectedClipIds',
             'expectedAlternativeClipIds',
             'expectedVcaGroupId',
-            'expectedVcaMembershipGroupIds',
         ]) &&
         Object.hasOwn(param, 'trackId') &&
         isNonEmptyString(param.trackId) &&
         isOptional(
             param.expectedKind,
             (value): value is NonNullable<PayloadOf<'removeTrack'>['expectedKind']> =>
-                value === 'audio' || value === 'midi' || value === 'bus' || value === 'master' || value === 'folder'
+                value === 'audio' ||
+                value === 'midi' ||
+                value === 'bus' ||
+                value === 'master' ||
+                value === 'folder' ||
+                value === 'vca'
         ) &&
         isOptional(param.expectedMuted, (value): value is boolean => typeof value === 'boolean') &&
         isOptional(
@@ -402,10 +406,6 @@ const validators = {
         isOptional(
             param.expectedVcaGroupId,
             (value): value is string | null => value === null || isNonEmptyString(value)
-        ) &&
-        isOptional(
-            param.expectedVcaMembershipGroupIds,
-            (value): value is readonly string[] => Array.isArray(value) && value.every(isNonEmptyString)
         ),
     renameTrack: (param): param is PayloadOf<'renameTrack'> =>
         isObj(param) && isString(param.trackId) && isString(param.name),

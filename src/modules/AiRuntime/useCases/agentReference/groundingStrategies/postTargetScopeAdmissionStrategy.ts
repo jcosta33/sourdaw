@@ -2,6 +2,7 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { getExplicitClipProtection } from '../getExplicitlyProtectedClips';
+import { readExplicitProtections } from '../readExplicitProtections';
 import { resolveAgentReference } from '../resolveAgentReference';
 
 import { collectClearSolosRestrictionClauses } from './collectClearSolosRestrictionClauses';
@@ -76,7 +77,7 @@ function isExplicitTrackDeletionScope({
     }
     commandText = normalizePromptText(commandText);
     commandText = commandText.slice(getPoliteCommandPrefixLength(commandText));
-    return /^(?:delete|remove)(?: the)?(?: (?:selected|current|this)(?: (?:audio|midi|bus|folder))?)?(?: track)?(?: from (?:the )?project)?$/u.test(
+    return /^(?:delete|remove)(?: the)?(?: (?:selected|current|this)(?: (?:audio|midi|bus|folder|vca))?)?(?: track)?(?: from (?:the )?project)?$/u.test(
         commandText
     );
 }
@@ -240,7 +241,7 @@ function validateSetTrackVcaUnassignGroupEvidence(
     trackId: unknown,
     vcaTrackId: unknown,
     context: ProjectContext,
-    prompt: string
+    scopeText: string
 ): string | null {
     if (vcaTrackId !== null) {
         return null;
@@ -248,11 +249,16 @@ function validateSetTrackVcaUnassignGroupEvidence(
     if (typeof trackId !== 'string') {
         return 'Provider VCA membership target is not grounded in the user request';
     }
+    const protectionClauses = readExplicitProtections(scopeText, context).resolvedTrackClauses;
+    const unassignText = protectionClauses.reduce(
+        (text, { start, end }) => `${text.slice(0, start)}${' '.repeat(end - start)}${text.slice(end)}`,
+        scopeText
+    );
     const referencedVcaTrackIds = new Set<string>();
     let hasAmbiguousGroupReference = false;
     for (const vcaTrack of context.tracks.filter((candidate) => candidate.kind === 'vca')) {
         const result = resolveAgentReference({
-            prompt,
+            prompt: unassignText,
             assertedId: vcaTrack.id,
             capability: 'vca-group',
             context,
@@ -335,12 +341,12 @@ export const postTargetScopeAdmissionStrategyDefinitions = [
     },
     {
         name: 'setTrackVca',
-        transform: ({ context, groundedArguments, prompt }) =>
+        transform: ({ actionScope, context, groundedArguments }) =>
             validateSetTrackVcaUnassignGroupEvidence(
                 groundedArguments.trackId,
                 groundedArguments.vcaTrackId,
                 context,
-                prompt
+                actionScope.text
             ),
     },
     { name: 'quantizeNotes', transform: midiWholeClipStrategy },

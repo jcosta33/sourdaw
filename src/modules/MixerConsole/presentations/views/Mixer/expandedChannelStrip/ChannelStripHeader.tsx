@@ -70,7 +70,7 @@ export const ChannelStripHeader = ({
                 {track.kind === 'vca' ? 'VCA' : track.kind}
             </span>
             <HiddenChannelBadge hidden={track.hidden} trackId={track.id} />
-            {track.vcaGroupId ? (
+            {track.kind !== 'vca' && track.vcaGroupId ? (
                 <DawMicroBadge tone="cyan" rounded="full" className="font-mono">
                     VCA
                 </DawMicroBadge>

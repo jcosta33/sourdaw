@@ -9,6 +9,7 @@ import {
     defaultTrackState,
     gainEnvelopeStore,
     getWarpState,
+    trackStore,
     vcaGroupStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
@@ -16,8 +17,10 @@ import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases'
 import { modulationStore } from '#/modules/Automation/stores';
 import { cvGateStore, defaultCvGateState } from '#/modules/CvGate/stores';
 
+import { arrangementStore, defaultArrangementStoreState } from '../../../../stores/arrangementStore';
+import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArrangementStoreFromProjectData';
 import { hydrateModuleStoresFromProjectData } from '../../helpers/hydrateModuleStoresFromProjectData';
-import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
+import { isHydratableProjectData, type HydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { buildProjectData } from '../buildProjectData';
 
 vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({
@@ -87,6 +90,71 @@ describe('mix state save/load round-trip', () => {
             { id: 'vca-drums', gain: MINUS_SIX_DB_GAIN, muted: false },
             { id: 'vca-fx', gain: 0.25, muted: true },
         ]);
+    });
+
+    it('migrates legacy vcaGroups once, saves without vcaGroups, and reopens without duplicate VCA tracks', async () => {
+        arrangementStore.set(defaultArrangementStoreState);
+        const legacyProject: HydratableProjectData = {
+            version: 2,
+            meta: {
+                projectId: '22222222-2222-4222-8222-222222222222',
+                name: 'Legacy VCA Round-Trip',
+                createdAt: 100,
+                updatedAt: 200,
+                keyRoot: 0,
+                scaleName: 'major',
+                tuning: { name: '12-TET', frequencies: [] },
+            },
+            arrangement: {
+                tracks: [
+                    { id: 't-kick', name: 'Kick', kind: 'audio', clips: [], vcaGroupId: null },
+                    { id: 't-snare', name: 'Snare', kind: 'audio', clips: [], vcaGroupId: 'vca-drums' },
+                ],
+            },
+            vcaGroups: [
+                {
+                    id: 'vca-drums',
+                    name: 'Drums',
+                    gain: MINUS_SIX_DB_GAIN,
+                    muted: true,
+                    trackIds: ['t-kick', 't-snare'],
+                },
+            ],
+        };
+
+        hydrateArrangementStoreFromProjectData({ data: legacyProject });
+        expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
+        expect(trackStore.value?.tracks.filter((track) => track.kind === 'vca')).toHaveLength(1);
+
+        const built = await buildProjectData();
+        expect(built).not.toBeNull();
+        expect(built!.data.vcaGroups).toBeUndefined();
+        expect(built!.data.vcaTracksMigrated).toBe(true);
+
+        const onDisk: unknown = JSON.parse(JSON.stringify(built!.data));
+        setTrackStoreState(defaultTrackState);
+        vcaGroupStore.set({ groups: [] });
+        arrangementStore.set(defaultArrangementStoreState);
+
+        expect(isHydratableProjectData(onDisk)).toBe(true);
+        if (!isHydratableProjectData(onDisk)) {
+            return;
+        }
+        hydrateArrangementStoreFromProjectData({ data: onDisk });
+
+        const reopenedTracks = trackStore.value?.tracks ?? [];
+        const reopenedVcas = reopenedTracks.filter((track) => track.kind === 'vca');
+        expect(reopenedVcas).toHaveLength(1);
+        expect(reopenedVcas[0]).toMatchObject({
+            id: 'vca-drums',
+            name: 'Drums',
+            kind: 'vca',
+            gain: MINUS_SIX_DB_GAIN,
+            muted: true,
+        });
+        expect(reopenedTracks.find((track) => track.id === 't-kick')?.vcaGroupId).toBe('vca-drums');
+        expect(reopenedTracks.find((track) => track.id === 't-snare')?.vcaGroupId).toBe('vca-drums');
+        expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
     });
 
     it('returns a clip gain envelope with its points and enabled flag', async () => {

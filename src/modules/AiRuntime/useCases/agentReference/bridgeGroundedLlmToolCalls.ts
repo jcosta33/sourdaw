@@ -170,7 +170,7 @@ import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
 import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
 import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
-import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
+import { maskProjectReferences, PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
@@ -4962,7 +4962,19 @@ function groundToolCall({
             groundedArguments.vcaTrackId === null
         ) {
             const fromSeparator = /\bfrom\b/iu.exec(actionScope.masked);
-            targetPrompt = fromSeparator ? actionScope.text.slice(0, fromSeparator.index).trim() : actionScope.text;
+            if (fromSeparator) {
+                const leftMasked = actionScope.masked.slice(0, fromSeparator.index);
+                const hasLeftTargetEvidence =
+                    leftMasked.includes(PROJECT_REFERENCE_MASK_GLYPH) ||
+                    leftMasked
+                        .replace(/\b(?:please|unassign|remove|detach|unlink|clear|take|pull|drop)\b/giu, '')
+                        .trim().length > 0;
+                targetPrompt = hasLeftTargetEvidence
+                    ? actionScope.text.slice(0, fromSeparator.index).trim()
+                    : actionScope.text;
+            } else {
+                targetPrompt = actionScope.text;
+            }
         } else if (call.name === 'muteTrack' || call.name === 'soloTrack') {
             targetPrompt = getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
         } else if (call.name === 'setTrackGain' && targetRule.argument === 'trackId') {
@@ -4971,7 +4983,7 @@ function groundToolCall({
                 const clauses = readExplicitProtections(targetPrompt, context).resolvedTrackClauses;
                 const vcaClauses = clauses.filter(
                     ({ start, end }) =>
-                        start > 0 && collectNamedProjectTracks(targetPrompt.slice(start, end), vcaTracks).length > 0
+                        start >= 0 && collectNamedProjectTracks(targetPrompt.slice(start, end), vcaTracks).length > 0
                 );
                 if (vcaClauses.length > 0) {
                     targetPrompt = vcaClauses.reduce(

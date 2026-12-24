@@ -36,9 +36,12 @@ const mocks = vi.hoisted(() => ({
         (_action: AppAction, _options?: { shouldExecute?: () => boolean; onCommitted?: () => void }) =>
             Promise.resolve()
     ),
-    executeUserAppActionBatch: vi.fn((_actions: readonly AppAction[], _options?: { groupLabel?: string }) =>
-        Promise.resolve()
+    executeUserAppActionBatch: vi.fn(
+        (_actions: readonly AppAction[], _options?: { groupLabel?: string; shouldExecute?: () => boolean }) =>
+            Promise.resolve()
     ),
+    projectIdentity: 'project-1',
+    captureProjectIdentity: vi.fn(),
     removeTrack: vi.fn(),
     renameTrack: vi.fn(),
     releaseTouchAutomation: vi.fn(),
@@ -73,6 +76,10 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: mocks.executeAppAction,
     executeUserAppAction: mocks.executeUserAppAction,
     executeUserAppActionBatch: mocks.executeUserAppActionBatch,
+}));
+
+vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectIdentity: () => mocks.captureProjectIdentity(),
 }));
 
 vi.mock('#/modules/Command/stores', async (importOriginal) => ({
@@ -145,6 +152,8 @@ const seedProjectTruth = (overrides: Partial<Track> = {}): void => {
 describe('useChannelStripActions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.projectIdentity = 'project-1';
+        mocks.captureProjectIdentity.mockImplementation(() => mocks.projectIdentity);
         mocks.undoStackTop = undefined;
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
@@ -1028,10 +1037,13 @@ describe('useChannelStripActions', () => {
 
         result.current.toggleVca('vca-track-1');
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'setTrackVca',
-            payload: { trackId: 'track-1', vcaTrackId: 'vca-track-1', expectedVcaTrackId: null },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: 'vca-track-1', expectedVcaTrackId: null },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
     });
 
     it("toggleVca dispatches setTrackVca with null for the track's current VCA track", () => {
@@ -1041,10 +1053,13 @@ describe('useChannelStripActions', () => {
 
         result.current.toggleVca('vca-track-1');
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'setTrackVca',
-            payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
     });
 
     it('createVcaAndAssign dispatches an atomic addTrack(vca) + setTrackVca batch', () => {
@@ -1065,7 +1080,10 @@ describe('useChannelStripActions', () => {
             type: 'setTrackVca',
             payload: { trackId: 'track-1', vcaTrackId: addAction.payload.id, expectedVcaTrackId: null },
         });
-        expect(options).toEqual({ groupLabel: 'Create VCA 1 and assign track' });
+        expect(options).toEqual({
+            groupLabel: 'Create VCA 1 and assign track',
+            shouldExecute: expect.any(Function),
+        });
     });
 
     it('removeFromVca dispatches setTrackVca with null for the track', () => {
@@ -1075,10 +1093,36 @@ describe('useChannelStripActions', () => {
 
         result.current.removeFromVca();
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'setTrackVca',
-            payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
+    });
+
+    it('guards toggleVca, createVcaAndAssign, and removeFromVca with project identity shouldExecute checks', () => {
+        const { result } = renderHook(() =>
+            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-track-1' }))
+        );
+
+        result.current.toggleVca('vca-track-2');
+        const toggleGuard = mocks.executeUserAppAction.mock.calls.at(-1)?.[1]?.shouldExecute;
+        expect(toggleGuard?.()).toBe(true);
+
+        result.current.createVcaAndAssign();
+        const createGuard = mocks.executeUserAppActionBatch.mock.calls.at(-1)?.[1]?.shouldExecute;
+        expect(createGuard?.()).toBe(true);
+
+        result.current.removeFromVca();
+        const removeGuard = mocks.executeUserAppAction.mock.calls.at(-1)?.[1]?.shouldExecute;
+        expect(removeGuard?.()).toBe(true);
+
+        mocks.projectIdentity = 'project-2';
+        expect(toggleGuard?.()).toBe(false);
+        expect(createGuard?.()).toBe(false);
+        expect(removeGuard?.()).toBe(false);
     });
 
     it('releaseGainAutomation releases touch automation when the track is in touch mode', () => {

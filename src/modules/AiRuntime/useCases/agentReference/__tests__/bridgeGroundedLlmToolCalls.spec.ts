@@ -10796,3 +10796,134 @@ describe('clip protection reading beside a verb only the track reader knows', ()
         expect(compiled.rejections).not.toEqual([]);
     });
 });
+
+describe('VCA protection and grounding edge cases', () => {
+    const kick = createTrack({ id: 'track-kick', name: 'Kick' });
+    const stringsVca = createTrack({ id: 'vca-strings', name: 'Strings VCA', kind: 'vca', gain: 1 });
+    const vcaContext: ProjectContext = {
+        ...projectContext,
+        tracks: [
+            { ...vocals, vcaGroupId: 'vca-drums' },
+            { ...kick, vcaGroupId: 'vca-drums' },
+            guitar,
+            master,
+            drumVca,
+            stringsVca,
+        ],
+        selectedTrackId: 'vca-drums',
+    };
+
+    it('blocks deleting a VCA track when a member track is explicitly protected', () => {
+        const result = bridge(
+            [{ name: 'removeTrack', arguments: { trackId: 'vca-drums' } }],
+            'delete Drum VCA, leave Kick alone',
+            vcaContext
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('blocks deleting a VCA track when the VCA track itself is explicitly protected', () => {
+        const result = bridge(
+            [{ name: 'removeTrack', arguments: { trackId: 'vca-drums' } }],
+            'delete Drum VCA, leave Drum VCA alone',
+            vcaContext
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('blocks disabling a VCA track when a member track is explicitly protected', () => {
+        const result = bridge(
+            [{ name: 'disableTrack', arguments: { trackId: 'vca-drums', disabled: true } }],
+            'disable Drum VCA, leave Kick alone',
+            vcaContext
+        );
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).not.toEqual([]);
+    });
+
+    it('admits deleting the selected VCA track when explicitly named by kind', () => {
+        const result = bridge(
+            [{ name: 'removeTrack', arguments: { trackId: 'vca-drums' } }],
+            'delete the selected vca track',
+            vcaContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'removeTrack', payload: { trackId: 'vca-drums' } }]);
+    });
+
+    it('scopes setTrackVca unassign group evidence to the action clause in multi-action prompts', () => {
+        const result = bridge(
+            [
+                { name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: null } },
+                { name: 'muteTrack', arguments: { trackId: 'vca-strings', muted: true } },
+            ],
+            'unassign Vocals from Drum VCA and mute Strings VCA',
+            vcaContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-vocals', vcaTrackId: null },
+            },
+            { type: 'muteTrack', payload: { trackId: 'vca-strings', muted: true } },
+        ]);
+    });
+
+    it('does not falsely reject setTrackVca unassign when another VCA is named in a protection clause', () => {
+        const result = bridge(
+            [{ name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: null } }],
+            'unassign Vocals, leave Strings VCA alone',
+            vcaContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-vocals', vcaTrackId: null },
+            },
+        ]);
+    });
+
+    it.each(['remove from vca Vocals', 'unassign from vca Vocals'])(
+        'grounds setTrackVca unassign target when "from" precedes the member track in "%s"',
+        (prompt) => {
+            const result = bridge(
+                [{ name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: null } }],
+                prompt,
+                vcaContext
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                {
+                    type: 'setTrackVca',
+                    payload: { trackId: 'track-vocals', vcaTrackId: null },
+                },
+            ]);
+        }
+    );
+
+    it('strips a leading VCA protection clause when grounding setTrackGain on an unrelated track', () => {
+        const result = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-guitar', deltaDb: 2 } }],
+            'leave Drum VCA alone, raise Guitar by 2 dB',
+            vcaContext
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toHaveLength(1);
+        expect(result.actions[0]).toMatchObject({
+            type: 'setTrackGain',
+            payload: { trackId: 'track-guitar' },
+        });
+    });
+});
