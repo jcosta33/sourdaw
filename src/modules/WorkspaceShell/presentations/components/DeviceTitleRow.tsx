@@ -94,7 +94,7 @@ function DeviceName({
             />
             <span
                 id={titleId}
-                className="pointer-events-none min-w-0 truncate text-[15px] font-medium leading-5 text-text-primary"
+                className="pointer-events-none min-w-0 truncate text-[15px] font-[500] leading-5 text-text-primary"
             >
                 {label}
             </span>
