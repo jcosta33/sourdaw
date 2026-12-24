@@ -238,9 +238,10 @@ function readBoundTrackMember(
     }
     const owners = Array.from(only.denotes).filter((id) => ownerSets.trackIds.has(id));
     if (owners.length === 0) {
-        return slotReferences.isUniqueVcaReference(only, ownerSets.vcaTrackIds)
-            ? { member: null, complete: true, uniqueOwner: true }
-            : null;
+        if (slotReferences.isUniqueVcaReference(only, ownerSets.vcaTrackIds)) {
+            return { member: null, complete: true, uniqueOwner: true };
+        }
+        return null;
     }
     const complete = owners.length === only.denotes.size;
     const uniqueOwner = only.denotes.size === 1;
