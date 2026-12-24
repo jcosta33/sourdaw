@@ -96,7 +96,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-accent-rose', darkValue: '#c06070', lightValue: '#72303f' },
     { name: '--color-accent-indigo', darkValue: '#4a60a0', lightValue: '#36437b' },
     { name: '--color-device-gluten', darkValue: '#b5a9cf', lightValue: '#55486e' },
-    { name: '--color-device-fermenter', darkValue: '#9dbb9d', lightValue: '#375638' },
+    { name: '--color-device-fermenter', darkValue: '#9dbb9d', lightValue: '#355436' },
     { name: '--color-device-toaster', darkValue: '#d1a87f', lightValue: '#6e4514' },
     { name: '--color-border-hairline', darkValue: 'rgba(255, 238, 214, 0.035)', lightValue: 'rgba(61, 50, 42, 0.1)' },
     { name: '--color-border-soft', darkValue: 'rgba(255, 238, 214, 0.08)', lightValue: 'rgba(61, 50, 42, 0.16)' },
