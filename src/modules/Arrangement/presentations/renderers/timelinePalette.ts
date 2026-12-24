@@ -75,6 +75,8 @@ const MUTED_TRACK_ALPHA = 0.6;
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const NAME_CONTRAST = 4.5;
+/** The least contrast of a note against its clip's body. */
+const NOTE_CONTRAST = 3;
 /** The least OKLab distance, times 100, that sets a clip body apart from its lane. */
 const LANE_SEPARATION = 5;
 /** Halvings that find a colour to well under one 8-bit step. */
@@ -152,6 +154,19 @@ function bodySource(
     return color;
 }
 
+/**
+ * The note colour of a clip mixed from its stored colour: the mix itself, unless a near-black colour
+ * leaves it under 3:1 on the body. Then it is moved towards the note ground only as far as that takes.
+ */
+function readableNotes(content: Rgba, bodies: Rgba[], noteGround: Rgba): Rgba {
+    const reads = (ink: Rgba): boolean => bodies.every((body) => contrast(ink, body) >= NOTE_CONTRAST);
+    if (reads(content)) {
+        return content;
+    }
+    const towardsGround = (share: number): Rgba => mixOklab(content, share, noteGround);
+    return towardsGround(largestThatHolds((share) => reads(towardsGround(share))));
+}
+
 function createClipInkCache(tokens: Record<TokenName, TimelineInk>, liftsColour: boolean): TimelinePalette['clipInk'] {
     const caches: Record<ClipInkVariant, Map<string, ClipInk>> = {
         rest: new Map(),
@@ -172,11 +187,17 @@ function createClipInkCache(tokens: Record<TokenName, TimelineInk>, liftsColour:
             : (parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR);
         const source = scaleChroma(parsed, weights.chroma);
         const body = liftsColour ? source : bodySource(source, weights, tokens);
+        const bodyTop = inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba));
+        const bodyBottom = inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba));
+        const mixed = mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba);
+        const content = liftsColour
+            ? mixed
+            : readableNotes(mixed, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
         const ink: ClipInk = {
-            bodyTop: inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba)),
-            bodyBottom: inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba)),
+            bodyTop,
+            bodyBottom,
             edge: inkOf(mixOklab(source, EDGE_WEIGHT, tokens.clipEdge.rgba)),
-            content: inkOf(mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba)),
+            content: inkOf(content),
         };
         if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
             cache.clear();

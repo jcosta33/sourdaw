@@ -3,8 +3,17 @@ import { resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
+
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import { clampRgba, liftSignalColor, mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+import {
+    clampRgba,
+    liftSignalColor,
+    mixOklab,
+    parseCssColor,
+    scaleChroma,
+    type Rgba,
+} from '#/utils/UI/signalInk';
 
 import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
@@ -166,6 +175,47 @@ describe('clip ink in the dark theme', () => {
             channels(clampRgba(mixOklab([1, 1, 1, 1], 0.7, parseCssColor('#d8c8b0')!)))
         );
     });
+});
+
+describe('clip notes on near-black clips in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    const VARIANTS = [
+        ['rest', 1],
+        ['selected', 1],
+        ['muted', 0.4],
+        ['mutedSelected', 0.4],
+    ] as const;
+    const plainMix = (color: string, chroma: number, weight: number, ground: string) =>
+        channels(clampRgba(mixOklab(scaleChroma(parseCssColor(color)!, chroma), weight, parseCssColor(ground)!)));
+
+    it.each(['#000000', '#010101'])('lifts the notes of a %s clip to 3:1 on its body, and no further', (color) => {
+        const palette = readTimelinePalette();
+
+        for (const [variant, chroma] of VARIANTS) {
+            const ink = palette.clipInk(color, variant);
+            const onBody = Math.min(
+                contrast(ink.content.rgba, ink.bodyTop.rgba),
+                contrast(ink.content.rgba, ink.bodyBottom.rgba)
+            );
+            expect(onBody, variant).toBeGreaterThanOrEqual(3);
+            expect(onBody, variant).toBeLessThan(3.05);
+            expect(channels(ink.edge.rgba)).toEqual(plainMix(color, chroma, 0.7, '#d8c8b0'));
+        }
+    });
+
+    it.each([...TRACK_COLOR_PALETTE, ...TRACK_COLOR_PRESETS, '#000040'])(
+        'leaves the notes and edge of a %s clip as mixed',
+        (color) => {
+            const palette = readTimelinePalette();
+
+            for (const [variant, chroma] of VARIANTS) {
+                const ink = palette.clipInk(color, variant);
+                expect(channels(ink.content.rgba), variant).toEqual(plainMix(color, chroma, 0.52, '#f3e2c8'));
+                expect(channels(ink.edge.rgba), variant).toEqual(plainMix(color, chroma, 0.7, '#d8c8b0'));
+            }
+        }
+    );
 });
 
 describe('clip ink in the light theme', () => {
