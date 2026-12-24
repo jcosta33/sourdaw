@@ -72,6 +72,19 @@ describe('getTimelineGridLines', () => {
         expect(strongBeats(lines)).toEqual([0, 8, 16]);
     });
 
+    it('follows the new meter from a change that sits on the left edge of the view', () => {
+        useMeter([
+            { id: 'waltz', beat: 8, numerator: 3, denominator: 4 },
+            { id: 'march', beat: 14, numerator: 2, denominator: 4 },
+        ]);
+
+        // A 2/4 bar at 30 px per beat is 60 px, so every bar line from beat 14 is strong.
+        const lines = getTimelineGridLines(14, 20, 30);
+
+        expect(lines.map((line) => line.beat)).toEqual([14, 15, 16, 17, 18, 19, 20]);
+        expect(strongBeats(lines)).toEqual([14, 16, 18, 20]);
+    });
+
     it('counts the step from bar 1, not from the first bar in view', () => {
         useMeter([]);
 

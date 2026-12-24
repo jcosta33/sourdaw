@@ -911,10 +911,23 @@ describe('TrackContextMenu', () => {
         openInputs();
 
         expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+        // The outputs come in the same read as the inputs, so only a loaded list can show one is left out.
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
         expect(screen.queryByRole('menuitemradio', { name: 'Speakers' })).not.toBeInTheDocument();
-        fireEvent.click(await screen.findByRole('menuitemradio', { name: choice }));
+        fireEvent.click(screen.getByRole('menuitemradio', { name: choice }));
 
         expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', expected);
+    });
+
+    it('checks a stored input that is on this machine under its own label, not Default', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId: 'mic' });
+        openInputs();
+
+        const stored = await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+
+        expect(stored).toHaveAttribute('aria-checked', 'true');
+        expect(screen.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'false');
     });
 
     it('lists no device the browser leaves nameless, as it does while permission is refused', async () => {

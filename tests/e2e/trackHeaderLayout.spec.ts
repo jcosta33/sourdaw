@@ -577,7 +577,14 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await expect(mute).toHaveAccessibleName(`Mute ${AUDIO_NAME}`);
     await solo.click();
     await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
+    await expect(trackControl(midi, 'solo')).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
     await solo.click();
+    await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
+    await solo.focus();
+    await page.keyboard.press('Space');
+    await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
+    await expect(trackControl(midi, 'solo')).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
+    await page.keyboard.press('Space');
     await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
 
     // The menu opens on the row from the keyboard and hands focus back when it closes.

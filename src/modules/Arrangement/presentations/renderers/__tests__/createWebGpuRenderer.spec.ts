@@ -2110,6 +2110,8 @@ describe('audio waveform span parity across renderers (#2519)', () => {
     it.each([
         { audioOffsetBeats: 2, stretchRatio: 1, startSample: 48_000, endSample: 144_000, gapPx: 0 },
         { audioOffsetBeats: 0, stretchRatio: 1, startSample: 0, endSample: 96_000, gapPx: 0 },
+        // 1 px of pre-roll ends inside the box's 2 px padding.
+        { audioOffsetBeats: -0.04, stretchRatio: 1, startSample: 0, endSample: 95_040, gapPx: 1 },
         { audioOffsetBeats: -0.5, stretchRatio: 1, startSample: 0, endSample: 84_000, gapPx: 12.5 },
         { audioOffsetBeats: -1, stretchRatio: 1, startSample: 0, endSample: 72_000, gapPx: 25 },
         // The pre-roll is the offset span crossed at the clip's rate, so a
@@ -2128,8 +2130,11 @@ describe('audio waveform span parity across renderers (#2519)', () => {
             expect(gpuPeaksCall.startSample).toBe(startSample);
             expect(gpuPeaksCall.endSample).toBe(endSample);
             expect(canvasGapPx).toBeCloseTo(gapPx);
-            // The GPU pass cuts its quads to the padded box Canvas clips its path to.
-            expect(gpuGapPx).toBeCloseTo(Math.max(gapPx, 2));
+            // The GPU pass cuts its quads to the padded box Canvas clips its path to, so its first
+            // visible bar starts no nearer the clip's left edge than that box's 2 px edge.
+            const paddedBoxEdgePx = 2;
+            const gpuFirstBarPx = Math.max(gapPx, paddedBoxEdgePx);
+            expect(gpuGapPx).toBeCloseTo(gpuFirstBarPx);
         }
     );
 

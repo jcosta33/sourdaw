@@ -260,7 +260,7 @@ describe('registered failed Freeze projected into the subscribed track header', 
 
     async function expectVisibleReason(message: string, interaction: 'focus' | 'pointer') {
         const badge = await screen.findByRole('button', { name: `Freeze error: ${message}` });
-        expect(badge).toHaveAccessibleName(/^Freeze error: /u);
+        expect(badge.querySelector('svg')).toBeInTheDocument();
         if (interaction === 'focus') {
             fireEvent.focus(badge);
         } else {
