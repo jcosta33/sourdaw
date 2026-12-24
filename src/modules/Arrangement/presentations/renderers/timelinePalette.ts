@@ -329,11 +329,12 @@ type TakeSources = {
     shownColour: (color: string) => Rgba;
 };
 
-type ClipGround = { body: Rgba; underName: Rgba };
+/** What can lie under a take's name: the body, and the body with thinned content on it. */
+type ClipGround = { body: Rgba; underWaveform: Rgba; underNotes: Rgba };
 
 /**
- * What a take can lie on over a clip of `color`, in every look: its body, and that body with the
- * content thinned on it behind a name. Notes are thinned at their own strength.
+ * What a take can lie on over a clip of `color`, in every look. A waveform fades with its clip as
+ * well as thinning behind a name; notes are only thinned.
  */
 function clipGrounds(color: string, { tokens, clipInk }: TakeSources): ClipGround[] {
     return CLIP_VARIANTS.flatMap((variant) => {
@@ -341,7 +342,9 @@ function clipGrounds(color: string, { tokens, clipInk }: TakeSources): ClipGroun
         return VARIANT_FADES[variant].flatMap((fade) =>
             [ink.bodyTop, ink.bodyBottom].map((paint) => {
                 const body = over(paint.rgba, fade.body, tokens.lane.rgba);
-                return { body, underName: over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body) };
+                const underWaveform = over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body);
+                const underNotes = over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body);
+                return { body, underWaveform, underNotes };
             })
         );
     });
@@ -352,18 +355,44 @@ function worstFor(ink: Rgba, grounds: readonly Rgba[]): Rgba {
     return grounds.reduce((worst, ground) => (contrast(ink, ground) < contrast(ink, worst) ? ground : worst));
 }
 
-function worstGrounds(colors: readonly string[], sources: TakeSources): ClipGround {
-    const name = sources.tokens[TAKE_NAME_INK].rgba;
+/** Whether the name ink is lighter than the lane, as in a dark theme. */
+function hasLightName(tokens: Record<TokenName, TimelineInk>): boolean {
+    return luminance(tokens[TAKE_NAME_INK].rgba) > luminance(tokens.lane.rgba);
+}
+
+/**
+ * Only these of `grounds` can be the hardest to read a name on behind a fill. One that is in no
+ * channel nearer the name ink than another stays no nearer under a fill and a tint, so it is left
+ * out. Which of the rest is worst depends on the fill.
+ */
+function hardestGrounds(grounds: readonly Rgba[], lightName: boolean): Rgba[] {
+    const towardsName = lightName ? 1 : -1;
+    const covers = (one: Rgba, other: Rgba): boolean =>
+        towardsName * (one[0] - other[0]) >= 0 &&
+        towardsName * (one[1] - other[1]) >= 0 &&
+        towardsName * (one[2] - other[2]) >= 0;
+
+    let hardest: Rgba[] = [];
+    for (const ground of grounds) {
+        if (!hardest.some((kept) => covers(kept, ground))) {
+            hardest = [...hardest.filter((kept) => !covers(ground, kept)), ground];
+        }
+    }
+    return hardest;
+}
+
+/** What a take's marks are held to over clips of some colours. */
+type TakeGrounds = { worstBody: Rgba; underName: readonly Rgba[] };
+
+function takeGrounds(colors: readonly string[], sources: TakeSources): TakeGrounds {
     const grounds = colors.flatMap((color) => clipGrounds(color, sources));
+    const underName = grounds.flatMap(({ body, underWaveform, underNotes }) => [body, underWaveform, underNotes]);
     return {
-        body: worstFor(
-            name,
+        worstBody: worstFor(
+            sources.tokens[TAKE_NAME_INK].rgba,
             grounds.map(({ body }) => body)
         ),
-        underName: worstFor(
-            name,
-            grounds.map(({ underName }) => underName)
-        ),
+        underName: hardestGrounds(underName, hasLightName(sources.tokens)),
     };
 }
 
@@ -387,7 +416,7 @@ function takeFill(shown: Rgba, grounds: readonly Rgba[], tokens: Record<TokenNam
     // colour cannot be reached by scaling a dark one's lightness, so that way mixes in white.
     const darkened = (kept: number): Rgba => clampRgba(scaleLightness(shown, kept));
     const lightened = (kept: number): Rgba => clampRgba(mixOklab(shown, kept, WHITE));
-    const moved = luminance(name) > luminance(tokens.lane.rgba) ? darkened : lightened;
+    const moved = hasLightName(tokens) ? darkened : lightened;
     return moved(largestThatHolds((kept) => reads(moved(kept))));
 }
 
@@ -411,7 +440,7 @@ function otherTakeLine(reads: (line: Rgba) => boolean, tokens: Record<TokenName,
  */
 function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
     const { tokens } = sources;
-    let stock: ClipGround | null = null;
+    let stock: TakeGrounds | null = null;
     const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
     const readsOn = (grounds: readonly Rgba[]) => (line: Rgba) =>
         grounds.every(
@@ -419,17 +448,16 @@ function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
         );
 
     return (color, chosen) => {
-        stock ??= worstGrounds(STOCK_COLOURS, sources);
+        stock ??= takeGrounds(STOCK_COLOURS, sources);
         const shown = sources.shownColour(color);
-        const own = worstGrounds([color], sources);
-        const bodies = [stock.body, own.body];
+        const own = takeGrounds([color], sources);
+        const bodies = [stock.worstBody, own.worstBody];
         if (!chosen) {
             const veiled = bodies.map((body) => over(tokens.lane.rgba, OTHER_TAKE_VEIL_ALPHA, body));
             const line = otherTakeLine(readsOn([tokens.lane.rgba, ...veiled]), tokens);
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
         }
-        const names = clipGrounds(color, sources).map(({ underName }) => underName);
-        const fill = takeFill(shown, [stock.underName, ...names], tokens);
+        const fill = takeFill(shown, [...stock.underName, ...own.underName], tokens);
         const tinted = bodies.map((body) => over(fill, CHOSEN_TAKE_TINT_ALPHA, body));
         const reads = readsOn([...bodies, ...tinted]);
         const line = reads(shown) ? shown : fadedTo(tokens.textPrimary.rgba, shown, reads);

@@ -523,6 +523,49 @@ describe('takes in the dark theme', () => {
 describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) => {
     beforeEach(() => applyTheme(theme));
 
+    // A clip can carry a colour of its own, so a take of one track colour can lie on a clip of any other.
+    it('keeps the outlines at 3:1 and the names at 4.5:1 over a clip of every other offered colour', () => {
+        const palette = readTimelinePalette();
+        const comp = (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
+        const clips = OFFERED_COLOURS.map((color) => ({ color, grounds: clipGrounds(palette, color) }));
+        const worstLine = { ratio: Number.POSITIVE_INFINITY, pair: '' };
+        const worstName = { ratio: Number.POSITIVE_INFINITY, pair: '' };
+        const keepWorst = (worst: typeof worstLine, ratio: number, pair: string) => {
+            if (ratio < worst.ratio) {
+                worst.ratio = ratio;
+                worst.pair = pair;
+            }
+        };
+
+        for (const trackColor of OFFERED_COLOURS) {
+            for (const selected of [true, false]) {
+                const take = palette.takeInk(trackColor, selected);
+                for (const { color, grounds } of clips) {
+                    if (color === trackColor) {
+                        continue;
+                    }
+                    const pair = `${selected ? 'chosen' : 'other'} ${trackColor} take on a ${color} clip`;
+                    const bodies = grounds.map(({ body }) => body);
+                    for (const ground of outlineGrounds(palette, take, bodies, selected)) {
+                        keepWorst(worstLine, contrast(take.line.rgba, ground), pair);
+                        keepWorst(worstLine, contrast(comp(take.line.rgba), comp(ground)), pair);
+                    }
+                    for (const { body, underTakeName, underTakeNotes } of grounds) {
+                        for (const ground of [body, underTakeName, underTakeNotes]) {
+                            const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                            for (const drawn of [behind, comp(behind)]) {
+                                keepWorst(worstName, contrast(palette[TAKE_NAME_INK].rgba, drawn), pair);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        expect(worstLine.ratio, worstLine.pair).toBeGreaterThanOrEqual(3);
+        expect(worstName.ratio, worstName.pair).toBeGreaterThanOrEqual(4.5);
+    });
+
     it.each(OFFERED_COLOURS)('keeps the outlines at about 3:1 and the names at 4.5:1 on a %s clip', (color) => {
         const palette = readTimelinePalette();
 
