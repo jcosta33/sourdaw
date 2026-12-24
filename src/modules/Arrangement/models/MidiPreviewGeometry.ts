@@ -45,6 +45,8 @@ const MAX_DRUM_HIT_BEATS = 0.25;
 const SAME_ONSET_BEATS = 1e-6;
 /** The most loop cycles one row walks, the same as the pass cap of `forEachMidiNoteRect`. */
 const MAX_WALKED_CYCLES = 4096;
+/** The cycles a walk takes on top of the passes in view: two either side, and the one the view starts in. */
+const WALK_MARGIN_CYCLES = 5;
 /** The most hits in view a dense loop is walked for when they start in different passes. */
 const MAX_UNEVEN_LOOP_HITS = 4096;
 /** Float error in a position, which must not move a half pixel either way as the view scrolls. */
@@ -66,7 +68,13 @@ const drawnBeats = (note: Note, drum: boolean): number =>
  */
 type Onset = { note: Note; start: number; phase: number; cycle: number };
 
-type SortedOnsets = { loopLength: number; offset: number; drum: boolean; onsets: readonly Onset[] };
+type SortedOnsets = {
+    duration: number;
+    loopLength: number;
+    offset: number;
+    drum: boolean;
+    onsets: readonly Onset[];
+};
 
 /** The notes of one start on a row: its tallest, and the one lasting longest. */
 type Hit = {
@@ -115,23 +123,45 @@ const emptyHit = (): Hit => ({
 });
 const hits: [Hit, Hit] = [emptyHit(), emptyHit()];
 
+/** The first pass on which a hit ends after the clip's start; a clip that draws one pass has one. */
+function firstSoundingPass(start: number, length: number, loopLength: number): number {
+    if (loopLength === 0) {
+        return 0;
+    }
+    return Math.max(0, Math.floor((SAME_ONSET_BEATS - start - length) / loopLength) + 1);
+}
+
+/** The hits that sound somewhere in the clip, in the order their rows are walked. */
 function sortOnsets(
     notes: PreviewClip['midiNotes'],
-    loopLength: number,
+    { duration, loopLength, lastPass }: Grid,
     offset: number,
     drum: boolean
 ): readonly Onset[] {
     const cached = sortedByNotes.get(notes);
-    if (cached && cached.loopLength === loopLength && cached.offset === offset && cached.drum === drum) {
+    if (
+        cached &&
+        cached.duration === duration &&
+        cached.loopLength === loopLength &&
+        cached.offset === offset &&
+        cached.drum === drum
+    ) {
         return cached.onsets;
     }
-    const onsets = notes.map((note) => {
+    const onsets: Onset[] = [];
+    for (const note of notes) {
         const start = note.startBeat - offset;
+        const length = drawnBeats(note, drum);
+        const pass = firstSoundingPass(start, length, loopLength);
+        const sounds = start + pass * loopLength;
+        if (pass > lastPass || sounds >= duration || sounds + length <= SAME_ONSET_BEATS) {
+            continue;
+        }
         const cycle = loopLength > 0 ? Math.floor(start / loopLength) : 0;
-        return { note, start, cycle, phase: start - cycle * loopLength };
-    });
+        onsets.push({ note, start, cycle, phase: start - cycle * loopLength });
+    }
     onsets.sort((first, second) => (drum ? 0 : first.note.pitch - second.note.pitch) || first.phase - second.phase);
-    sortedByNotes.set(notes, { loopLength, offset, drum, onsets });
+    sortedByNotes.set(notes, { duration, loopLength, offset, drum, onsets });
     return onsets;
 }
 
@@ -281,7 +311,7 @@ function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visi
             }
             const start = onset.start + pass * grid.loopLength;
             const end = start + drawnBeats(onset.note, row.drum);
-            if (start >= grid.duration || end <= 0) {
+            if (start >= grid.duration || end <= SAME_ONSET_BEATS) {
                 continue;
             }
             const at = Math.max(0, start);
@@ -310,16 +340,12 @@ function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visi
     flushColumns(row);
 }
 
-/** Whether any pass of an onset sounds in the clip: it starts before the clip's end and ends after its start. */
-function everDraws({ duration, loopLength, lastPass }: Grid, { start }: Onset, length: number): boolean {
-    return start < duration && start + lastPass * loopLength + length > 0;
-}
-
 /**
- * True when the row's loop is all short merged hits and either they stand equally tall, so the
- * shape is flat anyway, or they are too many to the pixel to be worth walking. Hits that start in
- * different passes are sparser before the last has joined, so those are walked while the view
- * holds few enough of them.
+ * True when the row is drawn as one shape: its view holds more passes than a walk covers, or its
+ * hits all merge and either stand equally tall, so the shape is flat anyway, or are too many to the
+ * pixel to be worth walking. Hits that start in different passes are sparser before the last has
+ * joined, so those are walked while the view holds few enough of them. The view's length decides,
+ * not where it stands, so scrolling never changes the choice.
  */
 function isSolidLoop(
     { grid, drum, onsets, from, to, heightOf }: Row,
@@ -329,52 +355,33 @@ function isSolidLoop(
     if (loopLength === 0) {
         return false;
     }
-    let count = 0;
-    let height = 0;
-    let cycle = 0;
-    let firstPhase = 0;
-    let previousPhase = 0;
+    const visibleLength = visibleBeats ? Math.min(duration, visibleBeats.to - visibleBeats.from) : duration;
+    const passes = Math.ceil(visibleLength / loopLength - PIXEL_ERROR);
+    if (passes + WALK_MARGIN_CYCLES > MAX_WALKED_CYCLES) {
+        return true;
+    }
+
+    const height = heightOf(onsets[from]!.note);
+    const cycle = onsets[from]!.cycle;
     let uniform = true;
     let sameCycle = true;
+    let previousPhase = onsets[to - 1]!.phase - loopLength;
     for (let index = from; index < to; index++) {
         const onset = onsets[index]!;
-        const length = drawnBeats(onset.note, drum);
-        if (!everDraws(grid, onset, length)) {
-            continue;
-        }
-        if (length * pixelsPerBeat > MERGE_SPACING_PX) {
+        if (drawnBeats(onset.note, drum) * pixelsPerBeat > MERGE_SPACING_PX) {
             return false;
         }
-        if (count === 0) {
-            height = heightOf(onset.note);
-            cycle = onset.cycle;
-            firstPhase = onset.phase;
-        } else if ((onset.phase - previousPhase) * pixelsPerBeat >= MERGE_SPACING_PX - PIXEL_ERROR) {
+        if ((onset.phase - previousPhase) * pixelsPerBeat >= MERGE_SPACING_PX - PIXEL_ERROR) {
             return false;
         }
         previousPhase = onset.phase;
-        count += 1;
         uniform &&= heightOf(onset.note) === height;
         sameCycle &&= onset.cycle === cycle;
     }
-    // Nothing sounds, so the solid path draws nothing without walking a pass.
-    if (count === 0) {
-        return true;
-    }
-    // The gap from the last hit of a pass to the first of the next.
-    if ((firstPhase + loopLength - previousPhase) * pixelsPerBeat >= MERGE_SPACING_PX - PIXEL_ERROR) {
+    if (!uniform && to - from <= MAX_WALKED_HITS_PER_PX * loopLength * pixelsPerBeat) {
         return false;
     }
-    if (!uniform && count <= MAX_WALKED_HITS_PER_PX * loopLength * pixelsPerBeat) {
-        return false;
-    }
-    if (sameCycle) {
-        return true;
-    }
-    const visibleLength = visibleBeats
-        ? Math.min(duration, visibleBeats.to) - Math.max(0, visibleBeats.from)
-        : duration;
-    return Math.ceil(visibleLength / loopLength) * count > MAX_UNEVEN_LOOP_HITS;
+    return sameCycle || passes * (to - from) > MAX_UNEVEN_LOOP_HITS;
 }
 
 /**
@@ -390,23 +397,16 @@ function drawSolidLoop(row: Row): void {
     for (let index = from; index < to; index++) {
         const { note, start } = onsets[index]!;
         const length = drawnBeats(note, drum);
-        const firstPass = Math.max(0, Math.floor(-(start + length) / grid.loopLength) + 1);
+        const firstPass = firstSoundingPass(start, length, grid.loopLength);
         const lastPass = Math.min(grid.lastPass, Math.ceil((grid.duration - start) / grid.loopLength) - 1);
-        if (firstPass > lastPass) {
-            continue;
-        }
         first = Math.min(first, start + firstPass * grid.loopLength);
         const latest = start + lastPass * grid.loopLength;
-        if (latest > last) {
-            last = latest;
-            lastEnd = latest + length;
-        }
+        last = Math.max(last, latest);
+        lastEnd = Math.max(lastEnd, latest + length);
         height = Math.max(height, row.heightOf(note));
     }
-    if (first <= last) {
-        const left = leftOf(grid, Math.max(0, first));
-        visit(left, foot - height, barEnd(grid, left, last, lastEnd) - left, height, MERGED_STRENGTH);
-    }
+    const left = leftOf(grid, Math.max(0, first));
+    visit(left, foot - height, barEnd(grid, left, last, lastEnd) - left, height, MERGED_STRENGTH);
 }
 
 /** Sizes the column buffer to the pixels of the clip that are in view. */
@@ -453,7 +453,7 @@ export function forEachMidiPreviewShape(
         minBarWidth: layout.minWidth,
     };
     const drum = clip.drumNotes === true;
-    const onsets = sortOnsets(clip.midiNotes, grid.loopLength, clip.midiOffsetBeats ?? 0, drum);
+    const onsets = sortOnsets(clip.midiNotes, grid, clip.midiOffsetBeats ?? 0, drum);
     const visibleInClip = visibleBeats && {
         from: visibleBeats.from - clip.startBeat,
         to: visibleBeats.to - clip.startBeat,

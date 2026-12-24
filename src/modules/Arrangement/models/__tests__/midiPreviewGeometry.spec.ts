@@ -285,6 +285,59 @@ describe('closed-clip note preview', () => {
         expect(shapes).toHaveLength(1);
     });
 
+    it('keeps one look as a loop near the walking budget scrolls', () => {
+        // Softer hits start the first pass and louder ones the second; the view holds 512 passes.
+        const notes = [0, 0.125, 0.0625, 0.1875].flatMap((start, index) => [
+            note(index, start, { velocity: 20, duration: 1 / 16 }),
+            note(index + 4, start + 0.75, { duration: 1 / 16 }),
+        ]);
+        const heightsFrom = (scrollX: number) => {
+            const visibleBeats = { from: scrollX / 6, to: (scrollX + 1536) / 6 };
+            const shapes = draw(notes, { beats: 8192, loopLength: 0.5, pixelsPerBeat: 6, visibleBeats });
+            const inView = shapes.filter((shape) => shape.x + shape.width > scrollX && shape.x < scrollX + 1536);
+            return [...new Set(inView.map((shape) => shape.height))].sort((first, second) => first - second);
+        };
+
+        // The last view starts before the clip does.
+        const looks = [1536, 1537, 1538, -768].map(heightsFrom);
+
+        expect(looks[0]).toHaveLength(2);
+        expect(looks).toEqual(Array.from({ length: 4 }, () => looks[0]));
+    });
+
+    it('draws nothing for a hit whose last pass ends where the clip starts', () => {
+        const loop = 1 / 3;
+        const length = 8 * loop;
+        const notes = [note(0, length - 7 * loop - 0.25, { duration: 0.25 })];
+
+        const shapes = draw(notes, { beats: length, loopLength: loop, midiOffsetBeats: length, pixelsPerBeat: 16 });
+
+        expect(shapes).toEqual([]);
+    });
+
+    it('draws to the end of a view that holds more passes than a walk covers, however long the hit', () => {
+        const notes = [note(0, -0.00754, { duration: 0.25 })];
+
+        const shapes = draw(notes, {
+            beats: 1024,
+            loopLength: 1 / 16,
+            midiOffsetBeats: -0.03125,
+            pixelsPerBeat: 16,
+            visibleBeats: { from: 0, to: 480 },
+        });
+
+        expect(Math.max(...shapes.map((shape) => shape.x + shape.width))).toBeGreaterThanOrEqual(480 * 16);
+    });
+
+    it('ends a solid loop where its longest-sounding hit ends, not where its latest hit does', () => {
+        // The clip holds more passes than a walk covers, so the row is one shape.
+        const notes = [note(0, 0, { duration: 0.25 }), note(1, 0.01)];
+
+        const shapes = draw(notes, { beats: 1025, loopLength: 0.25, pixelsPerBeat: 200 });
+
+        expect(Math.max(...shapes.map((shape) => shape.x + shape.width))).toBe(1025 * 200);
+    });
+
     it('draws no more for a long looped clip than the view holds', () => {
         const shapes = draw(every(3, 8, [127, 64]), {
             beats: 4096,
