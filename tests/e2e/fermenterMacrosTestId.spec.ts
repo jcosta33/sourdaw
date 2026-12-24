@@ -181,6 +181,87 @@ test.describe('Fermenter macros and their moves', () => {
         await expect(rows).toHaveCount(2);
     });
 
+    // Only a saved project can hold more than three targets, so the browser sees three.
+    test('lets the display grow with its rows, with the fields below them and nothing clipped', async ({ page }) => {
+        const column = rig(page);
+        const list = column.getByRole('list', { name: 'Brightness targets' });
+        const rows = list.getByRole('listitem');
+        await expect(rows).toHaveCount(1);
+
+        for (const count of [2, 3]) {
+            await column.getByRole('button', { name: 'Add target' }).click();
+            await expect(rows).toHaveCount(count);
+        }
+
+        const last = await rows.last().boundingBox();
+        for (const name of FIELD_NAMES) {
+            const field = column.getByRole('textbox', { name, exact: true });
+            expect((await field.boundingBox())?.y ?? 0, name).toBeGreaterThanOrEqual(
+                (last?.y ?? 0) + (last?.height ?? 0)
+            );
+        }
+        const clipped = await list.evaluate((element) => {
+            const display = element.parentElement;
+            return display ? display.scrollHeight - display.clientHeight : -1;
+        });
+        expect(clipped).toBe(0);
+    });
+
+    test('removes one target for one press of a held Delete', async ({ page }) => {
+        const column = rig(page);
+        const rows = column.getByRole('list', { name: 'Brightness targets' }).getByRole('listitem');
+        for (const count of [2, 3]) {
+            await column.getByRole('button', { name: 'Add target' }).click();
+            await expect(rows).toHaveCount(count);
+        }
+        await rows.first().getByRole('button').focus();
+
+        // A second `down` without an `up` is a repeat.
+        await page.keyboard.down('Delete');
+        await page.keyboard.down('Delete');
+        await page.keyboard.down('Delete');
+        await page.keyboard.up('Delete');
+        await expect(rows).toHaveCount(2);
+        await page.keyboard.press('Shift+Delete');
+        await page.keyboard.press('Delete');
+
+        await expect(rows).toHaveCount(1);
+    });
+
+    for (const ending of ['release', 'Escape'] as const) {
+        test(`shows Brightness and Motion’s values while the pad is dragged, until ${ending}`, async ({ page }) => {
+            const column = rig(page);
+            await expectChosenMacro(page);
+            const pad = await column.getByRole('group', { name: 'Motion and Bright pad' }).boundingBox();
+            if (!pad) {
+                throw new Error('Expected the motion pad');
+            }
+            const names = ['Brightness', 'Motion'].map((name) => column.getByRole('button', { name, exact: true }));
+            const values = ['Brightness', 'Motion'].map((name) =>
+                column.locator(`[data-macro-unit="${name}"]`).getByText(/^\d+%$/)
+            );
+
+            await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(pad.x + pad.width * 0.75, pad.y + pad.height * 0.25, { steps: 4 });
+            for (const index of [0, 1]) {
+                await expect(values[index]!).toHaveCSS('opacity', '1');
+                await expect(names[index]!).toHaveCSS('opacity', '0');
+            }
+
+            if (ending === 'Escape') {
+                await page.keyboard.press('Escape');
+            }
+            await page.mouse.up();
+
+            for (const index of [0, 1]) {
+                await expect(names[index]!).toHaveCSS('opacity', '1');
+                await expect(values[index]!).toHaveCSS('opacity', '0');
+            }
+            await expect(fermenter(page)).toBeVisible();
+        });
+    }
+
     test('marks the chosen macro and row without its colours', async ({ page }) => {
         const column = rig(page);
         await expectChosenMacro(page);
