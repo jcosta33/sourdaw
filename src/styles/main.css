@@ -538,6 +538,153 @@
     }
 }
 
+/* A track column under 140px. These rules are unlayered so that they can override the utilities on
+ * the row's parts. A row of 40px and more keeps its name and wraps the controls onto two lines; a
+ * lower one, `data-low`, holds one line. */
+
+/* The right padding gives way to the line: 117px at rest with four keys lit, 110px with all drawn. */
+.track-row-ground[data-low] {
+    padding-right: clamp(0px, calc(100% - var(--track-low-width, 117px)), 9px);
+}
+
+/* A low row draws every key when it is selected or holds the keyboard, and, below, when hovered. The
+ * name and the meter give their width to them. */
+.track-row-ground[data-low]:not(:has(input)):is([data-selected], :has(:focus-visible), [role='row']:focus-visible *) {
+    --track-low-width: 110px;
+    --track-line-start: -10px;
+    --track-name-min: 0px;
+    --track-name-flex: 0 0 0px;
+    --track-name-opacity: 0;
+    --track-meter: none;
+    --track-unlit-width: 1.25rem;
+    --track-unlit-opacity: 1;
+    --track-unlit-overflow: visible;
+    --track-unlit-slot-gap: 2px;
+    --track-mute-gap: -6px;
+    --track-solo-gap: 0px;
+}
+
+@media (hover: hover) {
+    .track-row-ground[data-low]:not(:has(input)):hover {
+        --track-low-width: 110px;
+        --track-line-start: -10px;
+        --track-name-min: 0px;
+        --track-name-flex: 0 0 0px;
+        --track-name-opacity: 0;
+        --track-meter: none;
+        --track-unlit-width: 1.25rem;
+        --track-unlit-opacity: 1;
+        --track-unlit-overflow: visible;
+        --track-unlit-slot-gap: 2px;
+        --track-mute-gap: -6px;
+        --track-solo-gap: 0px;
+    }
+}
+
+/* A taller row has no room for four keys and the name on two lines, so drawing the keys leaves the
+ * variation key to the menu. A low row never has room for it. */
+.track-row-ground:is([data-low], :has(:focus-visible:not(input)), [role='row']:focus-visible *) {
+    --track-variation-width: 0px;
+    --track-variation-gap: 0px;
+    --track-variation-opacity: 0;
+    --track-variation-overflow: clip;
+}
+
+@media (hover: hover) {
+    .track-row-ground:hover {
+        --track-variation-width: 0px;
+        --track-variation-gap: 0px;
+        --track-variation-opacity: 0;
+        --track-variation-overflow: clip;
+    }
+}
+
+@container track-header (max-width: 139px) {
+    .track-row-ground:not([data-low]) .track-row-line {
+        flex-wrap: wrap;
+        align-content: center;
+        margin-inline: -7px;
+        margin-bottom: -1px;
+    }
+
+    .track-row-ground:not([data-low]) .track-row-name {
+        flex: 1 1 0%;
+        min-width: 24px;
+    }
+
+    .track-row-ground:not([data-low]) .track-row-actions {
+        display: contents;
+    }
+
+    .track-row-ground [data-variation]:not(:has(:focus-visible)) {
+        width: var(--track-variation-width, 1.25rem);
+        margin-left: var(--track-variation-gap, 2px);
+        overflow: var(--track-variation-overflow, visible);
+        opacity: var(--track-variation-opacity, 1);
+    }
+
+    /* The variation key takes More's place while it holds the keyboard. */
+    .track-row-ground:has([data-variation] :focus-visible) [data-more] {
+        width: 0;
+        margin-left: 0;
+        overflow: clip;
+        opacity: 0;
+    }
+
+    .track-row-ground[data-low] .track-row-line {
+        margin-left: var(--track-line-start, -6px);
+        justify-content: flex-end;
+    }
+
+    .track-row-ground[data-low] .track-row-name {
+        flex: var(--track-name-flex, 1 1 0%);
+        min-width: var(--track-name-min, 20px);
+        opacity: var(--track-name-opacity, 1);
+    }
+
+    .track-row-ground[data-low] .track-row-actions {
+        flex-wrap: nowrap;
+    }
+
+    .track-row-ground[data-low] > canvas {
+        display: var(--track-meter, block);
+    }
+
+    .track-row-ground[data-low] [data-rest='hidden'] {
+        width: var(--track-unlit-width, 0px);
+        margin-left: var(--track-unlit-slot-gap, 0px);
+        overflow: var(--track-unlit-overflow, clip);
+        opacity: var(--track-unlit-opacity, 0);
+    }
+
+    /* The negative margins take the row's 8px gap down to 2px, or to nothing beside a key that is
+     * not drawn. */
+    .track-row-ground[data-low] > [data-track-key='mute'] {
+        margin-right: -6px;
+    }
+
+    .track-row-ground[data-low] > [data-track-key='solo'] {
+        margin-right: var(--track-solo-gap, -6px);
+    }
+
+    .track-row-ground[data-low] > [data-track-key='mute'][data-lit='false'] {
+        width: var(--track-unlit-width, 0px);
+        margin-right: var(--track-mute-gap, -8px);
+        opacity: var(--track-unlit-opacity, 0);
+    }
+
+    .track-row-ground[data-low] > [data-track-key='solo'][data-lit='false'] {
+        width: var(--track-unlit-width, 0px);
+        margin-right: var(--track-solo-gap, -8px);
+        opacity: var(--track-unlit-opacity, 0);
+    }
+
+    /* No key is taller than the row's content, which is a pixel under the row. */
+    .track-row-ground[data-low] :is([data-rest], [data-rest] > button, [data-track-key], .track-row-name button) {
+        height: min(1.25rem, calc(var(--track-row-height) - 1px));
+    }
+}
+
 @utility grinder-faceplate {
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.036), rgba(255, 255, 255, 0.014)),

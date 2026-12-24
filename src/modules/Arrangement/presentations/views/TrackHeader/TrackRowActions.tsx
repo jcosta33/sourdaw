@@ -30,14 +30,17 @@ type SlotProps = {
     shownAtRest: boolean;
     /** Marks the More button's place, which a touch screen draws on the selected row. */
     holdsMore?: boolean;
+    /** Marks the variation key's place, which a narrow column leaves out when the other keys are drawn. */
+    holdsVariation?: boolean;
     children: ReactNode;
 };
 
 /** A control's place beside the name; `main.css` sizes it and draws it for the row that is pointed at. */
-const Slot = ({ shownAtRest, holdsMore, children }: SlotProps): ReactElement => (
+const Slot = ({ shownAtRest, holdsMore, holdsVariation, children }: SlotProps): ReactElement => (
     <span
         data-rest={shownAtRest ? 'shown' : 'hidden'}
         data-more={holdsMore ? true : undefined}
+        data-variation={holdsVariation ? true : undefined}
         // Above the resize handle, which wrapped controls reach in a narrow column.
         className="track-row-slot z-1 flex h-5 shrink-0 justify-center"
     >
@@ -119,12 +122,12 @@ function MoreButton({ track }: { track: Track }): ReactElement {
 
 /**
  * The row's secondary controls, after the name, which shortens to make room for the ones drawn.
- * In a column too narrow for one line they wrap.
+ * In a column too narrow for one line they wrap; `main.css` keeps a row under 40px to one line there.
  */
 export const TrackRowActions = ({ track }: { track: Track }): ReactElement => (
-    <div className="flex max-w-full min-w-0 flex-wrap content-center items-center justify-end">
+    <div className="track-row-actions flex max-w-full min-w-0 flex-wrap content-center items-center justify-end">
         {track.showVariationLanes === true ? (
-            <Slot shownAtRest>
+            <Slot shownAtRest holdsVariation>
                 <VariationLanesButton trackName={track.name} onHide={() => toggleVariationLanes(track.id)} />
             </Slot>
         ) : null}

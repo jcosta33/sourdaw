@@ -32,6 +32,8 @@ import { FreezeStatus, getFreezeErrorContent } from './TrackHeader/TrackRowStatu
 /** The meter's height in a row with room for it, and the space it keeps above and below in a lower one. */
 const METER_HEIGHT = 26;
 const METER_ROW_MARGIN = 14;
+/** A lower row holds one line of controls in a narrow column, where a taller one wraps them. */
+const TWO_LINE_ROW_HEIGHT = 40;
 
 type TrackHeaderProps = {
     track: Track;
@@ -117,6 +119,8 @@ function MuteButton({ track, toggleMute }: Pick<ChannelHeaderState, 'track' | 't
                     size="icon-sm"
                     aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
                     data-testid={`track-mute-${track.id}`}
+                    data-track-key="mute"
+                    data-lit={track.muted}
                     className={ROW_KEY_CLASS}
                     onClick={(event) => {
                         event.stopPropagation();
@@ -141,6 +145,8 @@ function SoloButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
                     size="icon-sm"
                     aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
                     data-testid={`track-solo-${track.id}`}
+                    data-track-key="solo"
+                    data-lit={track.soloed}
                     className={ROW_KEY_CLASS}
                     onClick={(event) => {
                         event.stopPropagation();
@@ -168,6 +174,12 @@ function ChannelTrackHeader({
     freezeErrorContent,
 }: ChannelHeaderState): ReactElement {
     const meterHeight = Math.max(0, Math.floor(Math.min(METER_HEIGHT, trackHeight - METER_ROW_MARGIN)));
+    const isLow = trackHeight < TWO_LINE_ROW_HEIGHT;
+    const rowStyle: CSSProperties & { '--track-row-height': string } = {
+        height: trackHeight,
+        '--track-row-height': `${String(trackHeight)}px`,
+        ...trackColorStyle(track.color),
+    };
 
     return (
         <TrackContextMenu track={track}>
@@ -177,8 +189,9 @@ function ChannelTrackHeader({
                     getHiddenTrackRowClass(track.hidden)
                 )}
                 data-selected={isSelected ? true : undefined}
+                data-low={isLow ? true : undefined}
                 data-track-menu-anchor
-                style={{ height: trackHeight, ...trackColorStyle(track.color) }}
+                style={rowStyle}
             >
                 <span
                     aria-hidden="true"
@@ -186,8 +199,8 @@ function ChannelTrackHeader({
                 />
 
                 {/* In the narrowest column this takes its gaps too, so two controls fit on a line. */}
-                <div className="flex min-w-0 flex-1 items-center self-stretch @max-[139px]/track-header:-mx-1.5">
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
+                <div className="track-row-line flex min-w-0 flex-1 items-center self-stretch @max-[139px]/track-header:-mx-1.5">
+                    <div className="track-row-name flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />
                         <InlineTrackName track={track} />
                         <HiddenTrackBadge hidden={track.hidden} />

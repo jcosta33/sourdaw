@@ -161,6 +161,21 @@ async function expectMuteAndSolo(row: Locator): Promise<void> {
     expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
 }
 
+/** No control the row draws crosses the row's edge. A hidden one takes no width. */
+async function expectControlsInside(row: Locator): Promise<void> {
+    const crossing = await row.locator('[data-track-menu-anchor]').evaluate((header) => {
+        const edge = header.getBoundingClientRect();
+        return [...header.querySelectorAll('button, [role="separator"]')]
+            .filter((control) => {
+                const { left, right, top, bottom, width } = control.getBoundingClientRect();
+                return width > 0 && (left < edge.left || right > edge.right || top < edge.top || bottom > edge.bottom);
+            })
+            .map((control) => control.getAttribute('aria-label'));
+    });
+
+    expect(crossing).toEqual([]);
+}
+
 /** A rename or a key press leaves the row focused, which keeps its controls drawn. */
 async function leaveTrackList(app: FrameLocator): Promise<void> {
     await app.getByTestId('app-shell').evaluate((shell) => {
@@ -420,7 +435,49 @@ for (const scale of [100, 125]) {
         await expectMuteAndSolo(audio);
         expect((await hitArea(trackControl(audio, 'mute'))).bottom).toBeLessThanOrEqual((await bounds(resize)).top);
         expect((await bounds(midi)).top).toBeGreaterThanOrEqual((await bounds(audio)).bottom);
+        // A row under 40px holds one line: at rest the unlit M and S are away, and pointing at it or
+        // selecting it draws every key inside the row.
+        const oneLine = ['monitor', 'arm', 'more', 'mute', 'solo'] as const;
+        const expectEveryKey = async () => {
+            for (const kind of oneLine) {
+                expect((await hitArea(trackControl(audio, kind))).width, `${kind} is drawn`).toBe(20);
+            }
+            await expectControlsInside(audio);
+        };
+        await midi.click({ position: { x: 8, y: 8 } });
+        await leaveTrackList(app);
+        await pointAway(app);
+        await expect(audio).toHaveAttribute('aria-selected', 'false');
+        for (const kind of oneLine) {
+            expect((await hitArea(trackControl(audio, kind))).centreHit, `${kind} is away at rest`).toBe(false);
+        }
+        await expectControlsInside(audio);
+        await audio.hover({ position: { x: 4, y: 8 } });
+        await expectEveryKey();
+        await audio.click({ position: { x: 4, y: 8 } });
+        await pointAway(app);
+        await expect(audio).toHaveAttribute('aria-selected', 'true');
+        await expectEveryKey();
+
         await resize.press('ArrowDown');
         await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT));
+
+        // Armed with monitoring on, the lit keys wrap beside the name, and M and S stay where they were.
+        await leaveTrackList(app);
+        await pointAway(app);
+        const restingMute = await bounds(trackControl(audio, 'mute'));
+        const restingSolo = await bounds(trackControl(audio, 'solo'));
+        await audio.hover({ position: { x: 4, y: 8 } });
+        await trackControl(audio, 'arm').click();
+        await trackControl(audio, 'monitor').click();
+        await expect(trackControl(audio, 'monitor')).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: On`);
+        await leaveTrackList(app);
+        await pointAway(app);
+        expect((await bounds(audio.getByText(AUDIO_NAME, { exact: true }))).width).toBeGreaterThanOrEqual(20);
+        expect((await hitArea(trackControl(audio, 'monitor'))).pressAreaHit).toBe(true);
+        expect((await hitArea(trackControl(audio, 'arm'))).pressAreaHit).toBe(true);
+        expect((await bounds(trackControl(audio, 'mute'))).x).toBe(restingMute.x);
+        expect((await bounds(trackControl(audio, 'solo'))).x).toBe(restingSolo.x);
+        await expectControlsInside(audio);
     });
 }
