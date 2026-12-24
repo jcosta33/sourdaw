@@ -61,6 +61,12 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                 aria-label="Gluten presets"
                 align="start"
                 className="flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[26rem] flex-col gap-2 overflow-hidden"
+                onEscapeKeyDown={(event) => {
+                    // A search field with text takes this Escape to clear itself; the list stays.
+                    if (event.target instanceof HTMLInputElement && event.target.value !== '') {
+                        event.preventDefault();
+                    }
+                }}
             >
                 <Row align="center" gap={2}>
                     <DawSearchInput

@@ -59,4 +59,30 @@ describe('the Gluten device window', () => {
 
         expect(onClose).toHaveBeenCalledOnce();
     });
+
+    it('spends one Escape each on the preset search, the list and the window', async () => {
+        const { onClose, window } = openWindow();
+        const presets = window.getByRole('button', { name: 'Presets' });
+        presets.focus();
+        fireEvent.click(presets);
+        const search = screen.getByRole('searchbox', { name: 'Search Gluten presets' });
+        await waitFor(() => expect(search).toHaveFocus());
+        fireEvent.change(search, { target: { value: 'opto' } });
+
+        pressEscape();
+
+        expect(search).toHaveValue('');
+        expect(screen.getByRole('dialog', { name: 'Gluten presets' })).toBeVisible();
+        expect(onClose).not.toHaveBeenCalled();
+
+        pressEscape();
+
+        await waitFor(() => expect(presets).toHaveFocus());
+        expect(screen.queryByRole('dialog', { name: 'Gluten presets' })).toBeNull();
+        expect(onClose).not.toHaveBeenCalled();
+
+        pressEscape();
+
+        expect(onClose).toHaveBeenCalledOnce();
+    });
 });

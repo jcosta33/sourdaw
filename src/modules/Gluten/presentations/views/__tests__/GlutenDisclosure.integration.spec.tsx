@@ -360,7 +360,7 @@ describe('Gluten complete editor through the real project action', () => {
     it.each([
         ['Delta', 'deltaListen'],
         ['Match', 'gainMatchBypass'],
-    ])('switches %s on from its key and writes it to the project', async (name, paramKey) => {
+    ])('switches %s on and off from its key and writes each to the project', async (name, paramKey) => {
         render(<GlutenPanel deviceId="a" />);
         const key = screen.getByRole('button', { name });
         expect(key).toHaveAttribute('aria-pressed', 'false');
@@ -369,6 +369,11 @@ describe('Gluten complete editor through the real project action', () => {
 
         await vi.waitFor(() => expect(rawTrack().devices[0]!.parameterValues[paramKey]).toBe(1));
         await vi.waitFor(() => expect(key).toHaveAttribute('aria-pressed', 'true'));
+
+        fireEvent.click(key);
+
+        await vi.waitFor(() => expect(rawTrack().devices[0]!.parameterValues[paramKey]).toBe(0));
+        await vi.waitFor(() => expect(key).toHaveAttribute('aria-pressed', 'false'));
     });
 
     it('marks an equal explicit Bus Glue pick without changing project history', async () => {
