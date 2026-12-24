@@ -200,8 +200,9 @@ test.describe('Fermenter motion pad', () => {
         await expectPair(knobs, 0.9, 0.8);
         await page.keyboard.press('Escape');
 
-        await expect.poll(knobs).toEqual(knobsBefore);
+        // The window first: once it has closed there are no knobs left to read.
         await expect(dialog).toBeVisible();
+        await expect.poll(knobs).toEqual(knobsBefore);
         await page.mouse.up();
         await expectNothingWritten(page, before);
         await page.keyboard.press('Escape');
