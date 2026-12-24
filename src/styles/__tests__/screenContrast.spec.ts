@@ -50,6 +50,30 @@ describe('a device screen', () => {
         }
     });
 
+    it.each(THEMES)("shows a level history's marks in the %s theme", (theme) => {
+        const bed = readThemeToken(theme, '--color-screen');
+        // The reduction line runs along the top of its own 13% fill.
+        const reductionFill = mix(readThemeToken(theme, '--color-screen-reduction'), bed, 0.13);
+
+        expect(contrastOnScreen(theme, '--color-screen-reduction')).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(readThemeToken(theme, '--color-screen-reduction'), reductionFill)).toBeGreaterThanOrEqual(
+            3
+        );
+        expect(contrastOnScreen(theme, '--color-screen-now')).toBeGreaterThanOrEqual(3);
+        expect(contrastOnScreen(theme, '--color-screen-reference')).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(THEMES)('tells the level before from the level after in the %s theme', (theme) => {
+        const before = readThemeToken(theme, '--color-screen-before');
+        const device = readThemeToken(theme, '--color-device-gluten');
+        // The level after is a 30% fill of the device's colour, inside a line of that colour.
+        const afterOverBefore = mix(device, before, 0.3);
+
+        expect(contrastOnScreen(theme, '--color-screen-before')).toBeGreaterThanOrEqual(1.4);
+        expect(contrastRatio(afterOverBefore, before)).toBeGreaterThanOrEqual(1.3);
+        expect(contrastRatio(device, before)).toBeGreaterThanOrEqual(3);
+    });
+
     it('draws the grid and the reference line as visibly in light as in dark', () => {
         const gridDifference =
             tintContrast('light', '--color-screen-grid') - tintContrast('dark', '--color-screen-grid');

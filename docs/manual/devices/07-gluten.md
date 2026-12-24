@@ -201,14 +201,14 @@ stage does not gate it. The reason text on each greyed control names which topol
 
 ## Meters and readouts
 
-| Readout                | Shows                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------- |
-| **Grab**               | Current gain reduction, in dB                                                       |
-| **Crest**              | Peak-to-RMS distance of the output, in dB                                           |
-| **Phase**              | Stereo correlation — a number, or `Mono` above +0.99 and `OOP` below −0.99          |
-| **Latency**            | Delay the device is adding, in samples. Rises with **Look** and is otherwise 0      |
-| Transfer curve         | The compression curve with the live input position marked. Drag it to set Threshold |
-| Gain reduction history | Rolling gain reduction over time                                                    |
+| Readout        | Shows                                                                               |
+| -------------- | ----------------------------------------------------------------------------------- |
+| **Grab**       | Current gain reduction, in dB                                                       |
+| **Crest**      | Peak-to-RMS distance of the output, in dB                                           |
+| **Phase**      | Stereo correlation — a number, or `Mono` above +0.99 and `OOP` below −0.99          |
+| **Latency**    | Delay the device is adding, in samples. Rises with **Look** and is otherwise 0      |
+| Transfer curve | The compression curve with the live input position marked. Drag it to set Threshold |
+| Level history  | The last four seconds of level before and after, with the gain reduction below      |
 
 Watch **Crest** to see how much transient life compression is costing you. A drop of more than a few
 dB usually means the attack is too fast for the source.

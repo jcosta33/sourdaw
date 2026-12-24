@@ -30,12 +30,8 @@ import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
-import {
-    GlutenLevelRows,
-    GlutenReductionHistory,
-    GlutenReductionMeter,
-    GlutenSignalTiles,
-} from '../components/GlutenMeterReadouts';
+import { GlutenLevelHistory } from '../components/GlutenLevelHistory';
+import { GlutenLevelRows, GlutenReductionMeter, GlutenSignalTiles } from '../components/GlutenMeterReadouts';
 import { formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, normalize, type GlutenControlRange } from '../helpers/glutenControlRanges';
 import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
@@ -935,6 +931,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                     />
                                 </div>
                             </div>
+                            <GlutenLevelHistory deviceId={deviceId} />
                             <Grid gap={3} className="@[60rem]:grid-cols-2">
                                 <ControlCard title="Compressor controls" detail={compressorNotice}>
                                     <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
@@ -993,9 +990,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                     <Grid gap={3} className="grid-cols-2 @[30rem]:grid-cols-4">
                                         <GlutenSignalTiles deviceId={deviceId} />
                                     </Grid>
-                                    <div className="min-w-0">
-                                        <GlutenReductionHistory deviceId={deviceId} accentColor={accentColor} />
-                                    </div>
                                     <DawPluginInsetCard
                                         className="gluten-window min-w-0"
                                         title="Quick read"

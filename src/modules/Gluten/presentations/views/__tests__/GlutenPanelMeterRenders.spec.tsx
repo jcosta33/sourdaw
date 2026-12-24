@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stores/glutenStore';
+import { reductionY } from '../../helpers/glutenLevelHistory';
 import { GlutenPanel } from '../GlutenPanel';
 
 const renders = vi.hoisted(() => ({ panel: 0, curve: 0 }));
@@ -27,11 +28,6 @@ vi.mock('../../hooks/useThresholdDrag', async (importOriginal) => {
     };
     return { useThresholdDrag };
 });
-// The history draws on a canvas jsdom does not have; this shows what it is given.
-vi.mock('../../components/GrHistory', () => ({
-    GrHistory: ({ grDb }: { grDb: number }) => <span data-testid="history">{grDb}</span>,
-}));
-
 const DEVICE_ID = 'gluten-meter-renders';
 
 const TICKS = [
@@ -46,13 +42,28 @@ describe('GlutenPanel meter ticks', () => {
         glutenMeterStore.set({});
     });
 
-    it('redraws the readings and the dot, and neither the panel nor the curve', () => {
+    it('redraws the readings, the dot and the history, and neither the panel nor the curve', () => {
+        let now = 16_000;
+        let frames: FrameRequestCallback[] = [];
+        const runFrames = (): void => {
+            const due = frames;
+            frames = [];
+            for (const frame of due) {
+                frame(now);
+            }
+        };
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame));
+        vi.stubGlobal('cancelAnimationFrame', () => undefined);
+
         const { container } = render(<GlutenPanel deviceId={DEVICE_ID} />);
         const before = { ...renders };
         expect(before.panel).toBeGreaterThan(0);
         expect(before.curve).toBeGreaterThan(0);
 
         for (const tick of TICKS) {
+            // Far enough apart that no two ticks share a point of the history.
+            now += 200;
             act(() => updateGlutenMeters(DEVICE_ID, tick));
 
             for (const reading of [
@@ -65,7 +76,11 @@ describe('GlutenPanel meter ticks', () => {
             ]) {
                 expect(screen.getByText(reading)).toBeInTheDocument();
             }
-            expect(screen.getByTestId('history')).toHaveTextContent(String(tick.grDb));
+            // The history draws in its own frame, with the newest reading at the right edge.
+            runFrames();
+            expect(container.querySelector('[data-slot="history-reduction-line"]')?.getAttribute('d')).toMatch(
+                new RegExp(`834\\.0 ${reductionY(tick.grDb).toFixed(1)}$`, 'u')
+            );
             expect(screen.getByRole('meter', { name: 'Init gain reduction meter' })).toHaveAttribute(
                 'aria-valuetext',
                 `${tick.grDb.toFixed(1)} dB of gain reduction`
@@ -77,5 +92,7 @@ describe('GlutenPanel meter ticks', () => {
         }
 
         expect(renders).toEqual(before);
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
 });

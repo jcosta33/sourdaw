@@ -115,6 +115,11 @@
     --color-screen-scale: #e0b174;
     --color-screen-scale-high: #e0703f;
     --color-screen-glow: rgba(240, 160, 80, 0.26);
+    /* A level history on a screen: the level going in, a fill behind the level coming out, then the gain
+       reduction's line and the line at the present moment. */
+    --color-screen-before: #3a3630;
+    --color-screen-reduction: #f0ae62;
+    --color-screen-now: #f6d3a0;
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
@@ -523,6 +528,9 @@
     --color-screen-scale: #5a2c12;
     --color-screen-scale-high: #9a4318;
     --color-screen-glow: rgba(240, 160, 80, 0.12);
+    --color-screen-before: #a8a299;
+    --color-screen-reduction: #7c4a12;
+    --color-screen-now: #6b4510;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

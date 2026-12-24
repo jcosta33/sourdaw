@@ -1,0 +1,93 @@
+import { type ReactElement } from 'react';
+
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+import { HISTORY_HEIGHT, HISTORY_WIDTH } from '../helpers/glutenLevelHistory';
+import { useLevelHistory } from '../hooks/useLevelHistory';
+
+const DIVIDER_Y = 138;
+
+// The halo keeps a label readable where a loud passage runs behind it.
+const LABEL_CLASS_NAME =
+    'absolute right-2.5 flex items-center font-display text-[11px] leading-[13px] text-screen-label [text-shadow:0_0_3px_var(--color-screen),0_0_3px_var(--color-screen)]';
+// The squares repeat how each level is drawn, which under forced colours is a thin fill against a line.
+const SQUARE_CLASS_NAME = 'mr-1 size-2';
+
+/** A device's level going in and coming out over the last few seconds, with its gain reduction below. */
+export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactElement => {
+    const { beforeRef, afterRef, reductionFillRef, reductionLineRef } = useLevelHistory(deviceId);
+
+    return (
+        <div
+            className={cn('daw-screen relative h-[222px] w-full overflow-hidden rounded-[3px]', FORCED_EDGE_CLASS_NAME)}
+        >
+            {/* SVG paint is not replaced under forced colours, so each mark names the system colour it takes. */}
+            <svg
+                viewBox={`0 0 ${HISTORY_WIDTH} ${HISTORY_HEIGHT}`}
+                preserveAspectRatio="none"
+                role="img"
+                aria-label="Level before and after, with reduction below"
+                className="absolute inset-0 block size-full"
+            >
+                <path
+                    ref={beforeRef}
+                    data-slot="history-before"
+                    className="fill-screen-before forced-colors:fill-[CanvasText] forced-colors:[fill-opacity:0.3]"
+                />
+                <path
+                    ref={afterRef}
+                    data-slot="history-after"
+                    fillOpacity={0.3}
+                    strokeWidth={1.1}
+                    vectorEffect="non-scaling-stroke"
+                    className="fill-device-gluten stroke-device-gluten forced-colors:fill-none forced-colors:stroke-[CanvasText]"
+                />
+                <path
+                    d={`M0 ${DIVIDER_Y}H${HISTORY_WIDTH}`}
+                    fill="none"
+                    vectorEffect="non-scaling-stroke"
+                    className="stroke-screen-grid forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]"
+                />
+                <path
+                    ref={reductionFillRef}
+                    data-slot="history-reduction-fill"
+                    fillOpacity={0.13}
+                    className="fill-screen-reduction forced-colors:fill-none"
+                />
+                <path
+                    ref={reductionLineRef}
+                    data-slot="history-reduction-line"
+                    fill="none"
+                    strokeWidth={1.5}
+                    vectorEffect="non-scaling-stroke"
+                    className="stroke-screen-reduction forced-colors:stroke-[CanvasText]"
+                />
+            </svg>
+            <span
+                aria-hidden="true"
+                className="absolute inset-y-0 right-0 w-px bg-screen-now forced-colors:bg-[CanvasText]"
+            />
+            <span className={cn(LABEL_CLASS_NAME, 'top-[7px] gap-2')}>
+                <span className="flex items-center">
+                    <span
+                        aria-hidden="true"
+                        className={cn(SQUARE_CLASS_NAME, 'bg-screen-reference forced-colors:bg-[CanvasText]/30')}
+                    />
+                    Before
+                </span>
+                <span className="flex items-center">
+                    <span
+                        aria-hidden="true"
+                        className={cn(
+                            SQUARE_CLASS_NAME,
+                            'bg-device-gluten forced-colors:border forced-colors:border-[CanvasText] forced-colors:bg-[Canvas]'
+                        )}
+                    />
+                    After
+                </span>
+            </span>
+            <span className={cn(LABEL_CLASS_NAME, 'bottom-1.5')}>Reduction</span>
+        </div>
+    );
+};
