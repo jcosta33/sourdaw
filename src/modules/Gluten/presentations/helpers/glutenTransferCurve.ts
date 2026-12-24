@@ -106,7 +106,11 @@ export function glutenMakeupDb(settings: GlutenCurveSettings): number {
 
 // The setting, as compressor curves draw it: detector level against reduction. The feedback path is not solved,
 // and a blended second type is not drawn, nor is its share of Auto gain.
-export function glutenOutputDb(levelDb: number, settings: GlutenCurveSettings, makeupDb = glutenMakeupDb(settings)) {
+export function glutenOutputDb(
+    levelDb: number,
+    settings: GlutenCurveSettings,
+    makeupDb = glutenMakeupDb(settings)
+): number {
     const output = levelDb + glutenReductionDb(levelDb, settings) + makeupDb;
 
     return Math.max(CURVE_MIN_DB, Math.min(CURVE_MAX_DB, output));

@@ -50,9 +50,9 @@ describe('cardNotice', () => {
 
     it.each([
         ['vca', null],
-        ['opto', 'Knee and Release are inert here. Choose VCA to use them.'],
-        ['fet', 'Knee is inert here. Choose VCA to use it.'],
-        ['diode', 'Knee and Release are inert here. Choose VCA to use them.'],
+        ['opto', 'Knee and Release do nothing here. Choose VCA to use them.'],
+        ['fet', 'Knee does nothing here. Choose VCA to use it.'],
+        ['diode', 'Knee and Release do nothing here. Choose VCA to use them.'],
     ] as const)('names what %s refuses and the way back', (topology, expected) => {
         expect(cardNotice(patchWith({ topology, blendAmount: 0 }), ENTRIES)).toBe(expected);
     });
@@ -60,7 +60,7 @@ describe('cardNotice', () => {
     it('drops a control a running Stage two can hear', () => {
         const patch = patchWith({ topology: 'diode', blendTopology: 'fet', blendAmount: 0.5 });
 
-        expect(cardNotice(patch, ENTRIES)).toBe('Knee is inert here. Choose VCA to use it.');
+        expect(cardNotice(patch, ENTRIES)).toBe('Knee does nothing here. Choose VCA to use it.');
     });
 });
 

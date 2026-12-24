@@ -623,8 +623,8 @@ export function glutenCardNotice({ labels, gates }: GlutenCardNoticeInput): stri
     }
 
     const names = [...new Set(inert.map((entry) => entry.label))];
-    const verb = names.length === 1 ? 'is' : 'are';
-    return `${joinWithAnd(names)} ${verb} inert here. ${cardRemedies(inert.map((entry) => entry.gate))}`.trim();
+    const verb = names.length === 1 ? 'does' : 'do';
+    return `${joinWithAnd(names)} ${verb} nothing here. ${cardRemedies(inert.map((entry) => entry.gate))}`.trim();
 }
 
 function cardRemedies(inert: readonly GlutenControlGate[]): string {

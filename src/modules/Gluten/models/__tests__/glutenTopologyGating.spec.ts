@@ -775,7 +775,7 @@ describe('glutenControlGate', () => {
         const notice = glutenCardNotice({ labels: ['Knee', 'Range'], gates });
 
         // Both names, and the remedy they share stated once rather than twice.
-        expect(notice).toBe('Knee and Range are inert here. Choose VCA to use them.');
+        expect(notice).toBe('Knee and Range do nothing here. Choose VCA to use them.');
 
         expect(
             glutenCardNotice({
