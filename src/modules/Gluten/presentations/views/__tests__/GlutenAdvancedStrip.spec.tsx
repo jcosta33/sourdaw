@@ -62,6 +62,18 @@ function dragUp(element: HTMLElement, pixels: number): void {
     fireEvent.pointerMove(element, { pointerId: 1, clientY: 300 - pixels });
 }
 
+/**
+ * Writes reach the project a moment after the gesture, so a refusal is read only once a later, live write has
+ * landed: that one must be all there is.
+ */
+async function expectOnlyALaterWrite(): Promise<void> {
+    fireEvent.keyDown(knob('Look'), { key: 'ArrowUp' });
+
+    await waitFor(() => expect(savedGlutenValue('lookahead')).toBe(0.5));
+    expect(updateDeviceParam.mock.calls.map((call) => call[2])).toEqual(['lookahead']);
+    expect(undoStepCount()).toBe(1);
+}
+
 /** Everything that would write, on a knob. */
 function tryEveryGesture(element: HTMLElement): void {
     fireEvent.click(element);
@@ -182,7 +194,7 @@ describe('a control no stage hears', () => {
             OPTO,
             'Oversampling has no use on Opto, which has no saturation stage. Choose FET or Diode to use it.',
         ],
-    ])('keeps oversampling focusable on %s, says why and writes nothing', (_type, topology, reason) => {
+    ])('keeps oversampling focusable on %s, says why and writes nothing', async (_type, topology, reason) => {
         renderAdvanced({ topology });
         updateDeviceParam.mockClear();
 
@@ -195,9 +207,8 @@ describe('a control no stage hears', () => {
             fireEvent.click(key(name));
         }
 
-        expect(updateDeviceParam).not.toHaveBeenCalled();
+        await expectOnlyALaterWrite();
         expect(savedGlutenValue('oversampling')).toBeUndefined();
-        expect(undoStepCount()).toBe(0);
     });
 
     it.each([
@@ -207,7 +218,7 @@ describe('a control no stage hears', () => {
         ['Diode', VCA, DIODE, ['Recovery 1', 'Recovery 5'], []],
     ])(
         'dims the %s stage while it is not running, says why and writes nothing',
-        (label, topology, blendTopology, keys, knobs) => {
+        async (label, topology, blendTopology, keys, knobs) => {
             renderAdvanced({ topology, blendTopology, blendAmount: 0 });
             updateDeviceParam.mockClear();
             const reason = new RegExp(
@@ -226,8 +237,7 @@ describe('a control no stage hears', () => {
                 tryEveryGesture(knob(name));
             }
 
-            expect(updateDeviceParam).not.toHaveBeenCalled();
-            expect(undoStepCount()).toBe(0);
+            await expectOnlyALaterWrite();
         }
     );
 });

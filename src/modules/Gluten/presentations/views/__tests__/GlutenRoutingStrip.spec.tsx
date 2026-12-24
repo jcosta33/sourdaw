@@ -150,8 +150,13 @@ describe('the Routing strip', () => {
         fireEvent.doubleClick(link());
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Choose Stereo, Mid or Side to use Link.');
-        expect(updateDeviceParam).not.toHaveBeenCalled();
+
+        // Writes reach the project a moment after the gesture, so wait for a later, live one: it must be all there is.
+        fireEvent.click(modeKey('mid'));
+
+        await waitFor(() => expect(savedGlutenValue('stereoMode')).toBe(MID));
+        expect(updateDeviceParam.mock.calls.map((call) => call[2])).toEqual(['stereoMode']);
         expect(savedGlutenValue('stereoLink')).toBe(0.4);
-        expect(undoStepCount()).toBe(0);
+        expect(undoStepCount()).toBe(1);
     });
 });
