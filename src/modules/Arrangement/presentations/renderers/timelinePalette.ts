@@ -207,8 +207,10 @@ function createClipInkCache(tokens: Record<TokenName, TimelineInk>, liftsColour:
     };
 }
 
-function createPalette(values: readonly string[], clipSource: string): TimelinePalette {
-    const tokens = Object.fromEntries(TOKEN_NAMES.map((name, index) => [name, tokenInk(values[index]!)])) as Record<
+type TokenValue = readonly [name: TokenName, value: string];
+
+function createPalette(values: readonly TokenValue[], clipSource: string): TimelinePalette {
+    const tokens = Object.fromEntries(values.map(([name, value]) => [name, tokenInk(value)])) as Record<
         TokenName,
         TimelineInk
     >;
@@ -223,7 +225,7 @@ function createPalette(values: readonly string[], clipSource: string): TimelineP
     };
 }
 
-let lastValues: string[] = [];
+let lastValues: readonly TokenValue[] = [];
 let lastClipSource = '';
 let lastPalette: TimelinePalette | null = null;
 
@@ -231,15 +233,22 @@ function readToken(name: TokenName): string {
     return resolveToken(TOKEN_PROPERTIES[name], UNSTYLED_TOKEN_COLOR);
 }
 
+/** Whether a token has another value than when the last palette was made. */
+function tokensChanged(): boolean {
+    for (const [name, value] of lastValues) {
+        if (readToken(name) !== value) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** The current palette. The same object comes back until a token changes, so a steady frame allocates nothing. */
 export function readTimelinePalette(): TimelinePalette {
     const clipSource = resolveToken(CLIP_SOURCE_PROPERTY, '');
-    let changed = lastPalette === null || clipSource !== lastClipSource;
-    for (let index = 0; index < TOKEN_NAMES.length && !changed; index++) {
-        changed = readToken(TOKEN_NAMES[index]!) !== lastValues[index];
-    }
+    const changed = lastPalette === null || clipSource !== lastClipSource || tokensChanged();
     if (changed || !lastPalette) {
-        lastValues = TOKEN_NAMES.map(readToken);
+        lastValues = TOKEN_NAMES.map((name) => [name, readToken(name)]);
         lastClipSource = clipSource;
         lastPalette = createPalette(lastValues, clipSource);
     }

@@ -92,9 +92,9 @@ export function parseCssColor(color: string): Rgba | null {
         const [, red = '0', green = '0', blue = '0', alpha = '1'] = rgb;
         return [parseFloat(red) / 255, parseFloat(green) / 255, parseFloat(blue) / 255, parseUnit(alpha)];
     }
-    const hex = HEX_PATTERN.exec(color.trim());
-    if (hex) {
-        return parseHex(hex[1]!);
+    const digits = HEX_PATTERN.exec(color.trim())?.[1];
+    if (digits !== undefined) {
+        return parseHex(digits);
     }
     return null;
 }
