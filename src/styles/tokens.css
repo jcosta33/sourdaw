@@ -166,7 +166,7 @@
     --color-piano-roll-grid-c-row: rgba(255, 255, 255, 0.12);
     --color-piano-roll-grid-bar: rgba(255, 255, 255, 0.15);
 
-    /* Control rail: the dark inset interior makes the fill read; the edge identifies the control (WCAG 1.4.11).
+    /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
     /* The slider: a flat slot, a line along its middle where it is empty, a flat fill and a small copper cap. */

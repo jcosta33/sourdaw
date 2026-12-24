@@ -574,10 +574,9 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-    /* Forced colours drop the shadow: an outline and the line are the cap. The line sits inside the border. */
+    /* Forced colours drop the shadow and the gradients: an outline, with the line the fader draws, is the cap. */
     @media (forced-colors: active) {
         border: 1px solid CanvasText;
-        background: linear-gradient(180deg, transparent 12.5px, CanvasText 0 13.5px, transparent 0);
     }
 }
 
@@ -598,8 +597,10 @@
     width: 28px;
     height: 1px;
     background: linear-gradient(90deg, var(--mark) 7px, transparent 0 21px, var(--mark) 0);
+    /* Forced colours would drop the image, which is the mark itself. */
     @media (forced-colors: active) {
         --mark: CanvasText;
+        forced-color-adjust: none;
     }
 }
 
@@ -611,6 +612,7 @@
     background: linear-gradient(90deg, var(--mark) 11px, transparent 0 23px, var(--mark) 0);
     @media (forced-colors: active) {
         --mark: CanvasText;
+        forced-color-adjust: none;
     }
 }
 

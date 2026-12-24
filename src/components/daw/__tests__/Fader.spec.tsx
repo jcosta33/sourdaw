@@ -93,6 +93,19 @@ describe('Fader', () => {
         expect(screen.getByRole('slider')).toHaveClass('my-[14px]');
     });
 
+    it("draws the cap's line as a fill in forced colours, which drop gradients", () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+
+        expect(screen.getByRole('slider').querySelector('[data-role="fader-cap"] > div')).toHaveClass(
+            'relative',
+            'forced-colors:bg-[Canvas]',
+            'forced-colors:after:absolute',
+            'forced-colors:after:inset-x-0',
+            'forced-colors:after:h-px',
+            'forced-colors:after:bg-[CanvasText]'
+        );
+    });
+
     it('keeps the whole height as travel, the room lying outside it', () => {
         const { container } = render(<Fader value={0} onChange={vi.fn()} height={100} />);
         const slider = screen.getByRole('slider');

@@ -140,6 +140,37 @@ describe('lamp under forced colours', () => {
     });
 });
 
+/** The body of every forced-colours block as `main.css` writes it, nested rules included. */
+function forcedBlocks(): string[] {
+    const source = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+    return Array.from(source.matchAll(/@media \(forced-colors: active\) \{/gu), (match) => {
+        const start = match.index + match[0].length;
+        let depth = 1;
+        let end = start;
+        while (depth > 0 && end < source.length) {
+            depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;
+            end += 1;
+        }
+        return source.slice(start, end - 1);
+    });
+}
+
+// A browser forces `background-image` to none for anything but a file, so a gradient draws no mark there.
+describe('marks under forced colours', () => {
+    it('paints none of them with a gradient', () => {
+        expect(forcedBlocks().length).toBeGreaterThan(0);
+        expect(forcedBlocks().filter((block) => block.includes('gradient('))).toEqual([]);
+    });
+
+    // A block that only recolours a gradient drawn outside it has to keep that gradient.
+    it('keeps the gradient wherever a block only hands it a system colour', () => {
+        const recolouring = forcedBlocks().filter((block) => /(?:^|[{;\s])--[\w-]+:\s*CanvasText/u.test(block));
+
+        expect(recolouring.length).toBeGreaterThan(0);
+        expect(recolouring.filter((block) => !block.includes('forced-color-adjust: none;'))).toEqual([]);
+    });
+});
+
 // Forced colours drop the gradients and shadows that are all there is of a knob.
 describe('knob under forced colours', () => {
     it('draws the cap with a border', () => {

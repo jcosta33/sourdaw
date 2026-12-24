@@ -171,7 +171,8 @@ function SliderThumbNode({
                     // The cap turns with the slider, and its line turns with it.
                     vertical ? 'h-3 w-3.5 [--cap-line-turn:180deg]' : 'h-3.5 w-3',
                     // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
-                    'forced-colors:after:absolute forced-colors:after:bg-[CanvasText]',
+                    // The fill keeps the slot's own line from running on through the cap.
+                    'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:bg-[CanvasText]',
                     vertical
                         ? 'forced-colors:after:inset-x-0 forced-colors:after:top-[4.5px] forced-colors:after:h-px'
                         : 'forced-colors:after:inset-y-0 forced-colors:after:left-[4.5px] forced-colors:after:w-px'

@@ -74,7 +74,11 @@ describe('Slider', () => {
     it("draws the cap's line as a fill in forced colours, which drop gradients", () => {
         render(<Slider min={0} max={100} aria-label="Level" />);
         render(<Slider min={0} max={100} orientation="vertical" aria-label="Drawbar" />);
-        const line = ['forced-colors:after:absolute', 'forced-colors:after:bg-[CanvasText]'];
+        const line = [
+            'forced-colors:bg-[Canvas]',
+            'forced-colors:after:absolute',
+            'forced-colors:after:bg-[CanvasText]',
+        ];
 
         expect(screen.getByRole('slider', { name: 'Level' }).querySelector('span')).toHaveClass(
             ...line,
