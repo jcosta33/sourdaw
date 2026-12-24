@@ -331,6 +331,17 @@ describe('TrackHeader', () => {
         }
     );
 
+    it('outlines the focused freeze error in the one outline colour', () => {
+        renderWithTooltip(
+            <TrackHeader track={{ ...mockTrack, freezeState: { status: 'error' } }} isSelected={false} />
+        );
+
+        const badge = screen.getByRole('button', { name: 'Freeze error: Freeze failed. Try again.' });
+
+        expect(badge).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
+        expect(badge).not.toHaveClass('focus-visible:ring-state-danger');
+    });
+
     it('uses a fallback for a freeze error without a reason', () => {
         renderWithTooltip(
             <TrackHeader track={{ ...mockTrack, freezeState: { status: 'error' } }} isSelected={false} />

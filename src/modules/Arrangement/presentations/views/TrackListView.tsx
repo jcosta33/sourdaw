@@ -78,6 +78,12 @@ function markTouchPress(event: PointerEvent<HTMLDivElement>): void {
     }
 }
 
+/**
+ * For the scroll area and the grid, where no row shows the focus. An outline, drawn inside the edge:
+ * the rows would cover an inset ring.
+ */
+const LIST_FOCUS_CLASS = 'focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring';
+
 /** A click has its target by now, and a cancelled press gets none, so nothing drawn here can take the tap. */
 function markTouchUsed(event: SyntheticEvent<HTMLDivElement>): void {
     if (event.currentTarget.getAttribute('data-touch-pointer') === 'pressing') {
@@ -417,7 +423,7 @@ export const TrackListView = ({
             <div
                 ref={scrollRef}
                 role="presentation"
-                className="min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+                className={`min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] ${LIST_FOCUS_CLASS}`}
                 onScroll={handleScroll}
                 onKeyDown={(event) => {
                     if (!event.defaultPrevented) {
@@ -431,7 +437,7 @@ export const TrackListView = ({
                     role="grid"
                     aria-label="Track list"
                     // Folder rows lay themselves out by this width.
-                    className="@container/track-list"
+                    className={`@container/track-list ${LIST_FOCUS_CLASS}`}
                     tabIndex={visibleTracks.length === 0 ? -1 : undefined}
                     onFocus={handleRowFocus}
                     onBlur={handleRowBlur}

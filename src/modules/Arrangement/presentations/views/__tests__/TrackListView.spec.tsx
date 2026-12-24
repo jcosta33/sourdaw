@@ -313,6 +313,30 @@ describe('TrackListView', () => {
         expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-gutter:stable]');
     });
 
+    // No row draws a ring while the scroll area or the grid itself holds focus, and the browser would
+    // draw its own round the whole list.
+    it('gives the scroll area and the grid the shared 1px outline in place of the browser one', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+
+        for (const focusable of [grid, grid.parentElement]) {
+            expect(focusable).toHaveClass(
+                'focus-visible:outline-1',
+                'focus-visible:-outline-offset-1',
+                'focus-visible:outline-ring'
+            );
+        }
+    });
+
+    it('rings a focused row at full strength, 1px', () => {
+        renderWithTooltip(<TrackListView />);
+
+        for (const row of screen.getAllByRole('row')) {
+            expect(row).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
+            expect(row.className).not.toContain('ring-border-focus');
+        }
+    });
+
     it('renders one outer row per track header with selection on that row', () => {
         renderWithTooltip(<TrackListView />);
         const rows = screen.getAllByRole('row');
