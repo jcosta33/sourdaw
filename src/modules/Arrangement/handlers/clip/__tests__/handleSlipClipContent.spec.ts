@@ -308,7 +308,9 @@ describe('handleSlipClipContent', () => {
             expect(write).not.toHaveBeenCalled();
             expect(mocks.slipClipContent).not.toHaveBeenCalled();
 
-            expect(handleSlipClipContent.validate?.(legacyAudioInverse)).toBe(true);
+            expect(
+                handleSlipClipContent.validate?.(legacyAudioInverse, { actions: [legacyAudioInverse], actionIndex: 0 })
+            ).toBe(true);
             expect(handleSlipClipContent.execute(legacyAudioInverse)).toEqual({
                 status: 'written',
                 commitValidation: proof,
