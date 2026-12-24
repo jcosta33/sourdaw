@@ -50,7 +50,6 @@ vi.mock('#/components/ui/button', () => ({
     }) => (
         <button
             type="button"
-            aria-pressed={ariaPressed}
             onClick={onClick}
             disabled={disabled}
             data-variant={variant}

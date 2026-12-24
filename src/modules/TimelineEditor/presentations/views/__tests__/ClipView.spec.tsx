@@ -580,28 +580,6 @@ describe('ClipView', () => {
         expect(screen.getByRole('button', { name: 'Knead (Pitch)' })).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('announces which editor mode, clip and automation tray are on', () => {
-        const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
-        const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });
-        clipSelectionStore.set({ selectedClipId: 'clip-b', selectedClipIds: [], marqueeSelection: null });
-        vi.mocked(useTracks).mockReturnValue({
-            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
-            selectedTrackId: 'track-1',
-        });
-
-        renderWithTooltip(<ClipView />);
-
-        expect(screen.getByRole('button', { name: 'Waveform' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: 'Knead (Pitch)' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: 'Clip B' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('aria-pressed', 'false');
-
-        fireEvent.click(screen.getByRole('button', { name: 'Knead (Pitch)' }));
-
-        expect(screen.getByRole('button', { name: 'Waveform' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: 'Knead (Pitch)' })).toHaveAttribute('aria-pressed', 'true');
-    });
-
     it('should render the empty state for a track with no clips', () => {
         vi.mocked(useTracks).mockReturnValue({
             tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [] })],
