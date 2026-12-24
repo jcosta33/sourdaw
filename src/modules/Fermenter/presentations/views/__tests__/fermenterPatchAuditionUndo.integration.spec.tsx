@@ -88,6 +88,7 @@ import { applyFermenterMacroMapping } from '../../../useCases/applyFermenterMacr
 import { commitFermenterPatch } from '../../../useCases/commitFermenterPatch';
 import { commitFermenterPatchFrame } from '../../../useCases/commitFermenterPatchFrame';
 import { setFermenterDependencies } from '../../../useCases/fermenterDependencies';
+import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
 import { loadFermenterPatchWithAudio } from '../../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
 import { mapFermenterPatchToDspPatch } from '../../../useCases/fermenterParamBridge/mapFermenterPatchToDspPatch';
 import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
@@ -304,6 +305,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
 
     afterEach(() => {
         cleanup();
+        // A case that failed with frames held must not leave its write waiting for the next one.
+        fermenterPatchBatcher.cancel(DEVICE_ID);
         vi.restoreAllMocks();
         agentProjectRepairStateStore.set(null);
         registerCrdtStorageRuntime();
@@ -403,6 +406,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
         const pad = macroPad();
+        const readout = pad.querySelector('[aria-live="polite"]')!;
+        const startingSentence = readout.textContent;
         fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
         vi.spyOn(trackStore, 'set').mockImplementationOnce(() => {
             throw new Error('Release refused');
@@ -419,6 +424,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(
             mapFermenterPatchToDspPatch({ patch: initialPatch })
         );
+        expect(startingSentence).not.toBe('');
+        expect(readout.textContent).toBe(startingSentence);
 
         fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 2 });
         await act(async () => {
@@ -427,6 +434,179 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]));
         expect(notices).toHaveLength(1);
     });
+
+    /** Stops animation frames, so a released write stays unwritten until the test runs them. */
+    function holdFrames() {
+        const held = new Map<number, FrameRequestCallback>();
+        let lastId = 0;
+        vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+            lastId += 1;
+            held.set(lastId, callback);
+            return lastId;
+        });
+        vi.spyOn(globalThis, 'cancelAnimationFrame').mockImplementation((id) => {
+            held.delete(id);
+        });
+        async function run(ids: number[]): Promise<void> {
+            const due = ids.map((id) => held.get(id)!);
+            for (const id of ids) {
+                held.delete(id);
+            }
+            await act(async () => {
+                for (const callback of due) {
+                    callback(0);
+                }
+                await new Promise<void>((resolve) => setTimeout(resolve, 20));
+            });
+        }
+        return Object.assign(() => run([...held.keys()]), {
+            /** Runs only the frame asked for last, leaving an earlier write held. */
+            newest: () => run([...held.keys()].slice(-1)),
+        });
+    }
+
+    function at(clientX: number, clientY: number, pointerId: number) {
+        return { clientX, clientY, pointerId };
+    }
+
+    function withPair(patch: FermenterPatch, x: number, y: number): FermenterPatch {
+        return applyFermenterMacroMapping({
+            patch: applyFermenterMacroMapping({ patch, index: 0, value: x }),
+            index: 1,
+            value: y,
+        });
+    }
+
+    function expectShown(pad: HTMLElement, x: number, y: number): void {
+        expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', String(x));
+        expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', String(y));
+        expect(pad.querySelector('[data-pad-puck]')).toHaveStyle({
+            left: `${Math.round(x * 100)}%`,
+            top: `${Math.round((1 - y) * 100)}%`,
+        });
+    }
+
+    function expectHeard(patch: FermenterPatch): void {
+        expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(mapFermenterPatchToDspPatch({ patch }));
+    }
+
+    /** Releases one drag at Brightness 0, Motion 1 and presses the next before that write lands. */
+    async function pressBeforeTheWriteLands() {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        const runFrames = holdFrames();
+        const handOffs = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        const projectWrites = vi.spyOn(trackStore, 'set');
+
+        fireEvent.pointerDown(pad, at(0, 0, 1));
+        fireEvent.pointerUp(pad, at(0, 0, 1));
+        const released = cloneFermenterPatch(getFermenterState(DEVICE_ID).patch);
+        fireEvent.pointerDown(pad, at(60, 40, 2));
+        expect(committedPatch()).toEqual(initialPatch);
+
+        return { pad, runFrames, handOffs, projectWrites, released };
+    }
+
+    it('writes a drag pressed before the last write landed, moved and released after it', async () => {
+        const { pad, runFrames, handOffs, projectWrites, released } = await pressBeforeTheWriteLands();
+        expectShown(pad, 0.6, 0.6);
+
+        await runFrames();
+        expect(committedPatch()).toEqual(released);
+        expectShown(pad, 0.6, 0.6);
+        // Held still: the write's arrival has just sent the released values to the engine.
+        await runFrames();
+        expectHeard(withPair(released, 0.6, 0.6));
+
+        fireEvent.pointerMove(pad, at(80, 10, 2));
+        await runFrames();
+        expectShown(pad, 0.8, 0.9);
+        expectHeard(withPair(released, 0.8, 0.9));
+        fireEvent.pointerUp(pad, at(80, 10, 2));
+        await runFrames();
+
+        expect(committedPatch()).toEqual(withPair(released, 0.8, 0.9));
+        expectShown(pad, 0.8, 0.9);
+        expectHeard(withPair(released, 0.8, 0.9));
+        expect(handOffs).toHaveBeenCalledTimes(2);
+        expect(projectWrites).toHaveBeenCalledTimes(2);
+        expect(notices).toEqual([]);
+        expect(depth()).toBe(0);
+    });
+
+    it('writes a drag released without another move after the last write landed', async () => {
+        const { pad, runFrames, released } = await pressBeforeTheWriteLands();
+        await runFrames();
+
+        fireEvent.pointerUp(pad, at(60, 40, 2));
+        await runFrames();
+
+        expect(committedPatch()).toEqual(withPair(released, 0.6, 0.6));
+        expectShown(pad, 0.6, 0.6);
+        expectHeard(withPair(released, 0.6, 0.6));
+    });
+
+    it('ends a drag when the project goes back to the old values after the last write landed', async () => {
+        const { pad, runFrames, handOffs } = await pressBeforeTheWriteLands();
+        await runFrames();
+        fireEvent.pointerMove(pad, at(80, 10, 2));
+        expectShown(pad, 0.8, 0.9);
+
+        expect(await commit(initialPatch, 'Outside change')).toBe(true);
+        fireEvent.pointerMove(pad, at(70, 20, 2));
+        fireEvent.pointerUp(pad, at(70, 20, 2));
+        await runFrames();
+
+        expect(committedPatch()).toEqual(initialPatch);
+        expectShown(pad, 0.11, 0.22);
+        expectHeard(initialPatch);
+        expect(handOffs).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends the held drag and reports once when the last write is refused', async () => {
+        const { pad, runFrames, handOffs, projectWrites } = await pressBeforeTheWriteLands();
+        projectWrites.mockImplementationOnce(() => {
+            throw new Error('Release refused');
+        });
+
+        await runFrames();
+        await waitFor(() => expect(notices).toHaveLength(1));
+        fireEvent.pointerMove(pad, at(80, 10, 2));
+        fireEvent.pointerUp(pad, at(80, 10, 2));
+        await runFrames();
+
+        expect(committedPatch()).toEqual(initialPatch);
+        expectShown(pad, 0.11, 0.22);
+        expectHeard(initialPatch);
+        expect(handOffs).toHaveBeenCalledTimes(1);
+        expect(notices).toHaveLength(1);
+    });
+
+    it.each(['before', 'after'] as const)(
+        'writes nothing for a drag put back where it started %s the last write landed',
+        async (landing) => {
+            const { pad, runFrames, handOffs, released } = await pressBeforeTheWriteLands();
+            if (landing === 'after') {
+                await runFrames();
+                fireEvent.pointerMove(pad, at(80, 10, 2));
+                await runFrames();
+            } else {
+                await runFrames.newest();
+            }
+            expectHeard(withPair(released, landing === 'after' ? 0.8 : 0.6, landing === 'after' ? 0.9 : 0.6));
+
+            fireEvent.pointerMove(pad, at(0, 0, 2));
+            fireEvent.pointerUp(pad, at(0, 0, 2));
+
+            expectShown(pad, 0, 1);
+            expectHeard(released);
+            await runFrames();
+            expect(committedPatch()).toEqual(released);
+            expectHeard(released);
+            expect(handOffs).toHaveBeenCalledTimes(1);
+        }
+    );
 
     it.each([1, 5, 6.9])('changes nothing for a press and release %spx off the pad dot', async (distance) => {
         renderPanel();
