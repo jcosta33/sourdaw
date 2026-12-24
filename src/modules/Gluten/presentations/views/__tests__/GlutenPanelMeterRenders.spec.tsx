@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stores/glutenStore';
@@ -28,6 +28,11 @@ vi.mock('../../hooks/useThresholdDrag', async (importOriginal) => {
     };
     return { useThresholdDrag };
 });
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioSampleRate: () => 48_000,
+}));
+
 const DEVICE_ID = 'gluten-meter-renders';
 
 const TICKS = [
@@ -66,15 +71,16 @@ describe('GlutenPanel meter ticks', () => {
             now += 200;
             act(() => updateGlutenMeters(DEVICE_ID, tick));
 
+            const readings = within(screen.getByRole('group', { name: 'Meter readings' }));
             for (const reading of [
                 `${Math.abs(tick.grDb).toFixed(1)} dB`,
                 `${tick.crest.toFixed(1)} dB`,
-                tick.phaseCorr.toFixed(2),
-                `${tick.latency} smp`,
-                `${tick.inputDb.toFixed(1)} dB`,
-                `${tick.outputDb.toFixed(1)} dB`,
+                `+${tick.phaseCorr.toFixed(2)}`,
+                `${(tick.latency / 48).toFixed(1)} ms`,
+                `−${Math.abs(tick.inputDb).toFixed(1)} dB`,
+                `−${Math.abs(tick.outputDb).toFixed(1)} dB`,
             ]) {
-                expect(screen.getByText(reading)).toBeInTheDocument();
+                expect(readings.getByText(reading)).toBeInTheDocument();
             }
             // The history draws in its own frame, with the newest reading at the right edge.
             runFrames();

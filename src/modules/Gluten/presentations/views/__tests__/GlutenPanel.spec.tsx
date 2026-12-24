@@ -111,10 +111,14 @@ describe('GlutenPanel', () => {
     it('leaves the side padding to the element directly inside the workspace', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
-        const content = workspace.firstElementChild;
+        const [content, readings] = workspace.children;
 
         expect(workspace.className).not.toMatch(/(^|\s)(p|px|pl|pr)-/);
-        expect(workspace.childElementCount).toBe(1);
+        // The readings draw a line across the whole window, so their padding sits one element further in.
+        expect(workspace.childElementCount).toBe(2);
+        expect(readings).toBe(screen.getByRole('group', { name: 'Meter readings' }));
+        expect(readings?.className).not.toMatch(/(^|\s)(p|px|pl|pr)-/);
+        expect(readings?.lastElementChild).toHaveClass('device-window-content');
         expect(content).toHaveClass('device-window-content');
         expect(content?.className).not.toMatch(/(^|\s)(p|px|pl|pr)-/);
         expect(content).toContainElement(screen.getByRole('tabpanel', { name: 'Dynamics' }));

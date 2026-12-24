@@ -57,6 +57,33 @@ export function formatValue(value: number, unit?: string): string {
     return `${value.toFixed(2)} ${unit}`;
 }
 
+/** The meters' floor, which stands for no signal at all. */
+const SILENCE_DB = -100;
+
+/** A measured level, where a plus sign would say nothing. */
+export function formatLevel(db: number): string {
+    if (db <= SILENCE_DB) {
+        return '−∞ dB';
+    }
+    return `${db.toFixed(1).replace('-', '−')} dB`;
+}
+
+/** Stereo correlation, signed except at zero. */
+export function formatCorrelation(correlation: number): string {
+    const rounded = correlation.toFixed(2);
+    if (Number(rounded) === 0) {
+        return '0.00';
+    }
+    if (correlation > 0) {
+        return `+${rounded}`;
+    }
+    return rounded.replace('-', '−');
+}
+
+export function formatLatency(samples: number, sampleRate: number): string {
+    return `${((samples / sampleRate) * 1000).toFixed(1)} ms`;
+}
+
 /** What the Ratio knob and the preset list both read for a patch. */
 export function formatRatio(patch: GlutenPatch): string {
     // Opto sets its own ratio from the level, so there is no number of this setting to show.
