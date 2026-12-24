@@ -5,6 +5,7 @@ import { resolveToken } from '#/utils/UI/resolveToken';
 import {
     clampRgba,
     liftSignalColor,
+    limitChroma,
     mixOklab,
     parseCssColor,
     scaleChroma,
@@ -75,6 +76,8 @@ const TOKEN_NAMES = Object.keys(TOKEN_PROPERTIES) as TokenName[];
 const SETTING_PROPERTIES = {
     /** `lifted` mixes clips from the signal colour; anything else mixes them from the stored colour. */
     clipSource: '--timeline-clip-source',
+    /** The most OKLCH chroma a track or clip colour is shown at. The track rows read it too. */
+    maxChroma: '--track-color-max-chroma',
     edgeWeight: '--timeline-clip-edge-weight',
     bodyTopWeight: '--timeline-clip-body-top-weight',
     bodyBottomWeight: '--timeline-clip-body-bottom-weight',
@@ -236,6 +239,7 @@ function ringInk(
 
 type ThemeSettings = {
     liftsColour: boolean;
+    maxChroma: number;
     edgeWeight: number;
     bodyShares: BodyShares;
     handleAlpha: number;
@@ -243,20 +247,22 @@ type ThemeSettings = {
 };
 
 /**
- * The colour a clip's inks are mixed from. A lifted one is clamped before it is mixed; a stored one is
- * mixed whole, as color-mix does.
+ * The colour a clip's and a take's inks are mixed from, at the theme's chroma at most. A lifted one
+ * is clamped before it is mixed; a stored one is mixed whole, as color-mix does.
  */
-function mixedColour(color: string, lifts: boolean): Rgba {
-    if (lifts) {
-        return clampRgba(parseCssColor(liftSignalColor(color)) ?? UNPARSABLE_CLIP_COLOUR);
+function mixedColour(color: string, { liftsColour, maxChroma }: ThemeSettings): Rgba {
+    if (liftsColour) {
+        const lifted = parseCssColor(liftSignalColor(color)) ?? UNPARSABLE_CLIP_COLOUR;
+        return clampRgba(limitChroma(lifted, maxChroma));
     }
-    return parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR;
+    return limitChroma(parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR, maxChroma);
 }
 
 function createClipInkCache(
     tokens: Record<TokenName, TimelineInk>,
-    { liftsColour, edgeWeight, bodyShares }: ThemeSettings
+    settings: ThemeSettings
 ): TimelinePalette['clipInk'] {
+    const { liftsColour, edgeWeight, bodyShares } = settings;
     const selectedShares: BodyShares = {
         top: Math.min(1, bodyShares.top + SELECTED_BODY_STEP.top),
         bottom: Math.min(1, bodyShares.bottom + SELECTED_BODY_STEP.bottom),
@@ -280,7 +286,7 @@ function createClipInkCache(
             return cached;
         }
         const weights = bodyWeights[variant];
-        const source = scaleChroma(mixedColour(color, liftsColour), weights.chroma);
+        const source = scaleChroma(mixedColour(color, settings), weights.chroma);
         const body = bodySource(source, weights, tokens);
         const bodyTop = inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba));
         const bodyBottom = inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba));
@@ -318,7 +324,12 @@ function fadedTo(ink: Rgba, fade: Rgba, reads: (candidate: Rgba) => boolean): Rg
     return towards(largestThatHolds((share) => reads(towards(share))));
 }
 
-type DarkTakeSources = { tokens: Record<TokenName, TimelineInk>; clipInk: TimelinePalette['clipInk'] };
+type DarkTakeSources = {
+    tokens: Record<TokenName, TimelineInk>;
+    clipInk: TimelinePalette['clipInk'];
+    /** A colour as the theme shows it. */
+    shownColour: (color: string) => Rgba;
+};
 
 /**
  * What can lie under a take's name over a clip of `color`: its body with the content thinned on it,
@@ -397,7 +408,7 @@ function tintedTakeInk(sources: DarkTakeSources): TimelinePalette['takeInk'] {
 
     return (color, chosen) => {
         stock ??= lightestStockGrounds(sources);
-        const stored = clampRgba(parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR);
+        const stored = sources.shownColour(color);
         const grounds = [stock.body, clipInk(color, 'selected').bodyTop.rgba];
         if (!chosen) {
             const line = otherTakeLine(readsOn(grounds), tokens);
@@ -449,8 +460,10 @@ function themeSettings(values: readonly SettingValue[]): ThemeSettings {
         const value = Number.parseFloat(setting(name)) / 100;
         return Number.isFinite(value) ? value : 1;
     };
+    const maxChroma = Number.parseFloat(setting('maxChroma'));
     return {
         liftsColour: setting('clipSource') === 'lifted',
+        maxChroma: Number.isFinite(maxChroma) ? maxChroma : Number.POSITIVE_INFINITY,
         edgeWeight: share('edgeWeight'),
         bodyShares: { top: share('bodyTopWeight'), bottom: share('bodyBottomWeight') },
         handleAlpha: share('handleAlpha'),
@@ -470,7 +483,10 @@ function createPalette(values: readonly TokenValue[], settings: ThemeSettings): 
         ...tokens,
         handleAlpha: settings.handleAlpha,
         clipInk,
-        takeInk: createTakeInkCache({ tokens, clipInk }, settings.tintsTakes),
+        takeInk: createTakeInkCache(
+            { tokens, clipInk, shownColour: (color) => clampRgba(mixedColour(color, settings)) },
+            settings.tintsTakes
+        ),
         clipNameInk(muted) {
             return muted ? mutedName : tokens.clipName;
         },

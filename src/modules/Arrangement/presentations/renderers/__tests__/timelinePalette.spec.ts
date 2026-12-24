@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import { clampRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '#/utils/UI/signalInk';
+import {
+    clampRgba,
+    liftSignalColor,
+    limitChroma,
+    mixOklab,
+    parseCssColor,
+    scaleChroma,
+    type Rgba,
+} from '#/utils/UI/signalInk';
 
 import {
     applyShippedTheme as applyTheme,
@@ -79,6 +87,7 @@ describe('readTimelinePalette', () => {
         ['--timeline-clip-body-top-weight', '50%'],
         ['--timeline-clip-body-bottom-weight', '50%'],
         ['--timeline-clip-handle-alpha', '50%'],
+        ['--track-color-max-chroma', '0.1'],
     ])('drops the palette when the setting %s alone changes', (property, value) => {
         applyTimelineTestTokens();
         const first = readTimelinePalette();
@@ -211,7 +220,7 @@ describe('clip ink in the light theme', () => {
 
     // At 25% this olive's plain mix would be lost in the lane, so its source is moved first.
     const NEAR_LANE = 'oklch(0.39 0.07 110)';
-    const liftedOf = (color: string) => clampRgba(parseCssColor(liftSignalColor(color))!);
+    const liftedOf = (color: string) => clampRgba(limitChroma(parseCssColor(liftSignalColor(color))!, 0.14));
 
     it.each(TRACK_COLOR_PALETTE.filter((color) => color !== NEAR_LANE))(
         'still lifts %s before mixing it with the plate',
@@ -270,6 +279,35 @@ describe('the body shares of each theme', () => {
             applyTheme(theme);
             expectBodies(theme);
         }
+    });
+});
+
+describe('the chroma each theme shows', () => {
+    const restingBody = (color: string) => {
+        const ink = readTimelinePalette().clipInk(color, 'rest');
+        return [channels(ink.bodyTop.rgba), channels(ink.bodyBottom.rgba)];
+    };
+
+    it('stops at 0.14 for a clip body in the light theme', () => {
+        applyTheme('light');
+
+        expect(restingBody('oklch(0.62 0.19 28)')).toEqual(restingBody('oklch(0.62 0.14 28)'));
+    });
+
+    it('is the stored one in the dark theme', () => {
+        applyTheme('dark');
+
+        expect(restingBody('oklch(0.62 0.19 28)')).not.toEqual(restingBody('oklch(0.62 0.14 28)'));
+    });
+
+    it.each(['dark', 'light'] as const)('leaves a colour within the limit as with no limit, in %s', (theme) => {
+        applyTheme(theme);
+        const limited = restingBody('oklch(0.61 0.12 65)');
+
+        document.documentElement.style.removeProperty('--track-color-max-chroma');
+        resetResolvedTokenCache();
+
+        expect(restingBody('oklch(0.61 0.12 65)')).toEqual(limited);
     });
 });
 
@@ -691,7 +729,7 @@ const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKEN
 
 const LIGHT_CLIPS = [
     'b5cadf c0ccd8 456b94 3a5572 | a0bddb aec2d6 456b94 3a5572 | c0c7cd c7cacb 5d6a78 4a545e | b1bbc5 bac0c5 5d6a78 4a545e',
-    'e9bab6 e4c2bb 9c4d4c 78403f | e4a8a4 e1b2ac 9c4d4c 78403f | d4c0bc d5c5bf 805f5b 644c49 | ccb3af cfbab4 805f5b 644c49',
+    'e9bbb6 e4c2bb 9b4e4d 77413f | e3a9a4 e1b3ad 9b4e4d 77413f | d4c0bc d5c5bf 805f5b 634c49 | ccb3af cfbab5 805f5b 634c49',
     'b7cfb5 c1d0ba 47754a 3b5c3d | a2c4a3 b0c7ab 47754a 3b5c3d | c0c8bb c8cbbf 5f6d5b 4b5649 | b2beaf bbc2b4 5f6d5b 4b5649',
     'dcc3a5 dbc7b0 8a5e28 6a4c27 | d4b38e d5bb9c 8a5e28 6a4c27 | cec3b6 d1c7bb 786450 5d5041 | c5b7a7 cabdae 786450 5d5041',
     'cec1dd d1c6d7 735c91 5a4a6f | c1b1d8 c6b9d4 735c91 5a4a6f | c9c3cc cec8ca 6e6377 564f5d | bdb6c4 c4bdc4 6e6377 564f5d',
@@ -701,5 +739,5 @@ const LIGHT_CLIPS = [
     'b3cfbf bed0c2 3c755e 345c4b | 9cc4b1 abc7b6 3c755e 345c4b | bfc8c0 c7cbc2 5c6d62 49564e | b0beb4 b9c2b8 5c6d62 49564e',
     'bec6e2 c6cada 586598 465175 | acb8de b6bed9 586598 465175 | c4c5ce cac9cc 63677a 4f525f | b5b9c7 bdbfc6 63677a 4f525f',
     'cac9a9 ceccb2 6e6b31 56552d | bdbd93 c3c2a0 6e6b31 56552d | c7c5b7 ccc9bc 6c6953 555343 | bcbba9 c2c0b0 6c6953 555343',
-    'e7bac2 e2c1c3 984d63 75404e | e1a8b4 dfb2b9 984d63 75404e | d3c0c1 d5c5c2 7f5e64 634c4f | cbb2b5 cebab9 7f5e64 634c4f',
+    'e6bac2 e2c1c3 974d63 75404e | e0a8b4 deb2b9 974d63 75404e | d3c0c1 d4c5c2 7f5e64 624c4f | cbb3b6 cebab9 7f5e64 624c4f',
 ];

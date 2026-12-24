@@ -77,6 +77,8 @@
     --color-clip-body-bottom-ground: #110f0e;
     --color-clip-note-ground: #f3e2c8;
     --timeline-clip-source: raw;
+    /* The most chroma a track colour is shown at. Dark shows colours as stored, so no colour reaches it. */
+    --track-color-max-chroma: 1;
     /* The line along a clip's top, and how much of the clip's colour it keeps. */
     --color-clip-edge: #171412;
     --timeline-clip-edge-weight: 58%;
@@ -546,6 +548,7 @@
     --color-clip-body-bottom-ground: var(--surface-base);
     --color-clip-note-ground: var(--color-text-primary);
     --timeline-clip-source: lifted;
+    --track-color-max-chroma: 0.14;
     --color-clip-edge: #3d322a;
     --timeline-clip-edge-weight: 70%;
     --timeline-clip-body-top-weight: 36%;

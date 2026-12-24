@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
-import { clampRgba, mixOklab, parseCssColor, scaleLightness, type Rgba } from '#/utils/UI/signalInk';
+import { clampRgba, limitChroma, mixOklab, parseCssColor, scaleLightness, type Rgba } from '#/utils/UI/signalInk';
 
 import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { readThemeToken, THEMES, type Theme } from '../../../../../styles/testing/themeTokens';
@@ -70,10 +70,23 @@ const groundToken = (selector: string): string => {
     return name;
 };
 
+/** The colour the strip and the wash mix, as `main.css` derives it from the track's own. */
+const shownColor = (theme: Theme, color: Rgba): Rgba => {
+    const derived = stylesheetRules()
+        .filter((rule) => rule.selector === '.track-row-ground')
+        .flatMap((rule) => rule.declarations)
+        .find(({ property }) => property === '--track-color-shown')?.value;
+    const limit = /^oklch\(from var\(--track-color\) l min\(c, var\((--[\w-]+)\)\) h\)$/u.exec(derived ?? '')?.[1];
+    if (limit === undefined) {
+        throw new Error('the row does not derive its shown colour by limiting the chroma');
+    }
+    return limitChroma(color, Number.parseFloat(readThemeToken(theme, limit)));
+};
+
 /** The tokens the colour strip is mixed and bounded by, as `main.css` draws it. */
 const stripTokens = (): { weight: string; base: string; min: string; max: string } => {
     const strip =
-        /oklch\( from color-mix\( in oklab, var\(--track-color, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h \)/u.exec(
+        /oklch\( from color-mix\( in oklab, var\(--track-color-shown, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h \)/u.exec(
             backgroundOf('.track-row-strip')
         )?.groups;
     if (!strip?.weight || !strip.base || !strip.min || !strip.max) {
@@ -84,7 +97,7 @@ const stripTokens = (): { weight: string; base: string; min: string; max: string
 
 /** The mix of the track colour, and the lightness the strip is then held within, from the tokens. */
 const stripMix = (theme: Theme, color: Rgba): Rgba =>
-    mixOklab(color, share(theme, stripTokens().weight), token(theme, stripTokens().base));
+    mixOklab(shownColor(theme, color), share(theme, stripTokens().weight), token(theme, stripTokens().base));
 
 const stripLightness = (theme: Theme, color: Rgba): number =>
     Math.min(
@@ -107,7 +120,7 @@ const selectedBackground = (): string => backgroundOf('.track-row-ground[data-se
 /** The tokens the selected row's wash starts from, as `main.css` draws it. */
 const washStartTokens = (): { weight: string; base: string; floor: string } => {
     const start =
-        /oklch\( from color-mix\( in oklab, var\(--track-color, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) max\(var\((?<floor>--[\w-]+)\), l\) c h \)/u.exec(
+        /oklch\( from color-mix\( in oklab, var\(--track-color-shown, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) max\(var\((?<floor>--[\w-]+)\), l\) c h \)/u.exec(
             selectedBackground()
         )?.groups;
     if (!start?.weight || !start.base || !start.floor) {
@@ -117,7 +130,7 @@ const washStartTokens = (): { weight: string; base: string; floor: string } => {
 };
 
 const washMix = (theme: Theme, color: Rgba): Rgba =>
-    mixOklab(color, share(theme, washStartTokens().weight), token(theme, washStartTokens().base));
+    mixOklab(shownColor(theme, color), share(theme, washStartTokens().weight), token(theme, washStartTokens().base));
 
 const washLightness = (theme: Theme, color: Rgba): number =>
     Math.max(oklabLightness(washMix(theme, color)), Number.parseFloat(readThemeToken(theme, washStartTokens().floor)));
@@ -211,6 +224,32 @@ describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
 
     it('keeps the focus ring at 3:1 or better on every row ground', () => {
         expect(worst(theme, () => token(theme, '--color-border-focus'))).toBeGreaterThanOrEqual(3);
+    });
+});
+
+describe('the chroma a track row shows', () => {
+    const bytes = (color: Rgba): number[] => clampRgba(color).map((channel) => Math.round(channel * 255));
+    const drawn = (theme: Theme, color: string): number[][] => [
+        bytes(stripInk(theme, parse(color))),
+        bytes(washGround(theme, parse(color))),
+    ];
+
+    it('stops at 0.14 for the strip and the wash on light paper', () => {
+        expect(drawn('light', 'oklch(0.62 0.19 28)')).toEqual(drawn('light', 'oklch(0.62 0.14 28)'));
+    });
+
+    it('is the stored one in the dark theme', () => {
+        const strong = drawn('dark', 'oklch(0.62 0.19 28)');
+        const capped = drawn('dark', 'oklch(0.62 0.14 28)');
+
+        expect(strong[0]).not.toEqual(capped[0]);
+        expect(strong[1]).not.toEqual(capped[1]);
+    });
+
+    it.each(THEMES)('leaves a colour within the limit as it is in the %s theme', (theme) => {
+        const within = parse('oklch(0.61 0.12 65)');
+
+        expect(shownColor(theme, within)).toBe(within);
     });
 });
 

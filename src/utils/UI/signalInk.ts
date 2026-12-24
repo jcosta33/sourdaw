@@ -128,6 +128,13 @@ export function scaleChroma(color: Rgba, factor: number): Rgba {
     return oklabToRgba({ lightness, a: a * factor, b: b * factor }, color[3]);
 }
 
+/** The colour with its OKLab chroma brought down to `limit`; one within it is returned as it is. */
+export function limitChroma(color: Rgba, limit: number): Rgba {
+    const { a, b } = rgbaToOklab(color);
+    const chroma = Math.hypot(a, b);
+    return chroma > limit ? scaleChroma(color, limit / chroma) : color;
+}
+
 /** The distance between two colours in OKLab, times 100; about 2 is barely visible. */
 export function separationOklab(first: Rgba, second: Rgba): number {
     const one = rgbaToOklab(first);

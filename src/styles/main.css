@@ -676,9 +676,12 @@
 }
 
 /* The sheet an arrangement track or folder row lies on, and the places its secondary controls take.
- * A selected row is washed with its `--track-color`. */
+ * A selected row is washed with its `--track-color`, at the chroma the theme shows. */
 @layer components {
     .track-row-ground {
+        /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
+        --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+
         background: var(--color-surface-panel);
         border-bottom: 1px solid var(--color-recess-cut);
         box-shadow: var(--track-row-light);
@@ -705,7 +708,7 @@
                 from
                     color-mix(
                         in oklab,
-                        var(--track-color, var(--color-text-tertiary)) var(--track-wash-weight),
+                        var(--track-color-shown, var(--color-text-tertiary)) var(--track-wash-weight),
                         var(--color-track-wash-base)
                     )
                     max(var(--track-wash-min-lightness), l) c h
@@ -720,7 +723,7 @@
             from
                 color-mix(
                     in oklab,
-                    var(--track-color, var(--color-text-tertiary)) var(--track-strip-weight),
+                    var(--track-color-shown, var(--color-text-tertiary)) var(--track-strip-weight),
                     var(--color-track-strip-mix)
                 )
                 clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
