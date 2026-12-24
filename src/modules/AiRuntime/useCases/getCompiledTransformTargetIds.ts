@@ -15,7 +15,6 @@ export function getCompiledTransformTargetIds(commands: readonly ToolCallResult[
         ...(context.adjustmentLayers ?? []).flatMap((layer) => [layer.id, ...layer.regions.map((region) => region.id)]),
         ...(context.sections ?? []).map((section) => section.id),
         ...(context.sidechainRoutes ?? []).map((route) => route.id),
-        ...(context.vcaGroups ?? []).map((group) => group.id),
     ]);
     const result = new Set<string>();
     for (const command of commands) {

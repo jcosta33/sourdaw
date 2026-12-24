@@ -80,7 +80,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,

@@ -710,9 +710,9 @@ describe('buildAgentContext', () => {
         it.each([
             [
                 'a five-track first turn with capability data',
-                'a8fbdef30830b86483ab184c2f73bff7b0fa262092809af3a901d4aabaa5f507',
+                '4159d775a6c4d46f2b6fb4b77d07bac465d522fd4a443df019e2426fa1be952b',
             ],
-            ['a five-track receipt turn', 'd3b20f0c1bafedc46c38dc91659d90cc4d4f571b33f9a954b1f9c34726fa0506'],
+            ['a five-track receipt turn', '9650aa486ac793a8fd985128a2c961b26e084888d6821943ce8b73d55a1fa865'],
         ] as const)('keeps the hosted message for %s byte-identical', (label, expectedDigest) => {
             const built = buildAgentContext(hostedInputs[label]);
 
@@ -869,7 +869,6 @@ describe('buildAgentContext', () => {
                     'sidechainRoutes',
                     'trackDefaults',
                     'tracks',
-                    'vcaGroups',
                 ].sort()
             );
             const [track] = local.tracks as Array<Record<string, unknown>>;

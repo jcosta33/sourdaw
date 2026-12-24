@@ -1,17 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    defaultTrackState,
-    gainEnvelopeStore,
-    markerStore,
-    trackStore,
-    vcaGroupStore,
-} from '#/modules/Arrangement/stores';
+import { defaultTrackState, gainEnvelopeStore, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     createTrack,
     setArrangementEventBus,
@@ -82,6 +77,7 @@ describe('direct timeline and mixer edits and Undo', () => {
     beforeEach(() => {
         setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain: vi.fn() });
         Container.clear();
+        fillAudioEngineToken();
         const notificationEventBus = createEventBus<NotificationEvents>();
         notifications = [];
         unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {
@@ -239,12 +235,20 @@ describe('direct timeline and mixer edits and Undo', () => {
     });
 
     it('undoes a VCA assignment toggled from the channel strip menu', async () => {
-        vcaGroupStore.set({ groups: [{ id: 'vca-1', name: 'Rhythm', gain: 1, muted: false, trackIds: [] }] });
-        // The strip toggles by membership: an unassigned track dispatches `assignToVca`.
+        const currentTracks = trackStore.value?.tracks ?? [];
+        const baseTrack = currentTracks[0]!;
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: [
+                ...currentTracks,
+                { ...baseTrack, id: 'vca-1', name: 'Rhythm', kind: 'vca', clips: [], devices: [] },
+            ],
+        });
         await colourTrackThenEdit(() =>
-            executeAppAction({ type: 'assignToVca', payload: { trackId: 't-bass', vcaGroupId: 'vca-1' } })
+            executeAppAction({ type: 'setTrackVca', payload: { trackId: 't-bass', vcaTrackId: 'vca-1' } })
         );
-        expect.soft(vcaGroupStore.value?.groups[0]?.trackIds).toEqual([]);
+        const bass = trackStore.value?.tracks.find((track) => track.id === 't-bass');
+        expect.soft(bass?.vcaGroupId ?? null).toBeNull();
         expect.soft(trackColor()).toBe('#222222');
     });
 });

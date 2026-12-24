@@ -314,19 +314,19 @@ describe('post-target scope admission strategies', () => {
         };
         const membershipContext: ProjectContext = {
             ...context,
-            tracks: [vocals],
-            vcaGroups: [
-                { id: 'vca-drums', name: 'Drum VCA', gain: 0.75, muted: false, trackIds: [vocals.id] },
-                { id: 'vca-vocals', name: 'Vocal VCA', gain: 1, muted: false, trackIds: [] },
+            tracks: [
+                vocals,
+                { ...vocals, id: 'vca-drums', name: 'Drum VCA', kind: 'vca', gain: 0.75, vcaGroupId: null },
+                { ...vocals, id: 'vca-vocals', name: 'Vocal VCA', kind: 'vca', gain: 1, vcaGroupId: null },
             ],
         };
         const input = {
-            actionName: 'removeFromVca' as const,
+            actionName: 'setTrackVca' as const,
             actionScope: { matchedIntentPhrase: 'unassign', text: 'unassign Vocals from Drum VCA' },
             bulkMutedEmptyTrackDeletionTargetIds: null,
             context: membershipContext,
-            groundedArguments: { trackId: vocals.id },
-            plannedActionNames: ['removeFromVca'],
+            groundedArguments: { trackId: vocals.id, vcaTrackId: null },
+            plannedActionNames: ['setTrackVca'],
         };
 
         expect(

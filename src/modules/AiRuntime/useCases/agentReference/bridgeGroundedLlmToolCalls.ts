@@ -170,7 +170,7 @@ import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
 import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
 import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
-import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
+import { maskProjectReferences, PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
@@ -192,7 +192,6 @@ import { readsPurePercentList } from './groundingStrategies/readsPurePercentList
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
-import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
@@ -1951,46 +1950,6 @@ function resolvesToListScope(list: CoordinatedLevelList): boolean {
  * can enumerate which ("instead", "actually", "on the Reverb send", "turn the Comp off"), so the phrase
  * then names nothing and the request is read as main reads it.
  */
-function readsOnlyReferencedVcaLevel(input: {
-    calls: readonly ToolCallResult[];
-    catalog: GroundingCatalog;
-    context: ProjectContext;
-    prompt: string;
-}): boolean {
-    if (input.calls.length !== 1 || input.calls[0]?.name !== 'setVcaGain') {
-        return false;
-    }
-    const id = input.calls[0].arguments.vcaGroupId;
-    const group = input.context.vcaGroups?.find((candidate) => candidate.id === id);
-    if (!group) {
-        return false;
-    }
-    const masked = maskQuotedLabels(maskProjectReferences(input.prompt, input.context));
-    const clauses = splitAttachedSourceClauses(getPromptClauses(input.prompt, masked), input.catalog);
-    if (clauses.length !== 1) {
-        return false;
-    }
-    const clause = clauses[0]!;
-    const referenceSlot = readVcaLevelReferenceSlot(
-        resolveClauseActionIntent(clause.masked, input.catalog, 'setVcaGain')
-    );
-    if (!referenceSlot) {
-        return false;
-    }
-    const reference = normalizePromptText(clause.text.slice(referenceSlot.start, referenceSlot.end));
-    const matches = (input.context.vcaGroups ?? []).filter((candidate) =>
-        [candidate.id, candidate.name].some((name) => normalizePromptText(name) === reference)
-    );
-    const collidesWithTrack = input.context.tracks.some((track) =>
-        [track.id, track.name].some((name) => normalizePromptText(name) === reference)
-    );
-    return (
-        matches.length === 1 &&
-        matches[0]?.id === group.id &&
-        (reference === normalizePromptText(group.id) || !collidesWithTrack)
-    );
-}
-
 function readsOnlyReferencedLevelClauses(input: {
     catalog: GroundingCatalog;
     context: ProjectContext;
@@ -4659,6 +4618,83 @@ function hasEmptyClipRestriction(prompt: string, clipName: string): boolean {
  * batch creates therefore trades prompt vocabulary for structural bounds: a safe name, and a clip
  * span the user can still inspect and undo.
  */
+function isOmittedTargetArgument(targetRule: GroundingRules['targetRules'][number], assertedValue: unknown): boolean {
+    return (
+        (targetRule.optional === true && assertedValue === undefined) ||
+        (targetRule.nullable === true && assertedValue === null)
+    );
+}
+
+function isTrackVcaUnassignTarget(
+    callName: string,
+    targetRule: GroundingRules['targetRules'][number],
+    groundedArguments: Readonly<Record<string, unknown>>
+): boolean {
+    return callName === 'setTrackVca' && targetRule.argument === 'trackId' && groundedArguments.vcaTrackId === null;
+}
+
+function getUnassignTrackVcaTargetPrompt(actionScope: ActionPromptScope): string {
+    const fromSeparator = /\bfrom\b/iu.exec(actionScope.masked);
+    if (!fromSeparator) {
+        return actionScope.text;
+    }
+    const leftMasked = actionScope.masked.slice(0, fromSeparator.index);
+    const hasLeftTargetEvidence =
+        leftMasked.includes(PROJECT_REFERENCE_MASK_GLYPH) ||
+        leftMasked.replaceAll(/\b(?:please|unassign|remove|detach|unlink|clear|take|pull|drop)\b/giu, '').trim()
+            .length > 0;
+    return hasLeftTargetEvidence ? actionScope.text.slice(0, fromSeparator.index).trim() : actionScope.text;
+}
+
+function stripProtectedVcaClausesFromTargetPrompt(targetPrompt: string, context: ProjectContext): string {
+    const vcaTracks = context.tracks.filter((track) => track.kind === 'vca');
+    if (vcaTracks.length === 0) {
+        return targetPrompt;
+    }
+    const clauses = readExplicitProtections(targetPrompt, context).resolvedTrackClauses;
+    const vcaClauses = clauses.filter(
+        ({ start, end }) =>
+            start >= 0 && collectNamedProjectTracks(targetPrompt.slice(start, end), vcaTracks).length > 0
+    );
+    if (vcaClauses.length === 0) {
+        return targetPrompt;
+    }
+    return vcaClauses.reduce(
+        (text, { start, end }) => `${text.slice(0, start)}${' '.repeat(end - start)}${text.slice(end)}`,
+        targetPrompt
+    );
+}
+
+function resolveGroundTargetPrompt(input: {
+    actionScope: ActionPromptScope;
+    callName: string;
+    catalog: GroundingCatalog;
+    clipRenameCarrier: ValidClipRenameCarrier | null;
+    context: ProjectContext;
+    groundedArguments: Readonly<Record<string, unknown>>;
+    prompt: string;
+    targetRule: GroundingRules['targetRules'][number];
+}): string {
+    const { actionScope, callName, catalog, clipRenameCarrier, context, groundedArguments, prompt, targetRule } = input;
+    const targetPrompt = getTargetPromptScope(actionScope, targetRule.promptRole);
+    if (callName === 'renameClip' && targetRule.argument === 'clipId') {
+        return getClipRenameTargetPrompt(clipRenameCarrier, targetPrompt);
+    }
+    if (callName === 'removeTrack' || targetRule.capability === 'removable-track') {
+        return prompt;
+    }
+    if (isTrackVcaUnassignTarget(callName, targetRule, groundedArguments)) {
+        return getUnassignTrackVcaTargetPrompt(actionScope);
+    }
+    if (callName === 'muteTrack' || callName === 'soloTrack') {
+        return getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
+    }
+    if (callName === 'setTrackGain' && targetRule.argument === 'trackId') {
+        return stripProtectedVcaClausesFromTargetPrompt(targetPrompt, context);
+    }
+    return targetPrompt;
+}
+
 function resolvePlanCreatedObjectAdmission({
     batchLocalCreationBindings,
     call,
@@ -4683,7 +4719,7 @@ function resolvePlanCreatedObjectAdmission({
     let targetClipSpanBeats: number | undefined;
     for (const targetRule of groundingRules.targetRules) {
         const assertedValue = call.arguments[targetRule.argument];
-        if (targetRule.optional && assertedValue === undefined) {
+        if (isOmittedTargetArgument(targetRule, assertedValue)) {
             continue;
         }
         const reference = resolveBatchLocalCreationReference(
@@ -4983,17 +5019,19 @@ function groundToolCall({
             groundedArguments.afterDeviceId = anchor.afterDeviceId;
             continue;
         }
-        if (targetRule.optional && assertedValue === undefined) {
+        if (isOmittedTargetArgument(targetRule, assertedValue)) {
             continue;
         }
-        let targetPrompt = getTargetPromptScope(actionScope, targetRule.promptRole);
-        if (call.name === 'renameClip' && targetRule.argument === 'clipId') {
-            targetPrompt = getClipRenameTargetPrompt(clipRenameCarrier, targetPrompt);
-        } else if (call.name === 'removeTrack' || targetRule.capability === 'removable-track') {
-            targetPrompt = prompt;
-        } else if (call.name === 'muteTrack' || call.name === 'soloTrack') {
-            targetPrompt = getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
-        }
+        let targetPrompt = resolveGroundTargetPrompt({
+            actionScope,
+            callName: call.name,
+            catalog,
+            clipRenameCarrier,
+            context,
+            groundedArguments,
+            prompt,
+            targetRule,
+        });
         if (targetRule.promptRole === undefined && typeof assertedValue === 'string') {
             const member = actionScope.coordinatedTargets?.references.find(
                 (reference) => reference.id === assertedValue
@@ -7507,12 +7545,11 @@ function bridgeOriginalRequestToolCalls(input: BridgeGroundedLlmToolCallsInput):
     const catalog = getExecutableAppActionGroundingCatalog();
     if (
         main.rejections.some((mainRejection) => mainRejection.name === '<batch>') ||
-        (!readsOnlyReferencedLevelClauses({
+        !readsOnlyReferencedLevelClauses({
             catalog,
             context: input.context,
             prompt: input.prompt,
-        }) &&
-            !readsOnlyReferencedVcaLevel({ calls: input.calls, catalog, context: input.context, prompt: input.prompt }))
+        })
     ) {
         return main;
     }
@@ -8532,10 +8569,6 @@ function bridgeUnrefinedLlmToolCalls(
                         expectedClipIds: target.clips.map((clip) => clip.id),
                         expectedAlternativeClipIds: target.alternativeClipIds,
                         expectedVcaGroupId: target.vcaGroupId ?? null,
-                        expectedVcaMembershipGroupIds: (context.vcaGroups ?? [])
-                            .filter((group) => group.trackIds.includes(target.id))
-                            .map((group) => group.id)
-                            .sort(),
                     },
                 };
             }),
