@@ -1,13 +1,19 @@
 /**
  * Center, Depth, Min and Max of the chosen target, typed in the row's unit.
  */
-import { useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useId, useState, type KeyboardEvent, type ReactElement } from 'react';
 
 import { Input } from '#/components/ui/input';
 
 import { type FermenterMacroTarget } from '../../models/FermenterPatch';
 
-import { formatMacroDepth, formatMacroValue, parseMacroValue, stepMacroValue } from './macroTargetValue';
+import {
+    formatMacroDepth,
+    formatMacroValue,
+    parseMacroValue,
+    stepMacroValue,
+    targetUnitName,
+} from './macroTargetValue';
 
 /** The drawn size of the four fields, which sit inside the display and so are flat. */
 const FIELD_SIZE_CLASS_NAME = 'h-[26px] rounded-[3px] px-[7px] font-mono text-[11.5px] tabular-nums';
@@ -18,13 +24,19 @@ type TargetFieldProps = {
     value: number;
     format: (paramId: string, value: number) => string;
     onCommit: (value: number) => void;
+    /** The unit a screen reader is told, for a field whose text does not carry it. */
+    unit?: string | null;
 };
 
 /** Writes on Enter or on leaving the field; Escape drops what was typed. */
-const TargetField = ({ label, paramId, value, format, onCommit }: TargetFieldProps): ReactElement => {
+const TargetField = ({ label, paramId, value, format, onCommit, unit }: TargetFieldProps): ReactElement => {
+    const unitId = useId();
     const written = format(paramId, value);
-    // A draft belongs to the text it was typed over, so a value changed from elsewhere replaces it.
+    // A draft belongs to the text it was typed over, so a value changed from elsewhere replaces it, for good.
     const [draft, setDraft] = useState<{ text: string; over: string } | null>(null);
+    if (draft !== null && draft.over !== written) {
+        setDraft(null);
+    }
     const typed = draft?.over === written ? draft.text : null;
 
     function commit(): void {
@@ -60,21 +72,30 @@ const TargetField = ({ label, paramId, value, format, onCommit }: TargetFieldPro
     }
 
     return (
-        <label className="flex min-w-0 flex-col gap-1 text-[11px] leading-[15px] text-screen-label">
-            {label}
-            <Input
-                variant="flat"
-                type="text"
-                inputMode="decimal"
-                autoComplete="off"
-                spellCheck={false}
-                value={typed ?? written}
-                onChange={(event) => setDraft({ text: event.target.value, over: written })}
-                onBlur={commit}
-                onKeyDown={handleKeyDown}
-                className={FIELD_SIZE_CLASS_NAME}
-            />
-        </label>
+        // The unit's description stands outside the label, so that it is not part of the field's name.
+        <div className="min-w-0">
+            <label className="flex min-w-0 flex-col gap-1 text-[11px] leading-[15px] text-screen-label">
+                {label}
+                <Input
+                    variant="flat"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-describedby={unit ? unitId : undefined}
+                    value={typed ?? written}
+                    onChange={(event) => setDraft({ text: event.target.value, over: written })}
+                    onBlur={commit}
+                    onKeyDown={handleKeyDown}
+                    className={FIELD_SIZE_CLASS_NAME}
+                />
+            </label>
+            {unit ? (
+                <span id={unitId} className="sr-only">
+                    {unit}
+                </span>
+            ) : null}
+        </div>
     );
 };
 
@@ -85,6 +106,7 @@ type MacroTargetFieldsProps = {
 
 export const MacroTargetFields = ({ target, onChange }: MacroTargetFieldsProps): ReactElement => {
     const paramId = String(target.target);
+    const unit = targetUnitName(paramId);
 
     return (
         // Four across; two by two where four would cut the values.
@@ -94,6 +116,7 @@ export const MacroTargetFields = ({ target, onChange }: MacroTargetFieldsProps):
                 paramId={paramId}
                 value={target.center}
                 format={formatMacroValue}
+                unit={unit}
                 onCommit={(center) => onChange({ ...target, center })}
             />
             <TargetField
@@ -108,6 +131,7 @@ export const MacroTargetFields = ({ target, onChange }: MacroTargetFieldsProps):
                 paramId={paramId}
                 value={target.min}
                 format={formatMacroValue}
+                unit={unit}
                 onCommit={(min) => onChange({ ...target, min })}
             />
             <TargetField
@@ -115,6 +139,7 @@ export const MacroTargetFields = ({ target, onChange }: MacroTargetFieldsProps):
                 paramId={paramId}
                 value={target.max}
                 format={formatMacroValue}
+                unit={unit}
                 onCommit={(max) => onChange({ ...target, max })}
             />
         </div>

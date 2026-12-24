@@ -811,6 +811,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                             />
                             <MacroRig
                                 macros={macroGesture.macros}
+                                draggedMacros={macroGesture.draggedMacros}
                                 mappings={patch.macroMappings}
                                 onMacroChange={setMacro}
                                 onMappingsChange={setMacroMappings}

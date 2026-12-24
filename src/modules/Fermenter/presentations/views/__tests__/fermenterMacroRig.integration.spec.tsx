@@ -260,4 +260,36 @@ describe('Fermenter macro rig writes', () => {
             expect(steps()).toBe(1);
         });
     });
+
+    it.each(['pointerUp', 'pointerCancel', 'lostPointerCapture'] as const)(
+        'shows Brightness and Motion’s values in place of their names until the pad drag ends by %s',
+        async (end) => {
+            renderPanel();
+            const rect = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+            const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
+            const dragged = () =>
+                [...document.querySelectorAll('[data-macro-unit][data-pad-dragging]')].map((unit) =>
+                    unit.getAttribute('data-macro-unit')
+                );
+            expect(dragged()).toEqual([]);
+
+            fireEvent.pointerDown(pad, { clientX: 80, clientY: 30, pointerId: 1 });
+
+            expect(dragged()).toEqual(['Brightness', 'Motion']);
+            const unit = screen.getByRole('button', { name: 'Motion' }).closest('[data-macro-unit]')!;
+            expect(screen.getByRole('button', { name: 'Motion' })).toHaveClass(
+                'group-data-[pad-dragging]/macro:opacity-0'
+            );
+            expect(unit.querySelector('span[aria-hidden]:last-child')).toHaveClass(
+                'group-data-[pad-dragging]/macro:opacity-100'
+            );
+
+            fireEvent[end](pad, { clientX: 80, clientY: 30, pointerId: 1 });
+
+            await waitFor(() => {
+                expect(dragged()).toEqual([]);
+            });
+        }
+    );
 });

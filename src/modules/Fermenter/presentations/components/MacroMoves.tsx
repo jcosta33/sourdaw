@@ -13,7 +13,7 @@ import { type FermenterMacroTarget } from '../../models/FermenterPatch';
 
 import { MacroMoveRow } from './MacroMoveRow';
 import { MacroTargetFields } from './MacroTargetFields';
-import { createMacroTarget, MAX_TARGETS_PER_MACRO, TARGET_PARAMS, TARGET_SLOTS, targetLabel } from './macroTargets';
+import { createMacroTarget, MAX_TARGETS_PER_MACRO, TARGET_PARAMS, targetLabel, targetRows } from './macroTargets';
 
 type MacroMovesProps = {
     macroName: string;
@@ -83,7 +83,9 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                         </div>
                     )}
                 </DeviceControlReason>
-                <DeviceControlReason reason={isFull ? 'A macro moves up to three targets.' : null}>
+                <DeviceControlReason
+                    reason={isFull ? 'A target can be added only while there are fewer than three.' : null}
+                >
                     {(reasonId) => (
                         <div className="flex">
                             <Button
@@ -104,24 +106,20 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                 {chosen ? (
                     <>
                         <ul aria-label={`${macroName} targets`}>
-                            {TARGET_SLOTS.slice(0, targets.length).map((slot, place) => {
-                                const target = targets[place]!;
-
-                                return (
-                                    <MacroMoveRow
-                                        key={slot}
-                                        target={target}
-                                        number={place + 1}
-                                        chosen={place === row}
-                                        buttonRef={(element) => {
-                                            rowRefs.current[place] = element;
-                                        }}
-                                        onChoose={() => onChooseRow(place)}
-                                        onChange={(next) => changeTarget(place, next)}
-                                        onRemove={() => removeTarget(place)}
-                                    />
-                                );
-                            })}
+                            {targetRows(targets).map(({ slot, place, target }) => (
+                                <MacroMoveRow
+                                    key={slot}
+                                    target={target}
+                                    number={place + 1}
+                                    chosen={place === row}
+                                    buttonRef={(element) => {
+                                        rowRefs.current[place] = element;
+                                    }}
+                                    onChoose={() => onChooseRow(place)}
+                                    onChange={(next) => changeTarget(place, next)}
+                                    onRemove={() => removeTarget(place)}
+                                />
+                            ))}
                         </ul>
                         {/* The space between the last row and the fields is part of the display. */}
                         <div className="flex-1" />

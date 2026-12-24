@@ -92,6 +92,28 @@ describe('the field values', () => {
         expect(parseMacroValue('unisonDetune', text)).toBeNull();
     });
 
+    it.each([
+        ['filterCutoff', '12,000', 12000],
+        ['filterCutoff', '12,000 Hz', 12000],
+        ['filterCutoff', '+1,200', 1200],
+        ['filterCutoff', '−2,500 Hz', -2500],
+        ['filterCutoff', '1,000,000', 1000000],
+        ['filterCutoff', '0,125', 0.125],
+        ['filterCutoff', '-0,125', -0.125],
+        ['filterCutoff', '2,5', 2.5],
+        ['filterCutoff', '12,50', 12.5],
+        ['filterCutoff', '1234,567', 1234.567],
+        ['filterCutoff', '2,500 kHz', 2500],
+        ['unisonDetune', '12,000', 12],
+        ['distDrive', '1,500', 1.5],
+    ])('reads the comma of %s "%s" to make %d', (paramId, text, raw) => {
+        expect(parseMacroValue(paramId, text)).toBe(raw);
+    });
+
+    it.each(['1.000,5', '1,000.5', '1,00,000', '12,000,5'])('refuses the mixed form "%s" in Hz', (text) => {
+        expect(parseMacroValue('filterCutoff', text)).toBeNull();
+    });
+
     it('returns every editable parameter’s bounds, default and odd values without drift', () => {
         for (const param of EDITABLE_PARAMS) {
             const span = param.max - param.min;

@@ -241,7 +241,7 @@ describe('MacroRig target changes', () => {
         render(<Rig mappings={[{ targets }]} onMappingsChange={onMappingsChange} />);
 
         expect(addKey()).toHaveAttribute('aria-disabled', 'true');
-        expect(addKey()).toHaveAccessibleDescription('A macro moves up to three targets.');
+        expect(addKey()).toHaveAccessibleDescription('A target can be added only while there are fewer than three.');
         fireEvent.click(addKey());
         expect(onMappingsChange).not.toHaveBeenCalled();
     });
@@ -626,5 +626,125 @@ describe('MacroRig fields', () => {
         expect(field('Center')).toHaveValue('6090');
         expect(onMappingsChange).not.toHaveBeenCalled();
         expect(fireEvent.keyDown(field('Center'), { key: 'Escape' })).toBe(true);
+    });
+});
+
+describe('a saved macro with any number of targets', () => {
+    const PARAMS = ['oscLevel', 'oscFine', 'oscDrift', 'pulseWidth', 'noiseLevel'] as const;
+    const mappingsOf = (count: number): FermenterMacroMapping[] => [
+        { targets: PARAMS.slice(0, count).map((target) => ({ ...OSC_LEVEL_TARGET, target })) },
+    ];
+    const listed = () => screen.queryAllByRole('listitem').length;
+    const written = (spy: ReturnType<typeof vi.fn>) =>
+        (spy.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets.map((target) => target.target);
+
+    it.each([0, 3, 4, 5])('lists all %d and adds no more from three on', (count) => {
+        render(<Rig mappings={mappingsOf(count)} />);
+
+        expect(listed()).toBe(count);
+        if (count >= 3) {
+            expect(addKey()).toHaveAttribute('aria-disabled', 'true');
+            expect(addKey()).toHaveAccessibleDescription(
+                'A target can be added only while there are fewer than three.'
+            );
+        } else {
+            expect(addKey()).not.toHaveAttribute('aria-disabled');
+        }
+    });
+
+    it.each([4, 5])('chooses, edits and removes the last of %d', (count) => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={mappingsOf(count)} onMappingsChange={onMappingsChange} />);
+        const lastRow = () => within(screen.getAllByRole('listitem')[count - 1]!).getByRole('button');
+
+        fireEvent.click(lastRow());
+        expect(lastRow()).toHaveAttribute('aria-pressed', 'true');
+        type('Max', '90');
+        expect((onMappingsChange.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets[count - 1]?.max).toBe(0.9);
+        fireEvent.change(screen.getByRole('combobox', { name: `Target ${count}` }), { target: { value: 'oscOctave' } });
+        fireEvent.keyDown(lastRow(), { key: 'Delete' });
+
+        expect(written(onMappingsChange)).toEqual(PARAMS.slice(0, count - 1));
+        expect(listed()).toBe(count - 1);
+        expect(screen.getByRole('combobox', { name: `Target ${count - 1}` })).toBeInTheDocument();
+        expect(document.activeElement).toHaveAttribute('aria-pressed', 'true');
+    });
+});
+
+describe('a Delete that should not remove', () => {
+    const MAPPINGS: FermenterMacroMapping[] = [{ targets: [OSC_LEVEL_TARGET, OSC_LEVEL_TARGET] }];
+    const PRESSES = [
+        ['held down', { repeat: true }],
+        ['with Cmd', { metaKey: true }],
+        ['with Ctrl', { ctrlKey: true }],
+        ['with Alt', { altKey: true }],
+        ['with Shift', { shiftKey: true }],
+    ] as const;
+
+    it.each(PRESSES)('removes nothing %s, and still claims the key', (_, press) => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={MAPPINGS} onMappingsChange={onMappingsChange} />);
+        const targets = [
+            within(screen.getAllByRole('listitem')[0]!).getByRole('button'),
+            screen.getByRole('combobox', { name: 'Target 1' }),
+            screen.getByRole('combobox', { name: 'Curve' }),
+        ];
+
+        for (const element of targets) {
+            for (const key of ['Delete', 'Backspace']) {
+                expect(fireEvent.keyDown(element, { key, ...press }), key).toBe(false);
+            }
+        }
+
+        expect(onMappingsChange).not.toHaveBeenCalled();
+    });
+});
+
+describe('the unit of a bare field', () => {
+    it.each([
+        ['filterCutoff', 'Hz'],
+        ['warpAmount', 'percent'],
+        ['unisonDetune', 'cents'],
+        ['compThreshold', 'decibels'],
+        ['ampAttack', 'seconds'],
+    ] as const)('is read with Center, Min and Max of %s as "%s"', (target, unit) => {
+        render(<Rig mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, target }] }]} />);
+
+        for (const name of ['Center', 'Min', 'Max']) {
+            expect(field(name)).toHaveAccessibleDescription(unit);
+            expect(field(name).value).toMatch(/^−?[\d.]+$/u);
+        }
+        expect(field('Depth')).not.toHaveAccessibleDescription();
+    });
+
+    it('is not described where the target has none', () => {
+        render(<Rig mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, target: 'grainSpray' }] }]} />);
+
+        for (const name of ['Center', 'Depth', 'Min', 'Max']) {
+            expect(field(name)).not.toHaveAccessibleDescription();
+        }
+    });
+});
+
+describe('a typed value hidden by an outside change', () => {
+    it('stays gone when the old value returns', () => {
+        const onMappingsChange = vi.fn();
+        const rig = (center: number) => (
+            <MacroRig
+                macros={MACROS}
+                mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, center }] }]}
+                onMacroChange={vi.fn()}
+                onMappingsChange={onMappingsChange}
+            />
+        );
+        const { rerender } = render(rig(0.8));
+        fireEvent.change(field('Center'), { target: { value: '7' } });
+
+        rerender(rig(0.2));
+        rerender(rig(0.8));
+
+        expect(field('Center')).toHaveValue('80');
+        fireEvent.blur(field('Center'));
+        expect(onMappingsChange).not.toHaveBeenCalled();
     });
 });

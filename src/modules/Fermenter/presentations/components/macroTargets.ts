@@ -13,8 +13,10 @@ import {
 
 export const MAX_TARGETS_PER_MACRO = 3;
 
-/** A macro's places for targets, which a row is known by. */
-export const TARGET_SLOTS = ['first', 'second', 'third'] as const;
+/** Every target of a macro with its place, which a row is known by; a saved macro can hold more than can be added. */
+export function targetRows(targets: readonly FermenterMacroTarget[]) {
+    return targets.map((target, place) => ({ slot: `row-${place + 1}`, place, target }));
+}
 
 export const TARGET_PARAMS = FERMENTER_PARAMS.filter((param) => !param.step);
 

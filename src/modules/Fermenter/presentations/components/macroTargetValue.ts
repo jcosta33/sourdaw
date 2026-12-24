@@ -6,6 +6,18 @@ import { FERMENTER_PARAMS } from '../../models/FermenterPatch';
 
 const MINUS = '−';
 
+/** The units whose written form is not how they are said. */
+const UNIT_NAMES: Partial<Record<string, string>> = {
+    '%': 'percent',
+    ct: 'cents',
+    dB: 'decibels',
+    'g/s': 'grains per second',
+    ms: 'milliseconds',
+    s: 'seconds',
+    st: 'semitones',
+    ':1': 'to 1',
+};
+
 type TargetUnit = {
     /** What the raw value is multiplied by to get the shown number. */
     scale: number;
@@ -82,10 +94,20 @@ export function formatMacroValue(paramId: string, raw: number): string {
     return withMinusSign(String(shownNumber(raw, targetUnit(paramId).scale)));
 }
 
+/** What a screen reader is told after a field that shows the bare number; nothing where there is no unit. */
+export function targetUnitName(paramId: string): string | null {
+    const suffix = targetUnit(paramId).suffix.trim();
+
+    return suffix === '' ? null : (UNIT_NAMES[suffix] ?? suffix);
+}
+
+/** A number of one to three digits, not a lone zero, then groups of a comma and three digits. */
+const GROUPED_THOUSANDS = /^[+-]?(?!0,)\d{1,3}(?:,\d{3})+$/u;
+
 /** A typed value back as its raw number, or nothing when it is not a number in this target's unit. */
 export function parseMacroValue(paramId: string, text: string): number | null {
     const { scale, suffix } = targetUnit(paramId);
-    let typed = text.trim().replace(MINUS, '-').replace(',', '.');
+    let typed = text.trim().replace(MINUS, '-');
     let thousands = 1;
 
     if (suffix === ' Hz' && /khz$/iu.test(typed)) {
@@ -94,8 +116,16 @@ export function parseMacroValue(paramId: string, text: string): number | null {
     } else if (suffix !== '' && typed.toLowerCase().endsWith(suffix.trim().toLowerCase())) {
         typed = typed.slice(0, -suffix.trim().length);
     }
+    typed = typed.trim();
 
-    const number = typed.trim() === '' ? Number.NaN : Number(typed);
+    // Hertz run to five digits, so there a comma before three of them groups thousands; elsewhere it is decimal.
+    if (suffix === ' Hz' && thousands === 1 && GROUPED_THOUSANDS.test(typed)) {
+        typed = typed.replaceAll(',', '');
+    } else {
+        typed = typed.replace(',', '.');
+    }
+
+    const number = typed === '' ? Number.NaN : Number(typed);
     if (!Number.isFinite(number)) {
         return null;
     }
