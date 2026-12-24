@@ -5,6 +5,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { projectTrackThroughPriorBatchActions } from '../../../../handlers/projectTrackThroughPriorBatchActions';
 import { handleSetDeviceParameter } from '../../../../handlers/device/handleSetDeviceParameter';
+import { planLinkedParameterWrites } from '../../../../models/LinkedParameterWrites';
 import { createTrack } from '../../../../models/Track';
 import { defaultTrackState, trackStore } from '../../../../stores/trackStore';
 import { setDeviceParameter } from '../setDeviceParameter';
@@ -277,5 +278,15 @@ describe('a parameter that sets others along with it', () => {
         const context = { actions: [prior, next], actionIndex: 1 };
 
         expect(handleSetDeviceParameter.validate?.(next, context)).toBe(false);
+    });
+
+    it('counts no change when every replayed value belongs to another writer', () => {
+        const device = trackStore.value!.tracks[0]!.devices[0]!;
+        const moved = { value: -12, expectedValue: -30 };
+
+        const plan = planLinkedParameterWrites({ device, paramId: 'amount', value: 90, replay: { threshold: moved } });
+
+        expect(plan.changesProject).toBe(false);
+        expect(plan.writes[0]).toEqual({ paramId: 'threshold', saved: -18, engine: -18 });
     });
 });
