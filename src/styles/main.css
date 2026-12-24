@@ -437,10 +437,10 @@
     background-repeat: no-repeat;
 }
 
-/* The lamp of a key or chip with a colour of its own (`--key-light`). Dark accents are lifted in light,
- * where the lamp is read against its dark socket. */
+/* The lamp of a key or chip with a colour of its own (`--key-light`). Light's accents are dark inks, so the
+ * theme keeps their hue and sets how light and how strong the lamp is, to be read lit on its dark socket. */
 @utility daw-lamp-tone {
-    --lamp: color-mix(in srgb, var(--key-light) var(--lamp-tint), white);
+    --lamp: oklch(from var(--key-light) var(--lamp-lightness) var(--lamp-chroma) h);
 }
 
 /* The lit bulb a switch's cap uncovers, on its dark socket in light. */

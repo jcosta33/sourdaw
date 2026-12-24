@@ -182,15 +182,24 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
         expect(themedContrast('light', `--color-control-fill-${hue}`, '--color-slider-slot')).toBeGreaterThanOrEqual(3);
     });
 
-    it.each(railOwners)('should draw the line along the middle of the $name slot', (owner) => {
+    it('should run the line along the middle of the slot in dark, and along its upper or left edge in light', () => {
+        expect(THEMES.map((theme) => readThemeToken(theme, '--slider-line-edge'))).toEqual(['1px', '0px']);
+    });
+
+    // Dark's line lies in the middle of the slot, so the slot is what it touches.
+    it('should keep the dark line at 3:1 or more against the slot', () => {
+        expect(themedContrast('dark', '--color-slider-line', '--color-slider-slot')).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(railOwners)('should draw the line along the $name slot, at the themed distance from its edge', (owner) => {
         const names = new Set(classTokens(owner.track));
         expect(names).toContain('bg-slider-slot');
         expect(names).toContain('before:absolute');
         expect(names).toContain('before:bg-slider-line');
-        for (const part of ['inset-x-0', 'top-px', 'h-px']) {
+        for (const part of ['inset-x-0', 'top-(--slider-line-edge)', 'h-px']) {
             expect(names).toContain(`data-[orientation=horizontal]:before:${part}`);
         }
-        for (const part of ['inset-y-0', 'left-px', 'w-px']) {
+        for (const part of ['inset-y-0', 'left-(--slider-line-edge)', 'w-px']) {
             expect(names).toContain(`data-[orientation=vertical]:before:${part}`);
         }
         expect(names).toContain('data-[orientation=horizontal]:h-[3px]');

@@ -15,7 +15,15 @@ import { Slider } from '#/components/ui/slider';
 
 import { stylesheetRules } from './mainStylesheetRules';
 import { readColour, surfaceBackdrops } from './surfaceBackdrops';
-import { contrastRatio, darkDeclarations, lightDeclarations, mix, readThemeToken, type Theme } from './themeTokens';
+import {
+    contrastRatio,
+    darkDeclarations,
+    lightDeclarations,
+    mix,
+    readThemeToken,
+    withLightnessAndChroma,
+    type Theme,
+} from './themeTokens';
 
 function readStylesheet(name: string): string {
     return readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
@@ -217,15 +225,29 @@ export function lampColor(theme: Theme, key: Element): Painted {
     if (!key.classList.contains('daw-lamp-tone')) {
         return tokenColor(theme, '--color-lamp');
     }
-    if (!utilityBody('daw-lamp-tone').includes('color-mix(in srgb, var(--key-light) var(--lamp-tint), white)')) {
-        throw new Error('daw-lamp-tone does not mix its light with white');
+    const tone = 'oklch(from var(--key-light) var(--lamp-lightness) var(--lamp-chroma) h)';
+    if (!utilityBody('daw-lamp-tone').includes(tone)) {
+        throw new Error('daw-lamp-tone does not take its hue from its light');
     }
     const light = keyLightToken(key);
-    const share = themedShare(theme, key, '--lamp-tint');
+    const lightness = lampShare(theme, key, '--lamp-lightness', 'l');
+    const chroma = lampShare(theme, key, '--lamp-chroma', 'c');
     return {
-        name: `lamp ${light} at ${share * 100}%`,
-        color: mix(readThemeToken(theme, light), '#ffffff', share),
+        name: `lamp ${light} at lightness ${lightness ?? 'its own'}, chroma ${chroma ?? 'its own'}`,
+        color: withLightnessAndChroma(readThemeToken(theme, light), lightness, chroma),
     };
+}
+
+/** A lamp's themed lightness or chroma; `undefined` where the theme keeps the tone's own. */
+function lampShare(theme: Theme, key: Element, token: string, own: 'l' | 'c'): number | undefined {
+    const value = ownValue(key, token) ?? readThemeToken(theme, token);
+    if (value === own) {
+        return undefined;
+    }
+    if (!/^\d*\.?\d+$/u.test(value)) {
+        throw new Error(`${token} is neither a number nor ${own}: ${value}`);
+    }
+    return Number(value);
 }
 
 /**
@@ -283,10 +305,28 @@ function isTextButNotColour(value: string): boolean {
 }
 
 /**
+ * The label of a key that reads `--key-text`, in the state a variant prefix names (`hover:`, `aria-pressed:`);
+ * a state that moves the variable nowhere keeps the resting colour.
+ */
+export function keyTextColor(theme: Theme, key: Element, prefix = ''): Painted {
+    for (const wanted of [prefix, '']) {
+        const opening = `${wanted}[--key-text:var(`;
+        const className = Array.from(key.classList).find((name) => name.startsWith(opening) && name.endsWith(')]'));
+        if (className !== undefined) {
+            return tokenColor(theme, className.slice(opening.length, -2));
+        }
+    }
+    throw new Error(`No --key-text among: ${key.className}`);
+}
+
+/**
  * The colour a text class paints on an element of the key `key`, or `undefined` for a text class that
  * is not a colour.
  */
 export function textColor(theme: Theme, className: string, key: Element): Painted | undefined {
+    if (className === 'text-(--key-text)') {
+        return keyTextColor(theme, key);
+    }
     if (className === 'text-key-label') {
         return keyLabelColor(theme, key);
     }

@@ -36,6 +36,16 @@ describe('Slider', () => {
         expect(standing).toHaveClass('h-3', 'w-3.5', '[--cap-line-turn:180deg]');
     });
 
+    it('answers a click on a 16px thumb box, and across a strip at least 6px wide in both directions', () => {
+        const { container } = render(<Slider min={0} max={100} aria-label="Level" />);
+
+        expect(screen.getByRole('slider', { name: 'Level' })).toHaveClass('size-4');
+        expect(container.querySelector('[data-slot="slider"]')).toHaveClass(
+            'data-[orientation=horizontal]:min-h-1.5',
+            'data-[orientation=vertical]:min-w-1.5'
+        );
+    });
+
     it('stops the drawn track 2px short of each end, where the cap stops', () => {
         const { container } = render(<Slider min={0} max={100} aria-label="Level" />);
 

@@ -35,7 +35,7 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 - Inlays: `daw-inset-surface` and `daw-control-strip` lay a faint light tint over the well tone, and `daw-empty-state-surface` is filled a step lighter.
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 
-The slider rail keeps one contrasting edge on purpose, the lower one, or the right one when it stands, so that it stays visible against the sheet.
+The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot.
 
 Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The light theme uses the same construction.
 

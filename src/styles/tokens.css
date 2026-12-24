@@ -149,8 +149,10 @@
     --color-lamp-seat: transparent;
     --color-lamp-seat-lip: transparent;
     --lamp-glow: 60%;
-    /* The share of a chip or key tone in its lamp, the rest white. */
-    --lamp-tint: 100%;
+    /* A chip or key tone as its lamp's colour: its own lightness and colour strength here, fixed ones in
+       light, where a dark accent has to read as lit. The hue is always the tone's. */
+    --lamp-lightness: l;
+    --lamp-chroma: c;
 
     /* == Layer 6: Component Visuals == */
     /* Meters */
@@ -172,7 +174,9 @@
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
-    /* The slider: a flat slot, a line along its middle where it is empty, a flat fill and a small copper cap. */
+    /* The slider: a flat slot, a line along it where it is empty, a flat fill and a small copper cap. The line
+       runs this far in from the slot's upper or left edge. */
+    --slider-line-edge: 1px;
     --color-slider-slot: #030303;
     /* Equals `--color-choice-edge`; one can point to the other once both are on main. */
     --color-slider-line: #76716c;
@@ -432,7 +436,8 @@
     --color-lamp-seat: #2a231e;
     --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
     --lamp-glow: 0%;
-    --lamp-tint: 45%;
+    --lamp-lightness: 0.74;
+    --lamp-chroma: 0.15;
 
     --color-accent-cyan: #0f343a;
     --color-accent-mint: #1f523a;
@@ -478,6 +483,7 @@
     --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 
     --color-control-rail-edge: #6b625a;
+    --slider-line-edge: 0px;
     --color-slider-slot: #8f877d;
     --color-slider-line: #776e66;
     --color-control-fill-patina: #085457;

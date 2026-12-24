@@ -64,6 +64,8 @@ function Slider({
             step={step}
             className={cn(
                 'relative flex min-w-0 w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col',
+                // The slot is 3px; the strip that answers a click is 6px across it.
+                'data-[orientation=horizontal]:min-h-1.5 data-[orientation=vertical]:min-w-1.5',
                 className
             )}
             {...props}
@@ -75,10 +77,11 @@ function Slider({
                     'relative grow overflow-hidden bg-slider-slot data-[orientation=horizontal]:h-[3px] data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-[3px]',
                     // The 16px thumb box holds the 12px cap 2px in from each end, so the track ends there too.
                     'data-[orientation=horizontal]:mx-0.5 data-[orientation=vertical]:my-0.5',
-                    // A line along the middle of the slot, which the fill covers where the slider is filled.
+                    // A line along the slot, which the fill covers where the slider is filled: in the middle in dark,
+                    // on the upper or left edge in light, where it is read against the panel.
                     'before:absolute before:bg-slider-line forced-colors:before:bg-[CanvasText]',
-                    'data-[orientation=horizontal]:before:inset-x-0 data-[orientation=horizontal]:before:top-px data-[orientation=horizontal]:before:h-px',
-                    'data-[orientation=vertical]:before:inset-y-0 data-[orientation=vertical]:before:left-px data-[orientation=vertical]:before:w-px',
+                    'data-[orientation=horizontal]:before:inset-x-0 data-[orientation=horizontal]:before:top-(--slider-line-edge) data-[orientation=horizontal]:before:h-px',
+                    'data-[orientation=vertical]:before:inset-y-0 data-[orientation=vertical]:before:left-(--slider-line-edge) data-[orientation=vertical]:before:w-px',
                     trackClassName
                 )}
             >
