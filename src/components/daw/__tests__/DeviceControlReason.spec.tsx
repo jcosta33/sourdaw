@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
@@ -332,5 +332,82 @@ describe('DeviceControlReason', () => {
         expect(knee).not.toHaveAttribute('aria-disabled');
         fireEvent.keyDown(knee, { key: 'ArrowUp' });
         expect(onChange).toHaveBeenCalledWith(6.5, false);
+    });
+
+    // A browser scrolls a control into view as it focuses it, and sends the scroll event with the next frame.
+    describe('around the scroll that focusing causes', () => {
+        const nextFrame = () => act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+
+        function focusKnobInPanel({ isRefused = true } = {}) {
+            render(
+                <div data-testid="panel">
+                    <DeviceControlReason reason={REASON}>
+                        {(reasonId) => (
+                            <DeviceKnob
+                                size="panel-lg"
+                                name="Knee"
+                                valueText="+6.0 dB"
+                                value={6}
+                                min={0}
+                                max={30}
+                                step={0.5}
+                                dimmed
+                                disabled={isRefused}
+                                aria-describedby={reasonId}
+                                onChange={() => {}}
+                            />
+                        )}
+                    </DeviceControlReason>
+                </div>,
+                { wrapper: TooltipProvider }
+            );
+            const knee = screen.getByRole('slider', { name: 'Knee' });
+
+            act(() => knee.focus());
+            expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+
+            return { knee, scrollPanel: () => fireEvent.scroll(screen.getByTestId('panel')) };
+        }
+
+        it('keeps the reason through a scroll before the next frame', () => {
+            const { scrollPanel } = focusKnobInPanel();
+
+            scrollPanel();
+
+            expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+        });
+
+        it('closes on a scroll after that frame', async () => {
+            const { scrollPanel } = focusKnobInPanel();
+            await nextFrame();
+
+            scrollPanel();
+
+            expect(screen.queryByRole('tooltip')).toBeNull();
+        });
+
+        it('closes on blur before that frame', () => {
+            const { knee } = focusKnobInPanel();
+
+            act(() => knee.blur());
+
+            expect(screen.queryByRole('tooltip')).toBeNull();
+        });
+
+        it('closes on Escape before that frame', () => {
+            const { knee } = focusKnobInPanel();
+
+            fireEvent.keyDown(knee, { key: 'Escape' });
+
+            expect(screen.queryByRole('tooltip')).toBeNull();
+        });
+
+        it('closes on a press before that frame of a knob that can still be set', () => {
+            const { knee } = focusKnobInPanel({ isRefused: false });
+
+            press(knee);
+
+            expect(screen.queryByRole('tooltip')).toBeNull();
+        });
     });
 });
