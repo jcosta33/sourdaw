@@ -631,8 +631,8 @@ async function failFreeze(app: FrameLocator, trackName: string, failed: boolean)
                         ? {
                               ...track,
                               freezeState: hasFailed
-                                  ? { status: 'error', errorMessage: 'Disk full' }
-                                  : { status: 'unfrozen' },
+                                  ? { status: 'error' as const, errorMessage: 'Disk full' }
+                                  : { status: 'unfrozen' as const },
                           }
                         : track
                 ),
