@@ -196,8 +196,7 @@
        runs this far in from the slot's upper or left edge. */
     --slider-line-edge: 1px;
     --color-slider-slot: #030303;
-    /* Equals `--color-choice-edge`; one can point to the other once both are on main. */
-    --color-slider-line: #76716c;
+    --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #6bb3b4;
     --color-control-fill-peach: rgba(201, 160, 122, 0.92);
     --color-control-fill-lavender: rgba(170, 135, 200, 0.95);
@@ -516,7 +515,7 @@
     --color-control-rail-edge: #6b625a;
     --slider-line-edge: 0px;
     --color-slider-slot: #8f877d;
-    --color-slider-line: #776e66;
+    --color-slider-line: var(--color-choice-edge);
     --color-control-fill-patina: #085457;
     --color-control-fill-peach: #642d08;
     --color-control-fill-lavender: #472d78;
