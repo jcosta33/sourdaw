@@ -2973,6 +2973,18 @@ describe('ExportDialog', () => {
         expect(bar.closest('.h-10')).not.toBeNull();
     });
 
+    // A caller's shadow replaces the key's own, and in light the pressed gradient equals the resting one.
+    it('leaves the Export key its own shadow, so a press shows', () => {
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        const shadows = screen
+            .getByTestId('export-start')
+            .className.split(' ')
+            .filter((name) => /(^|:)shadow-/u.test(name));
+
+        expect(shadows).toEqual([]);
+    });
+
     it('surfaces a native destination error without rendering and allows retry', async () => {
         mocks.selectNativeAudioExportFile.mockRejectedValueOnce(new Error('Permission denied'));
 

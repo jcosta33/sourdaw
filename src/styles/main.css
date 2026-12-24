@@ -495,12 +495,16 @@
             transparent 0.5px 1.5px,
             rgb(79 38 9 / 0.06) 1.5px 2px
         ),
-        linear-gradient(180deg, var(--color-brass-top), var(--color-primary));
-    border: 1px solid rgb(50 22 2 / 0.6);
-    --tw-shadow: inset 0 1px 3px rgb(36 14 0 / 0.75), 0 1px 0 var(--color-light-edge);
+        linear-gradient(180deg, var(--color-brass-top), var(--color-brass-bottom));
+    --tw-shadow:
+        inset 0 1.5px 0.5px rgb(44 16 0 / 0.7), inset 0 0 0 0.5px rgb(50 22 2 / 0.7), 0 0.5px 0 rgb(255 238 214 / 0.03);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the ring, and the key still needs an edge there. */
+    @media (forced-colors: active) {
+        border: 1px solid ButtonBorder;
+    }
 }
 
 /* Brass under the pointer: the same metal, both stops lifted. */
@@ -512,11 +516,7 @@
             transparent 0.5px 1.5px,
             rgb(79 38 9 / 0.06) 1.5px 2px
         ),
-        linear-gradient(
-            180deg,
-            color-mix(in srgb, var(--color-brass-top), white 7%),
-            color-mix(in srgb, var(--color-primary), white 7%)
-        );
+        linear-gradient(180deg, var(--color-brass-hover-top), var(--color-brass-hover-bottom));
 }
 
 @utility daw-brass-pressed {
@@ -528,11 +528,12 @@
             rgb(79 38 9 / 0.06) 1.5px 2px
         ),
         linear-gradient(180deg, var(--color-brass-pressed-top), var(--color-brass-pressed-bottom));
-    --tw-shadow: inset 0 2px 4px rgb(36 14 0 / 0.85), 0 1px 0 var(--color-light-edge);
+    --tw-shadow:
+        inset 0 2px 0.5px rgb(36 12 0 / 0.8), inset 0 0 0 0.5px rgb(50 22 2 / 0.7), 0 0.5px 0 rgb(255 238 214 / 0.03);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-    /* The shorthand, as in `daw-brass`: `border-color` would sort this under the `bg-*` classes. */
+    /* The shorthand: `border-color` would sort this under the `bg-*` classes. */
     @media (forced-colors: active) {
         border: 1px solid Highlight;
         border-bottom: 3px solid Highlight;

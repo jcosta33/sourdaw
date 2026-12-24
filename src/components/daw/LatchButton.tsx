@@ -48,12 +48,9 @@ function lampClassName(
     if (variant === 'record' && (tall || size === 'icon')) {
         return '';
     }
-    // The strip latches carry a line in their colour, whether or not they announce a pressed state.
-    if (variant !== 'lit') {
+    // Strip latches and small keys carry a line, whether or not they announce a pressed state.
+    if (variant !== 'lit' || small) {
         return active ? 'daw-lamp-line' : '';
-    }
-    if (small) {
-        return 'aria-pressed:daw-lamp-line';
     }
     return tall ? 'daw-lamp-over' : 'daw-lamp';
 }
@@ -115,7 +112,7 @@ export function LatchButton({
 
                 // Hardware layout size
                 sizeStyles[size],
-                variant !== 'primary' && KEY_PADDING[size],
+                KEY_PADDING[size],
                 keyClassName,
 
                 className

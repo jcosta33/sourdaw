@@ -15,13 +15,15 @@ const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const QUIET_KEY = `text-text-secondary hover:text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
-/** A key too small for a lamp dot carries the line while it is on. */
+/** A key with no room for a lamp dot beside its icon carries the line while it is on. */
 const ON_LINE =
     'aria-pressed:daw-lamp-line [&[role=switch][aria-checked=true]]:daw-lamp-line [&[role=checkbox][aria-checked=true]]:daw-lamp-line';
 
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
+/** The variants drawn with no border, the brass key among them. */
+const FLAT_VARIANTS = [...KEY_VARIANTS, 'primary'] as const;
 /** The variants that can be on or off, so can carry a lamp. The brass main key never does. */
 const LAMP_VARIANTS = [...KEY_VARIANTS, 'ghost'] as const;
 
@@ -32,7 +34,7 @@ const buttonVariants = cva(
             variant: {
                 default: NEUTRAL_KEY,
                 primary:
-                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed disabled:border-border-soft disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100 disabled:shadow-none',
+                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed enabled:aria-pressed:daw-brass-pressed disabled:daw-flush disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100',
                 destructive: DANGER_KEY,
                 outline: QUIET_KEY,
                 secondary: NEUTRAL_KEY,
@@ -61,14 +63,14 @@ const buttonVariants = cva(
             },
         },
         compoundVariants: [
-            // These two draw a border, which takes one of the 14 pixels at each side.
-            { variant: ['primary', 'ghost'], size: 'default', class: 'px-[13px]' },
-            { variant: [...KEY_VARIANTS], size: 'xs', class: 'px-[7px]' },
-            { variant: [...KEY_VARIANTS], size: 'sm', class: 'px-[9px]' },
-            { variant: [...KEY_VARIANTS], size: 'lg', class: 'px-[25px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'lg', 'icon-wide'], class: 'daw-lamp' },
+            // Ghost draws a border, which takes one of the 14 pixels at each side.
+            { variant: 'ghost', size: 'default', class: 'px-[13px]' },
+            { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
+            { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
+            { variant: [...FLAT_VARIANTS], size: 'lg', class: 'px-[25px]' },
+            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'lg'], class: 'daw-lamp' },
             { variant: [...LAMP_VARIANTS], size: ['icon', 'icon-lg'], class: 'daw-lamp-over' },
-            { variant: [...LAMP_VARIANTS], size: ['icon-xs', 'icon-sm'], class: ON_LINE },
+            { variant: [...LAMP_VARIANTS], size: ['icon-xs', 'icon-sm', 'icon-wide'], class: ON_LINE },
         ],
         defaultVariants: {
             variant: 'default',

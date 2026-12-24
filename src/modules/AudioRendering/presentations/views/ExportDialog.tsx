@@ -1142,7 +1142,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         isExportActive()
                     }
                     aria-describedby={browserExportDescriptionId}
-                    className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
                     <Flame className="mr-1.5 size-3.5 opacity-80" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}

@@ -196,9 +196,12 @@
        stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
     --color-key-bottom: #141312;
     --color-key-hover-bottom: #1b1a18;
-    --color-brass-top: #b5833f;
-    --color-brass-pressed-top: #a37535;
-    --color-brass-pressed-bottom: #c08f4c;
+    --color-brass-top: #b96f30;
+    --color-brass-bottom: #cf7f39;
+    --color-brass-hover-top: #c27838;
+    --color-brass-hover-bottom: #d88943;
+    --color-brass-pressed-top: #af692d;
+    --color-brass-pressed-bottom: #be7332;
     --color-cap-low: #2a2622;
     --color-cap-mid: #3b352f;
     --color-cap-high: #6a6056;
@@ -276,7 +279,7 @@
     --color-popover: var(--surface-overlay);
     --color-popover-foreground: var(--color-text-primary);
     --color-primary: #cf9d58;
-    --color-primary-foreground: #160a00;
+    --color-primary-foreground: #0f0600;
     --color-secondary: var(--surface-raised);
     --color-secondary-foreground: var(--color-text-primary);
     --color-muted: var(--surface-deep);
@@ -487,7 +490,12 @@
 
     --color-key-bottom: #e9e4dc;
     --color-key-hover-bottom: #f2ede6;
-    --color-brass-pressed-bottom: #b5833f;
+    --color-brass-top: #b5682a;
+    --color-brass-bottom: #c67630;
+    --color-brass-hover-top: #be7031;
+    --color-brass-hover-bottom: #cf8039;
+    --color-brass-pressed-top: #b5682a;
+    --color-brass-pressed-bottom: #c67630;
     --color-cap-low: #b3a899;
     --color-cap-mid: #c9bfb1;
     --color-cap-high: #e4dccf;
