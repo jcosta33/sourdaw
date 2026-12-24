@@ -56,6 +56,14 @@ describe('GlutenLevelDot', () => {
         expect(dot()).toHaveAttribute('cy', '271.5');
     });
 
+    it('takes the highlight colour under forced colours', () => {
+        const dot = renderDot();
+
+        meter(0);
+
+        expect(dot()).toHaveClass('forced-colors:fill-[Highlight]');
+    });
+
     it('stays at the edge of the curve for an input above 0 dB', () => {
         const dot = renderDot();
 

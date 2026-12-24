@@ -1,6 +1,7 @@
 import { type ReactElement, type ReactNode } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import {
     CURVE_MAX_DB,
@@ -29,7 +30,9 @@ const GRID_PATH = [1, 2, 3, 4]
 
 const LEVEL_TICKS = [-48, -36, -24];
 const LABEL_CLASS_NAME =
-    'fill-screen-label stroke-screen font-display text-[11px] [paint-order:stroke] [stroke-width:5px]';
+    'fill-screen-label stroke-screen font-display text-[11px] [paint-order:stroke] [stroke-width:5px] forced-colors:fill-[CanvasText] forced-colors:stroke-[Canvas]';
+// SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
+const GUIDE_FORCED_CLASS_NAME = 'forced-colors:stroke-[GrayText]';
 
 function curvePath(settings: GlutenCurveSettings): string {
     const makeupDb = glutenMakeupDb(settings);
@@ -46,18 +49,24 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
 
     return (
         <>
-            <path d={GRID_PATH} fill="none" className="stroke-screen-grid" />
             <path
+                data-slot="curve-grid"
+                d={GRID_PATH}
+                fill="none"
+                className={cn('stroke-screen-grid', GUIDE_FORCED_CLASS_NAME)}
+            />
+            <path
+                data-slot="curve-reference"
                 d={`M0 ${CURVE_SIZE}L${CURVE_SIZE} 0`}
                 fill="none"
                 strokeDasharray="2 5"
-                className="stroke-screen-reference"
+                className={cn('stroke-screen-reference', GUIDE_FORCED_CLASS_NAME)}
             />
             <path
                 data-slot="curve-fill"
                 d={`${line}L${CURVE_SIZE} 0L0 ${CURVE_SIZE}Z`}
                 fillOpacity={0.13}
-                className="fill-device-gluten"
+                className="fill-device-gluten forced-colors:fill-none"
             />
             <path
                 data-slot="curve-threshold"
@@ -65,7 +74,7 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
                 fill="none"
                 strokeDasharray="3 4"
                 strokeOpacity={0.45}
-                className="stroke-device-gluten"
+                className={cn('stroke-device-gluten forced-colors:[stroke-opacity:1]', GUIDE_FORCED_CLASS_NAME)}
             />
             <path
                 data-slot="curve-line"
@@ -73,7 +82,7 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
                 fill="none"
                 strokeWidth={2.2}
                 strokeLinejoin="round"
-                className="stroke-device-gluten"
+                className="stroke-device-gluten forced-colors:stroke-[CanvasText]"
             />
         </>
     );
@@ -99,7 +108,7 @@ export const GlutenCurve = ({ settings, onThresholdChange, children }: GlutenCur
     const dragHandlers = useThresholdDrag(settings.threshold, onThresholdChange);
 
     return (
-        <div className="daw-screen aspect-square w-full overflow-hidden rounded-[3px]">
+        <div className={cn('daw-screen aspect-square w-full overflow-hidden rounded-[3px]', FORCED_EDGE_CLASS_NAME)}>
             <svg
                 viewBox={`0 0 ${CURVE_SIZE} ${CURVE_SIZE}`}
                 role="img"

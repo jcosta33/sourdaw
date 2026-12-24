@@ -31,7 +31,7 @@ export const GlutenLevelDot = ({
             cx={curveX(level)}
             cy={curveY(glutenOutputDb(level, settings))}
             r={5}
-            className="fill-lit"
+            className="fill-lit forced-colors:fill-[Highlight]"
         />
     );
 };

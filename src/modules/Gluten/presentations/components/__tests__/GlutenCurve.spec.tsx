@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { type GlutenCurveSettings } from '../../helpers/glutenTransferCurve';
 import { GlutenCurve } from '../GlutenCurve';
@@ -42,6 +44,28 @@ describe('GlutenCurve', () => {
             '−36',
             '−24',
         ]);
+    });
+
+    // SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
+    it('takes system colours under forced colours', () => {
+        const { container } = renderCurve();
+        const mark = (slot: string): Element | null => container.querySelector(`[data-slot="${slot}"]`);
+
+        const screenBox = screen.getByRole('img', { name: 'Gluten compressor transfer curve' }).parentElement;
+        expect(screenBox).toHaveClass('daw-screen', ...FORCED_EDGE_CLASS_NAME.split(' '));
+        for (const label of container.querySelectorAll('text')) {
+            expect(label).toHaveClass('forced-colors:fill-[CanvasText]', 'forced-colors:stroke-[Canvas]');
+        }
+        expect(mark('curve-line')).toHaveClass('forced-colors:stroke-[CanvasText]');
+        expect(mark('curve-fill')).toHaveClass('forced-colors:fill-none');
+        expect(mark('curve-grid')).toHaveClass('forced-colors:stroke-[GrayText]');
+        expect(mark('curve-reference')).toHaveClass('forced-colors:stroke-[GrayText]');
+        expect(mark('curve-reference')).toHaveAttribute('stroke-dasharray', '2 5');
+        expect(mark('curve-threshold')).toHaveClass(
+            'forced-colors:stroke-[GrayText]',
+            'forced-colors:[stroke-opacity:1]'
+        );
+        expect(mark('curve-threshold')).toHaveAttribute('stroke-dasharray', '3 4');
     });
 
     it('draws the curve of the settings and the line at its threshold', () => {
