@@ -308,6 +308,14 @@ for (const theme of THEMES) {
                 ).toBeLessThan(480);
             }
 
+            // Read the tiles the page renders, so an extra or renamed tile fails rather than being skipped.
+            const renderedTileIds = await dialog.evaluate((dialogElement) =>
+                Array.from(dialogElement.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
+                    (tile) => tile.dataset.testid ?? ''
+                )
+            );
+            expect(renderedTileIds).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
+
             const tiles = await readFormatGeometry(dialog, FORMATS);
             expect(tiles.map((tile) => tile.id)).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
 

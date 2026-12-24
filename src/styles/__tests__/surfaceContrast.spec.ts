@@ -46,10 +46,15 @@ describe('gradient surfaces', () => {
         );
     });
 
+    // The inset surface's tint is transparent in the light theme by design; no other surface may be.
+    const expectedTransparentTokens: Record<string, readonly string[]> = {
+        'daw-inset-surface': ['--inset-tint-top', '--inset-tint-bottom'],
+    };
+
     it.each(THEMES.flatMap((theme) => textBearingGradientSurfaces.map((surface) => ({ theme, surface }))))(
         'keeps every text level at 4.5:1 or better on the $theme $surface backdrop',
         ({ theme, surface }) => {
-            for (const backdrop of surfaceBackdrops(theme, surface)) {
+            for (const backdrop of surfaceBackdrops(theme, surface, expectedTransparentTokens[surface])) {
                 for (const text of textLevels) {
                     const ratio = contrastRatio(readThemeToken(theme, text), backdrop);
                     expect(ratio, `${text} on ${backdrop}`).toBeGreaterThanOrEqual(4.5);
