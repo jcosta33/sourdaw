@@ -249,7 +249,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
             'inset 0 0 0 1.5px #a86843, inset 0 2px 1px 1px rgba(48, 30, 16, 0.28), 0 1.5px 1.5px rgba(48, 40, 32, 0.5)',
     },
     { name: '--color-fader-slot', darkValue: '#040303', lightValue: '#6d655c' },
-    { name: '--color-fader-mark', darkValue: '#d9c7ac', lightValue: '#3a3029' },
+    { name: '--color-fader-mark', darkValue: '#8f8373', lightValue: '#3a3029' },
     { name: '--color-fader-tick', darkValue: 'rgba(255, 238, 214, 0.2)', lightValue: 'rgba(48, 42, 36, 0.38)' },
     { name: '--color-fader-cap-line', darkValue: '#6bb3b4', lightValue: '#a4dcdc' },
     { name: '--color-fader-cap-side', darkValue: 'rgba(0, 0, 0, 0.65)', lightValue: 'rgba(48, 24, 10, 0.5)' },

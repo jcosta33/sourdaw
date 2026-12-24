@@ -267,7 +267,7 @@
     --shadow-knob-cap: inset 0 0 0 1.5px #8a5536, inset 0 2px 1px 1px rgba(0, 0, 0, 0.55), 0 1.5px 1.5px #000000;
     /* The fader: a slot, marks either side of it, and a copper cap with a line, lit from above. */
     --color-fader-slot: #040303;
-    --color-fader-mark: #d9c7ac;
+    --color-fader-mark: #8f8373;
     --color-fader-tick: rgba(255, 238, 214, 0.2);
     --color-fader-cap-line: #6bb3b4;
     --color-fader-cap-side: rgba(0, 0, 0, 0.65);
