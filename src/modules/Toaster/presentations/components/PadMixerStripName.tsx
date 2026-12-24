@@ -2,6 +2,8 @@ import { type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 
+import { PadName } from './PadName';
+
 type PadMixerStripNameProps = {
     name: string;
     selected: boolean;
@@ -15,13 +17,15 @@ export const PadMixerStripName = ({ name, selected, describedBy, onSelect }: Pad
     // The mark of the chosen row in the Pattern view. Its fill stands 1px inside the strip and reaches 2px
     // up into the gap under M and S, which the negative margin gives back, so no name moves.
     const className = cn(
-        '-mt-0.5 flex h-[42px] w-[calc(100%-2px)] shrink-0 items-start justify-center rounded-micro px-px pt-0.5 text-center text-[11px] leading-[13px]',
+        '-mt-0.5 flex h-[42px] w-[calc(100%-2px)] shrink-0 items-start justify-center rounded-micro pt-0.5 text-center text-[11px] leading-[13px]',
         selected ? 'bg-choice-fill font-[450] text-choice' : 'text-text-tertiary'
     );
-    // Three lines, breaking between words. A word wider than the strip is hyphenated, or broken where it
-    // falls if the system has no dictionary. Short words stay whole.
+    // Three lines, breaking between words; only a word wider than the strip is broken inside. The letters
+    // stand a little closer than elsewhere, which keeps the longest single words whole.
     const text = (
-        <span className="line-clamp-3 min-w-0 wrap-break-word hyphens-auto [hyphenate-limit-chars:6_3_3]">{name}</span>
+        <span className="line-clamp-3 min-w-0 tracking-[-0.32px] wrap-break-word">
+            <PadName name={name} />
+        </span>
     );
 
     if (!onSelect) {
@@ -36,6 +40,8 @@ export const PadMixerStripName = ({ name, selected, describedBy, onSelect }: Pad
             type="button"
             data-strip-name=""
             title={name}
+            // A browser would read the `<wbr>` of `PadName` as a space.
+            aria-label={name}
             aria-pressed={selected}
             aria-describedby={describedBy}
             onClick={onSelect}
