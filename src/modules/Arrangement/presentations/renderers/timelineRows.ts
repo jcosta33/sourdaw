@@ -95,6 +95,18 @@ export function takeLinePixels(selected: boolean, dpr: number): number {
 
 export const AUTOMATION_LINE_CSS_PX = 2;
 
+/** The palette ink a clip row is filled with, which also cuts a covering clip from the one under it. */
+export type RowGround = 'lane' | 'folderLane' | 'folderRow';
+
+export const VARIATION_ROW_GROUND: RowGround = 'folderRow';
+
+export function trackRowGround(kind: TrackRenderModel['kind']): RowGround {
+    return kind === 'folder' ? 'folderLane' : 'lane';
+}
+
+/** A clip narrower than this takes no cut down its right side. */
+const MIN_RIGHT_CUT_CLIP_CSS_PX = 4;
+
 /** Beats that differ by less than this are one beat. */
 const SAME_BEAT = 1e-9;
 /** Keeps a position that is meant to lie on a half pixel from rounding either way with float noise. */
@@ -110,9 +122,11 @@ export type ClipStacking = {
     coveredBy: readonly BeatSpan[];
     /** Another clip of the row reaches past its end, so no gap belongs there. */
     endCovered: boolean;
+    /** It lies on an earlier-drawn clip that reaches past its end. */
+    endOverEarlier: boolean;
 };
 
-type ClipPile = { covers: BeatSpan[]; coveredBy: BeatSpan[]; endCovered: boolean };
+type ClipPile = { covers: BeatSpan[]; coveredBy: BeatSpan[]; endCovered: boolean; endOverEarlier: boolean };
 
 /** By a row's clips in drawing order; a clip that meets no other has none. */
 export type RowStacking = readonly (ClipStacking | undefined)[];
@@ -149,7 +163,8 @@ function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
     inTimeOrder.sort((one, other) => one.clip.startBeat - other.clip.startBeat);
 
     const piles = new Array<ClipPile | undefined>(clips.length);
-    const pileOf = (index: number): ClipPile => (piles[index] ??= { covers: [], coveredBy: [], endCovered: false });
+    const pileOf = (index: number): ClipPile =>
+        (piles[index] ??= { covers: [], coveredBy: [], endCovered: false, endOverEarlier: false });
     let reaching: typeof inTimeOrder = [];
     let stacked = false;
 
@@ -166,9 +181,11 @@ function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
             addSpan(pileOf(Math.min(index, other)).coveredBy, clip.startBeat, end);
             if (earlier.endBeat > clip.endBeat + SAME_BEAT) {
                 pileOf(index).endCovered = true;
+                pileOf(index).endOverEarlier ||= index > other;
             }
             if (clip.endBeat > earlier.endBeat + SAME_BEAT) {
                 pileOf(other).endCovered = true;
+                pileOf(other).endOverEarlier ||= other > index;
             }
         }
         reaching.push(placed);
@@ -202,8 +219,8 @@ function beatPixel(beat: number, { viewportStartBeat, pixelsPerBeat, dpr }: Devi
     return Math.round((beat - viewportStartBeat) * pixelsPerBeat * dpr + PIXEL_NOISE);
 }
 
-/** The space left at a clip's end, in device px. */
-function clipGapPixels(dpr: number): number {
+/** The space left at a clip's end, and the width of a cut down a covering clip's side, in device px. */
+export function clipGapPixels(dpr: number): number {
     return Math.max(1, Math.round(CLIP_GAP_CSS_PX * dpr));
 }
 
@@ -219,6 +236,20 @@ export function drawnClipLeft(startBeat: number, view: DeviceView): number {
 export function drawnClipRight({ startBeat, endBeat }: BeatSpan, view: DeviceView, endCovered: boolean): number {
     const end = beatPixel(endBeat, view) - (endCovered ? 0 : clipGapPixels(view.dpr));
     return Math.max(beatPixel(startBeat, view) + Math.ceil(view.dpr), end);
+}
+
+/**
+ * A cut is a line in the row's ground just inside a clip's side, where that side lies on an
+ * earlier-drawn clip. Its left side does when the cover starts with the clip.
+ */
+export function cutsLeftSide(clip: BeatSpan, stacking: ClipStacking | undefined): boolean {
+    const cover = stacking?.covers[0];
+    return cover !== undefined && cover.startBeat <= clip.startBeat + SAME_BEAT;
+}
+
+/** Whether a clip drawn `width` device px wide takes a cut down its right side. */
+export function cutsRightSide(stacking: ClipStacking | undefined, width: number, dpr: number): boolean {
+    return (stacking?.endOverEarlier ?? false) && width >= MIN_RIGHT_CUT_CLIP_CSS_PX * dpr;
 }
 
 /**

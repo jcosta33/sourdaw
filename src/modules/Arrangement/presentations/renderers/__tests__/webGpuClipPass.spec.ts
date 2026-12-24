@@ -62,7 +62,7 @@ describe('createWebGpuClipPass', () => {
 
         pass.drawClip(
             clip,
-            { color: CLIP_COLOR, muted: false, top: 40, height: 80 },
+            { color: CLIP_COLOR, muted: false, ground: 'lane', top: 40, height: 80 },
             {
                 used: { notes: 0, waveform: 0, hints: 0 },
                 allowed: null,

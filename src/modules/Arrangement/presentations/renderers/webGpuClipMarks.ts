@@ -14,10 +14,23 @@ import {
     thinMarkPixels,
 } from './clipAppearance';
 import { computeClipLabelLayout } from './clipLabel';
+import { clipGapPixels } from './timelineRows';
 import { dashedColumn } from './webGpuClipBody';
 import { type ClipPass, type DrawnClip, type TimelineLabel } from './webGpuClipPassTypes';
 
 const LOOP_ARC_SEGMENTS = 8;
+
+/** The cuts down a clip's sides, opaque however faded the clip is. */
+export function drawSideCuts({ batch, dpr }: ClipPass, { box, ground, cutLeft, cutRight }: DrawnClip): void {
+    const cut = clipGapPixels(dpr);
+    batch.ink(ground.rgba);
+    if (cutLeft) {
+        batch.rect(box.left, box.top, box.left + cut, box.bottom);
+    }
+    if (cutRight) {
+        batch.rect(box.right - cut, box.top, box.right, box.bottom);
+    }
+}
 
 /** Queue the clip's name and give where its text ends, in device px, or null when it is not drawn. */
 export function addName(

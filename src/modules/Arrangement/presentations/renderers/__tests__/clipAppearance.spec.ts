@@ -85,7 +85,7 @@ function paintsOf(clip: ClipRenderModel, model: TimelineRenderModel, trackMuted:
         measureText: () => ({ width: 10 }),
     };
     const canvas = { ctx: ctx as unknown as CanvasRenderingContext2D, model };
-    drawClip(canvas, clip, { trackY: 0, trackHeight: rowHeight, trackMuted });
+    drawClip(canvas, clip, { trackY: 0, trackHeight: rowHeight, trackMuted, ground: 'lane' });
     return paints;
 }
 

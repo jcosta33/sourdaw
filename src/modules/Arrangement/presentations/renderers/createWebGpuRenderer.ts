@@ -23,6 +23,9 @@ import {
     TAKE_FILL_ALPHA,
     TAKE_LINE,
     TAKE_NAME_INK,
+    type RowGround,
+    trackRowGround,
+    VARIATION_ROW_GROUND,
     takeBox,
     takeLinePixels,
     takeNameShows,
@@ -40,6 +43,7 @@ import {
 
 type ClipRow = Pick<TrackRenderModel, 'color' | 'muted'> & {
     clips: readonly ClipRenderModel[];
+    ground: RowGround;
     top: number;
     height: number;
 };
@@ -50,13 +54,14 @@ function* getClipRows(model: TimelineRenderModel, dpr: number, viewportHeight: n
         const height = track.height * dpr;
         const { color, muted } = track;
         if (top + height > 0 && top < viewportHeight) {
-            yield { top, height, color, muted, clips: drawOrderClips(track) };
+            yield { top, height, color, muted, ground: trackRowGround(track.kind), clips: drawOrderClips(track) };
         }
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneHeight = VARIATION_LANE_HEIGHT * dpr;
             const laneTop = top + height + index * laneHeight;
             if (laneTop + laneHeight > 0 && laneTop < viewportHeight) {
-                yield { top: laneTop, height: laneHeight, color, muted, clips: lane.clips };
+                const ground = VARIATION_ROW_GROUND;
+                yield { top: laneTop, height: laneHeight, color, muted, ground, clips: lane.clips };
             }
         }
         top += getRenderedTrackExtent(track) * dpr;
@@ -149,12 +154,11 @@ function drawRows(
             top += extent;
             continue;
         }
-        const isFolder = track.kind === 'folder';
         const bottom = top + rowHeight;
         const topCss = top / dpr;
         const widthCss = width / dpr;
 
-        batch.ink(isFolder ? palette.folderLane.rgba : palette.lane.rgba);
+        batch.ink(palette[trackRowGround(track.kind)].rgba);
         batch.rect(0, top, width, bottom);
         batch.ink(palette.rowLine.rgba);
         batch.rect(0, bottom - thinMarkPixels(dpr), width, bottom);
@@ -173,7 +177,7 @@ function drawRows(
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneTop = bottom + index * VARIATION_LANE_HEIGHT * dpr;
             const laneBottom = laneTop + VARIATION_LANE_HEIGHT * dpr;
-            batch.ink(palette.folderRow.rgba);
+            batch.ink(palette[VARIATION_ROW_GROUND].rgba);
             batch.rect(0, laneTop, width, laneBottom);
             batch.ink(palette.rowLine.rgba);
             batch.rect(0, laneBottom - thinMarkPixels(dpr), width, laneBottom);

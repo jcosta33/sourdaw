@@ -396,6 +396,27 @@ describe('createCanvasRenderer', () => {
         ]);
     });
 
+    it('hands each clip the ground of its row, which its cuts are drawn in', () => {
+        const clip = createTestClip({ id: 'main' });
+        const folder = createTestTrack({ id: 'f', index: 0, kind: 'folder', clips: [clip] });
+        const track = createTestTrack({
+            id: 't',
+            index: 1,
+            clips: [createTestClip({ id: 'plain' })],
+            variationLanes: [{ id: 'v', name: 'V', clips: [createTestClip({ id: 'varied' })] }],
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [folder, track] }));
+
+        expect(mocks.drawClip.mock.calls.map((call) => [call[1].id, call[2].ground])).toEqual([
+            ['main', 'folderLane'],
+            ['plain', 'lane'],
+            ['varied', 'folderRow'],
+        ]);
+    });
+
     it('draws a clip that lies on a folder row', () => {
         const clip = createTestClip({ id: 'on-folder', startBeat: 2, endBeat: 6 });
         const folder = createTestTrack({ id: 'f0', index: 0, kind: 'folder', clips: [clip] });
@@ -461,7 +482,7 @@ describe('createCanvasRenderer', () => {
         expect(mocks.drawClip).toHaveBeenCalledWith(
             expect.objectContaining({ ctx, model }),
             onscreenClip,
-            { trackY: 0, trackHeight: 40, trackMuted: false },
+            { trackY: 0, trackHeight: 40, trackMuted: false, ground: 'lane' },
             undefined
         );
         const { comp } = readTimelinePalette();

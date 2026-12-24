@@ -3,8 +3,8 @@
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipFade } from './clipAppearance';
-import { type BeatSpan, type DeviceView } from './timelineRows';
-import { type ClipInk, type TimelinePalette } from './timelinePalette';
+import { type BeatSpan, type DeviceView, type RowGround } from './timelineRows';
+import { type ClipInk, type TimelineInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
 /**
@@ -43,7 +43,7 @@ export type ClipPass = {
 };
 
 /** The track row a clip stands in, with its top and height in device px. */
-export type ClipPassRow = { color: string; muted: boolean; top: number; height: number };
+export type ClipPassRow = { color: string; muted: boolean; ground: RowGround; top: number; height: number };
 
 /** A clip's drawn box, and `from` and `to`: its start and end in time, which its content is placed by. */
 export type ClipBox = { left: number; right: number; top: number; bottom: number; from: number; to: number };
@@ -61,6 +61,10 @@ export type DrawnClip = {
     trackTop: number;
     trackHeight: number;
     covers: readonly BeatSpan[] | null;
+    /** The ink of the row under it, and the sides it is cut down in that ink. */
+    ground: TimelineInk;
+    cutLeft: boolean;
+    cutRight: boolean;
     fade: ClipFade;
     muted: boolean;
     selected: boolean;

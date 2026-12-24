@@ -29,7 +29,7 @@ import {
     SELECTION_RING_CSS_PX,
 } from './clipAppearance';
 import { drawMidiNotePreview, drawWaveformHint, drawWaveformPeaks } from './clipDrawingContent';
-import { drawClipLoopMarkers, drawFadeCurves } from './clipDrawingMarks';
+import { drawClipLoopMarkers, drawFadeCurves, drawSideCuts } from './clipDrawingMarks';
 import { type ClipCanvas, type ClipRow, type DrawnCanvasClip } from './clipDrawingTypes';
 import {
     CLIP_LABEL_FONT,
@@ -44,6 +44,8 @@ import {
     type BeatSpan,
     type ClipStacking,
     clipNameRoom,
+    cutsLeftSide,
+    cutsRightSide,
     type DeviceView,
     drawnClipLeft,
     drawnClipRight,
@@ -189,7 +191,7 @@ function fillCoveringBody(drawn: DrawnCanvasClip, covers: readonly BeatSpan[], t
 function layOutClip(
     { ctx, model }: ClipCanvas,
     clip: ClipRenderModel,
-    { trackY, trackHeight, trackMuted = false }: ClipRow,
+    { trackY, trackHeight, trackMuted = false, ground }: ClipRow,
     stacking: ClipStacking | undefined
 ): DrawnCanvasClip {
     const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
@@ -216,6 +218,9 @@ function layOutClip(
         muted,
         selected,
         covers: stacking && stacking.covers.length > 0 ? stacking.covers : null,
+        ground: palette[ground],
+        cutLeft: cutsLeftSide(clip, stacking),
+        cutRight: cutsRightSide(stacking, right - left, dpr),
         dpr,
         left,
         right,
@@ -242,6 +247,7 @@ function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
     } else {
         ctx.fill();
     }
+    drawSideCuts(drawn);
 
     ctx.globalAlpha = 1;
     ctx.lineDashOffset = -generatingDashShift(now);
@@ -333,6 +339,7 @@ function drawPlayingClip(drawn: DrawnCanvasClip): void {
     if (clip.type === 'audio') {
         drawFadeCurves(drawn);
     }
+    drawSideCuts(drawn);
 
     // The name ink carries the muted fade itself.
     ctx.globalAlpha = 1;

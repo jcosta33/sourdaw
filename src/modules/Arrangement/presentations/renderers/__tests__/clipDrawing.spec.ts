@@ -38,7 +38,7 @@ const drawClip = (
     now?: number,
     stacking?: ClipStacking
 ): void => {
-    drawClipInRow({ ctx, model }, clip, { trackY, trackHeight, trackMuted, now }, stacking);
+    drawClipInRow({ ctx, model }, clip, { trackY, trackHeight, trackMuted, now, ground: 'lane' }, stacking);
 };
 
 const create_test_audio_buffer = (sampleRate = 48_000, length = 96_000): AudioBuffer => {
@@ -1244,6 +1244,8 @@ describe('drawClip in a row of overlapping clips', () => {
         expect(over!.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([
             [100, 125, 0.55],
             [125, 199, 1],
+            // The cut down its left side.
+            [100, 101, 1],
         ]);
     });
 
@@ -1258,7 +1260,12 @@ describe('drawClip in a row of overlapping clips', () => {
 
         // The outer body is whole, the inner one see-through, with no gap inside the outer clip.
         expect(outer!.bodies).toEqual([]);
-        expect(inner!.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([[50, 100, 0.55]]);
+        // Then the cuts down both its sides.
+        expect(inner!.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([
+            [50, 100, 0.55],
+            [50, 51, 1],
+            [99, 100, 1],
+        ]);
     });
 
     it('covers each of three clips on one spot once', () => {
@@ -1266,7 +1273,10 @@ describe('drawClip in a row of overlapping clips', () => {
 
         expect(first!.bodies).toEqual([]);
         for (const later of [second!, third!]) {
-            expect(later.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([[0, 99, 0.55]]);
+            expect(later.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([
+                [0, 99, 0.55],
+                [0, 1, 1],
+            ]);
         }
     });
 
@@ -1293,6 +1303,215 @@ describe('drawClip in a row of overlapping clips', () => {
 
         // 12.5 px of room less the 6 px insets holds no 10 px glyph run.
         expect(under!.labels).toEqual([]);
+    });
+});
+
+describe('drawClip cuts down the sides of a covering clip', () => {
+    /** Every rect filled in the lane colour, in device px, and the order of what was painted. */
+    const recording_ctx = (dpr: number) => {
+        const cuts: [number, number][] = [];
+        const marks: string[] = [];
+        const alphas: number[] = [];
+        const heights: [number, number][] = [];
+        const ctx = {
+            globalAlpha: 1,
+            fillStyle: '' as unknown,
+            strokeStyle: '',
+            lineWidth: 1,
+            lineDashOffset: 0,
+            font: '',
+            beginPath: vi.fn(),
+            closePath: vi.fn(),
+            roundRect: vi.fn(),
+            rect: vi.fn(),
+            clip: vi.fn(),
+            fill: vi.fn(),
+            translate: vi.fn(),
+            setLineDash: vi.fn(),
+            arc: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn(),
+            save: vi.fn(),
+            restore: vi.fn(),
+            stroke: vi.fn(() => {
+                marks.push(ctx.strokeStyle === readTimelinePalette().lit.css ? 'ring' : 'stroke');
+            }),
+            fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
+                if (ctx.fillStyle === readTimelinePalette().lane.css) {
+                    cuts.push([x * dpr, w * dpr]);
+                    heights.push([y, h]);
+                    alphas.push(ctx.globalAlpha);
+                    marks.push('cut');
+                }
+            }),
+            createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+            measureText: vi.fn(() => ({ width: 10 })),
+            fillText: vi.fn(() => {
+                marks.push('name');
+            }),
+        };
+        return { ctx: ctx as unknown as CanvasRenderingContext2D, cuts, marks, alphas, heights };
+    };
+
+    const clip_at = (name: string, startBeat: number, endBeat: number, changes: Partial<ClipRenderModel> = {}) =>
+        create_audio_clip({ id: name, name, startBeat, endBeat, audioBufferId: undefined, ...changes });
+
+    /** The cuts of each clip of a 40 px row, as [left, width] in device px. */
+    const draw_row = (clips: ClipRenderModel[], model = create_test_model(), dpr = 1) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const stacking = getRowStacking(clips);
+        return clips.map((clip, index) => {
+            const recorded = recording_ctx(dpr);
+            drawClip(recorded.ctx, clip, model, 0, 40, false, 0, stacking?.[index]);
+            return recorded;
+        });
+    };
+
+    const rounded = (cuts: [number, number][]) => cuts.map((cut) => cut.map((value) => Math.round(value * 1e6) / 1e6));
+
+    beforeEach(() => {
+        mocks.getCachedAudioBuffer.mockReturnValue(null);
+        applyTimelineTestTokens();
+    });
+    afterEach(() => {
+        removeTimelineTestTokens();
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    });
+
+    it.each([
+        {
+            case: 'a short clip inside a long one',
+            spans: [
+                [0, 8],
+                [2, 4],
+            ],
+            cuts: [
+                [],
+                [
+                    [50, 1],
+                    [99, 1],
+                ],
+            ],
+        },
+        {
+            case: 'a crossing pair',
+            spans: [
+                [0, 5],
+                [4, 8],
+            ],
+            cuts: [[], [[100, 1]]],
+        },
+        {
+            case: 'neighbours',
+            spans: [
+                [0, 4],
+                [4, 8],
+            ],
+            cuts: [[], []],
+        },
+        {
+            case: 'three on one spot',
+            spans: [
+                [0, 4],
+                [0, 4],
+                [0, 4],
+            ],
+            cuts: [[], [[0, 1]], [[0, 1]]],
+        },
+        {
+            case: 'a clip ending with the one under it',
+            spans: [
+                [0, 4],
+                [2, 4],
+            ],
+            cuts: [[], [[50, 1]]],
+        },
+        {
+            case: 'a clip starting with the longer one under it',
+            spans: [
+                [0, 8],
+                [0, 4],
+            ],
+            cuts: [
+                [],
+                [
+                    [0, 1],
+                    [99, 1],
+                ],
+            ],
+        },
+        {
+            case: 'a longer clip drawn over a shorter one',
+            spans: [
+                [2, 4],
+                [0, 8],
+            ],
+            cuts: [[], []],
+        },
+    ])('cuts $case only over the clips drawn before', ({ spans, cuts }) => {
+        const clips = spans.map(([start, end], index) => clip_at(`c${index}`, start!, end!));
+
+        expect(draw_row(clips).map((drawn) => rounded(drawn.cuts))).toEqual(cuts);
+    });
+
+    it('cuts no right side from a clip under 4 CSS px wide', () => {
+        const [, narrow] = draw_row([clip_at('under', 0, 8), clip_at('narrow', 2, 2.12)]);
+        const [, wide] = draw_row([clip_at('under', 0, 8), clip_at('wide', 2, 2.16)]);
+
+        expect(rounded(narrow!.cuts)).toEqual([[50, 1]]);
+        expect(rounded(wide!.cuts)).toEqual([
+            [50, 1],
+            [53, 1],
+        ]);
+    });
+
+    it.each([
+        {
+            dpr: 1,
+            cuts: [
+                [37, 1],
+                [72, 1],
+            ],
+        },
+        {
+            dpr: 2,
+            cuts: [
+                [74, 2],
+                [145, 2],
+            ],
+        },
+    ])('lays each cut on whole device pixels inside the clip at ratio $dpr', ({ dpr, cuts }) => {
+        const model = create_test_model({ pixelsPerBeat: 27.3, viewportStartBeat: 0.013 });
+
+        const [, inner] = draw_row([clip_at('outer', 0, 8), clip_at('inner', 1.37, 2.7)], model, dpr);
+
+        expect(rounded(inner!.cuts)).toEqual(cuts);
+    });
+
+    it('cuts the full clip height, opaque on a muted or ghost clip', () => {
+        for (const changes of [{ muted: true }, { isGhost: true }]) {
+            const [, over] = draw_row([clip_at('a', 0, 8), clip_at('b', 2, 4, changes)]);
+
+            expect(over!.alphas).toEqual([1, 1]);
+            expect(over!.heights).toEqual([
+                [1, 37],
+                [1, 37],
+            ]);
+        }
+    });
+
+    it('lays the cut over the fades and under the name and the selection ring', () => {
+        const selected = create_test_model({ selectedClipIds: ['b'] });
+        const [, over] = draw_row([clip_at('a', 0, 5), clip_at('b', 4, 8, { fadeInBeats: 1 })], selected);
+
+        // The loading bars and the fade line are stroked first.
+        expect(over!.marks).toEqual(['stroke', 'stroke', 'cut', 'name', 'ring']);
+    });
+
+    it('takes the cut along on a generating clip', () => {
+        const [, over] = draw_row([clip_at('a', 0, 5), clip_at('b', 4, 8, { generating: true })]);
+
+        expect(rounded(over!.cuts)).toEqual([[100, 1]]);
     });
 });
 

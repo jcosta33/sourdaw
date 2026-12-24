@@ -2085,7 +2085,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
 
         // Canvas2D: clip beats 2..6 at 25 px/beat → x = 50, w = 100, inset 2.
         const canvasCtx = create_canvas_2d_stub();
-        drawClip({ ctx: canvasCtx, model: base }, clip, { trackY: 0, trackHeight: 48 });
+        drawClip({ ctx: canvasCtx, model: base }, clip, { trackY: 0, trackHeight: 48, ground: 'lane' });
         const canvasPeaksCall = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.at(-1)![0];
         // Only the waveform draws with lineTo here.
         const firstWaveformX = canvasCtx.lineTo.mock.calls[0]![0];
@@ -2143,7 +2143,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         const clip = { ...base.tracks[0]!.clips[0]!, audioOffsetBeats: -5, stretchRatio: 1 };
         mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer());
 
-        drawClip({ ctx: create_canvas_2d_stub(), model: base }, clip, { trackY: 0, trackHeight: 48 });
+        drawClip({ ctx: create_canvas_2d_stub(), model: base }, clip, { trackY: 0, trackHeight: 48, ground: 'lane' });
         const canvasReads = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.length;
 
         const canvas = document.createElement('canvas');
@@ -2174,7 +2174,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         };
 
         const ctx = create_canvas_2d_stub();
-        drawClip({ ctx, model }, clip, { trackY: 0, trackHeight: 48 });
+        drawClip({ ctx, model }, clip, { trackY: 0, trackHeight: 48, ground: 'lane' });
 
         const canvas = document.createElement('canvas');
         canvas.width = 400;
@@ -3962,6 +3962,191 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
 
         const hidden = await draw_row([clip_at('hidden', 2, 8), clip_at('cover', 1, 4)]);
         expect(hidden.handles.labelFillText.mock.calls.map((call) => call[0])).toEqual(['cover']);
+    });
+});
+
+describe('createWebGpuRenderer cuts down the sides of a covering clip', () => {
+    const clip_at = (name: string, startBeat: number, endBeat: number, changes: Partial<ClipRenderModel> = {}) =>
+        full_width_clip(name, { startBeat, endBeat, audioBufferId: undefined, ...changes });
+
+    afterEach(() => set_device_pixel_ratio(1));
+
+    const draw = async (track: TrackRenderModel, changes: Partial<TimelineRenderModel> = {}) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 160;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({ ...create_test_model(), tracks: [track], ...changes });
+        return decode_rects(handles, canvas);
+    };
+
+    const row_of = (clips: ClipRenderModel[], drawnClips?: ClipRenderModel[]): TrackRenderModel => ({
+        ...one_clip_track(0, 40, clips[0]!),
+        clips,
+        drawnClips,
+    });
+
+    /** The quads in this ground that stand the height of a clip body, as [left, width, alpha]. */
+    const cuts_in = (rects: DecodedRect[], dpr = 1, ground: Rgba = readTimelinePalette().lane.rgba) =>
+        rects_in(rects, ground)
+            .filter((rect) => rect.y1 === dpr && rect.y2 === 38 * dpr)
+            .map((rect) => [rect.x1, device_px(rect.x2 - rect.x1), rect.alpha]);
+
+    it.each([
+        {
+            case: 'a short clip inside a long one',
+            spans: [
+                [0, 8],
+                [2, 4],
+            ],
+            cuts: [
+                [50, 1, 1],
+                [99, 1, 1],
+            ],
+        },
+        {
+            case: 'a crossing pair',
+            spans: [
+                [0, 5],
+                [4, 8],
+            ],
+            cuts: [[100, 1, 1]],
+        },
+        {
+            case: 'neighbours',
+            spans: [
+                [0, 4],
+                [4, 8],
+            ],
+            cuts: [],
+        },
+        {
+            case: 'three on one spot',
+            spans: [
+                [0, 4],
+                [0, 4],
+                [0, 4],
+            ],
+            cuts: [
+                [0, 1, 1],
+                [0, 1, 1],
+            ],
+        },
+        {
+            case: 'a clip ending with the one under it',
+            spans: [
+                [0, 4],
+                [2, 4],
+            ],
+            cuts: [[50, 1, 1]],
+        },
+        {
+            case: 'a clip starting with the longer one under it',
+            spans: [
+                [0, 8],
+                [0, 4],
+            ],
+            cuts: [
+                [0, 1, 1],
+                [99, 1, 1],
+            ],
+        },
+        {
+            case: 'a longer clip drawn over a shorter one',
+            spans: [
+                [2, 4],
+                [0, 8],
+            ],
+            cuts: [],
+        },
+        {
+            case: 'a clip under 4 CSS px wide',
+            spans: [
+                [0, 8],
+                [2, 2.12],
+            ],
+            cuts: [[50, 1, 1]],
+        },
+    ])('cuts $case only over the clips drawn before', async ({ spans, cuts }) => {
+        const clips = spans.map(([start, end], index) => clip_at(`c${index}`, start!, end!));
+
+        expect(cuts_in(await draw(row_of(clips)))).toEqual(cuts);
+    });
+
+    it.each([
+        {
+            dpr: 1,
+            cuts: [
+                [37, 1, 1],
+                [72, 1, 1],
+            ],
+        },
+        {
+            dpr: 2,
+            cuts: [
+                [74, 2, 1],
+                [145, 2, 1],
+            ],
+        },
+    ])('lays each cut on whole device pixels inside the clip at ratio $dpr', async ({ dpr, cuts }) => {
+        set_device_pixel_ratio(dpr);
+        const clips = [clip_at('outer', 0, 8), clip_at('inner', 1.37, 2.7)];
+
+        const rects = await draw(row_of(clips), { pixelsPerBeat: 27.3, viewportStartBeat: 0.013 });
+
+        expect(cuts_in(rects, dpr)).toEqual(cuts);
+    });
+
+    it('keeps the cut of a muted selected clip opaque, under its selection ring', async () => {
+        const rects = await draw(row_of([clip_at('a', 0, 8), clip_at('b', 2, 4, { muted: true })]), {
+            selectedClipIds: ['b'],
+        });
+        const { lane, lit } = readTimelinePalette();
+
+        expect(cuts_in(rects)).toEqual([
+            [50, 1, 1],
+            [99, 1, 1],
+        ]);
+        const lastCut = rects.indexOf(rects_in(rects, lane.rgba).at(-1)!);
+        expect(rects.indexOf(rects_in(rects, lit.rgba)[0]!)).toBeGreaterThan(lastCut);
+    });
+
+    it('takes the cut of a dragged clip along', async () => {
+        const dragged = clip_at('dragged', 2, 4);
+        const under = clip_at('under', 0, 8);
+
+        const rects = await draw(row_of([dragged, under], [under, dragged]));
+
+        expect(cuts_in(rects)).toEqual([
+            [50, 1, 1],
+            [99, 1, 1],
+        ]);
+    });
+
+    it('takes the cut along on a generating clip', async () => {
+        const rects = await draw(row_of([clip_at('a', 0, 5), clip_at('b', 4, 8, { generating: true })]));
+
+        expect(cuts_in(rects)).toEqual([[100, 1, 1]]);
+    });
+
+    it('cuts in the ground of a folder row and of a variation row', async () => {
+        const clips = [clip_at('a', 0, 5), clip_at('b', 4, 8)];
+        const { folderLane, folderRow } = readTimelinePalette();
+
+        const folder = await draw({ ...row_of(clips), kind: 'folder' });
+        const variation = await draw({
+            ...row_of([clip_at('main', 0, 1)]),
+            variationLanes: [{ id: 'v', name: 'V', clips }],
+        });
+
+        expect(cuts_in(folder, 1, folderLane.rgba)).toEqual([[100, 1, 1]]);
+        // The 24 px variation row starts under the 40 px track.
+        const inRow = rects_in(variation, folderRow.rgba).filter((rect) => rect.x2 - rect.x1 === 1);
+        expect(inRow.map((rect) => [rect.x1, rect.y1, rect.y2])).toEqual([[100, 41, 62]]);
     });
 });
 

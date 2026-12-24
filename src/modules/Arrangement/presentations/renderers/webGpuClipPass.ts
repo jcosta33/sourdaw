@@ -17,10 +17,17 @@ import {
     showsClipName,
 } from './clipAppearance';
 import { CLIP_LABEL_INSET_CSS_PX, WEBGPU_GENERATING_LABEL_FONT, WEBGPU_LABEL_FONT } from './clipLabel';
-import { type ClipStacking, clipNameRoom, drawnClipLeft, drawnClipRight } from './timelineRows';
+import {
+    type ClipStacking,
+    clipNameRoom,
+    cutsLeftSide,
+    cutsRightSide,
+    drawnClipLeft,
+    drawnClipRight,
+} from './timelineRows';
 import { bodyBand, dashedOutline, drawBody, drawSelection, marchingOutline } from './webGpuClipBody';
 import { drawGivableContent, MAX_WAVEFORM_BINS } from './webGpuClipContent';
-import { addName, drawFades, drawLoopMarks } from './webGpuClipMarks';
+import { addName, drawFades, drawLoopMarks, drawSideCuts } from './webGpuClipMarks';
 import {
     type BoxEdges,
     type ClipPass,
@@ -78,6 +85,9 @@ function layOutClip(
         trackTop: row.top,
         trackHeight: row.height,
         covers: stacking && stacking.covers.length > 0 ? stacking.covers : null,
+        ground: palette[row.ground],
+        cutLeft: cutsLeftSide(clip, stacking),
+        cutRight: cutsRightSide(stacking, box.right - box.left, dpr),
         fade: clipFade(muted, clip.isGhost ?? false),
         muted,
         selected,
@@ -102,6 +112,7 @@ function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
     const pulse = generatingBodyAlpha(now);
     batch.gradient(ink.edge.rgba, ink.edge.rgba, pulse);
     bodyBand(pass, drawn, 0, pulse);
+    drawSideCuts(pass, drawn);
 
     const marching = outlineBox(pass, drawn);
     if (marching) {
@@ -161,6 +172,7 @@ function drawPlayingClip(pass: ClipPass, drawn: DrawnClip, content: ContentPlan)
     if (clip.type === 'audio') {
         drawFades(pass, drawn);
     }
+    drawSideCuts(pass, drawn);
     drawKindOutline(pass, drawn);
     if (selected) {
         drawSelection(pass, drawn.box, pass.palette.lit.rgba);

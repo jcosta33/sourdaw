@@ -125,7 +125,7 @@ function canvasNoteBars(clip: ClipRenderModel, dpr: number, trackHeight: number)
 
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- only the calls drawClip makes
     const canvas = { ctx: context as unknown as CanvasRenderingContext2D, model };
-    drawClip(canvas, clip, { trackY: TRACK_TOP, trackHeight });
+    drawClip(canvas, clip, { trackY: TRACK_TOP, trackHeight, ground: 'lane' });
 
     return bars;
 }
@@ -146,7 +146,8 @@ function webGpuNoteBars(clip: ClipRenderModel, dpr: number, trackHeight: number)
         addLabel: vi.fn(),
         binStep: 1,
     });
-    const row = { color: CLIP_COLOR, muted: false, top: (TRACK_TOP - SCROLL_Y) * dpr, height: trackHeight * dpr };
+    const top = (TRACK_TOP - SCROLL_Y) * dpr;
+    const row = { color: CLIP_COLOR, muted: false, ground: 'lane' as const, top, height: trackHeight * dpr };
     pass.drawClip(clip, row, { used: { notes: 0, waveform: 0, hints: 0 }, allowed: null });
 
     const ink = palette.clipInk(CLIP_COLOR, 'rest').content.rgba;

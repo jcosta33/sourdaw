@@ -13,6 +13,23 @@ import {
     seamStroke,
 } from './clipAppearance';
 import { type DrawnCanvasClip } from './clipDrawingTypes';
+import { clipGapPixels } from './timelineRows';
+
+/** The cuts down a clip's sides, opaque however faded the clip is. */
+export function drawSideCuts({ ctx, ground, cutLeft, cutRight, left, right, dpr, top, height }: DrawnCanvasClip): void {
+    if (!cutLeft && !cutRight) {
+        return;
+    }
+    const cut = clipGapPixels(dpr);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = ground.css;
+    if (cutLeft) {
+        ctx.fillRect(left / dpr, top, cut / dpr, height);
+    }
+    if (cutRight) {
+        ctx.fillRect((right - cut) / dpr, top, cut / dpr, height);
+    }
+}
 
 function drawLoopIcon({ ctx, ink, right, dpr, top, musicalW }: DrawnCanvasClip): void {
     if (musicalW < 30) {

@@ -30,6 +30,8 @@ import {
     TAKE_FILL_ALPHA,
     TAKE_LINE,
     TAKE_NAME_INK,
+    trackRowGround,
+    VARIATION_ROW_GROUND,
     takeBox,
     takeLinePixels,
     takeNameShows,
@@ -126,12 +128,12 @@ function fillLaneText(
 /** A track's own row and the variation and automation rows under it, from `top`. */
 function drawTrackRows(frame: CanvasFrame, track: TrackRenderModel, top: number): void {
     const { ctx, palette, width } = frame;
-    ctx.fillStyle = track.kind === 'folder' ? palette.folderLane.css : palette.lane.css;
+    ctx.fillStyle = palette[trackRowGround(track.kind)].css;
     ctx.fillRect(0, top, width, track.height);
     drawRowLine(frame, top + track.height - 1);
     for (const [index] of (track.variationLanes ?? []).entries()) {
         const laneTop = top + track.height + index * VARIATION_LANE_HEIGHT;
-        ctx.fillStyle = palette.folderRow.css;
+        ctx.fillStyle = palette[VARIATION_ROW_GROUND].css;
         ctx.fillRect(0, laneTop, width, VARIATION_LANE_HEIGHT);
         drawRowLine(frame, laneTop + VARIATION_LANE_HEIGHT - 1);
     }
@@ -222,13 +224,19 @@ function drawClips(frame: CanvasFrame): void {
                 const at = { x: 8, y: y + h / 2 + 4, maxWidth: width - 16 };
                 fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, at);
             }
-            drawRowClips(frame, drawOrderClips(track), { trackY: y, trackHeight: h, trackMuted: track.muted });
+            const row = { trackY: y, trackHeight: h, trackMuted: track.muted, ground: trackRowGround(track.kind) };
+            drawRowClips(frame, drawOrderClips(track), row);
         }
 
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneTop = y + h + index * VARIATION_LANE_HEIGHT;
             if (isSpanVisible(frame, laneTop, VARIATION_LANE_HEIGHT)) {
-                const row = { trackY: laneTop, trackHeight: VARIATION_LANE_HEIGHT, trackMuted: track.muted };
+                const row = {
+                    trackY: laneTop,
+                    trackHeight: VARIATION_LANE_HEIGHT,
+                    trackMuted: track.muted,
+                    ground: VARIATION_ROW_GROUND,
+                };
                 drawRowClips(frame, lane.clips, row);
             }
         }
@@ -278,7 +286,11 @@ function drawPlayhead({ ctx, model, palette, height, dpr }: CanvasFrame): void {
 }
 
 /** One track's takes, the comp regions tinted over them, and then their names. */
-function drawTakeLane(frame: CanvasFrame, lane: TakeLane, { trackY, trackHeight }: ClipRow): void {
+function drawTakeLane(
+    frame: CanvasFrame,
+    lane: TakeLane,
+    { trackY, trackHeight }: Pick<ClipRow, 'trackY' | 'trackHeight'>
+): void {
     const { ctx, model, palette, dpr } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
     const rowHeight = takeRowHeight(trackHeight, lane.takes.length);
