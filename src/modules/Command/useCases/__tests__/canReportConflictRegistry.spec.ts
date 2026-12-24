@@ -76,13 +76,14 @@ import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
 import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFixtures';
+import { ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES } from './alternativePatternStretchRecordingConflictFixtures';
 import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
 import { BATCH_FEATURE_CONFLICT_FIXTURES } from './batchFeatureConflictFixtures';
 import { DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES } from './devicePresetTemplateConflictFixtures';
-import { TRACK_STATE_FREEZE_CONFLICT_FIXTURES } from './trackStateFreezeConflictFixtures';
 import { MARKER_SCRATCH_PAD_CONFLICT_FIXTURES } from './markerScratchPadConflictFixtures';
 import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
+import { TRACK_STATE_FREEZE_CONFLICT_FIXTURES } from './trackStateFreezeConflictFixtures';
 import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 
 // #2881 — undo step-over advances onto a unit only when every member's inverse
@@ -1967,6 +1968,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
+    ...ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES,
     ...AUTOMATION_CONFLICT_FIXTURES,
     ...BATCH_FEATURE_CONFLICT_FIXTURES,
     ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
