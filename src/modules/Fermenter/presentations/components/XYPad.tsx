@@ -1,5 +1,8 @@
 import { type ReactElement, useEffect, useId, useRef } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
 type XYPadProps = {
     /** Accessible name of the pad. */
     name: string;
@@ -19,7 +22,9 @@ type XYPadProps = {
 };
 
 const GRID_LINES = ['25%', '50%', '75%'];
-const LABEL_CLASS = 'absolute bg-screen text-[11px] leading-[14px] text-screen-label';
+// The shadow is the ground's own colour, so the patch fades out over the dot's halo instead of cutting it square.
+const LABEL_CLASS =
+    'absolute bg-screen shadow-[0_0_6px_5px] shadow-screen text-[11px] leading-[14px] text-screen-label';
 
 function pointerPair(event: React.PointerEvent<HTMLDivElement>): { x: number; y: number } | null {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -133,7 +138,10 @@ export const XYPad = ({
             role="group"
             aria-label={name}
             aria-describedby={descriptionId}
-            className="daw-screen relative h-[150px] w-full shrink-0 select-none overflow-clip rounded-[3px] forced-colors:outline forced-colors:outline-[CanvasText]"
+            className={cn(
+                'daw-screen relative h-[150px] w-full shrink-0 select-none overflow-clip rounded-[3px]',
+                FORCED_EDGE_CLASS_NAME
+            )}
             style={{ cursor: 'crosshair', touchAction: 'none' }}
             onPointerDown={startGesture}
             onPointerMove={trackGesture}
@@ -170,7 +178,7 @@ export const XYPad = ({
                 />
                 <div
                     data-pad-puck
-                    className="absolute -mt-[7px] -ml-[7px] size-3.5 rounded-full bg-accent-lavender shadow-[0_0_16px_3px] shadow-accent-lavender/35 forced-colors:bg-[CanvasText]"
+                    className="absolute -mt-[7px] -ml-[7px] size-3.5 rounded-full bg-accent-lavender shadow-[0_0_16px_3px] shadow-accent-lavender/35 forced-colors:bg-[CanvasText] [:root.light_&]:shadow-none"
                     style={{ left: puckLeft, top: puckTop }}
                 />
                 {/* Drawn after the puck, on the display's own ground, so they stay readable over it. */}
