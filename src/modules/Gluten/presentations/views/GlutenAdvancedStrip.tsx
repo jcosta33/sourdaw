@@ -18,7 +18,7 @@ import { GlutenVcaControls } from './GlutenVcaControls';
 
 // The height of a small knob with its name and value, so that every group ends on one edge. A group wider than
 // the column wraps inside itself rather than being cut off.
-const LINE_CLASS_NAME = 'flex min-h-[73px] flex-wrap items-start gap-x-2.5 gap-y-3.5';
+const LINE_CLASS_NAME = 'flex min-h-[73px] flex-wrap items-start gap-x-1 gap-y-3.5';
 
 const CHARACTER_CONTROLS: Record<GlutenTopology, (props: { deviceId: string; patch: GlutenPatch }) => ReactElement> = {
     vca: GlutenVcaControls,
