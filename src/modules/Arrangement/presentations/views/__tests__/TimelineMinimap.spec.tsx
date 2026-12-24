@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { timelineGestureCancelerRef } from '../../../stores/timelineGestureCancelerRef';
 import { TimelineMinimap } from '../TimelineMinimap';
 
 const timelineMinimapUseCaseMocks = vi.hoisted(() => ({
@@ -44,7 +45,7 @@ vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
 }));
 
 const trackStoreMock = vi.hoisted(() => ({
-    value: { tracks: [], selectedTrackId: null },
+    value: { tracks: [] as { clips: { endBeat: number }[] }[], selectedTrackId: null },
     subscribe: () => () => undefined,
     set: () => undefined,
 }));
@@ -93,6 +94,12 @@ class MockResizeObserver {
     unobserve = unobserveMock;
 }
 
+const POINTER = { pointerId: 1, isPrimary: true, button: 0, buttons: 1 };
+const press = (target: Element, clientX: number, init: PointerEventInit = {}) =>
+    fireEvent.pointerDown(target, { ...POINTER, clientX, ...init });
+const dragTo = (target: Element, clientX: number, init: PointerEventInit = {}) =>
+    fireEvent.pointerMove(target, { ...POINTER, clientX, ...init });
+
 const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider>{ui}</TooltipProvider>);
 };
@@ -102,6 +109,7 @@ describe('TimelineMinimap', () => {
         vi.clearAllMocks();
         transportStoreMock.value = { isPlaying: false };
         timelineViewStoreMock.value = { scrollX: 0, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true };
+        trackStoreMock.value = { tracks: [], selectedTrackId: null };
         storeOverrides.values.clear();
         global.ResizeObserver = MockResizeObserver;
     });
@@ -125,7 +133,8 @@ describe('TimelineMinimap', () => {
             'Timeline minimap — drag the viewport to scroll, click to jump, or use arrow keys'
         );
         expect(slider).toHaveAttribute('aria-valuemin', '0');
-        expect(slider).toHaveAttribute('aria-valuemax', '256');
+        // 256 beats with 16 in view: the start can reach beat 240.
+        expect(slider).toHaveAttribute('aria-valuemax', '240');
         expect(slider).toHaveAttribute('aria-valuenow', '0');
         // An unmeasured timeline shows the 16-beat fallback: bars 1 to 4 in 4/4.
         expect(slider).toHaveAttribute('aria-valuetext', 'Bars 1 to 4');
@@ -226,7 +235,7 @@ describe('TimelineMinimap', () => {
             renderWithTooltip(<TimelineMinimap />);
             const slider = screen.getByRole('slider');
             const max = Number(slider.getAttribute('aria-valuemax'));
-            expect(max).toBe(256);
+            expect(max).toBe(240);
             expect(Number(slider.getAttribute('aria-valuenow'))).toBe(max);
         });
 
@@ -273,8 +282,8 @@ describe('TimelineMinimap', () => {
             scrollTo(1000);
             renderWithTooltip(<TimelineMinimap />);
             const slider = screen.getByRole('slider');
-            expect(slider).toHaveAttribute('aria-valuemax', '400');
-            expect(slider).toHaveAttribute('aria-valuenow', '400');
+            expect(slider).toHaveAttribute('aria-valuemax', '384');
+            expect(slider).toHaveAttribute('aria-valuenow', '384');
         });
 
         it('takes the range from the scroll extent, not from a section past it', () => {
@@ -284,7 +293,17 @@ describe('TimelineMinimap', () => {
             });
             renderWithTooltip(<TimelineMinimap />);
 
-            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuemax', '256');
+            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuemax', '240');
+        });
+
+        it('reports a range of zero when the whole song is in view', () => {
+            scrollTo(0);
+            const view = storeOverrides.values.get(timelineViewStoreMock) as object;
+            storeOverrides.values.set(timelineViewStoreMock, { ...view, viewportWidth: 4000 });
+            renderWithTooltip(<TimelineMinimap />);
+            const slider = screen.getByRole('slider');
+            expect(slider).toHaveAttribute('aria-valuemax', '0');
+            expect(slider).toHaveAttribute('aria-valuenow', '0');
         });
     });
 
@@ -303,6 +322,13 @@ describe('TimelineMinimap', () => {
         const minimap = container.firstChild as HTMLElement;
         fireEvent.mouseDown(minimap, { button: 0, clientX: 50 });
         expect(minimap).toBeInTheDocument();
+
+        // A press inside the frame holds it, so the move that follows is what scrolls.
+        vi.spyOn(minimap, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
+        press(minimap, 10);
+        dragTo(minimap, 100);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledOnce();
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.lastCall?.[0]).toBeCloseTo(1382.4, 6);
     });
 
     it('should route outside-viewport click jumps through the minimap scroll use case', () => {
@@ -338,6 +364,22 @@ describe('TimelineMinimap', () => {
         const [scrollX] = firstScrollCall;
         // The frame is 12.5px wide at beat 0: grabbed 10px in, dragged to 100px, its left edge is at 90px.
         expect(scrollX).toBeCloseTo(1382.4, 6);
+    });
+
+    it.each([
+        { name: 'zoom', pixelsPerBeat: 24, endBeat: 0, expected: 2764.8 },
+        { name: 'song length', pixelsPerBeat: 12, endBeat: 512, expected: (90 / 188) * 5952 },
+    ])('reads the $name from the stores on each move of a drag', ({ pixelsPerBeat, endBeat, expected }) => {
+        renderWithTooltip(<TimelineMinimap />);
+        const slider = screen.getByRole('slider');
+        vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
+        press(slider, 10);
+
+        timelineViewStoreMock.value = { ...timelineViewStoreMock.value, pixelsPerBeat };
+        trackStoreMock.value = { tracks: [{ clips: [{ endBeat }] }], selectedTrackId: null };
+        dragTo(slider, 100);
+
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.lastCall?.[0]).toBeCloseTo(expected, 6);
     });
 
     it('should render with the compact height a stored 28 shows as', () => {
@@ -418,12 +460,12 @@ describe('TimelineMinimap', () => {
         renderWithTooltip(<TimelineMinimap />);
         const slider = screen.getByRole('slider');
 
-        // scrollX=0, pixelsPerBeat=12, step=4 beats => 48px
+        // scrollX=0, pixelsPerBeat=12, step=1 beat => 12px
         fireEvent.keyDown(slider, { key: 'ArrowRight' });
-        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(48);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(12);
 
         fireEvent.keyDown(slider, { key: 'ArrowLeft' });
-        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(-48);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(-12);
 
         fireEvent.keyDown(slider, { key: 'Home' });
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(0);
@@ -460,6 +502,12 @@ describe('TimelineMinimap', () => {
             fireEvent.mouseDown(slider, { button: 0, clientX: 30 });
 
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
+
+            // Grabbed 30px in and dragged 100px on: 100 of the 368.75px of travel over 2832px of scroll.
+            press(slider, 30);
+            dragTo(slider, 130);
+            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledOnce();
+            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.lastCall?.[0]).toBeCloseTo(768, 6);
         });
 
         it('treats a click just beyond the timeline-span highlight as a jump', () => {
@@ -597,20 +645,20 @@ describe('TimelineMinimap', () => {
         const scrolledView = { scrollX: 70, scrollY: 0, pixelsPerBeat: 7, autoScrollEnabled: true };
         storeOverrides.values.set(timelineViewStoreMock, scrolledView);
         timelineViewStoreMock.value = scrolledView;
-        storeOverrides.values.set(trackStoreMock, {
-            tracks: [{ clips: [{ endBeat: 300 }] }],
-            selectedTrackId: null,
-        });
+        const longSong = { tracks: [{ clips: [{ endBeat: 300 }] }], selectedTrackId: null };
+        storeOverrides.values.set(trackStoreMock, longSong);
+        trackStoreMock.value = longSong;
         renderWithTooltip(<TimelineMinimap />);
         const slider = screen.getByRole('slider');
-        expect(slider).toHaveAttribute('aria-valuemax', '300');
+        // 300 beats with 16 in view: the start can reach beat 284.
+        expect(slider).toHaveAttribute('aria-valuemax', '284');
         const windowListener = vi.fn();
         window.addEventListener('keydown', windowListener);
         try {
             const event = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
             slider.dispatchEvent(event);
 
-            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledExactlyOnceWith(300 * 7);
+            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledExactlyOnceWith(284 * 7);
             if (isPlaying) {
                 expect(timelineMinimapUseCaseMocks.setTimelineMinimapAutoScroll).toHaveBeenCalledExactlyOnceWith(false);
             } else {
@@ -661,5 +709,163 @@ describe('TimelineMinimap', () => {
         expect(removedEvents).toContain('mousemove');
         expect(removedEvents).toContain('mouseup');
         removeSpy.mockRestore();
+    });
+
+    describe('a pointer on the strip', () => {
+        const scrollX = () => timelineMinimapUseCaseMocks.setTimelineMinimapScrollX;
+        const release = (target: Element) => fireEvent.pointerUp(target, { ...POINTER, buttons: 0 });
+        const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        /** A 200px strip over the default song: the frame is 12.5px wide at beat 0. */
+        const renderStrip = () => {
+            const view = renderWithTooltip(<TimelineMinimap />);
+            const slider = screen.getByRole('slider');
+            vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 28));
+            return { slider, unmount: view.unmount };
+        };
+
+        it('jumps to a press outside the frame and holds it from there', () => {
+            const { slider } = renderStrip();
+
+            press(slider, 100);
+            expect(scrollX().mock.lastCall?.[0]).toBeCloseTo(1440, 6);
+            dragTo(slider, 110);
+
+            // Ten pixels on from where it landed, of 187.5px of travel over 2880px of scroll.
+            expect(scrollX().mock.lastCall?.[0]).toBeCloseTo(((93.75 + 10) / 187.5) * 2880, 6);
+        });
+
+        it('switches Follow off when pressed during playback', () => {
+            transportStoreMock.value = { isPlaying: true };
+            const { slider } = renderStrip();
+
+            press(slider, 10);
+
+            expect(timelineMinimapUseCaseMocks.setTimelineMinimapAutoScroll).toHaveBeenCalledExactlyOnceWith(false);
+        });
+
+        it('keeps the browser from panning, so a finger or pen drags it too', () => {
+            expect(renderStrip().slider).toHaveClass('touch-none');
+        });
+
+        it('captures the pointer, so the release reaches the strip from anywhere', () => {
+            const { slider } = renderStrip();
+            const capture = vi.fn();
+            slider.setPointerCapture = capture;
+
+            press(slider, 10, { pointerId: 7 });
+
+            expect(capture).toHaveBeenCalledExactlyOnceWith(7);
+        });
+
+        it.each([
+            { name: 'the button is released', end: (slider: Element) => release(slider) },
+            { name: 'the pointer is cancelled', end: (slider: Element) => fireEvent.pointerCancel(slider, POINTER) },
+            { name: 'the capture is lost', end: (slider: Element) => fireEvent.lostPointerCapture(slider, POINTER) },
+            { name: 'the window loses focus', end: () => fireEvent.blur(window) },
+            { name: 'Escape is pressed', end: () => window.dispatchEvent(escape()) },
+            {
+                name: 'the page is hidden',
+                end: () => {
+                    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                    fireEvent(document, new Event('visibilitychange'));
+                },
+            },
+            {
+                name: 'another surface cancels timeline gestures',
+                end: () => [...timelineGestureCancelerRef.current].forEach((cancel) => cancel()),
+            },
+        ])('ends its drag when $name, and leaves the view where it is', ({ end }) => {
+            const { slider } = renderStrip();
+            press(slider, 10);
+            dragTo(slider, 60);
+            expect(scrollX()).toHaveBeenCalledOnce();
+
+            act(() => {
+                end(slider);
+            });
+            dragTo(slider, 100);
+
+            expect(scrollX()).toHaveBeenCalledOnce();
+        });
+
+        it('claims the Escape that ends a drag, so that it closes nothing besides', () => {
+            const { slider } = renderStrip();
+            const behind = vi.fn();
+            window.addEventListener('keydown', behind);
+            try {
+                press(slider, 10);
+                const event = escape();
+                act(() => {
+                    window.dispatchEvent(event);
+                });
+
+                expect(event.defaultPrevented).toBe(true);
+                expect(behind).not.toHaveBeenCalled();
+            } finally {
+                window.removeEventListener('keydown', behind);
+            }
+        });
+
+        it('lets go of the window when it unmounts mid-drag', () => {
+            const cancelers = timelineGestureCancelerRef.current.size;
+            const { slider, unmount } = renderStrip();
+            press(slider, 10);
+            expect(timelineGestureCancelerRef.current.size).toBe(cancelers + 1);
+            const removed = vi.spyOn(window, 'removeEventListener');
+
+            unmount();
+
+            expect(removed.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['keydown', 'blur']));
+            expect(timelineGestureCancelerRef.current.size).toBe(cancelers);
+        });
+
+        it('ends on a move that reports the primary button gone', () => {
+            const { slider } = renderStrip();
+            press(slider, 10);
+
+            dragTo(slider, 60, { buttons: 2 });
+            dragTo(slider, 100);
+
+            expect(scrollX()).not.toHaveBeenCalled();
+        });
+
+        it('holds on when the canvas inside gives up the capture a finger gave it', () => {
+            const { slider } = renderStrip();
+            const canvas = slider.querySelector('canvas');
+            if (!canvas) {
+                throw new Error('expected the strip to hold a canvas');
+            }
+            press(slider, 10);
+
+            fireEvent.lostPointerCapture(canvas, POINTER);
+            dragTo(slider, 100);
+
+            expect(scrollX()).toHaveBeenCalledOnce();
+        });
+
+        it.each([
+            { name: 'a secondary button', init: { button: 2, buttons: 2 } },
+            { name: 'a second contact', init: { pointerId: 2, isPrimary: false } },
+        ])('starts nothing on $name', ({ init }) => {
+            const { slider } = renderStrip();
+
+            press(slider, 100, init);
+            dragTo(slider, 150, init);
+
+            expect(scrollX()).not.toHaveBeenCalled();
+        });
+
+        it('ignores a second pointer while one is dragging', () => {
+            const { slider } = renderStrip();
+            press(slider, 10);
+
+            press(slider, 150, { pointerId: 2 });
+            dragTo(slider, 150, { pointerId: 2 });
+            fireEvent.pointerUp(slider, { ...POINTER, pointerId: 2 });
+            expect(scrollX()).not.toHaveBeenCalled();
+            dragTo(slider, 100);
+
+            expect(scrollX()).toHaveBeenCalledOnce();
+        });
     });
 });

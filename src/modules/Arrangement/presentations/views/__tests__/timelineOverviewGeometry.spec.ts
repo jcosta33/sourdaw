@@ -37,6 +37,9 @@ describe('getTimelineOverviewScale', () => {
         const scale = getTimelineOverviewScale({ ...base, viewportWidth: 6000 });
 
         expect(getTimelineOverviewFrame(scale, 0)).toEqual({ left: 0, width: 400 });
+        // The song's 3072px stand in their share of the strip, not across all of it, and nothing scrolls.
+        expect(getTimelineOverviewX(scale, 256)).toBeCloseTo((3072 / 6000) * 400, 6);
+        expect(scale.maxScrollX).toBe(0);
     });
 });
 

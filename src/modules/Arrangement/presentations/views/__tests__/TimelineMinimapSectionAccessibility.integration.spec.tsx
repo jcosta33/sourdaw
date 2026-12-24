@@ -170,7 +170,7 @@ describe('mounted minimap section descriptions follow project history', () => {
         expect(undoHistoryStore.value?.future).toHaveLength(0);
 
         fireEvent.keyDown(slider, { key: 'ArrowRight' });
-        expect(timelineViewStore.value?.scrollX).toBe(48);
+        expect(timelineViewStore.value?.scrollX).toBe(12);
         expect(screen.getByRole('slider')).toBe(slider);
         expect(slider).toHaveAccessibleDescription(resized);
     });

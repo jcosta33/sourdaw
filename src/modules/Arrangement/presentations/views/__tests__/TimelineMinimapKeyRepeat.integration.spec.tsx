@@ -6,7 +6,7 @@ import { trackStore } from '../../../stores/trackStore';
 import { TimelineMinimap } from '../TimelineMinimap';
 
 const PIXELS_PER_BEAT = 10;
-const STEP_BEATS = 4;
+const STEP_BEATS = 1;
 
 function setScrollBeats(beats: number): void {
     const state = timelineViewStore.value!;

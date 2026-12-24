@@ -6,6 +6,7 @@ import { resetResolvedTokenCache, resolveToken } from '#/utils/UI/resolveToken';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { type ArrangementSection } from '../../../models/Marker';
+import { timelineGestureCancelerRef } from '../../../stores/timelineGestureCancelerRef';
 import { TimelineMinimap } from '../TimelineMinimap';
 import { TIMELINE_OVERVIEW_PAINT } from '../timelineOverviewPaint';
 import { getBusyTrackSteps } from '../timelineOverviewShape';
@@ -73,6 +74,8 @@ vi.mock('../TimelineChromeSurface', () => ({
         <div {...props}>{children}</div>
     ),
 }));
+
+const PRIMARY = { pointerId: 1, isPrimary: true, button: 0, buttons: 1 };
 
 type ResizeObserverHarness = {
     callback: ResizeObserverCallback | null;
@@ -333,32 +336,40 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         it('stays bright while dragged off the strip, until the button is released there', () => {
             render(<TimelineMinimap height={18} />);
             fireEvent.pointerEnter(strip());
-            fireEvent.mouseDown(strip(), { button: 0, clientX: 10 });
+            fireEvent.pointerDown(strip(), { ...PRIMARY, clientX: 10 });
 
             fireEvent.pointerLeave(strip());
             expect(lastLine()).toBe('#eeeeee');
 
-            fireEvent.mouseUp(document.body);
+            // The capture brings the release home from wherever the pointer is.
+            fireEvent.pointerUp(strip(), PRIMARY);
             expect(lastLine()).toBe('#111111');
         });
 
         it('is bright for a press that arrives without the pointer having entered', () => {
             render(<TimelineMinimap height={18} />);
-            fireEvent.mouseDown(strip(), { button: 0, clientX: 10 });
+            fireEvent.pointerDown(strip(), { ...PRIMARY, clientX: 10 });
             expect(lastLine()).toBe('#eeeeee');
 
-            fireEvent.mouseUp(document.body);
+            fireEvent.pointerUp(strip(), PRIMARY);
             expect(lastLine()).toBe('#111111');
         });
 
         it('detaches a live drag when it unmounts, so a later release paints nothing', () => {
+            const cancelers = timelineGestureCancelerRef.current.size;
             const { unmount } = render(<TimelineMinimap height={18} />);
-            fireEvent.mouseDown(strip(), { button: 0, clientX: 10 });
-            const removed = vi.spyOn(document, 'removeEventListener');
+            const stripElement = strip();
+            fireEvent.pointerDown(stripElement, { ...PRIMARY, clientX: 10 });
+            expect(timelineGestureCancelerRef.current.size).toBe(cancelers + 1);
+            const removed = vi.spyOn(window, 'removeEventListener');
 
             unmount();
+            const painted = lines.length;
+            fireEvent.pointerUp(stripElement, PRIMARY);
 
-            expect(removed.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['mousemove', 'mouseup']));
+            expect(removed.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['keydown', 'blur']));
+            expect(timelineGestureCancelerRef.current.size).toBe(cancelers);
+            expect(lines).toHaveLength(painted);
         });
     });
 

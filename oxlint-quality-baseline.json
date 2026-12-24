@@ -5870,13 +5870,13 @@
     },
     "src/modules/Arrangement/presentations/views/TimelineMinimap.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/presentations/views/TimelineSurface.tsx": {

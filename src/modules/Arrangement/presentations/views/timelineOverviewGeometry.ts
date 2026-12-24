@@ -3,7 +3,11 @@
  * view frame reaches both of its ends.
  */
 
+import { getTimelineHorizontalContentWidth } from '../../useCases/getTimelineHorizontalContentWidth';
+
 import { getTimelineVisibleSpanPx } from './timelineVisibleSpan';
+
+type TimelineExtentTracks = Parameters<typeof getTimelineHorizontalContentWidth>[0];
 
 /** Narrower than this the frame could not be grabbed. */
 const MIN_FRAME_WIDTH = 12;
@@ -27,6 +31,15 @@ export function getTimelineOverviewScale(input: TimelineOverviewScaleInput): Tim
     const visibleWidth = getTimelineVisibleSpanPx(input.viewportWidth, input.pixelsPerBeat);
     const contentWidth = Math.max(input.contentWidth, visibleWidth);
     return { ...input, contentWidth, visibleWidth, maxScrollX: contentWidth - visibleWidth };
+}
+
+/** The strip stands for the same scroll range as the scroll clamps. */
+export function getTrackOverviewScale(
+    tracks: TimelineExtentTracks,
+    { stripWidth, viewportWidth, pixelsPerBeat }: Omit<TimelineOverviewScaleInput, 'contentWidth'>
+): TimelineOverviewScale {
+    const contentWidth = getTimelineHorizontalContentWidth(tracks, pixelsPerBeat);
+    return getTimelineOverviewScale({ stripWidth, contentWidth, viewportWidth, pixelsPerBeat });
 }
 
 export function getTimelineOverviewX(scale: TimelineOverviewScale, beat: number): number {
