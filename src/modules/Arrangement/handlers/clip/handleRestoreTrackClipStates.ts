@@ -737,6 +737,7 @@ function clearMidiClipDataDroppedByRestore(
  * create a new undo entry.
  */
 export const handleRestoreTrackClipStates = createHandler<'restoreTrackClipStates'>({
+    canReportConflict: true,
     execute: (action) => {
         if (!everyEntryMatchesLiveState(action.payload.expected)) {
             return { status: 'conflict' };

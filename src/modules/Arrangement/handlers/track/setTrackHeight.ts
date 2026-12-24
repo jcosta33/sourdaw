@@ -30,6 +30,9 @@ function readLiveHeight(trackId: string): number | undefined {
 }
 
 export const handleSetTrackHeight = createHandler<'setTrackHeight'>({
+    // Conflicts when `expectedHeight` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    canReportConflict: true,
     // Only a restore guarded by the height it expects can be replayed after divergence.
     canReapplyAfterDivergence: (action) => action.payload.expectedHeight !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,
@@ -54,8 +57,10 @@ export const handleSetTrackHeight = createHandler<'setTrackHeight'>({
         // the inverse restores the height this action finds, as earlier actions of its batch leave
         // it, and a later resize conflicts with either leg.
         const prev = readPlannedDisplayTrack(alpha.payload.trackId, context);
-        // A batch describes every action before executing any, so a missing track is refused here with its reason.
-        if (!prev && context) {
+        // A batch describes every action before executing any, so an unguarded action on a missing track is
+        // refused here with its reason. Guarded replay actions (expectedHeight !== undefined) return a null
+        // inverse so grouped replay batches (requireCompensation: false) reach validate and report a clean conflict when the track was removed.
+        if (!prev && context && alpha.payload.expectedHeight === undefined) {
             throw new Error(describeMissingTrack(alpha.payload.trackId));
         }
         if (!prev) {
