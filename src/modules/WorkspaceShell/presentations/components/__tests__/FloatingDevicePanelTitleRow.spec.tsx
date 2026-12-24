@@ -1,4 +1,4 @@
-import { createContext, type KeyboardEvent, type ReactElement, use, useState } from 'react';
+import { createContext, type KeyboardEvent, Profiler, type ReactElement, use, useState } from 'react';
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -145,11 +145,22 @@ function stubResizeObserver(): (selector: string) => void {
     };
 }
 
-/** Gives every element one width, the window row's among them, and lets it be changed while open. */
+/**
+ * Sizes the workspace the window is fitted into, which makes the window that wide up to its 1200 default,
+ * and lets it be changed while open. Inside the window an element reads what a browser would give the row:
+ * the width within the window's borders, or only the row's padding before the window has its width.
+ */
 function mockWidth(initial: number): { resizeTo: (width: number) => void } {
     const resize = stubResizeObserver();
     let width = initial;
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        const dialog = this.closest<HTMLElement>('[role="dialog"]');
+        if (!dialog) {
+            return width;
+        }
+        const windowWidth = Number.parseFloat(dialog.style.width) || 0;
+        return windowWidth > 0 ? windowWidth - 2 : 22;
+    });
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
     return {
         resizeTo: (next) => {
@@ -173,14 +184,38 @@ describe('FloatingDevicePanel device window row in two lines', () => {
     });
 
     it.each([
-        { width: 318, order: NARROW_ROW },
-        { width: 639, order: NARROW_ROW },
-        { width: 640, order: WIDE_ROW },
-        { width: 1198, order: WIDE_ROW },
-    ])('orders the row by its own width of $width when it opens', ({ width, order }) => {
+        { width: 320, order: NARROW_ROW },
+        { width: 641, order: NARROW_ROW },
+        { width: 642, order: WIDE_ROW },
+        { width: 1200, order: WIDE_ROW },
+    ])('orders the row of a window $width wide when it opens', ({ width, order }) => {
         mockWidth(width);
+        const dialog = openEditor();
 
-        expect(rowOf(openEditor())).toEqual(order);
+        expect(dialog).toHaveStyle({ width: `${width}px` });
+        expect(rowOf(dialog)).toEqual(order);
+    });
+
+    it('never draws two lines on the way to opening a wide window', () => {
+        mockWidth(1200);
+        const drawnInTwoLines: boolean[] = [];
+        // Called at each commit, the ones that layout effects cause among them.
+        const record = (): void => {
+            const close = document.querySelector('[aria-label="Close Gluten"]');
+            if (close) {
+                drawnInTwoLines.push(close.parentElement?.classList.contains('grid') ?? false);
+            }
+        };
+        render(
+            <Profiler id="workspace" onRender={record}>
+                <Workspace />
+            </Profiler>
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open editor' }));
+
+        expect(drawnInTwoLines.length).toBeGreaterThan(0);
+        expect(drawnInTwoLines).not.toContain(true);
     });
 
     it('places the name, actions and close on the first line and the preset across the second', () => {
@@ -279,7 +314,7 @@ describe('FloatingDevicePanel device window row in two lines', () => {
             expect(host?.childNodes).toHaveLength(0);
         }
         // Only the preset is ever placed on the second line, and an empty one is hidden.
-        expect(Array.from(dialog.querySelectorAll('.row-start-2'))).toEqual(width < 640 ? [scroller('preset')] : []);
+        expect(Array.from(dialog.querySelectorAll('.row-start-2'))).toEqual(width < 642 ? [scroller('preset')] : []);
     });
 });
 

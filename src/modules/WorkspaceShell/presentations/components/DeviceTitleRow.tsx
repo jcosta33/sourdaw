@@ -11,29 +11,6 @@ type TitleMovement = Pick<
     'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture' | 'onKeyDown'
 >;
 
-/** Below this width of its own the row takes two lines. */
-const STACK_BELOW_PX = 640;
-
-/** Read before the first paint. A row with no width has not been laid out, so it counts as wide. */
-function useStackedRow(): { rowRef: RefObject<HTMLDivElement | null>; stacked: boolean } {
-    const rowRef = useRef<HTMLDivElement>(null);
-    const [stacked, setStacked] = useState(false);
-
-    useLayoutEffect(() => {
-        const row = rowRef.current;
-        if (!row) {
-            return undefined;
-        }
-        const measure = (): void => setStacked(row.clientWidth > 0 && row.clientWidth < STACK_BELOW_PX);
-        measure();
-        const observer = new ResizeObserver(measure);
-        observer.observe(row);
-        return () => observer.disconnect();
-    }, []);
-
-    return { rowRef, stacked };
-}
-
 /**
  * Whether a scroller has something to scroll. It takes the pointer then, for its scrollbar and the wheel;
  * otherwise presses on its empty space belong to the move control behind it.
@@ -97,6 +74,7 @@ function HeaderScroller({
  * slots scroll once the row reaches half the window's height, and close stays outside their scrollers.
  */
 export function DeviceTitleRow({
+    stacked,
     label,
     titleId,
     deviceColor,
@@ -105,6 +83,8 @@ export function DeviceTitleRow({
     onActionsHost,
     onDismiss,
 }: {
+    /** Two lines rather than one, for a window too narrow to hold the row on one. */
+    stacked: boolean;
     label: string;
     titleId: string;
     deviceColor: string;
@@ -113,8 +93,6 @@ export function DeviceTitleRow({
     onActionsHost: (host: HTMLDivElement | null) => void;
     onDismiss: () => void;
 }): ReactElement {
-    const { rowRef, stacked } = useStackedRow();
-
     const preset = (
         <HeaderScroller
             key="preset"
@@ -156,7 +134,6 @@ export function DeviceTitleRow({
 
     return (
         <Row
-            ref={rowRef}
             shrink={false}
             gap={2.5}
             className={cn(

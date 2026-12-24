@@ -34,6 +34,8 @@ export type DevicePanelGeometry = Size & { left: number; top: number };
 
 const DEFAULT_SIZE: Size = { width: 1200, height: 760 };
 const MIN_SIZE: Size = { width: 320, height: 160 };
+// The device window's row takes two lines below 640px, which its window's two 1px borders make 642.
+const TWO_LINE_ROW_BELOW_WINDOW_PX = 642;
 
 function fitGeometry(preferred: DevicePanelGeometry | null, area: Size): DevicePanelGeometry {
     const width = Math.min((preferred ?? DEFAULT_SIZE).width, area.width);
@@ -524,6 +526,8 @@ export function FloatingDevicePanel({
                     </Row>
                 ) : (
                     <DeviceTitleRow
+                        // No width means the workspace is not measured yet, so the window counts as wide.
+                        stacked={bounds.width > 0 && bounds.width < TWO_LINE_ROW_BELOW_WINDOW_PX}
                         label={label}
                         titleId={titleId}
                         deviceColor={deviceColor}
