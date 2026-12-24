@@ -37,6 +37,13 @@ describe('PadMixer', () => {
         expect(screen.getByText('P0')).toBeInTheDocument();
     });
 
+    it('draws a strip saved with a former colour in its replacement', () => {
+        render(<PadMixer pads={[{ ...makePad(0), color: '#E06060' }]} onPadParam={vi.fn()} />);
+
+        const strip = screen.getByText('P0').closest<HTMLElement>('.pad-tint');
+        expect(strip?.style.getPropertyValue('--pad')).toBe('#9d3c38');
+    });
+
     it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
         render(<PadMixer pads={[{ ...makePad(0), muted: on, soloed: on }]} onPadParam={vi.fn()} />);
 

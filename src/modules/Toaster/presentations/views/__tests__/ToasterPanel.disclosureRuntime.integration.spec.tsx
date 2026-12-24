@@ -374,6 +374,17 @@ describe('Toaster sections keep the real performance connected', () => {
         expect(selectedState().kit.patterns[0]?.tracks[1]).toEqual(before?.tracks[1]);
         expect(cell).toHaveAccessibleName(/velocity 70%/);
     });
+    it('draws the chosen pad swatch of a former colour in its replacement', () => {
+        const state = selectedState();
+        const pads = state.kit.pads.map((pad) => (pad.id === 0 ? { ...pad, color: '#E06060' } : pad));
+        toasterStore.set({ ...toasterStore.value, [DEVICE_ID]: { ...state, kit: { ...state.kit, pads } } });
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+        view('Pad');
+
+        // The swatch is the one tinted element that holds its number directly.
+        const swatch = screen.getByText('1', { selector: '.pad-tint > span' }).parentElement;
+        expect(swatch?.style.getPropertyValue('--pad')).toBe('#9d3c38');
+    });
     it('keeps the pad grid mounted when navigating sections', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         const pad = screen.getByTestId('toaster-pad-0');

@@ -60,6 +60,24 @@ describe('PadGrid (Toaster)', () => {
         expect(toToasterKitState(loaded)).toEqual(stored);
     });
 
+    it('fills a struck pad with its line colour and swaps its text colour until the flash ends', () => {
+        vi.useFakeTimers();
+        render(<PadGrid pads={[makePad(0)]} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
+        const pad = screen.getByRole('button', { name: 'Trigger P0' });
+
+        fireEvent.mouseDown(pad, { button: 0 });
+        expect(pad.style.background).toBe('var(--pad-line)');
+        expect(pad).toHaveClass('text-surface-overlay');
+        expect(pad).not.toHaveClass('text-foreground');
+
+        act(() => {
+            vi.runAllTimers();
+        });
+        expect(pad.style.background).not.toBe('var(--pad-line)');
+        expect(pad).toHaveClass('text-foreground');
+        expect(pad).not.toHaveClass('text-surface-overlay');
+    });
+
     it('should trigger a pad from the keyboard via Enter and Space', () => {
         const onTriggerPad = vi.fn();
         const pads = Array.from({ length: 4 }, (_, index) => makePad(index));

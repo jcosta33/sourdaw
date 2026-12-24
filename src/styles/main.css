@@ -231,6 +231,13 @@
     box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
+/* A stored colour that doesn't parse falls back to the initial value instead of voiding every mix. */
+@property --pad {
+    syntax: '<color>';
+    inherits: true;
+    initial-value: #808080;
+}
+
 /* The colours a pad is drawn in, from the `--pad` its element sets. */
 @utility pad-tint {
     --pad-line: color-mix(in oklab, var(--pad) var(--pad-line-share), var(--pad-line-ink));

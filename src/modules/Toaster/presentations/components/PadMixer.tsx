@@ -98,7 +98,7 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                             style={{
                                 height: `${pad.volume * 100}%`,
                                 backgroundColor: pad.muted ? 'rgba(255,255,255,0.1)' : 'var(--pad-line)',
-                                opacity: pad.muted ? 0.3 : 0.6,
+                                opacity: pad.muted ? 0.3 : 1,
                             }}
                         />
                         {/* Send indicators as dots */}
@@ -124,7 +124,6 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                                 left: `${(pad.pan + 1) * 50}%`,
                                 transform: 'translateX(-50%)',
                                 backgroundColor: 'var(--pad-line)',
-                                opacity: 0.6,
                             }}
                         />
                     </div>

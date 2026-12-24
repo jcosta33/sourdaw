@@ -82,8 +82,17 @@ function padStep(theme: Theme, step: 'line' | 'body-top' | 'body-bottom', pad: s
     return mixInOklab(pad, readThemeToken(theme, groundToken), Number(share) / 100);
 }
 
-// The well, and the faces a flat key and a raised surface show.
-const padGrounds = ['--color-bg-well', '--color-key-bottom', '--color-key-hover-bottom', '--surface-raised'];
+// The well, the inset a Crumbs pad sits on, and the faces a flat key and a raised surface show.
+const padGrounds = [
+    '--color-bg-well',
+    '--color-bg-panelInset',
+    '--color-key-bottom',
+    '--color-key-hover-bottom',
+    '--surface-raised',
+];
+
+// The strength of the wash a struck Crumbs pad draws in its line colour.
+const CRUMBS_FLASH_ALPHA = 0.4;
 
 describe.each(THEMES)('%s pad colours', (theme) => {
     it.each(padGrounds)('keeps the line of every pad colour at 3:1 or better on %s', (ground) => {
@@ -109,6 +118,15 @@ describe.each(THEMES)('%s pad colours', (theme) => {
         for (const pad of PAD_COLORS) {
             const ratio = contrastRatio(text, padStep(theme, 'line', pad));
             expect(ratio, `${pad} line`).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it('keeps the name of a struck Crumbs pad at 4.5:1 or better under its flash', () => {
+        const text = readThemeToken(theme, '--color-text-primary');
+        const ground = readThemeToken(theme, '--color-bg-panelInset');
+        for (const pad of PAD_COLORS) {
+            const flash = mix(padStep(theme, 'line', pad), ground, CRUMBS_FLASH_ALPHA);
+            expect(contrastRatio(text, flash), `${pad} flash`).toBeGreaterThanOrEqual(4.5);
         }
     });
 });

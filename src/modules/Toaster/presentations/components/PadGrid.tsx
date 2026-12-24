@@ -152,7 +152,7 @@ export const PadGrid = ({
                         type="button"
                         data-testid={`toaster-pad-${index}`}
                         className={cn(
-                            'pad-tint relative min-h-[clamp(64px,18cqw,96px)] min-w-0 items-stretch rounded-[16px] border whitespace-normal transition-all select-none',
+                            'pad-tint relative min-h-[clamp(64px,18cqw,96px)] min-w-0 items-stretch rounded-[16px] border whitespace-normal transition-[transform,box-shadow,border-color] select-none',
                             isFlashing ? 'text-surface-overlay' : 'text-foreground'
                         )}
                         aria-label={ariaLabel}
@@ -165,7 +165,7 @@ export const PadGrid = ({
                                 : 'linear-gradient(180deg, var(--pad-body-top), var(--pad-body-bottom))',
                             borderColor:
                                 isSelected && !sixteenLevelsTarget
-                                    ? 'color-mix(in srgb, var(--pad-line) 53%, transparent)'
+                                    ? 'var(--pad-line)'
                                     : 'color-mix(in srgb, var(--pad-line) 20%, transparent)',
                             boxShadow:
                                 isSelected && !sixteenLevelsTarget
@@ -289,15 +289,14 @@ export const PadGrid = ({
                                         %
                                     </span>
                                 </Row>
-                                <div className="h-1.5 rounded-full bg-foreground/15">
+                                <div className="h-1.5 rounded-full bg-surface-well">
                                     <div
                                         className="h-full rounded-full"
                                         style={{
                                             width: sixteenLevelsTarget
                                                 ? `${Math.round(((index + 1) / TOASTER_PAD_COUNT) * 100)}%`
                                                 : `${Math.round(pad.volume * 100)}%`,
-                                            backgroundColor: isFlashing ? 'currentColor' : 'var(--pad-line)',
-                                            opacity: isFlashing ? 1 : 0.85,
+                                            backgroundColor: 'var(--pad-line)',
                                         }}
                                     />
                                 </div>

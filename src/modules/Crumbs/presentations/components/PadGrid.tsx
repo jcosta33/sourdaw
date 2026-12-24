@@ -249,7 +249,7 @@ export const PadGrid = ({
                             />
                         )}
 
-                        <span className="relative text-[9px] font-medium text-foreground/70">{pad.name}</span>
+                        <span className="relative text-[9px] font-medium text-foreground">{pad.name}</span>
                     </Button>
                 );
             })}
@@ -281,7 +281,7 @@ const MiniWaveform = ({ peaks }: { peaks: number[] }): ReactElement => {
     }
 
     return (
-        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="mb-0.5 opacity-60">
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="mb-0.5">
             <path d={pathD} className="stroke-(--pad-line)" strokeWidth="1" fill="none" />
         </svg>
     );

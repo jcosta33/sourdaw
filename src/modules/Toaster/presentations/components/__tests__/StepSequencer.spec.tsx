@@ -80,6 +80,22 @@ describe('StepSequencer', () => {
         expect(screen.getByText('P0')).toBeTruthy();
     });
 
+    it('draws a row saved with a former colour in its replacement', () => {
+        render(
+            <StepSequencer
+                pattern={makePattern(1, 4)}
+                pads={[{ ...makePad(0), color: '#E06060' }]}
+                currentStep={0}
+                isPlaying={false}
+                onToggleStep={() => undefined}
+                onSetVelocity={() => undefined}
+            />
+        );
+
+        const row = screen.getByText('P0').closest<HTMLElement>('.pad-tint');
+        expect(row?.style.getPropertyValue('--pad')).toBe('#9d3c38');
+    });
+
     it('should expose each step as a checkbox reflecting its active state', () => {
         const pads = [makePad(0)];
         const pattern = makePattern(1, 4);

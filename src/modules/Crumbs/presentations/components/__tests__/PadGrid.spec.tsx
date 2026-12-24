@@ -36,6 +36,13 @@ describe('PadGrid', () => {
         expect(release).toHaveBeenCalledOnce();
     });
 
+    it('draws a pad saved with a former colour in its replacement', () => {
+        const pads = [{ ...makePad(0), color: '#E06060' }];
+        render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
+
+        expect(screen.getByRole('button').style.getPropertyValue('--pad')).toBe('#9d3c38');
+    });
+
     it('should render', () => {
         const pads = Array.from({ length: 16 }, (_, i) => makePad(i));
         render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
