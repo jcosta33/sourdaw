@@ -34,6 +34,7 @@ import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } fro
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
 import { GlutenCurveColumn } from './GlutenCurveColumn';
+import { GlutenDetectorStrip } from './GlutenDetectorStrip';
 import { GlutenKnobRow } from './GlutenKnobRow';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
 import { GlutenReadoutStrip } from './GlutenReadoutStrip';
@@ -311,63 +312,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             sectionContent = null;
             break;
         case 'Detector':
-            sectionContent = (
-                <Grid gap={3} className="@[43rem]:grid-cols-2">
-                    <ControlCard title="Detector mode" detail={detectorNotice}>
-                        <Row wrap gap={1.5}>
-                            {(['rms', 'peak'] as const).map((mode) => {
-                                const active = patch.detection === mode;
-                                return (
-                                    <DawPluginChip
-                                        key={mode}
-                                        active={active}
-                                        tone="lavender"
-                                        size="sm"
-                                        onClick={() =>
-                                            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.detection, mode)
-                                        }
-                                    >
-                                        {mode.toUpperCase()}
-                                    </DawPluginChip>
-                                );
-                            })}
-                        </Row>
-                        <Row wrap gap={1.5}>
-                            {[0, 1, 2].map((thrust) => {
-                                const labels = ['Thrust off', 'Thrust med', 'Thrust loud'];
-                                const active = patch.thrust === thrust;
-                                return (
-                                    <DawPluginChip
-                                        key={thrust}
-                                        active={active}
-                                        tone="lavender"
-                                        size="sm"
-                                        aria-disabled={thrustGate.isInert || undefined}
-                                        title={thrustGate.explanation ?? undefined}
-                                        onClick={() => {
-                                            if (thrustGate.isInert) {
-                                                return;
-                                            }
-                                            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.thrust, thrust);
-                                        }}
-                                    >
-                                        {labels[thrust]}
-                                    </DawPluginChip>
-                                );
-                            })}
-                        </Row>
-                    </ControlCard>
-                    <ControlCard title="Detector lens">
-                        <LensBar
-                            label="Attack"
-                            value={normalize(effectiveAttack, attackRange.min, attackRange.max)}
-                            accentColor={accentColor}
-                        />
-                        <LensBar label="Release" value={normalize(patch.release, 25, 5000)} accentColor={accentColor} />
-                        <LensBar label="Knee" value={normalize(patch.knee, 0, 30)} accentColor={accentColor} />
-                    </ControlCard>
-                </Grid>
-            );
+            sectionContent = <GlutenDetectorStrip deviceId={deviceId} patch={patch} />;
             break;
         case 'Sidechain':
             sectionContent = (
