@@ -44,6 +44,7 @@ describe('DawPluginChip', () => {
     it.each([
         { name: 'chip', props: {}, label: 'active:text-text-primary' },
         { name: 'one of several', props: { role: 'radio', 'aria-checked': false }, label: 'active:text-choice' },
+        { name: 'choice', props: { choice: true }, label: 'active:text-choice' },
     ])('presses a $name that is off into the recess while held, with the bright label', ({ props, label }) => {
         const { container } = render(<DawPluginChip {...props}>Edit</DawPluginChip>);
 
