@@ -37,7 +37,14 @@ export const PanelKnob = ({ unavailable = false, ...knobProps }: PanelKnobProps)
                 }
             }}
         >
-            <DeviceKnob {...knobProps} size="panel-sm" tone="toaster" disabled={unavailable} title={reason} />
+            <DeviceKnob
+                {...knobProps}
+                size="panel-sm"
+                tone="toaster"
+                disabled={unavailable}
+                dimmed={unavailable}
+                title={reason}
+            />
             {reason !== undefined && isFocused ? (
                 <span
                     role="tooltip"
