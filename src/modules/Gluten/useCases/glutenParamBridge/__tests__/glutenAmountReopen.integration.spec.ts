@@ -11,7 +11,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, getPluginById } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     captureUndoHistory,
@@ -34,6 +34,7 @@ import {
     removeCrdtDoc,
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
+    transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 
@@ -233,6 +234,33 @@ async function settleActions(): Promise<void> {
         type: 'setDeviceParameter',
         payload: { deviceId: DEVICE_ID, paramId: 'attack', value: 10, deleteParameter: true },
     });
+}
+
+/** Runs one history step and checks what the project saves, the engine holds and the panel shows. */
+async function expectStep(step: () => Promise<unknown>, settings: number[], attack: number): Promise<void> {
+    await step();
+    hydrateGlutenPatchFromProject(DEVICE_ID);
+
+    expect(savedSettings()).toEqual(settings);
+    expect(savedParameters().attack).toBe(attack);
+    expect(panelSettings()).toEqual(settings);
+    const held = new Map(engineWrites);
+    expect(['amount', 'threshold', 'ratio'].map((paramId) => held.get(paramId))).toEqual(settings);
+}
+
+/** Holds every commit back in the command queue until the returned release runs. */
+async function holdSaving(): Promise<() => Promise<void>> {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const snapshot = transactSnapshot(async () => {
+        entered.resolve();
+        await release.promise;
+    });
+    await entered.promise;
+    return async () => {
+        release.resolve();
+        await snapshot;
+    };
 }
 
 describe('Gluten Amount survives save and reopen', () => {
@@ -530,5 +558,129 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(outcome).toContain(admitted ? 'executed' : 'AppActionConflictError');
         expect(savedParameters().amount).toBe(admitted ? 90 : 50);
         expect(savedParameters()[id]).toBe(admitted ? -12 : stored);
+    });
+
+    it.each([
+        {
+            moved: 'Threshold',
+            writes: [{ paramId: 'threshold', value: -10 }],
+            restored: [50, -10, 4],
+            turned: [90, -10, 2 + 6 * 0.9],
+        },
+        { moved: 'Ratio', writes: [{ paramId: 'ratio', value: 3 }], restored: [50, -18, 3], turned: [90, -36.5, 3] },
+        {
+            moved: 'Threshold and Ratio',
+            writes: [
+                { paramId: 'threshold', value: -10 },
+                { paramId: 'ratio', value: 3 },
+            ],
+            restored: [50, -10, 3],
+            turned: [90, -10, 3],
+        },
+    ])('undoes and redoes around another writer who moved $moved', async ({ writes, restored, turned }) => {
+        placeGluten();
+        const attack = savedParameters().attack!;
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'attack', value: 25 },
+        });
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 },
+        });
+        for (const { paramId, value } of writes) {
+            setDeviceParameter(DEVICE_ID, paramId, value);
+        }
+
+        await expectStep(undo, restored, 25);
+        await expectStep(undo, restored, attack);
+        await expectStep(redo, restored, 25);
+        await expectStep(redo, turned, 25);
+    });
+
+    it('undoes a group around another writer who moved Threshold', async () => {
+        placeGluten();
+        const attack = savedParameters().attack!;
+        await commitGroup([AMOUNT_90, { paramId: 'attack', value: 25 }]);
+        setDeviceParameter(DEVICE_ID, 'threshold', -10);
+
+        await expectStep(undo, [50, -10, 4], attack);
+        await expectStep(redo, [90, -10, 2 + 6 * 0.9], 25);
+    });
+
+    it('refuses an undo when another writer moved Amount itself', async () => {
+        placeGluten();
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 },
+        });
+        setDeviceParameter(DEVICE_ID, 'amount', 30);
+        const moved = savedParameters();
+
+        await undo();
+
+        expect(savedParameters()).toEqual(moved);
+    });
+
+    it.each<{
+        drag: string;
+        saved: Record<string, number>;
+        away: number;
+        back: number;
+        final: number[];
+        first: number[];
+    }>([
+        {
+            drag: 'the saved Amount',
+            saved: { amount: 80, threshold: -12, ratio: 3 },
+            away: 90,
+            back: 80,
+            final: [80, -33, 2 + 6 * 0.8],
+            first: [90, -36.5, 2 + 6 * 0.9],
+        },
+        {
+            drag: 'the unsaved default',
+            saved: { threshold: -12, ratio: 3 },
+            away: 20,
+            back: 50,
+            final: [50, -22.5, 5],
+            first: [20, -12, 2 + 6 * 0.2],
+        },
+    ])(
+        'saves a second drag back to $drag made while the first is saving',
+        async ({ saved, away, back, final, first }) => {
+            placeSaved(saved);
+            const release = await holdSaving();
+
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', away, true);
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', away);
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', back, true);
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', back);
+            expect(savedParameters()).toEqual(saved);
+            await release();
+            await settleActions();
+
+            expect(savedSettings()).toEqual(final);
+            await undo();
+            expect(savedSettings()).toEqual(first);
+            await undo();
+            expect(savedParameters()).toEqual(saved);
+        }
+    );
+
+    it.each(['5', '[]', '"threshold"', 'null'])('refuses a write whose linked values are %s', async (json) => {
+        placeGluten();
+        const before = savedParameters();
+
+        const outcome = await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90, linkedValues: JSON.parse(json) },
+        }).then(
+            () => 'executed',
+            (error: unknown) => (error instanceof Error ? error.name : 'unknown')
+        );
+
+        expect(outcome).toBe('AppActionConflictError');
+        expect(savedParameters()).toEqual(before);
     });
 });
