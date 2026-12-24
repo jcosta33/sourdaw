@@ -180,10 +180,17 @@ describe('FloatingDevicePanel device window row', () => {
             expect(control?.parentElement).toHaveClass('pointer-events-none', '[&>*]:pointer-events-auto');
         }
         expect(screen.getByRole('button', { name: 'Close Gluten' })).toHaveClass('pointer-events-auto');
+
+        const slots = screen.getByTestId('floating-device-panel-slots');
+        expect(slots.parentElement).toHaveClass('pointer-events-none');
+        for (const area of [slots, ...slots.querySelectorAll('[data-header-host]')]) {
+            expect(area).not.toHaveClass('pointer-events-auto');
+        }
+        expect(slots).toHaveClass('@max-[640px]/device-window:has-[[data-header-host]>*]:pointer-events-auto');
     });
 
     it('takes the pointer on the slot area only while it has something to scroll', () => {
-        const measures = new Set<() => void>();
+        const observed = new Map<() => void, Element[]>();
         vi.stubGlobal(
             'ResizeObserver',
             class {
@@ -191,11 +198,11 @@ describe('FloatingDevicePanel device window row', () => {
                 constructor(measure: () => void) {
                     this.measure = measure;
                 }
-                observe() {
-                    measures.add(this.measure);
+                observe(element: Element) {
+                    observed.set(this.measure, [...(observed.get(this.measure) ?? []), element]);
                 }
                 disconnect() {
-                    measures.delete(this.measure);
+                    observed.delete(this.measure);
                 }
             }
         );
@@ -204,9 +211,16 @@ describe('FloatingDevicePanel device window row', () => {
         let contentHeight = 34;
         Object.defineProperty(slots, 'clientHeight', { get: () => 34 });
         Object.defineProperty(slots, 'scrollHeight', { get: () => contentHeight });
+        // Slot content that grows or shrinks resizes its host while the scroller keeps its size.
         const resizeTo = (height: number): void => {
             contentHeight = height;
-            act(() => measures.forEach((measure) => measure()));
+            act(() => {
+                for (const [measure, elements] of observed) {
+                    if (elements.some((element) => element.matches('[data-header-host]'))) {
+                        measure();
+                    }
+                }
+            });
         };
 
         resizeTo(34);

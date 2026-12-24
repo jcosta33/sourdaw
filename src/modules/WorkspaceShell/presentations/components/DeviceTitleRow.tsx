@@ -12,8 +12,9 @@ type TitleMovement = Pick<
 >;
 
 /**
- * Whether the slot area has something to scroll. Only then may it take the pointer, for its scrollbar and the
- * wheel; the rest of the time presses on its empty space belong to the move control behind it.
+ * Whether the slot area has something to scroll. It takes the pointer then, for its scrollbar and the wheel,
+ * and always in the stacked narrow layout; otherwise presses on its empty space belong to the move control
+ * behind it.
  */
 function useScrollOverflow(): { scrollerRef: RefObject<HTMLDivElement | null>; overflows: boolean } {
     const scrollerRef = useRef<HTMLDivElement>(null);

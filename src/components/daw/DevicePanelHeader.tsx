@@ -16,7 +16,8 @@ export const DevicePanelHeaderProvider = ({ hosts, children }: DevicePanelHeader
 );
 
 // The row, its groups and the gaps between keys let presses through to the move control; only what is in a
-// group takes them. A disabled key keeps its own refusal of the pointer, so it cannot light up under it.
+// group takes them. A disabled key keeps its own refusal of the pointer, so it cannot light up under it, and a
+// press on it reaches the move control too.
 const HeaderGroup = ({ children }: { children: ReactNode }): ReactElement | null => {
     if (children === undefined || children === null || children === false) {
         return null;
