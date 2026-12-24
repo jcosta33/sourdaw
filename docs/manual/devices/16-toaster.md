@@ -71,6 +71,8 @@ While the pattern plays, the pads light with it. Only steps that are sure to sou
 **Plays** set to **Always** and **Chance** at 100%. The pattern does not light the pads in **16
 levels**, or with reduced motion turned on.
 
+<!-- ac: SPEC-drum-machine/AC-016 -->
+
 ### 16 levels and Repeat
 
 Two buttons sit above the pads. Each is on or off.
@@ -128,6 +130,8 @@ A step that is on shows what is set on it:
 
 A timing shift has no mark. Open the step's settings to see it.
 
+<!-- ac: SPEC-drum-machine/AC-014 -->
+
 ### Step settings
 
 The card names the pad and step. Choose a value and it applies and the card closes.
@@ -139,6 +143,9 @@ The card names the pad and step. Choose a value and it applies and the card clos
 | **Chance** | 100%, 75%, 50%, 25%, 10%                                     | How likely the step is to play on each pass                                  |
 | **Timing** | -25%, -10%, **On beat**, +10%, +25%                          | Moves the hit early or late, as a share of one step                          |
 | **Sound**  | **Pad's own**, or another drum engine                        | The sound this step plays                                                    |
+
+**Repeat** spaces its hits evenly inside the step. Later hits taper in velocity, but never fall
+below MIDI velocity 20.
 
 A saved value that is not one of the choices is printed beside the setting's name.
 
@@ -214,6 +221,8 @@ disables **Play** and **To timeline** until you choose another. Hover the menu t
 groove is assigned.
 
 <!-- ac: SPEC-drum-machine-groove-templates/AC-002 -->
+
+<!-- ac: SPEC-drum-machine/AC-015 -->
 
 ### Morph
 
