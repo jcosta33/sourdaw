@@ -260,12 +260,15 @@ async function expectNothingPressedAbove(row: Locator, above: Locator): Promise<
 
 /** The rename field, like every key, ends above the resize edge. */
 async function expectRenameFieldInside(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
+    // The field replaces the name `row` was found by, so hold the row by its id while it is open.
+    const id = await row.getAttribute('data-track-id');
+    const held = app.locator(`[data-track-id="${id}"]`);
     await row.getByText(trackName, { exact: true }).dblclick({ position: { x: 4, y: 4 } });
     const editor = app.getByRole('textbox', { name: `Rename track ${trackName}`, exact: true });
     await expect(editor).toBeFocused();
     const field = await bounds(editor);
-    expect(field.top).toBeGreaterThanOrEqual((await bounds(row)).top - 0.5);
-    expect(field.bottom).toBeLessThanOrEqual((await bounds(row.getByRole('separator'))).top + 0.5);
+    expect(field.top).toBeGreaterThanOrEqual((await bounds(held)).top - 0.5);
+    expect(field.bottom).toBeLessThanOrEqual((await bounds(held.getByRole('separator'))).top + 0.5);
     await editor.press('Escape');
     await expect(editor).toHaveCount(0);
 }
@@ -942,6 +945,8 @@ for (const scale of [100, 125]) {
         await pressWithKeyboard(page, trackControl(audio, 'monitor'));
         // A wide row then draws their key too, which makes every key a row can hold.
         await show_variation_lanes(app, audio);
+        // Showing lanes opens the Takes dock, which in this short window would cover the rows.
+        await app.getByRole('button', { name: 'Close bottom dock' }).click();
         await failFreeze(app, AUDIO_NAME, true);
         await failFreeze(app, 'Overdubs', true);
 
