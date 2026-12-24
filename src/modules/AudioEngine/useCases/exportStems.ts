@@ -364,24 +364,27 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
                     onWarning,
                 });
-                for (const groupedTrack of groupedTracks) {
-                    // Stems carry the track's content even when muted (see the
-                    // eligibility comment above) — only the mixdown bakes mute in.
-                    // A stem is a level, not a monitoring snapshot: the track's own
-                    // fader is already baked in, and its VCA group master is part of
-                    // the same balance, so it composes in here too. (Mute and solo
-                    // stay ignored above — those are monitoring state, not level.)
-                    const groupedStrip = await createOfflineTrackStrip(offlineCtx, groupedTrack, {
-                        honorMuted: false,
-                        vcaMultiplier: deriveVcaMultiplier({ vcaGroupId: groupedTrack.vcaGroupId, groups: vcaGroups, tracks: tracks.tracks }),
-                        onWarning,
-                        cancellationSignal,
-                        refuseFailedFaustDevices: true,
-                        deviceLatencyMs: latency.deviceLatencyMs,
-                    });
-                    trackStripsById.set(groupedTrack.id, groupedStrip);
-                    deviceEntriesByTrack.set(groupedTrack.id, groupedStrip.deviceEntries);
-                }
+                const buildStemStrips = async (targets: readonly (typeof groupedTracks)[number][]) => {
+                    for (const candidate of targets) {
+                        const built = await createOfflineTrackStrip(offlineCtx, candidate, {
+                            honorMuted: false,
+                            vcaMultiplier: deriveVcaMultiplier({
+                                vcaGroupId: candidate.vcaGroupId,
+                                groups: vcaGroups,
+                                tracks: tracks.tracks,
+                            }),
+                            onWarning,
+                            cancellationSignal,
+                            refuseFailedFaustDevices: true,
+                            deviceLatencyMs: latency.deviceLatencyMs,
+                        });
+                        trackStripsById.set(candidate.id, built);
+                        deviceEntriesByTrack.set(candidate.id, built.deviceEntries);
+                    }
+                };
+                // Stems carry the track's content even when muted (M-037); VCA
+                // multiplier rides the dedicated post-fader `vcaGainNode`.
+                await buildStemStrips(groupedTracks);
                 const strip = trackStripsById.get(track.id)!;
                 if (groupedPads.length > 0) {
                     connectOfflineToasterPadRoutes({
@@ -393,29 +396,9 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 }
                 sum.connect(strip.outputNode, offlineCtx.destination);
 
-                // FX-9 — the key sources: built and scheduled so the detector sees real
-                // program, but deliberately never connected to `offlineCtx.destination`.
-                // They shape this stem through the compressor's sidechain input only;
-                // their own audio must not appear in it.
-                //
-                // Mute and solo are ignored here for the same reason the stem itself
-                // ignores them (`honorMuted: false`): a stem set is "the session's full
-                // content, track by track", so its keys are derived from that same full
-                // content rather than from the monitoring state at export time.
-                for (const keySourceTrack of stemSidechain.keySourceTracks) {
-                    // The live compressor keys off a post-fader signal, which rides
-                    // the key track's VCA group, so the offline key does too.
-                    const keyStrip = await createOfflineTrackStrip(offlineCtx, keySourceTrack, {
-                        honorMuted: false,
-                        vcaMultiplier: deriveVcaMultiplier({ vcaGroupId: keySourceTrack.vcaGroupId, groups: vcaGroups, tracks: tracks.tracks }),
-                        onWarning,
-                        cancellationSignal,
-                        refuseFailedFaustDevices: true,
-                        deviceLatencyMs: latency.deviceLatencyMs,
-                    });
-                    trackStripsById.set(keySourceTrack.id, keyStrip);
-                    deviceEntriesByTrack.set(keySourceTrack.id, keyStrip.deviceEntries);
-                }
+                // FX-9 — key sources shape the stem via sidechain only and never
+                // connect to `offlineCtx.destination`.
+                await buildStemStrips(stemSidechain.keySourceTracks);
                 if (stemSidechain.routes.length > 0) {
                     connectOfflineSidechainRoutes({
                         offlineCtx,
@@ -487,9 +470,15 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 }
 
                 scheduleOfflineTracksVcaAutomation({
-                    projectTracks: tracks.tracks, tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
-                    trackStripsById, latency, durationSeconds: stemDurationSeconds, defaultTempo, changes,
-                    projectPpqEndpoints: projections.projectPpqEndpoints, sampleRate,
+                    projectTracks: tracks.tracks,
+                    tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
+                    trackStripsById,
+                    latency,
+                    durationSeconds: stemDurationSeconds,
+                    defaultTempo,
+                    changes,
+                    projectPpqEndpoints: projections.projectPpqEndpoints,
+                    sampleRate,
                 });
 
                 schedulePendingSuspends(offlineCtx, pendingWorkletEvents, stemDurationSeconds);

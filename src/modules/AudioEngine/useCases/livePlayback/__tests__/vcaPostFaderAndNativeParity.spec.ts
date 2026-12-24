@@ -260,7 +260,14 @@ describe('VCA post-fader stage and native graph parity', () => {
     it('orders create-vca-track before strips, avoids double VCA gain, and guards empty soloed VCA on live and offline native graphs', () => {
         const vcaPopulated = makeTrack({ id: 'vca-1', name: 'Drums', kind: 'vca', gain: 0.5, soloed: true });
         const vcaEmpty = makeTrack({ id: 'vca-empty', name: 'Empty', kind: 'vca', gain: 0.4, soloed: true });
-        const member = makeTrack({ id: 't1', name: 'Kick', kind: 'audio', gain: 0.8, vcaGroupId: 'vca-1', soloSafe: true });
+        const member = makeTrack({
+            id: 't1',
+            name: 'Kick',
+            kind: 'audio',
+            gain: 0.8,
+            vcaGroupId: 'vca-1',
+            soloSafe: true,
+        });
         const projectTracks = [vcaPopulated, vcaEmpty, member];
         const stripTracks = [member];
 
@@ -336,10 +343,32 @@ describe('VCA post-fader stage and native graph parity', () => {
     it('emits mid-roll VCA control diffs with set-strip-vca-assignment before remove-vca-track', () => {
         const diff = changedStripControls({
             before: new Map([
-                ['t1', { multiplier: 1, gain: 0.8, muted: false, soloGated: false, soloed: false, soloSafe: false, vcaId: 'vca-1' }],
+                [
+                    't1',
+                    {
+                        multiplier: 1,
+                        gain: 0.8,
+                        muted: false,
+                        soloGated: false,
+                        soloed: false,
+                        soloSafe: false,
+                        vcaId: 'vca-1',
+                    },
+                ],
             ]),
             after: new Map([
-                ['t1', { multiplier: 1, gain: 0.8, muted: false, soloGated: false, soloed: true, soloSafe: true, vcaId: null }],
+                [
+                    't1',
+                    {
+                        multiplier: 1,
+                        gain: 0.8,
+                        muted: false,
+                        soloGated: false,
+                        soloed: true,
+                        soloSafe: true,
+                        vcaId: null,
+                    },
+                ],
             ]),
             beforeVcas: new Map([['vca-1', { name: 'Drums', gain: 0.5, muted: false, soloed: false }]]),
             afterVcas: new Map([['vca-2', { name: 'Bass', gain: 0.7, muted: false, soloed: false }]]),

@@ -540,21 +540,25 @@ export async function renderTrackSubgraphOffline({
                 // Device lanes are untouched — the chain is bypassed at replay, so
                 // their moves exist only if they are in the samples.
                 includeMixerAutomation: !(track.id === targetTrackId && targetMixer === 'keepLive'),
-                // Dedicated `vcaGainNode` sits in series after `faderNode`, so
-                // the member's gain lane drives `faderNode` directly.
                 vcaMultiplier: 1,
                 tally,
                 abortSignal,
             });
         }
-
         scheduleOfflineTracksVcaAutomation({
             projectTracks: captured?.projectTracks ?? trackStore.value?.tracks ?? [],
-            tracks: renderTracks, trackStripsById, excludeTrackId: includeTargetVca ? undefined : targetTrackId,
-            lanes: captured?.scheduling.automationLanes, latency, durationSeconds, defaultTempo, changes,
-            regionStartBeat: renderStartBeat, projectPpqEndpoints, sampleRate,
+            tracks: renderTracks,
+            trackStripsById,
+            excludeTrackId: includeTargetVca ? undefined : targetTrackId,
+            lanes: captured?.scheduling.automationLanes,
+            latency,
+            durationSeconds,
+            defaultTempo,
+            changes,
+            regionStartBeat: renderStartBeat,
+            projectPpqEndpoints,
+            sampleRate,
         });
-
         onScheduled?.(tally);
 
         schedulePendingSuspends(offlineCtx, pendingWorkletEvents, durationSeconds);

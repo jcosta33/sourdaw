@@ -727,7 +727,9 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     const { fresh, manualSends } = planNativeLiveSendTargetRefresh({ pass, projection, changed, positionSeconds });
     for (const target of changed.values()) {
         if (target.kind === 'vca-fader') {
-            const existing = fresh.find((slot) => slot.target.kind === 'vca-fader' && slot.target.vcaId === target.vcaId);
+            const existing = fresh.find(
+                (slot) => slot.target.kind === 'vca-fader' && slot.target.vcaId === target.vcaId
+            );
             if (!existing) {
                 const vca = projection.vcas?.get(target.vcaId);
                 if (vca) {

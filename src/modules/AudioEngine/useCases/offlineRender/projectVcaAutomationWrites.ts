@@ -28,9 +28,7 @@ export type ProjectVcaAutomationWritesResult =
  * Project active canonical VCA tracks' `gain` automation lanes onto
  * `{ kind: 'vca-fader', vcaId }` writes (`step` / `ramp-to`, 0 PDC delay).
  */
-export function projectVcaAutomationWrites(
-    input: ProjectVcaAutomationWritesInput
-): ProjectVcaAutomationWritesResult {
+export function projectVcaAutomationWrites(input: ProjectVcaAutomationWritesInput): ProjectVcaAutomationWritesResult {
     const {
         vcaTracks,
         lanes,
