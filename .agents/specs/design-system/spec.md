@@ -65,8 +65,8 @@ line.
   short dark shadow.
 
 A key is an inlay whose face sits level with the sheet: one flat tone inside a seam, with no
-gradient, light line, or border of its own, and no lighter than its sheet at the top; under forced
-colours it has a real border. The primary action is the one exception, a key filled with matte
+gradient or border of its own, no light line beyond the shared seam's, and no lighter than its sheet
+at the top; under forced colours it has a real border. The primary action is the one exception, a key filled with matte
 brass. Warmth must come from brass, lamps, readouts, cap metal, and text; no warmth is added to
 panels, gaps, or empty working areas beyond the metal's own tone.
 

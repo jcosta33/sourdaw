@@ -80,11 +80,14 @@ describe('flat keys', () => {
         ['a radio', 'button', { role: 'radio', 'aria-checked': 'true' }, false],
         ['a tab', 'button', { role: 'tab', 'aria-selected': 'true' }, false],
         ['a plain button', 'button', {}, false],
+        ['a key that only opens something', 'button', { 'aria-expanded': 'true' }, false],
         ['a key that can be pressed', 'button', { 'aria-pressed': 'false' }, true],
         ['a switch', 'button', { role: 'switch', 'aria-checked': 'true' }, true],
         ['a checkbox', 'button', { role: 'checkbox', 'aria-checked': 'false' }, true],
     ])('gives %s a lamp only if it says by itself whether it is on', (_, tag, attributes, lit) => {
+        // The dot is the pseudo element. A rule for the key itself only makes room for it.
         const selectors = stylesheetRules()
+            .filter(({ selector, conditional }) => selector.endsWith('::before') && conditional.length === 0)
             .map(({ selector }) => selector.replaceAll('::before', ''))
             .filter((selector) => selector.includes('.daw-lamp'));
 
