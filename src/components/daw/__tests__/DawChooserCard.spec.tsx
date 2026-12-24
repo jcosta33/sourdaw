@@ -34,8 +34,10 @@ describe('DawChooserCard', () => {
         const chosen = screen.getByRole('button', { name: 'Chosen' });
         const other = screen.getByRole('button', { name: 'Other' });
         expect(chosen).toHaveClass('daw-recess', 'text-choice');
-        expect(chosen).not.toHaveClass('daw-lamp', 'daw-flush');
-        expect(other).toHaveClass('daw-flush', 'text-choice-idle');
+        expect(chosen).not.toHaveClass('daw-lamp');
+        expect(chosen).not.toHaveClass('daw-flush');
+        expect(other).toHaveClass('text-choice-idle', 'hover:bg-surface-raised/60');
+        expect(other).not.toHaveClass('daw-flush');
         expect(other).not.toHaveClass('daw-recess');
     });
 
@@ -51,8 +53,10 @@ describe('DawChooserCard', () => {
         const off = screen.getByRole('button', { name: 'Off' });
         expect(on).toHaveClass('daw-lamp', 'daw-recess', 'text-foreground', 'flex', 'items-start');
         expect(on).not.toHaveClass('daw-flush');
-        expect(off).toHaveClass('daw-lamp', 'daw-flush', 'text-foreground', 'flex', 'items-start');
-        expect(off).not.toHaveClass('daw-recess', 'text-choice-idle');
+        expect(off).toHaveClass('daw-lamp', 'text-foreground', 'flex', 'items-start');
+        expect(off).not.toHaveClass('daw-flush');
+        expect(off).not.toHaveClass('daw-recess');
+        expect(off).not.toHaveClass('text-choice-idle');
         expect(off).not.toHaveClass('daw-key-on');
     });
 
@@ -60,7 +64,8 @@ describe('DawChooserCard', () => {
         render(<DawChooserCard title="Pick" selection="pick-one" />);
 
         const pick = screen.getByRole('button', { name: 'Pick' });
-        expect(pick).not.toHaveClass('daw-lamp', 'flex');
+        expect(pick).not.toHaveClass('daw-lamp');
+        expect(pick).not.toHaveClass('flex');
     });
 
     it('keeps a card name that opens or adds something bright, never dimmer than its description', () => {
@@ -70,6 +75,7 @@ describe('DawChooserCard', () => {
         const description = screen.getByText('Synth');
         expect(description).toHaveClass('text-text-tertiary');
         expect(card).toHaveClass('text-foreground');
-        expect(card).not.toHaveClass('text-choice-idle', 'text-text-tertiary');
+        expect(card).not.toHaveClass('text-choice-idle');
+        expect(card).not.toHaveClass('text-text-tertiary');
     });
 });

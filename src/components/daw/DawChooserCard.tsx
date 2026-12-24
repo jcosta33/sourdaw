@@ -43,7 +43,7 @@ export const DawChooserCard = ({
             selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
             active
                 ? ROW_SELECTION_CLASS_NAMES[selection].selected
-                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
+                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, HOVER_ROW_CLASS_NAME),
             FOCUS_ROW_CLASS_NAME,
             dimmed ? 'text-text-tertiary' : '',
             className
