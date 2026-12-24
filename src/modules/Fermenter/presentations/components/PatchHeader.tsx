@@ -188,13 +188,15 @@ function PatchKeys({
                     onClick={draft.pressSaveKey}
                     aria-label={naming ? 'Save preset' : 'Open save preset dialog'}
                 >
-                    <Save aria-hidden="true" strokeWidth={1.8} />
+                    {/* Lucide's shapes fill more of their box than the drawn ones: 12px shows at the drawn size. */}
+                    <Save aria-hidden="true" className="size-3" strokeWidth={2.25} />
                 </Button>
                 <Button type="button" size="icon-panel" onClick={onReset} aria-label="Reset patch to default">
-                    <RotateCcw aria-hidden="true" strokeWidth={1.8} />
+                    {/* The drawn arrow is taller than it is wide, so this square one takes a pixel more. */}
+                    <RotateCcw aria-hidden="true" className="size-[13px]" strokeWidth={2.03} />
                 </Button>
                 <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
-                    <Shuffle aria-hidden="true" strokeWidth={1.8} />
+                    <Shuffle aria-hidden="true" className="size-3" strokeWidth={2.25} />
                 </Button>
             </div>
             {modified ? (
