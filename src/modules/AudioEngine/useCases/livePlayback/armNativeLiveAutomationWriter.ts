@@ -420,9 +420,7 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
     const activeVcas = readVcaValues(input.stripTracks);
     if (previousPass === null) {
-        nativeLiveAutomationWriter.appliedVcas = new Map(
-            Array.from(activeVcas, ([vcaId, value]) => [vcaId, { ...value }])
-        );
+        nativeLiveAutomationWriter.appliedVcas = new Map(activeVcas);
     }
     const inheritedHolds = [
         ...unacceptedHolds(previousPass),

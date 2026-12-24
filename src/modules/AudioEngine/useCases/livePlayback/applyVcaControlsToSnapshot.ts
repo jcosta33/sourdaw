@@ -2,6 +2,25 @@ import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
 import { type LiveVcaValues } from './nativeLiveAutomationWriterState';
 
+function applyVcaMutation(
+    target: Map<string, LiveVcaValues>,
+    command: Extract<AudioGraphCommand, { kind: 'set-vca-multiplier' | 'set-vca-mute' | 'set-vca-solo' }>
+): void {
+    const existing = target.get(command.vcaId);
+    if (!existing) {
+        return;
+    }
+    if (command.kind === 'set-vca-multiplier') {
+        target.set(command.vcaId, { ...existing, gain: command.multiplier });
+        return;
+    }
+    if (command.kind === 'set-vca-mute') {
+        target.set(command.vcaId, { ...existing, muted: command.muted });
+        return;
+    }
+    target.set(command.vcaId, { ...existing, soloed: command.soloed });
+}
+
 /** Fold an engine-accepted batch's VCA control commands onto the live engine VCA mirror. */
 export function applyVcaControlsToSnapshot(
     target: Map<string, LiveVcaValues>,
@@ -21,25 +40,12 @@ export function applyVcaControlsToSnapshot(
             target.delete(command.vcaId);
             continue;
         }
-        if (command.kind === 'set-vca-multiplier') {
-            const existing = target.get(command.vcaId);
-            if (existing) {
-                target.set(command.vcaId, { ...existing, gain: command.multiplier });
-            }
-            continue;
-        }
-        if (command.kind === 'set-vca-mute') {
-            const existing = target.get(command.vcaId);
-            if (existing) {
-                target.set(command.vcaId, { ...existing, muted: command.muted });
-            }
-            continue;
-        }
-        if (command.kind === 'set-vca-solo') {
-            const existing = target.get(command.vcaId);
-            if (existing) {
-                target.set(command.vcaId, { ...existing, soloed: command.soloed });
-            }
+        if (
+            command.kind === 'set-vca-multiplier' ||
+            command.kind === 'set-vca-mute' ||
+            command.kind === 'set-vca-solo'
+        ) {
+            applyVcaMutation(target, command);
         }
     }
 }

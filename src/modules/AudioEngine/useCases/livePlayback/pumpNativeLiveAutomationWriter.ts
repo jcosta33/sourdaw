@@ -861,9 +861,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
                 commands,
             });
             if (applyResult.application === 'applied' && nativeLiveGraphSession.backend === backend) {
-                const applied =
-                    nativeLiveAutomationWriter.appliedVcas ??
-                    new Map(Array.from(pass.inputs.vcas ?? [], ([vcaId, value]) => [vcaId, { ...value }]));
+                const applied = nativeLiveAutomationWriter.appliedVcas ?? new Map(pass.inputs.vcas);
                 applyVcaControlsToSnapshot(applied, refresh.controls);
                 nativeLiveAutomationWriter.appliedVcas = applied;
             }

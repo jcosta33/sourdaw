@@ -301,17 +301,20 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
                 resolveHeld: (application: 'applied' | 'not-applied' = 'applied') => {
                     const settle = gate;
                     gate = null;
-                    settle?.(
-                        application === 'applied'
-                            ? {
-                                  acceptance: 'accepted',
-                                  application: 'applied',
-                                  runtimeRevision: batches.length,
-                                  admittedBatch: batches.length,
-                                  reports: [],
-                              }
-                            : { acceptance: 'rejected', application: 'not-applied', reason: 'test refusal' }
-                    );
+                    if (!settle) {
+                        return;
+                    }
+                    if (application === 'applied') {
+                        settle({
+                            acceptance: 'accepted',
+                            application: 'applied',
+                            runtimeRevision: batches.length,
+                            admittedBatch: batches.length,
+                            reports: [],
+                        });
+                        return;
+                    }
+                    settle({ acceptance: 'rejected', application: 'not-applied', reason: 'test refusal' });
                 },
             };
         };
