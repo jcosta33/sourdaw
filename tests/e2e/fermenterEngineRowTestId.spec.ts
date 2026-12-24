@@ -203,11 +203,14 @@ test.describe('Fermenter engine row and warp section', () => {
             [depth, 'No effect while Rate is 0 Hz.'],
         ] as const;
 
+        // A reason closes on the moves a pointer makes after it leaves, so it is moved away in steps, to a heading
+        // that has no tooltip of its own.
+        const heading = await box(dialog.getByRole('heading', { name: 'Warp', exact: true }));
         for (const [knob, reason] of reasons) {
             await expect(knob).toHaveAccessibleDescription(reason);
             await knob.hover();
             await expect(tooltip).toHaveText(reason);
-            await page.mouse.move(0, 0);
+            await page.mouse.move(heading.left + heading.width / 2, heading.top + heading.height / 2, { steps: 10 });
             await expect(tooltip).toHaveCount(0);
         }
 
@@ -308,6 +311,47 @@ test.describe('Fermenter engine row and warp section', () => {
         }
     });
 
+    test('gives an unused layer key no look of being pressable under the pointer', async ({ page }) => {
+        const layers = fermenter(page).getByRole('group', { name: 'Layer', exact: true });
+        const key = (number: number): Locator => layers.getByRole('button', { name: `Layer ${number}`, exact: true });
+        // The key's own fill and cursor, once its colour has stopped moving.
+        const look = async (number: number): Promise<{ fill: string; cursor: string }> => {
+            await key(number).evaluate(async (element) => {
+                await Promise.all(element.getAnimations().map((animation) => animation.finished));
+            });
+            return key(number).evaluate((element) => {
+                const { backgroundColor, cursor } = getComputedStyle(element);
+                return { fill: backgroundColor, cursor };
+            });
+        };
+        const away = async (): Promise<void> => {
+            const heading = await box(fermenter(page).getByRole('heading', { name: 'Warp', exact: true }));
+            await page.mouse.move(heading.left + heading.width / 2, heading.top + heading.height / 2, { steps: 10 });
+        };
+
+        for (const theme of ['dark', 'light']) {
+            await page.evaluate((light) => {
+                document.documentElement.classList.toggle('light', light);
+                document.documentElement.classList.toggle('dark', !light);
+            }, theme === 'light');
+            await away();
+            const rest = await look(2);
+            const chosen = await look(1);
+
+            await key(2).hover();
+            expect(await look(2), theme).toEqual({ fill: rest.fill, cursor: 'default' });
+            await page.mouse.down();
+            expect(await look(2), theme).toEqual({ fill: rest.fill, cursor: 'default' });
+            await page.mouse.up();
+
+            // The chosen fill holds under the pointer. A chosen key that is not in use comes only from a stored
+            // project, so the component spec covers that one.
+            await key(1).hover();
+            expect((await look(1)).fill, theme).toBe(chosen.fill);
+            expect(chosen.fill, theme).not.toBe(rest.fill);
+        }
+    });
+
     test('keeps every key and name whole in the narrowest window', async ({ page }) => {
         const dialog = fermenter(page);
         await setWindowWidth(page, 320);
@@ -324,4 +368,48 @@ test.describe('Fermenter engine row and warp section', () => {
         const depth = await box(dialog.getByRole('slider', { name: 'Audio-rate modulation depth' }));
         expect(Math.abs(rate.top - depth.top)).toBeLessThanOrEqual(1);
     });
+});
+
+test('keeps the reason of a dimmed knob that Tab scrolls into view in a low window', async ({ browser, baseURL }) => {
+    test.setTimeout(120000);
+    const context = await browser.newContext({ baseURL, viewport: { width: 700, height: 500 } });
+    try {
+        const page = await context.newPage();
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await open_browser_instrument({ page, instrument: 'Fermenter' });
+        expect(await page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([700, 500]);
+        const dialog = fermenter(page);
+        const editor = dialog.getByRole('region', { name: 'Fermenter editor controls' });
+        const brown = dialog.getByRole('button', { name: 'Brown', exact: true });
+        const amount = dialog.getByRole('slider', { name: 'Warp amount', exact: true });
+        const tooltip = page.getByRole('tooltip');
+        const reason = 'No effect while Warp is off.';
+        const scrolled = (): Promise<number> => editor.evaluate((element) => element.scrollTop);
+        // With Brown at the foot of the panel, the knob after it is out of view until focus scrolls to it.
+        const tabFromBrown = async (): Promise<void> => {
+            await brown.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+            await brown.focus();
+            const before = await scrolled();
+            await page.keyboard.press('Tab');
+            await expect(amount).toBeFocused();
+            expect(await scrolled()).toBeGreaterThan(before);
+            await expect(tooltip).toHaveText(reason);
+        };
+
+        await tabFromBrown();
+        const held = await scrolled();
+        await editor.hover();
+        await page.mouse.wheel(0, -100);
+        await expect.poll(scrolled).toBeLessThan(held);
+        await expect(tooltip).toHaveCount(0);
+
+        await brown.focus();
+        await tabFromBrown();
+        await page.keyboard.press('Escape');
+        await expect(tooltip).toHaveCount(0);
+        await expect(dialog).toBeVisible();
+    } finally {
+        await context.close();
+    }
 });

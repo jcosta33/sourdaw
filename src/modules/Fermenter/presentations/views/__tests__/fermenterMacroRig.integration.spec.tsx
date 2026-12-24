@@ -282,6 +282,36 @@ describe('Fermenter macro rig writes', () => {
         });
     });
 
+    // Edits made within one frame reach the project together, the later one carrying the earlier.
+    it('keeps the drag and the typed text when the field is left before the release is written', async () => {
+        const { depth, pad, writes } = typeThenDragPad();
+
+        fireEvent.pointerUp(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+        act(() => depth.blur());
+
+        await waitFor(() => {
+            expect(writes).toEqual(['1000 at 0.9,0.8']);
+        });
+        expect(depth).toHaveValue('+1000 Hz');
+    });
+
+    it('writes each once when the field is left a frame after the release', async () => {
+        const { depth, pad, writes } = typeThenDragPad();
+
+        fireEvent.pointerUp(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+        await act(
+            () =>
+                new Promise<void>((resolve) => {
+                    requestAnimationFrame(() => resolve());
+                })
+        );
+        act(() => depth.blur());
+
+        await waitFor(() => {
+            expect(writes).toEqual(['5910 at 0.9,0.8', '1000 at 0.9,0.8']);
+        });
+    });
+
     it('cancels only the drag on Escape, and keeps the typed text', async () => {
         const { depth, pad, writes } = typeThenDragPad();
 

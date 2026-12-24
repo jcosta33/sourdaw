@@ -63,7 +63,9 @@ const TargetField = ({ label, paramId, value, format, onCommit, unit }: TargetFi
             event.stopPropagation();
             setDraft(null);
         }
-        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        // With a modifier an arrow selects or moves the caret, and a step here has no undo.
+        const modified = event.shiftKey || event.metaKey || event.ctrlKey || event.altKey;
+        if (!modified && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
             event.preventDefault();
             const from = parseMacroValue(paramId, typed ?? written) ?? value;
             setDraft(null);

@@ -356,7 +356,9 @@ describe('MacroRig target changes', () => {
         const written = () => (onMappingsChange.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets;
 
         type('Max', '2');
+        expect(written()?.[2]?.max).toBe(2);
         fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'exponential' } });
+        expect(written()?.[2]).toEqual({ ...OSC_LEVEL_TARGET, target: 'oscDrift', max: 2, curve: 'exponential' });
         fireEvent.change(screen.getByRole('combobox', { name: 'Target 3' }), { target: { value: 'pulseWidth' } });
 
         expect(written()?.map((target) => target.target)).toEqual(['oscLevel', 'oscFine', 'pulseWidth']);
@@ -518,10 +520,39 @@ describe('MacroRig fields', () => {
         const onMappingsChange = vi.fn();
         render(<Rig mappings={WARP_ONLY} onMappingsChange={onMappingsChange} />);
 
-        fireEvent.keyDown(field('Center'), { key: 'ArrowDown' });
+        const unclaimed = fireEvent.keyDown(field('Center'), { key: 'ArrowDown' });
 
+        expect(unclaimed).toBe(false);
         const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
         expect(next[0]?.targets[0]?.center).toBe(0.79);
+    });
+
+    it('steps from the saved value when what was typed is not a number', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={WARP_ONLY} onMappingsChange={onMappingsChange} />);
+
+        fireEvent.change(field('Center'), { target: { value: 'abc' } });
+        fireEvent.keyDown(field('Center'), { key: 'ArrowUp' });
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[0]?.targets[0]?.center).toBe(0.81);
+        expect(field('Center')).toHaveValue('81');
+    });
+
+    it.each(
+        (['ArrowUp', 'ArrowDown'] as const).flatMap((key) =>
+            (['shiftKey', 'metaKey', 'ctrlKey', 'altKey'] as const).map((modifier) => [modifier, key] as const)
+        )
+    )('leaves %s with %s to the text field', (modifier, key) => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={WARP_ONLY} onMappingsChange={onMappingsChange} />);
+        fireEvent.change(field('Center'), { target: { value: '30' } });
+
+        const unclaimed = fireEvent.keyDown(field('Center'), { key, [modifier]: true });
+
+        expect(unclaimed).toBe(true);
+        expect(onMappingsChange).not.toHaveBeenCalled();
+        expect(field('Center')).toHaveValue('30');
     });
 
     it('writes nothing for an untouched or unreadable field and restores the value', () => {
@@ -792,6 +823,9 @@ describe('the unit of a bare field', () => {
         ['unisonDetune', 'cents'],
         ['compThreshold', 'decibels'],
         ['ampAttack', 'seconds'],
+        ['grainSize', 'milliseconds'],
+        ['grainPitchVar', 'semitones'],
+        ['compRatio', 'to 1'],
     ] as const)('is read with Center, Min and Max of %s as "%s"', (target, unit) => {
         render(<Rig mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, target }] }]} />);
 
@@ -831,5 +865,87 @@ describe('a typed value hidden by an outside change', () => {
         expect(field('Center')).toHaveValue('80');
         fireEvent.blur(field('Center'));
         expect(onMappingsChange).not.toHaveBeenCalled();
+    });
+});
+
+describe('which row an action reaches', () => {
+    const targetsOf = (...params: string[]): FermenterMacroMapping[] => [
+        { targets: params.map((target) => ({ ...OSC_LEVEL_TARGET, target })) },
+    ];
+
+    it('removes the row the Delete was pressed on, not the chosen one', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={targetsOf('oscLevel', 'oscFine', 'oscDrift')} onMappingsChange={onMappingsChange} />);
+        fireEvent.click(row(/^Drift/u));
+
+        fireEvent.keyDown(row(/^Osc Level/u), { key: 'Delete' });
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[0]?.targets.map((target) => target.target)).toEqual(['oscFine', 'oscDrift']);
+    });
+
+    it('chooses the one row left when the list shrinks under the chosen one from elsewhere', () => {
+        const rig = (mappings: FermenterMacroMapping[]) => (
+            <MacroRig macros={MACROS} mappings={mappings} onMacroChange={vi.fn()} onMappingsChange={vi.fn()} />
+        );
+        const { rerender } = render(rig(targetsOf('oscLevel', 'oscFine', 'oscDrift')));
+        fireEvent.click(row(/^Drift/u));
+
+        rerender(rig(targetsOf('oscLevel')));
+
+        expect(screen.getAllByRole('listitem')).toHaveLength(1);
+        expect(row(/^Osc Level/u)).toHaveAttribute('aria-pressed', 'true');
+        expect(field('Center')).toHaveValue('80');
+    });
+});
+
+describe('what marks the column’s state', () => {
+    const TWO: FermenterMacroMapping[] = [{ targets: [OSC_LEVEL_TARGET, OSC_LEVEL_TARGET] }];
+    const tile = (name: string) => macroName(name).closest('[data-macro-unit]');
+
+    it('fills and marks the chosen row only', () => {
+        render(<Rig mappings={TWO} />);
+        const [first, second] = screen.getAllByRole('listitem');
+
+        expect(first).toHaveClass('daw-forced-on', 'bg-choice-fill');
+        expect(second).not.toHaveClass('daw-forced-on');
+        expect(second).not.toHaveClass('bg-choice-fill');
+    });
+
+    it('fills and marks the chosen macro only', () => {
+        render(<Rig />);
+
+        expect(tile('Brightness')).toHaveClass('daw-forced-on', 'bg-choice-fill');
+        expect(tile('Motion')).not.toHaveClass('daw-forced-on');
+        expect(tile('Motion')).not.toHaveClass('bg-choice-fill');
+    });
+
+    it('rings a focused select', () => {
+        render(<Rig mappings={TWO} />);
+
+        for (const name of ['Target 1', 'Curve']) {
+            expect(screen.getByRole('combobox', { name })).toHaveClass(
+                'focus-visible:ring-1',
+                'focus-visible:ring-ring'
+            );
+        }
+    });
+
+    it('dims the trash key’s icon only while it has nothing to remove', () => {
+        render(<Rig mappings={[{ targets: [OSC_LEVEL_TARGET] }]} />);
+        const icon = () => screen.getByRole('button', { name: /^Remove / }).querySelector('svg');
+        expect(icon()).not.toHaveClass('opacity-50');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Osc Level' }));
+
+        expect(icon()).toHaveClass('opacity-50');
+    });
+
+    it('keeps the row’s amount, which its button already says, from being read again', () => {
+        render(<Rig />);
+        const button = row(/^Cutoff, /u);
+
+        expect(button).toHaveAccessibleName(/, \+5\.9 kHz, /u);
+        expect(screen.getByText('+5.9 kHz')).toHaveAttribute('aria-hidden', 'true');
     });
 });

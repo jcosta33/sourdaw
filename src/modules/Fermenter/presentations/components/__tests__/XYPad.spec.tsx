@@ -15,7 +15,7 @@ function gestureProps(overrides: Partial<PadProps> = {}) {
         description: 'Two knobs set the same values.',
         onGestureStart: () => true,
         onPointerChange: () => true,
-        onGestureEnd: async () => undefined,
+        onGestureEnd: () => undefined,
         onGestureCancel: () => undefined,
         ...overrides,
     };
@@ -569,47 +569,16 @@ describe('XYPad', () => {
             expect(onPointerChange).toHaveBeenCalledExactlyOnceWith(0.2, 0.7);
         });
 
-        it('accepts the next drag after a rejected release', async () => {
+        it('takes a new press straight after a release', () => {
             patchRect(100, 100);
             const onGestureStart = vi.fn().mockReturnValue(true);
-            const onGestureEnd = vi
-                .fn()
-                .mockRejectedValueOnce(new Error('Release failed'))
-                .mockResolvedValue(undefined);
-            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart, onGestureEnd })} />);
-            const pad = padOf();
-
-            fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
-            await act(async () => {
-                fireEvent.pointerUp(pad, { clientX: 20, clientY: 30, pointerId: 1 });
-            });
-            fireEvent.pointerDown(pad, { clientX: 70, clientY: 10, pointerId: 2 });
-            expect(onGestureStart).toHaveBeenCalledTimes(2);
-        });
-
-        it('blocks a second drag until the release has settled', async () => {
-            patchRect(100, 100);
-            const release = Promise.withResolvers<void>();
-            const onGestureStart = vi.fn().mockReturnValue(true);
-            render(
-                <XYPad
-                    xValue={0.5}
-                    yValue={0.5}
-                    {...gestureProps({ onGestureStart, onGestureEnd: () => release.promise })}
-                />
-            );
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart })} />);
             const pad = padOf();
 
             fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             fireEvent.pointerUp(pad, { clientX: 20, clientY: 30, pointerId: 1 });
             fireEvent.pointerDown(pad, { clientX: 70, clientY: 10, pointerId: 2 });
-            expect(onGestureStart).toHaveBeenCalledOnce();
 
-            await act(async () => {
-                release.resolve();
-                await release.promise;
-            });
-            fireEvent.pointerDown(pad, { clientX: 70, clientY: 10, pointerId: 2 });
             expect(onGestureStart).toHaveBeenCalledTimes(2);
         });
     });
@@ -659,10 +628,8 @@ describe('XYPad', () => {
     });
 
     describe('spoken readout', () => {
-        type LivePadProps = { refuse?: boolean };
-
-        /** A pad whose owner follows the drag, as the panel does, and can refuse the release. */
-        function LivePad({ refuse = false }: LivePadProps) {
+        /** A pad whose owner follows the drag, as the panel does. */
+        function LivePad() {
             const [pair, setPair] = useState({ x: 0.4, y: 0.3 });
             return (
                 <XYPad
@@ -675,13 +642,6 @@ describe('XYPad', () => {
                             setPair({ x, y });
                             return true;
                         },
-                        onGestureEnd: async () => {
-                            await Promise.resolve();
-                            if (refuse) {
-                                setPair({ x: 0.4, y: 0.3 });
-                                throw new Error('Refused');
-                            }
-                        },
                         onGestureCancel: () => setPair({ x: 0.4, y: 0.3 }),
                     })}
                 />
@@ -691,9 +651,9 @@ describe('XYPad', () => {
         const RESTING = 'Cutoff 40%, Reso 30%';
 
         /** Starts a drag to (0.8, 0.9) and returns the readout with a record of every change to it. */
-        function drag(props: LivePadProps = {}) {
+        function drag() {
             patchRect(100, 100);
-            render(<LivePad {...props} />);
+            render(<LivePad />);
             const readout = partOf('[aria-live="polite"]');
             // The observer's callback drains its queue between awaits, so both ways in are kept.
             const delivered: MutationRecord[] = [];
@@ -712,14 +672,12 @@ describe('XYPad', () => {
             expect(readout).toHaveAttribute('aria-atomic', 'true');
         });
 
-        it('holds still during a drag and changes once at the release', async () => {
+        it('holds still during a drag and changes once at the release', () => {
             const { readout, changes } = drag();
             expect(changes()).toEqual([]);
             expect(readout.textContent).toBe(RESTING);
 
-            await act(async () => {
-                fireEvent.pointerUp(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
-            });
+            fireEvent.pointerUp(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
 
             expect(changes()).toHaveLength(1);
             expect(readout.textContent).toBe('Cutoff 80%, Reso 90%');
@@ -729,17 +687,6 @@ describe('XYPad', () => {
             const { readout, changes } = drag();
 
             fireEvent.keyDown(padOf(), { key: 'Escape' });
-
-            expect(changes()).toEqual([]);
-            expect(readout.textContent).toBe(RESTING);
-        });
-
-        it('says nothing new after a refused release', async () => {
-            const { readout, changes } = drag({ refuse: true });
-
-            await act(async () => {
-                fireEvent.pointerUp(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
-            });
 
             expect(changes()).toEqual([]);
             expect(readout.textContent).toBe(RESTING);

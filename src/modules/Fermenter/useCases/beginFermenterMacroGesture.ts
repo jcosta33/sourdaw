@@ -10,7 +10,7 @@ import {
 import { getFermenterState } from '../stores/fermenterStore';
 
 import { applyFermenterMacroMapping } from './applyFermenterMacroMapping';
-import { commitFermenterPatch } from './commitFermenterPatch';
+import { loadFermenterPatchWithAudio } from './fermenterParamBridge/loadFermenterPatchWithAudio';
 import { mapFermenterPatchToDspPatch } from './fermenterParamBridge/mapFermenterPatchToDspPatch';
 import { getFermenterDependencies } from './getFermenterDependencies';
 import { readFermenterPatchOwner } from './readFermenterPatchOwner';
@@ -28,7 +28,7 @@ function captureFermenterMacroGestureSource(deviceId: string) {
     if (track?.frozen || device?.type !== 'fermenter') {
         return null;
     }
-    const durable = readFermenterPatchFromProjectDevice(device);
+    let durable = readFermenterPatchFromProjectDevice(device);
     const base = cloneFermenterPatch(getFermenterState(deviceId).patch);
     function ownsDevice(): boolean {
         const currentTarget = dependencies.resolveEligibleDeviceWriteTarget(deviceId);
@@ -49,23 +49,32 @@ function captureFermenterMacroGestureSource(deviceId: string) {
         const currentDevice = trackStore.value?.tracks
             .find((candidate) => candidate.id === target.trackId)
             ?.devices.find((candidate) => candidate.id === deviceId);
-        return (
-            currentDevice?.type === 'fermenter' &&
-            fermenterPatchesEqual(readFermenterPatchFromProjectDevice(currentDevice), durable) &&
-            fermenterPatchesEqual(getFermenterState(deviceId).patch, base)
-        );
+        if (currentDevice?.type !== 'fermenter' || !fermenterPatchesEqual(getFermenterState(deviceId).patch, base)) {
+            return false;
+        }
+        const project = readFermenterPatchFromProjectDevice(currentDevice);
+        // A release made just before this drag may still be on its way to the project. Its
+        // arrival is expected; from then on those are the only project values that count.
+        if (fermenterPatchesEqual(project, base)) {
+            durable = base;
+        }
+        return fermenterPatchesEqual(project, durable);
     }
 
-    return { base, durable, dependencies, target, ownsDevice, isCurrent };
+    function projectPatch() {
+        return durable;
+    }
+
+    return { base, projectPatch, dependencies, target, ownsDevice, isCurrent };
 }
 
-/** A pointer gesture auditions only runtime values until its single history commit. */
+/** A pointer gesture auditions only runtime values until its single write on release. */
 export function beginFermenterMacroGesture(deviceId: string) {
     const source = captureFermenterMacroGestureSource(deviceId);
     if (!source) {
         return null;
     }
-    const { base, durable, dependencies, target, ownsDevice, isCurrent } = source;
+    const { base, projectPatch, dependencies, target, ownsDevice, isCurrent } = source;
     let latest = base;
     let closed = false;
     let delivered: typeof base | null = null;
@@ -78,21 +87,48 @@ export function beginFermenterMacroGesture(deviceId: string) {
         }
     }
 
+    function deliver(patch: typeof base): void {
+        if (!closed && isCurrent()) {
+            writeRuntime(patch);
+        } else {
+            cancel();
+        }
+    }
+
+    // Project writes reach this while the drag is held. An earlier release landing also sends
+    // its own values to the engine, so the preview is sent again after it.
+    const stopWatching = trackStore.subscribe(() => {
+        if (isCurrent() && latest !== base) {
+            frames.schedule(deviceId, latest, (_key, value) => deliver(value));
+        }
+    });
+
+    function close(): void {
+        closed = true;
+        stopWatching();
+        frames.cancel(deviceId);
+    }
+
     function cancel(): void {
         if (closed) {
             return;
         }
-        closed = true;
-        frames.cancel(deviceId);
-        // A competing edit wins. Restore runtime values from current project
-        // truth, and never send a restore to a replacement or frozen owner.
-        if (delivered && ownsDevice()) {
-            const currentDevice = trackStore.value?.tracks
-                .find((candidate) => candidate.id === target.trackId)
-                ?.devices.find((candidate) => candidate.id === deviceId);
-            if (currentDevice?.type === 'fermenter') {
-                writeRuntime(readFermenterPatchFromProjectDevice(currentDevice));
-            }
+        close();
+        if (!delivered || !ownsDevice()) {
+            // Never send a restore to a replacement or frozen owner.
+            return;
+        }
+        // With nothing competing the engine returns to what the panel shows, which an
+        // unlanded release has not yet given the project. A competing edit wins.
+        if (isCurrent()) {
+            writeRuntime(base);
+            return;
+        }
+        const currentDevice = trackStore.value?.tracks
+            .find((candidate) => candidate.id === target.trackId)
+            ?.devices.find((candidate) => candidate.id === deviceId);
+        if (currentDevice?.type === 'fermenter') {
+            writeRuntime(readFermenterPatchFromProjectDevice(currentDevice));
         }
     }
 
@@ -113,17 +149,12 @@ export function beginFermenterMacroGesture(deviceId: string) {
                 });
             }
             latest = next;
-            frames.schedule(deviceId, next, (_key, value) => {
-                if (!closed && isCurrent()) {
-                    writeRuntime(value);
-                } else {
-                    cancel();
-                }
-            });
+            frames.schedule(deviceId, next, (_key, value) => deliver(value));
             return true;
         },
         cancel,
-        async commit(beforeCommit?: (patch: typeof base) => void): Promise<boolean> {
+        /** Hands the pair to the knobs' write route, which also restores store and sound if it is refused. */
+        commit(): boolean {
             if (closed || !isCurrent()) {
                 cancel();
                 return false;
@@ -132,25 +163,18 @@ export function beginFermenterMacroGesture(deviceId: string) {
                 cancel();
                 return true;
             }
-            closed = true;
-            frames.cancel(deviceId);
+            close();
             // A no-op Command does not resend DSP state. A delivered preview
             // must still return to the final pointer sample before it settles.
-            if (fermenterPatchesEqual(latest, durable) && delivered && !fermenterPatchesEqual(delivered, latest)) {
+            if (
+                fermenterPatchesEqual(latest, projectPatch()) &&
+                delivered &&
+                !fermenterPatchesEqual(delivered, latest)
+            ) {
                 writeRuntime(latest);
             }
-            if (!fermenterPatchesEqual(latest, durable)) {
-                beforeCommit?.(cloneFermenterPatch(latest));
-            }
-            const committed = await commitFermenterPatch({
-                deviceId,
-                patch: latest,
-                label: 'Change Fermenter macro pad',
-            });
-            if (!committed && isCurrent()) {
-                writeRuntime(base);
-            }
-            return committed;
+            loadFermenterPatchWithAudio(deviceId, latest);
+            return true;
         },
     };
 }

@@ -15,15 +15,37 @@ function rig(page: Page): Locator {
     return fermenter(page).getByRole('complementary', { name: 'Macro rig', exact: true });
 }
 
+type Box = NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>;
+
+/** A box that has to be there. */
+async function boxOf(locator: Locator): Promise<Box> {
+    const box = await locator.boundingBox();
+    if (!box) {
+        throw new Error(`No box for ${String(locator)}`);
+    }
+    return box;
+}
+
+/** The box once two reads in a row agree, so that nothing is measured while the window is still settling. */
+async function settledBox(locator: Locator): Promise<Box> {
+    let last = await boxOf(locator);
+    await expect
+        .poll(async () => {
+            const next = await boxOf(locator);
+            const same = JSON.stringify(next) === JSON.stringify(last);
+            last = next;
+            return same;
+        })
+        .toBe(true);
+    return last;
+}
+
 /** Drags the width handle until the window is as wide as asked. */
 async function setWindowWidth(page: Page, width: number): Promise<void> {
     const dialog = fermenter(page);
     const handle = dialog.getByLabel('Resize Fermenter width', { exact: true });
-    const windowBox = await dialog.boundingBox();
-    const handleBox = await handle.boundingBox();
-    if (!windowBox || !handleBox) {
-        throw new Error('Expected the Fermenter window and its width handle');
-    }
+    const windowBox = await settledBox(dialog);
+    const handleBox = await settledBox(handle);
     const x = handleBox.x + handleBox.width / 2;
     const y = handleBox.y + handleBox.height / 2;
     await page.mouse.move(x, y);
@@ -37,20 +59,63 @@ async function isCut(locator: Locator): Promise<boolean> {
     return locator.evaluate((element) => element.scrollWidth > element.clientWidth);
 }
 
-/** The names of the macros and the values of the fields that do not fit their boxes. */
+/** The names and amounts in the rows that do not fit, a select's by the width of its chosen option. */
+async function cutRowTexts(list: Locator): Promise<string[]> {
+    return list.evaluate((element) => {
+        const context = document.createElement('canvas').getContext('2d');
+        if (!context) {
+            throw new Error('Expected a canvas to measure text with');
+        }
+        const cut: string[] = [];
+        for (const select of element.querySelectorAll('select')) {
+            const style = getComputedStyle(select);
+            const text = select.selectedOptions[0]?.text ?? '';
+            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            if (context.measureText(text).width > room) {
+                cut.push(text);
+            }
+        }
+        for (const span of element.querySelectorAll('li > div > span, li > div > span > span.truncate')) {
+            if (!span.querySelector('select') && span.scrollWidth > span.clientWidth) {
+                cut.push(span.textContent ?? '');
+            }
+        }
+        return cut;
+    });
+}
+
+/**
+ * The macro names that reach past their tiles, and the row texts and field values that do not fit their boxes.
+ */
 async function cutTexts(page: Page): Promise<string[]> {
     const cut: string[] = [];
     for (const name of MACRO_NAMES) {
-        if (await isCut(rig(page).getByRole('button', { name, exact: true }))) {
+        const tile = await boxOf(rig(page).locator(`[data-macro-unit="${name}"]`));
+        // A name does not wrap or clip, so one too long for its tile is wider than the tile.
+        const text = await boxOf(rig(page).getByRole('button', { name, exact: true }));
+        if (text.x < tile.x || text.x + text.width > tile.x + tile.width) {
             cut.push(name);
         }
     }
+    cut.push(...(await cutRowTexts(rig(page).getByRole('list', { name: 'Brightness targets' }))));
     for (const name of FIELD_NAMES) {
         if (await isCut(rig(page).getByRole('textbox', { name, exact: true }))) {
             cut.push(name);
         }
     }
     return cut;
+}
+
+/** How many macro tiles stand on each line. */
+async function tilesPerLine(page: Page): Promise<number[]> {
+    const lines = new Map<number, number>();
+    for (const name of MACRO_NAMES) {
+        const tile = await boxOf(rig(page).locator(`[data-macro-unit="${name}"]`));
+        const top = Math.round(tile.y);
+        lines.set(top, (lines.get(top) ?? 0) + 1);
+    }
+    return [...lines.values()];
 }
 
 /** The column is there, with one macro chosen and its moves under it. */
@@ -106,16 +171,19 @@ test.describe('Fermenter macros and their moves', () => {
         await column.getByRole('button', { name: 'Space', exact: true }).click();
         await expect(column.getByRole('heading', { name: 'Space moves' })).toBeVisible();
 
+        const rows = column.getByRole('list', { name: 'Space targets' }).getByRole('listitem');
+
         await column.getByRole('button', { name: 'Add target' }).click();
+        await expect(rows).toHaveCount(2);
         await column.getByRole('button', { name: /^Remove / }).click();
 
-        await expect(column.getByRole('list', { name: 'Space targets' }).getByRole('listitem')).toHaveCount(1);
+        await expect(rows).toHaveCount(1);
     });
 
     test('shows a macro’s value under its knob without moving anything', async ({ page }) => {
         const column = rig(page);
         const heading = column.getByRole('heading', { name: 'Brightness moves' });
-        const before = await heading.boundingBox();
+        const before = await settledBox(heading);
 
         const tile = column.locator('[data-macro-unit="Motion"]');
         const value = tile.getByText('50%', { exact: true });
@@ -125,31 +193,65 @@ test.describe('Fermenter macros and their moves', () => {
 
         await expect(value).toHaveCSS('opacity', '1');
         await expect(tile.getByRole('button', { name: 'Motion', exact: true })).toHaveCSS('opacity', '0');
-        expect(await heading.boundingBox()).toEqual(before);
+        expect(await settledBox(heading)).toEqual(before);
     });
 
-    test('leaves the whole of each knob to the knob and keeps the names apart, above the moves', async ({ page }) => {
+    test('shows a knob’s value in place of its name when Tab reaches the knob', async ({ page }) => {
+        const column = rig(page);
+        const tile = column.locator('[data-macro-unit="Motion"]');
+        const value = tile.getByText('50%', { exact: true });
+        await column.getByRole('button', { name: 'Brightness', exact: true }).focus();
+        await expect(value).toHaveCSS('opacity', '0');
+
+        await page.keyboard.press('Tab');
+
+        await expect(column.getByRole('slider', { name: 'Motion' })).toBeFocused();
+        await expect(value).toHaveCSS('opacity', '1');
+        await expect(tile.getByRole('button', { name: 'Motion', exact: true })).toHaveCSS('opacity', '0');
+    });
+
+    test('leaves each knob’s middle and four sides to the knob and keeps the names apart, above the moves', async ({
+        page,
+    }) => {
         const column = rig(page);
         await expectChosenMacro(page);
         for (const name of MACRO_NAMES) {
-            const atFoot = await column.getByRole('slider', { name, exact: true }).evaluate((element) => {
-                const box = element.getBoundingClientRect();
-                return element.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 1));
-            });
-            expect(atFoot, name).toBe(true);
+            const knob = column.getByRole('slider', { name, exact: true });
+            await expect
+                .poll(
+                    () =>
+                        knob.evaluate((element) => {
+                            const { x, y, width, height, right, bottom } = element.getBoundingClientRect();
+                            const middle = [x + width / 2, y + height / 2] as const;
+                            const points = {
+                                middle,
+                                top: [middle[0], y + 1],
+                                foot: [middle[0], bottom - 1],
+                                left: [x + 1, middle[1]],
+                                right: [right - 1, middle[1]],
+                            } as const;
+                            return Object.entries(points)
+                                .filter(([, [px, py]]) => !element.contains(document.elementFromPoint(px, py)))
+                                .map(([point]) => point);
+                        }),
+                    { message: name }
+                )
+                .toEqual([]);
         }
 
-        const boxes = await Promise.all(
-            MACRO_NAMES.map((name) => column.getByRole('button', { name, exact: true }).boundingBox())
-        );
-        const heading = await column.getByRole('heading', { name: 'Brightness moves' }).boundingBox();
-        for (const [index, box] of boxes.entries()) {
-            const next = index % 4 === 3 ? undefined : boxes[index + 1];
-            if (next) {
-                expect((box?.x ?? 0) + (box?.width ?? 0), MACRO_NAMES[index]).toBeLessThanOrEqual(next.x);
+        await expect(async () => {
+            const boxes = await Promise.all(
+                MACRO_NAMES.map((name) => boxOf(column.getByRole('button', { name, exact: true })))
+            );
+            const heading = await boxOf(column.getByRole('heading', { name: 'Brightness moves' }));
+            for (const [index, box] of boxes.entries()) {
+                const next = index % 4 === 3 ? undefined : boxes[index + 1];
+                if (next) {
+                    expect(box.x + box.width, MACRO_NAMES[index]).toBeLessThanOrEqual(next.x);
+                }
+                expect(box.y + box.height, MACRO_NAMES[index]).toBeLessThanOrEqual(heading.y);
             }
-            expect((box?.y ?? 0) + (box?.height ?? 0), MACRO_NAMES[index]).toBeLessThanOrEqual(heading?.y ?? 0);
-        }
+        }).toPass({ timeout: 5000 });
     });
 
     test('keeps a key that is off in the tab order, where Enter and Space write nothing', async ({ page }) => {
@@ -193,18 +295,18 @@ test.describe('Fermenter macros and their moves', () => {
             await expect(rows).toHaveCount(count);
         }
 
-        const last = await rows.last().boundingBox();
-        for (const name of FIELD_NAMES) {
-            const field = column.getByRole('textbox', { name, exact: true });
-            expect((await field.boundingBox())?.y ?? 0, name).toBeGreaterThanOrEqual(
-                (last?.y ?? 0) + (last?.height ?? 0)
-            );
-        }
-        const clipped = await list.evaluate((element) => {
-            const display = element.parentElement;
-            return display ? display.scrollHeight - display.clientHeight : -1;
-        });
-        expect(clipped).toBe(0);
+        await expect(async () => {
+            const last = await boxOf(rows.last());
+            for (const name of FIELD_NAMES) {
+                const field = await boxOf(column.getByRole('textbox', { name, exact: true }));
+                expect(field.y, name).toBeGreaterThanOrEqual(last.y + last.height);
+            }
+            const clipped = await list.evaluate((element) => {
+                const display = element.parentElement;
+                return display ? display.scrollHeight - display.clientHeight : -1;
+            });
+            expect(clipped).toBe(0);
+        }).toPass({ timeout: 5000 });
     });
 
     test('removes one target for one press of a held Delete', async ({ page }) => {
@@ -232,10 +334,7 @@ test.describe('Fermenter macros and their moves', () => {
         test(`shows Brightness and Motion’s values while the pad is dragged, until ${ending}`, async ({ page }) => {
             const column = rig(page);
             await expectChosenMacro(page);
-            const pad = await column.getByRole('group', { name: 'Motion and Bright pad' }).boundingBox();
-            if (!pad) {
-                throw new Error('Expected the motion pad');
-            }
+            const pad = await settledBox(column.getByRole('group', { name: 'Motion and Bright pad' }));
             const names = ['Brightness', 'Motion'].map((name) => column.getByRole('button', { name, exact: true }));
             const values = ['Brightness', 'Motion'].map((name) =>
                 column.locator(`[data-macro-unit="${name}"]`).getByText(/^\d+%$/)
@@ -273,10 +372,7 @@ test.describe('Fermenter macros and their moves', () => {
             await depth.click();
             await page.keyboard.press('ControlOrMeta+a');
             await page.keyboard.type('+1000 Hz');
-            const pad = await column.getByRole('group', { name: 'Motion and Bright pad' }).boundingBox();
-            if (!pad) {
-                throw new Error('Expected the motion pad');
-            }
+            const pad = await settledBox(column.getByRole('group', { name: 'Motion and Bright pad' }));
 
             await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height / 2);
             await page.mouse.down();
@@ -302,20 +398,17 @@ test.describe('Fermenter macros and their moves', () => {
     test('presses the trash key once for a held Enter', async ({ page }) => {
         const column = rig(page);
         const rows = column.getByRole('list', { name: 'Brightness targets' }).getByRole('listitem');
-        for (const count of [2, 3]) {
-            await column.getByRole('button', { name: 'Add target' }).click();
-            await expect(rows).toHaveCount(count);
-        }
+        await expect(rows).toHaveCount(1);
         await column.getByRole('button', { name: /^Remove / }).focus();
 
+        // With the last target gone focus moves to "Add target", where the repeats of the same press land.
         await page.keyboard.down('Enter');
         await page.keyboard.down('Enter');
         await page.keyboard.down('Enter');
         await page.keyboard.up('Enter');
-        await expect(rows).toHaveCount(2);
-        await column.getByRole('button', { name: /^Remove / }).click();
 
-        await expect(rows).toHaveCount(1);
+        await expect(column.getByRole('button', { name: 'Add target' })).toBeFocused();
+        await expect(rows).toHaveCount(0);
     });
 
     test('marks the chosen macro and row without its colours', async ({ page }) => {
@@ -336,10 +429,7 @@ test.describe('Fermenter macros and their moves', () => {
         const column = rig(page);
         const knob = column.getByRole('slider', { name: 'Motion' });
         const name = column.getByRole('button', { name: 'Motion', exact: true });
-        const knobBox = await knob.boundingBox();
-        if (!knobBox) {
-            throw new Error('Expected the Motion knob');
-        }
+        const knobBox = await settledBox(knob);
         const x = knobBox.x + knobBox.width / 2;
         const y = knobBox.y + knobBox.height / 2;
 
@@ -353,43 +443,74 @@ test.describe('Fermenter macros and their moves', () => {
         await expect(name).toHaveCSS('opacity', '1');
     });
 
-    test('takes a click at the foot of a macro’s tile and over the chosen row’s full height', async ({ page }) => {
+    test('takes a click at a tile’s foot and a row’s top and foot, each select its own', async ({ page }) => {
         const column = rig(page);
         const name = column.getByRole('button', { name: 'Space', exact: true });
-        const tile = await column.locator('[data-macro-unit="Space"]').boundingBox();
-        if (!tile) {
-            throw new Error('Expected the Space tile');
-        }
+        const tile = await settledBox(column.locator('[data-macro-unit="Space"]'));
 
         await page.mouse.click(tile.x + 3, tile.y + tile.height - 2);
 
         await expect(name).toHaveAttribute('aria-pressed', 'true');
-        for (const select of ['Target 1', 'Curve']) {
-            const box = await column.getByRole('combobox', { name: select }).boundingBox();
-            expect(Math.round(box?.height ?? 0)).toBe(29);
-        }
         await column.getByRole('button', { name: 'Add target' }).click();
         const rows = column.getByRole('list', { name: 'Space targets' }).getByRole('listitem');
         await expect(rows).toHaveCount(2);
-        for (const row of await rows.all()) {
-            expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(29);
+        // Each row's own button is its first; in the chosen row the two selects lie over it.
+        const rowButtons = [0, 1].map((index) => rows.nth(index).getByRole('button').first());
+
+        for (const [index, edge] of [
+            [0, 'top'],
+            [1, 'foot'],
+            [0, 'foot'],
+            [1, 'top'],
+        ] as const) {
+            const box = await settledBox(rows.nth(index));
+            expect(Math.round(box.height)).toBe(29);
+            await page.mouse.click(box.x + 40, edge === 'top' ? box.y + 1.5 : box.y + box.height - 1.5);
+            await expect(rowButtons[index]!, `row ${index + 1}, ${edge}`).toHaveAttribute('aria-pressed', 'true');
+        }
+
+        // The last click above left the second row chosen.
+        const chosenRow = await settledBox(rows.nth(1));
+        for (const label of ['Target 1', 'Curve']) {
+            const select = column.getByRole('combobox', { name: label });
+            const box = await settledBox(select);
+            expect(Math.round(box.height), label).toBe(29);
+            for (const y of [chosenRow.y + 1.5, chosenRow.y + chosenRow.height - 1.5]) {
+                await page.mouse.click(box.x + box.width / 2, y);
+                await expect(select, label).toBeFocused();
+                // Leaving the select closes what it opened.
+                await select.blur();
+            }
         }
     });
 
     test('keeps the fields four across at full width and every name and value whole when narrow', async ({ page }) => {
         const tops = async (): Promise<number[]> => {
             const boxes = await Promise.all(
-                FIELD_NAMES.map((name) => rig(page).getByRole('textbox', { name, exact: true }).boundingBox())
+                FIELD_NAMES.map((name) => boxOf(rig(page).getByRole('textbox', { name, exact: true })))
             );
-            return [...new Set(boxes.map((box) => Math.round(box?.y ?? 0)))];
+            return [...new Set(boxes.map((box) => Math.round(box.y)))];
         };
-        expect(await tops()).toHaveLength(1);
-        expect(await cutTexts(page)).toEqual([]);
+        const expectWhole = (fieldLines: number): Promise<void> =>
+            expect(async () => {
+                expect(await tops()).toHaveLength(fieldLines);
+                expect(await tilesPerLine(page)).toEqual([4, 4]);
+                expect(await cutTexts(page)).toEqual([]);
+            }).toPass({ timeout: 5000 });
+        // A second row, so that one name stands in text and one in a select.
+        const rows = rig(page).getByRole('list', { name: 'Brightness targets' }).getByRole('listitem');
+        await rig(page).getByRole('button', { name: 'Add target' }).click();
+        await expect(rows).toHaveCount(2);
+        await rows
+            .first()
+            .getByRole('button')
+            .first()
+            .click({ position: { x: 40, y: 14 } });
+        await expectWhole(1);
 
         await setWindowWidth(page, 320);
 
-        await expect.poll(async () => (await tops()).length).toBe(2);
-        expect(await cutTexts(page)).toEqual([]);
+        await expectWhole(2);
         const editor = fermenter(page).getByRole('region', { name: 'Fermenter editor controls' });
         expect(await editor.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     });

@@ -11,6 +11,11 @@ import { MacroRig } from '../MacroRig';
 
 const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
 const COLOR_CLASS = /^text-(accent-lavender|screen-label|text-primary|text-tertiary)$/u;
+const TEXT_SIZE_OR_ALIGN = /^text-(xs|sm|left|right|center|\[[\d.]+px\])$/u;
+
+function isTextColor(className: string): boolean {
+    return className.startsWith('text-') && !TEXT_SIZE_OR_ALIGN.test(className);
+}
 
 /** An `rgba` tint token over an opaque ground. */
 function over(theme: Theme, token: string, ground: string): string {
@@ -35,17 +40,30 @@ function plateGrounds(theme: Theme): string[] {
     });
 }
 
-/** The text colour an element renders in: its own class, or the nearest ancestor's. */
+/**
+ * The text colour an element renders in: its own class, or the nearest ancestor's. A colour or an opacity
+ * this cannot measure fails instead of being passed over. A class under a variant is some other state's.
+ */
 function textColor(element: Element, theme: Theme): string {
+    let color: string | undefined;
     for (let node: Element | null = element; node; node = node.parentElement) {
-        for (const name of Array.from(node.classList)) {
-            const token = COLOR_CLASS.exec(name)?.[1];
-            if (token) {
-                return readThemeToken(theme, `--color-${token}`);
-            }
+        const classes = Array.from(node.classList);
+        const unknown = [
+            ...classes.filter((name) => name.startsWith('opacity-')),
+            ...(color ? [] : classes.filter((name) => isTextColor(name) && !COLOR_CLASS.test(name))),
+        ];
+        if (unknown.length > 0) {
+            throw new Error(`Cannot tell how "${unknown.join(' ')}" paints`);
+        }
+        const token = classes.map((name) => COLOR_CLASS.exec(name)?.[1]).find(Boolean);
+        if (!color && token) {
+            color = readThemeToken(theme, `--color-${token}`);
         }
     }
-    throw new Error(`No text colour on or above "${element.className}"`);
+    if (!color) {
+        throw new Error(`No text colour on or above "${element.className}"`);
+    }
+    return color;
 }
 
 /** Two rows, so that the display holds a chosen row and one that is not. */

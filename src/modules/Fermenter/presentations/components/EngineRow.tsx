@@ -6,6 +6,7 @@ import { type ReactElement } from 'react';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
 import { getRenderedLayerCount } from '../../models/FermenterLayerCount';
 import { ENGINE_NAMES } from '../../models/FermenterPatch';
@@ -41,6 +42,9 @@ const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactEleme
                         aria-disabled={inUse ? undefined : true}
                         aria-describedby={reasonId}
                         onClick={inUse ? () => onChoose(index) : undefined}
+                        // Set from the state rather than an `aria-disabled:` variant, whose transparent hover
+                        // would outrank the chosen key's fill.
+                        className={cn(!inUse && 'cursor-default', !inUse && !chosen && 'hover:bg-transparent')}
                     >
                         {inUse ? (
                             number
