@@ -83,11 +83,7 @@ function dropAddNotesIds(action: ActionOf<'addNotes'>): AppAction {
         type: 'addNotes',
         payload: {
             ...action.payload,
-            notes: action.payload.notes.map((note) => {
-                const withoutId = { ...note };
-                delete withoutId.id;
-                return withoutId;
-            }),
+            notes: action.payload.notes.map(({ id: _droppedId, ...withoutId }) => withoutId),
         },
     };
 }

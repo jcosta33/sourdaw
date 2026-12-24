@@ -57,10 +57,11 @@ describe('macroReplayPayloadResetByActionType for addNotes', () => {
             },
         });
         expect(reset.type).toBe('addNotes');
-        if (reset.type === 'addNotes') {
-            for (const note of reset.payload.notes) {
-                expect('id' in note).toBe(false);
-            }
+        if (reset.type !== 'addNotes') {
+            throw new Error(`Expected addNotes, got ${reset.type}`);
+        }
+        for (const note of reset.payload.notes) {
+            expect('id' in note).toBe(false);
         }
         expect(recorded).toEqual(snapshot);
     });
