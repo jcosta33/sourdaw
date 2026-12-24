@@ -297,6 +297,29 @@ function projectOfflineVcaAutomationCommands(input: {
     return { outcome: 'converted', commands };
 }
 
+function resolveAllProjectTracks(input: NativeOfflineRenderInput): readonly Track[] {
+    return input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? input.renderableTracks;
+}
+
+async function applyOfflineBatches(
+    backend: ReturnType<typeof createNativeOfflineGraphBackend>,
+    batches: readonly { commands: readonly AudioGraphCommand[]; attempt: string }[],
+    abortSignal?: AbortSignal
+): Promise<Readonly<{ outcome: 'declined'; reason: string }> | null> {
+    for (const { commands, attempt } of batches) {
+        checkCancel(abortSignal);
+        if (commands.length === 0) {
+            continue;
+        }
+        const result = await backend.apply({ schemaVersion: 1, commands });
+        if (result.application !== 'applied') {
+            const reason = result.acceptance === 'rejected' ? result.reason : result.application;
+            return { outcome: 'declined', reason: `the native engine refused to ${attempt}: ${reason}` };
+        }
+    }
+    return null;
+}
+
 export async function renderOfflineWithNativeEngine(
     input: NativeOfflineRenderInput
 ): Promise<NativeOfflineRenderResult> {
@@ -343,7 +366,7 @@ export async function renderOfflineWithNativeEngine(
     const regionStartBeat = 0;
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
 
-    const allProjectTracks = input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? renderableTracks;
+    const allProjectTracks = resolveAllProjectTracks(input);
     const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const engineHostedStripIds = nativeEngineHostedStripIds(renderableTracks);
 
@@ -591,16 +614,9 @@ export async function renderOfflineWithNativeEngine(
             { commands: routingCommands, attempt: 'route the outputs and sends' },
             { commands: programmeCommands, attempt: 'schedule the programme' },
         ];
-        for (const { commands, attempt } of batches) {
-            checkCancel(abortSignal);
-            if (commands.length === 0) {
-                continue;
-            }
-            const result = await backend.apply({ schemaVersion: 1, commands });
-            if (result.application !== 'applied') {
-                const reason = result.acceptance === 'rejected' ? result.reason : result.application;
-                return { outcome: 'declined', reason: `the native engine refused to ${attempt}: ${reason}` };
-            }
+        const batchFailure = await applyOfflineBatches(backend, batches, abortSignal);
+        if (batchFailure) {
+            return batchFailure;
         }
         checkCancel(abortSignal);
         onProgress?.(0.5);

@@ -46,6 +46,8 @@ export type RestoreAutomationBaseValueInput = {
     landTime: number;
     /** Per-member landing time for VCA tracks, using each member's PDC delay. */
     memberLandTime?: (memberId: string) => number;
+    /** Receives a VCA track id whose gain base was restored this tick so `applyVcaGains` skips it. */
+    gainAutomationTrackIds?: Set<string>;
 };
 
 /**
@@ -119,7 +121,8 @@ function restoreTrackGainBaseValue(
     trackId: string,
     track: RestoreTargetTrack,
     landTime: number,
-    memberLandTime?: (memberId: string) => number
+    memberLandTime?: (memberId: string) => number,
+    gainAutomationTrackIds?: Set<string>
 ): void {
     if (track.kind !== 'vca') {
         // Dedicated `vcaGainNode` applies VCA scaling post-fader, so the track
@@ -133,6 +136,7 @@ function restoreTrackGainBaseValue(
             scheduleTrackVcaMultiplier(member.id, multiplier, memberLandTime ? memberLandTime(member.id) : landTime);
         }
     }
+    gainAutomationTrackIds?.add(trackId);
 }
 
 export function restoreAutomationBaseValue({
@@ -140,9 +144,10 @@ export function restoreAutomationBaseValue({
     track,
     landTime,
     memberLandTime,
+    gainAutomationTrackIds,
 }: RestoreAutomationBaseValueInput): void {
     if (lane.parameterId === 'gain') {
-        restoreTrackGainBaseValue(lane.trackId, track, landTime, memberLandTime);
+        restoreTrackGainBaseValue(lane.trackId, track, landTime, memberLandTime, gainAutomationTrackIds);
         return;
     }
 
