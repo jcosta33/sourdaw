@@ -5,8 +5,9 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
+import { cn } from '#/utils/Styles/cn';
 
-import { GLUTEN_PRESETS } from '../../useCases/glutenPresets';
+import { GLUTEN_PRESETS, type GlutenPreset } from '../../useCases/glutenPresets';
 import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPreset';
 import { describePreset } from '../helpers/formatGlutenValue';
 
@@ -36,18 +37,50 @@ function revealCurrentPreset(row: HTMLButtonElement | null): void {
     });
 }
 
-/** The Presets key and the factory list it opens. The search and category outlast the list being closed. */
-export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; presetName: string }): ReactElement => {
-    const [search, setSearch] = useState('');
-    const [category, setCategory] = useState('all');
-
+function filterPresets(search: string, category: string): GlutenPreset[] {
     const searchTerm = search.trim().toLowerCase();
-    const filteredPresets = GLUTEN_PRESETS.filter((preset) => {
+
+    return GLUTEN_PRESETS.filter((preset) => {
         const matchesCategory = category === 'all' ? true : preset.category === category;
         const matchesSearch =
             searchTerm.length === 0 ? true : `${preset.name} ${preset.category}`.toLowerCase().includes(searchTerm);
         return matchesCategory && matchesSearch;
     });
+}
+
+type PresetRowProps = { deviceId: string; preset: GlutenPreset; current: boolean };
+
+const PresetRow = ({ deviceId, preset, current }: PresetRowProps): ReactElement => {
+    // The name has its own colour, so the row's hover colour cannot reach it.
+    const nameTone = current ? 'text-text-primary' : 'text-text-secondary group-hover/preset-row:text-text-primary';
+
+    return (
+        <Button
+            ref={current ? revealCurrentPreset : undefined}
+            type="button"
+            variant="row"
+            size="sm"
+            aria-pressed={current}
+            className="group/preset-row col-span-3 grid grid-cols-subgrid gap-x-3"
+            onClick={() => {
+                void selectGlutenFactoryPreset(deviceId, preset.id);
+            }}
+        >
+            <span className={cn('truncate', nameTone)} title={preset.name}>
+                {preset.name}
+            </span>
+            <span className="whitespace-nowrap text-text-tertiary">{describePreset(preset.patch)}</span>
+            <span className="capitalize text-text-tertiary">{preset.category}</span>
+        </Button>
+    );
+};
+
+/** The Presets key and the factory list it opens. The search and category outlast the list being closed. */
+export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; presetName: string }): ReactElement => {
+    const [search, setSearch] = useState('');
+    const [category, setCategory] = useState('all');
+
+    const filteredPresets = filterPresets(search, category);
 
     return (
         <Popover>
@@ -60,7 +93,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
             <PopoverContent
                 aria-label="Gluten presets"
                 align="start"
-                className="flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[26rem] flex-col gap-2 overflow-hidden"
+                className="@container flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[26rem] flex-col gap-2 overflow-hidden"
                 onEscapeKeyDown={(event) => {
                     // A search field with text takes this Escape to clear itself; the list stays. A held key's
                     // repeats do nothing more, so one press never also closes the list.
@@ -78,7 +111,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                         aria-label="Search Gluten presets"
                         className="flex-1"
                     />
-                    <span className="shrink-0 text-compact text-muted-foreground">
+                    <span className="w-[4.5rem] shrink-0 text-right text-compact tabular-nums text-muted-foreground">
                         {filteredPresets.length} {filteredPresets.length === 1 ? 'preset' : 'presets'}
                     </span>
                 </Row>
@@ -97,32 +130,22 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                     ))}
                 </DawKeySlot>
                 {filteredPresets.length > 0 ? (
+                    // The list reaches the popover's right edge, so a scrollbar's reserved space takes the place of
+                    // the padding. The tracks stop at the popover's inner width, which keeps rows off the edge
+                    // where a scrollbar reserves nothing.
                     <div
                         role="group"
                         aria-label="Factory presets"
-                        className="relative grid min-h-0 grid-cols-[minmax(0,1fr)_auto_auto] content-start gap-x-3 overflow-y-auto"
+                        className="relative -mr-2 grid min-h-0 grid-cols-[minmax(0,calc(min(100%,100cqi)-8.5rem-4.5rem-1.5rem))_8.5rem_4.5rem] content-start gap-x-3 overflow-y-auto [scrollbar-gutter:stable]"
                     >
-                        {filteredPresets.map((preset) => {
-                            const current = preset.patch.name === presetName;
-                            return (
-                                <Button
-                                    key={preset.id}
-                                    ref={current ? revealCurrentPreset : undefined}
-                                    type="button"
-                                    variant="row"
-                                    size="sm"
-                                    aria-pressed={current}
-                                    className="col-span-3 grid grid-cols-subgrid gap-x-3"
-                                    onClick={() => {
-                                        void selectGlutenFactoryPreset(deviceId, preset.id);
-                                    }}
-                                >
-                                    <span className="truncate">{preset.name}</span>
-                                    <span className="whitespace-nowrap">{describePreset(preset.patch)}</span>
-                                    <span className="capitalize">{preset.category}</span>
-                                </Button>
-                            );
-                        })}
+                        {filteredPresets.map((preset) => (
+                            <PresetRow
+                                key={preset.id}
+                                deviceId={deviceId}
+                                preset={preset}
+                                current={preset.patch.name === presetName}
+                            />
+                        ))}
                     </div>
                 ) : (
                     <p className="text-compact text-muted-foreground">No presets match your search.</p>

@@ -1,12 +1,16 @@
 import { createContext, type ReactElement, type ReactNode, use } from 'react';
 import { createPortal } from 'react-dom';
 
-type DevicePanelHeaderHosts = { preset: HTMLElement | null; actions: HTMLElement | null };
+type DevicePanelHeaderHosts = {
+    preset: HTMLElement | null;
+    actions: HTMLElement | null;
+    tabs: HTMLElement | null;
+};
 
 const DevicePanelHeaderContext = createContext<DevicePanelHeaderHosts | null>(null);
 
 type DevicePanelHeaderProviderProps = {
-    /** The window row's two hosts, or null when the surrounding frame has no such row. */
+    /** The window's three hosts, or null when the surrounding frame has no title row. */
     hosts: DevicePanelHeaderHosts | null;
     children: ReactNode;
 };
@@ -32,13 +36,16 @@ const HeaderGroup = ({ children }: { children: ReactNode }): ReactElement | null
 type DevicePanelHeaderSlotsProps = {
     preset?: ReactNode;
     actions?: ReactNode;
+    /** A tab row. The window draws it under its title row, outside what scrolls. */
+    tabs?: ReactNode;
 };
 
 /**
- * A device panel's share of its window's title row. The content is drawn in that row but stays part of the
- * panel, so it keeps the panel's state, context and React events. With no such row it is drawn in place.
+ * A device panel's share of its window's frame: the title row, and the tab row under it. The content is drawn
+ * there but stays part of the panel, so it keeps the panel's state, context and React events. With no such
+ * row it is drawn in place.
  */
-export const DevicePanelHeaderSlots = ({ preset, actions }: DevicePanelHeaderSlotsProps): ReactElement => {
+export const DevicePanelHeaderSlots = ({ preset, actions, tabs }: DevicePanelHeaderSlotsProps): ReactElement => {
     const hosts = use(DevicePanelHeaderContext);
     const presetGroup = <HeaderGroup>{preset}</HeaderGroup>;
     const actionsGroup = <HeaderGroup>{actions}</HeaderGroup>;
@@ -48,6 +55,7 @@ export const DevicePanelHeaderSlots = ({ preset, actions }: DevicePanelHeaderSlo
             <div className="flex flex-wrap items-center gap-2.5">
                 {presetGroup}
                 {actionsGroup}
+                {tabs ? <div className="min-w-0 basis-full">{tabs}</div> : null}
             </div>
         );
     }
@@ -56,6 +64,7 @@ export const DevicePanelHeaderSlots = ({ preset, actions }: DevicePanelHeaderSlo
         <>
             {hosts.preset === null ? null : createPortal(presetGroup, hosts.preset)}
             {hosts.actions === null ? null : createPortal(actionsGroup, hosts.actions)}
+            {hosts.tabs === null ? null : createPortal(tabs, hosts.tabs)}
         </>
     );
 };

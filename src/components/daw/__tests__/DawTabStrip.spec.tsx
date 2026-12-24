@@ -708,11 +708,15 @@ describe('DawTabStrip panel size', () => {
         expect(tab('Alpha')).toHaveClass(
             'focus-visible:after:absolute',
             'focus-visible:after:inset-0',
-            'focus-visible:after:ring-2',
+            'focus-visible:after:ring-1',
             'focus-visible:after:ring-inset',
             'focus-visible:after:ring-ring',
             'focus-visible:daw-forced-focus'
         );
+        // The box's own ring would show as a second line round the one drawn over it.
+        expect(tab('Alpha')).toHaveClass('focus-visible:ring-0');
+        expect(tab('Alpha')).not.toHaveClass('focus-visible:ring-1');
+        expect(tab('Alpha')).not.toHaveClass('focus-visible:ring-2');
     });
 
     it('draws the foot line under the tabs, and only at this size', () => {

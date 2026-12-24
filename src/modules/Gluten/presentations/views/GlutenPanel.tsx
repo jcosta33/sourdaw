@@ -956,16 +956,17 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         </Button>
                     </>
                 }
-            />
-            <DawTabStrip
-                size="panel"
-                label="Gluten editor sections"
-                idPrefix={tabIdPrefix}
-                items={SECTIONS.map((name) => ({ id: name, label: name }))}
-                activeId={section}
-                onChange={selectSection}
-                panelId={panelId}
-                className="shrink-0"
+                tabs={
+                    <DawTabStrip
+                        size="panel"
+                        label="Gluten editor sections"
+                        idPrefix={tabIdPrefix}
+                        items={SECTIONS.map((name) => ({ id: name, label: name }))}
+                        activeId={section}
+                        onChange={selectSection}
+                        panelId={panelId}
+                    />
+                }
             />
             <Stack
                 as="section"

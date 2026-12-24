@@ -105,14 +105,70 @@ describe('the Gluten preset list', () => {
         await waitFor(() => expect(scroller.scrollTop).toBe(124));
     });
 
-    it('leaves every column in the tone of its row', () => {
+    it('prints a name in the secondary tone and its settings and category in the tertiary one', () => {
         const list = renderOpenList();
-        const columns = Array.from(row(list, /Gentle Glue/).children);
+        const [name, settings, kind] = Array.from(row(list, /Gentle Glue/).children);
 
-        expect(columns).toHaveLength(3);
-        for (const column of columns) {
-            expect(column).not.toHaveClass('text-muted-foreground');
-        }
+        expect(name).toHaveClass('text-text-secondary');
+        expect(name).not.toHaveClass('text-text-primary');
+        expect(settings).toHaveClass('text-text-tertiary');
+        expect(kind).toHaveClass('text-text-tertiary');
+    });
+
+    it('presses the current row in under a bright name', () => {
+        const list = renderOpenList('Gentle Glue');
+        const current = row(list, /Gentle Glue/);
+        const [name, settings, kind] = Array.from(current.children);
+
+        expect(current).toHaveClass('daw-recess', 'focus-visible:outline-2');
+        expect(row(list, /Bus Glue/)).not.toHaveClass('daw-recess');
+        expect(name).toHaveClass('text-text-primary');
+        expect(name).not.toHaveClass('text-text-secondary');
+        expect(settings).toHaveClass('text-text-tertiary');
+        expect(kind).toHaveClass('text-text-tertiary');
+    });
+
+    it('gives settings and category fixed columns and keeps room for the scrollbar', () => {
+        const list = renderOpenList();
+        const presets = within(list).getByRole('group', { name: 'Factory presets' });
+
+        expect(presets).toHaveClass(
+            'grid-cols-[minmax(0,calc(min(100%,100cqi)-8.5rem-4.5rem-1.5rem))_8.5rem_4.5rem]',
+            '[scrollbar-gutter:stable]'
+        );
+    });
+
+    it('takes the list to the popover edge and measures the row tracks against the popover', () => {
+        const list = renderOpenList();
+
+        expect(list).toHaveClass('@container', 'p-2');
+        expect(within(list).getByRole('group', { name: 'Factory presets' })).toHaveClass('-mr-2');
+    });
+
+    it('brightens the name of a row that is not chosen while the pointer is over the row', () => {
+        const list = renderOpenList('Gentle Glue');
+        const idle = row(list, /Bus Glue/);
+        const chosen = row(list, /Gentle Glue/);
+
+        expect(idle).toHaveClass('group/preset-row');
+        expect(idle.firstElementChild).toHaveClass('group-hover/preset-row:text-text-primary');
+        expect(chosen.firstElementChild).not.toHaveClass('group-hover/preset-row:text-text-primary');
+    });
+
+    it('gives a name its full text to show where it is cut off', () => {
+        const list = renderOpenList();
+
+        expect(row(list, /Gentle Glue/).firstElementChild).toHaveAttribute('title', 'Gentle Glue');
+    });
+
+    it('keeps the count the same width, right-aligned in tabular figures, as it changes', () => {
+        const list = renderOpenList();
+        const count = within(list).getByText('16 presets');
+
+        search(list, 'Bus Glue');
+
+        expect(within(list).getByText('1 preset')).toBe(count);
+        expect(count).toHaveClass('w-[4.5rem]', 'shrink-0', 'text-right', 'tabular-nums');
     });
 
     it('scrolls back up to a current preset above the visible part', async () => {
