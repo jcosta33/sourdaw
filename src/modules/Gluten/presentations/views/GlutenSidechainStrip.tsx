@@ -1,6 +1,7 @@
 import { type ReactElement, type ReactNode } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { cn } from '#/utils/Styles/cn';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
@@ -150,8 +151,9 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                     </KnobCell>
                 </div>
             </GlutenDividedGroup>
-            <GlutenDividedGroup name="Source" className="flex h-[73px] flex-col items-center justify-between">
-                <div className={KEY_PLACE_CLASS_NAME}>
+            {/* As high as its line, so its divider matches the others'; on a line of its own, only as high as the key. */}
+            <GlutenDividedGroup name="Source" className="self-stretch">
+                <div className={cn('flex items-center gap-3.5', KEY_PLACE_CLASS_NAME)}>
                     <GlutenLampKey
                         label="Ext SC"
                         isOn={patch.extSidechain}
@@ -160,9 +162,9 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.extSidechain, !patch.extSidechain)
                         }
                     />
+                    {/* Its knob is in Routing. */}
+                    <GlutenReadout name="Link" value={formatValue(runningLink, 'link')} valueClassName="w-[4ch]" />
                 </div>
-                {/* Its knob is in Routing. */}
-                <GlutenReadout name="Link" value={formatValue(runningLink, 'link')} valueClassName="w-[4ch]" />
             </GlutenDividedGroup>
         </GlutenDividedRow>
     );
