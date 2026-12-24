@@ -217,10 +217,10 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             drawClip(mockCtx, clip, create_test_model(), 0, 80);
 
-            // Preview area starts under the 18px header and stops 3px above the clip's bottom edge at 78: height 57,
-            // split in two rows for a single pitch, and the note takes the lower one: y = 18 + 57 - 57 / 2 = 46.5.
+            // Preview area starts 18px under the clip's top at 1 and stops 3px above its bottom at 78: height 56,
+            // split in two rows for a single pitch, and the note takes the lower one: y = 19 + 56 - 56 / 2 = 47.
             const noteCall = mockCtx.fillRect.mock.calls.find((args: number[]) => args[0] === 212.5);
-            expect(noteCall).toEqual([212.5, 46.5, 25, 28.5]);
+            expect(noteCall).toEqual([212.5, 47, 25, 28]);
         });
     });
 
@@ -517,7 +517,7 @@ describe('drawClip (Coordinate Conventions)', () => {
     describe('fade curves', () => {
         // Clip at beat 2 on a 25 px/beat model: x = 50; a 1.5-beat fade-in is 37.5 px wide.
         const fadeInEdgeCalls = () =>
-            mockCtx.lineTo.mock.calls.filter((args: number[]) => args[0] === 87.5 && args[1] === 2);
+            mockCtx.lineTo.mock.calls.filter((args: number[]) => args[0] === 87.5 && args[1] === 1);
 
         it('draws the fade-in edge on an audio clip', () => {
             drawClip(mockCtx, create_audio_clip({ fadeInBeats: 1.5 }), create_test_model(), 0, 40);
@@ -538,9 +538,9 @@ describe('drawClip (Coordinate Conventions)', () => {
         });
 
         it('draws partial fade-in and fade-out fill polygons and stroke lines at their normalized gain endpoints', () => {
-            // Clip [2, 6] at 25 px/beat: x = 50, w = 100. trackY = 0, trackHeight = 40, padding = 2 -> y = 2, h = 36.
-            // fadeIn 1 beat (25px): startGain 0.5 -> y=20, endGain 1 -> y=2.
-            // fadeOut 1 beat (25px): startGain 0.5 -> y=20, endGain 0.25 -> y=29.
+            // Clip [2, 6] at 25 px/beat: x = 50, w = 100. A 40 px row at 0 -> the clip is y = 1, h = 37.
+            // fadeIn 1 beat (25px): startGain 0.5 -> y=19.5, endGain 1 -> y=1.
+            // fadeOut 1 beat (25px): startGain 0.5 -> y=19.5, endGain 0.25 -> y=28.75.
             const ops: string[] = [];
             mockCtx.moveTo.mockImplementation((x: number, y: number) => ops.push(`M ${x},${y}`));
             mockCtx.lineTo.mockImplementation((x: number, y: number) => ops.push(`L ${x},${y}`));
@@ -563,30 +563,30 @@ describe('drawClip (Coordinate Conventions)', () => {
             );
 
             // Fade-in shaded polygon (top-left, top-right, bottom-left at gain 0.5) followed by stroke.
-            expect(ops).toContainEqual('M 50,2');
-            const fadeInMoveIdx = ops.indexOf('M 50,2');
+            expect(ops).toContainEqual('M 50,1');
+            const fadeInMoveIdx = ops.indexOf('M 50,1');
             expect(ops.slice(fadeInMoveIdx, fadeInMoveIdx + 8)).toEqual([
-                'M 50,2',
-                'L 75,2',
-                'L 50,20',
+                'M 50,1',
+                'L 75,1',
+                'L 50,19.5',
                 'Z',
                 'FILL',
-                'M 50,20',
-                'L 75,2',
+                'M 50,19.5',
+                'L 75,1',
                 'STROKE',
             ]);
 
             // Fade-out shaded polygon (top-left, top-right, bottom-right at gain 0.25, bottom-left at gain 0.5) followed by stroke.
-            const fadeOutMoveIdx = ops.indexOf('M 125,2');
+            const fadeOutMoveIdx = ops.indexOf('M 125,1');
             expect(ops.slice(fadeOutMoveIdx, fadeOutMoveIdx + 9)).toEqual([
-                'M 125,2',
-                'L 150,2',
-                'L 150,29',
-                'L 125,20',
+                'M 125,1',
+                'L 150,1',
+                'L 150,28.75',
+                'L 125,19.5',
                 'Z',
                 'FILL',
-                'M 125,20',
-                'L 150,29',
+                'M 125,19.5',
+                'L 150,28.75',
                 'STROKE',
             ]);
         });
@@ -804,8 +804,8 @@ describe('drawClip outlines and names', () => {
             drawClip(ctx, clip_of(kind), selected, 0, 40);
 
             const lit = readTimelinePalette().lit.css;
-            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([51.5, 3.5, 97, 33]);
-            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50, 2, 100, 36]);
+            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([51.5, 2.5, 97, 34]);
+            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50, 1, 100, 37]);
         }
     );
 
@@ -828,7 +828,7 @@ describe('drawClip outlines and names', () => {
         drawClip(ctx, clip_of({ isGhost: true }), create_test_model(), 0, 40);
 
         const dashed = strokes.filter((stroke) => stroke.dash.length > 0);
-        expect(dashed.map((stroke) => stroke.box)).toEqual([[50, 2, 100, 36]]);
+        expect(dashed.map((stroke) => stroke.box)).toEqual([[50, 1, 100, 37]]);
     });
 
     it.each([{ isLinkedInstance: true }, { generating: true }])(
@@ -847,8 +847,8 @@ describe('drawClip outlines and names', () => {
 
         drawClip(ctx, clip_of({}), create_test_model(), 0, 40);
 
-        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 100, 36, 2);
-        expect(ctx.fillRect).toHaveBeenCalledWith(50, 2, 100, 1);
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 100, 37, 2);
+        expect(ctx.fillRect).toHaveBeenCalledWith(50, 1, 100, 1);
         const order = (call: unknown) => vi.mocked(call as () => void).mock.invocationCallOrder[0]!;
         const line = vi.mocked(ctx.fillRect).mock.calls.findIndex((args) => args[0] === 50 && args[3] === 1);
         const lineOrder = vi.mocked(ctx.fillRect).mock.invocationCallOrder[line]!;
@@ -868,8 +868,8 @@ describe('drawClip outlines and names', () => {
 
         drawClip(ctx, clip_of({ startBeat: 0, endBeat }), create_test_model(), 0, 40);
 
-        expect(ctx.roundRect).toHaveBeenCalledWith(0, 0, width, 36, 0);
-        expect(ctx.fillRect).toHaveBeenCalledWith(0, 2, width, 1);
+        expect(ctx.roundRect).toHaveBeenCalledWith(0, 0, width, 37, 0);
+        expect(ctx.fillRect).toHaveBeenCalledWith(0, 1, width, 1);
     });
 
     it('keeps the body gradient for the next draw of the same clip', () => {

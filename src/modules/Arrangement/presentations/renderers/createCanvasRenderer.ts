@@ -12,6 +12,7 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { drawClip } from './clipDrawing';
 import { CLIP_LABEL_FONT, fitClipLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
+import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines } from './timelineGrid';
 import {
     COMP_REGION_ALPHA,
@@ -287,10 +288,20 @@ function drawPlayhead(
     dpr: number
 ): void {
     const { playheadPosition, viewportStartBeat, pixelsPerBeat } = model;
-    const x = Math.round((playheadPosition - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
+    // Whole device pixels, so the line and each column of its glow stay sharp.
+    const left = Math.round((playheadPosition - viewportStartBeat) * pixelsPerBeat * dpr);
+    const { thickness, glow } = getPlayheadShape(dpr);
 
-    ctx.fillStyle = palette.lit.css;
-    ctx.fillRect(x, 0, 1, height);
+    ctx.fillStyle = palette.playheadGlow.css;
+    for (let index = 0; index < glow.length; index++) {
+        ctx.globalAlpha = glow[index]!;
+        ctx.fillRect((left - index - 1) / dpr, 0, 1 / dpr, height);
+        ctx.fillRect((left + thickness + index) / dpr, 0, 1 / dpr, height);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = palette.playhead.css;
+    ctx.fillRect(left / dpr, 0, thickness / dpr, height);
 }
 
 function drawTakeLanes(

@@ -1,11 +1,13 @@
 /** What a clip looks like, decided once for both timeline renderers. Sizes are CSS px. */
 
 import { TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
+import { CLIP_BOTTOM_INSET_CSS_PX, CLIP_TOP_INSET_CSS_PX, resolveMidiClipFrame } from '../../models/InlineMidiGeometry';
 import { type ClipRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipInkVariant } from './timelinePalette';
 
-export const CLIP_PADDING_CSS_PX = 2;
+/** How far waveforms and placeholder bars stay from the clip's sides. */
+export const CLIP_CONTENT_SIDE_INSET_CSS_PX = 2;
 export const CLIP_CORNER_RADIUS_CSS_PX = 2;
 export const SELECTION_RING_CSS_PX = 1.5;
 export const HINT_BAR_ALPHA = 0.35;
@@ -21,8 +23,8 @@ const MUTED_CLIP_BODY_ALPHA = 0.38;
 const GHOST_BODY_ALPHA = 0.4;
 const MUTED_TRACK_ALPHA = 0.6;
 const MAX_HINT_BARS = 80;
-const WAVEFORM_CENTRE_DROP_CSS_PX = 4;
-const WAVEFORM_PEAK_SHARE = 0.35;
+/** The note area of the shortest track row; a shorter lane has none to speak of. */
+const MIN_WAVEFORM_AREA_CSS_PX = 6;
 
 /**
  * The clip's rounded corner: how far in from its side a clip starts, on a row whose middle lies
@@ -110,19 +112,29 @@ export function fadeOutEndY(clip: ClipRenderModel, top: number, height: number):
     return fadeGainY(clip.fadeOutEndGain ?? 0, top, height);
 }
 
+/** A clip body's top and height inside its track row, in the unit `pxScale` sizes one CSS px in. */
+export function clipBodySpan(trackTop: number, trackHeight: number, pxScale: number): { top: number; height: number } {
+    return {
+        top: trackTop + CLIP_TOP_INSET_CSS_PX * pxScale,
+        height: trackHeight - (CLIP_TOP_INSET_CSS_PX + CLIP_BOTTOM_INSET_CSS_PX) * pxScale,
+    };
+}
+
 /**
- * A waveform's centre line, below the name, and the reach of a full-scale peak either side of it.
- * The row is given in any unit; `pxScale` is that unit's size of one CSS px.
+ * A waveform's centre line and the reach of a full-scale peak either side of it: the note area under
+ * the name, or the whole clip on a lane too short for one. The row is given in any unit; `pxScale`
+ * is that unit's size of one CSS px.
  */
 export function waveformGeometry(
     trackTop: number,
     trackHeight: number,
     pxScale: number
 ): { midY: number; amplitude: number } {
-    return {
-        midY: trackTop + trackHeight / 2 + WAVEFORM_CENTRE_DROP_CSS_PX * pxScale,
-        amplitude: (trackHeight - CLIP_PADDING_CSS_PX * 2 * pxScale) * WAVEFORM_PEAK_SHARE,
-    };
+    let { contentTop, contentHeight } = resolveMidiClipFrame(false, 0, 0, trackTop, trackHeight, pxScale);
+    if (contentHeight < MIN_WAVEFORM_AREA_CSS_PX * pxScale) {
+        ({ top: contentTop, height: contentHeight } = clipBodySpan(trackTop, trackHeight, pxScale));
+    }
+    return { midY: contentTop + contentHeight / 2, amplitude: contentHeight / 2 };
 }
 
 /** Placeholder bars of a clip with no loaded content. The count never grows with the clip's length. */
@@ -131,7 +143,7 @@ export function hintBarCount(clipWidth: number): number {
 }
 
 export function hintBarX(clipX: number, clipWidth: number, index: number, count: number): number {
-    return clipX + CLIP_PADDING_CSS_PX + (index / count) * (clipWidth - CLIP_PADDING_CSS_PX * 2);
+    return clipX + CLIP_CONTENT_SIDE_INSET_CSS_PX + (index / count) * (clipWidth - CLIP_CONTENT_SIDE_INSET_CSS_PX * 2);
 }
 
 export function hintBarHalfHeight(x: number, clipHeight: number): number {

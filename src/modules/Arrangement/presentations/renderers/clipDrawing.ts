@@ -18,9 +18,10 @@ import { type TimelineRenderModel, type ClipRenderModel } from '../../models/Tim
 import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
 import {
     CLIP_CORNER_RADIUS_CSS_PX,
-    CLIP_PADDING_CSS_PX,
+    CLIP_CONTENT_SIDE_INSET_CSS_PX,
     clipAlpha,
     clipBodyAlpha,
+    clipBodySpan,
     clipColor,
     clipCornerInset,
     clipDisplayName,
@@ -144,9 +145,7 @@ export const drawClip = (
     const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
     const x = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
     const w = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
-    const padding = CLIP_PADDING_CSS_PX;
-    const clipY = trackY + padding;
-    const clipH = trackHeight - padding * 2;
+    const { top: clipY, height: clipH } = clipBodySpan(trackY, trackHeight, 1);
     const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
     const palette = readTimelinePalette();
     const ink = palette.clipInk(clipColor(clip, ''), clipInkVariant(clip.muted, isSelected));
@@ -210,17 +209,17 @@ export const drawClip = (
     if (clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing)) {
         drawMidiNotePreview(ctx, clip, model, ink, palette, x, trackY, w, trackHeight);
     } else if (clip.type === 'audio' && clip.audioBufferId && cachedAudioBuffer) {
-        drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, ink, x, trackY, w, trackHeight, padding);
+        drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, ink, x, trackY, w, trackHeight);
     } else {
-        drawWaveformHint(ctx, ink, x, trackY, w, trackHeight, padding);
+        drawWaveformHint(ctx, ink, x, trackY, w, trackHeight);
     }
 
     if (clip.loopEnabled) {
-        drawClipLoopMarkers(ctx, clip, model, ink.content.css, x, trackY, w, trackHeight, padding);
+        drawClipLoopMarkers(ctx, clip, model, ink.content.css, x, clipY, w, clipH);
     }
 
     if (clip.type === 'audio') {
-        drawFadeCurves(ctx, clip, model, ink, palette, x, trackY, w, trackHeight, padding);
+        drawFadeCurves(ctx, clip, model, ink, palette, x, clipY, w, clipH);
     }
 
     // The name ink carries the muted fade itself.
@@ -245,22 +244,21 @@ const drawClipLoopMarkers = (
     model: TimelineRenderModel,
     color: string,
     clipX: number,
-    trackY: number,
+    clipY: number,
     clipW: number,
-    trackHeight: number,
-    padding: number
+    clipH: number
 ): void => {
     const clipLength = clip.endBeat - clip.startBeat;
     const loopLen = clip.loopLength ?? clipLength;
     if (loopLen <= 0 || loopLen >= clipLength) {
-        drawLoopIcon(ctx, color, clipX, trackY, clipW, padding);
+        drawLoopIcon(ctx, color, clipX, clipY, clipW);
         return;
     }
 
     const { pixelsPerBeat } = model;
     const loopPixels = loopLen * pixelsPerBeat;
     if (loopPixels < MIN_SEAM_SPACING_CSS_PX) {
-        drawLoopIcon(ctx, color, clipX, trackY, clipW, padding);
+        drawLoopIcon(ctx, color, clipX, clipY, clipW);
         return;
     }
     const visibleRight = (model.viewportEndBeat - model.viewportStartBeat) * pixelsPerBeat;
@@ -276,8 +274,8 @@ const drawClipLoopMarkers = (
     while (markerX < Math.min(clipX + clipW, visibleRight)) {
         if (markerX >= 0) {
             ctx.beginPath();
-            ctx.moveTo(markerX, trackY + padding);
-            ctx.lineTo(markerX, trackY + trackHeight - padding);
+            ctx.moveTo(markerX, clipY);
+            ctx.lineTo(markerX, clipY + clipH);
             ctx.stroke();
         }
         markerX += loopPixels;
@@ -286,23 +284,22 @@ const drawClipLoopMarkers = (
     ctx.setLineDash([]);
     ctx.globalAlpha = alpha;
 
-    drawLoopIcon(ctx, color, clipX, trackY, clipW, padding);
+    drawLoopIcon(ctx, color, clipX, clipY, clipW);
 };
 
 const drawLoopIcon = (
     ctx: CanvasRenderingContext2D,
     color: string,
     clipX: number,
-    trackY: number,
-    clipW: number,
-    padding: number
+    clipY: number,
+    clipW: number
 ): void => {
     if (clipW < 30) {
         return;
     }
 
     const iconX = clipX + clipW - 16;
-    const iconY = trackY + padding + 3;
+    const iconY = clipY + 3;
     const size = 8;
 
     ctx.strokeStyle = color;
@@ -350,14 +347,11 @@ const drawFadeCurves = (
     ink: ClipInk,
     palette: TimelinePalette,
     clipX: number,
-    trackY: number,
+    y: number,
     clipW: number,
-    trackHeight: number,
-    padding: number
+    h: number
 ): void => {
     const { pixelsPerBeat } = model;
-    const y = trackY + padding;
-    const h = trackHeight - padding * 2;
     const alpha = ctx.globalAlpha;
 
     /** The wedge above a fade line and the line itself, from its height at the left end to the right. */
@@ -485,8 +479,7 @@ const drawWaveformPeaks = (
     x: number,
     trackY: number,
     w: number,
-    trackHeight: number,
-    padding: number
+    trackHeight: number
 ): void => {
     if (w < 4 || !clip.audioBufferId) {
         return;
@@ -508,7 +501,8 @@ const drawWaveformPeaks = (
     ctx.save();
     // Clip to clip bounds
     ctx.beginPath();
-    ctx.rect(x + padding, trackY + padding, w - padding * 2, trackHeight - padding * 2);
+    const body = clipBodySpan(trackY, trackHeight, 1);
+    ctx.rect(x + CLIP_CONTENT_SIDE_INSET_CSS_PX, body.top, w - CLIP_CONTENT_SIDE_INSET_CSS_PX * 2, body.height);
     ctx.clip();
     ctx.fillStyle = ink.content.css;
 
@@ -545,15 +539,13 @@ const drawWaveformHint = (
     x: number,
     trackY: number,
     w: number,
-    trackHeight: number,
-    padding: number
+    trackHeight: number
 ): void => {
     const count = hintBarCount(w);
     if (count === 0) {
         return;
     }
-    const midY = trackY + trackHeight / 2 + 4;
-    const clipHeight = trackHeight - padding * 2;
+    const { midY, amplitude } = waveformGeometry(trackY, trackHeight, 1);
     const alpha = ctx.globalAlpha;
 
     ctx.globalAlpha = alpha * HINT_BAR_ALPHA;
@@ -562,7 +554,7 @@ const drawWaveformHint = (
     ctx.beginPath();
     for (let index = 0; index < count; index++) {
         const px = hintBarX(x, w, index, count);
-        const half = hintBarHalfHeight(px, clipHeight);
+        const half = hintBarHalfHeight(px, amplitude * 2);
         ctx.moveTo(px, midY - half);
         ctx.lineTo(px, midY + half);
     }

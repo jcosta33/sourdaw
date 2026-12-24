@@ -6,6 +6,7 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_FONT } from './clipLabel';
 import { createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
+import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines } from './timelineGrid';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 import {
@@ -112,7 +113,6 @@ const INITIAL_QUADS = 32768;
 const MAX_QUADS = 131072;
 /** Waveforms are merged before they would take more of the ceiling than this. */
 const WAVEFORM_SHARE = 0.75;
-const PLAYHEAD_QUADS = 1;
 const TAKE_QUADS = 5;
 
 // Floats per text vertex: xy (2) + uv (2) = 4
@@ -236,7 +236,10 @@ function* getVisibleTakeLanes(model: TimelineRenderModel, { height, dpr }: Frame
 
 /** Quads the take lanes and playhead need, held back from the clips and envelopes before them. */
 function countReservedQuads(model: TimelineRenderModel, size: FrameSize): number {
-    let quads = PLAYHEAD_QUADS;
+    let quads = 0;
+    forEachPlayheadColumn(model, size, () => {
+        quads++;
+    });
     for (const { lane } of getVisibleTakeLanes(model, size)) {
         quads += lane.takes.length * TAKE_QUADS + lane.activeCompRegions.length;
     }
@@ -285,19 +288,36 @@ function drawTakeLanes(
     }
 }
 
-function drawPlayhead(
-    batch: QuadBatch,
+/**
+ * The playhead's columns that fall on the canvas, the glow's first so the line lies over them.
+ * `glowShare` is null for the line.
+ */
+function forEachPlayheadColumn(
     model: TimelineRenderModel,
-    palette: TimelinePalette,
-    { width, height, dpr }: FrameSize
+    { width, dpr }: FrameSize,
+    visit: (left: number, columnWidth: number, glowShare: number | null) => void
 ): void {
     const x = Math.round((model.playheadPosition - model.viewportStartBeat) * model.pixelsPerBeat * dpr);
-    const thickness = Math.max(1, Math.round(dpr));
-    // The line only: the ruler above draws the head.
-    if (x + thickness <= 0 || x >= width) {
-        return;
+    const { thickness, glow } = getPlayheadShape(dpr);
+    const column = (left: number, columnWidth: number, glowShare: number | null): void => {
+        if (left + columnWidth > 0 && left < width) {
+            visit(left, columnWidth, glowShare);
+        }
+    };
+
+    for (let index = 0; index < glow.length; index++) {
+        column(x - index - 1, 1, glow[index]!);
+        column(x + thickness + index, 1, glow[index]!);
     }
-    batch.rect(x, 0, x + thickness, height, palette.lit.rgba);
+    column(x, thickness, null);
+}
+
+/** The line and its glow only: the ruler above draws the head. */
+function drawPlayhead(batch: QuadBatch, model: TimelineRenderModel, palette: TimelinePalette, size: FrameSize): void {
+    forEachPlayheadColumn(model, size, (left, columnWidth, glowShare) => {
+        const ink = glowShare === null ? palette.playhead : palette.playheadGlow;
+        batch.rect(left, 0, left + columnWidth, size.height, ink.rgba, glowShare ?? 1);
+    });
 }
 
 /** Push a screen-space textured quad (xy + uv per vertex) covering the whole source texture. */

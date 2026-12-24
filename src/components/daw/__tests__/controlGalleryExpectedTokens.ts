@@ -82,6 +82,13 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     },
     { name: '--color-timeline-folder-lane', darkValue: '#080807', lightValue: 'var(--color-bg-tray)' },
     { name: '--color-clip-edge', darkValue: '#d8c8b0', lightValue: '#3d322a' },
+    { name: '--color-clip-name', darkValue: '#f4ebdf', lightValue: 'var(--color-text-primary)' },
+    { name: '--color-playhead', darkValue: '#f6d3a0', lightValue: '#5a2c12' },
+    {
+        name: '--color-playhead-glow',
+        darkValue: 'rgba(226, 164, 90, 0.45)',
+        lightValue: 'rgba(226, 164, 90, 0.45)',
+    },
     { name: '--color-led-off-green', darkValue: '#0d1e0d', lightValue: '#d5e3d2' },
     { name: '--color-led-off-amber', darkValue: '#1e180d', lightValue: '#e8dfca' },
     { name: '--color-led-off-red', darkValue: '#1e0d0d', lightValue: '#e8d2cd' },

@@ -72,6 +72,10 @@
     --color-timeline-row-line: rgba(255, 240, 218, 0.045);
     --color-timeline-folder-lane: #080807;
     --color-clip-edge: #d8c8b0;
+    --color-clip-name: #f4ebdf;
+    --color-playhead: #f6d3a0;
+    /* The alpha is the glow's strength over a 1 px line. */
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
 
     /* LED tinted off-states */
     --color-led-off-green: #0d1e0d;
@@ -411,6 +415,9 @@
     --color-timeline-row-line: rgba(61, 50, 42, 0.12);
     --color-timeline-folder-lane: var(--color-bg-tray);
     --color-clip-edge: #3d322a;
+    --color-clip-name: var(--color-text-primary);
+    --color-playhead: #5a2c12;
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
     --color-primary: #c08f4c;
 
     --color-led-off-green: #d5e3d2;

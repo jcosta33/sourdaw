@@ -14,9 +14,10 @@ import { type ClipRenderModel, type TimelineRenderModel } from '../../models/Tim
 import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
 import {
     CLIP_CORNER_RADIUS_CSS_PX,
-    CLIP_PADDING_CSS_PX,
+    CLIP_CONTENT_SIDE_INSET_CSS_PX,
     clipAlpha,
     clipBodyAlpha,
+    clipBodySpan,
     clipColor,
     clipCornerInset,
     clipDisplayName,
@@ -291,8 +292,8 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             return;
         }
         const { midY, amplitude } = waveformGeometry(trackTop, trackHeight, dpr);
-        const first = box.left + CLIP_PADDING_CSS_PX * dpr;
-        const last = box.right - CLIP_PADDING_CSS_PX * dpr;
+        const first = box.left + CLIP_CONTENT_SIDE_INSET_CSS_PX * dpr;
+        const last = box.right - CLIP_CONTENT_SIDE_INSET_CSS_PX * dpr;
         const occurrences = getAudioWaveformOccurrences({
             clip,
             model,
@@ -332,15 +333,14 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
     function drawHintBars(box: ClipBox, ink: ClipInk, trackTop: number, trackHeight: number, alpha: number): void {
         const clipX = box.left / dpr;
         const clipWidth = (box.right - box.left) / dpr;
-        const clipHeight = (box.bottom - box.top) / dpr;
         const count = hintBarCount(clipWidth);
-        const midY = trackTop + trackHeight / 2 + 4 * dpr;
+        const { midY, amplitude } = waveformGeometry(trackTop, trackHeight, dpr);
         for (let index = 0; index < count; index++) {
             const x = hintBarX(clipX, clipWidth, index, count);
             if (x < 0 || x * dpr > width) {
                 continue;
             }
-            const half = hintBarHalfHeight(x, clipHeight) * dpr;
+            const half = hintBarHalfHeight(x, (amplitude * 2) / dpr) * dpr;
             batch.rect(x * dpr, midY - half, (x + 1) * dpr, midY + half, ink.content.rgba, alpha * HINT_BAR_ALPHA);
         }
     }
@@ -549,8 +549,8 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         if (right < 0 || left > width) {
             return;
         }
-        const padding = CLIP_PADDING_CSS_PX * dpr;
-        const box = { left, right, top: trackTop + padding, bottom: trackTop + trackHeight - padding };
+        const body = clipBodySpan(trackTop, trackHeight, dpr);
+        const box = { left, right, top: body.top, bottom: body.top + body.height };
         const isSelected = clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
         const ink = palette.clipInk(clipColor(clip, trackColor), clipInkVariant(clip.muted, isSelected));
         const alpha = clipAlpha(trackMuted);

@@ -7,6 +7,7 @@ import {
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
 import { createCanvasRenderer } from '../createCanvasRenderer';
+import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
 
 type DrawClipMock = (
@@ -225,17 +226,44 @@ describe('createCanvasRenderer', () => {
         expect(ctx.restore).toHaveBeenCalledTimes(2);
     });
 
-    it('draws the playhead at the viewport-derived pixel position in the lit ink, after everything else', () => {
+    it('draws the playhead at the viewport-derived pixel position in its own ink, after everything else', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
         renderer.render(createTestModel({ playheadPosition: 10, viewportStartBeat: 2, scrollY: 30 }));
 
         // x = (10 - 2) * 20 = 160, in screen space whatever the scroll.
-        const { lit } = readTimelinePalette();
-        expect(fillRectLog.at(-1)).toEqual({ fillStyle: lit.css, x: 160, y: 0, w: 1, h: 200 });
+        const { playhead } = readTimelinePalette();
+        expect(fillRectLog.at(-1)).toEqual({ fillStyle: playhead.css, x: 160, y: 0, w: 1, h: 200 });
         // The line only: no head is drawn over the lanes.
         expect(ctx.moveTo).not.toHaveBeenCalled();
         expect(ctx.fill).not.toHaveBeenCalled();
+    });
+
+    it.each([1, 2])('lays the glow columns beside the playhead line, under it, at %d device px to one', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const columns: { x: number; width: number; alpha: number }[] = [];
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { playheadGlow } = readTimelinePalette();
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, width, height) => {
+            if (ctx.fillStyle === playheadGlow.css && y === 0 && height === 200) {
+                columns.push({ x: x * dpr, width: width * dpr, alpha: ctx.globalAlpha });
+            }
+            fillRectLog.push({ fillStyle: String(ctx.fillStyle), x, y, w: width, h: height });
+        });
+
+        renderer.render(createTestModel({ playheadPosition: 10, viewportStartBeat: 2 }));
+
+        const { thickness, glow } = getPlayheadShape(dpr);
+        const left = 160 * dpr;
+        expect(columns).toEqual(
+            glow.flatMap((alpha, column) => [
+                { x: left - column - 1, width: 1, alpha },
+                { x: left + thickness + column, width: 1, alpha },
+            ])
+        );
+        expect(fillRectLog.at(-1)!.fillStyle).toBe(readTimelinePalette().playhead.css);
+        expect(ctx.globalAlpha).toBe(1);
     });
 
     it('draws bar lines in the stronger grid ink and beat lines in the quieter one', () => {
