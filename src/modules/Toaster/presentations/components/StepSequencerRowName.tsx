@@ -18,7 +18,8 @@ export const StepSequencerRowName = ({ name, selected, onSelect }: StepSequencer
     );
 
     return (
-        <span className={cn(STEP_NAME_COLUMN_CLASS_NAME, 'flex')}>
+        // The 2px above and below hide a step scrolled under the names, whose edge and lip reach past its row.
+        <span className={cn(STEP_NAME_COLUMN_CLASS_NAME, '-my-0.5 flex py-0.5')}>
             {onSelect ? (
                 <button
                     type="button"
