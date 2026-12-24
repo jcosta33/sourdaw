@@ -43,6 +43,7 @@ const rules = parseStylesheet(componentsLayer(compiler.build([]))).filter(({ sel
 
 const FORCED_COLOURS = '@media (forced-colors: active)';
 const LINE = 'inset 0 0 0 1px var(--color-choice-edge)';
+
 function specificity(selector: string): number {
     return selector.replaceAll(':not', '').match(/\.|\[|:(?!:)/gu)?.length ?? 0;
 }
