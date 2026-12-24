@@ -131,7 +131,9 @@ async function hitArea(control: Locator) {
         const x = (left + right) / 2;
         const y = (top + bottom) / 2;
         const half = 12;
-        const halfHigh = Math.min(24, (row?.height ?? 25) - 1) / 2;
+        // As high as the space above the resize edge; a folder row has none, only its border.
+        const floor = edge?.top ?? (row?.bottom ?? bottom) - 1;
+        const halfHigh = Math.min(24, floor - (row?.top ?? top)) / 2;
         const takesPointer = ([pointX, pointY]: number[]) =>
             element.contains(
                 document
@@ -153,7 +155,7 @@ async function hitArea(control: Locator) {
             x - half >= row.left - 0.5 &&
             x + half <= row.right + 0.5 &&
             y - halfHigh >= row.top - 0.5 &&
-            y + halfHigh <= (edge?.top ?? row.bottom) + 0.5;
+            y + halfHigh <= floor + 0.5;
         const name = element.closest('.track-row-name')?.getBoundingClientRect();
         const clippedByName = name !== undefined && (left < name.left - 0.5 || right > name.right + 0.5);
         const holder = element.closest('[data-rest]') ?? element;
@@ -214,6 +216,59 @@ async function pointsTakenFromName(control: Locator): Promise<number> {
         }
         return taken;
     });
+}
+
+/** No key is pressed from the pixel above its row, over the columns it takes. */
+async function expectNothingPressedAbove(row: Locator): Promise<void> {
+    for (const key of await row.locator(ROW_KEYS).all()) {
+        const above = await key.evaluate((element) => {
+            const { left, right, width } = element.getBoundingClientRect();
+            const header = element.closest('[data-track-menu-anchor]')?.getBoundingClientRect();
+            const centre = (left + right) / 2;
+            const y = Math.ceil(header?.top ?? 0) - 1;
+            const columns = [Math.ceil(centre - 12), centre, Math.ceil(centre + 12) - 1];
+            return width > 0 && columns.some((x) => element.contains(document.elementFromPoint(x, y)));
+        });
+        expect(above, `${(await key.getAttribute('aria-label')) ?? 'a key'} is out of the row above`).toBe(false);
+    }
+}
+
+/** The rename field, like every key, ends above the resize edge. */
+async function expectRenameFieldInside(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
+    await row.getByText(trackName, { exact: true }).dblclick({ position: { x: 4, y: 4 } });
+    const editor = app.getByRole('textbox', { name: `Rename track ${trackName}`, exact: true });
+    await expect(editor).toBeFocused();
+    const field = await bounds(editor);
+    expect(field.top).toBeGreaterThanOrEqual((await bounds(row)).top - 0.5);
+    expect(field.bottom).toBeLessThanOrEqual((await bounds(row.getByRole('separator'))).top + 0.5);
+    await editor.press('Escape');
+    await expect(editor).toHaveCount(0);
+}
+
+/**
+ * A Compact row, hovered with every key: monitor and arm lit so a narrow row draws them beside M and S, and
+ * More reached with the keyboard, which draws all of them.
+ */
+async function expectLowRowWhole(page: Page, app: FrameLocator, row: Locator): Promise<void> {
+    const whole = async () => {
+        await expectControlsInside(row);
+        await expectOneLine(row);
+        await expectNothingPressedAbove(row);
+    };
+    const resize = app.getByRole('separator', { name: 'Resize track list' });
+    for (const width of ['wide', 'narrow'] as const) {
+        await resize.press(width === 'wide' ? 'End' : 'Home');
+        await leaveTrackList(app);
+        await pointAway(app);
+        await row.hover({ position: { x: 4, y: 8 } });
+        await whole();
+        await trackControl(row, 'arm').focus();
+        await page.keyboard.press('Tab');
+        await expectKeyboardFocus(trackControl(row, 'more'));
+        await expectDrawnKey(trackControl(row, 'more'), true, `More is drawn in the ${width} row`);
+        await whole();
+        await leaveTrackList(app);
+    }
 }
 
 /** A key that counts as drawn is opaque, and so is its holder; one that does not takes no pointer. */
@@ -780,6 +835,33 @@ async function expectNameKept(row: Locator, trackName: string): Promise<void> {
     expect(name.left).toBeGreaterThanOrEqual(rowBounds.left);
     expect(name.right).toBeLessThanOrEqual(rowBounds.right);
     await expectControlsInside(row);
+}
+
+for (const scale of [100, 125]) {
+    test(`a Compact row keeps its keys and their areas inside it at ${scale}%`, async ({ page }) => {
+        const app = await boot(page, scale);
+        await addTrack(page, app, 'Audio', AUDIO_NAME);
+        await addNestedMidi(app);
+        const cycle = app.getByTestId('track-height-cycle');
+        await cycle.click();
+        await cycle.click();
+        await expect(cycle).toHaveAccessibleName('Track height: Compact');
+        const audio = trackRow(app, AUDIO_NAME);
+        const resize = audio.getByRole('separator', { name: `Resize ${AUDIO_NAME} height` });
+        await expect(resize).toHaveAttribute('aria-valuenow', '25');
+        await pressWithKeyboard(page, trackControl(audio, 'arm'));
+        await pressWithKeyboard(page, trackControl(audio, 'monitor'));
+        // A wide row then draws their key too, which makes every key a row can hold.
+        await show_variation_lanes(app, audio);
+
+        await expectLowRowWhole(page, app, audio);
+        await expectRenameFieldInside(app, audio, AUDIO_NAME);
+
+        await resize.press('ArrowUp');
+        await expect(resize).toHaveAttribute('aria-valuenow', '18.75');
+        await expectLowRowWhole(page, app, audio);
+        await expectRenameFieldInside(app, audio, AUDIO_NAME);
+    });
 }
 
 for (const scale of [100, 125]) {
