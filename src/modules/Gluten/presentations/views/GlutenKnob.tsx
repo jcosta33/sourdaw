@@ -77,6 +77,7 @@ export const GlutenKnob = ({
                 step={step}
                 defaultValue={defaultValue}
                 disabled={gate.isInert}
+                dimmed={gate.isInert}
                 aria-describedby={reasonId}
                 onChange={(nextValue, isTransient) => setGlutenParamWithAudio(deviceId, param, nextValue, isTransient)}
             />
