@@ -3,16 +3,65 @@ import { type ComponentProps, type ReactElement } from 'react';
 import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 
-type DawKeySlotProps = ClosedProps<ComponentProps<'div'>> & {
-    /** Fill the parent and give every key the same width. */
-    fullWidth?: boolean;
-    /** `panel` rims the keys, and fills its parent so that the keys grow from their own widths. */
-    size?: 'panel';
+type KeyColumns = {
+    /** The most columns, however wide the group is. */
+    most: number;
+    /** The narrowest a key may be, in px, before the group drops a column. */
+    minWidth: number;
 };
 
+type DawKeySlotLayout =
+    | {
+          /** `panel` rims the keys, and fills its parent so that the keys grow from their own widths. */
+          size?: 'panel';
+          /** Fill the parent and give every key the same width. */
+          fullWidth?: boolean;
+          columns?: never;
+      }
+    | {
+          size: 'panel';
+          fullWidth?: never;
+          /** Fill the parent with equal columns, lined up from row to row. */
+          columns: KeyColumns;
+      };
+
+type DawKeySlotProps = ClosedProps<ComponentProps<'div'>> & DawKeySlotLayout;
+
+/** The `gap-0.5` between keys, which the column width has to leave room for. */
+const GAP_PX = 2;
+/**
+ * Held back from each column's share of the width. A browser stores the share in units of 1/64 or 1/60 px,
+ * and one unit too many would push the last column to the next row. `1fr` gives the slack back.
+ */
+const ROUNDING_SLACK_PX = 0.02;
+
+function columnTemplate({ most, minWidth }: KeyColumns): string {
+    const share = `(100% - ${(most - 1) * GAP_PX}px) / ${most} - ${ROUNDING_SLACK_PX}px`;
+    // `min(…, 100%)` keeps a lone key inside a group narrower than the key.
+    return `repeat(auto-fill, minmax(max(min(${minWidth}px, 100%), ${share}), 1fr))`;
+}
+
+function layoutClassName({
+    inColumns,
+    fullWidth,
+    size,
+}: {
+    inColumns: boolean;
+    fullWidth: boolean;
+    size: 'panel' | undefined;
+}): string {
+    if (inColumns) {
+        return 'grid w-full';
+    }
+    if (fullWidth) {
+        return 'grid w-full auto-cols-fr grid-flow-col';
+    }
+    return size === 'panel' ? 'flex flex-wrap *:flex-auto' : 'inline-flex w-fit max-w-full flex-wrap';
+}
+
 /** The layout that groups the `segment` buttons of one choice. It draws nothing of its own. */
-export const DawKeySlot = ({ fullWidth = false, size, ...props }: DawKeySlotProps): ReactElement => {
-    const fittedClassName = size === 'panel' ? 'flex flex-wrap *:flex-auto' : 'inline-flex w-fit max-w-full flex-wrap';
+export const DawKeySlot = ({ fullWidth = false, size, columns, ...props }: DawKeySlotProps): ReactElement => {
+    const template = columns ? columnTemplate(columns) : undefined;
 
     return (
         <div
@@ -20,9 +69,10 @@ export const DawKeySlot = ({ fullWidth = false, size, ...props }: DawKeySlotProp
             data-slot="key-slot"
             className={cn(
                 'gap-0.5',
-                fullWidth ? 'grid w-full auto-cols-fr grid-flow-col' : fittedClassName,
+                layoutClassName({ inColumns: template !== undefined, fullWidth, size }),
                 size === 'panel' && 'p-0.5'
             )}
+            style={template ? { gridTemplateColumns: template } : undefined}
         />
     );
 };
