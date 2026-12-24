@@ -1236,6 +1236,31 @@ for (const theme of ['dark', 'light'] as const) {
             const now = await neighbour.screenshot({ animations: 'disabled' });
             expect(now.equals(restingNeighbours[index]), 'a neighbouring row keeps its pixels').toBe(true);
         }
+
+        // A hidden row is dimmed, yet its outline keeps its strength while what it holds stays dimmed.
+        await leaveTrackList(app);
+        await middle.click({ button: 'right', position: { x: 8, y: 8 } });
+        await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
+        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await middle.click({ position: { x: 8, y: 8 } });
+        await leaveTrackList(app);
+        await pointAway(app);
+        const line = ground.locator('.track-row-line');
+        const strip = ground.locator('.track-row-strip');
+        await expect(ground).toHaveCSS('opacity', '0.5');
+        await expect(line).toHaveCSS('filter', 'none');
+
+        await trackControl(middle, 'monitor').focus();
+        await page.keyboard.press('Shift+Tab');
+        await expectKeyboardFocus(middle, 'rowOutline');
+        const hidden = await ringShareBySide(page, app, await ground.screenshot({ animations: 'disabled' }));
+
+        for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+            expect(hidden[side], `${side} edge of the hidden row with the keyboard`).toBeGreaterThanOrEqual(0.9);
+        }
+        await expect(ground).toHaveCSS('opacity', '1');
+        await expect(line).toHaveCSS('filter', 'opacity(0.5)');
+        await expect(strip).toHaveCSS('filter', 'none');
     });
 }
 

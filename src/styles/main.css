@@ -877,6 +877,23 @@
     outline-offset: -1px;
 }
 
+/* A hidden track's row is dimmed. While it holds the keyboard its sheet, outline and colour strip are
+ * drawn in full and what stands on the sheet is dimmed instead, so the outline keeps its contrast. A
+ * filter multiplies with the opacity a child already has, so a key or handle that is away stays away. */
+.track-row-hidden {
+    --track-hidden-strength: 0.5;
+
+    opacity: var(--track-hidden-strength);
+}
+
+[role='row']:focus-visible .track-row-hidden {
+    opacity: 1;
+}
+
+[role='row']:focus-visible .track-row-hidden > :not(.track-row-strip) {
+    filter: opacity(var(--track-hidden-strength));
+}
+
 /* Forced colours drop the wash of a selected row and would draw the focus outline like any other line.
  * Both boxes lie inside the row; a row that is both shows both. */
 @media (forced-colors: active) {

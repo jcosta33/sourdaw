@@ -206,12 +206,12 @@ describe('TrackHeader', () => {
     it('marks a hidden track as hidden and dims it, and marks nothing on a shown track', () => {
         const { unmount } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
         expect(screen.queryByTestId('track-hidden-badge')).not.toBeInTheDocument();
-        expect(getHeader('Test Track')).not.toHaveClass('opacity-50');
+        expect(getHeader('Test Track')).not.toHaveClass('track-row-hidden');
         unmount();
 
         renderWithTooltip(<TrackHeader track={{ ...mockTrack, hidden: true }} isSelected={false} />);
         expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
-        expect(getHeader('Test Track')).toHaveClass('opacity-50');
+        expect(getHeader('Test Track')).toHaveClass('track-row-hidden');
     });
 
     it('marks a hidden folder row as hidden', () => {

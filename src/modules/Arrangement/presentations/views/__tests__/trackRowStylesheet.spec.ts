@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
+import { getHiddenTrackRowClass } from '../TrackHeader/HiddenTrackBadge';
 
 const HOVER_QUERY = '@media (hover: hover)';
 
@@ -360,5 +361,33 @@ describe('track row rules in main.css', () => {
         expect(focused[0]?.conditional).toEqual([]);
         expect(focused[0]?.selector).toContain('.track-row-ground:has(:focus-visible:not(input))');
         expect(focused[0]?.selector).toContain("[role='row']:focus-visible");
+    });
+});
+
+describe('a hidden track row', () => {
+    const hook = `.${getHiddenTrackRowClass(true)}`;
+    const focused = `[role='row']:focus-visible ${hook}`;
+    const declaredBy = (selector: string) =>
+        stylesheetRules()
+            .filter((rule) => rule.selector === selector && rule.conditional.length === 0)
+            .flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]));
+
+    it('is dimmed whole at rest, at a strength written once', () => {
+        expect(declaredBy(hook)).toEqual([
+            ['--track-hidden-strength', '0.5'],
+            ['opacity', 'var(--track-hidden-strength)'],
+        ]);
+        const strengths = stylesheetRules()
+            .flatMap((rule) => rule.declarations)
+            .filter(({ property }) => property === '--track-hidden-strength');
+        expect(strengths).toHaveLength(1);
+    });
+
+    it('draws its sheet in full while it holds the keyboard, and dims all on it but the colour strip', () => {
+        expect(declaredBy(focused)).toEqual([['opacity', '1']]);
+        // A filter multiplies with a child's own opacity, where an opacity here would replace it.
+        expect(declaredBy(`${focused} > :not(.track-row-strip)`)).toEqual([
+            ['filter', 'opacity(var(--track-hidden-strength))'],
+        ]);
     });
 });
