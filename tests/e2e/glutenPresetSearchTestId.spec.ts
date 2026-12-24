@@ -102,6 +102,42 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(page.getByRole('button', { name: /Bus Glue/ })).toBeVisible();
     });
 
+    test('stands the content and the preset slot on the window’s inner edge', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
+        const content = dialog.getByRole('region', { name: 'Gluten dynamics overview', exact: true });
+        const insets = async (): Promise<number[]> => {
+            const window = await dialog.boundingBox();
+            const box = await content.boundingBox();
+            if (window === null || box === null) {
+                return [];
+            }
+            return [box.x - window.x, window.x + window.width - box.x - box.width].map(Math.round);
+        };
+
+        await expect.poll(insets).toEqual([16, 16]);
+
+        // 400px: the title row takes two lines, and the window still has room for the full edge.
+        const widthHandle = dialog.getByLabel('Resize Gluten width', { exact: true });
+        await widthHandle.press('Home');
+        for (let step = 0; step < 8; step += 1) {
+            await widthHandle.press('ArrowRight');
+        }
+        await expect
+            .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().width)))
+            .toBe(400);
+
+        await expect.poll(insets).toEqual([16, 16]);
+        const preset = dialog.getByRole('group', { name: 'Preset', exact: true });
+        await expect
+            .poll(async () => {
+                const window = await dialog.boundingBox();
+                const slot = await preset.boundingBox();
+                return window === null || slot === null ? null : Math.round(slot.x - window.x);
+            })
+            .toBe(16);
+    });
+
     test('aligns the wide surfaces and reaches controls through one scroller at the host floor', async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });

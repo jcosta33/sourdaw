@@ -108,6 +108,19 @@ describe('GlutenPanel', () => {
         expect(setGlutenParamWithAudio).toHaveBeenCalledWith(DEVICE_ID, 'threshold', value + 0.5, false);
     });
 
+    // A device window's content stands on one shared edge, set by the element directly inside what scrolls.
+    it('leaves the side padding to the element directly inside the workspace', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        const content = workspace.firstElementChild;
+
+        expect(workspace.className).not.toMatch(/(^|\s)(p|px|pl|pr)-/);
+        expect(workspace.childElementCount).toBe(1);
+        expect(content).toHaveClass('device-window-content');
+        expect(content?.className).not.toMatch(/(^|\s)(p|px|pl|pr)-/);
+        expect(content).toContainElement(screen.getByRole('tabpanel', { name: 'Dynamics' }));
+    });
+
     it('puts Threshold, Ratio and Knee under the curve, in that order', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const curve = within(screen.getByRole('region', { name: 'Curve' }));
