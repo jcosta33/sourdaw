@@ -28,7 +28,7 @@ export const DawSwatchRow = ({ colors, value, onChange }: DawSwatchRowProps): Re
                     type="button"
                     aria-pressed={chosen}
                     aria-label={color.label}
-                    className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/14 hover:ring-1 hover:ring-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:ring-2 aria-pressed:ring-text-primary aria-pressed:ring-offset-1 aria-pressed:ring-offset-surface-overlay"
+                    className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/14 hover:ring-1 hover:ring-foreground/30 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring aria-pressed:focus-visible:outline-offset-3 aria-pressed:ring-2 aria-pressed:ring-text-primary aria-pressed:ring-offset-1 aria-pressed:ring-offset-surface-overlay"
                     style={{ backgroundColor: paint, color: tickColor(paint) }}
                     onClick={() => onChange(color.value)}
                 >

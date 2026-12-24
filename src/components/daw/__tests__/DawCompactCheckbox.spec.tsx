@@ -151,7 +151,7 @@ describe('DawCompactCheckbox', () => {
 
         act(() => box.focus());
 
-        expect(styleOf(box, '')).toMatchObject({ outline: '2px solid var(--color-ring)', 'outline-offset': '2px' });
+        expect(styleOf(box, '')).toMatchObject({ outline: '1px solid var(--color-ring)', 'outline-offset': '2px' });
     });
 
     it.each(['checkbox', 'radio'] as const)('hands a %s back to the system under forced colours', (type) => {
