@@ -163,6 +163,36 @@ describe('a press on the ruler around the flags', () => {
         expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(13);
     });
 
+    it('never seeks for a press on the drawn name', () => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        render(<BeatRulerBar />);
+        // The last child reaches over the name the canvas draws, right of the cloth.
+        const name = flag('Intro').lastElementChild!;
+        expect(name).not.toBe(within(flag('Intro')).getByTestId('marker-cloth'));
+
+        fireEvent.mouseDown(name, { button: 0, clientX: 130 });
+        fireEvent.mouseUp(name, { clientX: 130 });
+
+        expect(seekPlayhead).not.toHaveBeenCalled();
+    });
+
+    it('seeks, loops and offers a marker at the beat under the pointer on a scrolled ruler', () => {
+        showView(10, 100);
+        render(<BeatRulerBar />);
+
+        fireEvent.mouseDown(ruler(), { button: 0, clientX: 50 });
+        fireEvent.mouseUp(ruler(), { clientX: 50 });
+        expect(seekPlayhead).toHaveBeenLastCalledWith(15);
+
+        fireEvent.mouseDown(ruler(), { button: 0, clientX: 50, shiftKey: true });
+        fireEvent.mouseMove(ruler(), { clientX: 100, buttons: 1, shiftKey: true });
+        fireEvent.mouseUp(ruler(), { clientX: 100, shiftKey: true });
+        expect(setLoopRegion).toHaveBeenCalledExactlyOnceWith(15, 20);
+
+        openMenu(ruler(), 50);
+        expect(screen.getByRole('button', { name: 'Add Marker at Beat 15' })).toBeInTheDocument();
+    });
+
     it('sets the loop with Shift from the beat where a flag stands, and leaves the marker alone', () => {
         render(<BeatRulerBar />);
 
@@ -282,23 +312,69 @@ describe('dragging a flag', () => {
         });
     });
 
-    it('snaps a drag that lands between beats to the nearest whole beat', () => {
+    it.each([
+        { toX: 146, beat: 15 },
+        { toX: 143, beat: 14 },
+    ])('snaps a drag that lands between beats to the nearest whole beat, here $beat', ({ toX, beat }) => {
         render(<BeatRulerBar />);
 
-        dragFlag('Intro', 100, 146);
+        dragFlag('Intro', 100, toX);
 
         expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'moveMarker',
-            payload: { markerId: 'Intro', beat: 15 },
+            payload: { markerId: 'Intro', beat },
         });
     });
 
-    it('writes nothing for a press without a move, or a drag back to the same beat', () => {
+    it('writes nothing for a press without a move, a tremor, or a drag out and back', () => {
         render(<BeatRulerBar />);
 
         fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 });
         fireEvent.mouseUp(window);
         dragFlag('Intro', 100, 102);
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 });
+        fireEvent.mouseMove(window, { clientX: 150 });
+        expect(poleLeft()).toBe('150px');
+        fireEvent.mouseMove(window, { clientX: 100 });
+        fireEvent.mouseUp(window, { clientX: 100 });
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('follows the pointer at another zoom on a scrolled ruler', () => {
+        // Beat 10 at 20px, scrolled by 100px: the pole stands at 100px.
+        showView(20, 100);
+        render(<BeatRulerBar />);
+
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 });
+        fireEvent.mouseMove(window, { clientX: 160 });
+        expect(poleLeft()).toBe('160px');
+        fireEvent.mouseUp(window, { clientX: 160 });
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'moveMarker',
+            payload: { markerId: 'Intro', beat: 13 },
+        });
+    });
+
+    it('stops at beat 0 when dragged left past it', () => {
+        render(<BeatRulerBar />);
+
+        dragFlag('Intro', 100, -50);
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'moveMarker',
+            payload: { markerId: 'Intro', beat: 0 },
+        });
+    });
+
+    it('leaves a marker between two beats there when the pointer only strays up or down', () => {
+        seedMarkers(marker('Intro', 10.5));
+        render(<BeatRulerBar />);
+
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 105, clientY: 10 });
+        fireEvent.mouseMove(window, { clientX: 105, clientY: 40 });
+        fireEvent.mouseUp(window, { clientX: 105, clientY: 40 });
 
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
@@ -314,7 +390,7 @@ describe('dragging a flag', () => {
     });
 
     it.each([
-        { way: 'Escape', cancel: () => expect(cancelActiveTimelineGesture()).toBe(true) },
+        { way: 'the canceller Escape calls', cancel: () => expect(cancelActiveTimelineGesture()).toBe(true) },
         { way: 'a window blur', cancel: () => window.dispatchEvent(new Event('blur')) },
         {
             way: 'a hidden page',
@@ -519,9 +595,26 @@ describe('renaming at the flag', () => {
         expect(fireEvent.mouseDown(input, { button: 0, clientX: 105 })).toBe(true);
         fireEvent.mouseMove(window, { clientX: 155 });
         fireEvent.mouseUp(window, { clientX: 155 });
+        fireEvent.doubleClick(input);
 
         expect(executeUserAppAction).not.toHaveBeenCalled();
         expect(seekPlayhead).not.toHaveBeenCalled();
+        expect(disableLooping).not.toHaveBeenCalled();
+    });
+
+    it('keeps a double-click, a right-click and a held finger on the field from the ruler', () => {
+        vi.useFakeTimers();
+        render(<BeatRulerBar />);
+        fireEvent.doubleClick(flag('Intro'));
+        const input = screen.getByRole('textbox');
+
+        fireEvent.doubleClick(input);
+        // Not prevented, so the browser's own text menu still opens.
+        expect(fireEvent.contextMenu(input, { clientX: 120, clientY: 10 })).toBe(true);
+        fireEvent.pointerDown(input, { pointerType: 'touch', pointerId: 1, clientX: 120, clientY: 10 });
+        act(() => vi.advanceTimersByTime(500));
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(disableLooping).not.toHaveBeenCalled();
     });
 
@@ -546,6 +639,7 @@ describe('renaming at the flag', () => {
 
         fireEvent.blur(input);
 
+        expect(input).not.toBeInTheDocument();
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
@@ -610,7 +704,8 @@ describe('renaming at the flag', () => {
         expect(screen.getByRole('textbox')).toHaveFocus();
     });
 
-    it('takes a fixed width over the flags that follow', () => {
+    // That it covers them on screen is the browser spec's to show.
+    it('has a fixed width and a layer above the flags that follow', () => {
         render(<BeatRulerBar />);
 
         fireEvent.doubleClick(flag('Intro'));
@@ -739,8 +834,70 @@ describe('the flags by keyboard', () => {
 
         await pressKey(focusFlag('Verse'), { key: 'Delete' });
 
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'removeMarker',
+            payload: { markerId: 'Verse' },
+        });
         expect(flag('Verse')).toHaveFocus();
         expect(announcement()).toBe('');
+    });
+
+    it('returns the focus to the flag after a rename from a menu a key opened', async () => {
+        render(<BeatRulerBar />);
+        await pressKey(focusFlag('Verse'), { key: 'F10', shiftKey: true });
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker' }));
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(flag('Verse')).toHaveFocus();
+    });
+
+    it('takes no focus to the flag after a rename from a menu the mouse opened', () => {
+        render(<BeatRulerBar />);
+        openMenu(flag('Verse'), 80);
+        fireEvent.click(screen.getByRole('button', { name: 'Rename Marker' }));
+
+        fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(flag('Verse')).not.toHaveFocus();
+    });
+
+    it('takes no focus to a neighbour after a delete the mouse asked for', async () => {
+        render(<BeatRulerBar />);
+        openMenu(flag('Verse'), 80);
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Delete Marker' }));
+        });
+
+        expect(screen.queryByRole('button', { name: /^Verse/ })).not.toBeInTheDocument();
+        expect(document.body).toHaveFocus();
+    });
+
+    it('scrolls a flag left of the ruler into view on Home', async () => {
+        seedMarkers(marker('Verse', 8), marker('Outro', 40));
+        showView(10, 300);
+        render(<BeatRulerBar />);
+
+        await pressKey(focusFlag('Outro'), { key: 'Home' });
+
+        expect(flag('Verse')).toHaveFocus();
+        // Beat 8 at 10px, shown 24px inside the ruler's left edge.
+        expect(timelineViewStore.value?.scrollX).toBe(56);
+    });
+
+    it('scrolls a flag left of the ruler into view as Tab lands on it', () => {
+        seedMarkers(marker('Verse', 8), marker('Outro', 40));
+        render(<BeatRulerBar />);
+        focusFlag('Verse');
+        act(() => flag('Verse').blur());
+        act(() => showView(10, 300));
+        expect(flag('Verse')).toHaveAttribute('tabindex', '0');
+
+        focusFlag('Verse');
+
+        expect(timelineViewStore.value?.scrollX).toBe(56);
     });
 
     it('opens the name field on Enter', async () => {
@@ -1023,6 +1180,40 @@ describe('long press for touch and pen', () => {
         expect(seekPlayhead).not.toHaveBeenCalled();
         expect(setLoopRegion).not.toHaveBeenCalled();
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('keeps the menu a pen press opened through its release and the emulated mouse press', () => {
+        render(<BeatRulerBar />);
+
+        press(flag('Intro'), 100, 'pen');
+        wait(200);
+        fireEvent.contextMenu(flag('Intro'), { clientX: 100, clientY: 10 });
+        fireEvent.pointerUp(window, { pointerId: 1 });
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 });
+        fireEvent.mouseUp(flag('Intro'), { clientX: 100 });
+        wait(500);
+
+        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(seekPlayhead).not.toHaveBeenCalled();
+    });
+
+    it('keeps a press, a double-click, a right-click and a held finger on its menu from the ruler', () => {
+        render(<BeatRulerBar />);
+        openMenu(flag('Intro'), 100);
+        const row = screen.getByText('Color');
+
+        fireEvent.mouseDown(row, { button: 0, clientX: 100 });
+        fireEvent.mouseUp(row, { clientX: 100 });
+        fireEvent.doubleClick(row);
+        fireEvent.contextMenu(row, { clientX: 100, clientY: 10 });
+        press(row, 100);
+        wait(500);
+
+        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /^Add Marker/ })).not.toBeInTheDocument();
+        expect(seekPlayhead).not.toHaveBeenCalled();
+        expect(disableLooping).not.toHaveBeenCalled();
     });
 
     it('drops the drag a pen press armed on a flag', () => {

@@ -99,11 +99,51 @@ test.describe('Marker flags on the beat ruler', () => {
         await ruler.click({ position: { x: 7 * DEFAULT_PIXELS_PER_BEAT, y: 15 } });
         await expectPlayheadNear(page, 7);
 
-        await page.getByRole('button', { name: /^New Marker, bar 6/ }).click();
+        const flag = page.getByRole('button', { name: /^New Marker, bar 6/ });
+        const nameField = page.getByRole('textbox', { name: 'Marker name' });
+        await flag.click();
+        // A later sign than the click: had it sought, the readout would have been due by now.
+        await flag.dblclick();
+        await expect(nameField).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expectPlayheadNear(page, 7);
+
+        // The name is drawn on the canvas right of the cloth, and the button reaches over it.
+        const rulerBox = await ruler.boundingBox();
+        if (!rulerBox) {
+            throw new Error('the ruler must be laid out');
+        }
+        const onName = { x: rulerBox.x + MARKER_BEAT * DEFAULT_PIXELS_PER_BEAT + 30, y: rulerBox.y + 19 };
+        await page.mouse.click(onName.x, onName.y);
+        await page.mouse.dblclick(onName.x, onName.y);
+        await expect(nameField).toBeVisible();
+        await page.keyboard.press('Escape');
         await expectPlayheadNear(page, 7);
 
         await ruler.click({ position: { x: 27 * DEFAULT_PIXELS_PER_BEAT, y: 15 } });
         await expectPlayheadNear(page, 27);
+    });
+
+    test('The name field covers the flags that follow it', async ({ page }) => {
+        const nextBeat = MARKER_BEAT + 4;
+        await page
+            .getByLabel('Beat ruler')
+            .click({ button: 'right', position: { x: nextBeat * DEFAULT_PIXELS_PER_BEAT + 2, y: 15 } });
+        await page.getByRole('button', { name: `Add Marker at Beat ${String(nextBeat)}` }).click();
+        const next = page.getByRole('button', { name: /^New Marker, bar 7, beat 1/ });
+        const nextBox = await next.boundingBox();
+        if (!nextBox) {
+            throw new Error('the following flag must be laid out');
+        }
+
+        await page.getByRole('button', { name: /^New Marker, bar 6/ }).dblclick();
+        await expect(page.getByRole('textbox', { name: 'Marker name' })).toBeVisible();
+
+        const onTop = await page.evaluate(
+            ([x, y]) => document.elementFromPoint(x, y)?.getAttribute('aria-label') ?? null,
+            [nextBox.x + nextBox.width / 2, nextBox.y + nextBox.height / 2] as const
+        );
+        expect(onTop).toBe('Marker name');
     });
 
     test('A focused flag moves by a beat from the keyboard, and undo puts it back', async ({ page }) => {

@@ -142,9 +142,8 @@ describe('BeatRulerBar', () => {
         fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
         fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
         fireEvent.mouseUp(surface);
-        expect(setLoopRegion).toHaveBeenCalledWith(expect.any(Number), expect.any(Number));
-        const [, endBeat] = vi.mocked(setLoopRegion).mock.calls[0]!;
-        expect(endBeat).toBeGreaterThan(0);
+        // Beats 8.3 and 25 at 12px, widened to whole beats.
+        expect(setLoopRegion).toHaveBeenCalledExactlyOnceWith(8, 25);
     });
 
     it('does not establish a loop region for a sub-threshold shift+drag', () => {
@@ -185,7 +184,7 @@ describe('BeatRulerBar', () => {
         expect(seekPlayhead).not.toHaveBeenCalled();
     });
 
-    it('Escape cancels a shift+drag loop-region preview without committing it', () => {
+    it('drops a shift+drag loop preview when the canceller Escape calls runs', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;
         surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
