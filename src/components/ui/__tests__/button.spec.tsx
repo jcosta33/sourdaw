@@ -220,7 +220,7 @@ describe('Button', () => {
         const open = screen.getByRole('button', { name: 'Snapshots' });
         expect(open).toHaveAttribute('aria-expanded', 'true');
         expect(open).toHaveClass('aria-expanded:daw-key-on', 'aria-expanded:[--key-text:var(--color-text-primary)]');
-        expect(Array.from(open.classList).filter((name) => /^aria-expanded:daw-lamp/u.test(name))).toEqual([]);
+        expect(Array.from(open.classList).filter((name) => name.startsWith('aria-expanded:daw-lamp'))).toEqual([]);
         expect(screen.getByRole('button', { name: 'Closed' })).not.toHaveClass('aria-expanded:daw-key-on');
     });
 
