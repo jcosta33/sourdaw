@@ -5,6 +5,7 @@ import { type ReactElement } from 'react';
 
 import { HardDrive, RefreshCw, X, ShieldAlert } from 'lucide-react';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
@@ -46,7 +47,7 @@ export const LibraryRootCard = ({
             tabIndex={0}
             aria-pressed={isActive}
             aria-label={`Library folder ${root.name}, ${statusText}`}
-            className={`flex items-center gap-2 px-2 py-1.5 rounded-md border cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+            className={`flex items-center gap-2 px-2 py-1.5 rounded-md border cursor-pointer transition-colors ${FOCUS_ROW_CLASS_NAME} ${
                 isActive ? 'border-white/10 bg-white/[0.06]' : 'border-transparent hover:bg-white/[0.03]'
             }`}
             onClick={onSelect}
