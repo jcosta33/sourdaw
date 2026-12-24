@@ -83,11 +83,9 @@
     --timeline-overview-clip-alpha: 0.8;
     --timeline-overview-clip-ink-share: 0%;
     --color-timeline-band-line: var(--color-edge-sheet);
-    /* A region's grips rest no brighter than the resting edge, and reach 3:1 when pointed at. */
-    --color-timeline-edge-grip: var(--color-edge-sheet);
-    --color-timeline-edge-grip-pointed: #736f69;
-    --color-timeline-fade-grip: var(--color-edge-sheet);
-    --color-timeline-fade-grip-pointed: #9f9993;
+    /* A region's grips are hidden until wanted, so they stand at 3:1 whenever they show. */
+    --color-timeline-edge-grip: #736f69;
+    --color-timeline-fade-grip: #9f9993;
     --color-timeline-loop: #d98a45;
     --color-timeline-loop-off: #2b2927;
     --color-timeline-ruler-bar: rgba(255, 240, 218, 0.2);
@@ -527,9 +525,7 @@
     --timeline-overview-clip-ink-share: 10%;
     --color-timeline-band-line: rgba(255, 254, 250, 0.5);
     --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 40%, transparent);
-    --color-timeline-edge-grip-pointed: color-mix(in oklab, var(--color-text-primary) 40%, transparent);
     --color-timeline-fade-grip: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
-    --color-timeline-fade-grip-pointed: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
     --color-timeline-loop: #a35512;
     --color-timeline-loop-off: #9a9187;
     --color-timeline-ruler-bar: rgba(48, 42, 36, 0.3);

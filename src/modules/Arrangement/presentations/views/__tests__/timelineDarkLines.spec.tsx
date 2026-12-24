@@ -87,15 +87,11 @@ const renderBand = () =>
         />
     );
 
-type GripTokens = { rest: string; pointed: string; focused: string };
-
-const gripTokens = (element: Element): GripTokens => {
+/** The token a grip is filled with, the same pointed at and focused: it has no other fill. */
+const gripToken = (element: Element): string => {
     const classes = element.getAttribute('class') ?? '';
-    return {
-        rest: `--color-${captured(classes, /(?:^| )bg-(timeline-[\w-]+)/)}`,
-        pointed: `--color-${captured(classes, /(?:^| )hover:bg-(timeline-[\w-]+)/)}`,
-        focused: `--color-${captured(classes, /(?:^| )focus-visible:bg-(timeline-[\w-]+)/)}`,
-    };
+    expect(classes).not.toMatch(/(?:hover|focus-visible):bg-/);
+    return `--color-${captured(classes, /(?:^| )bg-(timeline-[\w-]+)/)}`;
 };
 
 /** The grounds a region grip can lie on: the slot, and each layer's tint over it, bare or under a fade. */
@@ -113,11 +109,11 @@ describe.each([
     { name: 'the fade-in handle', find: () => screen.getByRole('slider', { name: 'Fade in' }), light: 80 },
     { name: 'the fade-out handle', find: () => screen.getByRole('slider', { name: 'Fade out' }), light: 80 },
 ])('the grip of $name', ({ find, light }) => {
-    const tokens = (): GripTokens => {
+    const shown = (): string => {
         const { unmount } = renderBand();
-        const found = gripTokens(find());
+        const token = gripToken(find());
         unmount();
-        return found;
+        return token;
     };
     const fadeShare = (): number => {
         const { container, unmount } = renderBand();
@@ -127,27 +123,18 @@ describe.each([
         return value / 100;
     };
 
-    it('rests no brighter than the resting edge in the dark theme', () => {
-        expect(readThemeToken('dark', tokens().rest)).toBe(readThemeToken('dark', '--color-edge-sheet'));
-    });
-
-    it('stands 3:1 and no more from its grounds when pointed at or focused in the dark theme', () => {
-        const { pointed, focused } = tokens();
-        expect(focused).toBe(pointed);
-
-        const grip = readThemeToken('dark', pointed);
+    it('stands 3:1 and no more from its grounds whenever it shows in the dark theme', () => {
+        const grip = readThemeToken('dark', shown());
         const worst = Math.min(...gripGrounds(fadeShare()).map((ground) => contrastRatio(grip, ground)));
 
         expect(worst).toBeGreaterThanOrEqual(3);
         expect(worst).toBeLessThanOrEqual(3.1);
     });
 
-    it('keeps its strength in the light theme, at rest and pointed at', () => {
+    it('keeps its strength in the light theme', () => {
         const expected = `color-mix(in oklab, var(--color-text-primary) ${String(light)}%, transparent)`;
-        const { rest, pointed } = tokens();
 
-        expect(readThemeToken('light', rest)).toBe(expected);
-        expect(readThemeToken('light', pointed)).toBe(expected);
+        expect(readThemeToken('light', shown())).toBe(expected);
     });
 });
 

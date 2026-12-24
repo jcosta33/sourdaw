@@ -99,21 +99,11 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     },
     {
         name: '--color-timeline-edge-grip',
-        darkValue: 'var(--color-edge-sheet)',
-        lightValue: 'color-mix(in oklab, var(--color-text-primary) 40%, transparent)',
-    },
-    {
-        name: '--color-timeline-edge-grip-pointed',
         darkValue: '#736f69',
         lightValue: 'color-mix(in oklab, var(--color-text-primary) 40%, transparent)',
     },
     {
         name: '--color-timeline-fade-grip',
-        darkValue: 'var(--color-edge-sheet)',
-        lightValue: 'color-mix(in oklab, var(--color-text-primary) 80%, transparent)',
-    },
-    {
-        name: '--color-timeline-fade-grip-pointed',
         darkValue: '#9f9993',
         lightValue: 'color-mix(in oklab, var(--color-text-primary) 80%, transparent)',
     },

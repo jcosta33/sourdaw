@@ -117,7 +117,6 @@ export const AdjustmentRegionBand = ({
 
 const EDGE_CLASS = cn(
     'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-timeline-edge-grip',
-    'hover:bg-timeline-edge-grip-pointed focus-visible:bg-timeline-edge-grip-pointed',
     'focus-visible:outline-hidden focus-visible:-outline-offset-2',
     'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
 );
@@ -182,10 +181,7 @@ type FadeTrianglesProps = {
 };
 
 const FADE_HANDLE_SIZE = 8;
-const FADE_GRIP_CLASS = cn(
-    'absolute top-0 cursor-col-resize bg-timeline-fade-grip',
-    'hover:bg-timeline-fade-grip-pointed focus-visible:bg-timeline-fade-grip-pointed'
-);
+const FADE_GRIP_CLASS = 'absolute top-0 cursor-col-resize bg-timeline-fade-grip';
 
 /** The region's fades as drawn, a fade drag preview's while one is live on it. */
 const readLiveFade = (
