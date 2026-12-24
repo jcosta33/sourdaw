@@ -137,6 +137,22 @@ function selectPrintedMidiRows(
         });
 }
 
+function collectTrackRefs(
+    tracks: readonly Track[],
+    targetTrackId: string,
+    muteHonoringTrackIds: ReadonlySet<string>,
+    refs: unknown[]
+): void {
+    for (const track of tracks) {
+        const printed = readPrintedTrack({
+            track,
+            isTarget: track.id === targetTrackId,
+            honoursMute: muteHonoringTrackIds.has(track.id),
+        });
+        refs.push(track.id, ...listPrintedTrackRefs(printed));
+    }
+}
+
 /** Selects the input a keep-live subgraph render reads from `source`, without copying it. */
 export function selectSubgraphPrintInput({
     targetTrackId,
@@ -161,17 +177,7 @@ export function selectSubgraphPrintInput({
         .filter((route) => memberIds.has(route.sourceTrackId) && memberIds.has(route.targetTrackId))
         .map(take);
     const muteHonoringTrackIds = resolveMuteHonoringTrackIds(collectWiredSidechainDetectorRoutes({ tracks, routes }));
-    // A track is taken by the fields its print reads, so a write to any other field (a rename, a
-    // resize, the target's own fader) or a track object rebuilt around the same values (a write to
-    // another track) selects the same input.
-    for (const track of tracks) {
-        const printed = readPrintedTrack({
-            track,
-            isTarget: track.id === targetTrackId,
-            honoursMute: muteHonoringTrackIds.has(track.id),
-        });
-        refs.push(track.id, ...listPrintedTrackRefs(printed));
-    }
+    collectTrackRefs(tracks, targetTrackId, muteHonoringTrackIds, refs);
     const sourceTracks = tracks.filter((track) => track.id !== targetTrackId);
     const projectTracks = source.tracks?.tracks ?? [];
     const allTrackIds = projectTracks.map((track) => track.id);
