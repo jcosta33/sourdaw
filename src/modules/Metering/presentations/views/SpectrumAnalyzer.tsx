@@ -35,6 +35,10 @@ const GRID_GUTTER_PX = SCREEN_INSET_PX + DB_LABEL_COLUMN_PX + SCREEN_INSET_PX;
 
 type Canvas2D = CanvasRenderingContext2D;
 
+type ScreenPlot = { width: number; height: number; plotHeight: number };
+
+type Spectrum = { bins: Float32Array<ArrayBuffer>; sampleRate: number; maxFreq: number };
+
 const drawGrid = (ctx: Canvas2D, width: number, plotHeight: number, maxFreq: number): void => {
     ctx.strokeStyle = screenColor.grid();
     ctx.lineWidth = 1;
@@ -59,7 +63,7 @@ const drawGrid = (ctx: Canvas2D, width: number, plotHeight: number, maxFreq: num
  * leave the plot, or sit closer than one line height to the previously drawn
  * dB label. Grid lines are always drawn. Frequency labels sit in the strip below the plot.
  */
-const drawLabels = (ctx: Canvas2D, width: number, height: number, plotHeight: number, maxFreq: number): void => {
+const drawLabels = (ctx: Canvas2D, plot: ScreenPlot, maxFreq: number): void => {
     ctx.globalAlpha = 1;
     ctx.font = SCREEN_LABEL_FONT;
     ctx.fillStyle = screenColor.label();
@@ -68,11 +72,11 @@ const drawLabels = (ctx: Canvas2D, width: number, height: number, plotHeight: nu
 
     let previousLineY: number | null = null;
     for (const db of DB_MARKS) {
-        const lineY = Math.round(dbToY(db, plotHeight)) + 0.5;
+        const lineY = Math.round(dbToY(db, plot.plotHeight)) + 0.5;
         const top = lineY - LABEL_LINE_PX / 2;
         const bottom = lineY + LABEL_LINE_PX / 2;
         const tooCloseToPrevious = previousLineY !== null && Math.abs(lineY - previousLineY) < LABEL_LINE_PX;
-        if (tooCloseToPrevious || top < 0 || bottom > plotHeight) {
+        if (tooCloseToPrevious || top < 0 || bottom > plot.plotHeight) {
             continue;
         }
         ctx.fillText(`${db}`, SCREEN_INSET_PX, lineY);
@@ -82,37 +86,29 @@ const drawLabels = (ctx: Canvas2D, width: number, height: number, plotHeight: nu
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'center';
     for (const freq of FREQ_LABEL_MARKS) {
-        const x = freqToLogX(freq, width, maxFreq);
+        const x = freqToLogX(freq, plot.width, maxFreq);
         const label = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
-        ctx.fillText(label, x, height - SCREEN_INSET_PX);
+        ctx.fillText(label, x, plot.height - SCREEN_INSET_PX);
     }
     ctx.textAlign = 'left';
 };
 
 /** Builds the tilted spectrum path once and strokes it wide then sharp. */
-const drawTrace = (
-    ctx: Canvas2D,
-    width: number,
-    plotHeight: number,
-    maxFreq: number,
-    freqData: Float32Array<ArrayBuffer>,
-    sampleRate: number,
-    traceColor: string
-): void => {
-    const fftSize = freqData.length;
+const drawTrace = (ctx: Canvas2D, plot: ScreenPlot, spectrum: Spectrum, traceColor: string): void => {
+    const fftSize = spectrum.bins.length;
 
     ctx.beginPath();
     for (let index = 1; index < fftSize; index++) {
-        const freq = (index / fftSize) * (sampleRate / 2);
+        const freq = (index / fftSize) * (spectrum.sampleRate / 2);
         if (freq < 20 || freq > 22000) {
             continue;
         }
 
-        const x = freqToLogX(freq, width, maxFreq);
-        const db = Math.max(-80, freqData[index]!);
+        const x = freqToLogX(freq, plot.width, spectrum.maxFreq);
+        const db = Math.max(-80, spectrum.bins[index]!);
         // Perceptual tilt: +3dB/octave above 1kHz
         const tiltedDb = db + 3 * Math.log2(Math.max(1, freq / 1000));
-        const y = dbToY(tiltedDb, plotHeight);
+        const y = dbToY(tiltedDb, plot.plotHeight);
 
         if (index === 1) {
             ctx.moveTo(x, y);
@@ -149,38 +145,38 @@ export const SpectrumAnalyzer = ({
         }
 
         sizeScreenCanvas(canvas, ctx, width, height);
-        const plotHeight = height - LABEL_STRIP_PX;
+        const plot: ScreenPlot = { width, height, plotHeight: height - LABEL_STRIP_PX };
+        const spectrum: Spectrum = { bins: new Float32Array(0), sampleRate: 0, maxFreq: 0 };
 
         let rafId = 0;
-        // Reused across frames — reallocated only if frequencyBinCount changes.
-        let freqData: Float32Array<ArrayBuffer> | null = null;
+        // Reused across frames — spectrum.bins is reallocated only if frequencyBinCount changes.
 
         const draw = (): void => {
             const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
 
             const fftSize = analyser.frequencyBinCount;
-            if (!freqData || freqData.length !== fftSize) {
-                freqData = new Float32Array(fftSize);
+            if (spectrum.bins.length !== fftSize) {
+                spectrum.bins = new Float32Array(fftSize);
             }
-            analyser.getFloatFrequencyData(freqData);
+            analyser.getFloatFrequencyData(spectrum.bins);
 
-            const sampleRate = getAudioSampleRate();
-            const maxFreq = Math.min(22_000, sampleRate / 2);
+            spectrum.sampleRate = getAudioSampleRate();
+            spectrum.maxFreq = Math.min(22_000, spectrum.sampleRate / 2);
 
             ctx.globalAlpha = 1;
             ctx.fillStyle = screenColor.bed();
             ctx.fillRect(0, 0, width, height);
 
-            drawGrid(ctx, width, plotHeight, maxFreq);
+            drawGrid(ctx, plot.width, plot.plotHeight, spectrum.maxFreq);
 
             ctx.save();
             ctx.beginPath();
-            ctx.rect(0, 0, width, plotHeight);
+            ctx.rect(0, 0, plot.width, plot.plotHeight);
             ctx.clip();
-            drawTrace(ctx, width, plotHeight, maxFreq, freqData, sampleRate, color ?? screenColor.trace());
+            drawTrace(ctx, plot, spectrum, color ?? screenColor.trace());
             ctx.restore();
 
-            drawLabels(ctx, width, height, plotHeight, maxFreq);
+            drawLabels(ctx, plot, spectrum.maxFreq);
 
             rafId = requestAnimationFrame(draw);
         };

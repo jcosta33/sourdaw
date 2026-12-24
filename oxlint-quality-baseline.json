@@ -14270,14 +14270,8 @@
         }
     },
     "src/modules/Metering/presentations/views/SpectrumAnalyzer.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/Metering/presentations/views/Wavetable3D.tsx": {
