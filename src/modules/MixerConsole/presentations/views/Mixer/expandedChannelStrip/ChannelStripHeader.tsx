@@ -2,6 +2,7 @@ import { type ReactElement, useEffect, useRef } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
+import { cn } from '#/utils/Styles/cn';
 
 import { type Track } from '../../../../models/TrackViewTypes';
 import { HiddenChannelBadge } from '../HiddenChannelBadge';
@@ -65,7 +66,9 @@ export const ChannelStripHeader = ({
                     {track.name}
                 </span>
             )}
-            <span className="text-[10px] text-muted-foreground capitalize">{track.kind}</span>
+            <span className={cn('text-[10px] text-muted-foreground', track.kind !== 'vca' && 'capitalize')}>
+                {track.kind === 'vca' ? 'VCA' : track.kind}
+            </span>
             <HiddenChannelBadge hidden={track.hidden} trackId={track.id} />
             {track.vcaGroupId ? (
                 <DawMicroBadge tone="cyan" rounded="full" className="font-mono">

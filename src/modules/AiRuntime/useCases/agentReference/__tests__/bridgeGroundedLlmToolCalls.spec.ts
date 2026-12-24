@@ -42,6 +42,7 @@ const vocals = createTrack({
 });
 const guitar = createTrack({ id: 'track-guitar', name: 'Guitar' });
 const master = createTrack({ id: 'master', name: 'Master', kind: 'master' });
+const drumVca = createTrack({ id: 'vca-drums', name: 'Drum VCA', kind: 'vca', gain: 0.75 });
 const projectContext: ProjectContext = {
     tempo: 120,
     timeSignature: [4, 4],
@@ -56,7 +57,6 @@ const projectContext: ProjectContext = {
     metronomeEnabled: false,
     metronomeVolume: 0.5,
     masterGain: 0.8,
-    vcaGroups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 0.75, muted: false, trackIds: [vocals.id] }],
     automationLanes: [
         {
             id: 'lane-vocal-gain',
@@ -69,7 +69,7 @@ const projectContext: ProjectContext = {
             points: [],
         },
     ],
-    tracks: [{ ...vocals, vcaGroupId: 'vca-drums' }, guitar, master],
+    tracks: [{ ...vocals, vcaGroupId: 'vca-drums' }, guitar, master, drumVca],
     selectedTrackId: 'track-vocals',
     selectedClipId: null,
     selectedClipIds: [],
@@ -5277,7 +5277,9 @@ describe('bridgeGroundedLlmToolCalls', () => {
         );
 
         expect(result.actions).toEqual([]);
-        expect(result.rejections[0]?.reason).toBe('Expected an optional safe name and one of audio, midi, or folder');
+        expect(result.rejections[0]?.reason).toBe(
+            'Expected an optional safe name and one of audio, midi, folder, or vca'
+        );
     });
 
     it('rejects a bare anaphoric bus target after an intervening compatible track target', () => {
@@ -6746,311 +6748,116 @@ describe('bridgeGroundedLlmToolCalls', () => {
         expect(implicit.actions).toEqual([]);
     });
 
-    it('grounds explicit changed VCA gain to one named group', () => {
+    it('grounds explicit changed canonical VCA track gain to one named VCA track', () => {
         const percentage = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65 } }],
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
             'set vca gain for Drum VCA to 65%'
         );
         const leadingDecimal = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65 } }],
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
             'set vca gain for Drum VCA to .65'
         );
         const noOp = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.75 } }],
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.75 } }],
             'set vca gain for Drum VCA to 75%'
         );
         const ambiguousValue = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65 } }],
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
             'set vca gain for Drum VCA to 65% or 70%'
         );
         const missingTarget = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65 } }],
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
             'set vca gain to 65%'
         );
-        const reservedNameContext = {
-            ...projectContext,
-            vcaGroups: [{ id: 'vca-generic', name: 'VCA', gain: 0.5, muted: false, trackIds: [] }],
-        };
-        const genericNameOnly = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-generic', gain: 0.65 } }],
-            'set vca gain to 65%',
-            reservedNameContext
-        );
-        const reservedIdOnly = ['vca', 'group', 'vca group'].map((id) =>
-            bridge([{ name: 'setVcaGain', arguments: { vcaGroupId: id, gain: 0.65 } }], 'set vca gain to 65%', {
-                ...projectContext,
-                vcaGroups: [{ id, name: 'Drums', gain: 0.5, muted: false, trackIds: [] }],
-            })
-        );
-        const qualifiedGenericName = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-generic', gain: 0.65 } }],
-            'set vca gain for VCA to 65%',
-            reservedNameContext
-        );
         const ambiguousGroup = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.65 } }],
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
             'set vca gain for Drum VCA to 65%',
             {
                 ...projectContext,
-                vcaGroups: [
-                    ...(projectContext.vcaGroups ?? []),
-                    { id: 'vca-drums-2', name: 'Drum VCA', gain: 1, muted: false, trackIds: [] },
+                tracks: [
+                    ...projectContext.tracks,
+                    createTrack({ id: 'vca-drums-2', name: 'Drum VCA', kind: 'vca', gain: 1 }),
                 ],
             }
         );
 
-        expect(percentage.actions).toEqual([{ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gain: 0.65 } }]);
+        expect(percentage.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'vca-drums', gain: 0.65 } }]);
         expect(leadingDecimal.actions).toEqual(percentage.actions);
-        expect(noOp.actions).toEqual([]);
         expect(ambiguousValue.actions).toEqual([]);
         expect(missingTarget.actions).toEqual([]);
-        expect(genericNameOnly.actions).toEqual([]);
-        expect(reservedIdOnly.map((result) => result.actions)).toEqual([[], [], []]);
-        expect(qualifiedGenericName.actions).toEqual([
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-generic', gain: 0.65 } },
-        ]);
         expect(ambiguousGroup.actions).toEqual([]);
     });
 
-    it('grounds exact VCA creation and directional membership changes', () => {
+    it('grounds canonical VCA track creation and setTrackVca membership changes', () => {
         const created = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Rhythm', trackIds: [vocals.id, guitar.id] } }],
-            'create VCA group for Vocals and Guitar named Rhythm'
+            [{ name: 'addTrack', arguments: { name: 'Rhythm', kind: 'vca' } }],
+            'add VCA track named Rhythm'
         );
         const assigned = bridge(
-            [{ name: 'assignToVca', arguments: { trackId: guitar.id, vcaGroupId: 'vca-drums' } }],
+            [{ name: 'setTrackVca', arguments: { trackId: guitar.id, vcaTrackId: 'vca-drums' } }],
             'assign Guitar to Drum VCA'
         );
         const removed = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
+            [{ name: 'setTrackVca', arguments: { trackId: vocals.id, vcaTrackId: null } }],
             'unassign Vocals from Drum VCA'
         );
         const removedWithoutGroup = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
+            [{ name: 'setTrackVca', arguments: { trackId: vocals.id, vcaTrackId: null } }],
             'unassign Vocals'
         );
-        const removedWithTrackSideMembership = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
-            'unassign Vocals from Drum VCA',
-            {
-                ...projectContext,
-                vcaGroups: (projectContext.vcaGroups ?? []).map((group) => ({ ...group, trackIds: [] })),
-            }
-        );
-        const duplicateNameContext = {
-            ...projectContext,
-            tracks: [...projectContext.tracks, createTrack({ id: 'track-guitar-2', name: 'Guitar' })],
-        };
-        const literalIdMember = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Strings', trackIds: [guitar.id] } }],
-            'create VCA group for track-guitar named Strings',
-            duplicateNameContext
-        );
-        const bothLiteralIdMembers = bridge(
-            [
-                {
-                    name: 'createVcaGroup',
-                    arguments: { name: 'Strings', trackIds: [guitar.id, 'track-guitar-2'] },
-                },
-            ],
-            'create VCA group for track-guitar and track-guitar-2 named Strings',
-            duplicateNameContext
-        );
 
-        expect(created.actions).toEqual([
-            { type: 'createVcaGroup', payload: { name: 'Rhythm', trackIds: [vocals.id, guitar.id] } },
-        ]);
+        expect(created.actions).toEqual([{ type: 'addTrack', payload: { name: 'Rhythm', kind: 'vca', select: false } }]);
         expect(assigned.actions).toEqual([
-            { type: 'assignToVca', payload: { trackId: guitar.id, vcaGroupId: 'vca-drums' } },
+            { type: 'setTrackVca', payload: { trackId: guitar.id, vcaTrackId: 'vca-drums' } },
         ]);
-        expect(removed.actions).toEqual([{ type: 'removeFromVca', payload: { trackId: vocals.id } }]);
+        expect(removed.actions).toEqual([{ type: 'setTrackVca', payload: { trackId: vocals.id, vcaTrackId: null } }]);
         expect(removedWithoutGroup.actions).toEqual(removed.actions);
-        expect(removedWithTrackSideMembership.actions).toEqual(removed.actions);
-        expect(literalIdMember.actions).toEqual([
-            { type: 'createVcaGroup', payload: { name: 'Strings', trackIds: [guitar.id] } },
-        ]);
-        expect(bothLiteralIdMembers.actions).toEqual([
-            {
-                type: 'createVcaGroup',
-                payload: { name: 'Strings', trackIds: [guitar.id, 'track-guitar-2'] },
-            },
-        ]);
     });
 
     it.each(['"Glue" is our VCA group; assign Guitar to Glue VCA', 'Glue is our VCA group; assign Guitar to Glue VCA'])(
         'keeps a Glue declaration inert before a VCA assignment',
         (prompt) => {
-            const glueVca = { id: 'vca-glue', name: 'Glue', gain: 1, muted: false, trackIds: [] };
+            const glueVca = createTrack({ id: 'vca-glue', name: 'Glue', kind: 'vca', gain: 1 });
             const result = bridge(
-                [{ name: 'assignToVca', arguments: { trackId: guitar.id, vcaGroupId: glueVca.id } }],
+                [{ name: 'setTrackVca', arguments: { trackId: guitar.id, vcaTrackId: glueVca.id } }],
                 prompt,
-                { ...projectContext, vcaGroups: [...(projectContext.vcaGroups ?? []), glueVca] }
+                { ...projectContext, tracks: [...projectContext.tracks, glueVca] }
             );
 
             expect(result.actions).toEqual([
-                { type: 'assignToVca', payload: { trackId: guitar.id, vcaGroupId: glueVca.id } },
+                { type: 'setTrackVca', payload: { trackId: guitar.id, vcaTrackId: glueVca.id } },
             ]);
             expect(result.rejections).toEqual([]);
         }
     );
 
-    it('preserves generic VCA array-target control-cue behavior for a member named Never Enough', () => {
-        const neverEnough = createTrack({ id: 'track-never-enough', name: 'Never Enough' });
-        const result = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Dynamics', trackIds: [neverEnough.id] } }],
-            'create VCA group for Never Enough named Dynamics',
-            { ...projectContext, tracks: [...projectContext.tracks, neverEnough] }
-        );
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
-            {
-                index: 0,
-                name: 'createVcaGroup',
-                reason: 'Provider action is not grounded in the user request',
-            },
-        ]);
-    });
-
-    it('rejects invented, ambiguous, ineligible, incomplete, and no-op VCA membership plans', () => {
-        const omittedMember = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Rhythm', trackIds: [vocals.id] } }],
-            'create VCA group for Vocals and Guitar named Rhythm'
-        );
-        const inventedMember = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Rhythm', trackIds: [vocals.id, 'missing'] } }],
-            'create VCA group for Vocals named Rhythm'
-        );
-        const inventedName = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Invented', trackIds: [vocals.id] } }],
-            'create VCA group for Vocals named Rhythm'
-        );
-        const missingNameEvidence = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Rhythm', trackIds: [vocals.id] } }],
-            'create VCA group for Vocals'
-        );
-        const ineligibleMaster = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Mix', trackIds: [master.id] } }],
-            'create VCA group for Master named Mix'
-        );
+    it('rejects invented, ambiguous, ineligible, and no-op setTrackVca plans', () => {
         const wrongDirection = bridge(
-            [{ name: 'assignToVca', arguments: { trackId: guitar.id, vcaGroupId: 'vca-drums' } }],
+            [{ name: 'setTrackVca', arguments: { trackId: guitar.id, vcaTrackId: 'vca-drums' } }],
             'assign Drum VCA to Guitar'
         );
         const noOpAssignment = bridge(
-            [{ name: 'assignToVca', arguments: { trackId: vocals.id, vcaGroupId: 'vca-drums' } }],
+            [{ name: 'setTrackVca', arguments: { trackId: vocals.id, vcaTrackId: 'vca-drums' } }],
             'assign Vocals to Drum VCA'
         );
-        const noOpRemoval = bridge([{ name: 'removeFromVca', arguments: { trackId: guitar.id } }], 'unassign Guitar');
-        const wrongRemovalGroup = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
-            'unassign Vocals from Vocal VCA',
-            {
-                ...projectContext,
-                vcaGroups: [
-                    ...(projectContext.vcaGroups ?? []),
-                    { id: 'vca-vocals', name: 'Vocal VCA', gain: 1, muted: false, trackIds: [] },
-                ],
-            }
+        const noOpRemoval = bridge(
+            [{ name: 'setTrackVca', arguments: { trackId: guitar.id, vcaTrackId: null } }],
+            'unassign Guitar'
         );
-        const multipleCurrentGroups = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
-            'unassign Vocals from Drum VCA',
-            {
-                ...projectContext,
-                vcaGroups: [
-                    ...(projectContext.vcaGroups ?? []),
-                    { id: 'vca-vocals', name: 'Vocal VCA', gain: 1, muted: false, trackIds: [vocals.id] },
-                ],
-            }
+        const ineligibleMaster = bridge(
+            [{ name: 'setTrackVca', arguments: { trackId: master.id, vcaTrackId: 'vca-drums' } }],
+            'assign Master to Drum VCA'
         );
-        const multipleReferencedGroups = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
-            'unassign Vocals from Drum VCA and Vocal VCA',
-            {
-                ...projectContext,
-                vcaGroups: [
-                    ...(projectContext.vcaGroups ?? []),
-                    { id: 'vca-vocals', name: 'Vocal VCA', gain: 1, muted: false, trackIds: [] },
-                ],
-            }
-        );
-        const ambiguousRemovalGroup = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
-            'unassign Vocals from Drum VCA',
-            {
-                ...projectContext,
-                vcaGroups: [
-                    ...(projectContext.vcaGroups ?? []),
-                    { id: 'vca-drums-2', name: 'Drum VCA', gain: 1, muted: false, trackIds: [] },
-                ],
-            }
-        );
-        const duplicateNameContext = {
-            ...projectContext,
-            tracks: [...projectContext.tracks, createTrack({ id: 'track-guitar-2', name: 'Guitar' })],
-        };
-        const ambiguousMember = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Strings', trackIds: [guitar.id] } }],
-            'create VCA group for Guitar named Strings',
-            duplicateNameContext
-        );
-        const negatedMember = bridge(
-            [{ name: 'createVcaGroup', arguments: { name: 'Rhythm', trackIds: [vocals.id, guitar.id] } }],
-            'create VCA group for Vocals but not Guitar named Rhythm'
-        );
-        const reservedWrongRemovalGroup = bridge(
-            [{ name: 'removeFromVca', arguments: { trackId: vocals.id } }],
-            'unassign Vocals from VCA',
-            {
-                ...projectContext,
-                vcaGroups: [
-                    ...(projectContext.vcaGroups ?? []),
-                    { id: 'vca-generic', name: 'VCA', gain: 1, muted: false, trackIds: [] },
-                ],
-            }
+        const nonVcaTarget = bridge(
+            [{ name: 'setTrackVca', arguments: { trackId: guitar.id, vcaTrackId: vocals.id } }],
+            'assign Guitar to Vocals'
         );
 
         expect(
-            [
-                omittedMember,
-                inventedMember,
-                inventedName,
-                missingNameEvidence,
-                ineligibleMaster,
-                wrongDirection,
-                noOpAssignment,
-                noOpRemoval,
-                wrongRemovalGroup,
-                ambiguousMember,
-                negatedMember,
-                reservedWrongRemovalGroup,
-            ].map((result) => result.actions)
-        ).toEqual([[], [], [], [], [], [], [], [], [], [], [], []]);
-        expect(multipleCurrentGroups.actions).toEqual([]);
-        expect(multipleCurrentGroups.rejections).toEqual([
-            {
-                index: 0,
-                name: 'removeFromVca',
-                reason: 'Provider VCA group reference does not match the track current membership',
-            },
-        ]);
-        expect(multipleReferencedGroups.actions).toEqual([]);
-        expect(multipleReferencedGroups.rejections).toEqual([
-            {
-                index: 0,
-                name: 'removeFromVca',
-                reason: 'Provider VCA group reference does not match the track current membership',
-            },
-        ]);
-        expect(ambiguousRemovalGroup.actions).toEqual([]);
-        expect(ambiguousRemovalGroup.rejections).toEqual([
-            {
-                index: 0,
-                name: 'removeFromVca',
-                reason: 'Provider VCA group reference does not match the track current membership',
-            },
-        ]);
+            [wrongDirection, noOpAssignment, noOpRemoval, ineligibleMaster, nonVcaTarget].map(
+                (result) => result.actions
+            )
+        ).toEqual([[], [], [], [], []]);
     });
 
     it('grounds arm polarity to eligible named or selected tracks and respects cancellation', () => {

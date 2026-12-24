@@ -63,7 +63,19 @@ const context: ProjectContext = {
     metronomeEnabled: false,
     metronomeVolume: 0.5,
     masterGain: 0.8,
-    tracks: [keys, bass, drums, vocals, rockAndRoll, drumBus, subBoost, homeAlone, drBeat, guitar],
+    tracks: [
+        { ...keys, vcaGroupId: 'vca-strings' },
+        { ...bass, vcaGroupId: 'vca-strings' },
+        drums,
+        vocals,
+        rockAndRoll,
+        drumBus,
+        subBoost,
+        homeAlone,
+        drBeat,
+        guitar,
+        createTrack('vca-strings', 'Strings', { kind: 'vca' }),
+    ],
     markers: [{ id: 'marker-chorus', name: 'Chorus', beat: 32 }],
     sections: [{ id: 'section-verse', name: 'Verse', startBeat: 0, endBeat: 32 }],
     selectedTrackId: null,
@@ -71,11 +83,13 @@ const context: ProjectContext = {
     selectedClipIds: [],
     activeView: 'mix',
     playheadPosition: 0,
-    vcaGroups: [{ id: 'vca-strings', name: 'Strings', gain: 1, muted: false, trackIds: [keys.id, bass.id] }],
 };
 const drumsSelected: ProjectContext = { ...context, selectedTrackId: drums.id };
 const keysSelected: ProjectContext = { ...context, selectedTrackId: keys.id };
-const noVcaProject: ProjectContext = { ...context, vcaGroups: [] };
+const noVcaProject: ProjectContext = {
+    ...context,
+    tracks: [keys, bass, drums, vocals, rockAndRoll, drumBus, subBoost, homeAlone, drBeat, guitar],
+};
 function unresolvedIn(prompt: string, project: ProjectContext = context): string[] {
     return readExplicitProtections(prompt, project).unresolved;
 }
@@ -1136,8 +1150,13 @@ describe('readExplicitProtections', () => {
         const keysBus = createTrack('track-keys-bus', 'Keys', { kind: 'bus' });
         const horns: ProjectContext = {
             ...context,
-            tracks: [...context.tracks, synthsBus],
-            vcaGroups: [{ id: 'vca-horns', name: 'Horns', gain: 1, muted: false, trackIds: [keys.id] }],
+            tracks: [
+                ...context.tracks
+                    .filter((track) => track.id !== 'vca-strings')
+                    .map((track) => (track.id === keys.id ? { ...track, vcaGroupId: 'vca-horns' } : track)),
+                synthsBus,
+                createTrack('vca-horns', 'Horns', { kind: 'vca' }),
+            ],
         };
 
         it('closes a protection with no verb on intact only after a state verb', () => {
@@ -2166,10 +2185,8 @@ describe('readExplicitProtections', () => {
             'keep the Glue device locked',
             'keep Bass and Glue locked',
             'keep Bass and Lead locked',
-            'keep Strings locked',
-            'keep Bass and Strings locked',
             'keep Bass and the Glue locked',
-        ])('refuses "%s", whose member names a clip, device or group and no track', (prompt) => {
+        ])('refuses "%s", whose member names a clip or device and no track', (prompt) => {
             const read = readExplicitProtections(prompt, context);
 
             expect(read.unreadHeldClauses).toEqual([prompt]);
@@ -2902,7 +2919,7 @@ describe('courtesy words after a protected name', () => {
     });
     const thanks = createTrack('track-thanks', 'Thanks');
     const please = createTrack('track-please', 'Please');
-    const band: ProjectContext = { ...context, tracks: [bass, vocal, drums], vcaGroups: [] };
+    const band: ProjectContext = { ...context, tracks: [bass, vocal, drums] };
     const bandWithDi: ProjectContext = { ...band, tracks: [bassDi, vocal, drums] };
 
     it.each([
@@ -3007,7 +3024,7 @@ describe('protected name ranges', () => {
     const kickDrum = createTrack('track-kick', 'BD', {
         canonicalRole: { role: 'kick', source: 'user', evidence: 'BD' },
     });
-    const kickAndBass: ProjectContext = { ...context, tracks: [kickDrum, bass], vcaGroups: [] };
+    const kickAndBass: ProjectContext = { ...context, tracks: [kickDrum, bass] };
 
     it.each([
         ['do not touch the bass, drums and vocals, make it warmer', ['bass', 'drums', 'vocals']],

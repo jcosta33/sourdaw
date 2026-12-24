@@ -117,10 +117,13 @@ const projectWithQuotedOverlap: ProjectContext = {
     tracks: [...projectContext.tracks.filter((track) => track.id !== bassDi.id), bassCommaDi, rockAndRoll],
 };
 
-/** The fixture with a VCA group named "Strings": a project reference that names no track. */
+/** The fixture with a canonical VCA track named "Strings" owning Keys. */
 const projectWithStringsGroup: ProjectContext = {
     ...projectContext,
-    vcaGroups: [{ id: 'vca-strings', name: 'Strings', gain: 1, muted: false, trackIds: [keys.id] }],
+    tracks: [
+        ...projectContext.tracks.map((track) => (track.id === keys.id ? { ...track, vcaGroupId: 'vca-strings' } : track)),
+        createTrack({ id: 'vca-strings', name: 'Strings', kind: 'vca', gain: 1 }),
+    ],
 };
 
 function bridge(calls: ProviderCalls, prompt: string, context: ProjectContext = projectContext) {
@@ -634,8 +637,12 @@ describe('a coordinated level list refuses calls that do not match it exactly', 
             'turn the Drums and the Bass DI down 3 dB',
             {
                 ...projectContext,
-                tracks: [drums, bass, keys],
-                vcaGroups: [{ id: 'vca-bass-di', name: 'Bass DI', gain: 1, muted: false, trackIds: [bass.id] }],
+                tracks: [
+                    drums,
+                    { ...bass, vcaGroupId: 'vca-bass-di' },
+                    keys,
+                    createTrack({ id: 'vca-bass-di', name: 'Bass DI', kind: 'vca', gain: 1 }),
+                ],
             }
         );
 
@@ -2227,10 +2234,10 @@ describe('a protection grounds what main grounds outside its object forms', () =
         expect(groundGainList(prompt, [drums], context, true).status).toBe('rejected');
     });
 
-    it('refuses a protection naming an empty VCA group on the compiled bridge and batch routes', () => {
+    it('refuses a protection naming an empty VCA track on the compiled bridge and batch routes', () => {
         const context: ProjectContext = {
             ...projectContext,
-            vcaGroups: [{ id: 'vca-brass', name: 'Brass', gain: 1, muted: false, trackIds: [] }],
+            tracks: [...projectContext.tracks, createTrack({ id: 'vca-brass', name: 'Brass', kind: 'vca', gain: 1 })],
         };
         const prompt = 'turn the Drums down 3 dB and keep the Brass punchy';
 
@@ -3342,26 +3349,21 @@ describe('a pure percent list states one figure per track', () => {
             expect(result.rejections).toEqual(gainRejectionsOf(3));
         });
 
-        describe('a VCA group among the members', () => {
+        describe('a VCA track among the members', () => {
             const vcaPrompt = 'set the volume to 75% on Vocals and 60% on Strings';
 
-            // Parity guard for a known silent drop tracked in #8687; update it when #8687 lands.
-            it("matches main's partial grounding of a VCA member (#8687)", () => {
-                const result = bridge([vocalsCall], vcaPrompt, projectWithStringsGroup);
-
-                expect(result.rejections).toEqual([]);
-                expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
-            });
-
-            it('refuses only the group gain call', () => {
+            it('grounds both the audio track and the canonical VCA track gain calls', () => {
                 const result = bridge(
-                    [vocalsCall, { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-strings', gain: 0.6 } }],
+                    [vocalsCall, gainCall('vca-strings', { gain: 0.6 })],
                     vcaPrompt,
                     projectWithStringsGroup
                 );
 
-                expect(result.actions).toEqual([gainAction(vocals.id, { gain: 0.75 })]);
-                expect(result.rejections).toEqual([{ index: 1, name: 'setVcaGain', reason: NOT_GROUNDED }]);
+                expect(result.rejections).toEqual([]);
+                expect(result.actions).toEqual([
+                    gainAction(vocals.id, { gain: 0.75 }),
+                    gainAction('vca-strings', { gain: 0.6 }),
+                ]);
             });
         });
 

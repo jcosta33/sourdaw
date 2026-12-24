@@ -28,18 +28,24 @@ function normalizeName(name: string): string {
         .trim();
 }
 
-/** The tracks, buses and VCA groups a kind form can bind a variant of a name to, by normalized name. */
+/** The tracks, buses and VCA tracks a kind form can bind a variant of a name to, by normalized name. */
 function readProtectableObjects(context: ProjectContext): ProtectableObjectName[] {
-    const tracks = context.tracks.map((track) => ({
-        name: normalizeName(track.name),
-        kind: track.kind === 'bus' ? ('bus' as const) : ('track' as const),
-        trackIds: [track.id],
-    }));
-    const groups = (context.vcaGroups ?? []).map((group) => ({
-        name: normalizeName(group.name),
-        kind: 'group' as const,
-        trackIds: group.trackIds,
-    }));
+    const tracks = context.tracks
+        .filter((track) => track.kind !== 'vca')
+        .map((track) => ({
+            name: normalizeName(track.name),
+            kind: track.kind === 'bus' ? ('bus' as const) : ('track' as const),
+            trackIds: [track.id],
+        }));
+    const groups = context.tracks
+        .filter((track) => track.kind === 'vca')
+        .map((vcaTrack) => ({
+            name: normalizeName(vcaTrack.name),
+            kind: 'group' as const,
+            trackIds: context.tracks
+                .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
+                .map((candidate) => candidate.id),
+        }));
     return [...tracks, ...groups];
 }
 

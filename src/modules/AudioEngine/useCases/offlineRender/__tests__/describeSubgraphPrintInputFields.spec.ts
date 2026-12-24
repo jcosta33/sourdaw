@@ -12,7 +12,6 @@ const OTHER_ID = 'track-other';
 const COMPRESSOR_ID = 'device-compressor';
 
 type Lane = SubgraphPrintInputSource['automationLanes'][number];
-type Group = SubgraphPrintInputSource['vcaGroups'][number];
 type Track = ReturnType<typeof createTrack>;
 
 const lane: Lane = {
@@ -54,10 +53,14 @@ const clip: Clip = {
     muted: false,
 };
 
-const groups: Group[] = [
-    { id: 'group-1', name: 'One', gain: 0.5, muted: false, trackIds: [MEMBER_ID] },
-    { id: 'group-2', name: 'Two', gain: 0.25, muted: false, trackIds: [] },
-];
+const vcaTrackOne: Track = {
+    ...createTrack({ id: 'group-1', name: 'One', kind: 'vca' }),
+    gain: 0.5,
+};
+const vcaTrackTwo: Track = {
+    ...createTrack({ id: 'group-2', name: 'Two', kind: 'vca' }),
+    gain: 0.25,
+};
 
 // Built once: a track a fresh `createTrack` mints carries ids that differ between calls.
 const target: Track = {
@@ -76,7 +79,11 @@ type Scene = { target: Track; member: Track; lanes: Lane[] };
 
 function select(scene: Scene) {
     const source: SubgraphPrintInputSource = {
-        tracks: { tracks: [scene.target, scene.member, other], selectedTrackId: null, ghostClips: [] },
+        tracks: {
+            tracks: [scene.target, scene.member, other, vcaTrackOne, vcaTrackTwo],
+            selectedTrackId: null,
+            ghostClips: [],
+        },
         midi: null,
         automationLanes: scene.lanes,
         sidechainRoutes: [
@@ -89,7 +96,6 @@ function select(scene: Scene) {
                 gain: 1,
             },
         ],
-        vcaGroups: groups,
         takeLanes: { lanes: [] },
         gainEnvelopes: {},
         adjustmentLayers: [],

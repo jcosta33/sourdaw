@@ -6,11 +6,14 @@ import { registerSupportingServicePorts } from '#/app/registerSupportingServiceP
 import {
     __resetWarpStatesForTest,
     addWarpMarker,
+    defaultTrackState,
     gainEnvelopeStore,
     getWarpState,
+    trackStore,
     vcaGroupStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
+import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { modulationStore } from '#/modules/Automation/stores';
 import { cvGateStore, defaultCvGateState } from '#/modules/CvGate/stores';
 
@@ -64,41 +67,27 @@ describe('mix state save/load round-trip', () => {
         cvGateStore.set(defaultCvGateState);
     });
 
-    it('returns a VCA group faded to -6 dB at -6 dB, not at unity', async () => {
-        vcaGroupStore.set({
-            groups: [
-                {
-                    id: 'vca-drums',
-                    name: 'Drums',
-                    gain: MINUS_SIX_DB_GAIN,
-                    muted: false,
-                    trackIds: ['track-kick', 'track-snare'],
-                },
-            ],
-        });
+    it('serializes canonical VCA track gain and mute state in arrangement.tracks without emitting legacy vcaGroups', async () => {
+        const vcaDrums = {
+            ...createTrack({ id: 'vca-drums', name: 'Drums', kind: 'vca', withoutDefaultDevice: true }),
+            gain: MINUS_SIX_DB_GAIN,
+            muted: false,
+        };
+        const vcaFx = {
+            ...createTrack({ id: 'vca-fx', name: 'FX', kind: 'vca', withoutDefaultDevice: true }),
+            gain: 0.25,
+            muted: true,
+        };
+        setTrackStoreState({ ...defaultTrackState, tracks: [vcaDrums, vcaFx] });
 
-        await roundTripLiveProject();
-
-        expect(vcaGroupStore.value?.groups).toEqual([
-            {
-                id: 'vca-drums',
-                name: 'Drums',
-                gain: MINUS_SIX_DB_GAIN,
-                muted: false,
-                trackIds: ['track-kick', 'track-snare'],
-            },
+        const built = await buildProjectData();
+        expect(built).not.toBeNull();
+        expect(built!.data.vcaGroups).toBeUndefined();
+        const serializedVcas = built!.data.arrangement.tracks.filter((track) => track.kind === 'vca');
+        expect(serializedVcas.map((track) => ({ id: track.id, gain: track.gain, muted: track.muted }))).toEqual([
+            { id: 'vca-drums', gain: MINUS_SIX_DB_GAIN, muted: false },
+            { id: 'vca-fx', gain: 0.25, muted: true },
         ]);
-    });
-
-    it('returns a muted VCA group still muted', async () => {
-        vcaGroupStore.set({
-            groups: [{ id: 'vca-fx', name: 'FX', gain: 0.25, muted: true, trackIds: ['track-verb'] }],
-        });
-
-        await roundTripLiveProject();
-
-        expect(vcaGroupStore.value?.groups[0]?.muted).toBe(true);
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBe(0.25);
     });
 
     it('returns a clip gain envelope with its points and enabled flag', async () => {

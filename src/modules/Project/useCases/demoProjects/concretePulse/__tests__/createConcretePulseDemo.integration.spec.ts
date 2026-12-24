@@ -97,8 +97,12 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         'Atmosphere & Metal',
         'Warehouse Atmosphere',
         'Metal Dialogue',
+        'Drums VCA',
+        'Bass VCA',
+        'Music VCA',
+        'Texture VCA',
     ]);
-    expect(new Set(tracks.map((track) => track.id)).size).toBe(43);
+    expect(new Set(tracks.map((track) => track.id)).size).toBe(47);
 
     const toasterFolder = tracks.find((track) => track.name === 'Toaster Kit');
     assert.isDefined(toasterFolder);
@@ -329,13 +333,15 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         { index: 14, timingOffset: -0.032, dynamicsOffset: 0 },
         { index: 15, timingOffset: 0.104, dynamicsOffset: 0 },
     ]);
-    expect(vcaGroupStore.value?.groups.map((group) => group.name)).toEqual([
+    const vcaTracks = tracks.filter((track) => track.kind === 'vca');
+    expect(vcaTracks.map((track) => track.name)).toEqual([
         'Drums VCA',
         'Bass VCA',
         'Music VCA',
         'Texture VCA',
     ]);
-    const vcaMembership = vcaGroupStore.value?.groups.flatMap((group) => group.trackIds) ?? [];
+    const vcaIds = new Set(vcaTracks.map((track) => track.id));
+    const vcaMembership = tracks.filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId)).map((track) => track.id);
     expect(new Set(vcaMembership).size).toBe(33);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 

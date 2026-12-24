@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Columns3, Save, RotateCcw, Sparkles, Pencil } from 'lucide-react';
+import { Columns3, Save, RotateCcw, Sparkles, Pencil, Plus } from 'lucide-react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
@@ -20,7 +20,7 @@ import {
     renameMixerSnapshot,
     restoreMixerChannels,
 } from '#/modules/Arrangement/useCases';
-import { pushUndoEntry } from '#/modules/Command/useCases';
+import { executeUserAppAction, pushUndoEntry } from '#/modules/Command/useCases';
 import { cycleChannelStripWidth } from '#/modules/WorkspaceShell/useCases';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
@@ -32,6 +32,7 @@ import { getMixerChannelTracks } from './getMixerChannelTracks';
 import { ExpandedChannelStrip } from './Mixer/ExpandedChannelStrip';
 import { MasterChannelStrip } from './Mixer/MasterChannelStrip';
 import { MixHealthDialog } from './Mixer/MixHealthDialog';
+import { VcaChannelStrip } from './Mixer/VcaChannelStrip';
 
 // Consumer-local shape (AGENTS.md §95 — model isolation). Only fields used by this view.
 type MixerSnapshot = { id: string; name: string };
@@ -125,6 +126,20 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                 titleClassName="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider"
                 actions={
                     <Row gap={1}>
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            aria-label="Add VCA track"
+                            data-testid="mixer-add-vca"
+                            title="Add VCA track"
+                            onClick={() => void executeUserAppAction({ type: 'addTrack', payload: { kind: 'vca' } })}
+                        >
+                            <Plus className="size-3" />
+                            <span>VCA</span>
+                        </Button>
+
+                        <div className="h-4 w-px daw-seam" />
+
                         <Button
                             variant="ghost"
                             size="icon-xs"
@@ -245,15 +260,25 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
             <MixHealthDialog open={showMixHealth} onOpenChange={setShowMixHealth} />
             <ScrollArea className="flex-1">
                 <Row role="grid" aria-label="Mixer channels" align="stretch" gap={1} className="h-full p-2">
-                    {channelTracks.map((track, index) => (
-                        <ExpandedChannelStrip
-                            key={track.id}
-                            track={track}
-                            isSelected={track.id === selectedTrackId}
-                            isTabStop={index === tabStopIndex}
-                            widthClass={widthClass}
-                        />
-                    ))}
+                    {channelTracks.map((track, index) =>
+                        track.kind === 'vca' ? (
+                            <VcaChannelStrip
+                                key={track.id}
+                                track={track}
+                                isSelected={track.id === selectedTrackId}
+                                isTabStop={index === tabStopIndex}
+                                widthClass={widthClass}
+                            />
+                        ) : (
+                            <ExpandedChannelStrip
+                                key={track.id}
+                                track={track}
+                                isSelected={track.id === selectedTrackId}
+                                isTabStop={index === tabStopIndex}
+                                widthClass={widthClass}
+                            />
+                        )
+                    )}
 
                     <MasterChannelStrip
                         widthClass={widthClass}

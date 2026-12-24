@@ -7,9 +7,9 @@ import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
-import { useStore } from '#/infra/store/useStore';
-import { defaultVcaGroupState, vcaGroupStore } from '#/modules/Arrangement/stores';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -19,18 +19,53 @@ type TrackVcaSectionProps = {
     track: Track;
 };
 
-export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement => {
-    // §202.1 — subscribe reactively so VCA creation/rename shows up
-    // immediately in the dropdown options.
-    const vcaState = useStore(vcaGroupStore, defaultVcaGroupState);
-    const groups = vcaState.groups;
+const EMPTY_TRACKS: readonly Track[] = [];
+
+export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement | null => {
+    const tracks = useStoreSelector(trackStore, (state) => state?.tracks ?? EMPTY_TRACKS);
+
+    if (track.kind === 'master') {
+        return null;
+    }
+
+    if (track.kind === 'vca') {
+        const assignedTracks = tracks.filter((candidate) => candidate.vcaGroupId === track.id);
+        return (
+            <div data-testid="vca-members-section">
+                <DawHeaderBand compact className="mb-2 rounded-sm" title="Assigned Tracks" />
+                <SurfaceCard>
+                    {assignedTracks.length === 0 ? (
+                        <span className="text-[10px] text-muted-foreground">No tracks assigned to this VCA.</span>
+                    ) : (
+                        <ul role="list" aria-label="Assigned tracks" className="space-y-1">
+                            {assignedTracks.map((member) => (
+                                <li
+                                    key={member.id}
+                                    className="flex items-center gap-2 text-[11px] text-foreground"
+                                >
+                                    <span
+                                        className="size-2 shrink-0 rounded-full"
+                                        style={{ backgroundColor: member.color }}
+                                        aria-hidden="true"
+                                    />
+                                    <span className="truncate">{member.name}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </SurfaceCard>
+            </div>
+        );
+    }
+
+    const vcaTracks = tracks.filter((candidate) => candidate.kind === 'vca');
 
     return (
         <div>
             <DawHeaderBand
                 compact
                 className="mb-2 rounded-sm"
-                title="VCA Group"
+                title="VCA Track"
                 actions={
                     <Tooltip>
                         <TooltipTrigger asChild>
@@ -39,23 +74,35 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement =
                                 size="icon-xs"
                                 onClick={() => {
                                     const projectIdentity = captureProjectIdentity();
-                                    const name = `VCA ${groups.length + 1}`;
-                                    void executeUserAppAction(
+                                    const vcaTrackId = `track-${crypto.randomUUID()}`;
+                                    const name = `VCA ${vcaTracks.length + 1}`;
+                                    void executeUserAppActionBatch(
+                                        [
+                                            {
+                                                type: 'addTrack',
+                                                payload: { id: vcaTrackId, name, kind: 'vca', select: false },
+                                            },
+                                            {
+                                                type: 'setTrackVca',
+                                                payload: {
+                                                    trackId: track.id,
+                                                    vcaTrackId,
+                                                    expectedVcaTrackId: track.vcaGroupId ?? null,
+                                                },
+                                            },
+                                        ],
                                         {
-                                            type: 'createVcaGroup',
-                                            payload: { name, trackIds: [track.id] },
-                                        },
-                                        {
+                                            groupLabel: `Create ${name} and assign track`,
                                             shouldExecute: () => captureProjectIdentity() === projectIdentity,
                                         }
                                     );
                                 }}
-                                aria-label="Create VCA group"
+                                aria-label="Create VCA track"
                             >
                                 <Plus className="size-3" />
                             </Button>
                         </TooltipTrigger>
-                        <TooltipContent side="top">Create new VCA group with this track</TooltipContent>
+                        <TooltipContent side="top">Create new VCA track with this track</TooltipContent>
                     </Tooltip>
                 }
             />
@@ -68,34 +115,26 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement =
                             onChange={(event) => {
                                 const projectIdentity = captureProjectIdentity();
                                 const val = event.target.value;
-                                if (val) {
-                                    void executeUserAppAction(
-                                        {
-                                            type: 'assignToVca',
-                                            payload: { trackId: track.id, vcaGroupId: val },
+                                void executeUserAppAction(
+                                    {
+                                        type: 'setTrackVca',
+                                        payload: {
+                                            trackId: track.id,
+                                            vcaTrackId: val || null,
+                                            expectedVcaTrackId: track.vcaGroupId ?? null,
                                         },
-                                        {
-                                            shouldExecute: () => captureProjectIdentity() === projectIdentity,
-                                        }
-                                    );
-                                } else {
-                                    void executeUserAppAction(
-                                        {
-                                            type: 'removeFromVca',
-                                            payload: { trackId: track.id },
-                                        },
-                                        {
-                                            shouldExecute: () => captureProjectIdentity() === projectIdentity,
-                                        }
-                                    );
-                                }
+                                    },
+                                    {
+                                        shouldExecute: () => captureProjectIdentity() === projectIdentity,
+                                    }
+                                );
                             }}
-                            aria-label="VCA group"
+                            aria-label="VCA track"
                         >
                             <option value="">None</option>
-                            {groups.map((g) => (
-                                <option key={g.id} value={g.id}>
-                                    {g.name}
+                            {vcaTracks.map((vca) => (
+                                <option key={vca.id} value={vca.id}>
+                                    {vca.name}
                                 </option>
                             ))}
                         </DawCompactSelect>

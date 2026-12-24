@@ -28,14 +28,6 @@ export type VcaGroupState = { groups: VcaGroup[] };
 
 export const defaultVcaGroupState: VcaGroupState = { groups: [] };
 
-export function getVcaGroupsState(): VcaGroup[] {
-    return vcaGroupStore.value?.groups ?? [];
-}
-
-export function setVcaGroupsState(groups: VcaGroup[]): void {
-    vcaGroupStore.set({ groups });
-}
-
 function isVcaGroup(value: unknown): value is VcaGroup {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         return false;
@@ -164,8 +156,7 @@ export function findActiveVcaTrack(
 export type DeriveVcaMultiplierInput = {
     /** The track's `vcaGroupId`; `null`/`undefined` means it belongs to no group. */
     vcaGroupId: string | null | undefined;
-    groups: readonly VcaGroup[];
-    /** Project tracks; when provided, canonical `kind === 'vca'` tracks take precedence over legacy `groups`. */
+    /** Project tracks; resolves canonical `kind === 'vca'` tracks. */
     tracks?: readonly Track[];
 };
 
@@ -176,28 +167,14 @@ export type DeriveVcaMultiplierInput = {
  * Kept as a pure derivation over explicit inputs rather than a store read so
  * both runtimes can share it: live resolves it through `getEffectiveGain`, and
  * the offline render — which cannot import Arrangement's use cases without
- * closing an import cycle — reads the group/track lists and calls this directly.
+ * closing an import cycle — reads the track list and calls this directly.
  * One implementation, so a bounce cannot drift from what the mixer plays.
  */
-export function deriveVcaMultiplier({ vcaGroupId, groups, tracks }: DeriveVcaMultiplierInput): number {
-    if (!vcaGroupId) {
+export function deriveVcaMultiplier({ vcaGroupId, tracks }: DeriveVcaMultiplierInput): number {
+    const vcaTrack = findActiveVcaTrack(vcaGroupId, tracks);
+    if (!vcaTrack) {
         return 1;
     }
 
-    if (tracks) {
-        const vcaTrack = tracks.find((candidate) => candidate.kind === 'vca' && candidate.id === vcaGroupId);
-        if (vcaTrack) {
-            if (vcaTrack.disabled) {
-                return 1;
-            }
-            return Number.isFinite(vcaTrack.gain) && vcaTrack.gain >= 0 ? vcaTrack.gain : 1;
-        }
-    }
-
-    const group = groups.find((candidate) => candidate.id === vcaGroupId);
-    if (!group) {
-        return 1;
-    }
-
-    return group.gain;
+    return Number.isFinite(vcaTrack.gain) && vcaTrack.gain >= 0 ? vcaTrack.gain : 1;
 }

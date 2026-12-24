@@ -154,23 +154,23 @@ function bridge(
 
 describe('a level stated in decibels reaches the handler in decibels', () => {
     it('requires a VCA qualifier when a track and VCA share the requested level name', () => {
+        const vcaStrings = createTrack({ id: 'vca-strings', name: 'Strings', kind: 'vca', gain: 0.75 });
         const context: ProjectContext = {
             ...projectContext,
-            tracks: [{ ...vocals, name: 'Strings', vcaGroupId: 'vca-strings' }, reverb, master],
-            vcaGroups: [{ id: 'vca-strings', name: 'Strings', gain: 0.75, muted: false, trackIds: [vocals.id] }],
+            tracks: [{ ...vocals, name: 'Strings', vcaGroupId: 'vca-strings' }, vcaStrings, reverb, master],
         };
-        const vcaCall = { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-strings', gainDb: -6 } };
+        const vcaCall = { name: 'setTrackGain', arguments: { trackId: 'vca-strings', gainDb: -6 } };
         expect(bridge([vcaCall], 'set Strings gain to -6 dB', context).actions).toEqual([]);
-        const relativeCall = { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-strings', deltaDb: -2 } };
+        const relativeCall = { name: 'setTrackGain', arguments: { trackId: 'vca-strings', deltaDb: -2 } };
         expect(bridge([relativeCall], 'set Strings gain down 2 dB', context).actions).toEqual([]);
         expect(bridge([relativeCall], 'set the Strings VCA gain down 2 dB', context).actions).toEqual([
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-strings', deltaDb: -2 } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-strings', deltaDb: -2 } },
         ]);
         expect(bridge([vcaCall], 'set the Strings VCA gain to -6 dB', context).actions).toEqual([
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-strings', gainDb: -6 } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-strings', gainDb: -6 } },
         ]);
         expect(bridge([vcaCall], 'set vca-strings gain to -6 dB', context).actions).toEqual([
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-strings', gainDb: -6 } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-strings', gainDb: -6 } },
         ]);
         expect(
             bridge(
@@ -179,40 +179,45 @@ describe('a level stated in decibels reaches the handler in decibels', () => {
                 context
             ).actions
         ).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gainDb: -6 } }]);
-        const unique = { ...context, tracks: [vocals, reverb, master] };
+        const unique = { ...context, tracks: [vocals, vcaStrings, reverb, master] };
         expect(bridge([vcaCall], 'set Strings gain to -6 dB', unique).actions).toEqual([
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-strings', gainDb: -6 } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-strings', gainDb: -6 } },
         ]);
         const label = {
             ...context,
-            tracks: [{ ...context.tracks[0]!, name: 'Strings VCA' }, reverb, master],
-            vcaGroups: [{ ...context.vcaGroups![0]!, name: 'Strings VCA' }],
+            tracks: [
+                { ...context.tracks[0]!, name: 'Strings VCA' },
+                { ...vcaStrings, name: 'Strings VCA' },
+                reverb,
+                master,
+            ],
         };
         expect(bridge([vcaCall], 'set Strings VCA gain to -6 dB', label).actions).toEqual([]);
     });
 
     it('grounds VCA and metronome decibel forms without accepting model-computed linear values', () => {
+        const vcaDrums = createTrack({ id: 'vca-drums', name: 'Drum VCA', kind: 'vca', gain: 0.75 });
         const context: ProjectContext = {
             ...projectContext,
-            vcaGroups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 0.75, muted: false, trackIds: [vocals.id] }],
+            tracks: [...projectContext.tracks, vcaDrums],
         };
         const vcaPrompt = 'set Drum VCA gain to -6 dB';
         const metroPrompt = 'turn the metronome volume down 2 dB';
         const vca = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gainDb: -6 } }],
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gainDb: -6 } }],
             vcaPrompt,
             context
         );
         const metro = bridge([{ name: 'setMetronomeVolume', arguments: { deltaDb: -2 } }], metroPrompt, context);
         expect(vca.actions, JSON.stringify(vca.rejections)).toEqual([
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gainDb: -6 } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-drums', gainDb: -6 } },
         ]);
         expect(metro.actions, JSON.stringify(metro.rejections)).toEqual([
             { type: 'setMetronomeVolume', payload: { deltaDb: -2 } },
         ]);
         const relativeVca = bridge(
-            [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', deltaDb: -2 } }],
-            'set vca gain for Drum VCA down 2 dB',
+            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', deltaDb: -2 } }],
+            'set Drum VCA gain down 2 dB',
             context
         );
         const absoluteMetro = bridge(
@@ -221,29 +226,25 @@ describe('a level stated in decibels reaches the handler in decibels', () => {
             context
         );
         expect(relativeVca.actions, JSON.stringify(relativeVca.rejections)).toEqual([
-            { type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', deltaDb: -2 } },
+            { type: 'setTrackGain', payload: { trackId: 'vca-drums', deltaDb: -2 } },
         ]);
         expect(absoluteMetro.actions, JSON.stringify(absoluteMetro.rejections)).toEqual([
             { type: 'setMetronomeVolume', payload: { volumeDb: -6 } },
         ]);
         expect(
-            bridge([{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.5 } }], vcaPrompt, context)
+            bridge([{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.5 } }], vcaPrompt, context)
                 .actions
         ).toEqual([]);
         const other = {
             ...context,
-            vcaGroups: [
-                ...context.vcaGroups!,
-                { id: 'vca-other', name: 'Other VCA', gain: 1, muted: false, trackIds: [] },
-            ],
+            tracks: [...context.tracks, createTrack({ id: 'vca-other', name: 'Other VCA', kind: 'vca', gain: 1 })],
         };
         expect(
-            bridge([{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-other', gainDb: -6 } }], vcaPrompt, other)
-                .actions
+            bridge([{ name: 'setTrackGain', arguments: { trackId: 'vca-other', gainDb: -6 } }], vcaPrompt, other).actions
         ).toEqual([]);
         expect(
             bridge(
-                [{ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gainDb: -6 } }],
+                [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gainDb: -6 } }],
                 `${vcaPrompt} and leave it unchanged`,
                 context
             ).actions
@@ -785,9 +786,9 @@ describe('a referenced level phrase grounds a fader only on the track it names',
                 ],
             },
             keys,
+            createTrack({ id: 'vca-strings', name: 'Strings', kind: 'vca', gain: 1 }),
             master,
         ],
-        vcaGroups: [{ id: 'vca-strings', name: 'Strings', gain: 1, muted: false, trackIds: [keys.id] }],
         selectedTrackId: null,
     };
 
@@ -886,8 +887,7 @@ describe('the words a referenced level phrase is matched on', () => {
     const keys = createTrack({ id: 'track-keys', name: 'Keys', kind: 'midi' });
     const drumsContext: ProjectContext = {
         ...projectContext,
-        tracks: [drums, keys, master],
-        vcaGroups: [{ id: 'vca-strings', name: 'Strings', gain: 1, muted: false, trackIds: [keys.id] }],
+        tracks: [drums, keys, createTrack({ id: 'vca-strings', name: 'Strings', kind: 'vca', gain: 1 }), master],
         selectedTrackId: drums.id,
     };
 
@@ -1613,11 +1613,11 @@ describe('a track kind noun before a name reads as part of the reference only wh
     };
     const drumsVcaContext: ProjectContext = {
         ...kindContext,
-        vcaGroups: [{ id: 'vca-drums', name: 'Drums', gain: 1, muted: false, trackIds: [drums.id] }],
+        tracks: [...kindContext.tracks, createTrack({ id: 'vca-drums', name: 'Drums', kind: 'vca', gain: 1 })],
     };
     const stringsVcaContext: ProjectContext = {
         ...kindContext,
-        vcaGroups: [{ id: 'vca-strings', name: 'Strings', gain: 1, muted: false, trackIds: [keys.id] }],
+        tracks: [...kindContext.tracks, createTrack({ id: 'vca-strings', name: 'Strings', kind: 'vca', gain: 1 })],
     };
 
     function bridgeGain(prompt: string, trackId: string, value: FaderLevel, context: ProjectContext) {
@@ -1649,8 +1649,18 @@ describe('a track kind noun before a name reads as part of the reference only wh
         ['set the return Reverb to -6 dB', reverb, { gainDb: -6 }, kindContext],
         ['lower the bus Reverb by 3 dB', reverb, { deltaDb: -3 }, kindContext],
         ['turn the bus Reverb down 3 dB', reverb, { deltaDb: -3 }, kindContext],
-        ['lower the group Drums by 3 dB', drums, { deltaDb: -3 }, drumsVcaContext],
-        ['lower the vca Drums by 3 dB', drums, { deltaDb: -3 }, drumsVcaContext],
+        [
+            'lower the group Drums by 3 dB',
+            drumsVcaContext.tracks.find((track) => track.id === 'vca-drums')!,
+            { deltaDb: -3 },
+            drumsVcaContext,
+        ],
+        [
+            'lower the vca Drums by 3 dB',
+            drumsVcaContext.tracks.find((track) => track.id === 'vca-drums')!,
+            { deltaDb: -3 },
+            drumsVcaContext,
+        ],
     ])('still grounds "%s"', (prompt, track, value, context) => {
         const result = bridgeGain(prompt, track.id, value, context);
 
@@ -1660,10 +1670,10 @@ describe('a track kind noun before a name reads as part of the reference only wh
     });
 
     it('grounds a VCA level its kind noun names and refuses one a track kind noun names', () => {
-        const call = { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-strings', gainDb: -6 } };
+        const call = { name: 'setTrackGain', arguments: { trackId: 'vca-strings', gainDb: -6 } };
 
         expect(bridge([call], 'set the vca Strings gain to -6 dB', stringsVcaContext).actions).toEqual([
-            { type: 'setVcaGain', payload: call.arguments },
+            { type: 'setTrackGain', payload: call.arguments },
         ]);
         expect(bridge([call], 'set the bus Strings gain to -6 dB', stringsVcaContext).actions).toEqual([]);
     });

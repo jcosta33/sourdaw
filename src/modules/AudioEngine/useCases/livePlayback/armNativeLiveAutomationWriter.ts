@@ -54,12 +54,9 @@
 import { logger } from '#/infra/logger/appLogger';
 import {
     deriveEffectiveAudibility,
-    deriveVcaMultiplier,
     findActiveVcaTrack,
-    getVcaGroupsState,
     soloModeStore,
     trackStore,
-    vcaGroupStore,
     type Track,
 } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
@@ -240,18 +237,13 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
         stripTrackIds,
     });
-    const groups = getVcaGroupsState();
     return new Map(
         currentStripTracks(stripTracks).map((track) => {
             const activeVca = findActiveVcaTrack(track.vcaGroupId, project);
-            let multiplier = 1;
-            if (!activeVca) {
-                multiplier = deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups, tracks: project });
-            }
             return [
                 track.id,
                 {
-                    multiplier,
+                    multiplier: 1,
                     gain: track.gain,
                     muted: track.disabled || track.muted,
                     soloGated: soloGatedByTrackId.get(track.id) ?? false,
@@ -406,7 +398,6 @@ function observeInputs(pass: LiveAutomationWriterPass): void {
     pass.inputs.observers = [
         automationStore.subscribe(changed),
         trackStore.subscribe(changed),
-        vcaGroupStore.subscribe(changed),
         soloModeStore.subscribe(changed),
     ];
 }

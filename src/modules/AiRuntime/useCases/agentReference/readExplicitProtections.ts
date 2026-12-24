@@ -406,7 +406,7 @@ function readSlotMembers(input: {
     familyTrackIds: RoleTrackIds;
 }): SlotReading {
     const { prompt, blanked, masked, slot, references, context, objects, familyTrackIds } = input;
-    const trackIds = new Set(context.tracks.map((track) => track.id));
+    const trackIds = new Set(context.tracks.filter((track) => track.kind !== 'vca').map((track) => track.id));
     const reading: SlotReading = {
         complete: true,
         uniqueTrackOwners: true,
@@ -584,7 +584,16 @@ function readProtectionClauses(
         .split('')
         .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
         .join('');
-    const vcaGroups = new Map((context.vcaGroups ?? []).map((group) => [group.id, group.trackIds]));
+    const vcaGroups = new Map(
+        context.tracks
+            .filter((track) => track.kind === 'vca')
+            .map((vcaTrack) => [
+                vcaTrack.id,
+                context.tracks
+                    .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
+                    .map((candidate) => candidate.id),
+            ])
+    );
     // Keep each protection separate until its own carve-out is read, so it cannot relax an earlier clause.
     const readings: Accumulator[] = [];
     const resolvedTrackClauses: Range[] = [];
@@ -626,25 +635,28 @@ function readProtectionClauses(
             exemptControls(found, wholeBeforeCarveOut, reading.controls);
         }
         wholeBeforeCarveOut = [];
+        let vcaMemberTrackIds: string[] = [];
         if (!slot.exempts) {
             if (slot.strict) {
                 // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
                 protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
-                for (const trackId of slotReferences.readVcaMemberTracks(
+                vcaMemberTrackIds = slotReferences.readVcaMemberTracks(
                     references,
                     slot,
                     vcaGroups,
                     reading.unreadContinuations
-                )) {
+                );
+                for (const trackId of vcaMemberTrackIds) {
                     found.wholeTrackIds.add(trackId);
                 }
                 wholeBeforeCarveOut = [...found.wholeTrackIds];
             }
         }
         const resolvesOwner = found.wholeTrackIds.size > 0 || found.controls.size > 0 || carvesOutTrack;
+        const resolvesVcaGroup = vcaMemberTrackIds.length > 0 && reading.unresolved.length === 0;
         if (
             slot.completeRange !== null &&
-            hasResolvedTrackOwners(reading, options.requireUniqueTrackOwners) &&
+            (hasResolvedTrackOwners(reading, options.requireUniqueTrackOwners) || resolvesVcaGroup) &&
             resolvesOwner &&
             (reading.controls.length === 0 || carvesOutTrack)
         ) {

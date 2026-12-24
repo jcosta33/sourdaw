@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 
 import { useChannelStripActions } from '../useChannelStripActions';
 
@@ -36,6 +36,9 @@ const mocks = vi.hoisted(() => ({
         (_action: AppAction, _options?: { shouldExecute?: () => boolean; onCommitted?: () => void }) =>
             Promise.resolve()
     ),
+    executeUserAppActionBatch: vi.fn((_actions: readonly AppAction[], _options?: { groupLabel?: string }) =>
+        Promise.resolve()
+    ),
     removeTrack: vi.fn(),
     renameTrack: vi.fn(),
     releaseTouchAutomation: vi.fn(),
@@ -69,6 +72,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: mocks.executeAppAction,
     executeUserAppAction: mocks.executeUserAppAction,
+    executeUserAppActionBatch: mocks.executeUserAppActionBatch,
 }));
 
 vi.mock('#/modules/Command/stores', async (importOriginal) => ({
@@ -1019,50 +1023,61 @@ describe('useChannelStripActions', () => {
         expect(mocks.renameTrack).not.toHaveBeenCalled();
     });
 
-    it('toggleVca dispatches assignToVca for a track outside the group', () => {
+    it('toggleVca dispatches setTrackVca with the VCA track id for an unassigned track', () => {
         const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: null })));
 
-        result.current.toggleVca('vca-group-1');
+        result.current.toggleVca('vca-track-1');
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'assignToVca',
-            payload: { trackId: 'track-1', vcaGroupId: 'vca-group-1' },
+            type: 'setTrackVca',
+            payload: { trackId: 'track-1', vcaTrackId: 'vca-track-1', expectedVcaTrackId: null },
         });
     });
 
-    it("toggleVca dispatches removeFromVca for the track's own group", () => {
+    it("toggleVca dispatches setTrackVca with null for the track's current VCA track", () => {
         const { result } = renderHook(() =>
-            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-group-1' }))
+            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-track-1' }))
         );
 
-        result.current.toggleVca('vca-group-1');
+        result.current.toggleVca('vca-track-1');
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'removeFromVca',
-            payload: { trackId: 'track-1' },
+            type: 'setTrackVca',
+            payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
         });
     });
 
-    it('createVcaAndAssign dispatches createVcaGroup containing the track', () => {
-        vcaGroupStore.set({ groups: [] });
-        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1' })));
+    it('createVcaAndAssign dispatches an atomic addTrack(vca) + setTrackVca batch', () => {
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: null })));
 
         result.current.createVcaAndAssign();
 
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'createVcaGroup',
-            payload: { name: 'VCA 1', trackIds: ['track-1'] },
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [actions, options] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(actions).toHaveLength(2);
+        const addAction = actions[0] as Extract<AppAction, { type: 'addTrack' }>;
+        const assignAction = actions[1] as Extract<AppAction, { type: 'setTrackVca' }>;
+        expect(addAction.type).toBe('addTrack');
+        expect(addAction.payload).toMatchObject({ name: 'VCA 1', kind: 'vca', select: false });
+        expect(addAction.payload.id).toBeTruthy();
+        expect(assignAction).toEqual({
+            type: 'setTrackVca',
+            payload: { trackId: 'track-1', vcaTrackId: addAction.payload.id, expectedVcaTrackId: null },
         });
+        expect(options).toEqual({ groupLabel: 'Create VCA 1 and assign track' });
     });
 
-    it('removeFromVca dispatches the removeFromVca action for the track', () => {
-        const { result } = renderHook(() => useChannelStripActions(makeTrack({ id: 'track-1' })));
+    it('removeFromVca dispatches setTrackVca with null for the track', () => {
+        const { result } = renderHook(() =>
+            useChannelStripActions(makeTrack({ id: 'track-1', vcaGroupId: 'vca-track-1' }))
+        );
 
         result.current.removeFromVca();
 
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'removeFromVca',
-            payload: { trackId: 'track-1' },
+            type: 'setTrackVca',
+            payload: { trackId: 'track-1', vcaTrackId: null, expectedVcaTrackId: 'vca-track-1' },
         });
     });
 

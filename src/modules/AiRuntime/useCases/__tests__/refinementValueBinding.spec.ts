@@ -6,14 +6,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    defaultVcaGroupState,
-    markerStore,
-    trackStore,
-    vcaGroupStore,
-    type Clip,
-    type Track,
-} from '#/modules/Arrangement/stores';
+import { markerStore, trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
@@ -1546,15 +1539,22 @@ describe('binding a terse refinement to the pending card it refines', () => {
             });
         });
 
-        it('refuses an array-target command whose members include a protected track', () => {
-            const kit = {
-                name: 'createVcaGroup',
-                arguments: { name: 'Kit', trackIds: ['track-snare', 'track-drum-bus'] },
+        it('refuses a canonical VCA assignment targeting a protected track', () => {
+            const vcaContext: ProjectContext = {
+                ...projectContext([
+                    ...BASE_TRACKS,
+                    { ...projectTrack('vca-kit', 'Kit'), kind: 'vca', gain: 1 },
+                ]),
+            };
+            const assign = {
+                name: 'setTrackVca',
+                arguments: { trackId: 'track-drum-bus', vcaTrackId: 'vca-kit' },
             };
             const result = refine(
                 P1_CARD,
-                'make the vocals 1.5 dB and create VCA group for Snare and Drum Bus named Kit',
-                [vocalsBy(-1.5), snareBy(-2), kit]
+                'make the vocals 1.5 dB and assign Drum Bus to Kit',
+                [vocalsBy(-1.5), snareBy(-2), assign],
+                vcaContext
             );
 
             expect(result).toMatchObject({
@@ -1578,11 +1578,14 @@ describe('binding a terse refinement to the pending card it refines', () => {
                 maxValue: 2,
                 points: [],
             };
-            const drumsVca = { id: 'vca-drums', name: 'Drums', gain: 1, muted: false, trackIds: ['track-drum-bus'] };
+            const drumsVca = { ...projectTrack('vca-drums', 'Drums'), kind: 'vca' as const, gain: 1 };
             const OWNED_CONTEXT: ProjectContext = {
-                ...projectContext([projectTrack('track-vocals', 'Vocals'), projectTrack('track-drum-bus', 'Drum Bus')]),
+                ...projectContext([
+                    projectTrack('track-vocals', 'Vocals'),
+                    { ...projectTrack('track-drum-bus', 'Drum Bus'), vcaGroupId: 'vca-drums' },
+                    drumsVca,
+                ]),
                 automationLanes: [drumGainLane],
-                vcaGroups: [drumsVca],
             };
             const PROTECTED_REASON = '"Drum Bus", which the request chain leaves unchanged';
 
@@ -1612,34 +1615,32 @@ describe('binding a terse refinement to the pending card it refines', () => {
                 });
             });
 
-            it('refuses a change to a VCA group whose members include the protected track', () => {
-                const vcaGain = { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.8 } };
-                vcaGroupStore.set({ groups: [drumsVca] });
-                try {
-                    const unprotected = ground('set vca gain Drums to 80%', [vcaGain], undefined, OWNED_CONTEXT);
-                    expect(unprotected.status).toBe('grounded');
+            it('refuses a change to a VCA track whose members include the protected track', () => {
+                const vcaGain = { name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.8 } };
+                const unprotected = ground('set vca gain Drums to 80%', [vcaGain], undefined, OWNED_CONTEXT);
+                expect(unprotected.status).toBe('grounded');
 
-                    const result = refine(
-                        PROTECTING_CARD,
-                        'set vca gain Drums to 80%',
-                        [vocalsBy(-3), vcaGain],
-                        OWNED_CONTEXT
-                    );
+                const result = refine(
+                    PROTECTING_CARD,
+                    'set vca gain Drums to 80%',
+                    [vocalsBy(-3), vcaGain],
+                    OWNED_CONTEXT
+                );
 
-                    expect(result).toMatchObject({
-                        status: 'rejected',
-                        rejectionReason: expect.stringContaining(PROTECTED_REASON),
-                    });
-                } finally {
-                    vcaGroupStore.set(defaultVcaGroupState);
-                }
+                expect(result).toMatchObject({
+                    status: 'rejected',
+                    rejectionReason: expect.stringContaining(PROTECTED_REASON),
+                });
             });
 
-            it('protects the member tracks of a VCA group the refinement leaves unchanged', () => {
-                const kit = { id: 'vca-kit', name: 'Kit', gain: 1, muted: false, trackIds: ['track-snare'] };
+            it('protects the member tracks of a VCA track the refinement leaves unchanged', () => {
+                const kit = { ...projectTrack('vca-kit', 'Kit'), kind: 'vca' as const, gain: 1 };
                 const kitContext: ProjectContext = {
-                    ...projectContext([projectTrack('track-vocals', 'Vocals'), projectTrack('track-snare', 'Snare')]),
-                    vcaGroups: [kit],
+                    ...projectContext([
+                        projectTrack('track-vocals', 'Vocals'),
+                        { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
+                        kit,
+                    ]),
                 };
                 const card = { prompt: P0, calls: [vocalsBy(-3)] };
 
@@ -1663,11 +1664,14 @@ describe('binding a terse refinement to the pending card it refines', () => {
                 });
             });
 
-            it('protects the member tracks of a VCA group the request excludes', () => {
-                const kit = { id: 'vca-kit', name: 'Kit', gain: 1, muted: false, trackIds: ['track-snare'] };
+            it('protects the member tracks of a VCA track the request excludes', () => {
+                const kit = { ...projectTrack('vca-kit', 'Kit'), kind: 'vca' as const, gain: 1 };
                 const kitContext: ProjectContext = {
-                    ...projectContext([projectTrack('track-vocals', 'Vocals'), projectTrack('track-snare', 'Snare')]),
-                    vcaGroups: [kit],
+                    ...projectContext([
+                        projectTrack('track-vocals', 'Vocals'),
+                        { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
+                        kit,
+                    ]),
                 };
                 const card = { prompt: 'turn Vocals down 3 dB except Kit', calls: [vocalsBy(-3)] };
 
@@ -1678,11 +1682,14 @@ describe('binding a terse refinement to the pending card it refines', () => {
                 });
             });
 
-            it('keeps the member tracks of a VCA group a request kept intact', () => {
-                const kit = { id: 'vca-kit', name: 'Kit', gain: 1, muted: false, trackIds: ['track-snare'] };
+            it('keeps the member tracks of a VCA track a request kept intact', () => {
+                const kit = { ...projectTrack('vca-kit', 'Kit'), kind: 'vca' as const, gain: 1 };
                 const kitContext: ProjectContext = {
-                    ...projectContext([projectTrack('track-vocals', 'Vocals'), projectTrack('track-snare', 'Snare')]),
-                    vcaGroups: [kit],
+                    ...projectContext([
+                        projectTrack('track-vocals', 'Vocals'),
+                        { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
+                        kit,
+                    ]),
                 };
                 const card = { prompt: 'turn Vocals down 3 dB and keep Kit intact', calls: [vocalsBy(-3)] };
 
@@ -2764,10 +2771,11 @@ describe('binding a terse refinement to the pending card it refines', () => {
             ];
             for (const [name, refinement] of rows) {
                 const context: ProjectContext = {
-                    ...projectContext([...BASE_TRACKS, projectTrack('trk-7', 'Lead')]),
-                    vcaGroups: [
-                        { id: 'vca-drums', name, gain: 1, muted: false, trackIds: ['track-snare', 'track-drum-bus'] },
-                    ],
+                    ...projectContext([
+                        ...BASE_TRACKS,
+                        projectTrack('trk-7', 'Lead'),
+                        { ...projectTrack('vca-drums', name), kind: 'vca', gain: 1 },
+                    ]),
                 };
                 for (const calls of levelCalls(2)) {
                     expect({ refinement, calls, status: refine(P0_CARD, refinement, calls, context).status }).toEqual({

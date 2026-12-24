@@ -13,7 +13,12 @@ function readNonTrackReferences(
     context: ProjectContext
 ): Range[] {
     const groupIds = new Set(
-        (context.vcaGroups ?? []).filter((group) => group.trackIds.length > 0).map(({ id }) => id)
+        context.tracks
+            .filter(
+                (track) =>
+                    track.kind === 'vca' && context.tracks.some((candidate) => candidate.vcaGroupId === track.id)
+            )
+            .map(({ id }) => id)
     );
     function namesTracks(id: string): boolean {
         return trackIds.has(id) || groupIds.has(id);

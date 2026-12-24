@@ -93,7 +93,7 @@ export const GENERATED_BATCH_LOCAL_ID_PREFIXES: Readonly<Record<BatchLocalBindin
     createBus: 'bus-ai-',
 };
 
-export type BatchLocalCreatedTrackKind = 'audio' | 'midi' | 'folder' | 'bus';
+export type BatchLocalCreatedTrackKind = 'audio' | 'midi' | 'folder' | 'bus' | 'vca';
 
 export type BatchLocalBindingProducer = {
     /** The parameter, name and range of the lane an `addAutomationLane` producer creates. */
@@ -170,6 +170,14 @@ export const BATCH_LOCAL_TRACK_PRODUCERS_BY_KIND: ReadonlyMap<string, BatchLocal
     [
         'midi',
         { capabilities: [...CREATED_TRACK_CAPABILITIES, 'routable-source'], producerArgument: 'id', trackKind: 'midi' },
+    ],
+    [
+        'vca',
+        {
+            capabilities: ['track', 'removable-track', 'hideable-track', 'disableable-track', 'vca-group'],
+            producerArgument: 'id',
+            trackKind: 'vca',
+        },
     ],
 ]);
 

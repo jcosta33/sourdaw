@@ -340,7 +340,6 @@ describe('getProjectContext', () => {
         expect(context.automationLanes).toEqual([]);
         expect(context.sidechainRoutes).toEqual([]);
         expect(context.sections).toEqual([]);
-        expect(context.vcaGroups).toEqual([]);
         expect(context.markers).toEqual([]);
         expect(context.tracks).toEqual([]);
         expect(context.selectedTrackId).toBeNull();
@@ -724,24 +723,6 @@ describe('getProjectContext', () => {
 
         expect(second).not.toBe(first);
         expect(second.automationLanes?.[0]?.enabled).toBe(false);
-    });
-
-    it('maps VCA groups and invalidates the cache when VCA state changes', () => {
-        mocks.vcaStoreValue.value = {
-            groups: [{ id: 'vca-drums', name: 'Drums', gain: 0.75, muted: false, trackIds: ['track-kick'] }],
-        };
-
-        const first = getProjectContext();
-        expect(first.vcaGroups).toEqual([{ ...mocks.vcaStoreValue.value.groups[0], gainDb: 20 * Math.log10(0.75) }]);
-
-        mocks.vcaStoreValue.value = {
-            groups: [{ ...mocks.vcaStoreValue.value.groups[0]!, gain: 0.6 }],
-        };
-        const second = getProjectContext();
-
-        expect(second).not.toBe(first);
-        expect(second.vcaGroups?.[0]?.gain).toBe(0.6);
-        expect(second.vcaGroups?.[0]?.gainDb).toBeCloseTo(20 * Math.log10(0.6));
     });
 
     it('maps arrangement sections and invalidates the cache when their bounds change', () => {

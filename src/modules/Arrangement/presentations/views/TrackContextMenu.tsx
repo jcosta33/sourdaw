@@ -207,55 +207,64 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         freezeLabel = 'Unfreeze';
     }
 
+    const isVca = track.kind === 'vca';
     const actions: (MenuItem | { label: '---' })[] = [
-        {
-            label: 'Add Clip',
-            action: () => {
-                // The undoable `addClip` action, not the bare use case: the use
-                // case captures no inverse (issue #3696), so a menu-created
-                // clip left no history. The handler's discard inverse removes
-                // precisely the created clip and redo restores its id.
-                void executeUserAppAction({
-                    type: 'addClip',
-                    payload: {
-                        trackId: track.id,
-                        startBeat: 0,
-                        endBeat: 16,
-                        name: `Clip ${Date.now() % 1000}`,
-                        type: track.kind === 'midi' ? 'midi' : 'audio',
-                    },
-                });
-                close();
-            },
-        },
-        {
-            label: 'Import Audio...',
-            action: () => {
-                audioImportAuthorityRef.current = captureProjectTransitionAuthority();
-                fileInputRef.current?.click();
-            },
-        },
-        {
-            label: 'Import MIDI...',
-            action: () => {
-                midiImportAuthorityRef.current = captureProjectTransitionAuthority();
-                midiInputRef.current?.click();
-            },
-        },
+        ...(isVca
+            ? []
+            : [
+                  {
+                      label: 'Add Clip',
+                      action: () => {
+                          // The undoable `addClip` action, not the bare use case: the use
+                          // case captures no inverse (issue #3696), so a menu-created
+                          // clip left no history. The handler's discard inverse removes
+                          // precisely the created clip and redo restores its id.
+                          void executeUserAppAction({
+                              type: 'addClip',
+                              payload: {
+                                  trackId: track.id,
+                                  startBeat: 0,
+                                  endBeat: 16,
+                                  name: `Clip ${Date.now() % 1000}`,
+                                  type: track.kind === 'midi' ? 'midi' : 'audio',
+                              },
+                          });
+                          close();
+                      },
+                  },
+                  {
+                      label: 'Import Audio...',
+                      action: () => {
+                          audioImportAuthorityRef.current = captureProjectTransitionAuthority();
+                          fileInputRef.current?.click();
+                      },
+                  },
+                  {
+                      label: 'Import MIDI...',
+                      action: () => {
+                          midiImportAuthorityRef.current = captureProjectTransitionAuthority();
+                          midiInputRef.current?.click();
+                      },
+                  },
+              ]),
         { label: 'Duplicate Track', action: handleDuplicate },
         { label: 'Rename', action: handleRenameStart },
         { label: 'Track Color...', action: () => setShowColorPicker(true) },
         { label: '---' },
-        {
-            label: track.armed ? 'Disarm' : 'Arm for Recording',
-            action: () => {
-                void executeUserAppAction({
-                    type: 'armTrack',
-                    payload: { trackId: track.id, armed: !track.armed },
-                });
-                close();
-            },
-        },
+        ...(isVca
+            ? []
+            : [
+                  {
+                      label: track.armed ? 'Disarm' : 'Arm for Recording',
+                      action: () => {
+                          void executeUserAppAction({
+                              type: 'armTrack',
+                              payload: { trackId: track.id, armed: !track.armed },
+                          });
+                          close();
+                      },
+                  },
+              ]),
         {
             label: track.soloSafe ? 'Disable Solo Safe' : 'Solo Safe',
             action: () => {
@@ -287,43 +296,47 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                   },
               ]
             : []),
-        {
-            label: freezeLabel,
-            action: () => {
-                if (isFreezing) {
-                    // A refresh keeps the old render frozen while it runs; unfreezing would not stop it.
-                    cancelFreezeTrack(track.id);
-                } else if (track.frozen && track.freezeState.status !== 'stale') {
-                    void executeUserAppAction({
-                        type: 'unfreezeTrack',
-                        payload: { trackId: track.id },
-                    });
-                } else {
-                    void executeUserAppAction({
-                        type: 'freezeTrack',
-                        payload: { trackId: track.id },
-                    });
-                }
-                close();
-            },
-            testId: 'track-freeze-item',
-        },
-        ...(track.frozen
-            ? [
+        ...(isVca
+            ? []
+            : [
                   {
-                      label: 'Flatten Track',
-                      action: handleFlatten,
-                      testId: 'track-flatten-item',
+                      label: freezeLabel,
+                      action: () => {
+                          if (isFreezing) {
+                              // A refresh keeps the old render frozen while it runs; unfreezing would not stop it.
+                              cancelFreezeTrack(track.id);
+                          } else if (track.frozen && track.freezeState.status !== 'stale') {
+                              void executeUserAppAction({
+                                  type: 'unfreezeTrack',
+                                  payload: { trackId: track.id },
+                              });
+                          } else {
+                              void executeUserAppAction({
+                                  type: 'freezeTrack',
+                                  payload: { trackId: track.id },
+                              });
+                          }
+                          close();
+                      },
+                      testId: 'track-freeze-item',
                   },
-              ]
-            : []),
-        {
-            label: 'Bounce...',
-            action: () => {
-                setShowBounceDialog(true);
-                close();
-            },
-        },
+                  ...(track.frozen
+                      ? [
+                            {
+                                label: 'Flatten Track',
+                                action: handleFlatten,
+                                testId: 'track-flatten-item',
+                            },
+                        ]
+                      : []),
+                  {
+                      label: 'Bounce...',
+                      action: () => {
+                          setShowBounceDialog(true);
+                          close();
+                      },
+                  },
+              ]),
         { label: '---' },
         {
             label: 'Save as Template',

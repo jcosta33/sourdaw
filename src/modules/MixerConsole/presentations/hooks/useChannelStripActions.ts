@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 
 import { logger } from '#/infra/logger/appLogger';
-import { trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 import {
     soloTrackExclusive,
     toggleInputMonitoring,
@@ -11,7 +11,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { releaseTouchAutomation } from '#/modules/Automation/useCases';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { executeAppAction, executeUserAppAction } from '#/modules/Command/useCases';
+import { executeAppAction, executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
@@ -504,23 +504,48 @@ export function useChannelStripActions(track: Track): ChannelStripActions {
                 }
             })();
         },
-        toggleVca: (groupId) => {
-            if (track.vcaGroupId === groupId) {
-                void executeUserAppAction({ type: 'removeFromVca', payload: { trackId: track.id } });
-                return;
-            }
-            void executeUserAppAction({ type: 'assignToVca', payload: { trackId: track.id, vcaGroupId: groupId } });
-        },
-        createVcaAndAssign: () => {
-            // Same sequential naming the bare `createAndAssignVcaGroup` use case used.
-            const groupCount = vcaGroupStore.value?.groups.length ?? 0;
+        toggleVca: (vcaTrackId) => {
+            const nextVcaTrackId = track.vcaGroupId === vcaTrackId ? null : vcaTrackId;
             void executeUserAppAction({
-                type: 'createVcaGroup',
-                payload: { name: `VCA ${String(groupCount + 1)}`, trackIds: [track.id] },
+                type: 'setTrackVca',
+                payload: {
+                    trackId: track.id,
+                    vcaTrackId: nextVcaTrackId,
+                    expectedVcaTrackId: track.vcaGroupId ?? null,
+                },
             });
         },
+        createVcaAndAssign: () => {
+            const vcaCount = (trackStore.value?.tracks ?? []).filter((candidate) => candidate.kind === 'vca').length;
+            const vcaTrackId = `track-${crypto.randomUUID()}`;
+            const vcaName = `VCA ${String(vcaCount + 1)}`;
+            void executeUserAppActionBatch(
+                [
+                    {
+                        type: 'addTrack',
+                        payload: { id: vcaTrackId, name: vcaName, kind: 'vca', select: false },
+                    },
+                    {
+                        type: 'setTrackVca',
+                        payload: {
+                            trackId: track.id,
+                            vcaTrackId,
+                            expectedVcaTrackId: track.vcaGroupId ?? null,
+                        },
+                    },
+                ],
+                { groupLabel: `Create ${vcaName} and assign track` }
+            );
+        },
         removeFromVca: () => {
-            void executeUserAppAction({ type: 'removeFromVca', payload: { trackId: track.id } });
+            void executeUserAppAction({
+                type: 'setTrackVca',
+                payload: {
+                    trackId: track.id,
+                    vcaTrackId: null,
+                    expectedVcaTrackId: track.vcaGroupId ?? null,
+                },
+            });
         },
         releaseGainAutomation: () => releaseTouch('gain'),
         releasePanAutomation: () => releaseTouch('pan'),

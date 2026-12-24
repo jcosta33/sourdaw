@@ -124,7 +124,7 @@ const EXPECTED_COMMANDS = [
                 description:
                     'Display name (e.g. "Kick", "Vocals", "Synth Pad"). Omit it to name the track by its kind and the next free number.',
             },
-            kind: { type: 'string', enum: ['audio', 'midi', 'folder'], description: 'Track type' },
+            kind: { type: 'string', enum: ['audio', 'midi', 'folder', 'vca'], description: 'Track type' },
             binding: {
                 type: 'string',
                 pattern: '^[a-z][a-z0-9-]{0,63}$',
@@ -1195,51 +1195,16 @@ const EXPECTED_COMMANDS = [
         true
     ),
     expectedCommand(
-        'setVcaGain',
-        `Set an existing VCA group gain in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}.`,
+        'setTrackVca',
+        'Assign an existing non-master, non-VCA track to an existing VCA track, or pass null to unassign it.',
         {
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-            gainDb: { type: 'number', description: `Absolute VCA gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}` },
-            deltaDb: { type: 'number', description: 'Relative change in decibels from the current VCA gain.' },
-            gain: { type: 'number', description: 'Deprecated linear gain from 0.0 to 2.0; prefer decibels.' },
-        },
-        ['vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'createVcaGroup',
-        'Create a named VCA group from one or more existing tracks.',
-        {
-            name: { type: 'string', description: 'Explicit new VCA group name' },
-            trackIds: {
-                type: 'array',
-                items: { type: 'string' },
-                minItems: 1,
-                uniqueItems: true,
-                description: 'Existing non-master track IDs to place in the VCA group',
+            trackId: { type: 'string', description: 'Existing non-master, non-VCA track ID' },
+            vcaTrackId: {
+                type: ['string', 'null'],
+                description: 'Existing VCA track ID, or null to unassign from any VCA track',
             },
         },
-        ['name', 'trackIds'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'assignToVca',
-        'Assign one existing non-master track to an existing VCA group.',
-        {
-            trackId: { type: 'string', description: 'Existing non-master track ID' },
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-        },
-        ['trackId', 'vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'removeFromVca',
-        'Remove one existing non-master track from its current VCA group.',
-        { trackId: { type: 'string', description: 'Existing assigned non-master track ID' } },
-        ['trackId'],
+        ['trackId', 'vcaTrackId'],
         'authority-sensitive',
         true
     ),
@@ -1759,11 +1724,15 @@ const EXPECTED_GROUNDING = [
             'create folder track',
             'add a folder track',
             'create a folder track',
+            'add vca track',
+            'create vca track',
+            'add a vca track',
+            'create a vca track',
         ],
         targetRules: [],
         valueRules: [
             { argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] },
-            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder'] },
+            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder', 'vca'] },
         ],
     },
     {
@@ -2758,61 +2727,18 @@ const EXPECTED_GROUNDING = [
         ],
     },
     {
-        actionType: 'setVcaGain',
-        intentPhrases: [
-            'set vca gain',
-            'set the vca gain',
-            'change vca gain',
-            'set vca volume',
-            'set the vca volume',
-            'change vca volume',
-        ],
-        targetRules: [{ argument: 'vcaGroupId', capability: 'vca-group' }],
-        valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
-        ],
-    },
-    {
-        actionType: 'createVcaGroup',
-        intentPhrases: ['create vca group', 'add vca group'],
+        actionType: 'setTrackVca',
+        intentPhrases: ['assign', 'unassign', 'set track vca', 'remove from vca'],
         targetRules: [
             {
-                argument: 'trackIds',
-                capability: 'vca-member-track',
-                cardinality: 'many',
-                promptRole: 'members',
+                argument: 'vcaTrackId',
+                capability: 'vca-group',
+                optional: true,
+                allowBatchLocal: true,
+                promptRole: 'destination',
             },
+            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: true, promptRole: 'source' },
         ],
-        valueRules: [
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-            },
-        ],
-    },
-    {
-        actionType: 'assignToVca',
-        intentPhrases: ['assign'],
-        targetRules: [
-            { argument: 'vcaGroupId', capability: 'vca-group', allowBatchLocal: false, promptRole: 'destination' },
-            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false, promptRole: 'source' },
-        ],
-        valueRules: [],
-    },
-    {
-        actionType: 'removeFromVca',
-        intentPhrases: ['unassign'],
-        targetRules: [{ argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false }],
         valueRules: [],
     },
     {

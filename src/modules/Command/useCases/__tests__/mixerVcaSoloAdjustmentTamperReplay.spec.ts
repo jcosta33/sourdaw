@@ -142,13 +142,9 @@ function seedProject(): void {
         ...createTrack({ id: TRACK_B, name: 'Bass', kind: 'audio', withoutDefaultDevice: true }),
         soloed: true,
     };
-    setTrackStoreState({ ...defaultTrackState, tracks: [trackA, trackB] });
-    vcaGroupStore.set({
-        groups: [
-            { id: 'vca-a', name: 'A', gain: 1, muted: false, trackIds: [TRACK_A] },
-            { id: 'vca-b', name: 'B', gain: 1, muted: false, trackIds: [] },
-        ],
-    });
+    const vcaA = createTrack({ id: 'vca-a', name: 'A', kind: 'vca', withoutDefaultDevice: true });
+    const vcaB = createTrack({ id: 'vca-b', name: 'B', kind: 'vca', withoutDefaultDevice: true });
+    setTrackStoreState({ ...defaultTrackState, tracks: [trackA, trackB, vcaA, vcaB] });
     adjustmentLayerStore.set({ layers: [makeLayer()] });
     flushAutomergeStorageWrites();
     reconcile();
@@ -226,47 +222,20 @@ const TAMPER_CASES: readonly TamperCase[] = [
         mutate: (entry) => ({ ...entry, inverseAction: entry.redoAction, redoAction: entry.inverseAction }),
     },
     {
-        label: 'createVcaGroup with mismatched name',
-        type: 'createVcaGroup',
-        run: () => executeAppAction({ type: 'createVcaGroup', payload: { name: 'Created', trackIds: [TRACK_A] } }),
-        mutate: (entry) => {
-            const action = isRecord(entry.action) ? entry.action : {};
-            const payload = isRecord(action.payload) ? action.payload : {};
-            return { ...entry, action: { ...action, payload: { ...payload, name: 'Tampered' } } };
-        },
-    },
-    {
-        label: 'setVcaGain with mismatched linear gain',
-        type: 'setVcaGain',
-        run: () => executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5 } }),
+        label: 'setTrackVca with mismatched trackId',
+        type: 'setTrackVca',
+        run: () =>
+            executeAppAction({
+                type: 'setTrackVca',
+                payload: { trackId: TRACK_B, vcaTrackId: 'vca-b', expectedVcaTrackId: null },
+            }),
         mutate: (entry) => ({
             ...entry,
-            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.25 } },
+            action: {
+                type: 'setTrackVca',
+                payload: { trackId: TRACK_A, vcaTrackId: 'vca-b', expectedVcaTrackId: null },
+            },
         }),
-    },
-    {
-        label: 'setVcaGain with mismatched deltaDb',
-        type: 'setVcaGain',
-        run: () => executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', deltaDb: -3 } }),
-        mutate: (entry) => ({
-            ...entry,
-            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', deltaDb: -6 } },
-        }),
-    },
-    {
-        label: 'assignToVca with mismatched trackId',
-        type: 'assignToVca',
-        run: () => executeAppAction({ type: 'assignToVca', payload: { trackId: TRACK_B, vcaGroupId: 'vca-b' } }),
-        mutate: (entry) => ({
-            ...entry,
-            action: { type: 'assignToVca', payload: { trackId: TRACK_A, vcaGroupId: 'vca-b' } },
-        }),
-    },
-    {
-        label: 'removeFromVca with mismatched trackId',
-        type: 'removeFromVca',
-        run: () => executeAppAction({ type: 'removeFromVca', payload: { trackId: TRACK_A } }),
-        mutate: (entry) => ({ ...entry, action: { type: 'removeFromVca', payload: { trackId: TRACK_B } } }),
     },
     {
         label: 'addAdjustmentRegion manual path with tampered fingerprint',
@@ -310,16 +279,6 @@ const TAMPER_CASES: readonly TamperCase[] = [
                     { trackId: TRACK_A, soloed: true },
                     { trackId: TRACK_A, soloed: true },
                 ],
-            })),
-    },
-    {
-        label: 'restoreLegacyVcaState inner payload with expectedGain above VCA_MAX_GAIN',
-        type: 'setVcaGain',
-        run: () => executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5 } }),
-        mutate: (entry) =>
-            withInversePayload(entry, (payload) => ({
-                ...payload,
-                groupGains: [{ groupId: 'vca-a', expectedGain: VCA_MAX_GAIN + 1, replacementGain: 1 }],
             })),
     },
     {

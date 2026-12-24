@@ -19,22 +19,23 @@ export const MASKED_REFERENCE_PATTERN = new RegExp(
 export const reservedVcaGroupReferenceWords: ReadonlySet<string> = new Set(['group', 'vca', 'vca group']);
 
 function getProjectReferenceTexts(context: ProjectContext): string[] {
-    const vcaReferences = (context.vcaGroups ?? [])
-        .flatMap((group) => [group.id, group.name])
-        .filter((reference) => !reservedVcaGroupReferenceWords.has(normalizePromptText(reference)));
-    const references = [
-        ...vcaReferences,
-        ...context.tracks.flatMap((track) => [
-            track.id,
-            track.name,
+    const references = context.tracks.flatMap((track) => {
+        const trackReferences =
+            track.kind === 'vca'
+                ? [track.id, track.name].filter(
+                      (reference) => !reservedVcaGroupReferenceWords.has(normalizePromptText(reference))
+                  )
+                : [track.id, track.name];
+        return [
+            ...trackReferences,
             ...track.devices.flatMap((device) => [
                 device.id,
                 device.type,
                 ...(device.parameters ?? []).flatMap((parameter) => [parameter.id, parameter.name]),
             ]),
             ...track.clips.flatMap((clip) => [clip.id, clip.name]),
-        ]),
-    ];
+        ];
+    });
     return [...new Set(references)]
         .filter((reference) => reference.length > 0)
         .sort((left, right) => right.length - left.length);

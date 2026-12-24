@@ -193,12 +193,11 @@ describe('decibel arguments on level-bearing commands', () => {
     });
 
     it.each(
-        (['vca', 'metronome', 'track'] as const).flatMap((target) =>
+        (['metronome', 'track'] as const).flatMap((target) =>
             [0.3, 0.0123, 0.5, 1].flatMap((gain) => [0, -0].map((deltaDb) => ({ target, gain, deltaDb })))
         )
     )('keeps raw truth and both histories for $target at $gain with $deltaDb dB', async ({ target, gain, deltaDb }) => {
         seedProject({ trackGain: gain });
-        vcaGroupStore.set({ groups: [{ id: 'vca-drums', name: 'Drum VCA', gain, muted: false, trackIds: [] }] });
         transportStore.set({ ...defaultTransportState, metronomeVolume: gain });
         clearCrdtActionHistory();
         setActionHistoryMetadataPort({
@@ -210,7 +209,6 @@ describe('decibel arguments on level-bearing commands', () => {
         flushAutomergeStorageWrites();
         const initial = getCrdtDoc<{
             tracks: { tracks: { id: string; gain: number }[] };
-            vcaGroups: { groups: { gain: number }[] };
             transport: { metronomeVolume: number };
             actionHistory: unknown;
         }>('root');
@@ -218,19 +216,15 @@ describe('decibel arguments on level-bearing commands', () => {
             throw new Error('Missing root document.');
         }
         expect(initial.tracks.tracks.find((track) => track.id === TRACK_ID)?.gain).toBe(gain);
-        expect(initial.vcaGroups.groups[0]?.gain).toBe(gain);
         expect(initial.transport.metronomeVolume).toBe(gain);
         const rawBefore = JSON.stringify(initial);
         const headsBefore = getHeads(initial);
         const undoBefore = structuredClone(undoStore.value);
         const projectedBefore = structuredClone({
             tracks: trackStore.value,
-            vca: vcaGroupStore.value,
             transport: transportStore.value,
         });
-        if (target === 'vca') {
-            await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', deltaDb } });
-        } else if (target === 'metronome') {
+        if (target === 'metronome') {
             await executeAppAction({ type: 'setMetronomeVolume', payload: { deltaDb } });
         } else {
             await executeAppAction({
@@ -246,17 +240,14 @@ describe('decibel arguments on level-bearing commands', () => {
         expect(JSON.stringify(after)).toBe(rawBefore);
         expect(getHeads(after)).toEqual(headsBefore);
         expect(undoStore.value).toEqual(undoBefore);
-        expect({ tracks: trackStore.value, vca: vcaGroupStore.value, transport: transportStore.value }).toEqual(
-            projectedBefore
-        );
+        expect({ tracks: trackStore.value, transport: transportStore.value }).toEqual(projectedBefore);
     });
 
-    it.each(['vca', 'metronome', 'track'] as const)(
+    it.each(['metronome', 'track'] as const)(
         'keeps nonzero relative %s changes undoable and redoable',
         async (target) => {
             const gain = 0.3;
             seedProject({ trackGain: gain });
-            vcaGroupStore.set({ groups: [{ id: 'vca-drums', name: 'Drum VCA', gain, muted: false, trackIds: [] }] });
             transportStore.set({ ...defaultTransportState, metronomeVolume: gain });
             clearCrdtActionHistory();
             setActionHistoryMetadataPort({
@@ -269,9 +260,6 @@ describe('decibel arguments on level-bearing commands', () => {
             const historyBefore =
                 getCrdtDoc<{ actionHistory: { entries: unknown[] } }>('root')?.actionHistory.entries.length ?? 0;
             const read = () => {
-                if (target === 'vca') {
-                    return vcaGroupStore.value?.groups[0]?.gain;
-                }
                 if (target === 'metronome') {
                     return transportStore.value?.metronomeVolume;
                 }
@@ -282,9 +270,7 @@ describe('decibel arguments on level-bearing commands', () => {
                 if (before === undefined) {
                     throw new Error('Missing gain.');
                 }
-                if (target === 'vca') {
-                    await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', deltaDb } });
-                } else if (target === 'metronome') {
+                if (target === 'metronome') {
                     await executeAppAction({ type: 'setMetronomeVolume', payload: { deltaDb } });
                 } else {
                     await executeAppAction({
@@ -308,17 +294,6 @@ describe('decibel arguments on level-bearing commands', () => {
         }
     );
 
-    it('writes VCA decibels through the registered handler and restores the linear state on undo and redo', async () => {
-        await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gainDb: -6 } });
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBeCloseTo(dbToGain(-6));
-        await undo();
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBe(0.75);
-        await redo();
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBeCloseTo(dbToGain(-6));
-        await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', deltaDb: -2 } });
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBeCloseTo(dbToGain(-8));
-    });
-
     it('writes relative metronome decibels and restores the linear value on undo and redo', async () => {
         const before = transportStore.value!.metronomeVolume;
         await executeAppAction({ type: 'setMetronomeVolume', payload: { deltaDb: -6 } });
@@ -329,35 +304,23 @@ describe('decibel arguments on level-bearing commands', () => {
         expect(transportStore.value?.metronomeVolume).toBeCloseTo(before * dbToGain(-6));
     });
 
-    it.each([
-        { action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gainDb: 7 } } as const },
-        { action: { type: 'setMetronomeVolume', payload: { volumeDb: 1 } } as const },
-    ])('refuses a level above the owning ceiling without a write', async ({ action }) => {
-        const beforeVca = vcaGroupStore.value?.groups[0]?.gain;
-        const beforeMetronome = transportStore.value?.metronomeVolume;
-        expect(await refusalOf(action)).not.toBeNull();
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBe(beforeVca);
-        expect(transportStore.value?.metronomeVolume).toBe(beforeMetronome);
-    });
+    it.each([{ action: { type: 'setMetronomeVolume', payload: { volumeDb: 1 } } as const }])(
+        'refuses a level above the owning ceiling without a write',
+        async ({ action }) => {
+            const beforeMetronome = transportStore.value?.metronomeVolume;
+            expect(await refusalOf(action)).not.toBeNull();
+            expect(transportStore.value?.metronomeVolume).toBe(beforeMetronome);
+        }
+    );
 
-    it('refuses relative decibels at silence and contradictory forms without changing either control', async () => {
-        vcaGroupStore.set({ groups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 0, muted: false, trackIds: [] }] });
+    it('refuses relative decibels at silence and contradictory forms without changing the control', async () => {
         transportStore.set({ ...defaultTransportState, metronomeVolume: 0 });
-        expect(
-            await refusalOf({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', deltaDb: 1 } })
-        ).not.toBeNull();
         expect(await refusalOf({ type: 'setMetronomeVolume', payload: { deltaDb: 1 } })).not.toBeNull();
-        expect(
-            await refusalOf({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gain: 0.5, gainDb: -6 } })
-        ).not.toBeNull();
         expect(await refusalOf({ type: 'setMetronomeVolume', payload: { volume: 0.5, volumeDb: -6 } })).not.toBeNull();
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBe(0);
         expect(transportStore.value?.metronomeVolume).toBe(0);
     });
 
-    it('preserves the VCA multiplier ceiling and metronome unity ceiling', async () => {
-        await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gainDb: gainToDb(2) } });
-        expect(vcaGroupStore.value?.groups[0]?.gain).toBeCloseTo(2);
+    it('preserves the metronome unity ceiling', async () => {
         await executeAppAction({ type: 'setMetronomeVolume', payload: { volumeDb: 0 } });
         expect(transportStore.value?.metronomeVolume).toBe(1);
     });

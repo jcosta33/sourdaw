@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FADER_MAX_GAIN, VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { type RuntimeAction } from '../../../models/RuntimeAction';
@@ -54,8 +54,8 @@ const projectContext: ProjectContext = {
     metronomeEnabled: false,
     metronomeVolume: 0.5,
     masterGain: 0.8,
-    vcaGroups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 0.75, muted: false, trackIds: ['track-vocals'] }],
     tracks: [
+        createTrack({ id: 'vca-drums', kind: 'vca' }),
         createTrack({ id: 'track-vocals', kind: 'audio', vcaGroupId: 'vca-drums' }),
         createTrack({ id: 'bus-reverb', kind: 'bus' }),
         createTrack({ id: 'folder-band', kind: 'folder' }),
@@ -89,28 +89,10 @@ const exactKeyGuardCases = [
         reason: `Expected only a changed finite master gain from 0 through ${FADER_MAX_GAIN}`,
     },
     {
-        action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-drums', gain: 0.7 } },
-        arguments: { vcaGroupId: 'vca-drums', gain: 0.7 },
-        name: 'setVcaGain',
-        reason: `Expected an existing VCA group and a changed finite gain from 0 through ${VCA_MAX_GAIN}`,
-    },
-    {
-        action: { type: 'createVcaGroup', payload: { name: 'Band', trackIds: ['bus-reverb'] } },
-        arguments: { name: 'Band', trackIds: ['bus-reverb'] },
-        name: 'createVcaGroup',
-        reason: 'Expected one safe unique VCA name and a non-empty unique list of eligible existing track IDs',
-    },
-    {
-        action: { type: 'assignToVca', payload: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' } },
-        arguments: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' },
-        name: 'assignToVca',
-        reason: 'Expected an eligible existing track and a different or inconsistent existing VCA membership',
-    },
-    {
-        action: { type: 'removeFromVca', payload: { trackId: 'track-vocals' } },
-        arguments: { trackId: 'track-vocals' },
-        name: 'removeFromVca',
-        reason: 'Expected an eligible existing track with current VCA membership',
+        action: { type: 'setTrackVca', payload: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' } },
+        arguments: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' },
+        name: 'setTrackVca',
+        reason: 'Expected an eligible existing track and a changed VCA track ID or null',
     },
 ] as const satisfies readonly ExactKeyGuardCase<MasterVcaCallName>[];
 
@@ -140,7 +122,7 @@ describe('masterVcaStrategy', () => {
         }
     });
 
-    it('grounds only changed finite master and VCA gains at their exact bounds', () => {
+    it('grounds only changed finite master gains at their exact bounds', () => {
         expect(bridge({ name: 'setMasterGain', arguments: { gain: 0 } })).toEqual({
             type: 'setMasterGain',
             payload: { gain: 0 },
@@ -148,14 +130,6 @@ describe('masterVcaStrategy', () => {
         expect(bridge({ name: 'setMasterGain', arguments: { gain: FADER_MAX_GAIN } })).toEqual({
             type: 'setMasterGain',
             payload: { gain: FADER_MAX_GAIN },
-        });
-        expect(bridge({ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0 } })).toEqual({
-            type: 'setVcaGain',
-            payload: { vcaGroupId: 'vca-drums', gain: 0 },
-        });
-        expect(bridge({ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: VCA_MAX_GAIN } })).toEqual({
-            type: 'setVcaGain',
-            payload: { vcaGroupId: 'vca-drums', gain: VCA_MAX_GAIN },
         });
 
         const masterRejections = [
@@ -174,25 +148,9 @@ describe('masterVcaStrategy', () => {
                 reason: `Expected only a changed finite master gain from 0 through ${FADER_MAX_GAIN}`,
             });
         }
-
-        const vcaRejections = [
-            { vcaGroupId: 'missing', gain: 0.7 },
-            { vcaGroupId: 'vca-drums', gain: Number.NaN },
-            { vcaGroupId: 'vca-drums', gain: '0.7' },
-            { vcaGroupId: 'vca-drums', gain: true },
-            { vcaGroupId: 'vca-drums', gain: -0.01 },
-            { vcaGroupId: 'vca-drums', gain: 0.75 },
-        ];
-        for (const argumentsPayload of vcaRejections) {
-            expect(bridge({ name: 'setVcaGain', arguments: argumentsPayload })).toEqual({
-                index: 7,
-                name: 'setVcaGain',
-                reason: `Expected an existing VCA group and a changed finite gain from 0 through ${VCA_MAX_GAIN}`,
-            });
-        }
     });
 
-    it('names the level law reason when a master or VCA level is above the control ceiling', () => {
+    it('names the level law reason when a master level is above the control ceiling', () => {
         const refusals = [
             {
                 name: 'setMasterGain',
@@ -204,116 +162,40 @@ describe('masterVcaStrategy', () => {
                 arguments: { gain: FADER_MAX_GAIN + 0.01 },
                 reason: "6.04 dB is above this control's ceiling of 6.0 dB",
             },
-            {
-                name: 'setVcaGain',
-                arguments: { vcaGroupId: 'vca-drums', gainDb: 9.5 },
-                reason: "9.5 dB is above this control's ceiling of 6.02 dB",
-            },
-            {
-                name: 'setVcaGain',
-                arguments: { vcaGroupId: 'vca-drums', gain: VCA_MAX_GAIN + 0.01 },
-                reason: "6.1 dB is above this control's ceiling of 6.02 dB",
-            },
         ];
         for (const { name, arguments: argumentsPayload, reason } of refusals) {
             expect(bridge({ name, arguments: argumentsPayload })).toEqual({ index: 7, name, reason });
         }
     });
 
-    it('admits an in-range decibel level on master and VCA', () => {
+    it('admits an in-range decibel level on master', () => {
         expect(bridge({ name: 'setMasterGain', arguments: { gainDb: 3 } })).toMatchObject({ type: 'setMasterGain' });
-        expect(bridge({ name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gainDb: 3 } })).toMatchObject({
-            type: 'setVcaGain',
-        });
     });
 
-    it('grounds only unique named VCA groups with non-empty unique eligible member lists', () => {
+    it('grounds canonical setTrackVca assignments and unassignments while rejecting unchanged or invalid targets', () => {
+        expect(bridge({ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' } })).toEqual({
+            type: 'setTrackVca',
+            payload: { trackId: 'bus-reverb', vcaTrackId: 'vca-drums' },
+        });
+        expect(bridge({ name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: null } })).toEqual({
+            type: 'setTrackVca',
+            payload: { trackId: 'track-vocals', vcaTrackId: null },
+        });
+
         expect(
-            bridge({ name: 'createVcaGroup', arguments: { name: '  Band  ', trackIds: ['bus-reverb', 'folder-band'] } })
-        ).toEqual({
-            type: 'createVcaGroup',
-            payload: { name: 'Band', trackIds: ['bus-reverb', 'folder-band'] },
-        });
-
-        const rejectedArguments = [
-            { name: 'drum-vca', trackIds: ['bus-reverb'] },
-            { name: 'Band', trackIds: [] },
-            { name: 'Band', trackIds: ['bus-reverb', 'bus-reverb'] },
-            { name: 'Band', trackIds: ['missing'] },
-            { name: 'Band', trackIds: ['master'] },
-            { name: '   ', trackIds: ['bus-reverb'] },
-        ];
-        for (const argumentsPayload of rejectedArguments) {
-            expect(bridge({ name: 'createVcaGroup', arguments: argumentsPayload })).toEqual({
-                index: 7,
-                name: 'createVcaGroup',
-                reason: 'Expected one safe unique VCA name and a non-empty unique list of eligible existing track IDs',
-            });
-        }
-    });
-
-    it('preserves one-sided VCA membership repair while rejecting canonical membership and invalid targets', () => {
-        expect(bridge({ name: 'assignToVca', arguments: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' } })).toEqual({
-            type: 'assignToVca',
-            payload: { trackId: 'bus-reverb', vcaGroupId: 'vca-drums' },
-        });
+            bridge({ name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: 'vca-drums' } })
+        ).toMatchObject({ index: 7, name: 'setTrackVca' });
         expect(
-            bridge(
-                { name: 'assignToVca', arguments: { trackId: 'track-vocals', vcaGroupId: 'vca-drums' } },
-                {
-                    ...projectContext,
-                    tracks: projectContext.tracks.map((track) =>
-                        track.id === 'track-vocals' ? { ...track, vcaGroupId: null } : track
-                    ),
-                }
-            )
-        ).toEqual({
-            type: 'assignToVca',
-            payload: { trackId: 'track-vocals', vcaGroupId: 'vca-drums' },
-        });
-
-        const rejectedArguments = [
-            { trackId: 'track-vocals', vcaGroupId: 'vca-drums' },
-            { trackId: 'missing', vcaGroupId: 'vca-drums' },
-            { trackId: 'master', vcaGroupId: 'vca-drums' },
-            { trackId: 'bus-reverb', vcaGroupId: 'missing' },
-        ];
-        for (const argumentsPayload of rejectedArguments) {
-            expect(bridge({ name: 'assignToVca', arguments: argumentsPayload })).toEqual({
-                index: 7,
-                name: 'assignToVca',
-                reason: 'Expected an eligible existing track and a different or inconsistent existing VCA membership',
-            });
-        }
-    });
-
-    it('grounds removals from either inconsistent membership representation and rejects non-members', () => {
-        expect(bridge({ name: 'removeFromVca', arguments: { trackId: 'track-vocals' } })).toEqual({
-            type: 'removeFromVca',
-            payload: { trackId: 'track-vocals' },
-        });
+            bridge({ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: null } })
+        ).toMatchObject({ index: 7, name: 'setTrackVca' });
         expect(
-            bridge(
-                { name: 'removeFromVca', arguments: { trackId: 'track-vocals' } },
-                {
-                    ...projectContext,
-                    tracks: projectContext.tracks.map((track) =>
-                        track.id === 'track-vocals' ? { ...track, vcaGroupId: null } : track
-                    ),
-                }
-            )
-        ).toEqual({
-            type: 'removeFromVca',
-            payload: { trackId: 'track-vocals' },
-        });
-
-        const rejectedArguments = [{ trackId: 'bus-reverb' }, { trackId: 'missing' }, { trackId: 'master' }];
-        for (const argumentsPayload of rejectedArguments) {
-            expect(bridge({ name: 'removeFromVca', arguments: argumentsPayload })).toEqual({
-                index: 7,
-                name: 'removeFromVca',
-                reason: 'Expected an eligible existing track with current VCA membership',
-            });
-        }
+            bridge({ name: 'setTrackVca', arguments: { trackId: 'master', vcaTrackId: 'vca-drums' } })
+        ).toMatchObject({ index: 7, name: 'setTrackVca' });
+        expect(
+            bridge({ name: 'setTrackVca', arguments: { trackId: 'vca-drums', vcaTrackId: 'vca-drums' } })
+        ).toMatchObject({ index: 7, name: 'setTrackVca' });
+        expect(
+            bridge({ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: 'missing' } })
+        ).toMatchObject({ index: 7, name: 'setTrackVca' });
     });
 });

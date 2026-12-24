@@ -192,7 +192,6 @@ import { readsPurePercentList } from './groundingStrategies/readsPurePercentList
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
-import { readVcaLevelReferenceSlot } from './groundingStrategies/readVcaLevelReferenceSlot';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
@@ -1951,46 +1950,6 @@ function resolvesToListScope(list: CoordinatedLevelList): boolean {
  * can enumerate which ("instead", "actually", "on the Reverb send", "turn the Comp off"), so the phrase
  * then names nothing and the request is read as main reads it.
  */
-function readsOnlyReferencedVcaLevel(input: {
-    calls: readonly ToolCallResult[];
-    catalog: GroundingCatalog;
-    context: ProjectContext;
-    prompt: string;
-}): boolean {
-    if (input.calls.length !== 1 || input.calls[0]?.name !== 'setVcaGain') {
-        return false;
-    }
-    const id = input.calls[0].arguments.vcaGroupId;
-    const group = input.context.vcaGroups?.find((candidate) => candidate.id === id);
-    if (!group) {
-        return false;
-    }
-    const masked = maskQuotedLabels(maskProjectReferences(input.prompt, input.context));
-    const clauses = splitAttachedSourceClauses(getPromptClauses(input.prompt, masked), input.catalog);
-    if (clauses.length !== 1) {
-        return false;
-    }
-    const clause = clauses[0]!;
-    const referenceSlot = readVcaLevelReferenceSlot(
-        resolveClauseActionIntent(clause.masked, input.catalog, 'setVcaGain')
-    );
-    if (!referenceSlot) {
-        return false;
-    }
-    const reference = normalizePromptText(clause.text.slice(referenceSlot.start, referenceSlot.end));
-    const matches = (input.context.vcaGroups ?? []).filter((candidate) =>
-        [candidate.id, candidate.name].some((name) => normalizePromptText(name) === reference)
-    );
-    const collidesWithTrack = input.context.tracks.some((track) =>
-        [track.id, track.name].some((name) => normalizePromptText(name) === reference)
-    );
-    return (
-        matches.length === 1 &&
-        matches[0]?.id === group.id &&
-        (reference === normalizePromptText(group.id) || !collidesWithTrack)
-    );
-}
-
 function readsOnlyReferencedLevelClauses(input: {
     catalog: GroundingCatalog;
     context: ProjectContext;
@@ -4993,6 +4952,21 @@ function groundToolCall({
             targetPrompt = prompt;
         } else if (call.name === 'muteTrack' || call.name === 'soloTrack') {
             targetPrompt = getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
+        } else if (call.name === 'setTrackGain' && targetRule.argument === 'trackId') {
+            const vcaTracks = context.tracks.filter((track) => track.kind === 'vca');
+            if (vcaTracks.length > 0) {
+                const clauses = readExplicitProtections(targetPrompt, context).resolvedTrackClauses;
+                const vcaClauses = clauses.filter(
+                    ({ start, end }) =>
+                        start > 0 && collectNamedProjectTracks(targetPrompt.slice(start, end), vcaTracks).length > 0
+                );
+                if (vcaClauses.length > 0) {
+                    targetPrompt = vcaClauses.reduce(
+                        (text, { start, end }) => `${text.slice(0, start)}${' '.repeat(end - start)}${text.slice(end)}`,
+                        targetPrompt
+                    );
+                }
+            }
         }
         if (targetRule.promptRole === undefined && typeof assertedValue === 'string') {
             const member = actionScope.coordinatedTargets?.references.find(
@@ -7507,12 +7481,11 @@ function bridgeOriginalRequestToolCalls(input: BridgeGroundedLlmToolCallsInput):
     const catalog = getExecutableAppActionGroundingCatalog();
     if (
         main.rejections.some((mainRejection) => mainRejection.name === '<batch>') ||
-        (!readsOnlyReferencedLevelClauses({
+        !readsOnlyReferencedLevelClauses({
             catalog,
             context: input.context,
             prompt: input.prompt,
-        }) &&
-            !readsOnlyReferencedVcaLevel({ calls: input.calls, catalog, context: input.context, prompt: input.prompt }))
+        })
     ) {
         return main;
     }
@@ -8532,10 +8505,6 @@ function bridgeUnrefinedLlmToolCalls(
                         expectedClipIds: target.clips.map((clip) => clip.id),
                         expectedAlternativeClipIds: target.alternativeClipIds,
                         expectedVcaGroupId: target.vcaGroupId ?? null,
-                        expectedVcaMembershipGroupIds: (context.vcaGroups ?? [])
-                            .filter((group) => group.trackIds.includes(target.id))
-                            .map((group) => group.id)
-                            .sort(),
                     },
                 };
             }),

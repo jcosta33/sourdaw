@@ -57,6 +57,12 @@ vi.mock('../Mixer/ExpandedChannelStrip', () => ({
     ),
 }));
 
+vi.mock('../Mixer/VcaChannelStrip', () => ({
+    VcaChannelStrip: ({ track }: { track: { id: string; name: string } }) => (
+        <div data-testid={`vca-strip-${track.id}`}>{track.name}</div>
+    ),
+}));
+
 vi.mock('../Mixer/MasterChannelStrip', () => ({
     MasterChannelStrip: ({ track, isSelected }: { track?: { id: string }; isSelected?: boolean }) => (
         <div data-testid="master-channel-strip" data-track-id={track?.id} data-selected={String(isSelected)}>
@@ -342,6 +348,34 @@ describe('MixerPanel', () => {
         render(<MixerPanel />);
 
         expect(screen.getByText('No tracks in the oven yet')).toBeInTheDocument();
+    });
+
+    it('renders VcaChannelStrip for vca tracks and ExpandedChannelStrip for other channel tracks', () => {
+        trackMocks.useTracks.mockReturnValueOnce({
+            tracks: [
+                { id: 'track-1', kind: 'audio', name: 'Audio 1' },
+                { id: 'vca-1', kind: 'vca', name: 'Drums VCA' },
+            ],
+            selectedTrackId: 'vca-1',
+        });
+
+        render(<MixerPanel />);
+
+        expect(screen.getByTestId('channel-strip-track-1')).toBeInTheDocument();
+        expect(screen.getByTestId('vca-strip-vca-1')).toBeInTheDocument();
+        expect(screen.queryByTestId('channel-strip-vca-1')).not.toBeInTheDocument();
+        expect(screen.getByText(/Mixer - 2 channels/i)).toBeInTheDocument();
+    });
+
+    it('dispatches addTrack(vca) when the Add VCA track button is clicked', async () => {
+        render(<MixerPanel />);
+        fireEvent.click(screen.getByTestId('mixer-add-vca'));
+
+        const { executeUserAppAction } = await import('#/modules/Command/useCases');
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addTrack',
+            payload: { kind: 'vca' },
+        });
     });
 
     it('should close the snapshots panel when clicking outside it', () => {

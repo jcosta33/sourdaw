@@ -5498,11 +5498,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/vca/handleRestoreLegacyVcaState.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/models/DeviceParameter.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
@@ -7560,21 +7555,6 @@
     },
     "src/modules/Arrangement/useCases/toggleTrackState/toggleVariationLanes.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/vca/captureLegacyVcaState.ts": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/vca/createVcaGroup.ts": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/vca/restoreLegacyVcaState.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
