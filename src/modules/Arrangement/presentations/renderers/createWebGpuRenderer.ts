@@ -346,8 +346,8 @@ function drawTakeLanes(
             batch.ink(ink.fill.rgba, ink.fillAlpha);
             batch.rect(left, top, right, bottom);
             batch.ink(ink.line.rgba);
-            // A take being recorded has no width yet: it is one line from its start.
-            const wide = right > left;
+            // A take no wider than its line, as one being recorded is, is one line from its start.
+            const wide = right - left > width;
             if (wide) {
                 batch.rect(left, top, right, top + line);
                 batch.rect(left, bottom - line, right, bottom);

@@ -3148,8 +3148,9 @@ describe('createWebGpuRenderer frame composition', () => {
             const { handles, rects } = await render(tracks(), 160);
 
             // Takes are 15 px tall in 16 px slots, the first 2 px above the foot of the row.
-            expect(take_quads(rects, true).map(box_of)).toEqual(slot(50, 150, 94, 15, true, 1));
-            expect(take_quads(rects).map(box_of)).toEqual(slot(150, 250, 78, 15, false, 1));
+            // A take stops the shared gap short of its end, as a clip does.
+            expect(take_quads(rects, true).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1));
+            expect(take_quads(rects).map(box_of)).toEqual(slot(150, 249, 78, 15, false, 1));
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
         });
@@ -3160,8 +3161,8 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render(tracks(), 320);
 
-            expect(take_quads(rects, true).map(box_of)).toEqual(slot(100, 300, 188, 30, true, 2));
-            expect(take_quads(rects).map(box_of)).toEqual(slot(300, 500, 156, 30, false, 1));
+            expect(take_quads(rects, true).map(box_of)).toEqual(slot(100, 298, 188, 30, true, 2));
+            expect(take_quads(rects).map(box_of)).toEqual(slot(300, 498, 156, 30, false, 1));
         });
 
         it('draws the chosen take of a dark lane in the track colour and veils the others', async () => {
@@ -3173,10 +3174,27 @@ describe('createWebGpuRenderer frame composition', () => {
             const palette = readTimelinePalette();
             const chosen = palette.takeInk('#336699', true);
             const other = palette.takeInk('#336699', false);
-            expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 150, 109, 0.65]]);
-            expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([[150, 78, 250, 93, 0.6]]);
-            expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 150, 94, 15, true, 1).slice(1));
-            expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 250, 78, 15, false, 1).slice(1));
+            expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 149, 109, 0.65]]);
+            expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([[150, 78, 249, 93, 0.6]]);
+            expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1).slice(1));
+            expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 249, 78, 15, false, 1).slice(1));
+        });
+
+        it.each([1, 1.5, 2])('ends a take where its clip ends at ratio %d', async (dpr) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 2, 6, true)], activeCompRegions: [] }],
+            };
+
+            const track = { ...track_of('t', 0, [clip_at('c', 2, 6)]), height: 64 };
+            const { rects } = await render([track], 96 * dpr);
+
+            // The clip's body starts on beat 2 at the head of the row; its top line stops short for the corner.
+            const atHead = rects.filter((rect) => rect.x1 === Math.round(2 * 25 * dpr) && rect.y1 < 4 * dpr);
+            const clipRight = Math.max(...atHead.map((rect) => rect.x2));
+            // Beat 6 at 25 px a beat, short by the gap of at least one device px.
+            expect(clipRight).toBe(Math.round(6 * 25 * dpr) - Math.max(1, Math.round(dpr)));
+            expect(Math.max(...take_quads(rects, true).map((rect) => rect.x2))).toBe(clipRight);
         });
 
         it('lays a take on whole device pixels after the scroll', async () => {

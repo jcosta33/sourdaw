@@ -66,7 +66,8 @@ export function takeBoxHeight(rowHeight: number): number {
 
 /**
  * The box of take `index`, counted up from the foot of its lane, on whole device pixels so that a
- * hairline outline stays sharp. `laneBottom` is in device px, `rowHeight` in CSS px.
+ * hairline outline stays sharp. Across, it lies where a clip over the same beats does, so it too is
+ * never under 1 CSS px wide. `laneBottom` is in device px, `rowHeight` in CSS px.
  */
 export function takeBox(
     take: BeatSpan,
@@ -76,8 +77,8 @@ export function takeBox(
 ): { left: number; right: number; top: number; bottom: number } {
     const top = Math.round(laneBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * view.dpr);
     return {
-        left: beatPixel(take.startBeat, view),
-        right: beatPixel(take.endBeat, view),
+        left: drawnClipLeft(take.startBeat, view),
+        right: drawnClipRight(take, view, false),
         top,
         bottom: top + Math.max(1, Math.round(takeBoxHeight(rowHeight) * view.dpr)),
     };

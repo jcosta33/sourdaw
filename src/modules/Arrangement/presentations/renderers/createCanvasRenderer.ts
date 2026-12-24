@@ -390,9 +390,8 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
         ctx.globalAlpha = 1;
         ctx.strokeStyle = ink.line.css;
         // A stroke centres on its path, so this one is inset to lie inside the box, as WebGPU draws it.
-        // A take being recorded has no width yet: it is one line from its start. Canvas ignores a
-        // line width of zero.
-        const line = Math.min(takeLinePixels(take.selected, dpr) / dpr, w || 1, h);
+        // A take no wider than its line, as one being recorded is, is one line from its start.
+        const line = Math.min(takeLinePixels(take.selected, dpr) / dpr, w, h);
         ctx.lineWidth = line;
         ctx.strokeRect(x + line / 2, y + line / 2, Math.max(0, w - line), h - line);
     }

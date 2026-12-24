@@ -20,7 +20,7 @@ import { type ClipCanvas, type ClipRow } from '../clipDrawingTypes';
 import { createCanvasRenderer } from '../createCanvasRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
-import { type ClipStacking, COMP_REGION_ALPHA } from '../timelineRows';
+import { type ClipStacking, COMP_REGION_ALPHA, drawnClipRight } from '../timelineRows';
 
 type DrawClipMock = (canvas: ClipCanvas, clip: ClipRenderModel, row: ClipRow, stacking?: ClipStacking) => void;
 
@@ -768,6 +768,26 @@ describe('createCanvasRenderer', () => {
         // Beat 2 at 50 px a beat in this model.
         const start = 2 * createTestModel({}).pixelsPerBeat;
         expect(sides).toEqual([[start, start + 1]]);
+    });
+
+    it.each([1, 1.5, 2])('ends a take where a clip over the same beats is drawn to at ratio %d', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1, true), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const rights: number[] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((x, _y, w) => {
+            rights.push((x + w + ctx.lineWidth / 2) * dpr);
+        });
+        const model = createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] });
+
+        renderer.render(model);
+
+        // The take runs over beats 0 to 4, and a clip stops the shared gap short of its end.
+        const clipRight = drawnClipRight({ startBeat: 0, endBeat: 4 }, { ...model, dpr }, false);
+        expect(clipRight).toBe(Math.round(4 * model.pixelsPerBeat * dpr) - Math.max(1, Math.round(dpr)));
+        expect(rights).toHaveLength(1);
+        expect(rights[0]).toBeCloseTo(clipRight, 6);
     });
 
     it('gives the hint to the next empty row when the first one holds takes', () => {
