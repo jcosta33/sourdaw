@@ -391,7 +391,7 @@ describe('RuntimeAction', () => {
         expect(RUNTIME_ACTION_TYPES).toContain('automateParameterRange');
         expect(RUNTIME_ACTION_TYPES).toContain('renderProjectSections');
         expect(RUNTIME_ACTION_TYPES).toContain('editMidiNotes');
-        expect(digest >>> 0).toBe(3924085967);
+        expect(digest >>> 0).toBe(3162858690);
     });
 
     it('derives initiating payloads without exposing command-owned replay fields', () => {

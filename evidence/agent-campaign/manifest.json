@@ -147,7 +147,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts",
-                    "digest": "849b6db7db7e45511cedbd90aae3680dbeaa36226b108bc0ee9ac83fc8c55219"
+                    "digest": "f31e4170f36259a0bbd470d62637a4fff34e7a3b22721ec888a07dd2324b6120"
                 }
             ]
         },

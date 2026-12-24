@@ -343,6 +343,94 @@ describe('post-target scope admission strategies', () => {
         ).toBe('Provider VCA group reference does not match the track current membership');
     });
 
+    it('stops VCA unassign scans at subsequent setTrackVca clauses while keeping continuations and rejections', () => {
+        const vocals = {
+            id: 'track-vocals',
+            name: 'Vocals',
+            kind: 'audio' as const,
+            muted: false,
+            soloed: false,
+            soloSafe: false,
+            armed: false,
+            gain: 0.8,
+            pan: 0,
+            automationMode: 'read' as const,
+            outputId: 'master',
+            clipCount: 0,
+            deviceCount: 0,
+            clips: [],
+            devices: [],
+            sends: [],
+            vcaGroupId: 'vca-drums',
+        };
+        const bass = {
+            ...vocals,
+            id: 'track-bass',
+            name: 'Bass',
+            vcaGroupId: 'vca-strings',
+        };
+        const membershipContext: ProjectContext = {
+            ...context,
+            tracks: [
+                vocals,
+                bass,
+                { ...vocals, id: 'vca-drums', name: 'Drum VCA', kind: 'vca', gain: 0.75, vcaGroupId: null },
+                { ...vocals, id: 'vca-strings', name: 'Strings VCA', kind: 'vca', gain: 1, vcaGroupId: null },
+                { ...vocals, id: 'vca-vocals', name: 'Vocal VCA', kind: 'vca', gain: 1, vcaGroupId: null },
+            ],
+        };
+        const baseInput = {
+            actionName: 'setTrackVca' as const,
+            actionScope: { matchedIntentPhrase: 'unassign', text: 'unassign Vocals from Drum VCA' },
+            bulkMutedEmptyTrackDeletionTargetIds: null,
+            context: membershipContext,
+            groundedArguments: { trackId: vocals.id, vcaTrackId: null },
+            plannedActionNames: ['setTrackVca', 'setTrackVca'],
+        };
+
+        expect(
+            groundPostTargetScopeAdmission({
+                ...baseInput,
+                prompt: 'unassign Vocals from Drum VCA and unassign Bass from Strings VCA',
+            })
+        ).toBeNull();
+        expect(
+            groundPostTargetScopeAdmission({
+                ...baseInput,
+                actionScope: { matchedIntentPhrase: 'unassign', text: 'unassign Bass from Strings VCA' },
+                groundedArguments: { trackId: bass.id, vcaTrackId: null },
+                prompt: 'unassign Vocals from Drum VCA and unassign Bass from Strings VCA',
+            })
+        ).toBeNull();
+        expect(
+            groundPostTargetScopeAdmission({
+                ...baseInput,
+                prompt: 'unassign Vocals from Drum VCA and assign Bass to Strings VCA',
+            })
+        ).toBeNull();
+        expect(
+            groundPostTargetScopeAdmission({
+                ...baseInput,
+                plannedActionNames: ['setTrackVca', 'muteTrack'],
+                prompt: 'unassign Vocals from Drum VCA and mute Strings VCA',
+            })
+        ).toBeNull();
+        expect(
+            groundPostTargetScopeAdmission({
+                ...baseInput,
+                plannedActionNames: ['setTrackVca', 'muteTrack'],
+                prompt: 'unassign Vocals from Drum VCA and Vocal VCA',
+            })
+        ).toBe('Provider VCA group reference does not match the track current membership');
+        expect(
+            groundPostTargetScopeAdmission({
+                ...baseInput,
+                plannedActionNames: ['setTrackVca', 'muteTrack'],
+                prompt: 'unassign Vocals from Drum VCA and leave Strings VCA alone',
+            })
+        ).toBeNull();
+    });
+
     it('collects only solo-specific clear-solos restrictions without retaining adjacent action clauses', () => {
         const commaSeparatedPrompt = 'clear all solos, not including Vocals, and mute Guitar but leave Keys soloed';
         expect(
