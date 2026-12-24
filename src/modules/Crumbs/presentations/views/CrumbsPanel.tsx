@@ -181,7 +181,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 justify="between"
                 wrap
                 gap={1}
-                className="shrink-0 px-1 pt-1.5 pb-1 @sm:px-2.5 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5"
+                className="shrink-0 px-1 pt-2.5 pb-1 @sm:px-2.5 @sm:pt-1.5 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5"
             >
                 <CrumbsModeStrip mode={mode} onModeChange={(nextMode) => switchCrumbsMode(deviceId, nextMode)} />
                 <Row role="group" aria-label="Status" wrap gap={1}>
