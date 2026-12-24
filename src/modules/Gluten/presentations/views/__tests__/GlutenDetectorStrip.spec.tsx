@@ -95,6 +95,18 @@ describe('the Detector keys', () => {
         expect(screen.queryByRole('region', { name: 'Detector lens' })).toBeNull();
     });
 
+    // jsdom applies no stylesheet, so the classes are what say which words are shown.
+    it('prints Thrust once before its keys, which keep it in their names', () => {
+        renderDetector();
+
+        expect(screen.getByText('Thrust', { selector: '[aria-hidden="true"]' })).not.toHaveClass('sr-only');
+        for (const level of ['off', 'med', 'loud']) {
+            const control = keyIn('Thrust', `Thrust ${level}`);
+            expect(within(control).getByText('Thrust')).toHaveClass('sr-only');
+            expect(within(control).getByText(level)).toHaveClass('capitalize');
+        }
+    });
+
     it('keeps a dimmed Thrust focusable, says why and writes nothing', async () => {
         dimmed.thrust = 'Thrust has no use here.';
         renderDetector();
