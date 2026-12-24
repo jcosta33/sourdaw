@@ -104,7 +104,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
             'LUFS numeric readout'
         );
         const lufsLabel = required(
-            spans.find((span) => span.textContent.trim() === 'I') ?? null,
+            spans.find((span) => span.textContent.trim() === 'Integrated') ?? null,
             'LUFS integrated label'
         );
         const readoutRow = required(lufsReadout.parentElement, 'LUFS readout row');
