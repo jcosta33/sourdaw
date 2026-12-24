@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { useState } from 'react';
 
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
@@ -96,13 +97,15 @@ describe('XYPad', () => {
             expect(padOf()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
         });
 
-        it('draws its labels over the dot on an opaque patch of the ground', () => {
+        it("draws each label over the dot's halo and under the dot itself", () => {
             render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            const halo = partOf('[data-pad-halo]');
             const dot = partOf('[data-pad-puck]');
             for (const text of ['X', 'Y']) {
                 const label = screen.getByText(text);
                 expect(label).toHaveClass('bg-screen');
-                expect(dot.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+                expect(halo.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+                expect(label.compareDocumentPosition(dot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
             }
         });
 
@@ -597,19 +600,21 @@ describe('XYPad', () => {
             render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
             const puck = partOf('[data-pad-puck]');
             expect([puck.style.left, puck.style.top]).toEqual(['40%', '70%']);
+            const halo = partOf('[data-pad-halo]');
+            expect([halo.style.left, halo.style.top]).toEqual(['40%', '70%']);
             expect(partOf('[data-pad-crosshair="x"]').style.left).toBe('40%');
             expect(partOf('[data-pad-crosshair="y"]').style.top).toBe('70%');
         });
     });
 
     describe('legibility', () => {
-        it('draws both labels over the puck, each on the display ground', () => {
+        it('keeps the puck over both labels, each on the display ground', () => {
             render(<XYPad xValue={0.4} yValue={0.3} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} />);
             expect(padOf()).toHaveClass('daw-screen');
             const puck = partOf('[data-pad-puck]');
             for (const text of ['Cutoff', 'Reso']) {
                 const label = screen.getByText(text);
-                expect(puck.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+                expect(label.compareDocumentPosition(puck)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
                 expect(label).toHaveClass('bg-screen', 'text-screen-label');
             }
         });
@@ -625,6 +630,108 @@ describe('XYPad', () => {
             expect(readout).toHaveTextContent('Cutoff 40%, Reso 30%');
             expect(readout).toHaveClass('sr-only');
             expect(readout.closest('[aria-hidden="true"]')).toBeNull();
+        });
+
+        it('keeps the description out of the reading order', () => {
+            render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
+            expect(screen.getByText('Two knobs set the same values.')).toHaveAttribute('hidden');
+            expect(padOf()).toHaveAccessibleDescription('Two knobs set the same values.');
+        });
+    });
+
+    describe('spoken readout', () => {
+        type LivePadProps = { refuse?: boolean };
+
+        /** A pad whose owner follows the drag, as the panel does, and can refuse the release. */
+        function LivePad({ refuse = false }: LivePadProps) {
+            const [pair, setPair] = useState({ x: 0.4, y: 0.3 });
+            return (
+                <XYPad
+                    xValue={pair.x}
+                    yValue={pair.y}
+                    xLabel="Cutoff"
+                    yLabel="Reso"
+                    {...gestureProps({
+                        onPointerChange: (x, y) => {
+                            setPair({ x, y });
+                            return true;
+                        },
+                        onGestureEnd: async () => {
+                            await Promise.resolve();
+                            if (refuse) {
+                                setPair({ x: 0.4, y: 0.3 });
+                                throw new Error('Refused');
+                            }
+                        },
+                        onGestureCancel: () => setPair({ x: 0.4, y: 0.3 }),
+                    })}
+                />
+            );
+        }
+
+        const RESTING = 'Cutoff 40%, Reso 30%';
+
+        /** Starts a drag to (0.8, 0.9) and returns the readout with a record of every change to it. */
+        function drag(props: LivePadProps = {}) {
+            patchRect(100, 100);
+            render(<LivePad {...props} />);
+            const readout = partOf('[aria-live="polite"]');
+            // The observer's callback drains its queue between awaits, so both ways in are kept.
+            const delivered: MutationRecord[] = [];
+            const observer = new MutationObserver((records) => delivered.push(...records));
+            observer.observe(readout, { characterData: true, childList: true, subtree: true });
+            const changes = () => [...delivered, ...observer.takeRecords()];
+            fireEvent.pointerDown(padOf(), { clientX: 80, clientY: 40, pointerId: 1 });
+            fireEvent.pointerMove(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
+            return { readout, changes };
+        }
+
+        it('is one sentence, read whole', () => {
+            render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
+            const readout = partOf('[aria-live="polite"]');
+            expect(readout.childNodes).toHaveLength(1);
+            expect(readout).toHaveAttribute('aria-atomic', 'true');
+        });
+
+        it('holds still during a drag and changes once at the release', async () => {
+            const { readout, changes } = drag();
+            expect(changes()).toEqual([]);
+            expect(readout.textContent).toBe(RESTING);
+
+            await act(async () => {
+                fireEvent.pointerUp(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
+            });
+
+            expect(changes()).toHaveLength(1);
+            expect(readout.textContent).toBe('Cutoff 80%, Reso 90%');
+        });
+
+        it('says nothing new after a cancelled drag', () => {
+            const { readout, changes } = drag();
+
+            fireEvent.keyDown(padOf(), { key: 'Escape' });
+
+            expect(changes()).toEqual([]);
+            expect(readout.textContent).toBe(RESTING);
+        });
+
+        it('says nothing new after a refused release', async () => {
+            const { readout, changes } = drag({ refuse: true });
+
+            await act(async () => {
+                fireEvent.pointerUp(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
+            });
+
+            expect(changes()).toEqual([]);
+            expect(readout.textContent).toBe(RESTING);
+        });
+
+        it('follows a value changed from outside a drag', () => {
+            const { rerender } = render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
+
+            rerender(<XYPad xValue={0.5} yValue={0.3} {...gestureProps()} />);
+
+            expect(partOf('[aria-live="polite"]').textContent).toBe('X 50%, Y 30%');
         });
     });
 });

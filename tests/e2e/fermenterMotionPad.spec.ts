@@ -60,6 +60,21 @@ async function holdDrag(page: Page, pad: Locator, x: number, y: number): Promise
     await page.mouse.move(to.x, to.y, { steps: 6 });
 }
 
+/** The red, green and blue the screen paints at one point of the page. */
+async function colourAt(page: Page, point: { x: number; y: number }): Promise<number[]> {
+    const png = await page.screenshot({ clip: { x: point.x, y: point.y, width: 1, height: 1 } });
+    return page.evaluate(async (data) => {
+        const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const context = new OffscreenCanvas(1, 1).getContext('2d');
+        if (!context) {
+            throw new Error('Expected a canvas to read the pixel with');
+        }
+        context.drawImage(image, 0, 0);
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    }, png.toString('base64'));
+}
+
 async function expectPair(read: () => Promise<number[] | null>, x: number, y: number): Promise<void> {
     await expect.poll(async () => (await read())?.[0]).toBeCloseTo(x, 1);
     await expect.poll(async () => (await read())?.[1]).toBeCloseTo(y, 1);
@@ -285,6 +300,122 @@ test.describe('Fermenter motion pad', () => {
         // Read after a later write has landed, so a second notice would have arrived by now.
         await expect(page.getByRole('button', { name: 'Notification history, 1 unread' })).toBeVisible();
     });
+
+    for (const look of ['dark', 'light', 'forced colours'] as const) {
+        test(`the dot shows on top of either label in ${look}`, async ({ page }) => {
+            const { pad } = fermenter(page);
+            if (look === 'forced colours') {
+                await page.emulateMedia({ forcedColors: 'active' });
+            }
+            await page.evaluate(
+                (theme) => {
+                    document.documentElement.classList.remove('dark', 'light');
+                    document.documentElement.classList.add(theme);
+                    document.documentElement.dataset.theme = theme;
+                },
+                look === 'light' ? 'light' : 'dark'
+            );
+            const dot = pad.locator('[data-pad-puck]');
+
+            for (const text of ['Motion', 'Bright']) {
+                const label = await pad.getByText(text, { exact: true }).boundingBox();
+                if (!label) {
+                    throw new Error(`Expected the ${text} label to have a box`);
+                }
+                const middle = { x: label.x + label.width / 2, y: label.y + label.height / 2 };
+                await page.mouse.click(middle.x, middle.y);
+                await expect
+                    .poll(async () => {
+                        const box = await dot.boundingBox();
+                        return box && Math.hypot(box.x + 7 - middle.x, box.y + 7 - middle.y) < 1.5;
+                    })
+                    .toBe(true);
+                const fill = await dot.evaluate((element) => getComputedStyle(element).backgroundColor);
+                expect(await colourAt(page, middle)).toEqual(fill.match(/\d+/g)?.slice(0, 3).map(Number));
+            }
+        });
+    }
+
+    for (const short of [
+        { name: 'a 384x400 page', page: { width: 384, height: 400 } },
+        { name: 'a 600x328 page', page: { width: 600, height: 328 } },
+        { name: 'a 600x380 page', page: { width: 600, height: 380 } },
+        { name: 'a 320x160 window', page: null },
+    ]) {
+        test(`in ${short.name} a finger scrolls past the pad beside it`, async ({ page }) => {
+            const { dialog, pad } = fermenter(page);
+            if (short.page) {
+                await page.setViewportSize(short.page);
+            } else {
+                await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
+                await dialog.getByLabel('Resize Fermenter height', { exact: true }).press('Home');
+            }
+            const editor = dialog.getByRole('region', { name: 'Fermenter editor controls', exact: true });
+            await expect.poll(() => editor.evaluate((element) => element.clientHeight)).toBeLessThan(200);
+            const scrolled = () =>
+                editor.evaluate((element) => {
+                    let total = 0;
+                    for (let at: Element | null = element; at; at = at.parentElement) {
+                        total += at.scrollTop;
+                    }
+                    return Math.round(total);
+                });
+            const session = await page.context().newCDPSession(page);
+            /** Puts the pad in view and returns it with the band of it a finger can reach. */
+            const reach = async () => {
+                await pad.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+                const box = await pad.boundingBox();
+                const view = await editor.boundingBox();
+                if (!box || !view) {
+                    throw new Error('Expected the pad and the editor to have boxes');
+                }
+                const top = Math.max(box.y, view.y) + 4;
+                const bottom = Math.min(box.y + box.height, view.y + view.height) - 4;
+                return { box, view, top, bottom };
+            };
+
+            const onPad = await reach();
+            expect(onPad.view.x + onPad.view.width - onPad.box.x - onPad.box.width).toBeGreaterThanOrEqual(32);
+            const before = await readProject(page);
+            const resting = await scrolled();
+            const across = onPad.box.x + onPad.box.width / 4;
+            await swipe(session, { x: across, y: onPad.bottom }, { x: across, y: onPad.top });
+            await touch(session, 'touchEnd');
+            await expect.poll(async () => (await readProject(page)).edits).toBe(before.edits + 1);
+            expect(await scrolled()).toBe(resting);
+
+            const beside = await reach();
+            const from = await scrolled();
+            const strip = beside.box.x + beside.box.width + 16;
+            await swipe(session, { x: strip, y: beside.bottom }, { x: strip, y: beside.top });
+            await touch(session, 'touchEnd');
+            await expect.poll(scrolled).toBeGreaterThan(from);
+        });
+    }
+
+    for (const full of [
+        { window: 1200, pad: 364 },
+        { window: 320, pad: 304 },
+    ]) {
+        test(`a ${full.window}x656 window keeps the pad ${full.pad}px wide`, async ({ page }) => {
+            const { dialog, pad } = fermenter(page);
+            for (const [axis, to] of [
+                ['width', full.window],
+                ['height', 656],
+            ] as const) {
+                const handle = dialog.getByRole('separator', { name: `Resize Fermenter ${axis}` });
+                const box = await dialog.boundingBox();
+                const steps = Math.round((to - (box?.[axis] ?? to)) / 10);
+                const [less, more] = axis === 'width' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+                for (let step = 0; step < Math.abs(steps); step++) {
+                    await handle.press(steps < 0 ? less : more);
+                }
+            }
+
+            await expect.poll(async () => (await pad.boundingBox())?.width).toBe(full.pad);
+            expect((await pad.boundingBox())?.height).toBe(150);
+        });
+    }
 
     test('a finger dragging on the pad moves both knobs and scrolls nothing', async ({ page }) => {
         const { dialog, pad, knobs } = fermenter(page);

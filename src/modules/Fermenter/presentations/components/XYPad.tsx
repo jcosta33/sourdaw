@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useId, useRef } from 'react';
+import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
@@ -107,6 +107,7 @@ export const XYPad = ({
     const settlingRef = useRef(false);
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
     const grabRef = useRef<Grab | null>(null);
+    const [heldSentence, setHeldSentence] = useState<string | null>(null);
     const stopEscapeWatchRef = useRef<(() => void) | null>(null);
     const cancelRef = useRef(onGestureCancel);
 
@@ -131,6 +132,7 @@ export const XYPad = ({
     }
 
     function cancelGesture(): void {
+        setHeldSentence(null);
         endDrag();
         cancelRef.current();
     }
@@ -164,6 +166,7 @@ export const XYPad = ({
             cancelGesture();
             pad.releasePointerCapture(pointerId);
         });
+        setHeldSentence(sentence);
         updateFromPointer(event);
     }
 
@@ -175,6 +178,7 @@ export const XYPad = ({
 
     function releaseSettling(): void {
         settlingRef.current = false;
+        setHeldSentence(null);
     }
 
     function finishGesture(event: React.PointerEvent<HTMLDivElement>): void {
@@ -197,6 +201,7 @@ export const XYPad = ({
         }
     }
 
+    const sentence = `${xLabel} ${Math.round(xValue * 100)}%, ${yLabel} ${Math.round(yValue * 100)}%`;
     const puckLeft = `${xValue * 100}%`;
     const puckTop = `${(1 - yValue) * 100}%`;
 
@@ -243,20 +248,27 @@ export const XYPad = ({
                     className="absolute inset-x-0 h-px bg-accent-lavender/30 forced-colors:bg-[CanvasText]"
                     style={{ top: puckTop }}
                 />
+                {/* The dot comes in two layers: its halo under the labels, so they stay readable through it, and
+                    the dot itself over them, so it can be found wherever it stands. */}
                 <div
-                    data-pad-puck
-                    className="absolute -mt-[7px] -ml-[7px] size-3.5 rounded-full bg-accent-lavender shadow-[0_0_16px_3px] shadow-accent-lavender/35 forced-colors:bg-[CanvasText] [:root.light_&]:shadow-none"
+                    data-pad-halo
+                    className="absolute -mt-[7px] -ml-[7px] size-3.5 rounded-full shadow-[0_0_16px_3px] shadow-accent-lavender/35 [:root.light_&]:shadow-none"
                     style={{ left: puckLeft, top: puckTop }}
                 />
-                {/* Drawn after the puck, on the display's own ground, so they stay readable over it. */}
                 <span className={`${LABEL_CLASS} top-[7px] left-2.5`}>{yLabel}</span>
                 <span className={`${LABEL_CLASS} right-2.5 bottom-[7px]`}>{xLabel}</span>
+                <div
+                    data-pad-puck
+                    className="absolute -mt-[7px] -ml-[7px] size-3.5 rounded-full bg-accent-lavender forced-colors:bg-[CanvasText]"
+                    style={{ left: puckLeft, top: puckTop }}
+                />
             </div>
-            <span id={descriptionId} className="sr-only">
+            <span id={descriptionId} hidden>
                 {description}
             </span>
-            <span className="sr-only" aria-live="polite">
-                {xLabel} {Math.round(xValue * 100)}%, {yLabel} {Math.round(yValue * 100)}%
+            {/* One text node, read whole. It keeps its words while a drag is live, so a drag is spoken once. */}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+                {heldSentence ?? sentence}
             </span>
         </div>
     );

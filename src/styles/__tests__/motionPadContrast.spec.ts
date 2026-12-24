@@ -31,6 +31,7 @@ function classesAfter(marker: RegExp): string[] {
 
 const displayClasses = classesAfter(/role="group"[\s\S]*?className=\{cn\(\s*'/u);
 const dotClasses = classesAfter(/data-pad-puck\s+className="/u);
+const haloClasses = classesAfter(/data-pad-halo\s+className="/u);
 const crosshairClasses = (['x', 'y'] as const).map((axis) =>
     classesAfter(new RegExp(`data-pad-crosshair="${axis}"\\s+className="`, 'u'))
 );
@@ -74,9 +75,9 @@ function forcedFill(classes: readonly string[]): string | undefined {
     );
 }
 
-/** Whether the dot's classes, compiled, leave it a shadow in one theme. */
+/** Whether the halo's classes, compiled, leave it a shadow in one theme. */
 function dotCastsHalo(theme: Theme): boolean {
-    const shadow = declared(dotClasses, '--tw-shadow', theme);
+    const shadow = declared(haloClasses, '--tw-shadow', theme);
     return shadow !== undefined && shadow !== '0 0 #0000';
 }
 
