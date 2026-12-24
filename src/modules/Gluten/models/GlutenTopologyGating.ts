@@ -190,7 +190,7 @@ export const GLUTEN_TOPOLOGY_GAPS: readonly GlutenTopologyGap[] = [
                 layer: 'set-param',
                 // The modelled T4 cell takes its ratio from the excess over the threshold (`ratio_for_excess`):
                 // from 3:1 toward 6:1, or toward 10:1 in Limit. An LA-2A has no ratio control either.
-                note: () => 'Opto sets its own ratio, about 3:1 to 6:1, or 10:1 in Limit.',
+                note: () => 'Opto sets its own ratio, about 3:1 to 6:1, or up to 10:1 in Limit.',
                 ending: 'to set it yourself',
             },
             {

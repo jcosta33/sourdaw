@@ -1,5 +1,6 @@
 /**
  * Which states of a control stay visible: on and off under forced colours, and held and on over hover.
+ * The grooves that part a surface stay visible under forced colours too.
  *
  * Both depend on what Tailwind emits for a utility under a variant, so this compiles `main.css` with the
  * installed Tailwind and reads the rules.
@@ -53,6 +54,8 @@ const css = compiler.build([
     ...focusOutlines,
     'daw-knob-cap',
     'daw-brass',
+    'daw-groove-x',
+    'daw-groove-y',
 ]);
 
 function positionOf(className: string): number {
@@ -109,6 +112,11 @@ describe('control states', () => {
     // The foot is absolutely positioned, so the chosen row must be its containing block under forced colours.
     it('makes the chosen row the containing block of its foot under forced colours', () => {
         expect(css).toMatch(/@media \(forced-colors: active\) \{\s*\.daw-forced-on \{\s*position: relative;/u);
+    });
+
+    // A groove is drawn by its gradient alone, in colours that can match the forced Canvas.
+    it.each(['daw-groove-x', 'daw-groove-y'])('draws %s as a CanvasText line under forced colours', (className) => {
+        expect(ruleOf(className)).toMatch(/@media \(forced-colors: active\) \{\s*background: CanvasText;\s*\}/u);
     });
 
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {

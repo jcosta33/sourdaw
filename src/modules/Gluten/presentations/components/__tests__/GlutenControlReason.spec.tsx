@@ -91,6 +91,38 @@ describe('GlutenControlReason', () => {
         await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     });
 
+    /** A tap that moves no focus: on the printed name, or on the knob that already has it. */
+    function tapWithoutFocus(target: Element): void {
+        const finger = { pointerType: 'touch', pointerId: 1 };
+        fireEvent.pointerDown(target, finger);
+        fireEvent.pointerUp(target, finger);
+        fireEvent.pointerLeave(target, finger);
+        fireEvent.mouseDown(target);
+        fireEvent.mouseUp(target);
+        fireEvent.click(target);
+    }
+
+    it('opens on a tap of the printed name, which gives nothing the focus', async () => {
+        renderKnob(REASON);
+
+        tapWithoutFocus(screen.getByText('Knee'));
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    it('is open after a second tap on the knob that already has the focus', async () => {
+        renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        tap(knee);
+        await screen.findByRole('tooltip');
+        // The layer that closes it on a press starts listening a task after it opens.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        tapWithoutFocus(knee);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
     it('stays closed for a mouse click', async () => {
         renderKnob(REASON);
         const knee = screen.getByRole('slider', { name: 'Knee' });
