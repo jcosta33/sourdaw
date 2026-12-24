@@ -22,7 +22,14 @@ describe('a Toaster pattern step under forced colours', () => {
     });
 
     it('gives the playing column a thicker edge, on steps that are on and off', () => {
+        // With no `content` there is no box to take the border.
+        expect(forced('.toaster-step[data-current]::after').get('content')).toBe("''");
         expect(forced('.toaster-step[data-current]::after').get('border')).toBe('2px solid Highlight');
+    });
+
+    // The step keeps its colours from the browser, so its shadows stay unless a rule takes them off.
+    it('takes the hole and the playing edge off a step that is off', () => {
+        expect(forced(".toaster-step[aria-checked='false']").get('box-shadow')).toBe('none');
     });
 
     it("fills the chosen pad's row name", () => {
