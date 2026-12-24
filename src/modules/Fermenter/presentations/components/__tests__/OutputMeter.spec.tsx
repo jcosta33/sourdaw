@@ -84,8 +84,8 @@ describe('OutputMeter', () => {
     });
 
     it('clamps an over-range peak to a full bar and the top of the range', async () => {
-        // peak 4 → dB ≈ 12 → percent clamps to 1 → full width.
-        await setPeaks(4.0, 4.0);
+        // peak 2 → dB ≈ 6.02 → percent clamps to 1 → full width.
+        await setPeaks(2.0, 2.0);
         render(<OutputMeter deviceId={DEVICE} />);
 
         expect(fillPercent('Left')).toBe(100);
