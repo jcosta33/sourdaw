@@ -87,6 +87,46 @@ describe('tinted marker cloth', () => {
     );
 });
 
+/** The token the dark theme's pole resolves to: its own ground, with none of the flag's ink over it. */
+const poleTokens = (tint: string | null): { share: string; ground: string } => {
+    const { unmount } = renderFlag(tint);
+    const classes = screen.getByTestId('marker-pole').className;
+    const [, share, ground] =
+        /bg-\[color-mix\(in_oklab,var\(--[\w-]+\)_var\((--[\w-]+)\),var\((--[\w-]+)\)\)\]/.exec(classes) ?? [];
+    unmount();
+    if (!share || !ground) {
+        throw new Error(`no pole mix in ${classes}`);
+    }
+    return { share, ground };
+};
+
+describe('the marker flag’s strength in the dark theme', () => {
+    it('keeps the most quiet tinted cloth close above 3:1', () => {
+        const worst = Math.min(...MARKER_COLOR_PRESETS.map((preset) => clothContrast('dark', preset)));
+
+        expect(worst).toBeLessThanOrEqual(3.1);
+    });
+
+    it('leaves the light theme’s cloth on the section line’s mix', () => {
+        expect(readThemeToken('light', inkTokens().mixToken)).toBe(
+            readThemeToken('light', '--timeline-section-line-mix')
+        );
+    });
+
+    it.each([null, MARKER_COLOR_PRESETS[1]])('stands a pole of tint %s at the ruler’s bar line', (tint) => {
+        const { share, ground } = poleTokens(tint);
+
+        expect(readThemeToken('dark', share)).toBe('0%');
+        expect(readThemeToken('dark', ground)).toBe(readThemeToken('dark', '--color-timeline-ruler-bar'));
+        expect(readThemeToken('light', share)).toBe('40%');
+        expect(readThemeToken('light', ground)).toBe('transparent');
+    });
+
+    it.each(THEMES)('writes a marker’s name at 4.5:1 or more in %s', (theme) => {
+        expect(onGround(theme, readThemeToken(theme, '--color-text-secondary'))).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
 describe('a default flag on the ruler', () => {
     it.each(THEMES)('has a cloth that reaches 3:1 against the ground in %s', (theme) => {
         expect(onGround(theme, readThemeToken(theme, neutralClothToken()))).toBeGreaterThanOrEqual(MINIMUM);

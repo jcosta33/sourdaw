@@ -12,7 +12,13 @@ const HIT_LEFT_OF_POLE = 1;
 
 /** A chosen colour, mixed toward the line token as a section's top line is, so it reads on the ground. */
 const TINT_INK_CLASS =
-    '[--flag-ink:color-mix(in_oklab,var(--signal)_var(--timeline-section-line-mix),var(--color-timeline-section-line))]';
+    '[--flag-ink:color-mix(in_oklab,var(--signal)_var(--timeline-flag-cloth-mix),var(--color-timeline-section-line))]';
+
+/** The pole: the theme says how much of the flag's ink it carries over its ground. */
+const NEUTRAL_POLE_CLASS =
+    'bg-[color-mix(in_oklab,var(--color-text-secondary)_var(--timeline-flag-pole-share),var(--color-timeline-flag-pole-ground))]';
+const TINTED_POLE_CLASS =
+    'bg-[color-mix(in_oklab,var(--flag-ink)_var(--timeline-flag-pole-share),var(--color-timeline-flag-pole-ground))]';
 
 type RulerMarkerFlagProps = Omit<ComponentProps<'button'>, 'type' | 'className' | 'style' | 'children'> & {
     flag: RulerFlag;
@@ -31,9 +37,7 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
                 data-testid="marker-pole"
                 className={cn(
                     'absolute bottom-0 top-[7px] forced-colors:bg-[CanvasText]',
-                    flag.tint === null
-                        ? 'bg-text-secondary/40'
-                        : 'bg-[color-mix(in_oklab,var(--flag-ink)_40%,transparent)]'
+                    flag.tint === null ? NEUTRAL_POLE_CLASS : TINTED_POLE_CLASS
                 )}
                 style={{ left: flag.poleX, width: RULER_POLE_WIDTH }}
             />
@@ -42,7 +46,7 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
                 type="button"
                 className={cn(
                     'pointer-events-auto absolute top-1.5 block h-4 cursor-grab rounded-micro p-0 outline-hidden',
-                    'focus-visible:ring-1 focus-visible:ring-border-focus active:cursor-grabbing',
+                    'focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing',
                     flag.tint === null ? 'text-text-secondary' : 'text-[color:var(--flag-ink)]'
                 )}
                 style={{ left: hitLeft, width: HIT_WIDTH }}

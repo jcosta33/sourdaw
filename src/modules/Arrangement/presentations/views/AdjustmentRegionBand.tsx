@@ -116,7 +116,8 @@ export const AdjustmentRegionBand = ({
 };
 
 const EDGE_CLASS = cn(
-    'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-text-primary/40',
+    'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-timeline-edge-grip',
+    'hover:bg-timeline-edge-grip-pointed focus-visible:bg-timeline-edge-grip-pointed',
     'focus-visible:outline-hidden focus-visible:-outline-offset-2',
     'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
 );
@@ -181,6 +182,10 @@ type FadeTrianglesProps = {
 };
 
 const FADE_HANDLE_SIZE = 8;
+const FADE_GRIP_CLASS = cn(
+    'absolute top-0 cursor-col-resize bg-timeline-fade-grip',
+    'hover:bg-timeline-fade-grip-pointed focus-visible:bg-timeline-fade-grip-pointed'
+);
 
 /** The region's fades as drawn, a fade drag preview's while one is live on it. */
 const readLiveFade = (
@@ -239,7 +244,7 @@ const FadeTriangles = ({
                 aria-label="Fade in"
                 aria-valuenow={liveFade.fadeInBeats}
                 tabIndex={-1}
-                className={cn('absolute top-0 cursor-col-resize bg-text-primary/80', gripClass)}
+                className={cn(FADE_GRIP_CLASS, gripClass)}
                 style={{
                     left: Math.max(0, fadeInPx - FADE_HANDLE_SIZE / 2),
                     width: FADE_HANDLE_SIZE,
@@ -255,7 +260,7 @@ const FadeTriangles = ({
                 aria-label="Fade out"
                 aria-valuenow={liveFade.fadeOutBeats}
                 tabIndex={-1}
-                className={cn('absolute top-0 cursor-col-resize bg-text-primary/80', gripClass)}
+                className={cn(FADE_GRIP_CLASS, gripClass)}
                 style={{
                     right: Math.max(0, fadeOutPx - FADE_HANDLE_SIZE / 2),
                     width: FADE_HANDLE_SIZE,

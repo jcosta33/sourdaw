@@ -710,6 +710,12 @@ describe('TimelineClipNavigator', () => {
         expect(timelineViewStore.value).toMatchObject({ scrollX: 300, scrollY: 320 });
     });
 
+    it('rings the focused result list with the shared 1px focus line', () => {
+        const listbox = openNavigator();
+
+        expect(listbox).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
+    });
+
     it('retargets a filtered active descendant after deletion and undo restoration', () => {
         const first = clip('first', 'voice', 0, 'Keep A');
         const second = clip('second', 'voice', 4, 'Keep B');

@@ -1,7 +1,7 @@
 /** The strokes and fills of the overview strip that both of its heights share. */
 
 import { resolveToken } from '#/utils/UI/resolveToken';
-import { liftSignalColor } from '#/utils/UI/signalInk';
+import { liftSignalColor, mixOklab, parseCssColor } from '#/utils/UI/signalInk';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { getTimelineOverviewFrame, getTimelineOverviewX, type TimelineOverviewScale } from './timelineOverviewGeometry';
@@ -70,6 +70,33 @@ export function drawViewLine(
     ctx.strokeStyle = resolveToken(isBright ? bright : rest, UNSTYLED_TOKEN_COLOR);
     ctx.lineWidth = 1;
     ctx.strokeRect(left + 0.5, 0.5, width - 1, stripHeight - 1);
+}
+
+/** A lifted colour as the theme fills a clip with it: with its share of the text colour mixed in. */
+export function createClipInk(): (lifted: string) => string {
+    const { ink, inkShare } = TIMELINE_OVERVIEW_PAINT.clip;
+    const share = Number.parseFloat(resolveToken(inkShare, '0%')) / 100;
+    const inkColor = parseCssColor(resolveToken(ink, UNSTYLED_TOKEN_COLOR));
+    if (share === 0 || !inkColor) {
+        return (lifted) => lifted;
+    }
+
+    const inked = new Map<string, string>();
+    return (lifted) => {
+        const known = inked.get(lifted);
+        if (known !== undefined) {
+            return known;
+        }
+        const color = parseCssColor(lifted);
+        if (!color) {
+            return lifted;
+        }
+        const [red, green, blue, alpha] = mixOklab(inkColor, share, color);
+        const channels = [red, green, blue].map((channel) => Math.round(channel * 255)).join(', ');
+        const next = `rgba(${channels}, ${String(alpha)})`;
+        inked.set(lifted, next);
+        return next;
+    };
 }
 
 /** Lifts each distinct colour once, however many clips carry it. */

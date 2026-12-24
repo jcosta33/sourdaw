@@ -31,7 +31,7 @@ const placeWidenedNameField = (left: number, width: number, viewWidth: number): 
  */
 const SECTION_BUTTON_CLASS = cn(
     'absolute inset-0 flex cursor-[inherit] items-start border-0 bg-transparent p-0 text-left',
-    'outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus',
+    'outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
     'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2',
     FORCED_EDGE_CLASS_NAME
 );

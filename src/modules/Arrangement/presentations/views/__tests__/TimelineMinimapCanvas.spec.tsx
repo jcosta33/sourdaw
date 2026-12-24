@@ -322,6 +322,12 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             }
         });
 
+        it('rings the focused strip in the focus colour at full strength', () => {
+            render(<TimelineMinimap height={29} />);
+
+            expect(screen.getByTestId('timeline-minimap-focus-outline')).toHaveClass('ring-1', 'ring-ring');
+        });
+
         it.each([18, 64])('is bright while the pointer is over the strip, %spx high', (height) => {
             render(<TimelineMinimap height={height} />);
             expect(lastLine()).toBe('#111111');

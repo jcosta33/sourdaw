@@ -583,6 +583,16 @@ describe('AppShell', () => {
         expect(screen.getByTestId('sidebar')).toBeInTheDocument();
     });
 
+    it('draws the shared outline round the focused main area instead of the browser’s', () => {
+        render(<AppShell>Content</AppShell>);
+
+        expect(screen.getByRole('main')).toHaveClass(
+            'focus-visible:outline-1',
+            'focus-visible:-outline-offset-1',
+            'focus-visible:outline-ring'
+        );
+    });
+
     describe('Preferences open requests', () => {
         const emitOpenPreferences = (payload: { section: 'midi' } | undefined): void => {
             const subscription = mockWorkspaceEventBus.on.mock.calls.find(

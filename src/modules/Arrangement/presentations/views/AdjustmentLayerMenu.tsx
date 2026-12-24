@@ -1,11 +1,13 @@
 import { type ReactElement, type RefObject } from 'react';
 
-import { Plus, Power, Settings2, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Power, Settings2, Trash2 } from 'lucide-react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Slider } from '#/components/ui/slider';
 import { captureGestureBeat } from '#/modules/Transport/stores';
+import { cn } from '#/utils/Styles/cn';
+import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
 import type { AdjustmentLayer, AdjustmentRegion } from '../../stores/adjustmentLayer';
 
@@ -78,6 +80,7 @@ const LayerItems = ({ layer, actions, onClose, addRegion }: LayerItemsProps): Re
             <DawMenuMutedRow className="px-2">{layer.name}</DawMenuMutedRow>
             <ToggleLayerItem {...shared} />
             <DawMenuButton
+                leadingContent={<Pencil className="size-2.5" />}
                 onClick={() => {
                     actions.editParameters(layer.id);
                     onClose();
@@ -125,6 +128,7 @@ const RegionItems = ({ layer, region, actions, onClose }: RegionItemsProps): Rea
                 Region: {region.startBeat.toFixed(1)}–{region.endBeat.toFixed(1)}
             </DawMenuMutedRow>
             <DawMenuButton
+                leadingContent={<Pencil className="size-2.5" />}
                 onClick={() => {
                     actions.editParameters(layer.id);
                     onClose();
@@ -165,7 +169,7 @@ export const AdjustmentLayerMenu = ({ menu, menuRef, actions, onClose }: Adjustm
         y={menu.y}
         onClose={onClose}
         data-testid="adjustment-layer-context-menu"
-        className="min-w-[180px] p-1"
+        className={cn('min-w-[180px] p-1', SURFACE_FOCUS_CLASS_NAME)}
         role="menu"
     >
         {menu.kind === 'layer' ? (

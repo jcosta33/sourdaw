@@ -5,6 +5,8 @@ import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/d
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Row } from '#/components/layout';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
+import { cn } from '#/utils/Styles/cn';
+import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { MARKER_COLOR_PRESETS } from '../../models/ColorPalette';
@@ -73,7 +75,7 @@ export const RulerMarkerMenu = ({
                 event.preventDefault();
                 event.stopPropagation();
             }}
-            className="min-w-[140px] p-1"
+            className={cn('min-w-[140px] p-1', SURFACE_FOCUS_CLASS_NAME)}
             role="menu"
         >
             {menu.kind === 'add' ? (

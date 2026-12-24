@@ -51,6 +51,34 @@ describe.each(THEMES)('the overview frame in the %s theme', (theme) => {
     });
 });
 
+describe('the overview frame’s strength in the dark theme', () => {
+    const { ground, shape, frame } = TIMELINE_OVERVIEW_PAINT;
+    const groundColor = readThemeToken('dark', ground);
+    const insideColor = readThemeToken('dark', frame.ground);
+    const shapeToken = readThemeToken('dark', shape.token);
+    const unders = [
+        groundColor,
+        insideColor,
+        mix(shapeToken, groundColor, shape.alpha),
+        mix(shapeToken, insideColor, shape.alpha),
+    ];
+
+    it.each([frame.rest, frame.bright])('stands %s no more than 3.25:1 from its hardest ground', (token) => {
+        const line = readThemeToken('dark', token);
+
+        expect(Math.min(...unders.map((under) => contrastRatio(line, under)))).toBeLessThanOrEqual(3.25);
+    });
+
+    it('shows the same line under the pointer as at rest', () => {
+        expect(readThemeToken('dark', frame.bright)).toBe(readThemeToken('dark', frame.rest));
+    });
+
+    it('keeps the light theme’s two lines', () => {
+        expect(readThemeToken('light', frame.rest)).toBe(readThemeToken('light', '--color-choice-idle'));
+        expect(readThemeToken('light', frame.bright)).toBe(readThemeToken('light', '--color-text-secondary'));
+    });
+});
+
 /** Every colour a track or a clip ships with; an empty clip option inherits its track's. */
 const SHIPPED_COLORS = [...new Set([...TRACK_COLOR_PALETTE, ...CLIP_COLOR_OPTIONS.filter(Boolean)])];
 

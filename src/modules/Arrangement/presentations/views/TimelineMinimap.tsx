@@ -20,6 +20,7 @@ import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import {
+    createClipInk,
     createSignalColorLifter,
     drawShape,
     drawViewGround,
@@ -202,7 +203,8 @@ export const TimelineMinimap = ({
         const laneStep = trackCount > 0 ? drawableHeight / trackCount : drawableHeight;
 
         if (trackCount > 0) {
-            ctx.globalAlpha = TIMELINE_OVERVIEW_PAINT.clip.alpha;
+            ctx.globalAlpha = Number.parseFloat(resolveToken(TIMELINE_OVERVIEW_PAINT.clip.alpha, '0.8'));
+            const clipInk = createClipInk();
             for (let index = 0; index < tracks.length; index++) {
                 const track = tracks[index]!;
                 const y = contentTop + index * laneStep;
@@ -212,7 +214,7 @@ export const TimelineMinimap = ({
                 for (const clip of track.clips) {
                     const x = clip.startBeat * beatsToPixels;
                     const w = Math.max(1, (clip.endBeat - clip.startBeat) * beatsToPixels);
-                    ctx.fillStyle = signalColors.lift(clip.color || track.color || 'oklch(0.40 0.08 250)');
+                    ctx.fillStyle = clipInk(signalColors.lift(clip.color || track.color || 'oklch(0.40 0.08 250)'));
 
                     if (w > 3 && clipHeight > 2) {
                         ctx.beginPath();
@@ -361,7 +363,7 @@ export const TimelineMinimap = ({
                 <span
                     aria-hidden="true"
                     data-testid="timeline-minimap-focus-outline"
-                    className="pointer-events-none absolute inset-0 hidden ring-1 ring-inset ring-border-focus group-focus-visible:block"
+                    className="pointer-events-none absolute inset-0 hidden ring-1 ring-inset ring-ring group-focus-visible:block"
                 />
             </TimelineChromeSurface>
             <span id={sectionDescriptionId} className="sr-only">

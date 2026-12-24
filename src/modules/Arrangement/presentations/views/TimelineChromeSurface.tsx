@@ -1,6 +1,7 @@
 import { type ComponentPropsWithRef, type ReactElement, type ReactNode } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
 type TimelineChromeSurfaceProps = ComponentPropsWithRef<'div'> & {
     tone: 'subtle' | 'slot';
@@ -18,7 +19,15 @@ export const TimelineChromeSurface = ({
     children,
     ...props
 }: TimelineChromeSurfaceProps): ReactElement => (
-    <div className={cn('relative w-full shrink-0 overflow-hidden', TONE_CLASS_NAMES[tone], className)} {...props}>
+    <div
+        className={cn(
+            'relative w-full shrink-0 overflow-hidden',
+            SURFACE_FOCUS_CLASS_NAME,
+            TONE_CLASS_NAMES[tone],
+            className
+        )}
+        {...props}
+    >
         {children}
     </div>
 );
