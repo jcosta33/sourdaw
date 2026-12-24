@@ -714,7 +714,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 as="section"
                 aria-label="Fermenter editor controls"
                 tabIndex={0}
-                className="@container/editor relative flex flex-1 scroll-py-0.5 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring"
+                // Measured both ways: the content places itself by the width, and the pad by a low height.
+                className="[container:editor/size] relative flex flex-1 scroll-py-0.5 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring"
             >
                 <div className="device-window-content flex min-w-0 shrink-0 grow flex-col">
                     {/* In a narrow window the readouts scroll away with the content rather than take a fixed row. */}
@@ -798,19 +799,23 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                         <Stack as="aside" aria-label="Macro rig" gap={2} className="min-w-0">
                             <h3 className="sr-only">Macro rig</h3>
                             <Stack gap={2.5}>
-                                <XYPad
-                                    name="Motion and Bright pad"
-                                    description="Pointer control. The Brightness and Motion knobs set the same values."
-                                    key={`${deviceId}:${patchOwner}`}
-                                    xValue={macroGesture.macros[0]}
-                                    yValue={macroGesture.macros[1]}
-                                    xLabel="Bright"
-                                    yLabel="Motion"
-                                    onGestureStart={macroGesture.start}
-                                    onPointerChange={macroGesture.move}
-                                    onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
-                                    onGestureCancel={macroGesture.cancel}
-                                />
+                                {/* The pad holds every swipe that starts on it, so an editor lower than the pad keeps
+                                    a strip beside it for a finger to scroll by. */}
+                                <div className="[@container_editor_(height<200px)]:pr-8">
+                                    <XYPad
+                                        name="Motion and Bright pad"
+                                        description="Pointer control. The Brightness and Motion knobs set the same values."
+                                        key={`${deviceId}:${patchOwner}`}
+                                        xValue={macroGesture.macros[0]}
+                                        yValue={macroGesture.macros[1]}
+                                        xLabel="Bright"
+                                        yLabel="Motion"
+                                        onGestureStart={macroGesture.start}
+                                        onPointerChange={macroGesture.move}
+                                        onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
+                                        onGestureCancel={macroGesture.cancel}
+                                    />
+                                </div>
                                 <MacroStrip
                                     compact
                                     values={macroGesture.macros}
