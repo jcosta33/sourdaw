@@ -89,6 +89,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--timeline-clip-edge-weight', darkValue: '58%', lightValue: '70%' },
     { name: '--color-clip-mark', darkValue: '#d8c8b0', lightValue: '#3d322a' },
     { name: '--color-clip-ring', darkValue: '#a87b34', lightValue: '#5a2c12' },
+    { name: '--timeline-clip-handle-alpha', darkValue: '100%', lightValue: '80%' },
     { name: '--timeline-take-source', darkValue: 'track', lightValue: 'ink' },
     { name: '--color-clip-name', darkValue: '#f4ebdf', lightValue: 'var(--color-text-primary)' },
     { name: '--color-playhead', darkValue: '#f6d3a0', lightValue: '#5a2c12' },
