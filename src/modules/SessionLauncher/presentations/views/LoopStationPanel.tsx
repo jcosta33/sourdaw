@@ -408,9 +408,7 @@ export const LoopStationPanel = (): ReactElement => {
                             variant={loopState.syncToTransport ? 'secondary' : 'ghost'}
                             aria-pressed={loopState.syncToTransport}
                             size="xs"
-                            aria-label={
-                                loopState.syncToTransport ? 'Disable sync to transport' : 'Enable sync to transport'
-                            }
+                            aria-label="Sync to transport"
                             onClick={toggleSync}
                         >
                             {loopState.syncToTransport ? <Link2 className="size-3" /> : <Unlink className="size-3" />}
@@ -421,7 +419,7 @@ export const LoopStationPanel = (): ReactElement => {
                             aria-pressed={loopState.armed}
                             size="xs"
                             className={loopState.armed ? 'text-[var(--color-state-record)]' : ''}
-                            aria-label={loopState.armed ? 'Disarm loop station' : 'Arm loop station'}
+                            aria-label="Arm loop station"
                             onClick={toggleArm}
                         >
                             {loopState.armed ? <Unlock className="size-3" /> : <Lock className="size-3" />}

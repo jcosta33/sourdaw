@@ -254,10 +254,7 @@ describe('LoopStationPanel', () => {
 
     it('announces whether Sync and Arm are on', () => {
         renderPanel();
-        expect(screen.getByRole('button', { name: 'Disable sync to transport' })).toHaveAttribute(
-            'aria-pressed',
-            'true'
-        );
+        expect(screen.getByRole('button', { name: 'Sync to transport' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Arm loop station' })).toHaveAttribute('aria-pressed', 'false');
     });
 
@@ -265,11 +262,8 @@ describe('LoopStationPanel', () => {
         mocks.loopState.armed = true;
         mocks.loopState.syncToTransport = false;
         renderPanel();
-        expect(screen.getByRole('button', { name: 'Enable sync to transport' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
-        expect(screen.getByRole('button', { name: 'Disarm loop station' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Sync to transport' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Arm loop station' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('dispatches Record only for an armed audio track', () => {
