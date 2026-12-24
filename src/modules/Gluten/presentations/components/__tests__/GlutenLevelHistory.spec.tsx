@@ -143,6 +143,17 @@ describe('GlutenLevelHistory', () => {
         expect(slow[3]).toMatch(/^M417\.0 /u);
     });
 
+    it('draws readings a screen frame or a few apart as one stretch', () => {
+        const { container } = render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
+
+        tick(0, HIT);
+        for (const afterMs of [17, 33, 17, 80, 33]) {
+            tick(afterMs, HIT);
+        }
+
+        expect(drawn(container, 'reduction-line').match(/M/gu)).toHaveLength(1);
+    });
+
     it('leaves a gap in the readings empty', () => {
         const { container } = render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
 

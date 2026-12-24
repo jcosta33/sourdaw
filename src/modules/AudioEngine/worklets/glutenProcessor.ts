@@ -252,16 +252,16 @@ class GlutenProcessor extends AudioWorkletProcessor {
         }
     }
 
-    /**
-     * Nothing feeds the device, so no block will be metered until something does. Without this the
-     * panel would keep the last block's levels. Latency still holds, so its slot is left alone.
-     */
     _resetHeldLevels(): void {
         this._heldInputDb = SILENCE_DB;
         this._heldOutputDb = SILENCE_DB;
         this._heldGrDb = 0;
     }
 
+    /**
+     * Nothing feeds the device, so no block will be metered until something does. Without this the
+     * panel would keep the last block's levels. Latency still holds, so its slot is left alone.
+     */
     _publishSilentReading(): void {
         if (!this._owesSilentReading || !this._sabView) {
             return;

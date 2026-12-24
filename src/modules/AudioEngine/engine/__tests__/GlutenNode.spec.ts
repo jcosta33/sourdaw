@@ -174,11 +174,14 @@ describe('createGlutenNode', () => {
         view[GLUTEN_IDX.crest] = 6;
         view[GLUTEN_IDX.phaseCorr] = 1;
         view[GLUTEN_IDX.latency] = 64;
+        const seqView = new Int32Array(32);
+        // Two steps of the counter: one finished publish, without which nothing is handed on.
+        seqView[31] = 2;
         vi.mocked(telemetryAllocator.allocateSlot).mockReturnValue({
             sab: {} as SharedArrayBuffer,
             byteOffset: 0,
             view,
-            seqView: new Int32Array(32),
+            seqView,
         });
         const rafCallbacks: FrameRequestCallback[] = [];
         vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
@@ -194,6 +197,83 @@ describe('createGlutenNode', () => {
 
         expect(cb).toHaveBeenCalledTimes(1);
         expect(cb).toHaveBeenCalledWith({ grDb: -4.5, inputDb: -8, outputDb: -3, crest: 6, phaseCorr: 1, latency: 64 });
+    });
+
+    describe('meter readings', () => {
+        /** A node over a slot as the allocator hands it out, and the worklet's side of it. */
+        async function polledNode() {
+            const { telemetryAllocator, GLUTEN_IDX, TELEMETRY_SEQ_IDX } = await import('../telemetryAllocator');
+            const view = new Float32Array(32);
+            const seqView = new Int32Array(32);
+            vi.mocked(telemetryAllocator.allocateSlot).mockReturnValue({
+                sab: {} as SharedArrayBuffer,
+                byteOffset: 0,
+                view,
+                seqView,
+            });
+            let frames: FrameRequestCallback[] = [];
+            vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+            vi.stubGlobal('cancelAnimationFrame', vi.fn());
+
+            const node = await createGlutenNode(makeCtx());
+            const readings = vi.fn();
+            node.onMeterData(readings);
+
+            const frame = (): void => {
+                const due = frames;
+                frames = [];
+                for (const callback of due) {
+                    callback(0);
+                }
+            };
+            const publish = (inputDb: number): void => {
+                Atomics.add(seqView, TELEMETRY_SEQ_IDX, 1);
+                view[GLUTEN_IDX.inputDb] = inputDb;
+                Atomics.add(seqView, TELEMETRY_SEQ_IDX, 1);
+            };
+            const beginPublish = (): void => {
+                Atomics.add(seqView, TELEMETRY_SEQ_IDX, 1);
+            };
+            const heard = (): unknown[] => readings.mock.calls.map(([data]) => (data as { inputDb: number }).inputDb);
+
+            return { frame, publish, beginPublish, heard };
+        }
+
+        it('hands on nothing before the first publish', async () => {
+            const { frame, heard } = await polledNode();
+
+            frame();
+            frame();
+
+            expect(heard()).toEqual([]);
+        });
+
+        it('hands on each publish once, however many frames read it', async () => {
+            const { frame, publish, heard } = await polledNode();
+
+            publish(-12);
+            frame();
+            frame();
+            expect(heard()).toEqual([-12]);
+
+            // The same levels published again are a new reading, so a steady signal keeps arriving.
+            publish(-12);
+            frame();
+            publish(-6);
+            frame();
+            expect(heard()).toEqual([-12, -12, -6]);
+        });
+
+        it('hands on nothing while a publish is under way', async () => {
+            const { frame, publish, beginPublish, heard } = await polledNode();
+            publish(-12);
+            frame();
+
+            beginPublish();
+            frame();
+
+            expect(heard()).toEqual([-12]);
+        });
     });
 
     it('should invoke the latency callback when the worklet posts a latency-changed message', async () => {
