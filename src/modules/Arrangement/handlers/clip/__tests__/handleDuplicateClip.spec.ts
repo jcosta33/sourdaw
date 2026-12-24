@@ -113,10 +113,13 @@ describe('handleDuplicateClip', () => {
             locked: false,
             muted: false,
         };
-        mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: 't1', clips: [duplicatedClip] }],
-            selectedTrackId: 't1',
-            ghostClips: [],
+        mocks.duplicateClip.mockImplementationOnce(() => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [{ id: 't1', clips: [duplicatedClip] }],
+                selectedTrackId: 't1',
+                ghostClips: [],
+            });
+            return true;
         });
         const action = {
             type: 'duplicateClip' as const,
