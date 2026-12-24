@@ -323,9 +323,10 @@ function buildRenderableStripCommand(input: {
         input;
     const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
     const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
-    const level = composition
-        ? composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition)
-        : { gain: track.gain, pan: track.pan };
+    let level = { gain: track.gain, pan: track.pan };
+    if (composition) {
+        level = composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition);
+    }
     const state: {
         gain: number;
         pan: number;

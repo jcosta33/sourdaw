@@ -288,31 +288,13 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
 
     const busStripIds = new Set(stripTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const durationSeconds = Math.max(0, regionEndSeconds - regionStartSeconds);
-    const laneById = new Map<string, AutomationLane>();
-    for (const lane of lanes) {
-        laneById.set(lane.id, lane);
-    }
-
+    const laneById = new Map(lanes.map((lane) => [lane.id, lane]));
     const entries: LiveAutomationWritesEntry[] = [];
     const exclusions: LiveAutomationWritesExclusion[] = [];
 
     for (const track of stripTracks) {
         const carried = carriedDeviceEntries(track.id);
-        // `automationMode: 'off'` produces no writes at all — enforced inside
-        // `projectStripAutomationWrites` itself, and it reads no lane at all,
-        // the orphan device lane included. So a strip with automation turned
-        // off never earns an exclusion for a lane it was never going to read,
-        // and has no consumer for the clip-bounds map either.
-        exclusions.push(
-            ...collectExcludedDeviceLanes({
-                track,
-                lanes,
-                laneById,
-                carried,
-                deviceParameterLaw,
-            })
-        );
-
+        exclusions.push(...collectExcludedDeviceLanes({ track, lanes, laneById, carried, deviceParameterLaw }));
         const compensationDelaySec = compensationDelaySeconds(track.id);
         const projected = projectStripAutomationWrites({
             track,
