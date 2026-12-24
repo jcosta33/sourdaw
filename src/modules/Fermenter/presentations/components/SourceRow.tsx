@@ -147,6 +147,8 @@ const UnisonGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => {
                 min={1}
                 max={16}
                 step={1}
+                // The engine plays whole voices, so Shift cannot move by less.
+                fineStep={1}
                 defaultValue={1}
             />
             <DeviceKnob

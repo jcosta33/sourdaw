@@ -270,6 +270,86 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
         expect(shown).toEqual([own]);
     });
 
+    // The engine plays whole voices, so a Shift step or a Shift drag has to move by one.
+    describe('Voices', () => {
+        const voices = () => knob('Voices');
+        const patchVoices = () => getFermenterState(DEVICE).patch.unisonVoices;
+
+        function shiftPress(key: 'ArrowUp' | 'ArrowDown'): void {
+            voices().focus();
+            fireEvent.keyDown(voices(), { key, shiftKey: true });
+            fireEvent.keyUp(voices(), { key, shiftKey: true });
+        }
+
+        async function expectVoices(count: number): Promise<void> {
+            await waitFor(() => expect(storedValues()?.unisonVoices).toBe(count));
+            expect(patchVoices()).toBe(count);
+            expect(voices()).toHaveAttribute('aria-valuenow', String(count));
+        }
+
+        it('steps one voice at a time with Shift', async () => {
+            renderPanel({ unisonVoices: 6 });
+
+            shiftPress('ArrowUp');
+            await expectVoices(7);
+            shiftPress('ArrowUp');
+            await expectVoices(8);
+            shiftPress('ArrowDown');
+            await expectVoices(7);
+        });
+
+        it.each([
+            [2.5, 'ArrowUp', 3],
+            [2.5, 'ArrowDown', 1],
+            [0, 'ArrowUp', 2],
+            [99, 'ArrowDown', 15],
+        ] as const)('steps from a stored %s with Shift and %s to %s', async (stored, key, count) => {
+            renderPanel({ unisonVoices: stored });
+
+            shiftPress(key);
+
+            await expectVoices(count);
+        });
+
+        it.each([
+            [0, 'ArrowDown', 'ArrowUp', 2],
+            [1, 'ArrowDown', 'ArrowUp', 2],
+            [16, 'ArrowUp', 'ArrowDown', 15],
+            [99, 'ArrowUp', 'ArrowDown', 15],
+        ] as const)(
+            'leaves a stored %s alone with Shift and %s at the end of the range',
+            async (stored, outward, inward, count) => {
+                renderPanel({ unisonVoices: stored });
+
+                shiftPress(outward);
+
+                expect(patchVoices()).toBe(stored);
+                shiftPress(inward);
+                await expectVoices(count);
+            }
+        );
+
+        it.each([
+            ['a slow drag', false, 20],
+            ['a slow drag with Shift', true, 200],
+        ])('keeps counting from where %s began, in whole voices', async (_drag, shiftKey, height) => {
+            renderPanel({ unisonVoices: 6 });
+            const control = voices();
+            Object.defineProperty(control, 'setPointerCapture', { value: vi.fn() });
+            const written: number[] = [];
+
+            fireEvent.pointerDown(control, { button: 0, pointerId: 1, clientY: 300 });
+            for (let moved = 1; moved <= height; moved++) {
+                fireEvent.pointerMove(control, { pointerId: 1, clientY: 300 - moved, shiftKey });
+                written.push(patchVoices());
+            }
+            fireEvent.pointerUp(control, { pointerId: 1, clientY: 300 - height, shiftKey });
+
+            expect([...new Set(written)]).toEqual([6, 7, 8]);
+            await expectVoices(8);
+        });
+    });
+
     describe('focus', () => {
         const engineKey = (name: string) => group('Oscillator engine').getByRole('button', { name });
 
