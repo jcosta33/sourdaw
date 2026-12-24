@@ -49,6 +49,7 @@ import { loadUserPatches } from '../../useCases/user-patches/load-user-patches';
 import { saveUserPatch } from '../../useCases/user-patches/save-user-patch';
 import { EffectsSection } from '../components/EffectsSection';
 import { EngineControls } from '../components/EngineControls';
+import { engineHasOwnControls } from '../components/engineHasOwnControls';
 import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
 import { FilterSection } from '../components/FilterSection';
@@ -56,7 +57,6 @@ import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
 import { MacroRig } from '../components/MacroRig';
 import { ModulationSection } from '../components/ModulationSection';
-import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
 import { OutputReadouts } from '../components/OutputReadouts';
 import { PatchHeader } from '../components/PatchHeader';
@@ -65,6 +65,7 @@ import { ResponsiveOutputTrace } from '../components/ResponsiveOutputTrace';
 import { type FermenterSection } from '../components/SectionNav';
 import { SectionRow } from '../components/SectionRow';
 import { SignalFlowView } from '../components/SignalFlowView';
+import { SourceRow } from '../components/SourceRow';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
@@ -91,7 +92,7 @@ type AuditionSession = {
     active: 'a' | 'b';
 };
 
-/** The engine row, the oscillator's own controls, then warp and audio-rate modulation. */
+/** The engine row, the waveform, Source to Noise, the engine's own controls, then warp and audio-rate modulation. */
 type OscillatorTabProps = {
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
@@ -107,32 +108,18 @@ function OscillatorTab({ patch, onParam }: OscillatorTabProps): ReactElement {
                 onLayerChange={(value) => onParam('activeLayer', value)}
                 onEngineChange={(value) => onParam('oscEngine', value)}
             />
-            <div className="grid min-w-0 grid-cols-1 gap-3 @min-[32rem]/inspector:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-                <OscillatorSection
-                    rotaryKnob={MidiLearnRotaryKnob}
-                    engine={patch.oscEngine}
-                    waveform={patch.oscWaveform}
-                    level={patch.oscLevel}
-                    coarse={patch.oscCoarse}
-                    fine={patch.oscFine}
-                    pulseWidth={patch.pulseWidth}
-                    onWaveformChange={(value) => onParam('oscWaveform', value)}
-                    onLevelChange={(value) => onParam('oscLevel', value)}
-                    onCoarseChange={(value) => onParam('oscCoarse', value)}
-                    onFineChange={(value) => onParam('oscFine', value)}
-                    onPulseWidthChange={(value) => onParam('pulseWidth', value)}
-                />
-                <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
+            <OscillatorSection
+                engine={patch.oscEngine}
+                waveform={patch.oscWaveform}
+                onWaveformChange={(value) => onParam('oscWaveform', value)}
+            />
+            <SourceRow rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
+            {engineHasOwnControls(patch.oscEngine) ? (
+                <>
+                    <div aria-hidden="true" className="daw-groove-x h-0.5" />
                     <EngineControls rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
-                    <NoiseSection
-                        rotaryKnob={MidiLearnRotaryKnob}
-                        noiseLevel={patch.noiseLevel}
-                        noiseColor={patch.noiseColor}
-                        onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
-                        onNoiseColorChange={(value) => onParam('noiseColor', value)}
-                    />
-                </Stack>
-            </div>
+                </>
+            ) : null}
             <div aria-hidden="true" className="daw-groove-x h-0.5" />
             <WarpSection
                 warpMode={patch.warpMode}

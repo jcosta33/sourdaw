@@ -1,5 +1,5 @@
 /**
- * The controls that belong to the active oscillator engine. Engines without their own section take unison.
+ * The controls that belong to the active oscillator engine, for the engines that have their own.
  */
 import { type ReactElement } from 'react';
 
@@ -12,7 +12,6 @@ import { CrumbsSection } from './CrumbsSection';
 import { FmSection } from './FmSection';
 import { GranularSection } from './GranularSection';
 import { KarplusSection } from './KarplusSection';
-import { UnisonSection } from './UnisonSection';
 
 type EngineControlsProps = {
     rotaryKnob?: RotaryKnobComponent;
@@ -20,7 +19,7 @@ type EngineControlsProps = {
     onParam: (key: string, value: number) => void;
 };
 
-export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsProps): ReactElement => {
+export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsProps): ReactElement | null => {
     if (patch.oscEngine === 2) {
         return (
             <FmSection
@@ -83,15 +82,5 @@ export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsPro
         );
     }
 
-    return (
-        <UnisonSection
-            rotaryKnob={rotaryKnob}
-            voices={patch.unisonVoices}
-            detune={patch.unisonDetune}
-            spread={patch.unisonSpread}
-            onVoicesChange={(value) => onParam('unisonVoices', value)}
-            onDetuneChange={(value) => onParam('unisonDetune', value)}
-            onSpreadChange={(value) => onParam('unisonSpread', value)}
-        />
-    );
+    return null;
 };

@@ -1,0 +1,89 @@
+/**
+ * The Source, Unison and Noise row's text and marks, measured from the classes the row renders and the shipped
+ * tokens, on both ends of the faceplate's gradient.
+ */
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { contrastRatio, mix, readThemeToken, type Theme, THEMES } from '#/styles/testing/themeTokens';
+
+import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPatch';
+import { SourceRow } from '../SourceRow';
+
+const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
+const COLOR_CLASS = /^text-(text-primary|text-tertiary|choice|choice-idle)$/u;
+
+/** An `rgba` tint token over an opaque ground. */
+function over(theme: Theme, token: string, ground: string): string {
+    const [red = 0, green = 0, blue = 0, alpha = 1] = (readThemeToken(theme, token).match(/[\d.]+/gu) ?? []).map(
+        Number
+    );
+    const hex = [red, green, blue].map((channel) => channel.toString(16).padStart(2, '0')).join('');
+    return mix(`#${hex}`, ground, alpha);
+}
+
+const plates = (theme: Theme): string[] => PLATE_ENDS.map((end) => readThemeToken(theme, end));
+
+/** The text colour an element renders in: its own class, or the nearest ancestor's. */
+function textColor(element: Element, theme: Theme): string {
+    for (let node: Element | null = element; node; node = node.parentElement) {
+        for (const name of Array.from(node.classList)) {
+            const token = COLOR_CLASS.exec(name)?.[1];
+            if (token) {
+                return readThemeToken(theme, `--color-${token}`);
+            }
+        }
+    }
+    throw new Error(`No text colour on or above "${element.className}"`);
+}
+
+function expectReadable(element: Element, theme: Theme, grounds: readonly string[]): void {
+    expect(element.closest('.opacity-45'), 'the text does not fade with the dial').toBeNull();
+    for (const ground of grounds) {
+        expect(contrastRatio(textColor(element, theme), ground), ground).toBeGreaterThanOrEqual(4.5);
+    }
+}
+
+function renderRow(patch: Partial<FermenterPatch>): void {
+    render(<SourceRow patch={{ ...DEFAULT_PATCH, ...patch }} onParam={vi.fn()} />);
+}
+
+describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (theme) => {
+    it.each([
+        ['live', { oscEngine: 1, oscWaveform: 2 }],
+        ['dimmed', { oscEngine: 0 }],
+    ])('keeps group names, knob names and values at 4.5:1 with Width %s', (_state, patch) => {
+        renderRow(patch);
+
+        const texts = [
+            ...['Source', 'Unison', 'Noise'].map((name) => screen.getByText(name, { selector: 'h3' })),
+            ...['Coarse', 'Fine', 'Width', 'Voices', 'Detune', 'Spread'].map((name) =>
+                screen.getByText(name, { selector: '[data-slot="device-knob"] > span' })
+            ),
+            ...['80%', '0 st', '0 ct', '50%', '1', '15 ct', '70%'].map((text) => screen.getByText(text)),
+        ];
+        for (const text of texts) {
+            expectReadable(text, theme, plates(theme));
+        }
+    });
+
+    it('keeps the noise colour keys at 4.5:1, chosen and not', () => {
+        renderRow({ noiseColor: 1 });
+        const keys = within(screen.getByRole('group', { name: 'Noise colour' }));
+        const chosen = plates(theme).map((plate) => over(theme, '--color-choice-fill', plate));
+
+        expectReadable(keys.getByRole('button', { name: 'Pink' }), theme, chosen);
+        expectReadable(keys.getByRole('button', { name: 'White' }), theme, plates(theme));
+    });
+
+    it('draws a live value arc at 3:1 on the faceplate', () => {
+        renderRow({ oscEngine: 1, oscWaveform: 2 });
+        const dial = screen.getByRole('slider', { name: 'Pulse width' }).querySelector('.rounded-full');
+        expect(dial?.getAttribute('style')).toContain('var(--color-device-fermenter)');
+
+        const arc = readThemeToken(theme, '--color-device-fermenter');
+        for (const plate of plates(theme)) {
+            expect(contrastRatio(arc, plate), plate).toBeGreaterThanOrEqual(3);
+        }
+    });
+});
