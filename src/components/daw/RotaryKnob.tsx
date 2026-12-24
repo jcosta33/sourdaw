@@ -96,7 +96,7 @@ export type RotaryKnobProps = {
      * lane may still be writing it.
      */
     disabled?: boolean;
-    /** Fade the dial of a control that has no effect right now but can still be set. `disabled` wins over it. */
+    /** Fade the dial alone, for a control with no effect right now. It can still be set unless also `disabled`. */
     dimmed?: boolean;
     /**
      * Hover/description text on the control itself.
@@ -515,7 +515,7 @@ export const RotaryKnob = ({
             title={title}
             className={cn(
                 'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
-                disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
+                disabled ? cn('cursor-not-allowed', !dimmed && 'opacity-45') : 'cursor-ns-resize',
                 label && 'min-w-fit',
                 className
             )}
@@ -537,9 +537,9 @@ export const RotaryKnob = ({
             ) : null}
             {/* The well: its own background is the value arc */}
             <div
-                // A dimmed knob fades here and not on the root: it is still usable, so its focus ring, label and
-                // MIDI marks keep their strength.
-                className={cn('relative rounded-full', dimmed && !disabled && 'opacity-45')}
+                // A dimmed knob fades here and not on the root, disabled or not: its focus ring, label and MIDI
+                // marks keep their strength.
+                className={cn('relative rounded-full', dimmed && 'opacity-45')}
                 style={{ width: px, height: px, background: arcBg }}
             >
                 {/* R-C1: Modulation halo arcs — one layer per connected modulator */}
