@@ -603,6 +603,7 @@
     .track-row-ground:not([data-low]) .track-row-line {
         flex-wrap: wrap;
         align-content: center;
+        justify-content: flex-end;
         margin-inline: -7px;
         margin-bottom: -1px;
     }
