@@ -108,12 +108,7 @@ describe('control states', () => {
 
     // The foot is absolutely positioned, so the chosen row must be its containing block under forced colours.
     it('makes the chosen row the containing block of its foot under forced colours', () => {
-        const chosen = stylesheetRules().find(
-            ({ selector, conditional }) =>
-                selector === '.daw-forced-on' && conditional.some((prelude) => prelude.includes('forced-colors'))
-        );
-
-        expect(chosen?.declarations).toContainEqual({ property: 'position', value: 'relative' });
+        expect(css).toMatch(/@media \(forced-colors: active\) \{\s*\.daw-forced-on \{\s*position: relative;/u);
     });
 
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
