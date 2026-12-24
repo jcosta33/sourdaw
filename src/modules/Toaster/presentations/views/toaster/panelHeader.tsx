@@ -5,6 +5,7 @@ import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
 
+import { closeKitsOnEscape, getKitsKeyId } from './kitsKey';
 import { getSequenceBoxId, getViewTabPrefix } from './sequenceBoxId';
 import { type ToasterPanelModel, type ToasterView } from './useToasterPanel';
 
@@ -14,6 +15,27 @@ const VIEW_TABS: readonly { id: ToasterView; label: string }[] = [
 ];
 
 type PanelSectionProps = { panel: ToasterPanelModel };
+
+// An open list shows on its key as a pressed key does: pressed in, with the brighter label.
+const KITS_OPEN_CLASS_NAME = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
+
+/** The key that opens the kit list over the sequence box. */
+function KitsKey({ panel }: PanelSectionProps): ReactElement {
+    return (
+        <Button
+            id={getKitsKeyId(panel.deviceId)}
+            type="button"
+            size="panel"
+            className={KITS_OPEN_CLASS_NAME}
+            aria-expanded={panel.isKitsOpen}
+            aria-controls={panel.isKitsOpen ? getSequenceBoxId(panel.deviceId) : undefined}
+            onClick={panel.onToggleKits}
+            onKeyDown={(event) => closeKitsOnEscape(event, panel)}
+        >
+            Kits
+        </Button>
+    );
+}
 
 function KitChooser({ panel }: PanelSectionProps): ReactElement {
     return (
@@ -25,15 +47,7 @@ function KitChooser({ panel }: PanelSectionProps): ReactElement {
                 onPrevious={panel.onPreviousKit}
                 onNext={panel.onNextKit}
             />
-            <Button
-                type="button"
-                size="panel"
-                aria-expanded={panel.isKitsOpen}
-                aria-controls={panel.isKitsOpen ? getSequenceBoxId(panel.deviceId) : undefined}
-                onClick={panel.onToggleKits}
-            >
-                Kits
-            </Button>
+            <KitsKey panel={panel} />
         </>
     );
 }

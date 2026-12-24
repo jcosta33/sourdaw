@@ -1,6 +1,8 @@
 import { type KeyboardEvent, type PointerEvent, type ReactElement, useRef, useState } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type PercentBoxProps = {
     /** The box's accessible name. */
@@ -139,7 +141,7 @@ export const PercentBox = (props: PercentBoxProps): ReactElement => {
             inputMode="numeric"
             align="center"
             monospace
-            className="w-[38px] shrink-0 cursor-ns-resize touch-none px-0 select-none"
+            className={cn('w-[38px] shrink-0 cursor-ns-resize touch-none px-0 select-none', FORCED_EDGE_CLASS_NAME)}
             aria-label={label}
             aria-valuemin={0}
             aria-valuemax={100}

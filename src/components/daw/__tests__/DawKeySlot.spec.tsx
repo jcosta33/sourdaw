@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { KEY_GROUP_LINE_CLASS_NAME } from '#/utils/Styles/keyGroupLine';
+
 import { DawKeySlot } from '../DawKeySlot';
+
+const LINE_TOKENS = KEY_GROUP_LINE_CLASS_NAME.split(' ');
 
 describe('DawKeySlot', () => {
     it('adds no role of its own and passes the one it is given through', () => {
@@ -74,7 +78,7 @@ describe('DawKeySlot', () => {
         expect(slot).not.toHaveAttribute('fullwidth');
     });
 
-    it('rims panel keys 2px above and below and lets them grow from their own widths across the parent', () => {
+    it('draws the group line round panel keys and lets them grow from their own widths across the parent', () => {
         render(
             <DawKeySlot role="group" aria-label="Panel" size="panel">
                 Keys
@@ -82,7 +86,7 @@ describe('DawKeySlot', () => {
         );
 
         const slot = screen.getByRole('group', { name: 'Panel' });
-        expect(slot).toHaveClass('flex', 'flex-wrap', 'gap-0.5', 'py-0.5', '*:flex-auto');
+        expect(slot).toHaveClass('flex', 'flex-wrap', 'gap-0.5', '*:flex-auto', ...LINE_TOKENS);
         expect(slot).not.toHaveClass('w-fit');
         expect(slot).not.toHaveClass('inline-flex');
         expect(slot).not.toHaveAttribute('size');
@@ -92,18 +96,30 @@ describe('DawKeySlot', () => {
         { layout: 'grown', props: { size: 'panel' } as const },
         { layout: 'equal', props: { size: 'panel', fullWidth: true } as const },
         { layout: 'column', props: { size: 'panel', columns: { most: 4, minWidth: 56 } } as const },
-        { layout: 'packed', props: { size: 'panel', keepKeyWidths: true } as const },
-    ])("brings the end keys of the $layout layout to the slot's edges", ({ props }) => {
+    ])('puts one line round the whole $layout group, 1px clear of its keys on every side', ({ props }) => {
         render(
             <DawKeySlot role="group" aria-label="Edges" {...props}>
                 Keys
             </DawKeySlot>
         );
 
-        const sidePadding = Array.from(screen.getByRole('group', { name: 'Edges' }).classList).filter((name) =>
-            /^p[xlr]?-/u.test(name)
+        const slot = screen.getByRole('group', { name: 'Edges' });
+        expect(slot).toHaveClass(...LINE_TOKENS);
+        // Nothing else pads, fills or shades the group.
+        expect(Array.from(slot.classList).filter((name) => /^(?:daw-|bg-|shadow|p[xytrbl]-)/u.test(name))).toEqual([]);
+    });
+
+    it('draws no line round a packed row of categories, whose end keys meet its edges', () => {
+        render(
+            <DawKeySlot role="group" aria-label="Edges" size="panel" keepKeyWidths>
+                Keys
+            </DawKeySlot>
         );
-        expect(sidePadding).toEqual([]);
+
+        const lined = Array.from(screen.getByRole('group', { name: 'Edges' }).classList).filter((name) =>
+            /^(?:\*:rounded|rounded|border|p[xlr]?-)/u.test(name)
+        );
+        expect(lined).toEqual([]);
     });
 
     it('packs keys at their own widths, wrapping, with the side padding of a list row', () => {
@@ -149,7 +165,7 @@ describe('DawKeySlot', () => {
         );
 
         const slot = screen.getByRole('group', { name: 'Equal' });
-        expect(slot).toHaveClass('grid', 'w-full', 'auto-cols-fr', 'grid-flow-col', 'gap-0.5', 'py-0.5');
+        expect(slot).toHaveClass('grid', 'w-full', 'auto-cols-fr', 'grid-flow-col', 'gap-0.5', ...LINE_TOKENS);
         expect(slot).not.toHaveClass('*:flex-auto');
     });
 
@@ -175,7 +191,7 @@ describe('DawKeySlot', () => {
 
         const slot = screen.getByRole('group', { name: 'Columns' });
         expect(slot.style.gridTemplateColumns).toBe(template);
-        expect(slot).toHaveClass('grid', 'w-full', 'gap-0.5', 'py-0.5');
+        expect(slot).toHaveClass('grid', 'w-full', 'gap-0.5', ...LINE_TOKENS);
         expect(slot).not.toHaveClass('flex-wrap');
         expect(slot).not.toHaveClass('*:flex-auto');
         expect(slot).not.toHaveClass('grid-flow-col');
