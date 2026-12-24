@@ -592,6 +592,12 @@
         background: var(--color-pad-step-empty-hover);
     }
 
+    /* The chosen row's fill lies too near that hover to show it, so its empty steps take their own, a shade
+     * from their fill. Named as off, or it would outweigh the rule for a step that is on. */
+    [data-chosen] .toaster-step[aria-checked='false']:hover {
+        background: color-mix(in srgb, var(--color-pad-step-empty-chosen), var(--color-text-primary) 5%);
+    }
+
     .toaster-step[data-current] {
         box-shadow:
             inset 0 0 0 1px var(--color-pad-step-now-edge),
@@ -634,8 +640,9 @@
     }
 }
 
-/* Forced colours drop gradients and shadows: a hit is a filled cell, an empty step an outline, and the
- * playing column has a thicker edge. Outlines and an overlay, so no cell changes size. Outside any layer,
+/* Under forced colours a hit is a filled cell, an empty step an outline, and the playing column has a
+ * thicker edge. The step keeps its colours from the browser, which then leaves its gradients and shadows
+ * too, so these rules take them off. Outlines and an overlay, so no cell changes size. Outside any layer,
  * to stand over the cell's focus utilities. */
 @media (forced-colors: active) {
     .toaster-step {
@@ -644,6 +651,7 @@
 
     .toaster-step[aria-checked='false'] {
         background: Canvas;
+        box-shadow: none;
         outline: 1px solid ButtonText;
         outline-offset: -1px;
     }
