@@ -196,7 +196,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
         window.addEventListener('scroll', invalidate, { capture: true, passive: true });
         window.addEventListener('resize', invalidate, { passive: true });
-        const movedSince = ['pointerenter', 'pointerdown', 'dragenter'] as const;
+        const movedSince = ['pointerenter', 'pointerdown', 'dragenter', 'drop'] as const;
         for (const type of movedSince) {
             canvas?.addEventListener(type, invalidate, { passive: true });
         }

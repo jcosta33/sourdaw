@@ -68,10 +68,67 @@ async function selectedTrackId(page: Page): Promise<string | null> {
     }, HYDRATION_ENTRY);
 }
 
+/** The track list stands only once there is a track; this many overflow it, so it has a scrollbar. */
+async function addTracks(page: Page, count: number): Promise<void> {
+    await page.evaluate(
+        async ({ entry, total }) => {
+            const { command }: typeof import('./persistedHydrationEntry') = await import(entry);
+            for (let index = 0; index < total; index += 1) {
+                await command.executeAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
+            }
+        },
+        { entry: HYDRATION_ENTRY, total: count }
+    );
+    await expect(resizeHandle(page)).toBeVisible();
+}
+
+/** Where the track list ends: the handle lies 2px over the list and 3px over the timeline. */
+async function columnEdge(page: Page): Promise<{ x: number; y: number }> {
+    const box = await boxOf(resizeHandle(page));
+    return { x: box.x + 2, y: box.y + box.height / 2 };
+}
+
+async function dragRight(page: Page, from: { x: number; y: number }): Promise<void> {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 40, from.y, { steps: 4 });
+    await page.mouse.up();
+}
+
 test.describe('the track column', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
+        await addTracks(page, 20);
+    });
+
+    test('leaves the list its scrollbar and still resizes from the edge', async ({ page }) => {
+        const edge = await columnEdge(page);
+
+        await dragRight(page, { x: edge.x - 4, y: edge.y });
+        await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '246');
+
+        await dragRight(page, edge);
+        await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '286');
+    });
+
+    test('starts beat 1 at the same place in the arrangement and the automation panel', async ({ page }) => {
+        const dock = page.getByRole('button', { name: 'Toggle bottom dock' });
+        if ((await dock.getAttribute('aria-pressed')) !== 'true') {
+            await dock.click();
+        }
+        await page
+            .getByRole('tablist', { name: 'Bottom dock' })
+            .getByRole('tab', { name: 'Automation', exact: true })
+            .click();
+        const panel = page.getByRole('tabpanel', { name: 'Automation' });
+        const panelRuler = panel.getByLabel('Beat ruler');
+        await expect(panelRuler).toBeVisible();
+
+        const arrangementBox = await boxOf(page.getByLabel('Beat ruler').first());
+        const panelBox = await boxOf(panelRuler);
+
+        expect(panelBox.x).toBe(arrangementBox.x);
     });
 
     // 190 and 180 stand either side of the narrow layout's threshold.
