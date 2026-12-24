@@ -82,8 +82,9 @@
     --timeline-clip-edge-weight: 58%;
     /* What a generating clip's pulse and outline are mixed with: they carry their meaning themselves. */
     --color-clip-mark: #d8c8b0;
-    /* The ring and handles of a selected clip. */
+    /* The ring and handles of a selected clip, and how strong the handles are. */
     --color-clip-ring: #a87b34;
+    --timeline-clip-handle-alpha: 100%;
     /* `track`: a chosen take is filled with its track's colour and the others are veiled. `ink`: takes
        are drawn in the text inks. */
     --timeline-take-source: track;
@@ -546,6 +547,7 @@
     --timeline-clip-edge-weight: 70%;
     --color-clip-mark: #3d322a;
     --color-clip-ring: #5a2c12;
+    --timeline-clip-handle-alpha: 80%;
     --timeline-take-source: ink;
     --color-clip-name: var(--color-text-primary);
     --color-playhead: #5a2c12;

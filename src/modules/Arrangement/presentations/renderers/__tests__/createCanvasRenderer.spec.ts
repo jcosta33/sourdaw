@@ -717,7 +717,8 @@ describe('createCanvasRenderer', () => {
         const other = palette.takeInk('#336699', false);
         expect(borders.map((box) => box.ink)).toEqual([chosen.line.css, other.line.css]);
         expect(fills.filter((fill) => fill.h === 15).map(({ ink, alpha }) => ({ ink, alpha }))).toEqual([
-            { ink: 'rgb(51, 102, 153)', alpha: 0.65 },
+            // Not an offered colour: darkened a step so the name reads over a ghost's notes.
+            { ink: 'rgb(50, 101, 152)', alpha: 0.65 },
             { ink: palette.lane.css, alpha: 0.6 },
         ]);
     });

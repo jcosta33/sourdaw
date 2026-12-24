@@ -6,7 +6,6 @@ import {
     generatingDashShift,
     GENERATING_DASH_CSS_PX,
     OVERLAP_BODY_ALPHA,
-    RESIZE_HANDLE_ALPHA,
     SELECTION_RING_CSS_PX,
     thinMarkPixels,
 } from './clipAppearance';
@@ -224,7 +223,7 @@ export function drawSelection(pass: ClipPass, box: ClipBox, color: ClipInk['edge
     const handleWidth = 4 * dpr;
     const handleHeight = Math.min((bottom - top) * 0.4, 16 * dpr);
     const handleTop = top + (bottom - top - handleHeight) / 2;
-    batch.ink(color, RESIZE_HANDLE_ALPHA);
+    batch.ink(color, pass.palette.handleAlpha);
     batch.rect(left + dpr, handleTop, left + dpr + handleWidth, handleTop + handleHeight);
     batch.rect(right - dpr - handleWidth, handleTop, right - dpr, handleTop + handleHeight);
 }

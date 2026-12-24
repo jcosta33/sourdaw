@@ -15,7 +15,7 @@ import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalett
 import { clipFade, clipInkVariant } from '../clipAppearance';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette, type TimelineInk, type TimelinePalette } from '../timelinePalette';
-import { COMP_REGION_ALPHA } from '../timelineRows';
+import { COMP_REGION_ALPHA, TAKE_NAME_INK } from '../timelineRows';
 
 function luminance([red, green, blue]: Rgba): number {
     const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
@@ -72,6 +72,20 @@ describe('readTimelinePalette', () => {
 
         expect(next).not.toBe(first);
         expect(next.clipInk('#336699', 'rest').bodyBottom.css).not.toBe(ink.bodyBottom.css);
+    });
+
+    it.each([
+        ['--timeline-clip-edge-weight', '50%'],
+        ['--timeline-clip-handle-alpha', '50%'],
+    ])('drops the palette when the setting %s alone changes', (property, value) => {
+        applyTimelineTestTokens();
+        const first = readTimelinePalette();
+
+        document.documentElement.style.setProperty(property, value);
+        resetResolvedTokenCache();
+
+        expect(readTimelinePalette()).not.toBe(first);
+        document.documentElement.style.removeProperty(property);
     });
 });
 
@@ -283,8 +297,10 @@ const CLIP_LOOKS = [false, true].flatMap((muted) =>
     [false, true].flatMap((selected) => [false, true].map((ghost) => ({ muted, selected, ghost })))
 );
 
+type ClipGround = { body: Rgba; edge: Rgba; underName: Rgba; underNotes: Rgba };
+
 /** Every body a clip of `color` can show, over the lane, with the content thinned behind a name on it. */
-function clipGrounds(palette: TimelinePalette, color: string): { body: Rgba; edge: Rgba; underName: Rgba }[] {
+function clipGrounds(palette: TimelinePalette, color: string): ClipGround[] {
     const lane = palette.lane.rgba;
     return CLIP_LOOKS.flatMap(({ muted, selected, ghost }) => {
         const ink = palette.clipInk(color, clipInkVariant(muted, selected));
@@ -295,6 +311,8 @@ function clipGrounds(palette: TimelinePalette, color: string): { body: Rgba; edg
                 body,
                 edge: over(ink.edge.rgba, fade.body, lane),
                 underName: over(ink.content.rgba, fade.content * fade.underName, body),
+                // Notes are drawn at their own strength, not faded with a waveform.
+                underNotes: over(ink.content.rgba, fade.underName, body),
             };
         });
     });
@@ -369,7 +387,7 @@ describe('takes in the dark theme', () => {
             expect(Math.min(...lines)).toBeLessThan(3.6);
             for (const { underName } of grounds) {
                 const behind = comp(over(take.fill.rgba, take.fillAlpha, underName));
-                expect(contrast(palette.textPrimary.rgba, behind)).toBeGreaterThanOrEqual(4.5);
+                expect(contrast(palette[TAKE_NAME_INK].rgba, behind)).toBeGreaterThanOrEqual(4.5);
             }
         }
     });
@@ -389,11 +407,125 @@ describe('takes in the dark theme', () => {
     });
 });
 
+/** The colours DAWproject import gives tracks. */
+const IMPORT_COLOURS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
+const sweepAt = (lightness: number) =>
+    Array.from({ length: 72 }, (_unused, index) => `oklch(${lightness} 0.15 ${index * 5})`);
+/** Every colour a clip or track can carry: offered, imported, and whatever a saved project holds. */
+const HELD_COLOURS = [
+    ...OFFERED_COLOURS,
+    ...IMPORT_COLOURS,
+    '#ffffff',
+    '#ffff00',
+    '#000000',
+    ...[0.3, 0.6, 0.9].flatMap(sweepAt),
+    'not-a-colour',
+];
+
+const SELECTED_LOOKS = [
+    { variant: 'selected', fades: [clipFade(false, false), clipFade(false, true)] },
+    { variant: 'mutedSelected', fades: [clipFade(true, false)] },
+] as const;
+
+describe.each(['dark', 'light'] as const)('selection marks in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+
+    it.each(HELD_COLOURS)('keeps the ring and handles of a %s clip at 3:1', (color) => {
+        const palette = readTimelinePalette();
+        const lane = palette.lane.rgba;
+
+        for (const { variant, fades } of SELECTED_LOOKS) {
+            const ink = palette.clipInk(color, variant);
+            for (const fade of fades) {
+                for (const paint of [ink.bodyTop, ink.bodyBottom]) {
+                    const body = over(paint.rgba, fade.body, lane);
+                    const handle = over(ink.ring.rgba, palette.handleAlpha, body);
+                    expect(contrast(ink.ring.rgba, body)).toBeGreaterThanOrEqual(3);
+                    expect(contrast(handle, body)).toBeGreaterThanOrEqual(3);
+                }
+                const edge = over(ink.edge.rgba, fade.body, lane);
+                if (contrast(palette.lit.rgba, edge) >= 3) {
+                    expect(contrast(ink.ring.rgba, edge)).toBeGreaterThanOrEqual(3);
+                }
+            }
+            expect(contrast(ink.ring.rgba, lane)).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it.each(OFFERED_COLOURS)('keeps the ring token on a %s clip', (color) => {
+        const palette = readTimelinePalette();
+
+        for (const { variant } of SELECTED_LOOKS) {
+            expect(palette.clipInk(color, variant).ring.css).toBe(palette.lit.css);
+        }
+    });
+});
+
+describe('the handle strength of each theme', () => {
+    it.each([
+        ['dark', 1],
+        ['light', 0.8],
+    ] as const)('draws %s handles at %d', (theme, alpha) => {
+        applyTheme(theme);
+
+        expect(readTimelinePalette().handleAlpha).toBe(alpha);
+    });
+});
+
+describe('takes of any held colour in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    const comp = (palette: TimelinePalette, colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
+
+    it.each(HELD_COLOURS)('reads the name of a chosen %s take at 4.5:1', (color) => {
+        const palette = readTimelinePalette();
+        const take = palette.takeInk(color, true);
+
+        for (const { body, underName, underNotes } of clipGrounds(palette, color)) {
+            for (const ground of [body, underName, underNotes]) {
+                const behind = over(take.fill.rgba, take.fillAlpha, ground);
+                for (const drawn of [behind, comp(palette, behind)]) {
+                    expect(contrast(palette[TAKE_NAME_INK].rgba, drawn)).toBeGreaterThanOrEqual(4.5);
+                }
+            }
+        }
+    });
+
+    it.each(HELD_COLOURS)('keeps both outlines of a %s take at 3:1 outside and on their own fill', (color) => {
+        const palette = readTimelinePalette();
+        const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
+        const outside = [...clipGrounds(palette, color).map(({ body }) => body), ...lanes];
+
+        for (const chosen of [true, false]) {
+            const take = palette.takeInk(color, chosen);
+            const grounds = [...outside, ...outside.map((ground) => over(take.fill.rgba, take.fillAlpha, ground))];
+            const ratios = grounds.flatMap((ground) => [
+                contrast(take.line.rgba, ground),
+                contrast(comp(palette, take.line.rgba), comp(palette, ground)),
+            ]);
+            expect(Math.min(...ratios), chosen ? 'chosen' : 'other').toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it('darkens the fill of a bright stored colour only as far as the name needs', () => {
+        const palette = readTimelinePalette();
+        const take = palette.takeInk('#ffffff', true);
+
+        const ratios = clipGrounds(palette, '#ffffff').map(({ underNotes }) => {
+            const behind = over(take.fill.rgba, take.fillAlpha, underNotes);
+            return contrast(palette[TAKE_NAME_INK].rgba, comp(palette, behind));
+        });
+
+        expect(luminance(take.fill.rgba)).toBeLessThan(1);
+        expect(Math.min(...ratios)).toBeLessThan(4.6);
+    });
+});
+
 describe('the light theme', () => {
     beforeEach(() => applyTheme('light'));
 
     // Recorded before the dark theme's lines were faded.
-    it('draws every colour as it did', () => {
+    it('resolves every token to its recorded colour', () => {
         const palette = readTimelinePalette();
 
         const tokens = Object.fromEntries(
@@ -403,7 +535,7 @@ describe('the light theme', () => {
         expect(palette.clipMark.css).toBe(LIGHT_TOKENS.clipEdge);
     });
 
-    it('mixes every clip as it did, and marks a generating clip with its edge', () => {
+    it('mixes each track palette colour as recorded, and marks a generating clip with its edge', () => {
         const palette = readTimelinePalette();
         const hex = (part: TimelineInk) =>
             channels(part.rgba)

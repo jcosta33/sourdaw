@@ -33,7 +33,6 @@ export function noteEdgePixels(dpr: number): number {
 export function showsClipName(clip: ClipRenderModel): boolean {
     return !clip.isInlineEditing;
 }
-export const RESIZE_HANDLE_ALPHA = 0.8;
 /** Loop seams closer than this would fill the clip solid. */
 export const MIN_SEAM_SPACING_CSS_PX = 4;
 export const SEAM_DASH_CSS_PX = 3;

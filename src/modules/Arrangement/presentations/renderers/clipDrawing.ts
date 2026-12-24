@@ -25,7 +25,6 @@ import {
     showsClipName,
     outlineInset,
     OVERLAP_BODY_ALPHA,
-    RESIZE_HANDLE_ALPHA,
     SELECTION_RING_CSS_PX,
 } from './clipAppearance';
 import { drawMidiNotePreview, drawWaveformHint, drawWaveformPeaks } from './clipDrawingContent';
@@ -119,13 +118,13 @@ function drawDashes(drawn: DrawnCanvasClip, color: string, dash: number[]): void
     strokeClipOutline(drawn, inset, color, dash);
 }
 
-function drawResizeHandles({ ctx, palette, x, top, w, height }: DrawnCanvasClip): void {
+function drawResizeHandles({ ctx, palette, ink, x, top, w, height }: DrawnCanvasClip): void {
     const handleW = 4;
     const handleH = Math.min(height * 0.4, 16);
     const handleY = top + (height - handleH) / 2;
 
-    ctx.globalAlpha *= RESIZE_HANDLE_ALPHA;
-    ctx.fillStyle = palette.lit.css;
+    ctx.globalAlpha *= palette.handleAlpha;
+    ctx.fillStyle = ink.ring.css;
     ctx.beginPath();
     ctx.roundRect(x + 1, handleY, handleW, handleH, 1);
     ctx.fill();
@@ -136,7 +135,7 @@ function drawResizeHandles({ ctx, palette, x, top, w, height }: DrawnCanvasClip)
 }
 
 function drawSelectionMark(drawn: DrawnCanvasClip): void {
-    strokeClipOutline(drawn, 0, drawn.palette.lit.css, []);
+    strokeClipOutline(drawn, 0, drawn.ink.ring.css, []);
     if (drawn.w > 16) {
         drawResizeHandles(drawn);
     }

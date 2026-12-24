@@ -125,7 +125,7 @@ function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
         marchingOutline(pass, marching);
     }
     if (selected) {
-        drawSelection(pass, drawn.box, palette.lit.rgba);
+        drawSelection(pass, drawn.box, ink.ring.rgba);
     }
     const fill = palette.clipNameInk(muted).css;
     addName(pass, drawn, { text: 'Generating...', font: WEBGPU_GENERATING_LABEL_FONT, fill });
@@ -180,7 +180,7 @@ function drawPlayingClip(pass: ClipPass, drawn: DrawnClip, content: ContentPlan)
     drawSideCuts(pass, drawn);
     drawKindOutline(pass, drawn);
     if (selected) {
-        drawSelection(pass, drawn.box, pass.palette.lit.rgba);
+        drawSelection(pass, drawn.box, drawn.ink.ring.rgba);
     }
 }
 

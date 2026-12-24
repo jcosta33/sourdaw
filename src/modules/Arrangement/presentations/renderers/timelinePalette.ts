@@ -16,7 +16,8 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
 
-import { COMP_REGION_ALPHA, TAKE_FILL_ALPHA, TAKE_LINE } from './timelineRows';
+import { type ClipFade, clipFade } from './clipAppearance';
+import { COMP_REGION_ALPHA, TAKE_FILL_ALPHA, TAKE_LINE, TAKE_NAME_INK } from './timelineRows';
 
 /** One colour in both forms: CSS for Canvas 2D and text, channels for the GPU. */
 export type TimelineInk = { css: string; rgba: Rgba };
@@ -31,6 +32,8 @@ export type ClipInk = {
     /** A generating clip's pulse and outline. */
     mark: TimelineInk;
     content: TimelineInk;
+    /** The ring and handles of a selected clip. */
+    ring: TimelineInk;
 };
 
 /** A take's box: the fill, see-through, and the outline round it. */
@@ -45,6 +48,8 @@ const TOKEN_PROPERTIES = {
     rowLine: '--color-timeline-row-line',
     /** The ring and handles of a selected clip: the lit light, brought down in the dark theme. */
     lit: '--color-clip-ring',
+    /** The lit light itself, which a ring is brought back towards on a bright body. */
+    brightLit: '--color-lit',
     clipMark: '--color-clip-mark',
     bodyTopGround: '--color-clip-body-top-ground',
     bodyBottomGround: '--color-clip-body-bottom-ground',
@@ -71,6 +76,7 @@ const SETTING_PROPERTIES = {
     /** `lifted` mixes clips from the signal colour; anything else mixes them from the stored colour. */
     clipSource: '--timeline-clip-source',
     edgeWeight: '--timeline-clip-edge-weight',
+    handleAlpha: '--timeline-clip-handle-alpha',
     /** `track` fills a chosen take with its track's colour; anything else draws takes in the text inks. */
     takeSource: '--timeline-take-source',
 } as const;
@@ -80,6 +86,8 @@ type SettingName = keyof typeof SETTING_PROPERTIES;
 const SETTING_NAMES = Object.keys(SETTING_PROPERTIES) as SettingName[];
 
 export type TimelinePalette = Record<TokenName, TimelineInk> & {
+    /** How strong the handles of a selected clip are. */
+    handleAlpha: number;
     clipInk: (color: string, variant: ClipInkVariant) => ClipInk;
     /** Clip name ink; muting a clip or its track fades the name. */
     clipNameInk: (muted: boolean) => TimelineInk;
@@ -93,13 +101,23 @@ const BODY_WEIGHTS: Record<ClipInkVariant, { top: number; bottom: number; chroma
     muted: { top: 0.4, bottom: 0.27, chroma: 0.4 },
     mutedSelected: { top: 0.52, bottom: 0.38, chroma: 0.4 },
 };
+const CLIP_VARIANTS: readonly ClipInkVariant[] = ['rest', 'selected', 'muted', 'mutedSelected'];
+/** The fades a clip of each variant is drawn at: playing or ghost, or muted. */
+const VARIANT_FADES: Record<ClipInkVariant, readonly ClipFade[]> = {
+    rest: [clipFade(false, false), clipFade(false, true)],
+    selected: [clipFade(false, false), clipFade(false, true)],
+    muted: [clipFade(true, false)],
+    mutedSelected: [clipFade(true, false)],
+};
 const CLIP_MARK_WEIGHT = 0.7;
 const CONTENT_WEIGHT = 0.52;
 /** How much of the track colour fills a chosen take, and how much of the lane veils another. */
 const CHOSEN_TAKE_TINT_ALPHA = 0.65;
 const OTHER_TAKE_VEIL_ALPHA = 0.6;
-/** A dark take outline is faded to this: just over the 3:1 it must keep. */
-const TAKE_LINE_CONTRAST = 3.05;
+/** A dark take outline is faded to this, and a ring holds it: just over the 3:1 they must keep. */
+const MARK_CONTRAST = 3.05;
+/** What a ring keeps against a clip's top line, where it parts from it at all. */
+const EDGE_CONTRAST = 3;
 const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS];
 // 4.5:1 on a muted body over the light theme's lane needs 0.71.
 const MUTED_CLIP_NAME_ALPHA = 0.75;
@@ -198,7 +216,28 @@ function readableNotes(content: Rgba, bodies: Rgba[], noteGround: Rgba): Rgba {
     return towardsGround(largestThatHolds((share) => reads(towardsGround(share))));
 }
 
-type ThemeSettings = { liftsColour: boolean; edgeWeight: number; tintsTakes: boolean };
+/**
+ * The ring of a selected clip: the ring token where it reads on every body the clip can be shown
+ * with, else brought towards the lit light only as far as that takes. A top line it parts from, it
+ * goes on parting from.
+ */
+function ringInk(
+    { bodyTop, bodyBottom, edge }: Pick<ClipInk, 'bodyTop' | 'bodyBottom' | 'edge'>,
+    fades: readonly ClipFade[],
+    tokens: Record<TokenName, TimelineInk>
+): TimelineInk {
+    const lane = tokens.lane.rgba;
+    const bodies = fades.flatMap((fade) => [bodyTop, bodyBottom].map((paint) => over(paint.rgba, fade.body, lane)));
+    const parted = fades
+        .map((fade) => over(edge.rgba, fade.body, lane))
+        .filter((line) => contrast(tokens.lit.rgba, line) >= EDGE_CONTRAST);
+    const reads = (ring: Rgba): boolean =>
+        bodies.every((body) => contrast(ring, body) >= MARK_CONTRAST) &&
+        parted.every((line) => contrast(ring, line) >= EDGE_CONTRAST);
+    return reads(tokens.lit.rgba) ? tokens.lit : inkOf(fadedTo(tokens.brightLit.rgba, tokens.lit.rgba, reads));
+}
+
+type ThemeSettings = { liftsColour: boolean; edgeWeight: number; handleAlpha: number; tintsTakes: boolean };
 
 function createClipInkCache(
     tokens: Record<TokenName, TimelineInk>,
@@ -229,12 +268,14 @@ function createClipInkCache(
         const content = liftsColour
             ? mixed
             : readableNotes(mixed, [bodyTop.rgba, bodyBottom.rgba], tokens.noteGround.rgba);
+        const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
         const ink: ClipInk = {
             bodyTop,
             bodyBottom,
-            edge: inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba)),
+            edge,
             mark: inkOf(mixOklab(source, CLIP_MARK_WEIGHT, tokens.clipMark.rgba)),
             content: inkOf(content),
+            ring: ringInk({ bodyTop, bodyBottom, edge }, VARIANT_FADES[variant], tokens),
         };
         if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
             cache.clear();
@@ -259,34 +300,86 @@ function fadedTo(ink: Rgba, fade: Rgba, reads: (candidate: Rgba) => boolean): Rg
 type DarkTakeSources = { tokens: Record<TokenName, TimelineInk>; clipInk: TimelinePalette['clipInk'] };
 
 /**
- * The outlines of a dark take keep just over 3:1 on every body it can lie on, a comp region's tint
- * over both: the chosen one in the track colour, lifted only that far, the others in a faded grey.
+ * What can lie under a take's name over a clip of `color`: its body with the content thinned on it,
+ * in every look. Notes are thinned at their own strength, so they are the lightest it gets.
  */
-function tintedTakeInk({ tokens, clipInk }: DarkTakeSources): TimelinePalette['takeInk'] {
-    let stockGround: Rgba | null = null;
-    const lightestStockBody = (): Rgba => {
-        const bodies = STOCK_COLOURS.map((color) => clipInk(color, 'selected').bodyTop.rgba);
-        return bodies.reduce((lightest, body) => (luminance(body) > luminance(lightest) ? body : lightest));
+function takeNameGrounds(color: string, { tokens, clipInk }: DarkTakeSources): Rgba[] {
+    return CLIP_VARIANTS.flatMap((variant) => {
+        const ink = clipInk(color, variant);
+        return VARIANT_FADES[variant].flatMap((fade) =>
+            [ink.bodyTop, ink.bodyBottom].map((paint) =>
+                over(ink.content.rgba, fade.underName, over(paint.rgba, fade.body, tokens.lane.rgba))
+            )
+        );
+    });
+}
+
+function lightestOf(colors: readonly Rgba[]): Rgba {
+    return colors.reduce((lightest, color) => (luminance(color) > luminance(lightest) ? color : lightest));
+}
+
+/**
+ * The fill of a chosen take: the stored colour, unless the take's name could not be read on it over
+ * one of `grounds`. Then it is darkened only as far as that takes.
+ */
+function takeFill(stored: Rgba, grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): Rgba {
+    const reads = (fill: Rgba): boolean =>
+        grounds.every((ground) => {
+            const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
+            const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
+            const name = tokens[TAKE_NAME_INK].rgba;
+            return contrast(name, behind) >= NAME_CONTRAST && contrast(name, tinted) >= NAME_CONTRAST;
+        });
+    if (reads(stored)) {
+        return stored;
+    }
+    // Clamped as it is drawn: blending the channels outside sRGB would promise a darker fill.
+    const darkened = (factor: number): Rgba => clampRgba(scaleLightness(stored, factor));
+    return darkened(largestThatHolds((factor) => reads(darkened(factor))));
+}
+
+type StockGrounds = { body: Rgba; underName: Rgba };
+
+/** The lightest body, and the lightest ground under a take's name, that a stock colour gives. */
+function lightestStockGrounds(sources: DarkTakeSources): StockGrounds {
+    return {
+        body: lightestOf(STOCK_COLOURS.map((color) => sources.clipInk(color, 'selected').bodyTop.rgba)),
+        underName: lightestOf(STOCK_COLOURS.flatMap((color) => takeNameGrounds(color, sources))),
     };
+}
+
+/**
+ * The outlines of a dark take keep just over 3:1 on every body it can lie on and on its own fill, a
+ * comp region's tint over both: the chosen one in the track colour, lifted only that far, the others
+ * in a grey, faded only as far.
+ */
+function tintedTakeInk(sources: DarkTakeSources): TimelinePalette['takeInk'] {
+    const { tokens, clipInk } = sources;
+    let stock: StockGrounds | null = null;
     const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
     const readsOn = (grounds: readonly Rgba[]) => (line: Rgba) =>
         grounds.every(
-            (ground) =>
-                contrast(line, ground) >= TAKE_LINE_CONTRAST && contrast(comp(line), comp(ground)) >= TAKE_LINE_CONTRAST
+            (ground) => contrast(line, ground) >= MARK_CONTRAST && contrast(comp(line), comp(ground)) >= MARK_CONTRAST
         );
 
     return (color, chosen) => {
-        stockGround ??= lightestStockBody();
+        stock ??= lightestStockGrounds(sources);
         const stored = clampRgba(parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR);
-        const grounds = [stockGround, clipInk(color, 'selected').bodyTop.rgba];
+        const grounds = [stock.body, clipInk(color, 'selected').bodyTop.rgba];
         if (!chosen) {
-            const line = fadedTo(tokens.textSecondary.rgba, tokens.lane.rgba, readsOn(grounds));
+            const reads = readsOn(grounds);
+            const grey = tokens.textSecondary.rgba;
+            // A bright clip can be too light for the grey itself; then it is brought up to read.
+            const line = reads(grey)
+                ? fadedTo(grey, tokens.lane.rgba, reads)
+                : fadedTo(tokens.textPrimary.rgba, grey, reads);
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
         }
-        const tinted = grounds.map((ground) => over(stored, CHOSEN_TAKE_TINT_ALPHA, ground));
+        const fill = takeFill(stored, [stock.underName, ...takeNameGrounds(color, sources)], tokens);
+        const tinted = grounds.map((ground) => over(fill, CHOSEN_TAKE_TINT_ALPHA, ground));
         const reads = readsOn([...grounds, ...tinted]);
         const line = reads(stored) ? stored : fadedTo(tokens.textPrimary.rgba, stored, reads);
-        return { fill: inkOf(stored), fillAlpha: CHOSEN_TAKE_TINT_ALPHA, line: inkOf(line) };
+        return { fill: inkOf(fill), fillAlpha: CHOSEN_TAKE_TINT_ALPHA, line: inkOf(line) };
     };
 }
 
@@ -323,11 +416,15 @@ type SettingValue = { name: SettingName; value: string };
 
 function themeSettings(values: readonly SettingValue[]): ThemeSettings {
     const setting = (name: SettingName): string => values.find((entry) => entry.name === name)?.value ?? '';
-    const edgeWeight = Number.parseFloat(setting('edgeWeight')) / 100;
+    // Without a stylesheet the edge is the clip's colour itself and the handles are opaque.
+    const share = (name: SettingName): number => {
+        const value = Number.parseFloat(setting(name)) / 100;
+        return Number.isFinite(value) ? value : 1;
+    };
     return {
         liftsColour: setting('clipSource') === 'lifted',
-        // Without a stylesheet the edge is the clip's colour itself.
-        edgeWeight: Number.isFinite(edgeWeight) ? edgeWeight : 1,
+        edgeWeight: share('edgeWeight'),
+        handleAlpha: share('handleAlpha'),
         tintsTakes: setting('takeSource') === 'track',
     };
 }
@@ -342,6 +439,7 @@ function createPalette(values: readonly TokenValue[], settings: ThemeSettings): 
     const clipInk = createClipInkCache(tokens, settings);
     return {
         ...tokens,
+        handleAlpha: settings.handleAlpha,
         clipInk,
         takeInk: createTakeInkCache({ tokens, clipInk }, settings.tintsTakes),
         clipNameInk(muted) {
