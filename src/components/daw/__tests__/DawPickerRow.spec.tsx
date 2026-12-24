@@ -41,14 +41,14 @@ describe('DawPickerRow', () => {
 
     describe('active vs inactive styling', () => {
         it('applies the active recessed selection class when active is true', () => {
-            render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
+            render(<DawPickerRow selection="pick-one" heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
             expect(button).not.toHaveClass(...HOVER_ROW_CLASS_NAME.split(' '));
         });
 
         it('applies the flat idle and hover classes when active is false', () => {
-            render(<DawPickerRow heading="Item" onClick={vi.fn()} />);
+            render(<DawPickerRow selection="pick-one" heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...HOVER_ROW_CLASS_NAME.split(' '));
             expect(button).not.toHaveClass('daw-recess');
@@ -56,7 +56,7 @@ describe('DawPickerRow', () => {
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
-            render(<DawPickerRow heading="Item" className="my-custom" active onClick={vi.fn()} />);
+            render(<DawPickerRow selection="pick-one" heading="Item" className="my-custom" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass('my-custom', ...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
         });

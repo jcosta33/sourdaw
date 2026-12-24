@@ -3,9 +3,11 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowSelection } from './rowState';
 
 type DawUtilityListRowProps = {
+    /** `none` for a row that opens or runs something; `pick-one` only where the user chooses one row. */
+    selection?: RowSelection;
     title: ReactNode;
     subtitle?: ReactNode;
     startSlot?: ReactNode;
@@ -19,6 +21,7 @@ type DawUtilityListRowProps = {
 };
 
 export const DawUtilityListRow = ({
+    selection = 'none',
     title,
     subtitle,
     startSlot,
@@ -45,9 +48,9 @@ export const DawUtilityListRow = ({
 
     const sharedClassName = cn(
         'mx-1 my-px w-[calc(100%-0.5rem)] rounded-sm px-2 py-1.5 text-left transition-colors',
-        PICK_ONE_ROW_CLASS_NAMES.idle,
+        ROW_SELECTION_CLASS_NAMES[selection].idle,
         onPress && !active ? HOVER_ROW_CLASS_NAME : '',
-        active ? PICK_ONE_ROW_CLASS_NAMES.selected : '',
+        active ? ROW_SELECTION_CLASS_NAMES[selection].selected : '',
         FOCUS_ROW_CLASS_NAME,
         dimmed ? 'opacity-40' : '',
         className

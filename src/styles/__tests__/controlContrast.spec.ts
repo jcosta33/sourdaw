@@ -226,6 +226,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     it('keeps the chosen picker row label at 4.5:1 on the pressed floor and the idle row label at 4.5:1 on the sheet', () => {
         render(
             createElement(DawPickerRow, {
+                selection: 'pick-one',
                 heading: 'Alpha',
                 active: true,
                 onClick: () => undefined,
@@ -233,6 +234,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         );
         render(
             createElement(DawPickerRow, {
+                selection: 'pick-one',
                 heading: 'Beta',
                 onClick: () => undefined,
             })

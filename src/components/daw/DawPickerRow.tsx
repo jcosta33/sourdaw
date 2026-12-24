@@ -3,9 +3,11 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowSelection } from './rowState';
 
 type DawPickerRowProps = {
+    /** `none` for a row that adds or opens something; `pick-one` or `multi-select` only where the user chooses. */
+    selection?: RowSelection;
     heading: ReactNode;
     description?: ReactNode;
     startSlot?: ReactNode;
@@ -24,6 +26,7 @@ type DawPickerRowProps = {
 };
 
 export const DawPickerRow = ({
+    selection = 'none',
     heading,
     description,
     startSlot,
@@ -43,7 +46,9 @@ export const DawPickerRow = ({
     const sharedClassName = cn(
         'group my-px w-full rounded-sm text-left transition-all',
         compact ? 'px-2 py-1.5' : 'px-3 py-2',
-        active ? PICK_ONE_ROW_CLASS_NAMES.selected : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME),
+        active
+            ? ROW_SELECTION_CLASS_NAMES[selection].selected
+            : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, HOVER_ROW_CLASS_NAME),
         FOCUS_ROW_CLASS_NAME,
         className
     );
