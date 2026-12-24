@@ -477,16 +477,12 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
-        if (!isPlainEscapePress(event.nativeEvent)) {
+        if (event.nativeEvent.isComposing || !isPlainEscapePress(event.nativeEvent)) {
             return;
         }
-        // The floating device window closes on any Escape that reaches it unclaimed.
-        event.stopPropagation();
-        // This one cancels a text composition, so it keeps its default and the list stays.
-        if (event.nativeEvent.isComposing) {
-            return;
-        }
+        // The floating device window closes on any Escape that nothing inside it has claimed.
         event.preventDefault();
+        event.stopPropagation();
         closePresets();
     }
 

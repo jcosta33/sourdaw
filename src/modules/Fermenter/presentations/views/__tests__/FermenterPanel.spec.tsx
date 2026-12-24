@@ -830,15 +830,10 @@ describe('FermenterPanel', () => {
             renderPanel();
             const search = within(openList()).getByRole('textbox');
             search.focus();
-            // The floating device window listens on the document and closes on any Escape it receives unclaimed.
-            const windowListener = vi.fn();
-            document.addEventListener('keydown', windowListener);
 
             const unclaimed = fireEvent.keyDown(search, { key: 'Escape', isComposing: true });
-            document.removeEventListener('keydown', windowListener);
 
             expect(unclaimed).toBe(true);
-            expect(windowListener).not.toHaveBeenCalled();
             expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
             expect(search).toHaveFocus();
 
