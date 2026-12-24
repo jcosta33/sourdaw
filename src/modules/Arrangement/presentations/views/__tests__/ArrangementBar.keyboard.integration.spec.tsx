@@ -227,6 +227,50 @@ describe('section bar against the real shortcut listener and action path', () =>
         });
     });
 
+    it('opens the menu of the section that was right-clicked where two overlap', async () => {
+        const state = markerStore.value!;
+        const fill = { id: 'sec-4', startBeat: 20, endBeat: 28, name: 'Fill', color: '#aaaa00' };
+        markerStore.set({ ...state, sections: [...state.sections, fill] });
+        flushAutomergeStorageWrites();
+        render(<Host />);
+
+        await act(async () => {
+            fireEvent.contextMenu(section('Fill'), { clientX: 220, clientY: 10 });
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        });
+
+        await expect.poll(() => sections()?.length).toBe(3);
+        expect(sections()).toEqual(expect.arrayContaining(AS_STARTED));
+    });
+
+    it('keeps the one menu for a right-click inside it', async () => {
+        render(<Host />);
+        await act(async () => {
+            fireEvent.contextMenu(section('Verse'), { clientX: 200, clientY: 10 });
+        });
+        const menu = screen.getByRole('menu');
+
+        await act(async () => {
+            fireEvent.contextMenu(screen.getByRole('button', { name: 'Rename' }), { clientX: 400, clientY: 60 });
+        });
+
+        expect(screen.getAllByRole('menu')).toEqual([menu]);
+        expect(menu).toHaveStyle({ left: '200px' });
+    });
+
+    it('moves a section a beat to the left by key, in one undo step, and announces it', async () => {
+        render(<Host />);
+
+        await press(focusSection('Verse'), 'ArrowLeft', { altKey: true });
+
+        await expect.poll(undoSteps).toBe(1);
+        expect(sections()).toContainEqual(['Verse', 15]);
+        expect(status()).toHaveTextContent('Verse moved to bar 4, beat 4');
+        expect(section('Verse')).toHaveFocus();
+    });
+
     it('opens the name field on Space, as on Enter', async () => {
         render(<Host />);
 

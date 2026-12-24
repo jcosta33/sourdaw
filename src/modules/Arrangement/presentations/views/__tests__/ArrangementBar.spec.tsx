@@ -3,8 +3,10 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
+import { SECTION_COLORS } from '../../../models/ColorPalette';
 import { type ArrangementSection } from '../../../models/Marker';
 import { markerStore } from '../../../stores/markerStore';
 import { ArrangementBar } from '../ArrangementBar';
@@ -350,21 +352,42 @@ describe('ArrangementBar', () => {
         });
     });
 
-    it('sets the section colour from a swatch and closes the menu', () => {
-        setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
-        const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
-        const bar = container.querySelector('[role="region"]')!;
-        fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
-        const swatches = screen
-            .getAllByRole('button')
-            .filter((b) => b.hasAttribute('aria-label') && b.getAttribute('aria-label')!.startsWith('Set color'));
-        expect(swatches.length).toBeGreaterThan(0);
-        const firstColor = swatches[0]!.getAttribute('aria-label')!.replace('Set color ', '');
-        fireEvent.click(swatches[0]!);
-        expect(executeUserAppAction).toHaveBeenCalledWith({
+    const openIntroMenu = (color: string): void => {
+        setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16, color })]);
+        render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
+        fireEvent.contextMenu(screen.getByTitle('Intro'), { clientX: 50, clientY: 10 });
+    };
+
+    it('sets the section colour from a swatch called by its name and closes the menu', () => {
+        openIntroMenu(SECTION_COLORS[0]);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Set color sage' }));
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'setSectionColor',
-            payload: { sectionId: 's1', color: firstColor },
+            payload: { sectionId: 's1', color: SECTION_COLORS[1] },
         });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        ['its stored colour', SECTION_COLORS[2], 'coral'],
+        ['the colour its place gives it', '', 'blue'],
+    ])('shows %s as chosen and writes nothing when it is picked again', (_case, color, chosen) => {
+        openIntroMenu(color);
+
+        const swatches = screen.getAllByRole('button', { name: /^Set color/ });
+        expect(swatches.map((swatch) => swatch.getAttribute('aria-label'))).toEqual(
+            ['blue', 'sage', 'coral', 'rose', 'teal', 'amber'].map((name) => `Set color ${name}`)
+        );
+        expect(screen.getAllByRole('button', { pressed: true })).toEqual([
+            screen.getByRole('button', { name: `Set color ${chosen}` }),
+        ]);
+
+        fireEvent.click(screen.getByRole('button', { name: `Set color ${chosen}` }));
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     describe('ArrangementBar — section drag', () => {
@@ -669,6 +692,22 @@ describe('ArrangementBar', () => {
             });
         });
 
+        it('keeps the open menu for a press held inside it', () => {
+            const intro = renderIntro();
+            fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
+            const menu = screen.getByRole('menu');
+
+            fireEvent.pointerDown(screen.getByRole('button', { name: 'Rename' }), {
+                ...touch,
+                clientX: 100,
+                clientY: 60,
+            });
+            holdFor(500);
+
+            expect(screen.getAllByRole('menu')).toEqual([menu]);
+            expect(menu).toHaveStyle({ left: '25px' });
+        });
+
         it('opens nothing for a press held on the name field', () => {
             const intro = renderIntro();
             fireEvent.doubleClick(intro);
@@ -704,25 +743,18 @@ describe('ArrangementBar', () => {
             expect(intro.style.cursor).toBe('grab');
         });
 
-        it('ignores section mouse-move while a drag is in progress', () => {
+        it('takes no edge hover from a mouse move during a drag, so the release leaves the grab cursor', () => {
             setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
             const listeners = captureWindowListeners();
             try {
-                const { container } = render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
-                const named = container.querySelectorAll('[title]');
-                const intro = Array.from(named).find((el) => el.getAttribute('title') === 'Intro') as HTMLElement;
-                // Start a move drag and advance it via the window mousemove so the
-                // dragPreview state updates (cursor flips to grabbing).
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                const intro = screen.getByTitle('Intro');
                 act(() => {
                     fireEvent.mouseDown(intro, { button: 0, clientX: 50 });
                 });
                 act(() => {
                     listeners.move(90);
                 });
-                expect(intro.style.cursor).toBe('grabbing');
-                // While the drag is active, a section-level mouse-move over the
-                // edge must NOT switch the cursor to col-resize (the hover handler
-                // early-returns when a drag is in progress).
                 act(() => {
                     fireEvent.mouseMove(intro, { clientX: 160 });
                 });
@@ -730,9 +762,122 @@ describe('ArrangementBar', () => {
                 act(() => {
                     listeners.up();
                 });
+                expect(intro.style.cursor).toBe('grab');
             } finally {
                 listeners.restore();
             }
+        });
+    });
+
+    describe('ArrangementBar — boxes', () => {
+        const mockBarWidth = (width: number): void => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 21));
+        };
+
+        const renderSections = (sections: ArrangementSection[], scrollX = 0): void => {
+            setSections(sections);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={scrollX} />);
+        };
+
+        const intro = section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('parts neighbouring sections by one pixel', () => {
+            renderSections([intro, section({ id: 's2', name: 'Verse', startBeat: 16, endBeat: 32 })]);
+
+            expect(screen.getByTitle('Intro')).toHaveStyle({ left: '0px', width: '159px' });
+            expect(screen.getByTitle('Verse')).toHaveStyle({ left: '160px' });
+        });
+
+        it('gives a section without a colour the palette colour of its place in the list', () => {
+            renderSections([intro, section({ id: 's2', name: 'Verse', startBeat: 16, endBeat: 32 })]);
+
+            expect(screen.getByTitle('Verse').style.getPropertyValue('--signal')).toBe(
+                liftSignalColor(SECTION_COLORS[1])
+            );
+        });
+
+        it.each([
+            ['both edges in view', 300, 0, ['section-resize-start', 'section-resize-end']],
+            ['the start scrolled off', 300, 20, ['section-resize-end']],
+            ['the end past the view', 100, 0, ['section-resize-start']],
+        ])('has resize handles only for the edges in view, with %s', (_case, width, scrollX, handles) => {
+            mockBarWidth(width);
+
+            renderSections([intro], scrollX);
+
+            const drawn = screen.getAllByTestId(/^section-resize-/).map((handle) => handle.dataset.testid);
+            expect(drawn).toEqual(handles);
+        });
+
+        it('keeps an outline in forced colours and a full-strength ring on the section button', () => {
+            renderSections([intro]);
+
+            const button = screen.getByRole('button', { name: /^Intro/ });
+
+            expect(button).toHaveClass(
+                'outline-hidden',
+                'focus-visible:-outline-offset-2',
+                'focus-visible:ring-border-focus'
+            );
+            expect(button).not.toHaveClass('outline-none');
+        });
+
+        it('keeps an edge on a section under forced colours, inside the box that clips it', () => {
+            renderSections([intro]);
+
+            expect(screen.getByRole('button', { name: /^Intro/ })).toHaveClass(
+                ...FORCED_EDGE_CLASS_NAME.split(' '),
+                'forced-colors:-outline-offset-1'
+            );
+        });
+    });
+
+    describe('ArrangementBar — name field', () => {
+        const rename = (bounds: Pick<ArrangementSection, 'startBeat' | 'endBeat'>): HTMLElement => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+            setSections([section({ id: 's1', name: 'Intro', ...bounds })]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+            fireEvent.doubleClick(screen.getByTitle('Intro'));
+            return screen.getByRole('textbox', { name: 'Section name' });
+        };
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it.each(['Enter', 'Escape'])('leaves %s to an input method that is composing', (key) => {
+            const field = rename({ startBeat: 0, endBeat: 16 });
+            fireEvent.change(field, { target: { value: 'Verse' } });
+
+            fireEvent.keyDown(field, { key, isComposing: true });
+
+            expect(field).toBeInTheDocument();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('takes the text direction from the name', () => {
+            expect(rename({ startBeat: 0, endBeat: 16 })).toHaveAttribute('dir', 'auto');
+        });
+
+        it.each([
+            // The field's place is counted from its box, which starts at 0px and at 280px.
+            ['in the middle of the view', { startBeat: 0, endBeat: 4 }, '0px'],
+            ['at the right edge of the view', { startBeat: 28, endBeat: 30 }, '-124px'],
+        ])('widens a narrow section’s field to 144px within the view, %s', (_case, bounds, left) => {
+            const field = rename(bounds);
+
+            expect(field).toHaveStyle({ width: '144px', left });
+        });
+
+        it('leaves the field of a wide section to fill its box', () => {
+            const field = rename({ startBeat: 0, endBeat: 16 });
+
+            expect(field.style.width).toBe('');
+            expect(field.style.left).toBe('');
         });
     });
 });

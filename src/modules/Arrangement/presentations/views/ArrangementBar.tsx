@@ -33,6 +33,29 @@ type ArrangementBarProps = {
 
 const EMPTY_METER_MAP = { changes: [] };
 
+/** The colour the section at a place in the list is drawn in: its own, else the place's. */
+const shownSectionColor = (sections: readonly ArrangementSection[], index: number): string | undefined =>
+    sections[index]?.color || SECTION_COLORS[index % SECTION_COLORS.length];
+
+/** The pressed section where the press names one, since boxes may overlap; else one spanning the point. */
+const findMenuSectionId = (
+    sections: readonly ArrangementSection[],
+    pressed: EventTarget | null,
+    beatSpan: { localX: number; pixelsPerBeat: number; scrollX: number }
+): string | null => {
+    const box = pressed instanceof Element ? pressed.closest('[data-section-id]') : null;
+    if (box) {
+        return box.getAttribute('data-section-id');
+    }
+    const { localX, pixelsPerBeat, scrollX } = beatSpan;
+    const spanning = sections.find((section) => {
+        const left = section.startBeat * pixelsPerBeat - scrollX;
+        const width = (section.endBeat - section.startBeat) * pixelsPerBeat;
+        return localX >= left && localX <= left + width;
+    });
+    return spanning?.id ?? null;
+};
+
 export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: ArrangementBarProps): ReactElement => {
     const { sections } = useStore(markerStore, defaultMarkerStoreState);
     const transport = useStore(transportStore, defaultTransportState);
@@ -100,16 +123,12 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     const rowHeight = focusAfterCollapse ? getArrangementBarHeight(sections.length) : ARRANGEMENT_BAR_HEIGHT;
 
     /** The menu for a point of the bar: that of the section under it, else the one that adds there. */
-    const openMenuAt = (bar: Element, { clientX, clientY }: LongPressPoint): void => {
+    const openMenuAt = (bar: Element, { clientX, clientY }: LongPressPoint, pressed: EventTarget | null): void => {
         const localX = clientX - bar.getBoundingClientRect().left;
-        const hitSection = sections.find((section) => {
-            const left = section.startBeat * pixelsPerBeat - scrollX;
-            const width = (section.endBeat - section.startBeat) * pixelsPerBeat;
-            return localX >= left && localX <= left + width;
-        });
+        const sectionId = findMenuSectionId(sections, pressed, { localX, pixelsPerBeat, scrollX });
 
-        if (hitSection) {
-            openSectionMenu(hitSection.id, clientX, clientY);
+        if (sectionId !== null) {
+            openSectionMenu(sectionId, clientX, clientY);
         } else {
             setMenu({ kind: 'empty', x: clientX, y: clientY, beat: (localX + scrollX) / pixelsPerBeat });
         }
@@ -125,7 +144,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
             return;
         }
         longPress.settle();
-        openMenuAt(event.currentTarget, event);
+        openMenuAt(event.currentTarget, event, event.target);
     };
 
     const handleSectionMouseDown = (event: MouseEvent, section: ArrangementSection): void => {
@@ -170,12 +189,14 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     onContextMenu={handleContextMenu}
                     onMouseDown={longPress.swallowEmulatedPress}
                     onPointerDown={(event) => {
-                        // A press on a section is the section's own.
-                        if (event.target instanceof Element && event.target.closest('[data-section-id]')) {
+                        const bar = event.currentTarget;
+                        const target = event.target instanceof Element ? event.target : null;
+                        // React bubbles a press out of the portalled menu here; that one and a press on
+                        // a section are their own.
+                        if (!target || !bar.contains(target) || target.closest('[data-section-id]')) {
                             return;
                         }
-                        const bar = event.currentTarget;
-                        longPress.start(event, (point) => openMenuAt(bar, point));
+                        longPress.start(event, (point) => openMenuAt(bar, point, null));
                     }}
                     role="region"
                     aria-label="Arrangement sections"
@@ -208,9 +229,11 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                             <SectionBarItem
                                 key={section.id}
                                 section={section}
-                                color={section.color || SECTION_COLORS[index % SECTION_COLORS.length]!}
+                                color={shownSectionColor(sections, index)!}
                                 left={visibleLeft}
                                 width={drawnWidth}
+                                viewWidth={viewWidth}
+                                isStartInView={left >= 0}
                                 isEndInView={isEndInView}
                                 isDragged={preview !== null}
                                 cursor={drag.getCursor(section.id)}
@@ -253,6 +276,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     menuRef={menuRef}
                     sectionIndex={menuSectionIndex}
                     sectionCount={sections.length}
+                    shownColor={shownSectionColor(sections, menuSectionIndex)}
                     onClose={() => setMenu(null)}
                     onRename={startRename}
                     onDelete={(sectionId, fromKeyboard) => void keyboard.deleteSection(sectionId, fromKeyboard)}

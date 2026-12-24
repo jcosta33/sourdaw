@@ -11,6 +11,42 @@ import { SECTION_COLORS } from '../../models/ColorPalette';
 import { addSectionAt } from './addSectionAt';
 import { rehearseSection, reorderSection, setSectionColor } from './sectionActions';
 
+const SECTION_COLOR_NAMES: Record<(typeof SECTION_COLORS)[number], string> = {
+    'oklch(0.38 0.08 260)': 'blue',
+    'oklch(0.38 0.08 150)': 'sage',
+    'oklch(0.38 0.08 30)': 'coral',
+    'oklch(0.38 0.08 330)': 'rose',
+    'oklch(0.38 0.08 200)': 'teal',
+    'oklch(0.38 0.08 80)': 'amber',
+};
+
+type SectionColorSwatchesProps = {
+    /** The colour the section shows, whether stored or given by its place. */
+    shownColor: string | undefined;
+    onPick: (color: string) => void;
+    onClose: () => void;
+};
+
+const SectionColorSwatches = ({ shownColor, onPick, onClose }: SectionColorSwatchesProps): ReactElement => (
+    <Row align="stretch" gap={1} className="px-2 pb-1">
+        {SECTION_COLORS.map((color) => (
+            <DawSwatchButton
+                key={color}
+                color={color}
+                active={color === shownColor}
+                onClick={() => {
+                    // Picking what the section already shows writes nothing.
+                    if (color !== shownColor) {
+                        onPick(color);
+                    }
+                    onClose();
+                }}
+                aria-label={`Set color ${SECTION_COLOR_NAMES[color]}`}
+            />
+        ))}
+    </Row>
+);
+
 export type SectionBarMenuState =
     | { kind: 'empty'; x: number; y: number; beat: number }
     | { kind: 'section'; x: number; y: number; sectionId: string; fromKeyboard: boolean };
@@ -21,6 +57,7 @@ type SectionBarMenuProps = {
     /** The section's place in the project's list, which is what Move Left and Right step through. */
     sectionIndex: number;
     sectionCount: number;
+    shownColor: string | undefined;
     onClose: () => void;
     onRename: (sectionId: string, fromKeyboard: boolean) => void;
     onDelete: (sectionId: string, fromKeyboard: boolean) => void;
@@ -31,6 +68,7 @@ export const SectionBarMenu = ({
     menuRef,
     sectionIndex,
     sectionCount,
+    shownColor,
     onClose,
     onRename,
     onDelete,
@@ -72,16 +110,11 @@ export const SectionBarMenu = ({
                         Rename
                     </DawMenuButton>
                     <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-2 pb-1">
-                        {SECTION_COLORS.map((color) => (
-                            <DawSwatchButton
-                                key={color}
-                                color={color}
-                                onClick={() => choose(() => setSectionColor(menu.sectionId, color))}
-                                aria-label={`Set color ${color}`}
-                            />
-                        ))}
-                    </Row>
+                    <SectionColorSwatches
+                        shownColor={shownColor}
+                        onPick={(color) => setSectionColor(menu.sectionId, color)}
+                        onClose={onClose}
+                    />
                     <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
                     <DawMenuButton
                         disabled={sectionIndex === 0}
