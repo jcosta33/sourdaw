@@ -53,7 +53,6 @@ function fitGeometry(preferred: DevicePanelGeometry | null, area: Size): DeviceP
 type FloatingDevicePanelProps = {
     label: string;
     labelColor: string;
-    borderColor: string;
     /** Turns the title row into the device window's row, which panels can put controls in. */
     deviceColor?: string;
     geometry: DevicePanelGeometry | null;
@@ -435,7 +434,6 @@ function useWorkspaceArea(workspaceRef: RefObject<HTMLDivElement | null>): Size 
 export function FloatingDevicePanel({
     label,
     labelColor,
-    borderColor,
     deviceColor,
     geometry,
     openingPointer,
@@ -497,9 +495,10 @@ export function FloatingDevicePanel({
                     }
                 }}
                 // The device window's row and body size themselves against the window.
-                className={`pointer-events-auto absolute isolate focus:outline-none ${borderColor}${
-                    deviceColor === undefined ? '' : ' [container:device-window/size]'
-                }`}
+                className={cn(
+                    'pointer-events-auto absolute isolate focus:outline-none',
+                    deviceColor !== undefined && '[container:device-window/size]'
+                )}
             >
                 {deviceColor === undefined ? (
                     <Row

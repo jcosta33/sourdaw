@@ -78,7 +78,6 @@ function Workspace(): ReactElement {
                 <FloatingDevicePanel
                     label="Gluten"
                     labelColor="text-lit"
-                    borderColor="border-lit"
                     deviceColor="var(--color-device-gluten)"
                     otherSurfaceOwnsEscape={() => false}
                     geometry={geometry}
@@ -516,7 +515,6 @@ function renderWindow(children: ReactElement, deviceColor?: string): HTMLElement
         <FloatingDevicePanel
             label="Gluten"
             labelColor="text-lit"
-            borderColor="border-lit"
             deviceColor={deviceColor}
             otherSurfaceOwnsEscape={() => false}
             geometry={null}
@@ -528,6 +526,18 @@ function renderWindow(children: ReactElement, deviceColor?: string): HTMLElement
     );
     return screen.getByRole('dialog', { name: 'Gluten' });
 }
+
+describe('FloatingDevicePanel window edge', () => {
+    it.each([
+        { kind: 'with a device colour', deviceColor: 'var(--color-device-gluten)' },
+        { kind: 'without a device colour', deviceColor: undefined },
+    ])("leaves a window $kind to the sheet's own edge, with no border colour of its own", ({ deviceColor }) => {
+        const dialog = renderWindow(<p>Body</p>, deviceColor);
+
+        expect(dialog).toHaveClass('daw-floating-surface');
+        expect(Array.from(dialog.classList).filter((name) => /(^|:)border(-|$)/.test(name))).toEqual([]);
+    });
+});
 
 describe('FloatingDevicePanel window slots', () => {
     it('leaves the slots in the panel body of a window without a device colour', () => {

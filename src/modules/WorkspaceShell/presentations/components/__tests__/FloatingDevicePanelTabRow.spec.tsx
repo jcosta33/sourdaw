@@ -48,7 +48,6 @@ function EditorWindow({ deviceColor, children }: { deviceColor?: string; childre
         <FloatingDevicePanel
             label="Gluten"
             labelColor="text-lit"
-            borderColor="border-lit"
             deviceColor={deviceColor}
             otherSurfaceOwnsEscape={() => false}
             geometry={geometry}
