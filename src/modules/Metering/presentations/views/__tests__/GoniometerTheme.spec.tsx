@@ -159,6 +159,7 @@ describe('Goniometer theme', () => {
         expect(blitted).not.toBe(firstTrail);
         expect(pointsIn(blittedRecorder, darkStereo)).toBe(0);
         expect(pointsIn(blittedRecorder, lightStereo)).toBeGreaterThan(0);
+        expect(container.querySelector('canvas')).toBe(visible);
         unmount();
     });
 });

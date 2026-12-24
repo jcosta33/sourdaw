@@ -193,7 +193,8 @@ describe('Spectrogram theme', () => {
         applyTheme('dark');
         resetResolvedTokenCache();
         writeSpectrum = flatSpectrum(0);
-        const { unmount } = render(<Spectrogram width={WIDTH} height={HEIGHT} />);
+        const { container, unmount } = render(<Spectrogram width={WIDTH} height={HEIGHT} />);
+        const canvas = container.querySelector('canvas')!;
         runNextFrame();
         const lightBed = readThemeToken('light', '--color-screen');
         const lightLit = hexToPixel(readThemeToken('light', '--color-screen-lit'));
@@ -208,6 +209,7 @@ describe('Spectrogram theme', () => {
         await waitFor(() => {
             expect(columns.at(-1)?.[0]).toEqual(lightLit);
         });
+        expect(container.querySelector('canvas')).toBe(canvas);
         unmount();
     });
 });

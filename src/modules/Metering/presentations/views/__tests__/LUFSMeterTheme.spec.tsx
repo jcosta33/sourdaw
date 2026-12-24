@@ -18,7 +18,22 @@ import { LUFSMeter } from '../LUFSMeter';
 const mocks = vi.hoisted(() => ({
     readings: { momentary: -20, shortTerm: -20, integrated: -20 },
     resizeObserverCount: 0,
+    dimAlphaLookups: 0,
 }));
+
+/** Counts reads of the dim alpha token; every read is passed through to the real resolver. */
+vi.mock('#/utils/UI/resolveToken', async () => {
+    const actual = await vi.importActual<typeof import('#/utils/UI/resolveToken')>('#/utils/UI/resolveToken');
+    return {
+        ...actual,
+        resolveToken: (property: string, fallback: string): string => {
+            if (property === '--screen-dim-alpha') {
+                mocks.dimAlphaLookups++;
+            }
+            return actual.resolveToken(property, fallback);
+        },
+    };
+});
 
 vi.mock('#/modules/AudioEngine/useCases', () => {
     const analyser = { fftSize: 128, getFloatTimeDomainData: (buffer: Float32Array) => buffer.fill(0) };
@@ -112,12 +127,9 @@ const applyTheme = (theme: Theme): void => {
     root.classList.remove('dark', 'light');
     root.classList.add(theme);
     for (const name of SCREEN_TOKENS) {
-        root.style.setProperty(name, name === '--screen-dim-alpha' ? dimAlphaFor(theme) : readThemeToken(theme, name));
+        root.style.setProperty(name, readThemeToken(theme, name));
     }
 };
-
-/** `--screen-dim-alpha` is a plain number, so the token helper's colour reader does not apply to it. */
-const dimAlphaFor = (theme: Theme): string => (theme === 'light' ? '0.85' : '0.6');
 
 /** The short-term bar's fills: the bar's own colour, not the unlit column, the bed gaps or the label colour. */
 const shortTermBarFills = (): FillRect[] =>
@@ -185,7 +197,7 @@ describe('LUFSMeter theme', () => {
         const { container, unmount } = render(<LUFSMeter />);
         const canvas = container.querySelector('canvas')!;
 
-        expect(shortTermBarFills().at(-1)?.alpha).toBe(0.6);
+        expect(shortTermBarFills().at(-1)?.alpha).toBe(Number(readThemeToken('dark', '--screen-dim-alpha')));
         const readoutBeforeSwitch = canvas.getAttribute('aria-label');
         expect(readoutBeforeSwitch).toContain('Integrated -20.0');
         const resizeObserversBeforeSwitch = mocks.resizeObserverCount;
@@ -197,7 +209,7 @@ describe('LUFSMeter theme', () => {
         // The bar's alpha is read on theme change; the next frame draws with it.
         await waitFor(() => {
             runPendingFrame();
-            expect(shortTermBarFills().at(-1)?.alpha).toBe(0.85);
+            expect(shortTermBarFills().at(-1)?.alpha).toBe(Number(readThemeToken('light', '--screen-dim-alpha')));
         });
 
         // The readings are still the ones measured before the switch.
@@ -205,6 +217,19 @@ describe('LUFSMeter theme', () => {
         expect(screen.getByText('-20.0 LUFS')).toBeInTheDocument();
         // The main effect did not rerun: it would create a new ResizeObserver.
         expect(mocks.resizeObserverCount).toBe(resizeObserversBeforeSwitch);
+
+        // Once the switch has landed, further frames must not read the token again.
+        await act(async () => {
+            await new Promise((resolve) => {
+                setTimeout(resolve, 0);
+            });
+        });
+        expect(mocks.dimAlphaLookups).toBeGreaterThan(0);
+        const lookupsAfterSwitch = mocks.dimAlphaLookups;
+        for (let frame = 0; frame < 5; frame++) {
+            runPendingFrame();
+        }
+        expect(mocks.dimAlphaLookups).toBe(lookupsAfterSwitch);
         unmount();
     });
 });

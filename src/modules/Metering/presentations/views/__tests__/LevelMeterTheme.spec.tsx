@@ -2,7 +2,7 @@
  * Level meter colours follow the document theme without restarting the meter.
  *
  * The gradient and the bed are read from the theme; the meter's state (held peak,
- * VU ballistics, scheduler registration) must survive the switch untouched. Restarting
+ * scheduler registration) must survive the switch untouched. Restarting
  * the meter would drop the held peak and register again, so both are asserted.
  */
 import { act, render, waitFor } from '@testing-library/react';

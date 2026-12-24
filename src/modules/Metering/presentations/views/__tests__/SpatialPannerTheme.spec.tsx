@@ -118,7 +118,9 @@ describe('SpatialPanner theme', () => {
         const sourceAfterSwitch = painted.sourceDots.at(-1)!;
         expect(sourceAfterSwitch.x).toBeCloseTo(movedSource.x, 9);
         expect(sourceAfterSwitch.y).toBeCloseTo(movedSource.y, 9);
-        expect(canvas.getAttribute('aria-valuenow')).toBe('15');
+        const requeried = container.querySelector('canvas');
+        expect(requeried).toBe(canvas);
+        expect(requeried!.getAttribute('aria-valuenow')).toBe('15');
         unmount();
     });
 });
