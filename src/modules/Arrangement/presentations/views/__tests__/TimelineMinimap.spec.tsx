@@ -460,12 +460,12 @@ describe('TimelineMinimap', () => {
         renderWithTooltip(<TimelineMinimap />);
         const slider = screen.getByRole('slider');
 
-        // scrollX=0, pixelsPerBeat=12, step=1 beat => 12px
+        // scrollX=0, pixelsPerBeat=12, step=4 beats => 48px
         fireEvent.keyDown(slider, { key: 'ArrowRight' });
-        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(12);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(48);
 
         fireEvent.keyDown(slider, { key: 'ArrowLeft' });
-        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(-12);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(-48);
 
         fireEvent.keyDown(slider, { key: 'Home' });
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenLastCalledWith(0);

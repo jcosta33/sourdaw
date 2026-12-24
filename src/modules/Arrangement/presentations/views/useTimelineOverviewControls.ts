@@ -22,6 +22,8 @@ import {
 } from './timelineOverviewGeometry';
 import { getTimelineVisibleSpanPx } from './timelineVisibleSpan';
 
+const ARROW_STEP_BEATS = 4;
+
 type StripDrag = {
     pointerId: number;
     /** Where the frame is held, from its left edge. */
@@ -61,10 +63,10 @@ function readKeyTarget(key: string): number | null {
     switch (key) {
         case 'ArrowLeft':
         case 'ArrowDown':
-            return scrollX - pixelsPerBeat;
+            return scrollX - pixelsPerBeat * ARROW_STEP_BEATS;
         case 'ArrowRight':
         case 'ArrowUp':
-            return scrollX + pixelsPerBeat;
+            return scrollX + pixelsPerBeat * ARROW_STEP_BEATS;
         case 'PageUp':
             return scrollX - pagePx;
         case 'PageDown':
