@@ -9,6 +9,7 @@ import {
     curveX,
     curveY,
     type GlutenCurveSettings,
+    glutenMakeupDb,
     glutenOutputDb,
 } from '../helpers/glutenTransferCurve';
 import { useThresholdDrag } from '../hooks/useThresholdDrag';
@@ -31,9 +32,10 @@ const LABEL_CLASS_NAME =
     'fill-screen-label stroke-screen font-display text-[11px] [paint-order:stroke] [stroke-width:5px]';
 
 function curvePath(settings: GlutenCurveSettings): string {
+    const makeupDb = glutenMakeupDb(settings);
     const points = Array.from({ length: (CURVE_MAX_DB - CURVE_MIN_DB) * 2 + 1 }, (_, index) => {
         const level = CURVE_MIN_DB + index / 2;
-        return `${curveX(level).toFixed(1)} ${curveY(glutenOutputDb(level, settings)).toFixed(1)}`;
+        return `${curveX(level).toFixed(1)} ${curveY(glutenOutputDb(level, settings, makeupDb)).toFixed(1)}`;
     });
     return `M${points.join('L')}`;
 }

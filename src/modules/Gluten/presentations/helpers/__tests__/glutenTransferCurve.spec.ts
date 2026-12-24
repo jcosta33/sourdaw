@@ -106,6 +106,35 @@ describe('glutenOutputDb', () => {
     });
 });
 
+// The expected gains are the engine's: `effective_makeup` in `engine.rs`.
+describe('Auto gain', () => {
+    const auto = settings({ autoMakeup: true });
+    const gainAt = (level: number, overrides: Partial<GlutenCurveSettings>): number =>
+        glutenOutputDb(level, { ...auto, ...overrides }) -
+        glutenOutputDb(level, { ...auto, ...overrides, autoMakeup: false });
+
+    it.each<[string, Partial<GlutenCurveSettings>, number]>([
+        ['VCA at its defaults', {}, 6.75],
+        ['VCA at -60 dB and 20:1', { threshold: -60, ratio: 20 }, 28.5],
+        ['Opto at its defaults', { topology: 'opto' }, 3.94],
+        ['Opto in Limit', { topology: 'opto', limitMode: true }, 4.12],
+        ['FET at -20 dB and 8:1', { topology: 'fet', threshold: -20, ratio: 8 }, 8.75],
+        ['FET with All buttons, from the knob', { topology: 'fet', threshold: -20, ratio: 8, allButtons: true }, 8.75],
+        ['Diode at -16 dB and 2:1', { topology: 'diode', threshold: -16, ratio: 2 }, 4],
+        ['Diode, whose ratio stops at 6:1', { topology: 'diode', threshold: -12, ratio: 20 }, 5],
+    ])('adds the gain the engine adds for %s', (_case, overrides, gain) => {
+        expect(gainAt(-30, overrides)).toBeCloseTo(gain, 2);
+    });
+
+    it('adds to Makeup rather than replacing it', () => {
+        expect(glutenOutputDb(-30, { ...auto, makeup: 3 })).toBeCloseTo(-30 + 3 + 6.75, 6);
+    });
+
+    it('adds nothing when it is off', () => {
+        expect(glutenOutputDb(-30, { ...auto, autoMakeup: false })).toBe(-30);
+    });
+});
+
 describe('curve geometry', () => {
     it('spans -60 to 0 dB edge to edge on both axes', () => {
         expect([curveX(-60), curveX(-30), curveX(0)]).toEqual([0, 181, 362]);

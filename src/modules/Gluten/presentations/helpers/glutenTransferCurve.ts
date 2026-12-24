@@ -4,7 +4,7 @@ import { clampToRange, glutenRatioRange } from './glutenControlRanges';
 
 export type GlutenCurveSettings = Pick<
     GlutenPatch,
-    'topology' | 'threshold' | 'ratio' | 'knee' | 'range' | 'makeup' | 'limitMode' | 'allButtons'
+    'topology' | 'threshold' | 'ratio' | 'knee' | 'range' | 'makeup' | 'autoMakeup' | 'limitMode' | 'allButtons'
 >;
 
 /** Both axes of the curve, in dB, and the side of its square drawing in SVG units. */
@@ -44,6 +44,24 @@ function optoReductionDb(levelDb: number, threshold: number, limitMode: boolean)
     return -(excess * (1 - 1 / ratio));
 }
 
+/**
+ * `refresh_auto_makeup` in `opto.rs`: half the reduction of a 0 dB input once the feedback cell settles,
+ * found by bisection because the cell hears its own output.
+ */
+function optoAutoMakeupDb(threshold: number, limitMode: boolean): number {
+    let lowReduction = 0;
+    let highReduction = -threshold;
+    for (let step = 0; step < 32; step += 1) {
+        const reduction = (lowReduction + highReduction) / 2;
+        if (reduction < -optoReductionDb(-reduction, threshold, limitMode)) {
+            lowReduction = reduction;
+        } else {
+            highReduction = reduction;
+        }
+    }
+    return (lowReduction + highReduction) / 4;
+}
+
 /** `diode.rs`: a compressor section, then a limiter section at -3 dB working on what it lets through. */
 function diodeReductionDb(levelDb: number, threshold: number, ratio: number): number {
     const compressor = Math.max(softKneeReductionDb(levelDb, threshold, ratio, 4), -40);
@@ -70,9 +88,26 @@ export function glutenReductionDb(levelDb: number, settings: GlutenCurveSettings
     }
 }
 
-// The setting, as compressor curves draw it: detector level against reduction. The feedback path is not solved.
-export function glutenOutputDb(levelDb: number, settings: GlutenCurveSettings): number {
-    const output = levelDb + glutenReductionDb(levelDb, settings) + settings.makeup;
+/** Makeup plus, with Auto gain on, what the engine adds for the first stage (`topology_auto_makeup`). */
+export function glutenMakeupDb(settings: GlutenCurveSettings): number {
+    const { topology, threshold, makeup, limitMode } = settings;
+
+    if (!settings.autoMakeup) {
+        return makeup;
+    }
+    if (topology === 'opto') {
+        return makeup + optoAutoMakeupDb(threshold, limitMode);
+    }
+    // `auto_makeup` in `gain_computer.rs`: half the reduction of a 0 dB input. FET takes the knob's ratio,
+    // All buttons or not.
+    const ratio = clampToRange(settings.ratio, glutenRatioRange(topology));
+    return makeup + (Math.max(-threshold, 0) * (1 - 1 / ratio)) / 2;
+}
+
+// The setting, as compressor curves draw it: detector level against reduction. The feedback path is not solved,
+// and a blended second type is not drawn, nor is its share of Auto gain.
+export function glutenOutputDb(levelDb: number, settings: GlutenCurveSettings, makeupDb = glutenMakeupDb(settings)) {
+    const output = levelDb + glutenReductionDb(levelDb, settings) + makeupDb;
 
     return Math.max(CURVE_MIN_DB, Math.min(CURVE_MAX_DB, output));
 }
