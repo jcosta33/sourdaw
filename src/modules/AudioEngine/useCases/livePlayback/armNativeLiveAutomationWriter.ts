@@ -80,6 +80,7 @@ import {
     writeStartSeconds,
     type LiveAutomationWriterTarget,
     type LiveAutomationWriterPass,
+    type LiveVcaValues,
 } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
@@ -410,15 +411,15 @@ function observeInputs(pass: LiveAutomationWriterPass): void {
     ];
 }
 
-export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWriterInput): void {
-    const previousPass = nativeLiveAutomationWriter.pass;
-    for (const dispose of previousPass?.inputs.observers ?? []) {
-        dispose();
-    }
-    const installedSends = previousPass?.installedSends ?? input.installedSends;
-    const projectionInput = { ...input, installedSends };
-    const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
-    const activeVcas = readVcaValues(input.stripTracks);
+function collectInheritedOnArm(
+    previousPass: LiveAutomationWriterPass | null,
+    activeVcas: ReadonlyMap<string, LiveVcaValues>,
+    seekFrame: number | null
+): Readonly<{
+    inheritedHolds: readonly AudioGraphParameterTarget[];
+    inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
+    inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>;
+}> {
     if (previousPass === null) {
         nativeLiveAutomationWriter.appliedVcas = new Map(activeVcas);
     }
@@ -430,19 +431,42 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     const inheritedVcaControls = (previousPass?.inputs.inheritedVcaControls ?? []).filter((entry) =>
         activeVcas.has(entry.vcaId)
     );
+    return { inheritedHolds, inheritedStripControls, inheritedVcaControls };
+}
+
+function carryActiveEntryTargets(
+    previousPass: LiveAutomationWriterPass | null,
+    targets: LiveAutomationWriterTarget[],
+    activeVcas: ReadonlyMap<string, LiveVcaValues>,
+    seekFrame: number | null
+): LiveAutomationWriterTarget[] {
+    if (previousPass === null) {
+        return targets;
+    }
+    carryQueuedStamps(previousPass.targets, targets, seekFrame);
+    // Drop any carried vca-fader slots whose VCA was removed/disabled before re-arm.
+    return targets.filter((slot) => slot.target.kind !== 'vca-fader' || activeVcas.has(slot.target.vcaId));
+}
+
+export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWriterInput): void {
+    const previousPass = nativeLiveAutomationWriter.pass;
+    for (const dispose of previousPass?.inputs.observers ?? []) {
+        dispose();
+    }
+    const installedSends = previousPass?.installedSends ?? input.installedSends;
+    const projectionInput = { ...input, installedSends };
+    const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
+    const activeVcas = readVcaValues(input.stripTracks);
+    const { inheritedHolds, inheritedStripControls, inheritedVcaControls } = collectInheritedOnArm(
+        previousPass,
+        activeVcas,
+        seekFrame
+    );
     const spans = passSpans(input);
     const entry = readSpan(projectionInput, spans.entry);
     const loop = spans.loop ? readSpan(projectionInput, spans.loop) : null;
     reportExclusions(entry.exclusions);
-
-    let entryTargets = entry.targets;
-    if (previousPass !== null) {
-        carryQueuedStamps(previousPass.targets, entryTargets, seekFrame);
-        // Drop any carried vca-fader slots whose VCA was removed/disabled before re-arm.
-        entryTargets = entryTargets.filter(
-            (slot) => slot.target.kind !== 'vca-fader' || activeVcas.has(slot.target.vcaId)
-        );
-    }
+    const entryTargets = carryActiveEntryTargets(previousPass, entry.targets, activeVcas, seekFrame);
 
     nativeLiveAutomationWriter.epoch += 1;
     // Any arm answers a re-read the outgoing pass owed: this one re-projects

@@ -319,6 +319,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 if (strip) {
                     sum.connect(strip.outputNode, resolveRouteTarget(command.target));
                 }
+                vcaState.setTrackOutput(command.trackId, command.target);
                 return null;
             }
             case 'add-send': {

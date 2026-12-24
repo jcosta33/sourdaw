@@ -256,6 +256,47 @@ function scheduleClipCommand(
     };
 }
 
+function resolveOfflineSlewTickSeconds(input: NativeOfflineRenderInput): number {
+    return automationSlewTickSecondsForGrain(
+        input.captured?.scheduling.scheduleGrainMs ??
+            transportStore.value?.scheduleGrainMs ??
+            defaultTransportState.scheduleGrainMs
+    );
+}
+
+function projectOfflineVcaAutomationCommands(input: {
+    allProjectTracks: readonly Track[];
+    lanes: Parameters<typeof projectVcaAutomationWrites>[0]['lanes'];
+    regionStartSeconds: number;
+    durationSeconds: number;
+    changes: TempoMapStoreState['changes'];
+    projectBeatToSeconds: (beat: number) => number;
+    sampleRate: number;
+    slewTickSeconds: number;
+}):
+    | Readonly<{ outcome: 'converted'; commands: AudioGraphCommand[] }>
+    | Readonly<{ outcome: 'declined'; reason: string }> {
+    const vcaAutomation = projectVcaAutomationWrites({
+        vcaTracks: input.allProjectTracks.filter((track) => track.kind === 'vca' && !track.disabled),
+        lanes: input.lanes,
+        regionStartSeconds: input.regionStartSeconds,
+        durationSeconds: input.durationSeconds,
+        changes: input.changes,
+        projectBeatToSeconds: input.projectBeatToSeconds,
+        sampleRate: input.sampleRate,
+        slewTickSeconds: input.slewTickSeconds,
+        resolveLaneCeiling: getAutomationLaneCeiling,
+    });
+    if (vcaAutomation.outcome === 'declined') {
+        return { outcome: 'declined', reason: vcaAutomation.reason };
+    }
+    const commands: AudioGraphCommand[] = [];
+    for (const { target, writes } of vcaAutomation.entries) {
+        commands.push(...writeCommands(target, writes));
+    }
+    return { outcome: 'converted', commands };
+}
+
 export async function renderOfflineWithNativeEngine(
     input: NativeOfflineRenderInput
 ): Promise<NativeOfflineRenderResult> {
@@ -519,27 +560,20 @@ export async function renderOfflineWithNativeEngine(
         programmeCommands.push(...programme.commands);
     }
 
-    const vcaAutomation = projectVcaAutomationWrites({
-        vcaTracks: allProjectTracks.filter((track) => track.kind === 'vca' && !track.disabled),
+    const vcaAutomation = projectOfflineVcaAutomationCommands({
+        allProjectTracks,
         lanes: automationLanes,
         regionStartSeconds: regionStartSec,
         durationSeconds,
         changes,
         projectBeatToSeconds,
         sampleRate,
-        slewTickSeconds: automationSlewTickSecondsForGrain(
-            input.captured?.scheduling.scheduleGrainMs ??
-                transportStore.value?.scheduleGrainMs ??
-                defaultTransportState.scheduleGrainMs
-        ),
-        resolveLaneCeiling: getAutomationLaneCeiling,
+        slewTickSeconds: resolveOfflineSlewTickSeconds(input),
     });
     if (vcaAutomation.outcome === 'declined') {
-        return { outcome: 'declined', reason: vcaAutomation.reason };
+        return vcaAutomation;
     }
-    for (const { target, writes } of vcaAutomation.entries) {
-        programmeCommands.push(...writeCommands(target, writes));
-    }
+    programmeCommands.push(...vcaAutomation.commands);
 
     // ── Apply and render ───────────────────────────────────────────────────
     const backend = createNativeOfflineGraphBackend({

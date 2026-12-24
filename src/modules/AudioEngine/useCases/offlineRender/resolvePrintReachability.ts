@@ -75,6 +75,10 @@ export type ResolvePrintReachabilityInput = Readonly<{
  * of hops is only reachable once the strips downstream of it are — while a cycle
  * that never reaches the print stays unreachable.
  */
+function isTrackMuted(track: Track, isMuted?: (track: Track) => boolean): boolean {
+    return isMuted ? isMuted(track) : track.muted;
+}
+
 export function resolvePrintReachability({
     tracks,
     honorMuted,
@@ -98,7 +102,7 @@ export function resolvePrintReachability({
         if (soloGated) {
             tapClosed.add(track.id);
         }
-        if (soloGated || (honorMuted(track.id) && (isMuted ? isMuted(track) : track.muted))) {
+        if (soloGated || (honorMuted(track.id) && isTrackMuted(track, isMuted))) {
             silentOutput.add(track.id);
         }
     }

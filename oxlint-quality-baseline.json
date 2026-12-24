@@ -8958,11 +8958,6 @@
             "count": 2
         }
     },
-    "src/modules/AudioEngine/useCases/livePlayback/armNativeLiveAutomationWriter.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/livePlayback/forwardMasterGainToNativeLiveGraphSession.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -16787,9 +16782,6 @@
     "src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts": {
         "eslint/complexity": {
             "count": 3
-        },
-        "eslint/max-depth": {
-            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1

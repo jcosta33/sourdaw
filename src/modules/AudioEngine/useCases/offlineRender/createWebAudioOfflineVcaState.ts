@@ -1,6 +1,7 @@
 import {
     type AudioGraphCommand,
     type AudioGraphParameterWrite,
+    type AudioGraphRouteTarget,
     type AudioGraphStripState,
 } from '../../models/AudioGraphBackend';
 
@@ -35,6 +36,7 @@ type VcaStateStore = Readonly<{
     trackStrips: ReadonlyMap<string, OfflineTrackStrip>;
     vcas: Map<string, VcaRecord>;
     stripMeta: Map<string, StripMeta>;
+    outputTargets: Map<string, string | null>;
 }>;
 
 function clampVcaGain(value: number): number {
@@ -79,6 +81,27 @@ function hasActiveSolo(store: VcaStateStore): boolean {
     return false;
 }
 
+function isStripEffectivelySoloed(store: VcaStateStore, trackId: string): boolean {
+    const meta = store.stripMeta.get(trackId);
+    if (!meta) {
+        return false;
+    }
+    return meta.soloed || Boolean(meta.vcaId && store.vcas.get(meta.vcaId)?.soloed);
+}
+
+function isRoutedToEffectivelySoloed(store: VcaStateStore, trackId: string): boolean {
+    const visited = new Set<string>([trackId]);
+    let current = store.outputTargets.get(trackId) ?? null;
+    while (current !== null && !visited.has(current)) {
+        visited.add(current);
+        if (isStripEffectivelySoloed(store, current)) {
+            return true;
+        }
+        current = store.outputTargets.get(current) ?? null;
+    }
+    return false;
+}
+
 function syncSoloGates(store: VcaStateStore): void {
     const anySolo = hasActiveSolo(store);
     for (const [trackId, meta] of store.stripMeta) {
@@ -86,8 +109,8 @@ function syncSoloGates(store: VcaStateStore): void {
         if (!strip) {
             continue;
         }
-        const vcaSoloed = Boolean(meta.vcaId && store.vcas.get(meta.vcaId)?.soloed);
-        const soloGated = meta.explicitSoloGated || (anySolo && !meta.soloSafe && !meta.soloed && !vcaSoloed);
+        const soloed = isStripEffectivelySoloed(store, trackId) || isRoutedToEffectivelySoloed(store, trackId);
+        const soloGated = meta.explicitSoloGated || (anySolo && !meta.soloSafe && !soloed);
         strip.preFaderTap.gain.value = soloGated ? 0 : 1;
     }
 }
@@ -199,6 +222,7 @@ export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, O
         trackStrips,
         vcas: new Map<string, VcaRecord>(),
         stripMeta: new Map<string, StripMeta>(),
+        outputTargets: new Map<string, string | null>(),
     };
 
     function resolveInitialStrip(state: AudioGraphStripState): {
@@ -251,9 +275,21 @@ export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, O
         }
     }
 
+    function setTrackOutput(trackId: string, target: AudioGraphRouteTarget): void {
+        if (target.kind === 'bus') {
+            store.outputTargets.set(trackId, target.busId);
+        } else if (target.kind === 'track') {
+            store.outputTargets.set(trackId, target.trackId);
+        } else {
+            store.outputTargets.set(trackId, null);
+        }
+        syncSoloGates(store);
+    }
+
     return {
         resolveInitialStrip,
         registerStrip,
+        setTrackOutput,
         applyCommand: (command: WebAudioOfflineVcaCommand) => applyVcaCommand(store, command),
         applyFaderWrite,
     };

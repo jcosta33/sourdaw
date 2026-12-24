@@ -40,7 +40,7 @@ function makeRecordingBackend(): { backend: AudioGraphBackend; batches: AudioGra
                 reports: [],
             };
         }),
-        dispose: vi.fn(async () => undefined),
+        dispose: vi.fn(),
     };
     return { backend, batches };
 }
@@ -290,7 +290,7 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
                     }
                     return Promise.resolve(applied);
                 }),
-                dispose: vi.fn(async () => undefined),
+                dispose: vi.fn(),
             };
             return {
                 backend,
@@ -800,5 +800,73 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             () => null
         );
         expect(unmutedDigest).not.toEqual(mutedDigest);
+    });
+
+    it('preserves preFaderTap on tracks routed into a directly soloed bus or VCA-soloed bus while gating unrouted siblings', async () => {
+        const context = makeFakeOfflineContext();
+        const backend = createWebAudioOfflineBackend({ context, masterNode: context.destination });
+
+        const commands: AudioGraphCommand[] = [
+            { kind: 'create-vca-track', vcaId: 'vca-bus', name: 'Bus VCA', gain: 1, muted: false, soloed: false },
+            {
+                kind: 'create-bus-strip',
+                busId: 'bus-drums',
+                name: 'Drum Bus',
+                state: { gain: 1, pan: 0, muted: false, soloGated: false, vcaMultiplier: 1, soloed: true },
+                devices: [],
+                honorMuted: true,
+                contributesAudio: true,
+            },
+            {
+                kind: 'create-track-strip',
+                trackId: 'kick',
+                name: 'Kick',
+                state: { gain: 0.8, pan: 0, muted: false, soloGated: false, vcaMultiplier: 1 },
+                devices: [],
+                honorMuted: true,
+                contributesAudio: true,
+            },
+            {
+                kind: 'create-track-strip',
+                trackId: 'synth',
+                name: 'Synth',
+                state: { gain: 0.8, pan: 0, muted: false, soloGated: false, vcaMultiplier: 1 },
+                devices: [],
+                honorMuted: true,
+                contributesAudio: true,
+            },
+            { kind: 'set-track-output', trackId: 'kick', target: { kind: 'bus', busId: 'bus-drums' } },
+            { kind: 'set-track-output', trackId: 'synth', target: { kind: 'master' } },
+        ];
+        await backend.apply({ schemaVersion: 1, commands });
+
+        const kick = backend.getTrackStrip('kick')!;
+        const synth = backend.getTrackStrip('synth')!;
+        const drumBus = backend.getTrackStrip('bus-drums')!;
+
+        // (a) Directly soloed bus: routed kick stays audible, unrouted synth is silenced.
+        expect(drumBus.preFaderTap.gain.value).toBe(1);
+        expect(kick.preFaderTap.gain.value).toBe(1);
+        expect(synth.preFaderTap.gain.value).toBe(0);
+
+        // (b) VCA-soloed bus: unsolo bus directly, assign bus to vca-bus, solo vca-bus.
+        await backend.apply({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'set-strip-solo', trackId: 'bus-drums', soloed: false },
+                { kind: 'set-strip-vca-assignment', trackId: 'bus-drums', vcaId: 'vca-bus' },
+                { kind: 'set-vca-solo', vcaId: 'vca-bus', soloed: true },
+            ],
+        });
+        expect(drumBus.preFaderTap.gain.value).toBe(1);
+        expect(kick.preFaderTap.gain.value).toBe(1);
+        expect(synth.preFaderTap.gain.value).toBe(0);
+
+        // Re-routing kick away from the soloed bus immediately gates kick.
+        await backend.apply({
+            schemaVersion: 1,
+            commands: [{ kind: 'set-track-output', trackId: 'kick', target: { kind: 'master' } }],
+        });
+        expect(kick.preFaderTap.gain.value).toBe(0);
     });
 });

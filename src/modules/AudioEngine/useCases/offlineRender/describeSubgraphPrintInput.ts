@@ -37,7 +37,7 @@ type DescribeTrackInput = {
 function describeTrack({ track, input, describeTrackContent }: DescribeTrackInput) {
     const isTarget = track.id === input.targetTrackId;
     const honoursMute = input.muteHonoringTrackIds.has(track.id);
-    const vcaTracks = input.vcaTracks ?? [];
+    const vcaTracks = input.vcaTracks;
     const { clips, devices, ...read } = readPrintedTrack({
         track,
         isTarget,

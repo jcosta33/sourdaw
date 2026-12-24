@@ -575,6 +575,9 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 landTime: now + compensationFor(previousLane.trackId),
                 memberLandTime: (memberId) => now + compensationFor(memberId),
             });
+            if (track.kind === 'vca' && previousLane.parameterId === 'gain') {
+                gainAutomationTrackIds.add(previousLane.trackId);
+            }
         }
     }
 
@@ -666,6 +669,9 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     landTime: now + compensationFor(lane.trackId),
                     memberLandTime: (memberId) => now + compensationFor(memberId),
                 });
+                if (track.kind === 'vca' && lane.parameterId === 'gain') {
+                    gainAutomationTrackIds.add(lane.trackId);
+                }
             }
             continue;
         }

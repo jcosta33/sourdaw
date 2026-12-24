@@ -12,6 +12,7 @@ import {
     scheduleTrackGain,
     scheduleTrackPan,
     scheduleTrackVcaMultiplier,
+    setTrackVcaMultiplier,
     updateDeviceParam,
     updateMidiFxParam,
 } from '#/modules/AudioEngine/useCases';
@@ -31,6 +32,7 @@ import { tempoMapStore } from '../../../../stores/tempoMapStore';
 import { transportStore } from '../../../../stores/transportStore';
 import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
 import { applyAutomation } from '../applyAutomation';
+import { applyVcaGains } from '../applyVcaGains';
 import { deviceReadBeatByTrack } from '../deviceReadBeatByTrack';
 
 registerDeviceEnginePorts();
@@ -91,6 +93,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleTrackGain: vi.fn(),
         scheduleTrackPan: vi.fn(),
         scheduleTrackVcaMultiplier: vi.fn(),
+        setTrackVcaMultiplier: vi.fn(),
         getCurrentTime: vi.fn(() => 5),
         getCompensationDelay: vi.fn(() => 0),
         holdWebFallbackDeviceParam: vi.fn(),
@@ -2136,13 +2139,36 @@ describe('applyAutomation', () => {
             expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.9, 5.5);
 
             vi.mocked(scheduleTrackVcaMultiplier).mockClear();
-            // Switch VCA track automationMode to 'off' -> restore static VCA gain (0.4) per member PDC!
+            // Switch VCA track automationMode to 'off' -> restore static VCA gain (0.4) per member PDC
+            // AND keep vca-1 in the returned set so applyVcaGains does not overwrite it at `now`!
             mutableTrackStore.value = {
                 tracks: (mutableTrackStore.value.tracks as Array<{ id: string; automationMode: string }>).map((t) =>
                     t.id === 'vca-1' ? { ...t, automationMode: 'off' } : t
                 ),
             };
-            applyAutomation(1);
+            const restoredOff = applyAutomation(1);
+            expect(restoredOff.has('vca-1')).toBe(true);
+            vi.mocked(setTrackVcaMultiplier).mockClear();
+            applyVcaGains(restoredOff);
+            expect(setTrackVcaMultiplier).not.toHaveBeenCalled();
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-a', 0.4, 5.25);
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.4, 5.5);
+
+            // Re-engage, then remove the VCA gain lane -> restore static VCA gain per member PDC
+            // AND keep vca-1 in the returned set on the removal tick too!
+            mutableTrackStore.value = {
+                tracks: (mutableTrackStore.value.tracks as Array<{ id: string; automationMode: string }>).map((t) =>
+                    t.id === 'vca-1' ? { ...t, automationMode: 'read' } : t
+                ),
+            };
+            applyAutomation(2);
+            vi.mocked(scheduleTrackVcaMultiplier).mockClear();
+            vi.mocked(setTrackVcaMultiplier).mockClear();
+            mutableAutomationStore.value = { lanes: [] };
+            const restoredRemoved = applyAutomation(3);
+            expect(restoredRemoved.has('vca-1')).toBe(true);
+            applyVcaGains(restoredRemoved);
+            expect(setTrackVcaMultiplier).not.toHaveBeenCalled();
             expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-a', 0.4, 5.25);
             expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.4, 5.5);
         });

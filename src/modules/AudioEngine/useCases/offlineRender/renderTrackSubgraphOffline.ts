@@ -142,6 +142,18 @@ type RenderTrackSubgraphOfflineInput = {
  * deliverable audio, not previews — carried a caricature of the track instead
  * of its instrument.
  */
+function isTrackMutedWithVca(track: Track, projectTracks: readonly Track[]): boolean {
+    return track.muted || Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted);
+}
+
+function resolveVcaExcludeTrackId(input: {
+    targetTrackId: string;
+    includeTargetVca: boolean;
+    includeAutomation: boolean;
+}): string | undefined {
+    return input.includeTargetVca && input.includeAutomation ? undefined : input.targetTrackId;
+}
+
 export async function renderTrackSubgraphOffline({
     targetTrackId,
     renderTracks,
@@ -238,17 +250,13 @@ export async function renderTrackSubgraphOffline({
     // contributor routed into a muted key source is silent here even though its
     // own mute is not the one that silenced it — the same answer the mixdown
     // reaches from the same computation.
-    let projectTracks: readonly Track[];
-    if (source !== undefined) {
-        projectTracks = source.project.tracks?.tracks ?? renderTracks;
-    } else {
-        projectTracks = trackStore.value?.tracks ?? renderTracks;
-    }
+    const projectTracks: readonly Track[] =
+        (source ? source.project.tracks?.tracks : trackStore.value?.tracks) ?? renderTracks;
     const printedTrackIds = new Set([targetTrackId, ...printTrackIds]);
     const contributingTrackIds = resolvePrintReachability({
         tracks: renderTracks,
         honorMuted: (trackId) => sidechainKeySourceIds.has(trackId),
-        isMuted: (track) => track.muted || Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted),
+        isMuted: (track) => isTrackMutedWithVca(track, projectTracks),
         sendsRendered: (trackId) => (trackId === targetTrackId ? includeSends : true),
         detectorRoutes: wiredDetectorRoutes,
         resolveOutputRoute: (track) => {
@@ -347,10 +355,14 @@ export async function renderTrackSubgraphOffline({
             if (composition && trackReceivesAdjustmentLayers(track.id)) {
                 level = composeOfflineStripLevel({ gain: projected.gain, pan: projected.pan }, composition);
             }
-            const vcaMuted = Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted);
             const strip = await createOfflineTrackStrip(
                 offlineCtx,
-                { ...projected, gain: level.gain, pan: level.pan, muted: projected.muted || vcaMuted },
+                {
+                    ...projected,
+                    gain: level.gain,
+                    pan: level.pan,
+                    muted: isTrackMutedWithVca(projected, projectTracks),
+                },
                 // Freeze and bounce produce deliverable audio, not a monitoring
                 // snapshot — the same reason exportStems opts out. Baking mute in
                 // would hand back a zeroed buffer, and bounce-to-new-track then
@@ -545,7 +557,7 @@ export async function renderTrackSubgraphOffline({
             projectTracks,
             tracks: renderTracks,
             trackStripsById,
-            excludeTrackId: includeTargetVca && includeAutomation ? undefined : targetTrackId,
+            excludeTrackId: resolveVcaExcludeTrackId({ targetTrackId, includeTargetVca, includeAutomation }),
             lanes: captured?.scheduling.automationLanes,
             latency,
             durationSeconds,
