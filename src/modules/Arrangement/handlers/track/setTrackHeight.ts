@@ -59,7 +59,7 @@ export const handleSetTrackHeight = createHandler<'setTrackHeight'>({
         const prev = readPlannedDisplayTrack(alpha.payload.trackId, context);
         // A batch describes every action before executing any, so an unguarded action on a missing track is
         // refused here with its reason. Guarded replay actions (expectedHeight !== undefined) return a null
-        // inverse so executeAppActionBatch reaches validate and reports a clean conflict when the track was removed.
+        // inverse so grouped replay batches (requireCompensation: false) reach validate and report a clean conflict when the track was removed.
         if (!prev && context && alpha.payload.expectedHeight === undefined) {
             throw new Error(describeMissingTrack(alpha.payload.trackId));
         }

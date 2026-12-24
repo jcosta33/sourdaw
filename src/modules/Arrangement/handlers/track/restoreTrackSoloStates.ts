@@ -50,7 +50,9 @@ export const handleRestoreTrackSoloStates = createHandler<'restoreTrackSoloState
     // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
-        action.payload.expected.length > 0 && haveSameTrackIds(action.payload.expected, action.payload.replacement),
+        action.payload.expected.length > 0 &&
+        action.payload.expected.every((state) => state.trackId.length > 0) &&
+        haveSameTrackIds(action.payload.expected, action.payload.replacement),
     validate: (action, context) => isValidRestore(action.payload.expected, action.payload.replacement, context),
     validationRefusalReason: (action, context) =>
         isValidRestore(action.payload.expected, action.payload.replacement, context)

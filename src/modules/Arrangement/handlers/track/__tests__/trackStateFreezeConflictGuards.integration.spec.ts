@@ -214,6 +214,7 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
             await executeAppAction({ type: 'armTrack', payload: { trackId: 't-midi', armed: true } });
             expect(track('t-midi')?.armed).toBe(true);
             const routeOwner = getMidiInputTrackOwnerId();
+            expect(routeOwner).not.toBeNull();
             expect(getMidiInputTrack()).toBe('t-midi');
 
             divergeTrack('t-midi', { armed: false });
@@ -230,11 +231,11 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
             setMidiInputTrack(null, null);
             divergeTrack('t-midi', { armed: false });
             await executeAppAction({ type: 'armTrack', payload: { trackId: 't-midi', armed: true } });
+            expect(getMidiInputTrackOwnerId()).not.toBeNull();
             await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 't-base', mode: 'touch' } });
             await undo();
             await undo();
             expect(track('t-midi')?.armed).toBe(false);
-            expect(routeOwner).not.toBeNull();
 
             divergeTrack('t-midi', { armed: true });
             setMidiInputTrack('t-other', 'peer-redo');
@@ -413,6 +414,20 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
                 'Freeze is unavailable while this track is recording.',
                 'warning'
             );
+
+            clearUndoHistory();
+            recordingStartStore.set(false);
+            divergeTrack('t-target', { frozen: false, frozenBufferId: undefined, freezeState: { status: 'unfrozen' } });
+            await executeAppAction({ type: 'freezeTrack', payload: { trackId: 't-target' } });
+            await executeAppAction({ type: 'setAutomationMode', payload: { trackId: 't-base', mode: 'write' } });
+            await undo();
+            await undo();
+            expect(track('t-target')?.freezeState.status).toBe('unfrozen');
+
+            divergeTrack('t-target', PEER_FROZEN_TAKE);
+            await redo();
+            expect(track('t-target')?.freezeState).toMatchObject({ freezeId: 'freeze-peer' });
+            expect(track('t-base')?.automationMode).toBe('write');
         });
     });
 
@@ -422,81 +437,96 @@ describe('track state and freeze conflict guards (Slice 4f)', () => {
             seed?: () => void;
             actions: AppAction[];
             expectedStatus: 'committed' | 'conflicted';
+            assertState: () => void;
         }>([
             {
                 name: 'armTrack valid audio track',
                 actions: [{ type: 'armTrack', payload: { trackId: 't-target', armed: true } }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.armed).toBe(true),
             },
             {
                 name: 'armTrack refuses VCA track as conflicted instead of unguarded compensation',
                 actions: [{ type: 'armTrack', payload: { trackId: 't-vca', armed: true } }],
                 expectedStatus: 'conflicted',
+                assertState: () => expect(track('t-vca')?.armed).toBe(false),
             },
             {
                 name: 'clearSolos valid soloed track',
                 seed: () => divergeTrack('t-target', { soloed: true }),
                 actions: [{ type: 'clearSolos' }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.soloed).toBe(false),
             },
             {
                 name: 'disableTrack valid audio track',
                 actions: [{ type: 'disableTrack', payload: { trackId: 't-target', disabled: true } }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.disabled).toBe(true),
             },
             {
                 name: 'disableTrack refuses master track as conflicted',
                 actions: [{ type: 'disableTrack', payload: { trackId: 'master', disabled: true } }],
                 expectedStatus: 'conflicted',
+                assertState: () => expect(track('master')?.disabled).toBe(false),
             },
             {
                 name: 'hideTrack valid audio track',
                 actions: [{ type: 'hideTrack', payload: { trackId: 't-target', hidden: true } }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.hidden).toBe(true),
             },
             {
                 name: 'hideTrack refuses master track as conflicted',
                 actions: [{ type: 'hideTrack', payload: { trackId: 'master', hidden: true } }],
                 expectedStatus: 'conflicted',
+                assertState: () => expect(track('master')?.hidden).toBe(false),
             },
             {
                 name: 'setAutomationMode valid track',
                 actions: [{ type: 'setAutomationMode', payload: { trackId: 't-target', mode: 'write' } }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.automationMode).toBe('write'),
             },
             {
                 name: 'setTrackHeight valid height',
                 actions: [{ type: 'setTrackHeight', payload: { trackId: 't-target', height: 140 } }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.height).toBe(140),
             },
             {
                 name: 'setTrackHeight refuses out-of-range height as conflicted',
                 actions: [{ type: 'setTrackHeight', payload: { trackId: 't-target', height: 999 } }],
                 expectedStatus: 'conflicted',
+                assertState: () => expect(track('t-target')?.height).toBe(100),
             },
             {
                 name: 'zoomTracksVertical valid delta',
                 actions: [{ type: 'zoomTracksVertical', payload: { delta: 12 } }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.height).toBe(112),
             },
             {
                 name: 'unfreezeTrack valid frozen track',
                 seed: () => divergeTrack('t-target', FROZEN_TAKE),
                 actions: [{ type: 'unfreezeTrack', payload: { trackId: 't-target' } }],
                 expectedStatus: 'committed',
+                assertState: () => expect(track('t-target')?.freezeState.status).toBe('unfrozen'),
             },
             {
                 name: 'unfreezeTrack refuses unfrozen track as conflicted',
                 actions: [{ type: 'unfreezeTrack', payload: { trackId: 't-target' } }],
                 expectedStatus: 'conflicted',
+                assertState: () => expect(track('t-target')?.freezeState.status).toBe('unfrozen'),
             },
-        ])('$name', async ({ seed, actions, expectedStatus }) => {
+        ])('$name', async ({ seed, actions, expectedStatus, assertState }) => {
             seed?.();
 
             const result = await runBatch(actions);
 
             expect(result.status).toBe(expectedStatus);
             expect(result).not.toMatchObject({ reason: expect.stringContaining(NO_COMPENSATION_ERROR) });
+            assertState();
         });
     });
 });

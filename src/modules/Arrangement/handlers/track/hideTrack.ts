@@ -56,7 +56,7 @@ export const handleHideTrack = createHandler<'hideTrack'>({
         const prev = readPlannedDisplayTrack(trackId, context);
         // A batch describes every action before executing any, so an unguarded action on a missing track is
         // refused here with its reason. Guarded replay actions (expectedHidden !== undefined) return a null
-        // inverse so executeAppActionBatch reaches validate and reports a clean conflict when the track was removed.
+        // inverse so grouped replay batches (requireCompensation: false) reach validate and report a clean conflict when the track was removed.
         if (!prev && context && alpha.payload.expectedHidden === undefined) {
             throw new Error(describeMissingTrack(trackId));
         }

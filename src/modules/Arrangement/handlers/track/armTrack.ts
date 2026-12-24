@@ -164,7 +164,10 @@ export const handleArmTrack = createHandler<'armTrack'>({
         return isArmMidiRouteNoop(action);
     },
     describe: (action, context) => {
-        const midiInputOwnerId = ensureMidiInputOwnerId(action);
+        let midiInputOwnerId = action.payload.midiInputOwnerId ?? null;
+        if (action.payload.expectedArmed === undefined) {
+            midiInputOwnerId = ensureMidiInputOwnerId(action);
+        }
         const label = action.payload.armed ? 'Arm track' : 'Disarm track';
         const previousTrack = readTrackForDescribe(action, context);
         if (!previousTrack) {

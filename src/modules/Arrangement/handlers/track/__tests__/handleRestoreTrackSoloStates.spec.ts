@@ -155,6 +155,15 @@ describe('handleRestoreTrackSoloStates — conflict and batch compensation', () 
                 },
             })
         ).toBe(false);
+        expect(
+            handleRestoreTrackSoloStates.canReapplyAfterDivergence?.({
+                type: 'restoreTrackSoloStates',
+                payload: {
+                    expected: [{ trackId: '', soloed: false }],
+                    replacement: [{ trackId: '', soloed: true }],
+                },
+            })
+        ).toBe(false);
     });
 
     it('validates against planned solo state after earlier batch actions', () => {
