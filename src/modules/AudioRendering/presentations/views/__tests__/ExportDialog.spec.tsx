@@ -2993,6 +2993,20 @@ describe('ExportDialog', () => {
         expect(track.className).not.toMatch(/shadow|gradient/u);
     });
 
+    it('paints the export progress fill in forced colours, where its lit background is dropped', async () => {
+        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('disk full')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        const track = (await screen.findByRole('progressbar')) as HTMLElement;
+        expect(track.firstElementChild).toHaveClass('forced-colors:bg-[Highlight]');
+    });
+
     // A caller's shadow replaces the key's own, and in light the pressed gradient equals the resting one.
     it('leaves the Export key its own shadow, so a press shows', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);

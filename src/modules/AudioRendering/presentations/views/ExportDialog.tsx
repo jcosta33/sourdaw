@@ -1047,7 +1047,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         aria-valuemax={100}
                     >
                         <div
-                            className={`h-full rounded-full transition-colors duration-300 ${
+                            className={`h-full rounded-full transition-colors duration-300 forced-colors:bg-[Highlight] ${
                                 progress === 100 ? 'bg-state-success' : 'bg-lit'
                             }`}
                             style={{ width: `${progress}%` }}
