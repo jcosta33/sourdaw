@@ -220,4 +220,37 @@ describe('handleSlipClipContent', () => {
             })
         ).toEqual({ status: 'conflict' });
     });
+
+    it('refuses an unguarded legacy MIDI slip inverse during recorded-history replay without writing', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 't1', clips: [ClipDummy.create({ id: 'cm', trackId: 't1', type: 'midi', midiOffsetBeats: 3 })] },
+            ],
+        });
+        const legacyInverse = {
+            type: 'slipClipContent' as const,
+            payload: { clipId: 'cm', clipType: 'midi' as const, offset: 0, rowLiftBeats: -8 },
+        };
+        const replayContext = { actions: [legacyInverse], actionIndex: 0, replaysRecordedHistory: true };
+
+        expect(handleSlipClipContent.validate?.(legacyInverse, replayContext)).toBe(false);
+        expect(handleSlipClipContent.execute(legacyInverse, replayContext)).toEqual({ status: 'conflict' });
+        expect(mocks.slipClipContent).not.toHaveBeenCalled();
+
+        mocks.slipClipContent.mockReturnValueOnce(true);
+        expect(handleSlipClipContent.execute(legacyInverse)).toEqual({ status: 'written' });
+        expect(mocks.slipClipContent).toHaveBeenCalledWith('cm', 'midi', 0, -8, { restore: undefined });
+    });
+
+    it('refuses an unguarded legacy MIDI slip replay that omits rowLiftBeats as well', () => {
+        const legacyAction = {
+            type: 'slipClipContent' as const,
+            payload: { clipId: 'cm', clipType: 'midi' as const, offset: 0 },
+        };
+        const replayContext = { actions: [legacyAction], actionIndex: 0, replaysRecordedHistory: true };
+
+        expect(handleSlipClipContent.validate?.(legacyAction, replayContext)).toBe(false);
+        expect(handleSlipClipContent.execute(legacyAction, replayContext)).toEqual({ status: 'conflict' });
+        expect(mocks.slipClipContent).not.toHaveBeenCalled();
+    });
 });

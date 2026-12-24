@@ -60,7 +60,22 @@ function shouldReportMidiSlipConflict(
     );
 }
 
-function canExecute(action: SlipAction): boolean {
+function isUnguardedMidiSlipReplay(action: SlipAction, context?: HandlerValidationContext): boolean {
+    // Declaring `canReportConflict: true` admits `slipClipContent` as an undo
+    // step-over target (#2881). Recorded MIDI inverses written before
+    // `expectedOffset` existed cannot prove the live offset or note positions
+    // still match, so replay must refuse them instead of overwriting state.
+    return (
+        context?.replaysRecordedHistory === true &&
+        action.payload.clipType === 'midi' &&
+        action.payload.expectedOffset === undefined
+    );
+}
+
+function canExecute(action: SlipAction, context?: HandlerValidationContext): boolean {
+    if (isUnguardedMidiSlipReplay(action, context)) {
+        return false;
+    }
     const guardHolds =
         action.payload.expectedOffset === undefined ||
         storedOffset(action.payload.clipId) === action.payload.expectedOffset;
@@ -71,12 +86,13 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedOffset !== undefined,
     validate: (action, context) =>
+        !isUnguardedMidiSlipReplay(action, context) &&
         admitsBatchClipEdit(action, action.payload.expectedOffset !== undefined, context) &&
         (action.payload.expectedOffset === undefined ||
             storedOffset(action.payload.clipId, context) === action.payload.expectedOffset),
     validateSessionEntry: (entry) => audioClipSlipState.isSessionEntry(entry) && rowReplay.validateSessionEntry(entry),
     execute: (action, context) => {
-        if (!canExecute(action)) {
+        if (!canExecute(action, context)) {
             return { status: 'conflict' };
         }
         if (action.payload.clipType === 'audio') {
