@@ -742,6 +742,12 @@
  * at least this far apart, so no two squares overlap, and a key clipped away has none. */
 .track-row-ground {
     --track-key-target: 24px;
+    --track-key-room: calc(var(--track-row-height) - 1px);
+}
+
+/* A channel row also ends at its resize edge, 4px above its border. */
+.track-row-channel {
+    --track-key-room: calc(var(--track-row-height) - 5px);
 }
 
 .track-row-channel :is([data-track-key], [data-rest] > button, .track-row-name button),
@@ -757,8 +763,13 @@
     top: 50%;
     left: 50%;
     width: var(--track-key-target);
-    height: min(var(--track-key-target), calc(var(--track-row-height) - 1px));
+    height: min(var(--track-key-target), var(--track-key-room));
     translate: -50% -50%;
+}
+
+/* Nothing a channel row draws to press reaches its resize edge, however low the row. */
+.track-row-channel :is([data-rest], [data-rest] > button, [data-track-key], .track-row-name :is(button, input)) {
+    max-height: var(--track-key-room);
 }
 
 /* In a low row the keys stand up off the resize edge, which keeps its own clicks. */
@@ -924,16 +935,6 @@
             overflow: visible;
             opacity: 1;
         }
-    }
-
-    /* Nothing to press is taller than the row's content, which is a pixel under the row. */
-    .track-row-channel :is([data-rest], [data-rest] > button, .track-row-name button) {
-        height: min(1.25rem, calc(var(--track-row-height) - 1px));
-    }
-
-    /* A latch key is pressed a pixel above and below what it draws, which has to fit there too. */
-    .track-row-channel :is([data-track-key], [data-rest] > button[data-active]) {
-        height: min(18px, calc(var(--track-row-height) - 3px));
     }
 }
 

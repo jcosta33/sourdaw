@@ -44,18 +44,36 @@ describe('track row rules in main.css', () => {
         expect(edges).toEqual([{ value: '1px', conditional: [expect.any(String), '@media (forced-colors: active)'] }]);
     });
 
-    it('draws a narrow row’s latch keys 18px high, or less to leave their press area inside the row', () => {
-        const heights = rulesNaming('.track-row-channel').flatMap((rule) =>
+    it('draws nothing of a channel row’s keys, badges or rename field past its resize edge, at any width', () => {
+        const room = stylesheetRules().flatMap((rule) =>
             rule.declarations
-                .filter(({ property }) => property === 'height' && rule.selector.includes('[data-track-key]'))
-                // The square a key is pressed over is its own layer, not the key.
-                .filter(() => !rule.selector.includes('::after'))
+                .filter(({ property }) => property === '--track-key-room')
                 .map(({ value }) => ({ selector: rule.selector, value }))
         );
+        const caps = rulesNaming('.track-row-channel').filter((rule) =>
+            rule.declarations.some(({ property }) => property === 'max-height')
+        );
+        const heights = rulesNaming('.track-row-channel').filter(
+            (rule) =>
+                !rule.selector.includes('::after') && rule.declarations.some(({ property }) => property === 'height')
+        );
 
-        expect(heights).toHaveLength(1);
-        expect(heights[0]?.value).toBe('min(18px, calc(var(--track-row-height) - 3px))');
-        expect(heights[0]?.selector).toContain('[data-rest] > button[data-active]');
+        expect(room).toEqual([
+            { selector: '.track-row-ground', value: 'calc(var(--track-row-height) - 1px)' },
+            { selector: '.track-row-channel', value: 'calc(var(--track-row-height) - 5px)' },
+        ]);
+        expect(caps).toHaveLength(1);
+        expect(caps[0]?.conditional).toEqual([]);
+        for (const part of [
+            '[data-rest]',
+            '[data-rest] > button',
+            '[data-track-key]',
+            '.track-row-name :is(button, input)',
+        ]) {
+            expect(caps[0]?.selector).toContain(part);
+        }
+        expect(caps[0]?.declarations).toEqual([{ property: 'max-height', value: 'var(--track-key-room)' }]);
+        expect(heights).toEqual([]);
     });
 
     it('clips a narrow row’s key that is not drawn, so its press area takes no click, and no drawn one', () => {
@@ -109,7 +127,7 @@ describe('track row rules in main.css', () => {
             left: '50%',
             translate: '-50% -50%',
             width: 'var(--track-key-target)',
-            height: 'min(var(--track-key-target), calc(var(--track-row-height) - 1px))',
+            height: 'min(var(--track-key-target), var(--track-key-room))',
         });
     });
 
