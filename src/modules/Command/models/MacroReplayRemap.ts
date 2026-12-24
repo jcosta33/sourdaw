@@ -61,6 +61,11 @@ function remapTrackAlternative(
 ): void {
     action.payload.alternativeId =
         mappings.trackAlternativeIds.get(action.payload.alternativeId) ?? action.payload.alternativeId;
+    if (action.type === 'switchTrackAlternative' && action.payload.expectedActiveAlternativeId) {
+        action.payload.expectedActiveAlternativeId =
+            mappings.trackAlternativeIds.get(action.payload.expectedActiveAlternativeId) ??
+            action.payload.expectedActiveAlternativeId;
+    }
 }
 
 function remapDeletedTrackAlternative(
@@ -77,6 +82,11 @@ function remapDeletedTrackAlternative(
         action.payload.fallbackAlternativeId =
             mappings.trackAlternativeIds.get(action.payload.fallbackAlternativeId) ??
             action.payload.fallbackAlternativeId;
+    }
+    if (action.payload.expectedActiveAlternativeId) {
+        action.payload.expectedActiveAlternativeId =
+            mappings.trackAlternativeIds.get(action.payload.expectedActiveAlternativeId) ??
+            action.payload.expectedActiveAlternativeId;
     }
 }
 

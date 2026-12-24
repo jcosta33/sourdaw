@@ -119,32 +119,6 @@ function coverRecordedPasses(clip: Clip, capture: RecordedCapture): Clip {
     return endBeat === clip.endBeat ? clip : { ...clip, endBeat };
 }
 
-/**
- * Commit one completed recording gesture as a single semantic unit.
- *
- * The recorder opens the clip, its take lane, and its takes provisionally while
- * capture runs; this dispatch is the only history the gesture creates, and it is
- * called only once the capture has completed. The registered `commitRecording`
- * handler writes the recorded clip inside the owning transaction and captures a
- * complete inverse (`discardRecording`) and explicit redo (`restoreRecording`),
- * so one undo removes the clip together with the takes that name it and one redo
- * restores the same clip identity, placement, and take membership.
- *
- * An audio capture terminal hands in where its media truly begins. The clip is
- * placed against its loop passes first, then the staged takes are placed
- * against that committed clip's media origin, both before the dispatch so they
- * land in the one entry, which captures the live lane state; a flat take then
- * takes the committed clip's final extent. A MIDI recording
- * keeps the clip it opened, its passes bounded by that clip's start, and
- * commits without a capture.
- *
- * Deliberately `executeAppAction`, not `executeUserAppAction`: every caller
- * attaches its own rejection handler that retires the provisional recording and
- * tells the user, and the user-facing wrapper resolves a conflict-class refusal
- * (the project mutation gate, for one) after its own generic notice — which
- * would leave the staged clip, take, and notes behind with no entry and call it
- * a success (#4439). The wrapper keeps that behaviour for every other action.
- */
 async function dispatchCommitRecording(
     action: { type: 'commitRecording'; payload: { clip: Clip } },
     submit: ReturnType<typeof recordingCommitGroups.captureSubmission>,
@@ -171,6 +145,32 @@ async function dispatchCommitRecording(
     }
 }
 
+/**
+ * Commit one completed recording gesture as a single semantic unit.
+ *
+ * The recorder opens the clip, its take lane, and its takes provisionally while
+ * capture runs; this dispatch is the only history the gesture creates, and it is
+ * called only once the capture has completed. The registered `commitRecording`
+ * handler writes the recorded clip inside the owning transaction and captures a
+ * complete inverse (`discardRecording`) and explicit redo (`restoreRecording`),
+ * so one undo removes the clip together with the takes that name it and one redo
+ * restores the same clip identity, placement, and take membership.
+ *
+ * An audio capture terminal hands in where its media truly begins. The clip is
+ * placed against its loop passes first, then the staged takes are placed
+ * against that committed clip's media origin, both before the dispatch so they
+ * land in the one entry, which captures the live lane state; a flat take then
+ * takes the committed clip's final extent. A MIDI recording
+ * keeps the clip it opened, its passes bounded by that clip's start, and
+ * commits without a capture.
+ *
+ * Deliberately `executeAppAction`, not `executeUserAppAction`: every caller
+ * attaches its own rejection handler that retires the provisional recording and
+ * tells the user, and the user-facing wrapper resolves a conflict-class refusal
+ * (the project mutation gate, for one) after its own generic notice — which
+ * would leave the staged clip, take, and notes behind with no entry and call it
+ * a success (#4439). The wrapper keeps that behaviour for every other action.
+ */
 export async function commitRecording(
     clip: Clip,
     capture?: RecordedCapture,
