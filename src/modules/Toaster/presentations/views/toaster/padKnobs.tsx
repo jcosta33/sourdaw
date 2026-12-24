@@ -48,9 +48,6 @@ function HitKnob({ deviceId, selectedPadIndex, selectedPad, capabilities }: PadK
 
 const PadKnobs = (props: PadKnobsProps): ReactElement => {
     const { deviceId, selectedPadIndex, selectedPad, capabilities } = props;
-    const write = (key: 'tone' | 'drive' | 'volume' | 'pan' | 'filterCutoff') => (value: number) => {
-        setToasterPadParam(deviceId, selectedPadIndex, key, value);
-    };
     return (
         <Grid cols={6}>
             <HitKnob {...props} />
@@ -58,7 +55,7 @@ const PadKnobs = (props: PadKnobsProps): ReactElement => {
                 name="Tone"
                 value={selectedPad.tone}
                 valueText={`${Math.round(selectedPad.tone * 100)}%`}
-                onChange={write('tone')}
+                onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'tone', value)}
                 unavailable={!capabilities?.tone}
                 min={0}
                 max={1}
@@ -69,7 +66,7 @@ const PadKnobs = (props: PadKnobsProps): ReactElement => {
                 name="Crunch"
                 value={selectedPad.drive}
                 valueText={selectedPad.drive.toFixed(1)}
-                onChange={write('drive')}
+                onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'drive', value)}
                 unavailable={!capabilities?.crunch}
                 min={0}
                 max={10}
@@ -80,7 +77,7 @@ const PadKnobs = (props: PadKnobsProps): ReactElement => {
                 name="Level"
                 value={selectedPad.volume}
                 valueText={`${Math.round(selectedPad.volume * 100)}%`}
-                onChange={write('volume')}
+                onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'volume', value)}
                 min={0}
                 max={1}
                 step={0.01}
@@ -90,7 +87,7 @@ const PadKnobs = (props: PadKnobsProps): ReactElement => {
                 name="Pan"
                 value={selectedPad.pan}
                 valueText={selectedPad.pan.toFixed(2)}
-                onChange={write('pan')}
+                onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'pan', value)}
                 min={-1}
                 max={1}
                 step={0.01}
@@ -100,7 +97,7 @@ const PadKnobs = (props: PadKnobsProps): ReactElement => {
                 name="Bright"
                 value={selectedPad.filterCutoff}
                 valueText={formatBrightness(selectedPad.filterCutoff)}
-                onChange={write('filterCutoff')}
+                onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'filterCutoff', value)}
                 min={MIN_AUDIBLE_FREQ_HZ}
                 max={MAX_AUDIBLE_FREQ_HZ}
                 step={10}

@@ -13,9 +13,6 @@ type KitGroupProps = { deviceId: string; kit: ToasterKit };
 const percent = (value: number): string => `${Math.round(value * 100)}%`;
 
 export const KitGroup = ({ deviceId, kit }: KitGroupProps): ReactElement => {
-    const write = (key: 'swing' | 'reverbMix' | 'delayMix' | 'lofiBits' | 'lofiMix') => (value: number) => {
-        setToasterKitParam(deviceId, key, value);
-    };
     return (
         <section aria-label="Kit" className="flex min-w-[276px] flex-1 flex-col gap-3">
             <h2 className="text-xs leading-4 font-[450] text-text-primary">Whole kit</h2>
@@ -24,7 +21,7 @@ export const KitGroup = ({ deviceId, kit }: KitGroupProps): ReactElement => {
                     name="Swing"
                     value={kit.swing}
                     valueText={percent(kit.swing)}
-                    onChange={write('swing')}
+                    onChange={(value) => setToasterKitParam(deviceId, 'swing', value)}
                     min={0}
                     max={1}
                     step={0.01}
@@ -34,7 +31,7 @@ export const KitGroup = ({ deviceId, kit }: KitGroupProps): ReactElement => {
                     name="Space"
                     value={kit.reverbMix}
                     valueText={percent(kit.reverbMix)}
-                    onChange={write('reverbMix')}
+                    onChange={(value) => setToasterKitParam(deviceId, 'reverbMix', value)}
                     min={0}
                     max={1}
                     step={0.01}
@@ -44,7 +41,7 @@ export const KitGroup = ({ deviceId, kit }: KitGroupProps): ReactElement => {
                     name="Spray"
                     value={kit.delayMix}
                     valueText={percent(kit.delayMix)}
-                    onChange={write('delayMix')}
+                    onChange={(value) => setToasterKitParam(deviceId, 'delayMix', value)}
                     min={0}
                     max={1}
                     step={0.01}
@@ -54,7 +51,7 @@ export const KitGroup = ({ deviceId, kit }: KitGroupProps): ReactElement => {
                     name="Bits"
                     value={kit.lofiBits}
                     valueText={`${kit.lofiBits.toFixed(0)} bit`}
-                    onChange={write('lofiBits')}
+                    onChange={(value) => setToasterKitParam(deviceId, 'lofiBits', value)}
                     min={4}
                     max={16}
                     step={1}
@@ -64,7 +61,7 @@ export const KitGroup = ({ deviceId, kit }: KitGroupProps): ReactElement => {
                     name="Dust"
                     value={kit.lofiMix}
                     valueText={percent(kit.lofiMix)}
-                    onChange={write('lofiMix')}
+                    onChange={(value) => setToasterKitParam(deviceId, 'lofiMix', value)}
                     min={0}
                     max={1}
                     step={0.01}

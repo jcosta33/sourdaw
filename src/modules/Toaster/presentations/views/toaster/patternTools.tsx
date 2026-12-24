@@ -31,8 +31,6 @@ function EuclidRow({ panel }: PanelSectionProps): ReactElement {
                 align="center"
                 monospace
                 aria-label="Hits"
-                min={0}
-                max={32}
                 className={COUNT_CLASS_NAME}
                 value={panel.eucHits}
                 onChange={(event) => panel.setEucHits(clampCount(event.target.value, 0, 32))}
@@ -43,8 +41,6 @@ function EuclidRow({ panel }: PanelSectionProps): ReactElement {
                 align="center"
                 monospace
                 aria-label="Steps"
-                min={1}
-                max={64}
                 className={COUNT_CLASS_NAME}
                 value={panel.eucSteps}
                 onChange={(event) => panel.setEucSteps(clampCount(event.target.value, 1, 64))}
