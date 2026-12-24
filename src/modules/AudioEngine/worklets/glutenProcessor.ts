@@ -36,6 +36,9 @@ import { createProcessFault, reportProcessFault } from './workletProcessFault';
 export const INIT_SAB_MESSAGE_TYPE = 'init-sab';
 export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
 
+/** The level the engine meters silence at (`SILENCE_DB` in `proof/metering.rs`). */
+const SILENCE_DB = -100;
+
 type UnknownRecord = Record<string, unknown>;
 const MAX_ID_LENGTH = 128;
 function isRecord(value: unknown): value is UnknownRecord {
@@ -63,6 +66,8 @@ class GlutenProcessor extends AudioWorkletProcessor {
     _faulted = false;
     _processFault = createProcessFault();
     _meterCounter = 0;
+    /** Input has been heard since the last silent reading, so the meters still have to fall. */
+    _owesSilentReading = false;
     _sabView: Float32Array | null = null;
     /** Int32 view over the same slot bytes — carries the seqlock counter (RT-2). */
     _sabSeqView: Int32Array | null = null;
@@ -239,6 +244,24 @@ class GlutenProcessor extends AudioWorkletProcessor {
         }
     }
 
+    /**
+     * Nothing feeds the device, so no block will be metered until something does. Without this the
+     * panel would keep the last block's levels. Latency still holds, so its slot is left alone.
+     */
+    _publishSilentReading(): void {
+        if (!this._owesSilentReading || !this._sabView) {
+            return;
+        }
+        this._owesSilentReading = false;
+        beginTelemetryPublish(this._sabSeqView);
+        this._sabView[0] = 0;
+        this._sabView[1] = SILENCE_DB;
+        this._sabView[2] = SILENCE_DB;
+        this._sabView[3] = 0;
+        this._sabView[4] = 1;
+        endTelemetryPublish(this._sabSeqView);
+    }
+
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (!this._ready) {
@@ -253,9 +276,14 @@ class GlutenProcessor extends AudioWorkletProcessor {
 
         const in0 = input[0];
         const out0 = output[0];
-        if (!in0 || !out0) {
+        if (!in0) {
+            this._publishSilentReading();
             return true;
         }
+        if (!out0) {
+            return true;
+        }
+        this._owesSilentReading = true;
         if (this._faulted) {
             this._passthrough(input, output);
             return true;

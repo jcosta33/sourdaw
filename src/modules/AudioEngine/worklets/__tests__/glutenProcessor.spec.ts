@@ -449,6 +449,79 @@ describe('GlutenProcessor process paths', () => {
         expect(view[5]).toBe(0); // get_latency_samples()
     });
 
+    describe('when the input goes away', () => {
+        const SEQUENCE_INDEX = 31;
+
+        async function meteredProcessor() {
+            const proc = await loadProcessor();
+            send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+            const sab = new SharedArrayBuffer(Float32Array.BYTES_PER_ELEMENT * 32);
+            send(proc, { type: 'init-sab', sab, byteOffset: 0 });
+            resetRecording();
+            nextLatency = 64;
+
+            const signal = (): void => {
+                for (let block = 0; block < 8; block++) {
+                    proc.process([stereo(FRAMES, 0.5)], [stereo(FRAMES, 0)]);
+                }
+            };
+            const unfed = (): boolean => proc.process([[]], [stereo(FRAMES, 0)]);
+            const view = new Float32Array(sab);
+            const reading = (): number[] => [...view.subarray(0, 6)];
+            const sequence = (): number => Atomics.load(new Int32Array(sab), SEQUENCE_INDEX);
+
+            return { signal, unfed, reading, sequence };
+        }
+
+        // Reduction, input, output, crest, phase correlation, latency.
+        const HEARD = [-3, -12, -10, 6, expect.closeTo(0.9, 6), 64];
+        const SILENT = [0, -100, -100, 0, 1, 64];
+
+        it('publishes one silent reading, keeping the latency', async () => {
+            const { signal, unfed, reading, sequence } = await meteredProcessor();
+            signal();
+            expect(reading()).toEqual(HEARD);
+
+            expect(unfed()).toBe(true);
+
+            expect(reading()).toEqual(SILENT);
+            expect(sequence() % 2).toBe(0);
+            expect(processCalls).toHaveLength(8);
+        });
+
+        it('publishes once however long the silence lasts', async () => {
+            const { signal, unfed, sequence } = await meteredProcessor();
+            signal();
+            unfed();
+            const afterFirst = sequence();
+
+            unfed();
+            unfed();
+
+            expect(sequence()).toBe(afterFirst);
+        });
+
+        it('reads a signal that comes back, and reports the next silence', async () => {
+            const { signal, unfed, reading } = await meteredProcessor();
+            signal();
+            unfed();
+
+            signal();
+            expect(reading()).toEqual(HEARD);
+            unfed();
+
+            expect(reading()).toEqual(SILENT);
+        });
+
+        it('publishes nothing for an input that never arrived', async () => {
+            const { unfed, sequence } = await meteredProcessor();
+
+            unfed();
+
+            expect(sequence()).toBe(0);
+        });
+    });
+
     it('does not throw when no SAB was initialised', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
