@@ -6,6 +6,7 @@ import { GallerySection } from './ControlGallerySection';
 import { DawCompactSelect } from './DawCompactSelect';
 import { DawKeySlot } from './DawKeySlot';
 import { DawTabStrip } from './DawTabStrip';
+import { DeviceControlReason } from './DeviceControlReason';
 import { DeviceKnob } from './DeviceKnob';
 
 const SLOT_CHOICES = ['Clean', 'Warm', 'Hard'] as const;
@@ -144,6 +145,41 @@ function DeviceKnobGallery(): ReactElement {
     );
 }
 
+function DimmedKnobGallery(): ReactElement {
+    const [drive, setDrive] = useState(50);
+    return (
+        <GallerySection title="Dimmed knob">
+            <DeviceControlReason reason="Drive has no effect while its stage is off. You can still set it.">
+                {(reasonId) => (
+                    <DeviceKnob
+                        size="panel"
+                        name="Drive"
+                        valueText={`${Math.round(drive)}%`}
+                        value={drive}
+                        onChange={setDrive}
+                        dimmed
+                        aria-describedby={reasonId}
+                    />
+                )}
+            </DeviceControlReason>
+            <DeviceControlReason reason="Tone is set by the current mode, so it cannot be changed here.">
+                {(reasonId) => (
+                    <DeviceKnob
+                        size="panel"
+                        name="Tone"
+                        valueText="50%"
+                        value={50}
+                        onChange={() => {}}
+                        dimmed
+                        disabled
+                        aria-describedby={reasonId}
+                    />
+                )}
+            </DeviceControlReason>
+        </GallerySection>
+    );
+}
+
 /** The device panel sizes of the controls that have no section of their own above. */
 export function DevicePanelGallery(): ReactElement {
     return (
@@ -152,6 +188,7 @@ export function DevicePanelGallery(): ReactElement {
             <TabStripGallery />
             <SelectGallery />
             <DeviceKnobGallery />
+            <DimmedKnobGallery />
         </>
     );
 }
