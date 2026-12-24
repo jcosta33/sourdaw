@@ -3,6 +3,7 @@ import { type ReactElement, type SetStateAction, useEffect, useState, useRef } f
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawControlStrip } from '#/components/daw/DawControlStrip';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Grid, Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -146,24 +147,26 @@ export const ClipView = (): ReactElement => {
             return null;
         }
         return (
-            <Row gap={1} className="ml-4 bg-muted/50 p-0.5 rounded-md">
-                <Button
-                    variant={audioEditMode === 'waveform' ? 'default' : 'ghost'}
-                    size="xs"
-                    className="h-5 px-2 text-[10px]"
-                    onClick={() => setAudioEditMode('waveform')}
-                >
-                    Waveform
-                </Button>
-                <Button
-                    variant={audioEditMode === 'pitch' ? 'default' : 'ghost'}
-                    size="xs"
-                    className="h-5 px-2 text-[10px]"
-                    onClick={() => setAudioEditMode('pitch')}
-                >
-                    Knead (Pitch)
-                </Button>
-            </Row>
+            <div className="ml-4">
+                <DawKeySlot>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={audioEditMode === 'waveform'}
+                        onClick={() => setAudioEditMode('waveform')}
+                    >
+                        Waveform
+                    </Button>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={audioEditMode === 'pitch'}
+                        onClick={() => setAudioEditMode('pitch')}
+                    >
+                        Knead (Pitch)
+                    </Button>
+                </DawKeySlot>
+            </div>
         );
     };
     const renderEditorBody = (): ReactElement => {
@@ -229,19 +232,21 @@ export const ClipView = (): ReactElement => {
                     </span>
                 ) : null}
                 {selectedTrack.clips.length > 1 ? (
-                    <Row gap={1} className="ml-2">
-                        {selectedTrack.clips.map((clip) => (
-                            <Button
-                                key={clip.id}
-                                variant={clip.id === selectedClip?.id ? 'default' : 'ghost'}
-                                size="icon-xs"
-                                className="h-5 w-auto px-1.5 text-[9px]"
-                                onClick={() => handleSelectClip(clip.id)}
-                            >
-                                {clip.name}
-                            </Button>
-                        ))}
-                    </Row>
+                    <div className="ml-2">
+                        <DawKeySlot>
+                            {selectedTrack.clips.map((clip) => (
+                                <Button
+                                    key={clip.id}
+                                    variant="segment"
+                                    size="sm"
+                                    aria-pressed={clip.id === selectedClip?.id}
+                                    onClick={() => handleSelectClip(clip.id)}
+                                >
+                                    {clip.name}
+                                </Button>
+                            ))}
+                        </DawKeySlot>
+                    </div>
                 ) : null}
                 {renderAudioEditModeToggle()}
                 {selectedClip?.type === 'midi' ? (

@@ -21,19 +21,19 @@ test.describe('Generate panel — test-id targeted', () => {
         const ai = page.getByRole('button', { name: 'AI', exact: true });
 
         // Patterns should be secondary (active), AI should be ghost (inactive).
-        await expect(patterns).toHaveAttribute('data-variant', 'default');
-        await expect(ai).toHaveAttribute('data-variant', 'ghost');
+        await expect(patterns).toHaveAttribute('aria-pressed', 'true');
+        await expect(ai).toHaveAttribute('aria-pressed', 'false');
     });
 
     test('switching to AI tab changes active variant', async ({ page }) => {
         await page.getByTestId('toggle-generate').click();
 
         const ai = page.getByRole('button', { name: 'AI', exact: true });
-        await expect(ai).toHaveAttribute('data-variant', 'ghost');
+        await expect(ai).toHaveAttribute('aria-pressed', 'false');
 
         await ai.click();
 
-        await expect(ai).toHaveAttribute('data-variant', 'default');
+        await expect(ai).toHaveAttribute('aria-pressed', 'true');
         await expect(page.getByText('Describe the Music')).toBeVisible();
     });
 
@@ -44,11 +44,11 @@ test.describe('Generate panel — test-id targeted', () => {
         const ai = page.getByRole('button', { name: 'AI', exact: true });
 
         await ai.click();
-        await expect(ai).toHaveAttribute('data-variant', 'default');
+        await expect(ai).toHaveAttribute('aria-pressed', 'true');
 
         await patterns.click();
 
-        await expect(patterns).toHaveAttribute('data-variant', 'default');
+        await expect(patterns).toHaveAttribute('aria-pressed', 'true');
         await expect(page.getByLabel('Search MIDI patterns')).toBeVisible();
     });
 

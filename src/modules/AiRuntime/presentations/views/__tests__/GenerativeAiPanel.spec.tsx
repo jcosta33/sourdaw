@@ -127,6 +127,19 @@ describe('GenerativeAiPanel', () => {
         fireEvent.click(aiTab);
         expect(screen.getByText('Describe the Music')).toBeInTheDocument();
     });
+
+    it('presses exactly the chosen MIDI mode', () => {
+        render(<GenerativeAiPanel />);
+        const pressed = () =>
+            ['Patterns', 'AI'].map((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed'));
+        expect(pressed()).toEqual(['true', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'AI' }));
+        expect(pressed()).toEqual(['false', 'true']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Patterns' }));
+        expect(pressed()).toEqual(['true', 'false']);
+    });
 });
 
 describe('GenerativeAiPanel — option grid semantics', () => {

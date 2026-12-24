@@ -37,6 +37,7 @@ vi.mock('#/components/ui/button', () => ({
         size,
         className,
         'aria-label': ariaLabel,
+        'aria-pressed': ariaPressed,
     }: {
         children: React.ReactNode;
         onClick?: () => void;
@@ -45,9 +46,11 @@ vi.mock('#/components/ui/button', () => ({
         size?: string;
         className?: string;
         'aria-label'?: string;
+        'aria-pressed'?: boolean;
     }) => (
         <button
             type="button"
+            aria-pressed={ariaPressed}
             onClick={onClick}
             disabled={disabled}
             data-variant={variant}
@@ -204,6 +207,28 @@ describe('ClipAudioAiSection', () => {
         expect(getCachedAudioBuffer).toHaveBeenCalledWith({ bufferId: 'buffer-1-denoised' });
         expect(screen.getByRole('button', { name: 'Listen to original audio' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Listen to denoised audio' })).toBeInTheDocument();
+    });
+
+    it('presses exactly the chosen A/B side', () => {
+        const denoised_audio_buffer = {
+            duration: 1,
+            length: 1,
+            numberOfChannels: 1,
+            sampleRate: 48_000,
+            copyFromChannel: vi.fn(),
+            copyToChannel: vi.fn(),
+            getChannelData: vi.fn(() => new Float32Array(1)),
+        } satisfies AudioBuffer;
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(denoised_audio_buffer);
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const pressed = () =>
+            ['Listen to original audio', 'Listen to denoised audio'].map((name) =>
+                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+            );
+        expect(pressed()).toEqual(['true', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Listen to denoised audio' }));
+        expect(pressed()).toEqual(['false', 'true']);
     });
 
     it('should not render original and denoised controls when the denoised buffer is missing', () => {

@@ -3,6 +3,7 @@ import { type ReactElement, useState } from 'react';
 import { Sparkles, Volume2, VolumeX, Loader2, Music, BarChart3 } from 'lucide-react';
 
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
@@ -122,13 +123,13 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                     <Row justify="between">
                         <span className="text-[10px] font-medium text-foreground/90">Denoise</span>
                         {hasDenoised ? (
-                            <Row gap={0.5} className="bg-surface-base rounded-md p-0.5">
+                            <DawKeySlot>
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'original' ? 'default' : 'ghost'}
-                                            size="icon-xs"
-                                            className="h-5 w-7 text-[9px]"
+                                            variant="segment"
+                                            size="icon-sm"
+                                            aria-pressed={abMode === 'original'}
                                             onClick={() => setAbMode('original')}
                                             aria-label="Listen to original audio"
                                         >
@@ -140,9 +141,9 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'processed' ? 'default' : 'ghost'}
-                                            size="icon-xs"
-                                            className="h-5 w-7 text-[9px]"
+                                            variant="segment"
+                                            size="icon-sm"
+                                            aria-pressed={abMode === 'processed'}
                                             onClick={() => setAbMode('processed')}
                                             aria-label="Listen to denoised audio"
                                         >
@@ -151,7 +152,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                     </TooltipTrigger>
                                     <TooltipContent>Denoised (B)</TooltipContent>
                                 </Tooltip>
-                            </Row>
+                            </DawKeySlot>
                         ) : null}
                     </Row>
                     <Stack gap={1}>

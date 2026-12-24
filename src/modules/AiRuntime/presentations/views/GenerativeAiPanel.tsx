@@ -5,6 +5,7 @@ import { X, Sparkles, Library, Loader2 } from 'lucide-react';
 import { DawCompactTextarea } from '#/components/daw/DawCompactTextarea';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawUtilitySection } from '#/components/daw/DawUtilitySection';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -128,32 +129,26 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                 }
             />
             {/* MIDI Sub-tabs */}
-            <Row align="stretch" gap={2} shrink={false} className="px-3 pt-2 pb-1">
-                <Button
-                    variant={midiSubTab === 'patterns' ? 'default' : 'ghost'}
-                    size="xs"
-                    className={
-                        midiSubTab === 'patterns'
-                            ? 'text-[var(--color-accent-lavender)] drop-shadow-[0_0_4px_var(--color-accent-lavender)]'
-                            : ''
-                    }
-                    onClick={() => setMidiSubTab('patterns')}
-                >
-                    <Library className="size-3" /> Patterns
-                </Button>
-                <Button
-                    variant={midiSubTab === 'ai' ? 'default' : 'ghost'}
-                    size="xs"
-                    className={
-                        midiSubTab === 'ai'
-                            ? 'text-[var(--color-accent-lavender)] drop-shadow-[0_0_4px_var(--color-accent-lavender)]'
-                            : ''
-                    }
-                    onClick={() => setMidiSubTab('ai')}
-                >
-                    <Sparkles className="size-3" /> AI
-                </Button>
-            </Row>
+            <div className="shrink-0 px-3 pt-2 pb-1">
+                <DawKeySlot>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={midiSubTab === 'patterns'}
+                        onClick={() => setMidiSubTab('patterns')}
+                    >
+                        <Library className="size-3" /> Patterns
+                    </Button>
+                    <Button
+                        variant="segment"
+                        size="sm"
+                        aria-pressed={midiSubTab === 'ai'}
+                        onClick={() => setMidiSubTab('ai')}
+                    >
+                        <Sparkles className="size-3" /> AI
+                    </Button>
+                </DawKeySlot>
+            </div>
             {/* Content */}
             <div className="flex-1 overflow-y-auto">
                 {midiSubTab === 'patterns' ? (

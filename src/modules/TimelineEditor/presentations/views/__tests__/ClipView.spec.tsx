@@ -470,8 +470,8 @@ describe('ClipView', () => {
 
         const waveformButton = screen.getByText('Waveform');
         const pitchButton = screen.getByText('Knead (Pitch)');
-        expect(waveformButton).toHaveAttribute('data-variant', 'default');
-        expect(pitchButton).toHaveAttribute('data-variant', 'ghost');
+        expect(waveformButton).toHaveAttribute('aria-pressed', 'true');
+        expect(pitchButton).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(waveformButton);
         expect(screen.getByTestId('waveform-editor')).toBeInTheDocument();
@@ -554,8 +554,8 @@ describe('ClipView', () => {
         const kneadEditor = screen.getByTestId('knead-editor');
         expect(kneadEditor).toHaveAttribute('data-clip-id', 'clip-audio');
         expect(kneadEditor).toHaveAttribute('data-track-id', 'track-1');
-        expect(screen.getByText('Knead (Pitch)')).toHaveAttribute('data-variant', 'default');
-        expect(screen.getByText('Waveform')).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.getByText('Knead (Pitch)')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('Waveform')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('should render the empty state for a track with no clips', () => {
@@ -585,8 +585,8 @@ describe('ClipView', () => {
 
         const buttonA = screen.getByText('Clip A');
         const buttonB = screen.getByText('Clip B');
-        expect(buttonB).toHaveAttribute('data-variant', 'default');
-        expect(buttonA).toHaveAttribute('data-variant', 'ghost');
+        expect(buttonB).toHaveAttribute('aria-pressed', 'true');
+        expect(buttonA).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(buttonA);
         expect(selectClip).toHaveBeenCalledWith('clip-a');
@@ -607,8 +607,8 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        expect(screen.getByText('Clip A')).toHaveAttribute('data-variant', 'default');
-        expect(screen.getByText('Clip B')).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.getByText('Clip A')).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByText('Clip B')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('opens only selected MIDI clips in selection order regardless of track kind', () => {
