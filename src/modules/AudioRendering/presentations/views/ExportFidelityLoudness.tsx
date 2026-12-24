@@ -126,8 +126,8 @@ export const ExportFidelityLoudness = ({
     onTargetLufsChange,
     onCeilingDbTpChange,
 }: ExportFidelityLoudnessProps): ReactElement => (
-    <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-        <DawEyebrowLabel size="sm" className="mb-2 block font-bold tracking-widest text-muted-foreground/70">
+    <div className="col-span-2 p-3">
+        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
             Loudness
         </DawEyebrowLabel>
         <Row align="stretch" wrap gap={1}>
@@ -139,13 +139,9 @@ export const ExportFidelityLoudness = ({
             ).map((option) => (
                 <Button
                     key={option.value}
-                    variant="ghost"
+                    variant="segment"
                     size="sm"
-                    className={`h-6 rounded-md px-2 text-caption ${
-                        normalization === option.value
-                            ? 'bg-surface-raised text-foreground font-medium shadow-sm'
-                            : 'text-muted-foreground hover:bg-surface-panel hover:text-foreground'
-                    }`}
+                    aria-pressed={normalization === option.value}
                     onClick={() => onNormalizationChange(option.value)}
                     disabled={exporting}
                 >

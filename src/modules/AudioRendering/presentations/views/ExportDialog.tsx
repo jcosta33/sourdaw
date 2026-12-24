@@ -10,7 +10,6 @@ import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -1425,12 +1424,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 detail="Choose sample rate, bit depth, and compression quality."
                                 bodyClassName="grid grid-cols-2 items-start gap-4"
                             >
-                                <div className="rounded-lg p-3">
-                                    <label
-                                        className="text-dense text-muted-foreground"
-                                        htmlFor="export-output-channels"
-                                    >
-                                        Output channels
+                                <div className="p-3">
+                                    <label className="mb-2 block" htmlFor="export-output-channels">
+                                        <DawEyebrowLabel size="sm" className="text-foreground">
+                                            Output channels
+                                        </DawEyebrowLabel>
                                     </label>
                                     <DawCompactSelect
                                         id="export-output-channels"
@@ -1448,11 +1446,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         <option value="2">Stereo</option>
                                     </DawCompactSelect>
                                 </div>
-                                <div className="rounded-lg p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div className="p-3">
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Sample Rate
                                     </DawEyebrowLabel>
                                     {activeDraft.settings.sampleRate === 'source' ? (
@@ -1466,13 +1461,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         {sampleRates.map((sr) => (
                                             <Button
                                                 key={sr}
-                                                variant="ghost"
+                                                variant="segment"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-caption ${
-                                                    sampleRate === sr
-                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                }`}
                                                 onClick={() => updateSampleRate(sr)}
                                                 aria-pressed={sampleRate === sr}
                                                 disabled={exporting}
@@ -1489,24 +1479,17 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div className="p-3">
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         {exportBitDepthLabel}
                                     </DawEyebrowLabel>
                                     <Row align="stretch" wrap gap={1}>
                                         {(hasPcmControls ? availableBitDepths : []).map((bd) => (
                                             <Button
                                                 key={bd}
-                                                variant="ghost"
+                                                variant="segment"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-caption ${
-                                                    effectiveBitDepth === bd
-                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                }`}
+                                                aria-pressed={effectiveBitDepth === bd}
                                                 onClick={() => updateBitDepth(bd)}
                                                 disabled={exporting}
                                             >
@@ -1519,11 +1502,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="rounded-lg p-3">
-                                    <DawEyebrowLabel
-                                        size="sm"
-                                        className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                    >
+                                <div className="p-3">
+                                    <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Dither
                                     </DawEyebrowLabel>
                                     <Row align="stretch" wrap gap={1}>
@@ -1537,13 +1517,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         ).map((option) => (
                                             <Button
                                                 key={option.value}
-                                                variant="ghost"
+                                                variant="segment"
                                                 size="sm"
-                                                className={`h-6 rounded-md px-2 text-caption ${
-                                                    dither === option.value
-                                                        ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                        : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                }`}
+                                                aria-pressed={dither === option.value}
                                                 onClick={() => updateDither(option.value)}
                                                 disabled={exporting}
                                             >
@@ -1569,24 +1545,17 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 />
 
                                 {formats.has('mp3') ? (
-                                    <div className="col-span-2 rounded-lg border border-border-hairline bg-surface-well/50 p-3">
-                                        <DawEyebrowLabel
-                                            size="sm"
-                                            className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
-                                        >
+                                    <div className="col-span-2 p-3">
+                                        <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                             MP3 Quality
                                         </DawEyebrowLabel>
                                         <Row align="stretch" wrap gap={1}>
                                             {([96, 128, 192, 320] as Mp3BitRate[]).map((br) => (
                                                 <Button
                                                     key={br}
-                                                    variant="ghost"
+                                                    variant="segment"
                                                     size="sm"
-                                                    className={`h-6 rounded-md px-2 text-caption ${
-                                                        mp3BitRate === br
-                                                            ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                                            : PICK_ONE_ROW_CLASS_NAMES.idle
-                                                    }`}
+                                                    aria-pressed={mp3BitRate === br}
                                                     onClick={() => updateMp3BitRate(br)}
                                                     disabled={exporting}
                                                 >

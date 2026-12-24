@@ -906,6 +906,28 @@ describe('ExportDialog', () => {
     });
 
     it.each([
+        { group: 'Sample Rate', names: ['44.1k', '48.0k', '88.2k', '96.0k'], chosen: '44.1k', next: '96.0k' },
+        { group: 'Bit Depth', names: ['16-bit', '24-bit', '32-bit'], chosen: '24-bit', next: '16-bit' },
+        { group: 'Dither', names: ['Random', 'Repeatable', 'Off'], chosen: 'Random', next: 'Off' },
+        { group: 'MP3 Quality', names: ['96k', '128k', '192k', '320k'], chosen: '128k', next: '320k' },
+        { group: 'Loudness', names: ['As mixed', '-14 LUFS'], chosen: 'As mixed', next: '-14 LUFS' },
+    ])('presses only the chosen $group option and moves the press', ({ names, chosen, next }) => {
+        render(<ExportDialog open onClose={vi.fn()} />);
+        fireEvent.click(screen.getByTestId('export-format-mp3'));
+        const pressed = () =>
+            names.filter((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'true');
+        const unpressed = () =>
+            names.filter((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed') === 'false');
+        expect(pressed()).toEqual([chosen]);
+        expect(unpressed()).toEqual(names.filter((name) => name !== chosen));
+
+        fireEvent.click(screen.getByRole('button', { name: next }));
+
+        expect(pressed()).toEqual([next]);
+        expect(unpressed()).toEqual(names.filter((name) => name !== next));
+    });
+
+    it.each([
         { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/ },
         { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/ },
     ])('names the browser $mode destination for the selected export mode', async ({ mode, suggestedName }) => {
