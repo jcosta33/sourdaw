@@ -6,9 +6,6 @@ import { describe, expect, it } from 'vitest';
 
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
-/** The crosshair is the dot's lavender at the opacity the motion pad paints it. */
-const CROSSHAIR_ALPHA = 0.3;
-
 function contrastOnScreen(theme: Theme, name: string): number {
     return contrastRatio(readThemeToken(theme, name), readThemeToken(theme, '--color-screen'));
 }
@@ -24,23 +21,64 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
 });
 
 const pad = readFileSync(resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/XYPad.tsx'), 'utf8');
-const dotClasses = (/data-pad-puck\s+className="([^"]+)"/u.exec(pad)?.[1] ?? '').split(' ');
-const LIGHT_ONLY = '[:root.light_&]:';
+function classesAfter(marker: RegExp): string[] {
+    const classes = new RegExp(`${marker.source}([^"']+)["']`, 'u').exec(pad)?.[1];
+    if (classes === undefined) {
+        throw new Error(`XYPad.tsx has no classes after ${marker.source}`);
+    }
+    return classes.split(' ');
+}
 
-/** Whether the dot's classes, compiled, leave it a shadow in one theme. */
-function dotCastsHalo(theme: Theme): boolean {
-    const resting = dotClasses.filter((name) => !name.includes(':'));
-    const lightOnly = dotClasses.filter((name) => name.startsWith(LIGHT_ONLY));
+const displayClasses = classesAfter(/role="group"[\s\S]*?className=\{cn\(\s*'/u);
+const dotClasses = classesAfter(/data-pad-puck\s+className="/u);
+const haloClasses = classesAfter(/data-pad-halo\s+className="/u);
+const crosshairClasses = (['x', 'y'] as const).map((axis) =>
+    classesAfter(new RegExp(`data-pad-crosshair="${axis}"\\s+className="`, 'u'))
+);
+const LIGHT_ONLY = '[:root.light_&]:';
+const FORCED_ONLY = 'forced-colors:';
+
+/** One property's value from the classes' compiled rules, as one theme applies them. */
+function declared(classes: readonly string[], property: string, theme: Theme): string | undefined {
+    const resting = classes.filter((name) => !name.includes(':'));
+    const lightOnly = classes.filter((name) => name.startsWith(LIGHT_ONLY));
+    // A theme's own rule is the more specific one, so it has the last word.
     const applied = theme === 'light' ? [...resting, ...lightOnly] : resting;
-    const css = compiler.build(dotClasses);
-    const rules = applied.map((name) => {
+    const css = compiler.build([...classes]);
+    const values = applied.flatMap((name) => {
         const selector = `.${name.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`;
         const start = css.indexOf(`${selector} {`);
-        return start === -1 ? '' : css.slice(start, css.indexOf('\n  }', start));
+        const rule = start === -1 ? '' : css.slice(start, css.indexOf('\n  }', start));
+        return Array.from(rule.matchAll(new RegExp(`(?<![\\w-])${property}: ([^;]+);`, 'gu')), (match) => match[1]);
     });
-    // A theme's own rule is the more specific one, so it has the last word.
-    const shadows = rules.flatMap((rule) => Array.from(rule.matchAll(/--tw-shadow: ([^;]+);/gu), (match) => match[1]));
-    return shadows.length > 0 && shadows.at(-1) !== '0 0 #0000';
+    return values.at(-1);
+}
+
+/** The colour token a part is filled with, and how opaque, read off its own classes. */
+function fillOf(classes: readonly string[], theme: Theme): { token: string; alpha: number } {
+    const fill = declared(classes, 'background-color', theme) ?? '';
+    const token = /var\((--color-[\w-]+)\)/u.exec(fill)?.[1];
+    if (token === undefined) {
+        throw new Error(`No theme colour fills ${classes.join(' ')} in the ${theme} theme`);
+    }
+    const percent = /([\d.]+)%/u.exec(fill)?.[1];
+    return { token, alpha: percent === undefined ? 1 : Number(percent) / 100 };
+}
+
+/** The system colour the classes paint once forced colours replace the theme's. */
+function forcedFill(classes: readonly string[]): string | undefined {
+    const forced = classes.filter((name) => name.startsWith(FORCED_ONLY));
+    return declared(
+        forced.map((name) => name.slice(FORCED_ONLY.length)),
+        'background-color',
+        'dark'
+    );
+}
+
+/** Whether the halo's classes, compiled, leave it a shadow in one theme. */
+function dotCastsHalo(theme: Theme): boolean {
+    const shadow = declared(haloClasses, '--tw-shadow', theme);
+    return shadow !== undefined && shadow !== '0 0 #0000';
 }
 
 describe("Fermenter's motion pad on a device screen", () => {
@@ -53,8 +91,21 @@ describe("Fermenter's motion pad on a device screen", () => {
         expect(contrastOnScreen(theme, '--color-screen-label')).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(THEMES)('fills the display with its own ground in the %s theme', (theme) => {
+        expect(fillOf(displayClasses, theme)).toEqual({ token: '--color-screen', alpha: 1 });
+    });
+
     it.each(THEMES)('shows the dot that carries the position in the %s theme', (theme) => {
-        expect(contrastOnScreen(theme, '--color-accent-lavender')).toBeGreaterThanOrEqual(3);
+        const fill = fillOf(dotClasses, theme);
+
+        expect(fill.alpha).toBe(1);
+        expect(contrastOnScreen(theme, fill.token)).toBeGreaterThanOrEqual(3);
+    });
+
+    it('keeps the dot and the crosshair filled in forced colours', () => {
+        for (const part of [dotClasses, ...crosshairClasses]) {
+            expect(forcedFill(part)).toBe('CanvasText');
+        }
     });
 
     // The dot carries the position and the crosshair only helps, so these lines stay fainter than 3:1.
@@ -63,8 +114,11 @@ describe("Fermenter's motion pad on a device screen", () => {
         ['light', 1.5],
     ] as const)('draws the crosshair faintly in the %s theme, at %s to 1', (theme, ratio) => {
         const screen = readThemeToken(theme, '--color-screen');
-        const line = mix(readThemeToken(theme, '--color-accent-lavender'), screen, CROSSHAIR_ALPHA);
+        for (const part of crosshairClasses) {
+            const { token, alpha } = fillOf(part, theme);
+            const line = mix(readThemeToken(theme, token), screen, alpha);
 
-        expect(contrastRatio(line, screen)).toBeCloseTo(ratio, 1);
+            expect(contrastRatio(line, screen)).toBeCloseTo(ratio, 1);
+        }
     });
 });

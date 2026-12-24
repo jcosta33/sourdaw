@@ -351,6 +351,15 @@ export const DawTabStrip = <TId extends string>({
     useRevealSelectedTab(scrollRef, activeId, itemKey, fadePx);
     const { handleTabFocus, handleTabBlur } = useTabFocusRecovery(scrollRef, itemKey);
 
+    // The browser's own scroll on focus can leave a tab under an arrow. A pressed tab stays put: moving it on
+    // press would take it from under the pointer before the click.
+    const revealKeyboardFocus = (tab: HTMLElement): void => {
+        const scroller = scrollRef.current;
+        if (scroller && tab.matches(':focus-visible')) {
+            revealTab(scroller, tab, fadePx);
+        }
+    };
+
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
         const scroller = scrollRef.current;
         if (event.altKey || event.ctrlKey || event.metaKey || !scroller) {
@@ -417,7 +426,10 @@ export const DawTabStrip = <TId extends string>({
                                     selected ? item.activeClassName : undefined
                                 )}
                                 onClick={() => onChange(item.id)}
-                                onFocus={handleTabFocus}
+                                onFocus={(event) => {
+                                    handleTabFocus(event);
+                                    revealKeyboardFocus(event.currentTarget);
+                                }}
                                 onBlur={handleTabBlur}
                                 onKeyDown={handleTabKeyDown}
                                 {...item.attributes}

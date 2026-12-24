@@ -7,6 +7,7 @@ import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
 
+import { getRenderedLayerCount } from '../../models/FermenterLayerCount';
 import { ENGINE_NAMES } from '../../models/FermenterPatch';
 
 const LAYER_INDEXES = [0, 1, 2, 3];
@@ -18,28 +19,16 @@ type LayerKeyProps = {
     onChoose: (index: number) => void;
 };
 
-/** A layer that is not in use keeps its place in the tab order, so that its reason can be read. */
+/**
+ * A layer that is not in use keeps its place in the tab order, so that its reason can be read. One tree serves
+ * both states, so a focused key keeps the focus when the layer count changes.
+ */
 const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactElement => {
     const number = index + 1;
     const name = `Layer ${number}`;
 
-    if (inUse) {
-        return (
-            <Button
-                type="button"
-                variant="segment"
-                size="panel-segment"
-                aria-label={name}
-                aria-pressed={chosen}
-                onClick={() => onChoose(index)}
-            >
-                {number}
-            </Button>
-        );
-    }
-
     return (
-        <DeviceControlReason reason={`${name} is not in use. Add it on the Layers tab.`}>
+        <DeviceControlReason reason={inUse ? null : `${name} is not in use. Add it on the Layers tab.`}>
             {(reasonId) => (
                 // The reason's wrapper is what the key slot holds, so the slot's key corner is passed on from here.
                 <div className="flex *:flex-auto *:rounded-[3px]">
@@ -49,10 +38,17 @@ const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactEleme
                         size="panel-segment"
                         aria-label={name}
                         aria-pressed={chosen}
-                        aria-disabled
+                        aria-disabled={inUse ? undefined : true}
                         aria-describedby={reasonId}
+                        onClick={inUse ? () => onChoose(index) : undefined}
                     >
-                        <span className="text-choice/40 [:root.light_&]:text-choice/50">{number}</span>
+                        {inUse ? (
+                            number
+                        ) : (
+                            <span className="text-choice/40 forced-colors:text-[GrayText]! [:root.light_&]:text-choice/50">
+                                {number}
+                            </span>
+                        )}
                     </Button>
                 </div>
             )}
@@ -75,7 +71,8 @@ export const EngineRow = ({
     onLayerChange,
     onEngineChange,
 }: EngineRowProps): ReactElement => {
-    const layersMayDiffer = numLayers > 1 || activeLayer >= numLayers;
+    const layerCount = getRenderedLayerCount(numLayers);
+    const layersMayDiffer = layerCount > 1 || activeLayer >= layerCount;
 
     return (
         <div role="group" aria-label="Oscillator edit context" className="flex min-w-0 flex-col gap-1.5">
@@ -87,7 +84,7 @@ export const EngineRow = ({
                                 key={index}
                                 index={index}
                                 chosen={activeLayer === index}
-                                inUse={index < numLayers}
+                                inUse={index < layerCount}
                                 onChoose={onLayerChange}
                             />
                         ))}
