@@ -244,9 +244,14 @@ export const ClipView = (): ReactElement => {
                 {selectedTrack.clips.length > 1 ? (
                     // As a flex item with a width, this never shrinks below the smaller of that width and its
                     // keys: room for one key stays, and short key rows get no blank space.
-                    <div className="-my-0.5 ml-1.5 w-40 shrink basis-[max-content]">
-                        {/* The padding keeps a key's focus ring inside the clipping box; the margins take it back. */}
-                        <div className="min-w-0 scroll-px-0.5 overflow-x-auto p-0.5" onFocus={revealFocusedClipKey}>
+                    <div className="-my-1 -mr-0.75 ml-1 w-42.25 shrink basis-[max-content]">
+                        {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
+                        clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
+                        meet a scrolled key get one pixel more. */}
+                        <div
+                            className="min-w-0 scroll-px-1.25 overflow-x-auto p-1 pr-1.25"
+                            onFocus={revealFocusedClipKey}
+                        >
                             <div className="flex w-max">
                                 <DawKeySlot>
                                     {selectedTrack.clips.map((clip) => (

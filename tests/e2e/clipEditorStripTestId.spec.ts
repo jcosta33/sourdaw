@@ -70,6 +70,7 @@ test.describe('Clip editor strip beside long names', () => {
 
         const strip = clipEditorStrip(page);
         const heightWithoutOverflow = (await boxOf(strip)).height;
+        expect(heightWithoutOverflow).toBe(40);
 
         for (let count = 3; count <= CLIP_COUNT; count += 1) {
             await duplicateSelectedClip(page, count);
@@ -112,5 +113,20 @@ test.describe('Clip editor strip beside long names', () => {
         await expect(lastKey).toBeFocused();
         expectInside(await boxOf(lastKey), await boxOf(scroller), FOCUS_RING_PX);
         await expect(lastKey).not.toHaveCSS('box-shadow', 'none');
+
+        // Forced colours drop that shadow and show the key's outline, which lies further out.
+        await page.emulateMedia({ forcedColors: 'active' });
+        await expect(lastKey).toHaveCSS('outline-style', 'solid');
+        const outlineReach = await lastKey.evaluate((element) => {
+            const style = getComputedStyle(element);
+            return parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+        });
+        expect(outlineReach).toBeGreaterThan(FOCUS_RING_PX);
+        expectInside(await boxOf(lastKey), await boxOf(scroller), outlineReach);
+        for (let index = CLIP_COUNT - 2; index >= 0; index -= 1) {
+            await page.keyboard.press('Shift+Tab');
+            await expect(keys.nth(index)).toBeFocused();
+            expectInside(await boxOf(keys.nth(index)), await boxOf(scroller), outlineReach);
+        }
     });
 });
