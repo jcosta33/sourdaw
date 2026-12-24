@@ -53,6 +53,21 @@ function PanelKeySlotGallery(): ReactElement {
                 </div>
             ))}
             <div className="w-64">
+                <DawKeySlot size="panel" keepKeyWidths role="group" aria-label="Packed panel keys">
+                    {COLUMN_CHOICES.map((label) => (
+                        <Button
+                            key={label}
+                            variant="segment"
+                            size="panel-segment"
+                            aria-pressed={column === label}
+                            onClick={() => setColumn(label)}
+                        >
+                            {label}
+                        </Button>
+                    ))}
+                </DawKeySlot>
+            </div>
+            <div className="w-64">
                 <DawKeySlot
                     size="panel"
                     columns={{ most: 4, minWidth: 48 }}

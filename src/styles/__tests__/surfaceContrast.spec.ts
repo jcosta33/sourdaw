@@ -4,7 +4,7 @@ import { HOVER_ROW_CLASS_NAME } from '#/components/daw/rowState';
 
 import { CONTROL_FACES } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
-import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
+import { gradientSurfaceNames, readColour, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import {
     contrastRatio,
     darkDeclarations,
@@ -105,9 +105,17 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
 describe.each(THEMES)('%s rows of a floating list', (theme) => {
     const share = Number(/(?<![\w-])hover:bg-surface-raised\/(\d+)(?![\w-])/u.exec(HOVER_ROW_CLASS_NAME)?.[1]) / 100;
 
-    it.each(textLevels)('keeps %s at 4.5:1 or better on a pressed row', (text) => {
-        const floor = readThemeToken(theme, '--color-recess-floor');
-        expect(contrastRatio(readThemeToken(theme, text), floor)).toBeGreaterThanOrEqual(4.5);
+    it.each(
+        ['--color-choice-fill', '--color-choice-fill-hover'].flatMap((token) =>
+            // The three text levels, and the colour a chosen or hovered name takes.
+            [...textLevels, '--color-choice'].map((text) => ({ token, text }))
+        )
+    )('keeps $text at 4.5:1 or better on a row filled with $token', ({ token, text }) => {
+        const fill = readColour(theme, `var(${token})`);
+        for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            const filled = mix(fill.hex, backdrop, fill.alpha);
+            expect(contrastRatio(readThemeToken(theme, text), filled), filled).toBeGreaterThanOrEqual(4.5);
+        }
     });
 
     it.each(textLevels)('keeps %s at 4.5:1 or better on a hovered row', (text) => {
