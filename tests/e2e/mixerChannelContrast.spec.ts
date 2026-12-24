@@ -49,17 +49,53 @@ function contrast(first: number, second: number): number {
     return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-async function minimumTextContrast(label: Locator): Promise<number> {
+/**
+ * Which pixels the glyph is painted on, with those directly beside them: where a capture with it differs
+ * from one without it.
+ */
+function groundUnderGlyph(painted: number[], hidden: number[], width: number): number[] {
+    const beside = new Set<number>();
+    for (let pixel = 0; pixel < hidden.length / 4; pixel += 1) {
+        const difference = [0, 1, 2].reduce(
+            (sum, channel) => sum + Math.abs(painted[pixel * 4 + channel] - hidden[pixel * 4 + channel]),
+            0
+        );
+        if (difference <= 24) {
+            continue;
+        }
+        for (const row of [-width, 0, width]) {
+            for (const column of [-1, 0, 1]) {
+                beside.add(pixel + row + column);
+            }
+        }
+    }
+    return [...beside].filter((pixel) => pixel >= 0 && pixel < hidden.length / 4);
+}
+
+/**
+ * The lowest contrast of the label's colour against what is painted under it: under its whole box, or only
+ * under and beside its glyph, for a key that draws its lamp in the same box. A glyph that cannot be told
+ * from its ground counts as 1.
+ */
+async function minimumTextContrast(label: Locator, over: 'box' | 'glyph' = 'box'): Promise<number> {
     const fillColor = await label.evaluate((element) => getComputedStyle(element).webkitTextFillColor);
+    const painted = await label.screenshot();
     // Remove just the glyph so the capture retains the painted surface underneath it.
     const screenshot = await label.screenshot({ style: HIDE_GLYPH_PAINT });
-    const { pixels, foreground } = await readScreenshot(label, screenshot, fillColor);
+    const { pixels, foreground, width } = await readScreenshot(label, screenshot, fillColor);
+    let ground = Array.from({ length: pixels.length / 4 }, (_, pixel) => pixel);
+    if (over === 'glyph') {
+        ground = groundUnderGlyph((await readScreenshot(label, painted)).pixels, pixels, width);
+        if (ground.length === 0) {
+            return 1;
+        }
+    }
     const [red, green, blue, alpha] = foreground;
     const opacity = alpha / 255;
     const composite = (ink: number, backdrop: number): number => ink * opacity + backdrop * (1 - opacity);
 
     let minimum = Infinity;
-    for (let i = 0; i < pixels.length; i += 4) {
+    for (const i of ground.map((pixel) => pixel * 4)) {
         const backdrop = luminance(pixels[i], pixels[i + 1], pixels[i + 2]);
         const ink = luminance(
             composite(red, pixels[i]),
@@ -170,7 +206,7 @@ for (const theme of ['light', 'dark']) {
             await expect(peerMute).toBeVisible();
             expect
                 .soft(
-                    await minimumTextContrast(mute.getByText('M', { exact: true })),
+                    await minimumTextContrast(mute.getByText('M', { exact: true }), 'glyph'),
                     `${theme} ${track} active Mute label contrast`
                 )
                 .toBeGreaterThanOrEqual(4.5);
