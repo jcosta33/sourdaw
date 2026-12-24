@@ -5,7 +5,6 @@ import { captureClipAudioSource, type ClipAudioSourceFields } from '../../useCas
 import { isSameClipAudioSource } from '../../useCases/clipEditing/isSameClipAudioSource';
 import { restoreCrossfadeClips } from '../../useCases/clipEditing/restoreCrossfadeClips';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isRestoreCrossfadeClipsPayload } from './isCrossfadeClipsSessionEntry';
 
@@ -138,27 +137,71 @@ function snapshotsMatch({ left, right }: SnapshotsMatchInput) {
     );
 }
 
+function findCrossfadePairOwners(clipAId: string, clipBId: string) {
+    if (clipAId === clipBId) {
+        return null;
+    }
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const trackA = tracks.find((track) => track.clips.some((clip) => clip.id === clipAId));
+    const trackB = tracks.find((track) => track.clips.some((clip) => clip.id === clipBId));
+    const clipA = trackA?.clips.find((clip) => clip.id === clipAId);
+    const clipB = trackB?.clips.find((clip) => clip.id === clipBId);
+    if (!trackA || !trackB || !clipA || !clipB) {
+        return null;
+    }
+    return { trackA, clipA, trackB, clipB };
+}
+
+function crossfadeRestoreMatches(action: {
+    payload: {
+        clipAId: string;
+        clipBId: string;
+        expected: ReturnType<typeof readCrossfadeSnapshot>;
+    };
+}): boolean {
+    const owners = findCrossfadePairOwners(action.payload.clipAId, action.payload.clipBId);
+    if (!owners) {
+        return false;
+    }
+    const { trackA, clipA, trackB, clipB } = owners;
+    if (trackA.frozen === true || trackB.frozen === true || clipA.locked || clipB.locked) {
+        return false;
+    }
+    return snapshotsMatch({ left: readCrossfadeSnapshot({ clipA, clipB }), right: action.payload.expected });
+}
+
 export const handleRestoreCrossfadeClips = createHandler<'restoreCrossfadeClips'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: () => true,
+    validate: crossfadeRestoreMatches,
     execute: (action) => {
-        const clips = getTrackStoreState()?.tracks.flatMap((track) => track.clips) ?? [];
-        const clipA = clips.find((clip) => clip.id === action.payload.clipAId);
-        const clipB = clips.find((clip) => clip.id === action.payload.clipBId);
-        if (
-            !clipA ||
-            !clipB ||
-            clipA.locked ||
-            clipB.locked ||
-            !snapshotsMatch({ left: readCrossfadeSnapshot({ clipA, clipB }), right: action.payload.expected })
-        ) {
+        if (!crossfadeRestoreMatches(action)) {
             return { status: 'conflict' };
         }
-        return toHandlerExecutionResult(
-            restoreCrossfadeClips({
-                clipAId: clipA.id,
-                clipBId: clipB.id,
-                replacement: action.payload.replacement,
+        const owners = findCrossfadePairOwners(action.payload.clipAId, action.payload.clipBId);
+        if (!owners) {
+            return { status: 'conflict' };
+        }
+        const { clipA, clipB } = owners;
+        const written = restoreCrossfadeClips({
+            clipAId: clipA.id,
+            clipBId: clipB.id,
+            replacement: action.payload.replacement,
+        });
+        if (written) {
+            return { status: 'written' };
+        }
+        const current = findCrossfadePairOwners(action.payload.clipAId, action.payload.clipBId);
+        if (
+            current &&
+            snapshotsMatch({
+                left: readCrossfadeSnapshot({ clipA: current.clipA, clipB: current.clipB }),
+                right: action.payload.replacement,
             })
-        );
+        ) {
+            return { status: 'no-write' };
+        }
+        return { status: 'conflict' };
     },
     describe: () => ({ label: 'Restore crossfade clips', inverseAction: null }),
     isNoop: (action) => {
