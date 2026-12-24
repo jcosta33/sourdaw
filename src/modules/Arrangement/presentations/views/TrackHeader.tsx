@@ -159,7 +159,7 @@ function getFreezeErrorContent(track: Track): ReactElement | null {
                     type="button"
                     aria-label={`Freeze error: ${freezeErrorMessage}`}
                     data-testid="track-freeze-error-badge"
-                    className="ml-1 inline-flex items-center gap-0.5 rounded bg-state-danger/20 px-1 text-[8px] font-bold text-state-danger outline-none focus-visible:ring-1 focus-visible:ring-state-danger"
+                    className="ml-1 inline-flex items-center gap-0.5 rounded bg-state-danger/20 px-1 text-[8px] font-bold text-state-danger outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     onClick={(event) => event.stopPropagation()}
                 >
                     <AlertCircle className="size-2.5" aria-hidden="true" />

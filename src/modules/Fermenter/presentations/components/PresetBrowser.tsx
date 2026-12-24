@@ -121,7 +121,7 @@ export const PresetBrowser = ({
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         placeholder="Search presets…"
-                        className="h-6 w-full rounded border border-border/40 bg-surface-inset pl-6 pr-1 text-[length:var(--text-nano)] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70 focus:border-[var(--color-accent-lavender)]"
+                        className="h-6 w-full rounded border border-border/40 bg-surface-inset pl-6 pr-1 text-[length:var(--text-nano)] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1"
                     />
                 </div>
                 {onStepPreset ? (
