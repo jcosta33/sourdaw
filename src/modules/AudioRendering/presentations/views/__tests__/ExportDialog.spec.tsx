@@ -1757,6 +1757,34 @@ describe('ExportDialog', () => {
         await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
     });
 
+    it('quiets the names beside boxes that cannot be used while exporting', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const names = () =>
+            ['Auto-detect', 'Spotify stereo master', 'Game Audio PCM', 'WAV loudness reports'].map((name) =>
+                // A preset's name is also an option of the preset menu.
+                screen.getByText(name, { selector: 'span' })
+            );
+        for (const name of names()) {
+            expect(name).not.toHaveClass('text-label-unavailable');
+        }
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        for (const name of names()) {
+            expect(name).toHaveClass('text-label-unavailable');
+        }
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
     describe('the Whole project range', () => {
         const exportWithoutTail = async (mode: RegExp, action: string): Promise<void> => {
             render(<ExportDialog open={true} onClose={vi.fn()} />);

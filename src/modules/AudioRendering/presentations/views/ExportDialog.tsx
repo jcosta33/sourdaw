@@ -1027,6 +1027,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     // container drops to min-height exactly when this error branch renders.
     const showExportError = !exporting && progress !== 100 && errorText !== '';
     const exportStatusDetail = getExportStatusDetail({ errorShown: showExportError, browserExportUnavailable });
+    // The name beside a box that can't be used goes quiet; the tick is the value and keeps its own colour.
+    const optionNameClassName = exporting ? 'text-label-unavailable' : undefined;
 
     const renderExportStatus = (): ReactElement => {
         if (exporting || progress === 100) {
@@ -1253,7 +1255,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     onChange={(e) => setAutoTail(e.target.checked)}
                                     disabled={exporting}
                                 />
-                                Auto-detect
+                                <span className={optionNameClassName}>Auto-detect</span>
                             </Row>
                             {autoTail ? (
                                 <AutoDetectedTailLabel
@@ -1311,7 +1313,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                             disabled={exporting}
                                             onChange={() => toggleDeliveryTarget(preset.id)}
                                         />
-                                        <span>{preset.name}</span>
+                                        <span className={optionNameClassName}>{preset.name}</span>
                                     </Row>
                                 ))}
                             </Stack>
@@ -1382,7 +1384,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         disabled={exporting}
                                         onChange={(event) => setIncludeWavLoudnessReports(event.target.checked)}
                                     />
-                                    <span>WAV loudness reports</span>
+                                    <span className={optionNameClassName}>WAV loudness reports</span>
                                 </Row>
                             </DawDialogSection>
 
