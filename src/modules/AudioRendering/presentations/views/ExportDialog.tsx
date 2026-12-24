@@ -1171,33 +1171,33 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     <DawDialogSection title="Export type">
                         <Grid cols={3} gap={2}>
                             <Button
-                                variant="bare"
+                                variant={mode === 'mixdown' ? 'default' : 'outline'}
                                 size="sm"
                                 aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
-                                className={EXPORT_MODE_KEY}
+                                className="w-full"
                                 disabled={exporting}
                             >
                                 Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
                             </Button>
                             <Button
-                                variant="bare"
+                                variant={mode === 'stems' ? 'default' : 'outline'}
                                 size="sm"
                                 aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
-                                className={EXPORT_MODE_KEY}
+                                className="w-full"
                                 disabled={exporting}
                             >
                                 Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
                             </Button>
                             <Button
-                                variant="bare"
+                                variant={mode === 'render-to-clip' ? 'default' : 'outline'}
                                 size="sm"
                                 aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
-                                className={EXPORT_MODE_KEY}
+                                className="w-full"
                                 disabled={exporting}
                             >
                                 Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
@@ -1634,10 +1634,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         </Dialog>
     );
 };
-
-/* The export type is one of three, so each is a plain key with no lamp: pressed in and bright when chosen. */
-const EXPORT_MODE_KEY =
-    'w-full daw-key hover:daw-key-hover aria-pressed:daw-key-on text-choice-idle aria-pressed:text-choice';
 
 type RangeRadioProps = {
     label: string;
