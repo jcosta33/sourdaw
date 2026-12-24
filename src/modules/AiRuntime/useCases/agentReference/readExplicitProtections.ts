@@ -26,6 +26,7 @@ import { slotReferences, type NamedRange } from './readSlotReferences';
 import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { refinementRequestReading } from './refinementRequestReading';
+import { resolveCompletedTrackClauseRange } from './resolveCompletedTrackClauseRange';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
@@ -522,12 +523,6 @@ function readSelectionMembers(
     }
 }
 
-function hasResolvedTrackOwners(reading: SlotReading, requireUniqueTrackOwners: boolean | undefined): boolean {
-    return (
-        reading.complete && (!requireUniqueTrackOwners || reading.uniqueTrackOwners) && reading.unresolved.length === 0
-    );
-}
-
 /**
  * Reads every explicit protection clause of the request. A protection that names a project object by
  * an object form and binds to none is reported unresolved; one that binds reports what it keeps: a
@@ -569,27 +564,6 @@ function readNonSelectionReferences(
                     (selection) => reference.start < selection.end && reference.end > selection.start
                 )
         );
-}
-
-function resolveCompletedTrackClauseRange(input: {
-    slot: Slot;
-    reading: SlotReading;
-    found: Accumulator;
-    carvesOutTrack: boolean;
-    vcaMemberTrackIds: readonly string[];
-    requireUniqueTrackOwners: boolean | undefined;
-}): Range | null {
-    const { slot, reading, found, carvesOutTrack, vcaMemberTrackIds, requireUniqueTrackOwners } = input;
-    if (slot.completeRange === null) {
-        return null;
-    }
-    const resolvesOwner = found.wholeTrackIds.size > 0 || found.controls.size > 0 || carvesOutTrack;
-    const resolvesVcaGroup = vcaMemberTrackIds.length > 0 && reading.unresolved.length === 0;
-    const hasOwners = hasResolvedTrackOwners(reading, requireUniqueTrackOwners) || resolvesVcaGroup;
-    if (hasOwners && resolvesOwner && (reading.controls.length === 0 || carvesOutTrack)) {
-        return slot.completeRange;
-    }
-    return null;
 }
 
 function readProtectionClauses(
