@@ -3260,10 +3260,11 @@ describe('createWebGpuRenderer frame composition', () => {
                 'keeps one label texture through fractional scrolls at %d px a beat',
                 async (pixelsPerBeat) => {
                     Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
-                    const name = 'Vocal comp pass '.repeat(30);
+                    // No spaces, so that no cut is trimmed back and each px of room is a letter.
+                    const name = 'Vocal_comp_pass_'.repeat(30);
                     mocks.takeLanes = {
                         lanes: [
-                            { id: 'lane-t', trackId: 't', takes: [take(name, 3, 7.3, false)], activeCompRegions: [] },
+                            { id: 'lane-t', trackId: 't', takes: [take(name, 3, 4.42, false)], activeCompRegions: [] },
                         ],
                     };
                     const canvas = document.createElement('canvas');
@@ -3274,7 +3275,6 @@ describe('createWebGpuRenderer frame composition', () => {
                     if (!renderer) {
                         throw new Error('expected WebGPU renderer');
                     }
-                    // A px a character, so that each px of room is a letter.
                     label_metrics.per_char_css_px = 1;
 
                     try {
@@ -3291,13 +3291,39 @@ describe('createWebGpuRenderer frame composition', () => {
                         label_metrics.per_char_css_px = 0;
                     }
 
+                    // The take's beats, short of the shared gap and of the 4 px held at the end of a name.
+                    const gap = Math.max(1, Math.round(dpr)) / dpr;
+                    const room = Math.floor((4.42 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
                     const rasters = handles.labelFillText.mock.calls
                         .map(([text]) => String(text))
                         .filter((text) => text.startsWith('Vocal'));
-                    expect(rasters).toHaveLength(1);
-                    expect(rasters[0]!.length).toBeLessThan(name.length);
+                    expect(rasters).toEqual([`${name.slice(0, room - 1)}\u2026`]);
                 }
             );
+        });
+
+        it('ends a long take name inside its box', async () => {
+            const name = 'Vocal_comp_pass_'.repeat(30);
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take(name, 3, 7.3, false)], activeCompRegions: [] }],
+            };
+            label_metrics.per_char_css_px = 1;
+
+            try {
+                const track = { ...track_of('t', 0, []), height: 64 };
+                const { handles, rects } = await render([track], 96, { pixelsPerBeat: 37.3 });
+
+                // The take's name is the only label, so the only quad.
+                const quad = handles.textQuadWrites.at(-1)!;
+                expect(quad).toHaveLength(24);
+                const xs = Array.from({ length: 6 }, (_unused, vertex) => ((quad[vertex * 4]! + 1) / 2) * 1600);
+                const boxLeft = Math.min(...take_quads(rects).map((rect) => rect.x1));
+                const boxRight = Math.max(...take_quads(rects).map((rect) => rect.x2));
+                expect(Math.min(...xs)).toBeGreaterThan(boxLeft);
+                expect(Math.max(...xs)).toBeLessThanOrEqual(boxRight);
+            } finally {
+                label_metrics.per_char_css_px = 0;
+            }
         });
 
         it.each([1, 1.5, 2])('ends a take where its clip ends at ratio %d', async (dpr) => {

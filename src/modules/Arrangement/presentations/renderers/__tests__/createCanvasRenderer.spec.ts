@@ -20,6 +20,7 @@ import { type ClipCanvas, type ClipRow } from '../clipDrawingTypes';
 import { createCanvasRenderer } from '../createCanvasRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
+import { CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { type ClipStacking, COMP_REGION_ALPHA, drawnClipRight } from '../timelineRows';
 
 type DrawClipMock = (canvas: ClipCanvas, clip: ClipRenderModel, row: ClipRow, stacking?: ClipStacking) => void;
@@ -899,10 +900,10 @@ describe('createCanvasRenderer', () => {
     describe.each([1, 1.5, 2])('a shortened take name at ratio %d', (dpr) => {
         it.each([19, 37.3, 64])('keeps its letters through fractional scrolls at %d px a beat', (pixelsPerBeat) => {
             Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
-            const name = 'Vocal comp pass '.repeat(30);
-            const take = { id: 'take', name, startBeat: 3, endBeat: 7.3, selected: false };
+            // No spaces, so that no cut is trimmed back and each px of room is a letter.
+            const name = 'Vocal_comp_pass_'.repeat(30);
+            const take = { id: 'take', name, startBeat: 3, endBeat: 4.42, selected: false };
             takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
-            // A px a character, so that each px of room is a letter.
             Object.assign(ctx, { measureText: (text: string) => ({ width: text.length }) });
             const renderer = createCanvasRenderer(canvas);
             renderer.resize(400, 200);
@@ -913,11 +914,31 @@ describe('createCanvasRenderer', () => {
                 renderer.render(createTestModel({ tracks, pixelsPerBeat, viewportStartBeat }));
             }
 
+            // The take's beats, short of the shared gap and of the 4 px held at the end of a name.
+            const gap = Math.max(1, Math.round(dpr)) / dpr;
+            const room = Math.floor((4.42 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
             const written = fillTextLog.map(({ text }) => text).filter((text) => text.startsWith('Vocal'));
-            expect(written).toHaveLength(50);
-            expect(new Set(written).size).toBe(1);
-            expect(written[0]!.length).toBeLessThan(name.length);
+            expect(written).toEqual(Array(50).fill(`${name.slice(0, room - 1)}\u2026`));
         });
+    });
+
+    it('ends a long take name inside its box', () => {
+        const name = 'Vocal_comp_pass_'.repeat(30);
+        const take = { id: 'take', name, startBeat: 3, endBeat: 7.3, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        Object.assign(ctx, { measureText: (text: string) => ({ width: text.length }) });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })], pixelsPerBeat: 37.3 })
+        );
+
+        const { fill } = readTimelinePalette().takeInk('#336699', false);
+        const box = fillRectLog.find((entry) => entry.fillStyle === fill.css && entry.h < 40)!;
+        const written = fillTextLog.find(({ text }) => text.startsWith('Vocal'))!;
+        expect(written.x).toBeGreaterThan(box.x);
+        expect(written.x + written.text.length).toBeLessThanOrEqual(box.x + box.w);
     });
 
     it('reads the palette no more often for 200 clips than for one', async () => {
