@@ -34,9 +34,10 @@ function draw(
         beats?: number;
         loopLength?: number;
         visibleBeats?: { from: number; to: number };
+        pixelsPerBeat?: number;
     } = {}
 ): Shape[] {
-    const { drum = true, x = 0, beats = 8, loopLength, visibleBeats } = options;
+    const { drum = true, x = 0, beats = 8, loopLength, visibleBeats, pixelsPerBeat = PIXELS_PER_BEAT } = options;
     const clip: ClipRenderModel = {
         id: 'clip',
         startBeat: 0,
@@ -52,7 +53,7 @@ function draw(
         loopEnabled: loopLength !== undefined,
         loopLength,
     };
-    const frame = { x, width: beats * PIXELS_PER_BEAT, contentTop: AREA_TOP, contentHeight: AREA_HEIGHT };
+    const frame = { x, width: beats * pixelsPerBeat, contentTop: AREA_TOP, contentHeight: AREA_HEIGHT };
     const window = resolveMidiPitchWindow(midiNotes, false, AREA_HEIGHT);
     const shapes: Shape[] = [];
     forEachMidiPreviewShape(clip, frame, window, { visibleBeats }, (left, y, width, height, strength) => {
@@ -224,6 +225,18 @@ describe('closed-clip note preview', () => {
         const shapes = draw(notes, { loopLength: 0.04 });
 
         expect(shapes).toEqual([{ x: 0, y: 19, width: 200, height: 56, strength: 0.74 }]);
+    });
+
+    it('keeps hits apart until a hit starting beyond the first pass joins them', () => {
+        // A beat of 3.9 px: hits a beat apart stand apart, and from beat 10.5 half a beat apart merge.
+        const notes = [note(0, 0, { duration: 1 }), note(1, 10.5, { duration: 1 })];
+
+        const shapes = draw(notes, { beats: 16, loopLength: 1, pixelsPerBeat: 3.9 });
+
+        expect(shapes.filter((shape) => shape.x < 39).map((shape) => [shape.x, shape.strength])).toEqual(
+            [0, 4, 8, 12, 16, 20, 23, 27, 31, 35].map((x) => [x, 1])
+        );
+        expect(shapes.filter((shape) => shape.x >= 39).map((shape) => [shape.x, shape.strength])).toEqual([[39, 0.74]]);
     });
 
     it('draws no more for a long looped clip than the view holds', () => {

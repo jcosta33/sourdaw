@@ -310,7 +310,8 @@ function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visi
 
 /**
  * True when the row's loop is all short merged hits and either they stand equally tall, so the
- * shape is flat anyway, or they are too many to the pixel to be worth walking.
+ * shape is flat anyway, or they are too many to the pixel to be worth walking. Every hit must
+ * repeat from the first pass: one starting beyond it leaves the passes before it sparser.
  */
 function isSolidLoop({ grid, onsets, from, to, heightOf }: Row, longest: number): boolean {
     const { loopLength, pixelsPerBeat } = grid;
@@ -321,7 +322,10 @@ function isSolidLoop({ grid, onsets, from, to, heightOf }: Row, longest: number)
     let uniform = true;
     let previous = onsets[to - 1]!.phase - loopLength;
     for (let index = from; index < to; index++) {
-        const { note, phase } = onsets[index]!;
+        const { note, phase, cycle } = onsets[index]!;
+        if (cycle > 0) {
+            return false;
+        }
         if ((phase - previous) * pixelsPerBeat >= MERGE_SPACING_PX - PIXEL_ERROR) {
             return false;
         }
