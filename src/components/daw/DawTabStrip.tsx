@@ -41,23 +41,80 @@ type DawTabStripProps<TId extends string> = {
     className?: string;
     scrollerClassName?: string;
     tabClassName?: string;
-    /** `browser` makes the tabs 26px tall, as the mockup's browser tabs are; every other strip keeps 25px. */
+    /**
+     * `browser` makes the tabs 26px tall. `panel` is a device panel's row: 36px with its foot line, each tab's
+     * 35px box holding a 26px pressed shape. Every other strip keeps 25px.
+     */
     size?: DawTabStripSize;
     /** Tabs share the strip's width but never shrink below their label; otherwise each keeps its natural width. */
     equalWidth?: boolean;
 };
 
-type DawTabStripSize = 'regular' | 'browser';
+type DawTabStripSize = 'regular' | 'browser' | 'panel';
 
-const tabHeightClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'h-[26px]' : 'h-[25px]');
+const TAB_HEIGHT_CLASS_NAMES: Record<DawTabStripSize, string> = {
+    regular: 'h-[25px]',
+    browser: 'h-[26px]',
+    panel: 'h-[35px]',
+};
+
+// The regular and browser tabs are 25px or 26px tall, but their hit area still reaches 28px or 29px: the
+// invisible `before` fills the 1.5px on each side.
+const COMPACT_TAB_BOX =
+    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal';
+
+const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
+    regular: COMPACT_TAB_BOX,
+    browser: COMPACT_TAB_BOX,
+    // The pressed shape covers the box's sides, so a second focus ring is drawn over it.
+    panel: 'relative flex items-center rounded-md text-[12.5px] font-normal focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring',
+};
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
 
 // The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
 // flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
 // Forced colours draw the selected tab's Highlight foot over it.
-const tabStateClassName = (selected: boolean): string =>
-    selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
+const tabStateClassName = (selected: boolean, size: DawTabStripSize): string => {
+    if (!selected) {
+        return 'text-choice-idle hover:text-choice';
+    }
+    // A panel tab is taller than its pressed shape, which `TabContent` draws.
+    return size === 'panel' ? 'text-choice' : 'daw-recess daw-forced-on text-choice';
+};
+
+const TabContent = ({
+    size,
+    selected,
+    icon: Icon,
+    label,
+}: {
+    size: DawTabStripSize;
+    selected: boolean;
+    icon: DawTabStripItem<string>['icon'];
+    label: string;
+}): ReactElement => {
+    const content = (
+        <>
+            {Icon ? <Icon className="size-3" /> : null}
+            {label}
+        </>
+    );
+    if (size !== 'panel') {
+        return content;
+    }
+    return (
+        <span
+            data-slot="tab-shape"
+            className={cn(
+                'flex h-[26px] items-center gap-1 rounded-md px-[11px]',
+                selected && 'daw-recess daw-forced-on'
+            )}
+        >
+            {content}
+        </span>
+    );
+};
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
 const ARROW_WIDTH_PX = 24;
@@ -315,7 +372,12 @@ export const DawTabStrip = <TId extends string>({
 
     return (
         <div className={cn('min-w-0', className)}>
-            <div className="relative">
+            <div
+                className={cn(
+                    'relative',
+                    size === 'panel' && 'border-b border-shadow-edge shadow-[0_1px_0_var(--color-edge-sheet)]'
+                )}
+            >
                 <div
                     ref={scrollRef}
                     role="tablist"
@@ -323,12 +385,12 @@ export const DawTabStrip = <TId extends string>({
                     style={edgeMaskStyle({ canScrollLeft, canScrollRight }, fadePx)}
                     className={cn(
                         'flex gap-0.5 overflow-x-auto scrollbar-none',
+                        size === 'panel' && 'px-2',
                         scrollPaddingClassName(size),
                         scrollerClassName
                     )}
                 >
                     {items.map((item) => {
-                        const Icon = item.icon;
                         const selected = item.id === activeId;
                         return (
                             <Button
@@ -342,13 +404,13 @@ export const DawTabStrip = <TId extends string>({
                                 variant="bare"
                                 size="bare"
                                 className={cn(
-                                    // The tab is 25px or 26px tall, but its hit area still reaches 28px or 29px: the invisible `before` fills the 1.5px on each side.
-                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
-                                    tabHeightClassName(size),
+                                    TAB_BOX_CLASS_NAMES[size],
+                                    'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
+                                    TAB_HEIGHT_CLASS_NAMES[size],
                                     tabWidthClassName(equalWidth),
                                     tabClassName,
                                     item.className,
-                                    tabStateClassName(selected),
+                                    tabStateClassName(selected, size),
                                     selected ? item.activeClassName : undefined
                                 )}
                                 onClick={() => onChange(item.id)}
@@ -357,8 +419,7 @@ export const DawTabStrip = <TId extends string>({
                                 onKeyDown={handleTabKeyDown}
                                 {...item.attributes}
                             >
-                                {Icon ? <Icon className="size-3" /> : null}
-                                {item.label}
+                                <TabContent size={size} selected={selected} icon={item.icon} label={item.label} />
                             </Button>
                         );
                     })}

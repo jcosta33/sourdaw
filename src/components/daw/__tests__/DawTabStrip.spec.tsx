@@ -672,3 +672,62 @@ describe('DawTabStrip overflow affordance', () => {
         }
     });
 });
+
+describe('DawTabStrip panel size', () => {
+    const shape = (name: string): HTMLElement | null => tab(name).querySelector('[data-slot="tab-shape"]');
+
+    it('gives each tab a 35px box with no margin and no stretched hit area, so neighbours never overlap', () => {
+        renderStrip({ size: 'panel' });
+
+        for (const name of ['Alpha', 'Beta', 'Gamma']) {
+            expect(tab(name)).toHaveClass('h-[35px]', 'shrink-0');
+            expect(tab(name)).not.toHaveClass('mx-px', 'my-1', 'px-[11px]', 'before:absolute', 'daw-recess');
+        }
+        expect(screen.getByRole('tablist')).toHaveClass('gap-0.5', 'px-2');
+    });
+
+    it('draws the 26px pressed shape inside the box, pressed in only on the selected tab', () => {
+        renderStrip({ size: 'panel' });
+
+        expect(shape('Alpha')).toHaveClass('h-[26px]', 'px-[11px]', 'daw-recess', 'daw-forced-on');
+        expect(shape('Beta')).toHaveClass('h-[26px]', 'px-[11px]');
+        expect(shape('Beta')).not.toHaveClass('daw-recess', 'daw-forced-on');
+        expect(shape('Alpha')).toHaveTextContent('Alpha');
+        expect(tab('Alpha')).toHaveClass('text-choice', 'text-[12.5px]', 'font-normal');
+        expect(tab('Beta')).toHaveClass('text-choice-idle');
+    });
+
+    it('draws a focus ring over the pressed shape as well as the forced-colours outline', () => {
+        renderStrip({ size: 'panel' });
+
+        expect(tab('Alpha')).toHaveClass(
+            'focus-visible:after:absolute',
+            'focus-visible:after:inset-0',
+            'focus-visible:after:ring-2',
+            'focus-visible:after:ring-inset',
+            'focus-visible:daw-forced-focus'
+        );
+    });
+
+    it('draws the foot line under the tabs, and only at this size', () => {
+        const { rerender } = renderStrip({ size: 'panel' });
+        const row = (): HTMLElement | null => screen.getByRole('tablist').parentElement;
+
+        expect(row()).toHaveClass('border-b', 'border-shadow-edge');
+
+        rerender({ size: 'browser' });
+        expect(row()).not.toHaveClass('border-b');
+        expect(screen.getByRole('tablist')).not.toHaveClass('px-2');
+        expect(shape('Alpha')).toBeNull();
+    });
+
+    it('keeps arrow keys and selection working', () => {
+        const { onChange } = renderStrip({ size: 'panel' });
+
+        tab('Alpha').focus();
+        fireEvent.keyDown(tab('Alpha'), { key: 'ArrowRight' });
+        expect(tab('Beta')).toHaveFocus();
+        fireEvent.click(shape('Beta') ?? tab('Beta'));
+        expect(onChange).toHaveBeenCalledWith('b');
+    });
+});

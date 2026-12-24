@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
+import { stylesheetRules } from '../../../styles/testing/mainStylesheetRules';
 import { DawCompactSelect } from '../DawCompactSelect';
 
 describe('DawCompactSelect', () => {
@@ -12,5 +13,45 @@ describe('DawCompactSelect', () => {
             </DawCompactSelect>
         );
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
+    });
+
+    it('draws the panel size 28px high with its own chevron, and only that size', () => {
+        render(
+            <>
+                <DawCompactSelect size="panel" aria-label="Panel">
+                    <option value="a">A</option>
+                </DawCompactSelect>
+                <DawCompactSelect aria-label="Small">
+                    <option value="a">A</option>
+                </DawCompactSelect>
+            </>
+        );
+
+        expect(screen.getByRole('combobox', { name: 'Panel' })).toHaveClass(
+            'daw-select-chevron',
+            'h-7',
+            'pl-[9px]',
+            'pr-6',
+            'text-xs',
+            'font-normal'
+        );
+        expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('daw-select-chevron');
+    });
+
+    it('draws the chevron from a theme token, and hands forced colours back to the system arrow', () => {
+        const rules = stylesheetRules().filter((rule) => rule.selector === '.daw-select-chevron');
+        const declared = (conditional: boolean): Map<string, string> =>
+            new Map(
+                rules
+                    .filter((rule) => rule.conditional.length > 0 === conditional)
+                    .flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]))
+            );
+
+        expect(declared(false).get('appearance')).toBe('none');
+        expect(declared(false).get('background-image')).toContain('var(--color-text-tertiary)');
+        expect(declared(false).get('background-image')).not.toMatch(/#|rgb|url\(/u);
+        expect(rules.flatMap((rule) => rule.conditional)).toEqual(['@media (forced-colors: active)']);
+        expect(declared(true).get('appearance')).toBe('auto');
+        expect(declared(true).get('background-image')).toBe('none');
     });
 });

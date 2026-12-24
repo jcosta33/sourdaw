@@ -389,6 +389,30 @@
     }
 }
 
+/* A select that draws its own chevron, from a token so that both themes colour it. A mark on a native control,
+ * not a surface: the select's right padding keeps its label clear of it. */
+@layer components {
+    .daw-select-chevron {
+        appearance: none;
+        background-image:
+            linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
+            linear-gradient(-45deg, var(--color-text-tertiary) 50%, transparent 0);
+        background-position:
+            right 14px center,
+            right 10px center;
+        background-size: 4px 4px;
+        background-repeat: no-repeat;
+    }
+
+    /* Forced colours drop gradients, so the system's own control and its arrow take over. */
+    @media (forced-colors: active) {
+        .daw-select-chevron {
+            appearance: auto;
+            background-image: none;
+        }
+    }
+}
+
 /* The seam of a face level with its sheet, over whatever fill it has. */
 @utility daw-flush {
     --tw-shadow: var(--shadow-seam);

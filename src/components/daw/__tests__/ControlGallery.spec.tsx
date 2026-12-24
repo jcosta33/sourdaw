@@ -142,7 +142,7 @@ describe('ControlGallery', () => {
     it('shows each icon key and transport key size under its name', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
 
-        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon']) {
+        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-panel']) {
             expect(screen.getByRole('button', { name: `size ${size}` })).toBeInTheDocument();
         }
         const transport = within(screen.getByRole('group', { name: 'Transport latches' })).getAllByRole('button');
@@ -151,6 +151,30 @@ describe('ControlGallery', () => {
             'size transport-play',
             'size transport-toggle',
         ]);
+    });
+
+    it('shows each device panel size', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const region = (name: string) => within(screen.getByRole('region', { name }));
+
+        expect(screen.getByRole('button', { name: 'size panel' })).toHaveAttribute('data-size', 'panel');
+        for (const name of ['Grown panel keys', 'Equal panel keys']) {
+            const keys = within(region('Panel key slot').getByRole('group', { name })).getAllByRole('button');
+            expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(Array(3).fill('panel-segment'));
+        }
+        for (const size of ['regular', 'browser', 'panel']) {
+            expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
+        }
+        expect(region('Select').getByRole('combobox', { name: 'size panel select' })).toBeEnabled();
+        expect(region('Select').getByRole('combobox', { name: 'Disabled panel select' })).toBeDisabled();
+        expect(
+            region('Device knob')
+                .getAllByRole('slider')
+                .map((slider) => slider.getAttribute('aria-label'))
+        ).toEqual(['Attack', 'Release', 'Ratio', 'Threshold', 'Makeup']);
+        for (const size of ['panel-xs', 'panel-sm', 'panel-lg']) {
+            expect(region('Knob').getByRole('slider', { name: size })).toBeInTheDocument();
+        }
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

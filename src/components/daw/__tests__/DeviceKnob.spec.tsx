@@ -1,0 +1,108 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { DeviceKnob } from '../DeviceKnob';
+
+const knob = (): HTMLElement => screen.getByRole('slider', { name: 'Ratio' });
+
+describe('DeviceKnob', () => {
+    it('names the knob and says its value, and hides the printed copies so nothing is read twice', () => {
+        render(<DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
+
+        expect(knob()).toHaveAttribute('aria-valuetext', '4.0:1');
+        expect(screen.getByText('Ratio')).toHaveAttribute('aria-hidden', 'true');
+        expect(screen.getByText('4.0:1')).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it('prints the name under the knob and the value under the name, each on one line', () => {
+        render(<DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
+
+        expect(Array.from(knob().parentElement?.children ?? [], (child) => child.textContent)).toEqual([
+            '',
+            'Ratio',
+            '4.0:1',
+        ]);
+        expect(screen.getByText('Ratio')).toHaveClass('mt-[7px]', 'whitespace-nowrap', 'text-text-tertiary');
+        expect(screen.getByText('4.0:1')).toHaveClass('mt-0.5', 'whitespace-nowrap', 'font-mono', 'tabular-nums');
+    });
+
+    it('draws the knob at the panel size it is given', () => {
+        render(<DeviceKnob size="panel-lg" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
+
+        expect(knob().querySelector('[style*="conic-gradient"]')).toHaveStyle({ width: '78px', height: '78px' });
+    });
+
+    it('passes the knob behaviour through: keys, reset, context menu and modulation', () => {
+        const onChange = vi.fn();
+        const onContextMenu = vi.fn();
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                valueText="4.0:1"
+                value={40}
+                step={1}
+                defaultValue={20}
+                onChange={onChange}
+                onContextMenu={onContextMenu}
+                modulations={[{ id: 'lfo', amount: 0.25, color: 'red' }]}
+            />
+        );
+
+        fireEvent.keyDown(knob(), { key: 'ArrowUp' });
+        expect(onChange).toHaveBeenLastCalledWith(41, false);
+        fireEvent.doubleClick(knob());
+        expect(onChange).toHaveBeenLastCalledWith(20, false);
+        fireEvent.contextMenu(knob());
+        expect(onContextMenu).toHaveBeenCalledOnce();
+        expect(knob().querySelector('[data-modulation-halo="lfo"]')).toBeInTheDocument();
+    });
+
+    it('dims the knob and both lines together, keeps the reason and refuses input', () => {
+        const onChange = vi.fn();
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                valueText="4.0:1"
+                value={40}
+                onChange={onChange}
+                disabled
+                title="Fixed in this mode."
+            />
+        );
+
+        expect(knob()).toHaveClass('opacity-45');
+        expect(knob()).toHaveAttribute('aria-disabled', 'true');
+        expect(knob()).toHaveAttribute('title', 'Fixed in this mode.');
+        expect(screen.getByText('Ratio')).toHaveClass('opacity-45');
+        expect(screen.getByText('4.0:1')).toHaveClass('opacity-45');
+        // The wrapper stays undimmed, so the knob is not dimmed twice.
+        expect(knob().parentElement).not.toHaveClass('opacity-45');
+        fireEvent.keyDown(knob(), { key: 'ArrowUp' });
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('leaves an enabled knob and its lines at full strength', () => {
+        render(<DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
+
+        expect(screen.getByText('Ratio')).not.toHaveClass('opacity-45');
+        expect(screen.getByText('4.0:1')).not.toHaveClass('opacity-45');
+    });
+
+    it('does not accept styling or a second label', () => {
+        const base = { size: 'panel', name: 'Ratio', valueText: '4.0:1', value: 40, onChange: vi.fn() } as const;
+        render(
+            <>
+                {/* @ts-expect-error className is not a styling door on this component */}
+                <DeviceKnob {...base} className="p-4" />
+                {/* @ts-expect-error the name is the only label */}
+                <DeviceKnob {...base} label="Other" />
+                {/* @ts-expect-error only the panel sizes take a name and value */}
+                <DeviceKnob {...base} size="md" />
+            </>
+        );
+
+        expect(screen.getAllByRole('slider')).toHaveLength(3);
+    });
+});
