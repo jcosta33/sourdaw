@@ -3,7 +3,7 @@
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipFade } from './clipAppearance';
-import { type BeatSpan } from './timelineRows';
+import { type BeatSpan, type DeviceView } from './timelineRows';
 import { type ClipInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
@@ -35,6 +35,7 @@ export type ClipPass = {
     palette: TimelinePalette;
     width: number;
     dpr: number;
+    view: DeviceView;
     now: number;
     addLabel: AddTimelineLabel;
     /** Peak bins merged into one waveform quad, the same for every clip of the frame. */

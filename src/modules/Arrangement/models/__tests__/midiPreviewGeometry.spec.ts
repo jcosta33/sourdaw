@@ -66,8 +66,8 @@ function draw(
     const frame = { x, width: beats * pixelsPerBeat, contentTop: AREA_TOP, contentHeight: AREA_HEIGHT };
     const window = resolveMidiPitchWindow(midiNotes, false, AREA_HEIGHT);
     const shapes: Shape[] = [];
-    forEachMidiPreviewShape(clip, frame, window, { visibleBeats }, (left, y, width, height, strength) => {
-        shapes.push({ x: left, y, width, height, strength });
+    forEachMidiPreviewShape(clip, { frame, window }, { visibleBeats }, (shape) => {
+        shapes.push({ ...shape });
     });
     return shapes.sort((first, second) => first.x - second.x || first.y - second.y);
 }

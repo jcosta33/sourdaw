@@ -216,7 +216,8 @@ const fillCoveringBody = (
     const alpha = ctx.globalAlpha;
     ctx.save();
     ctx.clip();
-    forEachBodySegment(covers, model, dpr, left, right, (from, to, covering) => {
+    const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
+    forEachBodySegment(covers, view, { left, right }, (from, to, covering) => {
         ctx.globalAlpha = covering ? alpha * OVERLAP_BODY_ALPHA : alpha;
         ctx.fillRect(from / dpr, top, (to - from) / dpr, height);
     });
@@ -236,9 +237,10 @@ export const drawClip = (
 ): void => {
     const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
     const dpr = window.devicePixelRatio || 1;
+    const view = { viewportStartBeat, pixelsPerBeat, dpr };
     const sides: DrawnSides = {
-        left: drawnClipLeft(clip.startBeat, model, dpr),
-        right: drawnClipRight(clip.startBeat, clip.endBeat, model, dpr, stacking?.endCovered ?? false),
+        left: drawnClipLeft(clip.startBeat, view),
+        right: drawnClipRight(clip, view, stacking?.endCovered ?? false),
         dpr,
     };
     const covers = stacking && stacking.covers.length > 0 ? stacking.covers : null;
@@ -247,7 +249,7 @@ export const drawClip = (
     const w = (sides.right - sides.left) / dpr;
     const musicalX = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
     const musicalW = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
-    const nameRoom = clipNameRoom(clip, stacking, model, dpr, CLIP_LABEL_INSET_CSS_PX);
+    const nameRoom = clipNameRoom(clip, stacking, view, CLIP_LABEL_INSET_CSS_PX);
     const { top: clipY, height: clipH } = clipBodySpan(trackY, trackHeight, 1);
     const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
     const palette = readTimelinePalette();
@@ -494,8 +496,8 @@ const drawFadeCurves = (
         if (rightX < leftX) {
             return;
         }
-        const leftY = lineYAt(leftX, fromX, fromY, toX, toY);
-        const rightY = lineYAt(rightX, fromX, fromY, toX, toY);
+        const leftY = lineYAt(leftX, { fromX, fromY, toX, toY });
+        const rightY = lineYAt(rightX, { fromX, fromY, toX, toY });
 
         ctx.globalAlpha = alpha * FADE_WEDGE_ALPHA;
         ctx.fillStyle = palette.lane.css;
@@ -595,7 +597,8 @@ const drawMidiNotePreview = (
             contentHeight: frame.contentHeight * dpr,
         };
         const style = { pixelScale: dpr, visibleBeats };
-        forEachMidiPreviewShape(clip, deviceFrame, pitches, style, (x, y, width, height, strength) => {
+        const area = { frame: deviceFrame, window: pitches };
+        forEachMidiPreviewShape(clip, area, style, ({ x, y, width, height, strength }) => {
             const from = Math.max(x, left);
             const to = Math.min(x + width, right);
             if (to <= from) {

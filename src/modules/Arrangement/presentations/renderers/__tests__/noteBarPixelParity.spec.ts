@@ -140,6 +140,7 @@ function webGpuNoteBars(clip: ClipRenderModel, dpr: number, trackHeight: number)
         palette,
         width: WIDTH * dpr,
         dpr,
+        view: { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr },
         now: 0,
         addLabel: vi.fn(),
         binStep: 1,

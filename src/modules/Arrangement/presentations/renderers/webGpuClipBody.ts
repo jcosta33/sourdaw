@@ -177,7 +177,7 @@ export function bodyBand(pass: ClipPass, { box, covers }: DrawnClip, start: numb
         writeBand(pass);
         return;
     }
-    forEachBodySegment(covers, pass.model, pass.dpr, box.left, box.right, (from, to, covering) => {
+    forEachBodySegment(covers, pass.view, box, (from, to, covering) => {
         pass.batch.alpha(covering ? alpha * OVERLAP_BODY_ALPHA : alpha);
         band.left = from;
         band.right = to;

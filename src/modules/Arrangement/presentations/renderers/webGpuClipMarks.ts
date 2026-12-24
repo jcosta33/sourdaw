@@ -5,6 +5,7 @@ import {
     fadeInStartY,
     fadeOutEndY,
     fadeOutStartY,
+    type FadeLine,
     FADE_WEDGE_ALPHA,
     lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
@@ -92,19 +93,17 @@ export function drawLoopMarks(pass: ClipPass, drawn: DrawnClip): void {
     batch.line(tipX, tipY, tipX - 2 * dpr, tipY + 2 * dpr);
 }
 
-/** A fade line, from the clip's edge to the fade's inner end. */
-type FadeLine = { fromX: number; fromY: number; toX: number; toY: number };
-
 /**
  * The darkened wedge above a fade line and the line itself. An inner end at full gain folds the
  * wedge's fourth corner onto the edge's.
  */
-function drawFade(pass: ClipPass, { box, ink, fade }: DrawnClip, { fromX, fromY, toX, toY }: FadeLine): void {
+function drawFade(pass: ClipPass, { box, ink, fade }: DrawnClip, fadeLine: FadeLine): void {
+    const { fromX, toX } = fadeLine;
     const { batch, palette, dpr } = pass;
     const edgeX = Math.min(box.right, Math.max(box.left, fromX));
     const innerX = Math.min(box.right, Math.max(box.left, toX));
-    const edgeY = lineYAt(edgeX, fromX, fromY, toX, toY);
-    const innerY = lineYAt(innerX, fromX, fromY, toX, toY);
+    const edgeY = lineYAt(edgeX, fadeLine);
+    const innerY = lineYAt(innerX, fadeLine);
     const cutInside = innerY > box.top;
 
     batch.ink(palette.lane.rgba, fade.content * FADE_WEDGE_ALPHA);

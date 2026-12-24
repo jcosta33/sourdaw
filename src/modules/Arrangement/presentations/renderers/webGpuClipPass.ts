@@ -81,7 +81,7 @@ function layOutClip(
         fade: clipFade(muted, clip.isGhost ?? false),
         muted,
         selected,
-        nameRoom: clipNameRoom(clip, stacking, model, dpr, CLIP_LABEL_INSET_CSS_PX),
+        nameRoom: clipNameRoom(clip, stacking, pass.view, CLIP_LABEL_INSET_CSS_PX),
         veil: null,
     };
 }
@@ -169,9 +169,9 @@ function drawPlayingClip(pass: ClipPass, drawn: DrawnClip, content: ContentPlan)
 
 export function createWebGpuClipPass(pass: ClipPass) {
     function drawClip(clip: ClipRenderModel, row: ClipPassRow, content: ContentPlan, stacking?: ClipStacking): void {
-        const { model, dpr, width } = pass;
-        const left = drawnClipLeft(clip.startBeat, model, dpr);
-        const right = drawnClipRight(clip.startBeat, clip.endBeat, model, dpr, stacking?.endCovered ?? false);
+        const { view, width } = pass;
+        const left = drawnClipLeft(clip.startBeat, view);
+        const right = drawnClipRight(clip, view, stacking?.endCovered ?? false);
         if (right < 0 || left > width) {
             return;
         }

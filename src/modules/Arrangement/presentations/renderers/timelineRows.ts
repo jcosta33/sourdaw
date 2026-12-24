@@ -65,18 +65,16 @@ export function takeBoxHeight(rowHeight: number): number {
  */
 export function takeBox(
     take: BeatSpan,
-    view: BeatView,
-    laneBottom: number,
-    rowHeight: number,
-    index: number,
-    dpr: number
+    view: DeviceView,
+    { laneBottom, rowHeight }: { laneBottom: number; rowHeight: number },
+    index: number
 ): { left: number; right: number; top: number; bottom: number } {
-    const top = Math.round(laneBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * dpr);
+    const top = Math.round(laneBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * view.dpr);
     return {
-        left: beatPixel(take.startBeat, view, dpr),
-        right: beatPixel(take.endBeat, view, dpr),
+        left: beatPixel(take.startBeat, view),
+        right: beatPixel(take.endBeat, view),
         top,
-        bottom: top + Math.max(1, Math.round(takeBoxHeight(rowHeight) * dpr)),
+        bottom: top + Math.max(1, Math.round(takeBoxHeight(rowHeight) * view.dpr)),
     };
 }
 
@@ -147,19 +145,18 @@ function addSpan(spans: BeatSpan[], startBeat: number, endBeat: number): void {
 
 /** One sweep in time order, keeping the clips that still reach the one at hand. */
 function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
-    const inTimeOrder = clips.map((_clip, index) => index);
-    inTimeOrder.sort((one, other) => clips[one]!.startBeat - clips[other]!.startBeat);
+    const inTimeOrder = clips.map((clip, index) => ({ clip, index }));
+    inTimeOrder.sort((one, other) => one.clip.startBeat - other.clip.startBeat);
 
     const piles = new Array<ClipPile | undefined>(clips.length);
     const pileOf = (index: number): ClipPile => (piles[index] ??= { covers: [], coveredBy: [], endCovered: false });
-    let reaching: number[] = [];
+    let reaching: typeof inTimeOrder = [];
     let stacked = false;
 
-    for (const index of inTimeOrder) {
-        const clip = clips[index]!;
-        reaching = reaching.filter((other) => clips[other]!.endBeat > clip.startBeat + SAME_BEAT);
-        for (const other of reaching) {
-            const earlier = clips[other]!;
+    for (const placed of inTimeOrder) {
+        const { clip, index } = placed;
+        reaching = reaching.filter((other) => other.clip.endBeat > clip.startBeat + SAME_BEAT);
+        for (const { clip: earlier, index: other } of reaching) {
             const end = Math.min(clip.endBeat, earlier.endBeat);
             if (end - clip.startBeat <= SAME_BEAT) {
                 continue;
@@ -174,7 +171,7 @@ function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
                 pileOf(other).endCovered = true;
             }
         }
-        reaching.push(index);
+        reaching.push(placed);
     }
     return stacked ? piles : null;
 }
@@ -197,11 +194,12 @@ export function getRowStacking(clips: readonly ClipRenderModel[]): RowStacking |
     return stacking;
 }
 
-type BeatView = Pick<TimelineRenderModel, 'viewportStartBeat' | 'pixelsPerBeat'>;
+/** Where beats fall on the screen: the view's start and zoom, and the device px in a CSS px. */
+export type DeviceView = Pick<TimelineRenderModel, 'viewportStartBeat' | 'pixelsPerBeat'> & { dpr: number };
 
 /** The whole device pixel a beat falls on. */
-function beatPixel(beat: number, view: BeatView, dpr: number): number {
-    return Math.round((beat - view.viewportStartBeat) * view.pixelsPerBeat * dpr + PIXEL_NOISE);
+function beatPixel(beat: number, { viewportStartBeat, pixelsPerBeat, dpr }: DeviceView): number {
+    return Math.round((beat - viewportStartBeat) * pixelsPerBeat * dpr + PIXEL_NOISE);
 }
 
 /** The space left at a clip's end, in device px. */
@@ -210,23 +208,17 @@ function clipGapPixels(dpr: number): number {
 }
 
 /** Where a clip is drawn from, in device px. */
-export function drawnClipLeft(startBeat: number, view: BeatView, dpr: number): number {
-    return beatPixel(startBeat, view, dpr);
+export function drawnClipLeft(startBeat: number, view: DeviceView): number {
+    return beatPixel(startBeat, view);
 }
 
 /**
  * Where a clip is drawn to, in device px: the gap short of its end unless another clip covers that
  * end, and never under 1 CSS px or 1 device px from its start.
  */
-export function drawnClipRight(
-    startBeat: number,
-    endBeat: number,
-    view: BeatView,
-    dpr: number,
-    endCovered: boolean
-): number {
-    const end = beatPixel(endBeat, view, dpr) - (endCovered ? 0 : clipGapPixels(dpr));
-    return Math.max(beatPixel(startBeat, view, dpr) + Math.ceil(dpr), end);
+export function drawnClipRight({ startBeat, endBeat }: BeatSpan, view: DeviceView, endCovered: boolean): number {
+    const end = beatPixel(endBeat, view) - (endCovered ? 0 : clipGapPixels(view.dpr));
+    return Math.max(beatPixel(startBeat, view) + Math.ceil(view.dpr), end);
 }
 
 /**
@@ -235,16 +227,14 @@ export function drawnClipRight(
  */
 export function forEachBodySegment(
     covers: readonly BeatSpan[],
-    view: BeatView,
-    dpr: number,
-    left: number,
-    right: number,
+    view: DeviceView,
+    { left, right }: { left: number; right: number },
     visit: (from: number, to: number, covering: boolean) => void
 ): void {
     let at = left;
     for (const span of covers) {
-        const from = Math.min(right, Math.max(at, beatPixel(span.startBeat, view, dpr)));
-        const to = Math.min(right, Math.max(from, beatPixel(span.endBeat, view, dpr)));
+        const from = Math.min(right, Math.max(at, beatPixel(span.startBeat, view)));
+        const to = Math.min(right, Math.max(from, beatPixel(span.endBeat, view)));
         if (from > at) {
             visit(at, from, false);
         }
@@ -266,11 +256,10 @@ export function forEachBodySegment(
 export function clipNameRoom(
     clip: ClipRenderModel,
     stacking: ClipStacking | undefined,
-    view: BeatView,
-    dpr: number,
+    view: DeviceView,
     nameInset: number
 ): number {
-    const gap = stacking?.endCovered ? 0 : clipGapPixels(dpr) / dpr;
+    const gap = stacking?.endCovered ? 0 : clipGapPixels(view.dpr) / view.dpr;
     const width = (clip.endBeat - clip.startBeat) * view.pixelsPerBeat - gap;
     const nameStartBeat = clip.startBeat + nameInset / view.pixelsPerBeat;
     const cover = stacking?.coveredBy.find((span) => span.endBeat > nameStartBeat);

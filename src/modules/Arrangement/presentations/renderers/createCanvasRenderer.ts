@@ -343,7 +343,8 @@ function drawTakeLanes(
 
         const rowHeight = takeRowHeight(h, lane.takes.length);
         const boxOf = (take: Take, index: number) => {
-            const box = takeBox(take, model, (trackY + h) * dpr, rowHeight, index, dpr);
+            const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
+            const box = takeBox(take, view, { laneBottom: (trackY + h) * dpr, rowHeight }, index);
             const x = box.left / dpr;
             const y = box.top / dpr;
             return { x, y, w: box.right / dpr - x, h: box.bottom / dpr - y };

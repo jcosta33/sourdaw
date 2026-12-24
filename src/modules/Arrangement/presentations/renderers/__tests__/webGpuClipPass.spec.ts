@@ -54,6 +54,7 @@ describe('createWebGpuClipPass', () => {
             palette,
             width: 400,
             dpr: 1,
+            view: { viewportStartBeat: 0, pixelsPerBeat: 100, dpr: 1 },
             now: 0,
             addLabel: vi.fn(),
             binStep: 1,

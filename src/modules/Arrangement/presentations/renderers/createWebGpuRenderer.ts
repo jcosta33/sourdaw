@@ -254,11 +254,13 @@ function drawTakeLanes(
 ): void {
     const { dpr } = size;
     const perBeat = model.pixelsPerBeat * dpr;
+    const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
 
     for (const { lane, trackTop, trackBottom } of getVisibleTakeLanes(model, size)) {
         const rowHeight = takeRowHeight((trackBottom - trackTop) / dpr, lane.takes.length);
+        const row = { laneBottom: trackBottom, rowHeight };
         for (const [index, take] of lane.takes.entries()) {
-            const { left, right, top, bottom } = takeBox(take, model, trackBottom, rowHeight, index, dpr);
+            const { left, right, top, bottom } = takeBox(take, view, row, index);
             const state = take.selected ? 'selected' : 'unselected';
             const lineInk = palette[TAKE_LINE[state].ink].rgba;
             const width = takeLinePixels(take.selected, dpr);
@@ -571,6 +573,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                 palette,
                 width: w,
                 dpr,
+                view: { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr },
                 now: performance.now(),
                 addLabel,
                 binStep: waveformBinStep,

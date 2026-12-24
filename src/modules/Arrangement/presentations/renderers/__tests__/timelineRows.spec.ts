@@ -126,9 +126,9 @@ describe('drawn clip edges', () => {
     it.each(ratios)('leaves one whole-pixel gap between neighbours at ratio %d, at any zoom and scroll', (dpr) => {
         for (const pixelsPerBeat of [3.3, 12, 27.3, 191.7]) {
             for (let step = 0; step < 40; step++) {
-                const view = { pixelsPerBeat, viewportStartBeat: step * 0.0371 };
-                const first = drawnClipRight(1.3, 9.7, view, dpr, false);
-                const second = drawnClipLeft(9.7, view, dpr);
+                const view = { pixelsPerBeat, viewportStartBeat: step * 0.0371, dpr };
+                const first = drawnClipRight({ startBeat: 1.3, endBeat: 9.7 }, view, false);
+                const second = drawnClipLeft(9.7, view);
 
                 expect(Number.isInteger(first)).toBe(true);
                 expect(second - first).toBe(gapAt(dpr));
@@ -137,27 +137,28 @@ describe('drawn clip edges', () => {
     });
 
     it.each(ratios)('keeps a clip under 3 px at least 1 CSS px and 1 device px at ratio %d', (dpr) => {
-        const view = { pixelsPerBeat: 10, viewportStartBeat: 0.013 };
+        const view = { pixelsPerBeat: 10, viewportStartBeat: 0.013, dpr };
 
-        const width = drawnClipRight(2, 2.05, view, dpr, false) - drawnClipLeft(2, view, dpr);
+        const width = drawnClipRight({ startBeat: 2, endBeat: 2.05 }, view, false) - drawnClipLeft(2, view);
 
         expect(width).toBeGreaterThanOrEqual(Math.max(1, dpr));
         expect(Number.isInteger(width)).toBe(true);
     });
 
     it('takes no gap where another clip covers the end', () => {
-        const view = { pixelsPerBeat: 25, viewportStartBeat: 0 };
+        const view = { pixelsPerBeat: 25, viewportStartBeat: 0, dpr: 1 };
 
-        expect(drawnClipRight(0, 4, view, 1, true)).toBe(100);
-        expect(drawnClipRight(0, 4, view, 1, false)).toBe(99);
+        expect(drawnClipRight({ startBeat: 0, endBeat: 4 }, view, true)).toBe(100);
+        expect(drawnClipRight({ startBeat: 0, endBeat: 4 }, view, false)).toBe(99);
     });
 
     it.each(ratios)('changes a clip width by no more than one pixel while scrolling at ratio %d', (dpr) => {
         const widths = new Set<number>();
         for (let step = 0; step < 200; step++) {
             // Far left of the view at the last steps.
-            const view = { pixelsPerBeat: 27.3, viewportStartBeat: step * 13.011 };
-            widths.add(drawnClipRight(1.1, 3000.7, view, dpr, false) - drawnClipLeft(1.1, view, dpr));
+            const view = { pixelsPerBeat: 27.3, viewportStartBeat: step * 13.011, dpr };
+            const clip = { startBeat: 1.1, endBeat: 3000.7 };
+            widths.add(drawnClipRight(clip, view, false) - drawnClipLeft(1.1, view));
         }
 
         expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
@@ -165,18 +166,18 @@ describe('drawn clip edges', () => {
 });
 
 describe('forEachBodySegment', () => {
-    const view = { pixelsPerBeat: 25, viewportStartBeat: 0.01 };
+    const view = { pixelsPerBeat: 25, viewportStartBeat: 0.01, dpr: 1.25 };
     const segmentsOf = (covers: { startBeat: number; endBeat: number }[], left: number, right: number) => {
         const segments: [number, number, boolean][] = [];
-        forEachBodySegment(covers, view, 1.25, left, right, (from, to, covering) => {
+        forEachBodySegment(covers, view, { left, right }, (from, to, covering) => {
             segments.push([from, to, covering]);
         });
         return segments;
     };
 
     it('splits a body on whole device pixels with neither a gap nor an overlap', () => {
-        const left = drawnClipLeft(0, view, 1.25);
-        const right = drawnClipRight(0, 8, view, 1.25, false);
+        const left = drawnClipLeft(0, view);
+        const right = drawnClipRight({ startBeat: 0, endBeat: 8 }, view, false);
 
         const segments = segmentsOf(
             [
@@ -200,32 +201,32 @@ describe('forEachBodySegment', () => {
 });
 
 describe('clipNameRoom', () => {
-    const view = { pixelsPerBeat: 25, viewportStartBeat: 0 };
+    const view = { pixelsPerBeat: 25, viewportStartBeat: 0, dpr: 1 };
     const stackedOver = (covered: ClipRenderModel, over: ClipRenderModel) => getRowStacking([covered, over])?.[0];
 
     it('gives an uncovered clip its musical width less the gap, wherever the view starts', () => {
         const clip = clipOf('a', 0.3, 4.3);
 
-        expect(clipNameRoom(clip, undefined, view, 1, 6)).toBeCloseTo(99);
-        expect(clipNameRoom(clip, undefined, { ...view, viewportStartBeat: 0.0173 }, 1, 6)).toBeCloseTo(99);
+        expect(clipNameRoom(clip, undefined, view, 6)).toBeCloseTo(99);
+        expect(clipNameRoom(clip, undefined, { ...view, viewportStartBeat: 0.0173 }, 6)).toBeCloseTo(99);
     });
 
     it('stops the name where the first clip above starts', () => {
         const clip = clipOf('a', 0, 8);
 
-        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 2, 4)), view, 1, 6)).toBeCloseTo(50);
+        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 2, 4)), view, 6)).toBeCloseTo(50);
     });
 
     it('leaves no room when the start of the name is covered', () => {
         const clip = clipOf('a', 0, 8);
 
-        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 0, 4)), view, 1, 6)).toBe(0);
-        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 0.2, 4)), view, 1, 6)).toBe(0);
+        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 0, 4)), view, 6)).toBe(0);
+        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 0.2, 4)), view, 6)).toBe(0);
     });
 
     it('looks past a clip that only covers the inset before the name', () => {
         const clip = clipOf('a', 4, 8);
 
-        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 0, 4.1)), view, 1, 6)).toBeCloseTo(99);
+        expect(clipNameRoom(clip, stackedOver(clip, clipOf('b', 0, 4.1)), view, 6)).toBeCloseTo(99);
     });
 });

@@ -80,8 +80,11 @@ export function clipCornerInset(distance: number, radius: number, clipWidth: num
     return radius - Math.sqrt(radius ** 2 - (radius - distance) ** 2);
 }
 
-/** The height a straight line from one point to another has at `x`, for cutting a fade line at a clip's side. */
-export function lineYAt(x: number, fromX: number, fromY: number, toX: number, toY: number): number {
+/** A fade line, from the clip's edge to the fade's inner end. */
+export type FadeLine = { fromX: number; fromY: number; toX: number; toY: number };
+
+/** The height a fade line has at `x`, for cutting it at a clip's side. */
+export function lineYAt(x: number, { fromX, fromY, toX, toY }: FadeLine): number {
     return toX === fromX ? toY : fromY + ((x - fromX) / (toX - fromX)) * (toY - fromY);
 }
 

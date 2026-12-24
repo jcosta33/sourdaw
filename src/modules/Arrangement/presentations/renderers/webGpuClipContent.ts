@@ -44,6 +44,9 @@ type NoteCut = { from: number; to: number };
 
 type NoteShape = { x: number; y: number; width: number; height: number; strength: number };
 
+/** Rewritten for each note of the inline editor, so none is made per note. */
+const inlineNote: NoteShape = { x: 0, y: 0, width: 0, height: 0, strength: 1 };
+
 function fillNote({ batch, width }: ClipPass, cut: NoteCut, { ink }: DrawnClip, shape: NoteShape): void {
     const from = Math.max(shape.x, cut.from);
     const to = Math.min(shape.x + shape.width, cut.to);
@@ -90,8 +93,8 @@ function drawMidiNotes(pass: ClipPass, drawn: DrawnClip): void {
     const cut = isInline ? { from: box.from, to: box.to } : { from: box.left, to: box.right };
     if (!isInline) {
         const style = { pixelScale: dpr, visibleBeats };
-        forEachMidiPreviewShape(clip, frame, pitchWindow, style, (x, y, shapeWidth, height, strength) => {
-            fillNote(pass, cut, drawn, { x, y, width: shapeWidth, height, strength });
+        forEachMidiPreviewShape(clip, { frame, window: pitchWindow }, style, (shape) => {
+            fillNote(pass, cut, drawn, shape);
         });
         return;
     }
@@ -102,7 +105,11 @@ function drawMidiNotes(pass: ClipPass, drawn: DrawnClip): void {
         }
         const drawnWidth = Math.max(noteWidth, 1);
         const drawnHeight = Math.max(noteHeight, 1);
-        fillNote(pass, cut, drawn, { x, y, width: drawnWidth, height: drawnHeight, strength: 1 });
+        inlineNote.x = x;
+        inlineNote.y = y;
+        inlineNote.width = drawnWidth;
+        inlineNote.height = drawnHeight;
+        fillNote(pass, cut, drawn, inlineNote);
         // An edge on the left keeps two touching notes of one pitch apart.
         const noteEdge = noteEdgePixels(dpr);
         if (drawnWidth > noteEdge * 2) {
