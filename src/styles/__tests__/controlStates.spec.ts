@@ -22,6 +22,7 @@ const onClasses = [
     'daw-brass-pressed',
     'active:daw-brass-pressed',
     'data-[active=true]:daw-brass-pressed',
+    'enabled:aria-pressed:daw-brass-pressed',
 ];
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
@@ -51,6 +52,7 @@ const css = compiler.build([
     ...outlineDroppers,
     ...focusOutlines,
     'daw-knob-cap',
+    'daw-brass',
 ]);
 
 function positionOf(className: string): number {
@@ -103,12 +105,22 @@ describe('control states', () => {
         expect(positionOf(focus)).toBeGreaterThan(positionOf(hover));
     });
 
-    it.each(['active:daw-brass-pressed', 'data-[active=true]:daw-brass-pressed'])(
-        'lets %s win over the brass hover',
-        (className) => {
-            expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
-        }
-    );
+    it.each([
+        'active:daw-brass-pressed',
+        'data-[active=true]:daw-brass-pressed',
+        'enabled:aria-pressed:daw-brass-pressed',
+    ])('lets %s win over the brass hover', (className) => {
+        expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
+    });
+});
+
+// The main key draws no border of its own, and forced colours drop its ring and fill.
+describe('main key under forced colours', () => {
+    it('gives the resting brass a border', () => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf('daw-brass'))?.[1];
+
+        expect(forced).toContain('border: 1px solid ButtonBorder;');
+    });
 });
 
 // Forced colours drop the lamp's colour, socket and glow, so off and on differ by shape.

@@ -89,6 +89,19 @@ describe('Button', () => {
         expect(button).toHaveClass('aria-pressed:daw-lamp-line');
     });
 
+    it('draws a pressed primary button pressed in, unless it is disabled', () => {
+        render(
+            <Button type="button" variant="primary" aria-pressed>
+                Play
+            </Button>
+        );
+
+        expect(screen.getByRole('button', { name: 'Play', pressed: true })).toHaveClass(
+            'enabled:aria-pressed:daw-brass-pressed',
+            'disabled:daw-flush'
+        );
+    });
+
     it('should forward an explicit menuitem role', () => {
         render(
             <Button type="button" variant="bare" size="bare" role="menuitem">

@@ -112,7 +112,7 @@ export function LatchButton({
 
                 // Hardware layout size
                 sizeStyles[size],
-                variant !== 'primary' && KEY_PADDING[size],
+                KEY_PADDING[size],
                 keyClassName,
 
                 className
