@@ -123,6 +123,26 @@ describe('a struck pad', () => {
         expect(pad(1)).toHaveTextContent('Mute');
     });
 
+    // The pad's label stands in place of what it holds, so the word has to describe it.
+    it('describes a muted pad as muted to a screen reader, under its usual name', () => {
+        const view = render(grid());
+        const name = pad(1).getAttribute('aria-label');
+
+        view.rerender(grid({ 1: { muted: true } }));
+
+        expect(pad(1)).toHaveAccessibleDescription('Mute');
+        expect(pad(1)).toHaveAttribute('aria-label', name);
+    });
+
+    it('describes no pad as muted while it is not', () => {
+        const view = render(grid({ 1: { muted: true } }));
+        expect(pad(2)).not.toHaveAttribute('aria-describedby');
+
+        view.rerender(grid());
+
+        expect(pad(1)).not.toHaveAttribute('aria-describedby');
+    });
+
     it('ends a fading light when its pad is muted, and no other', () => {
         const view = render(grid());
         strike(1);

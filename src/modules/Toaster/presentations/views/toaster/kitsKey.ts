@@ -11,7 +11,7 @@ export const getKitSearchId = (deviceId: string): string => `toaster-kit-search-
 
 /**
  * Opened from the keyboard, the list takes the focus to its search field. Opened by mouse, the focus stays on the
- * key, so that Space still belongs to the key and the transport.
+ * key, so that Space still belongs to the key. In a device window it only presses the key.
  */
 export function toggleKitsFromKey(event: MouseEvent, panel: ToasterPanelModel): void {
     // A click made by the keyboard counts no presses.
