@@ -365,3 +365,47 @@ test.describe('Fermenter engine row and warp section', () => {
         expect(Math.abs(rate.top - depth.top)).toBeLessThanOrEqual(1);
     });
 });
+
+test('keeps the reason of a dimmed knob that Tab scrolls into view in a low window', async ({ browser, baseURL }) => {
+    test.setTimeout(120000);
+    const context = await browser.newContext({ baseURL, viewport: { width: 700, height: 500 } });
+    try {
+        const page = await context.newPage();
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await open_browser_instrument({ page, instrument: 'Fermenter' });
+        expect(await page.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([700, 500]);
+        const dialog = fermenter(page);
+        const editor = dialog.getByRole('region', { name: 'Fermenter editor controls' });
+        const brown = dialog.getByRole('button', { name: 'Brown', exact: true });
+        const amount = dialog.getByRole('slider', { name: 'Warp amount', exact: true });
+        const tooltip = page.getByRole('tooltip');
+        const reason = 'No effect while Warp is off.';
+        const scrolled = (): Promise<number> => editor.evaluate((element) => element.scrollTop);
+        // With Brown at the foot of the panel, the knob after it is out of view until focus scrolls to it.
+        const tabFromBrown = async (): Promise<void> => {
+            await brown.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+            await brown.focus();
+            const before = await scrolled();
+            await page.keyboard.press('Tab');
+            await expect(amount).toBeFocused();
+            expect(await scrolled()).toBeGreaterThan(before);
+            await expect(tooltip).toHaveText(reason);
+        };
+
+        await tabFromBrown();
+        const held = await scrolled();
+        await editor.hover();
+        await page.mouse.wheel(0, -100);
+        await expect.poll(scrolled).toBeLessThan(held);
+        await expect(tooltip).toHaveCount(0);
+
+        await brown.focus();
+        await tabFromBrown();
+        await page.keyboard.press('Escape');
+        await expect(tooltip).toHaveCount(0);
+        await expect(dialog).toBeVisible();
+    } finally {
+        await context.close();
+    }
+});
