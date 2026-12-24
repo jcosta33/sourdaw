@@ -58,10 +58,10 @@ export const BounceOptionsDialog = ({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-md p-0 overflow-hidden border-none bg-surface-dialog">
                 <DialogHeader className="p-6 pb-0">
-                    <DialogTitle className="text-xl font-bold tracking-tight text-foreground/95">
+                    <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
                         Bounce {track.name}
                     </DialogTitle>
-                    <DialogDescription className="text-sm text-muted-foreground/80 mt-1.5 leading-relaxed">
+                    <DialogDescription className="text-sm text-text-tertiary mt-1.5 leading-relaxed">
                         Render this track to a high-quality audio clip.
                     </DialogDescription>
                 </DialogHeader>
@@ -101,7 +101,7 @@ export const BounceOptionsDialog = ({
                                     <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Inserts
                                     </span>
-                                    <span className="text-[9px] text-muted-foreground/60 leading-tight">
+                                    <span className="text-[11px] text-text-tertiary leading-tight">
                                         Bake all plugins into the audio
                                     </span>
                                 </Stack>
@@ -116,7 +116,7 @@ export const BounceOptionsDialog = ({
                                     <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Sends
                                     </span>
-                                    <span className="text-[9px] text-muted-foreground/60 leading-tight">
+                                    <span className="text-[11px] text-text-tertiary leading-tight">
                                         Capture return effects
                                     </span>
                                 </Stack>
@@ -133,7 +133,7 @@ export const BounceOptionsDialog = ({
                                     <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Automation
                                     </span>
-                                    <span className="text-[9px] text-muted-foreground/60 leading-tight">
+                                    <span className="text-[11px] text-text-tertiary leading-tight">
                                         Commit volume and pan movements
                                     </span>
                                 </Stack>
