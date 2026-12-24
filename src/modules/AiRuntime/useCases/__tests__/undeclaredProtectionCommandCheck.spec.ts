@@ -321,7 +321,7 @@ const OWNED_OBJECT_CASES: Case[] = [
     },
     {
         label: 'the gain of a VCA track Bass belongs to',
-        action: { type: 'setTrackGain', payload: { trackId: 'vca-rhythm', gain: 0.5 } },
+        action: { type: 'setTrackGain', payload: { trackId: 'vca-rhythm', gain: 0.5, expectedGain: 0.75 } },
     },
     {
         label: 'a region on an adjustment layer processing Bass',

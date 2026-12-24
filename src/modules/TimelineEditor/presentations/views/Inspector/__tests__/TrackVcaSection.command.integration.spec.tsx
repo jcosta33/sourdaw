@@ -234,7 +234,7 @@ describe('Inspector canonical VCA gestures through production Command and commit
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
         clearHandlerRegistry();
-        setArrangementEventBus({ emit: vi.fn(), on: vi.fn(() => () => {}) });
+        setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
         registerHandlerMap(getArrangementHandlers());
         command.clearUndoHistory();
         command.resetActionReplayAuthority();

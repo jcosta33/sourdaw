@@ -36,7 +36,7 @@ describe('getVisibleTimelineTracks', () => {
             'root-track',
         ]);
         // VCA tracks remain visible to non-timeline views (Mixer, Inspector).
-        expect(filterTracksShownInViews(tracks).map((track) => track.id)).toContain('vca-1');
+        expect(filterTracksShownInViews(tracks, false).map((track) => track.id)).toContain('vca-1');
     });
 
     describe('hidden tracks', () => {

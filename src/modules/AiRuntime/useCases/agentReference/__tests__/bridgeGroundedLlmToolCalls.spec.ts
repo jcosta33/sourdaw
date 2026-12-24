@@ -11,10 +11,11 @@ type CreateTrackInput = {
     id: string;
     name: string;
     kind?: ProjectTrack['kind'];
+    gain?: number;
     devices?: ProjectTrack['devices'];
 };
 
-function createTrack({ id, name, kind = 'audio', devices = [] }: CreateTrackInput): ProjectTrack {
+function createTrack({ id, name, kind = 'audio', gain = 0.8, devices = [] }: CreateTrackInput): ProjectTrack {
     return {
         id,
         name,
@@ -23,7 +24,7 @@ function createTrack({ id, name, kind = 'audio', devices = [] }: CreateTrackInpu
         soloed: false,
         soloSafe: false,
         armed: false,
-        gain: 0.8,
+        gain,
         pan: 0,
         automationMode: 'read',
         outputId: kind === 'master' ? 'hw_out' : 'master',

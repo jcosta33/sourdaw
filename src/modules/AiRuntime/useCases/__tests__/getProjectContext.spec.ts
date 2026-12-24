@@ -7,7 +7,6 @@ import {
     type ProjectContextAdjustmentLayer,
     type ProjectContextSection,
     type ProjectContextSidechainRoute,
-    type ProjectContextVcaGroup,
 } from '../getProjectContext';
 
 const mocks = vi.hoisted(() => {
@@ -25,7 +24,6 @@ const mocks = vi.hoisted(() => {
             markers?: { id: string; name: string; beat: number; color: string }[];
         } | null;
     } = { value: null };
-    const vcaStoreValue: { value: { groups: ProjectContextVcaGroup[] } | null } = { value: null };
     const projectStoreValue: { value: unknown } = { value: null };
     const repairStateStoreValue: { value: unknown } = { value: null };
     return {
@@ -38,7 +36,6 @@ const mocks = vi.hoisted(() => {
         adjustmentLayerStoreValue,
         sidechainStoreValue,
         markerStoreValue,
-        vcaStoreValue,
         projectStoreValue,
         repairStateStoreValue,
         getPluginById: vi.fn(),
@@ -63,11 +60,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     clipSelectionStore: {
         get value() {
             return mocks.clipSelectionStoreValue.value;
-        },
-    },
-    vcaGroupStore: {
-        get value() {
-            return mocks.vcaStoreValue.value;
         },
     },
     markerStore: {
@@ -162,7 +154,6 @@ describe('getProjectContext', () => {
         mocks.adjustmentLayerStoreValue.value = null;
         mocks.sidechainStoreValue.value = null;
         mocks.markerStoreValue.value = null;
-        mocks.vcaStoreValue.value = null;
         mocks.projectStoreValue.value = null;
         mocks.repairStateStoreValue.value = null;
         mocks.getPluginById.mockReturnValue(undefined);
