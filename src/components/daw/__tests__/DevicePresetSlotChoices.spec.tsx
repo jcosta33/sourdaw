@@ -1,0 +1,108 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
+import { DevicePresetSlot } from '../DevicePresetSlot';
+
+const NAME_CLASS_NAME =
+    'min-w-0 flex-1 translate-y-[0.5px] truncate text-center text-[12.5px] font-[450] leading-7 text-text-primary';
+const boxClassName = (width: string): string =>
+    `daw-recess flex h-7 ${width} shrink-0 items-center rounded-sm px-0.5 ${FORCED_EDGE_CLASS_NAME}`;
+const ITEMS = [
+    { id: 'a1', name: 'Pattern A1' },
+    { id: 'b1', name: 'Pattern B1' },
+];
+
+const keys = () => ({ onPrevious: vi.fn(), onNext: vi.fn(), previousLabel: 'Previous', nextLabel: 'Next' });
+const choices = (onChoose = vi.fn()) => ({ label: 'Choose pattern', items: ITEMS, chosenId: 'a1', onChoose });
+
+function openList(): HTMLElement {
+    const trigger = screen.getByRole('button', { name: 'Choose pattern' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    return trigger;
+}
+
+describe('DevicePresetSlot without choices', () => {
+    it.each([
+        { width: undefined, widthClass: 'w-[214px]' },
+        { width: 'compact' as const, widthClass: 'w-[128px]' },
+    ])('keeps the name as text between two keys at $widthClass', ({ width, widthClass }) => {
+        render(<DevicePresetSlot name="Pattern A1" width={width} {...keys()} />);
+        const name = screen.getByText('Pattern A1');
+        const box = name.parentElement;
+
+        expect(box).toHaveAttribute('class', boxClassName(widthClass));
+        expect([...(box?.children ?? [])].map((child) => child.tagName)).toEqual(['BUTTON', 'SPAN', 'BUTTON']);
+        expect(name).toHaveAttribute('class', NAME_CLASS_NAME);
+        expect(name).not.toHaveAttribute('id');
+        expect(screen.getAllByRole('button')).toHaveLength(2);
+    });
+});
+
+describe('DevicePresetSlot with choices', () => {
+    it('makes the name a flat button in the same box, described by the current name', () => {
+        render(<DevicePresetSlot name="Pattern A1" width="compact" choices={choices()} {...keys()} />);
+        const trigger = screen.getByRole('button', { name: 'Choose pattern' });
+        const name = within(trigger).getByText('Pattern A1');
+
+        expect(trigger).toHaveAccessibleDescription('Pattern A1');
+        expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+        expect(trigger.parentElement).toHaveAttribute('class', boxClassName('w-[128px]'));
+        expect(name).toHaveAttribute('class', NAME_CLASS_NAME);
+        expect(trigger.className).not.toMatch(/daw-recess|daw-key/);
+    });
+
+    it('lists every choice with the chosen one checked, and chooses another', async () => {
+        const onChoose = vi.fn();
+        render(<DevicePresetSlot name="Pattern A1" choices={choices(onChoose)} {...keys()} />);
+        const trigger = openList();
+
+        expect(screen.getByRole('menuitemradio', { name: 'Pattern A1' })).toHaveAttribute('aria-checked', 'true');
+        fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pattern B1' }));
+
+        expect(onChoose.mock.calls).toEqual([['b1']]);
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('takes Escape for the list alone, and hands focus back to the name', async () => {
+        const prevented: boolean[] = [];
+        const listen = (event: KeyboardEvent): void => {
+            prevented.push(event.defaultPrevented);
+        };
+        render(<DevicePresetSlot name="Pattern A1" choices={choices()} {...keys()} />);
+        const trigger = openList();
+        document.addEventListener('keydown', listen);
+
+        fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+        document.removeEventListener('keydown', listen);
+
+        expect(prevented).toEqual([true]);
+        await waitFor(() => expect(trigger).toHaveFocus());
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('keeps both step keys working beside the name', () => {
+        const stepKeys = keys();
+        render(<DevicePresetSlot name="Pattern A1" choices={choices()} {...stepKeys} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+        expect([stepKeys.onPrevious.mock.calls.length, stepKeys.onNext.mock.calls.length]).toEqual([1, 1]);
+    });
+
+    it('announces a new name once, from the one live region that stays', () => {
+        const props = { choices: choices(), ...keys() };
+        const { container, rerender } = render(<DevicePresetSlot name="Pattern A1" {...props} />);
+        const region = screen.getByText('Pattern A1');
+
+        rerender(<DevicePresetSlot name="Pattern B1" {...props} />);
+
+        expect(screen.getByText('Pattern B1')).toBe(region);
+        expect(container.querySelectorAll('[aria-live]')).toHaveLength(1);
+        expect(screen.getByRole('button', { name: 'Choose pattern' })).toHaveAccessibleName('Choose pattern');
+    });
+});
