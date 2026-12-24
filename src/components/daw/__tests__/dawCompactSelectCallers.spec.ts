@@ -45,7 +45,7 @@ const isCallerSourceFile = (path: string): boolean =>
 
 /** The source files that contain a DawCompactSelect tag: one git grep over the tree instead of a walk that reads every file. */
 const selectCallerFiles = (): string[] => {
-    const listing = execFileSync('git', ['grep', '-l', '-F', SELECT_TAG, '--', 'src'], {
+    const listing = execFileSync('git', ['grep', '-l', '-F', '--untracked', SELECT_TAG, '--', 'src'], {
         cwd: REPO_ROOT,
         encoding: 'utf8',
     });
@@ -78,6 +78,9 @@ describe('DawCompactSelect callers', () => {
     });
 
     it('finds no caller that adds a surface class to DawCompactSelect', () => {
-        expect(surfaceViolationsIn(selectCallerFiles())).toEqual([]);
+        const callers = selectCallerFiles();
+
+        expect(callers.length).toBeGreaterThan(0);
+        expect(surfaceViolationsIn(callers)).toEqual([]);
     });
 });

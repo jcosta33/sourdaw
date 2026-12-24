@@ -110,6 +110,10 @@ describe('dark outline contrast', () => {
         const focus = readThemeToken('dark', '--color-border-focus');
         expect(contrastRatio(focus, readThemeToken('dark', surface))).toBeGreaterThanOrEqual(3);
     });
+
+    it('resolves --color-ring to the focus colour the outline is measured in', () => {
+        expect(readThemeToken('dark', '--color-ring')).toBe(readThemeToken('dark', '--color-border-focus'));
+    });
 });
 
 describe('text weights', () => {

@@ -31,6 +31,12 @@ describe.each(THEMES)('choice fill label contrast (%s theme)', (theme) => {
         expect(contrastRatio(label, fill)).toBeGreaterThanOrEqual(WCAG_TEXT_MINIMUM);
     });
 
+    it.each(SURFACE_TOKENS)('paints the chosen fill visibly apart from %s', (surfaceToken) => {
+        const fill = paintedFill(theme, '--color-choice-fill', surfaceToken);
+
+        expect(contrastRatio(fill, readThemeToken(theme, surfaceToken))).toBeGreaterThan(1);
+    });
+
     it.each(SURFACE_TOKENS)(
         'keeps the unchosen hover label at 4.5:1 or more on the half fill over %s',
         (surfaceToken) => {
