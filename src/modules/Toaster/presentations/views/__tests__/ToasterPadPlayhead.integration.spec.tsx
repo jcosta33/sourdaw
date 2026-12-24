@@ -7,6 +7,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import {
     registerToasterDevice,
     resetToasterDeviceLifecycleState,
+    setStepVelocity,
     toasterStore,
     toggleStep,
     type ToasterState,
@@ -54,6 +55,8 @@ vi.mock('../toaster/useToasterPanel', async (importOriginal) => {
 const DEVICE_ID = 'toaster-pad-playhead';
 
 const lit: string[] = [];
+/** The opacity each light started at. */
+const peaks: number[] = [];
 
 function writeRecord(changes: Partial<ToasterState>): void {
     const instances = toasterStore.value ?? {};
@@ -66,6 +69,7 @@ function writeRecord(changes: Partial<ToasterState>): void {
 
 function playTo(currentStep: number): string[] {
     lit.length = 0;
+    peaks.length = 0;
     act(() => writeRecord({ isPlaying: true, currentStep }));
     return [...lit];
 }
@@ -90,10 +94,11 @@ describe('the pads while a pattern plays', () => {
         lit.length = 0;
         Object.defineProperty(HTMLElement.prototype, 'animate', {
             configurable: true,
-            value: function animate(this: HTMLElement) {
+            value: function animate(this: HTMLElement, keyframes: Keyframe[]) {
                 const pad = this.getAttribute('data-pad-light');
                 if (pad !== null) {
                     lit.push(pad);
+                    peaks.push(Number(keyframes[0]?.opacity));
                 }
                 return { cancel: vi.fn() };
             },
@@ -124,7 +129,20 @@ describe('the pads while a pattern plays', () => {
         expect(renders.pad).toBeGreaterThan(before.pad);
     });
 
-    it('stay dark while the pattern is stopped', () => {
+    it("peak at their own step's velocity", () => {
+        renderPanel();
+        act(() => {
+            setStepVelocity(DEVICE_ID, 2, 2, 0.25);
+            setStepVelocity(DEVICE_ID, 3, 2, 1);
+        });
+
+        expect(playTo(2)).toEqual(['2', '3']);
+        // A quarter of full velocity is note 32 of 127, above the 0.08 the element rests at.
+        expect(peaks[0]).toBeCloseTo(0.08 + 0.92 * (32 / 127));
+        expect(peaks[1]).toBeCloseTo(1);
+    });
+
+    it('start no light while the pattern is stopped', () => {
         renderPanel();
 
         act(() => writeRecord({ currentStep: 1 }));
@@ -132,7 +150,7 @@ describe('the pads while a pattern plays', () => {
         expect(lit).toEqual([]);
     });
 
-    it('stay dark when reduced motion is asked for', () => {
+    it('start no light when reduced motion is asked for', () => {
         const answer = window.matchMedia('(prefers-reduced-motion: reduce)');
         vi.mocked(window.matchMedia).mockImplementation((media) => ({ ...answer, media, matches: true }));
         renderPanel();
@@ -141,7 +159,7 @@ describe('the pads while a pattern plays', () => {
         vi.mocked(window.matchMedia).mockImplementation((media) => ({ ...answer, media, matches: false }));
     });
 
-    it('stay dark in 16 Levels, where they are not the pattern’s pads', () => {
+    it('start no light from the pattern in 16 Levels, where they are not the pattern’s pads', () => {
         renderPanel();
         fireEvent.click(screen.getByRole('button', { name: '16 Levels mode' }));
 
