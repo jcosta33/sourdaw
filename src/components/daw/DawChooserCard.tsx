@@ -35,7 +35,9 @@ export const DawChooserCard = ({
         className={cn(
             'my-px w-full rounded-sm text-left transition-all',
             compact ? 'px-2 py-2' : 'px-3 py-3',
-            active ? PICK_ONE_ROW_CLASS_NAMES.selected : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME),
+            active
+                ? PICK_ONE_ROW_CLASS_NAMES.selected
+                : cn(PICK_ONE_ROW_CLASS_NAMES.idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
             FOCUS_ROW_CLASS_NAME,
             dimmed ? 'text-text-tertiary' : '',
             className
