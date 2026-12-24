@@ -43,17 +43,23 @@ describe('DawPickerRow', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
-            expect(button).not.toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice');
-            expect(button).not.toHaveClass('hover:bg-surface-raised/60', 'hover:text-text-primary');
+            expect(button).not.toHaveClass('text-choice-idle');
+            expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
+            expect(button).not.toHaveClass('hover:text-choice');
+            expect(button).not.toHaveClass('hover:bg-surface-raised/60');
+            expect(button).not.toHaveClass('hover:text-text-primary');
         });
 
         it('applies the idle pick-one and choice hover classes when active is false', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice');
-            expect(button).not.toHaveClass('hover:bg-surface-raised/60', 'hover:text-text-primary');
+            expect(button).not.toHaveClass('hover:bg-surface-raised/60');
+            expect(button).not.toHaveClass('hover:text-text-primary');
             expect(button).not.toHaveClass('daw-recess');
-            expect(button).not.toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+            expect(button).not.toHaveClass('bg-choice-fill');
+            expect(button).not.toHaveClass('daw-forced-on');
+            expect(button).not.toHaveClass('text-choice');
         });
 
         it('keeps an active row with the default selection none plain: bright text, no fill and no press', () => {
@@ -61,7 +67,9 @@ describe('DawPickerRow', () => {
             render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass('text-foreground');
-            expect(button).not.toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+            expect(button).not.toHaveClass('bg-choice-fill');
+            expect(button).not.toHaveClass('daw-forced-on');
+            expect(button).not.toHaveClass('text-choice');
             expect(button).not.toHaveClass('daw-recess');
         });
 

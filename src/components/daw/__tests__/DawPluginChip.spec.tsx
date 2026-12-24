@@ -67,7 +67,9 @@ describe('DawPluginChip', () => {
 
         const chip = screen.getByRole('button', { name: 'Plate' });
         expect(chip).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
-        expect(chip).not.toHaveClass('daw-key-on', 'daw-key', 'daw-lamp');
+        expect(chip).not.toHaveClass('daw-key-on');
+        expect(chip).not.toHaveClass('daw-key');
+        expect(chip).not.toHaveClass('daw-lamp');
     });
 
     it.each([true, false])('draws a choice chip with no lamp and no tone (active=%s)', (active) => {

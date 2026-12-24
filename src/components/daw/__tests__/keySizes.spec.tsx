@@ -110,7 +110,8 @@ describe('a key that is one of several', () => {
         const chip = screen.getByRole('radio');
 
         expect(chip).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
-        expect(chip).not.toHaveClass('daw-key-on', 'daw-key');
+        expect(chip).not.toHaveClass('daw-key-on');
+        expect(chip).not.toHaveClass('daw-key');
         expect(chip).not.toHaveAttribute('aria-pressed');
         expect(chip.className).not.toContain('--key-light');
     });
@@ -124,7 +125,8 @@ describe('a key that is one of several', () => {
         const chip = screen.getByRole('radio');
 
         expect(chip).toHaveClass('daw-ghost-edge', 'text-choice-idle');
-        expect(chip).not.toHaveClass('text-text-secondary', 'daw-key');
+        expect(chip).not.toHaveClass('text-text-secondary');
+        expect(chip).not.toHaveClass('daw-key');
         expect(chip).toHaveClass('hover:bg-choice-fill-hover', 'hover:text-text-primary');
     });
 });

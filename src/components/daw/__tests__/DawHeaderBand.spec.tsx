@@ -34,7 +34,8 @@ describe('DawHeaderBand', () => {
 
     it('should draw no line and keep 8px below a heading placed inside a panel', () => {
         render(<DawHeaderBand data-testid="band" placement="inPanel" title="Track Role" />);
-        expect(screen.getByTestId('band')).not.toHaveClass('border-b', 'border-shadow-edge');
+        expect(screen.getByTestId('band')).not.toHaveClass('border-b');
+        expect(screen.getByTestId('band')).not.toHaveClass('border-shadow-edge');
         expect(screen.getByTestId('band')).toHaveClass('mb-2');
     });
 });

@@ -130,12 +130,14 @@ describe('DawTabStrip semantics', () => {
     it('presses the selected tab into the sheet with the bright label, and leaves the others flat with the dim label', () => {
         const { rerender } = renderStrip({ activeId: 'a' });
         expect(tab('Alpha')).toHaveClass('daw-recess', 'text-choice');
-        expect(tab('Beta')).not.toHaveClass('daw-recess', 'text-choice');
+        expect(tab('Beta')).not.toHaveClass('daw-recess');
+        expect(tab('Beta')).not.toHaveClass('text-choice');
         expect(tab('Beta')).toHaveClass('text-choice-idle');
 
         rerender({ activeId: 'b' });
         expect(tab('Beta')).toHaveClass('daw-recess', 'text-choice');
-        expect(tab('Alpha')).not.toHaveClass('daw-recess', 'text-choice');
+        expect(tab('Alpha')).not.toHaveClass('daw-recess');
+        expect(tab('Alpha')).not.toHaveClass('text-choice');
         expect(tab('Alpha')).toHaveClass('text-choice-idle');
     });
 
@@ -157,11 +159,9 @@ describe('DawTabStrip semantics', () => {
         const tablist = screen.getByRole('tablist', { name: 'Letters' });
 
         expect(tablist.parentElement).not.toHaveClass('daw-inset-surface');
-        expect(tab('Alpha')).not.toHaveClass(
-            'daw-key-on-line',
-            'daw-key-on',
-            'shadow-[inset_0_-1.5px_0_var(--color-lit)]'
-        );
+        expect(tab('Alpha')).not.toHaveClass('daw-key-on-line');
+        expect(tab('Alpha')).not.toHaveClass('daw-key-on');
+        expect(tab('Alpha')).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
         expect(tab('Alpha')).toHaveClass('rounded-md');
         expect(tab('Alpha')).toHaveClass('h-[25px]', 'my-1');
         expect(tab('Alpha')).toHaveClass('relative', 'before:absolute', 'before:inset-x-0', 'before:-inset-y-[1.5px]');
@@ -675,14 +675,17 @@ describe('DawTabStrip overflow affordance', () => {
         renderStrip();
 
         expect(tab('Alpha')).toHaveClass('h-[25px]', 'shrink-0');
-        expect(tab('Alpha')).not.toHaveClass('h-[26px]', 'flex-1', 'min-w-max');
+        expect(tab('Alpha')).not.toHaveClass('h-[26px]');
+        expect(tab('Alpha')).not.toHaveClass('flex-1');
+        expect(tab('Alpha')).not.toHaveClass('min-w-max');
     });
 
     it('makes the browser strip 26px tall and leaves its tabs at their natural width', () => {
         renderStrip({ size: 'browser' });
 
         expect(tab('Alpha')).toHaveClass('h-[26px]', 'shrink-0');
-        expect(tab('Alpha')).not.toHaveClass('h-[25px]', 'flex-1');
+        expect(tab('Alpha')).not.toHaveClass('h-[25px]');
+        expect(tab('Alpha')).not.toHaveClass('flex-1');
     });
 
     it('shares the strip among equal tabs that never shrink below their label', () => {
