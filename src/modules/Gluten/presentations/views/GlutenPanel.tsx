@@ -907,7 +907,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }
 
     return (
-        <div className="gluten-faceplate @container flex h-full min-h-0 min-w-0 flex-col rounded-[26px]">
+        <div className="@container flex h-full min-h-0 min-w-0 flex-col">
             <DevicePanelHeaderSlots
                 preset={
                     <>
