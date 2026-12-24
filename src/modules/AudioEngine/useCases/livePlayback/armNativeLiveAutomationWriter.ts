@@ -73,6 +73,7 @@ import {
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { currentStripTracks } from './currentStripTracks';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
+import { liveAutomationTargetKey } from './liveAutomationTargetKey';
 import { loopFrameSeconds } from './loopFrameSeconds';
 import {
     nativeLiveAutomationWriter,
@@ -319,15 +320,21 @@ function unacceptedHolds(previous: LiveAutomationWriterPass | null): readonly Au
     const old = oldTargets.filter((slot) => slot.writes.length > 0);
     const changed = [...old, ...fresh]
         .filter((slot) => {
-            const key = JSON.stringify(slot.target);
+            const key = liveAutomationTargetKey(slot.target);
             return (
-                JSON.stringify(old.filter((row) => JSON.stringify(row.target) === key).map((row) => row.writes)) !==
-                JSON.stringify(fresh.filter((row) => JSON.stringify(row.target) === key).map((row) => row.writes))
+                JSON.stringify(
+                    old.filter((row) => liveAutomationTargetKey(row.target) === key).map((row) => row.writes)
+                ) !==
+                JSON.stringify(
+                    fresh.filter((row) => liveAutomationTargetKey(row.target) === key).map((row) => row.writes)
+                )
             );
         })
         .map((slot) => slot.target);
     return [
-        ...new Map([...inputs.inheritedHolds, ...changed].map((target) => [JSON.stringify(target), target])).values(),
+        ...new Map(
+            [...inputs.inheritedHolds, ...changed].map((target) => [liveAutomationTargetKey(target), target])
+        ).values(),
     ];
 }
 
@@ -412,6 +419,11 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     const projectionInput = { ...input, installedSends };
     const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
     const activeVcas = readVcaValues(input.stripTracks);
+    if (previousPass === null) {
+        nativeLiveAutomationWriter.appliedVcas = new Map(
+            Array.from(activeVcas, ([vcaId, value]) => [vcaId, { ...value }])
+        );
+    }
     const inheritedHolds = [
         ...unacceptedHolds(previousPass),
         ...seekCanceledSendTargets(previousPass, seekFrame),

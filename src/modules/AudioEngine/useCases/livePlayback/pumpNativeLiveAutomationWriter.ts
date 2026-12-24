@@ -54,6 +54,7 @@ import {
 } from '../../models/AudioGraphBackend';
 import { automationWriteCommand } from '../offlineRender/automationWriteCommand';
 
+import { applyVcaControlsToSnapshot } from './applyVcaControlsToSnapshot';
 import { carryQueuedStamps } from './carryQueuedStamps';
 import { changedStripControls } from './changedStripControls';
 import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
@@ -716,7 +717,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     const { controls, faders, vcaFaders, submitted, submittedVcaControls } = changedStripControls({
         before: pass.inputs.strips,
         after: projection.strips,
-        beforeVcas: pass.inputs.vcas,
+        beforeVcas: nativeLiveAutomationWriter.appliedVcas ?? pass.inputs.vcas,
         afterVcas: projection.vcas,
         inherited: pass.inputs.inheritedStripControls ?? [],
         inheritedVcaControls: pass.inputs.inheritedVcaControls ?? [],
@@ -855,10 +856,18 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             // a successor restores current truth even after an edit reverts.
             pass.inputs.inheritedStripControls = refresh.inheritedStripControls;
             pass.inputs.inheritedVcaControls = refresh.inheritedVcaControls;
-            return backend.apply({
+            const applyResult = await backend.apply({
                 schemaVersion: 1,
                 commands,
             });
+            if (applyResult.application === 'applied' && nativeLiveGraphSession.backend === backend) {
+                const applied =
+                    nativeLiveAutomationWriter.appliedVcas ??
+                    new Map(Array.from(pass.inputs.vcas ?? [], ([vcaId, value]) => [vcaId, { ...value }]));
+                applyVcaControlsToSnapshot(applied, refresh.controls);
+                nativeLiveAutomationWriter.appliedVcas = applied;
+            }
+            return applyResult;
         });
         if (
             result === null ||

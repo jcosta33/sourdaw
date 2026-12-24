@@ -250,11 +250,232 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
                 cmd.target.vcaId === 'vca-1' &&
                 cmd.write.shape !== 'hold'
         );
+        const holdWrites = refreshBatch.commands.filter(
+            (cmd) =>
+                cmd.kind === 'write-parameter' &&
+                cmd.target.kind === 'vca-fader' &&
+                cmd.target.vcaId === 'vca-1' &&
+                cmd.write.shape === 'hold'
+        );
         expect(setMultiplierIdx).toBeGreaterThanOrEqual(0);
         expect(replayedVcaWriteIdx).toBeGreaterThan(setMultiplierIdx);
+        expect(holdWrites).toEqual([]);
+        const vcaSlot = nativeLiveAutomationWriter.pass?.targets.find(
+            (slot) => slot.target.kind === 'vca-fader' && slot.target.vcaId === 'vca-1'
+        );
+        expect(vcaSlot?.queued.every((stamp) => stamp.admittedBatch === batches.length)).toBe(true);
     });
 
-    it('flips VCA soloed to false when its sole member is disabled mid-roll and replays inherited VCA controls', async () => {
+    it('reconciles unanswered VCA create/remove/re-enable lifecycle batches across re-arms without VcaExists or UnknownVca', async () => {
+        const makeDeferredBackend = () => {
+            const batches: AudioGraphCommandBatch[] = [];
+            let gate: ((result: AudioGraphApplyResult) => void) | null = null;
+            let holdNext = false;
+            const backend: AudioGraphBackend = {
+                backendId: 'test-deferred-native-live',
+                apply: vi.fn((batch: AudioGraphCommandBatch): Promise<AudioGraphApplyResult> => {
+                    batches.push(batch);
+                    const applied: AudioGraphApplyResult = {
+                        acceptance: 'accepted',
+                        application: 'applied',
+                        runtimeRevision: batches.length,
+                        admittedBatch: batches.length,
+                        reports: [],
+                    };
+                    if (holdNext) {
+                        holdNext = false;
+                        return new Promise<AudioGraphApplyResult>((resolve) => {
+                            gate = resolve;
+                        });
+                    }
+                    return Promise.resolve(applied);
+                }),
+                dispose: vi.fn(async () => undefined),
+            };
+            return {
+                backend,
+                batches,
+                holdNextApply: () => {
+                    holdNext = true;
+                },
+                resolveHeld: (application: 'applied' | 'not-applied' = 'applied') => {
+                    const settle = gate;
+                    gate = null;
+                    settle?.(
+                        application === 'applied'
+                            ? {
+                                  acceptance: 'accepted',
+                                  application: 'applied',
+                                  runtimeRevision: batches.length,
+                                  admittedBatch: batches.length,
+                                  reports: [],
+                              }
+                            : { acceptance: 'rejected', application: 'not-applied', reason: 'test refusal' }
+                    );
+                },
+            };
+        };
+
+        const kick = normalizeTrack({ id: 'kick', name: 'Kick', kind: 'audio', gain: 0.7 });
+        const vca = normalizeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca', gain: 0.5 });
+
+        // Case 1: Pass 1 submits `create-vca-track(vca-1)` -> re-arm before answer -> Pass 1 resolves `applied` -> Pass 2 emits NO duplicate `create-vca-track`.
+        {
+            disarmNativeLiveAutomationWriter();
+            const harness = makeDeferredBackend();
+            nativeLiveGraphSession.backend = harness.backend;
+            trackStore.set({ tracks: [kick], selectedTrackId: null });
+            armNativeLiveAutomationWriter({
+                stripTracks: [kick],
+                sampleRate: 48_000,
+                positionSeconds: 0,
+                programmeEndSeconds: 4,
+                seek: false,
+                provenAfterBatch: null,
+            });
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+            const epoch1 = nativeLiveAutomationWriter.epoch;
+
+            harness.holdNextApply();
+            trackStore.set({ tracks: [vca, { ...kick, vcaGroupId: 'vca-1' }], selectedTrackId: null });
+            const pump1 = pumpNativeLiveAutomationWriter({
+                positionSeconds: 0.05,
+                loopWraps: null,
+                batchesApplied: 0,
+                writerEpoch: epoch1,
+            });
+            await vi.waitFor(() => expect(harness.batches.length).toBe(1));
+            expect(harness.batches[0]?.commands.some((c) => c.kind === 'create-vca-track' && c.vcaId === 'vca-1')).toBe(
+                true
+            );
+
+            // Re-arm Pass 2 while Pass 1 is still unanswered.
+            armNativeLiveAutomationWriter({
+                stripTracks: [kick],
+                sampleRate: 48_000,
+                positionSeconds: 0.05,
+                programmeEndSeconds: 4,
+                seek: false,
+                provenAfterBatch: null,
+            });
+            harness.resolveHeld('applied');
+            await pump1;
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+
+            const pass2Commands = harness.batches.slice(1).flatMap((batch) => batch.commands);
+            expect(pass2Commands.filter((c) => c.kind === 'create-vca-track')).toEqual([]);
+        }
+
+        // Case 2: Pass 1 submits `remove-vca-track(vca-1)` -> re-arm before answer -> Pass 1 resolves `applied` -> Pass 2 emits NO duplicate `remove-vca-track`.
+        {
+            disarmNativeLiveAutomationWriter();
+            const harness = makeDeferredBackend();
+            nativeLiveGraphSession.backend = harness.backend;
+            trackStore.set({ tracks: [vca, { ...kick, vcaGroupId: 'vca-1' }], selectedTrackId: null });
+            armNativeLiveAutomationWriter({
+                stripTracks: [kick],
+                sampleRate: 48_000,
+                positionSeconds: 0,
+                programmeEndSeconds: 4,
+                seek: false,
+                provenAfterBatch: null,
+            });
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+            const epoch1 = nativeLiveAutomationWriter.epoch;
+
+            harness.holdNextApply();
+            trackStore.set({
+                tracks: [
+                    { ...vca, disabled: true },
+                    { ...kick, vcaGroupId: null },
+                ],
+                selectedTrackId: null,
+            });
+            const pump1 = pumpNativeLiveAutomationWriter({
+                positionSeconds: 0.05,
+                loopWraps: null,
+                batchesApplied: 0,
+                writerEpoch: epoch1,
+            });
+            await vi.waitFor(() => expect(harness.batches.length).toBe(1));
+            expect(harness.batches[0]?.commands.some((c) => c.kind === 'remove-vca-track' && c.vcaId === 'vca-1')).toBe(
+                true
+            );
+
+            armNativeLiveAutomationWriter({
+                stripTracks: [kick],
+                sampleRate: 48_000,
+                positionSeconds: 0.05,
+                programmeEndSeconds: 4,
+                seek: false,
+                provenAfterBatch: null,
+            });
+            harness.resolveHeld('applied');
+            await pump1;
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+
+            const pass2Commands = harness.batches.slice(1).flatMap((batch) => batch.commands);
+            expect(pass2Commands.filter((c) => c.kind === 'remove-vca-track')).toEqual([]);
+        }
+
+        // Case 3: Pass 1 submits `remove-vca-track(vca-1)` -> user re-enables `vca-1` and re-arms before answer -> Pass 1 resolves `applied` -> Pass 2 emits `create-vca-track(vca-1)` BEFORE `set-strip-vca-assignment(kick, 'vca-1')`.
+        {
+            disarmNativeLiveAutomationWriter();
+            const harness = makeDeferredBackend();
+            nativeLiveGraphSession.backend = harness.backend;
+            trackStore.set({ tracks: [vca, { ...kick, vcaGroupId: 'vca-1' }], selectedTrackId: null });
+            armNativeLiveAutomationWriter({
+                stripTracks: [kick],
+                sampleRate: 48_000,
+                positionSeconds: 0,
+                programmeEndSeconds: 4,
+                seek: false,
+                provenAfterBatch: null,
+            });
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+            const epoch1 = nativeLiveAutomationWriter.epoch;
+
+            harness.holdNextApply();
+            trackStore.set({
+                tracks: [
+                    { ...vca, disabled: true },
+                    { ...kick, vcaGroupId: null },
+                ],
+                selectedTrackId: null,
+            });
+            const pump1 = pumpNativeLiveAutomationWriter({
+                positionSeconds: 0.05,
+                loopWraps: null,
+                batchesApplied: 0,
+                writerEpoch: epoch1,
+            });
+            await vi.waitFor(() => expect(harness.batches.length).toBe(1));
+
+            // User re-enables VCA & re-assigns kick before Pass 1 settles, then re-arms Pass 2.
+            trackStore.set({ tracks: [vca, { ...kick, vcaGroupId: 'vca-1' }], selectedTrackId: null });
+            armNativeLiveAutomationWriter({
+                stripTracks: [kick],
+                sampleRate: 48_000,
+                positionSeconds: 0.05,
+                programmeEndSeconds: 4,
+                seek: false,
+                provenAfterBatch: null,
+            });
+            harness.resolveHeld('applied');
+            await pump1;
+            await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+
+            const pass2Commands = harness.batches.slice(1).flatMap((batch) => batch.commands);
+            const createIdx = pass2Commands.findIndex((c) => c.kind === 'create-vca-track' && c.vcaId === 'vca-1');
+            const assignIdx = pass2Commands.findIndex(
+                (c) => c.kind === 'set-strip-vca-assignment' && c.trackId === 'kick' && c.vcaId === 'vca-1'
+            );
+            expect(createIdx).toBeGreaterThanOrEqual(0);
+            expect(assignIdx).toBeGreaterThan(createIdx);
+        }
+    });
+
+    it('flips VCA soloed to false when its sole member is disabled mid-roll (both strip-soloed and VCA-only-soloed) and replays inherited VCA controls', async () => {
         const { backend, batches } = makeRecordingBackend();
         nativeLiveGraphSession.backend = backend;
         const vca = normalizeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca', gain: 0.8, soloed: true });
@@ -291,6 +512,35 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
         const commands = batches.flatMap((batch) => batch.commands);
         expect(commands).toContainEqual({ kind: 'set-vca-solo', vcaId: 'vca-1', soloed: false });
         expect(commands).toContainEqual({ kind: 'set-strip-solo', trackId: 'kick', soloed: false });
+
+        // VCA-only-solo case (`kick.soloed: false`): disabling sole member also flips `vca.soloed` to `false`.
+        disarmNativeLiveAutomationWriter();
+        const vcaOnly = makeRecordingBackend();
+        nativeLiveGraphSession.backend = vcaOnly.backend;
+        const kickUnsoloed = { ...kick, soloed: false };
+        trackStore.set({ tracks: [vca, kickUnsoloed], selectedTrackId: null });
+        armNativeLiveAutomationWriter({
+            stripTracks: [kickUnsoloed],
+            sampleRate: 48_000,
+            positionSeconds: 0,
+            programmeEndSeconds: 4,
+            seek: false,
+            provenAfterBatch: null,
+        });
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
+        const vcaOnlyEpoch = nativeLiveAutomationWriter.epoch;
+        trackStore.set({ tracks: [vca, { ...kickUnsoloed, disabled: true }], selectedTrackId: null });
+        await pumpNativeLiveAutomationWriter({
+            positionSeconds: 0.05,
+            loopWraps: null,
+            batchesApplied: vcaOnly.batches.length,
+            writerEpoch: vcaOnlyEpoch,
+        });
+        expect(vcaOnly.batches.flatMap((batch) => batch.commands)).toContainEqual({
+            kind: 'set-vca-solo',
+            vcaId: 'vca-1',
+            soloed: false,
+        });
 
         // Unanswered VCA control recovery: even when beforeVcas === afterVcas, inheritedVcaControls replays it.
         const vcas = new Map([['vca-1', { name: 'Drums VCA', gain: 0.8, muted: false, soloed: false }]]);
