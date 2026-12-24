@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createTrack } from '../../../models/Track';
 import { handleDisableTrack } from '../disableTrack';
 import { handleRestoreMidiOutput } from '../restoreMidiOutput';
 import { handleRestoreTrackDisabled } from '../restoreTrackDisabled';
@@ -37,6 +38,39 @@ vi.mock('../../../useCases/setTrackInput', () => ({
 
 function withTrack(track: TrackFixture): void {
     mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+}
+
+function makeRestoreTrackAction(
+    trackId: string,
+    overrides: { midiOutputTrackId?: string | null; inputId?: string | null }
+) {
+    const track = {
+        ...createTrack({ id: trackId, name: 'Track 1', kind: 'midi' }),
+        ...overrides,
+    };
+    return {
+        type: 'restoreTrack' as const,
+        payload: {
+            trackId,
+            trackSnapshot: track,
+            trackName: track.name,
+            trackKind: track.kind,
+            trackGain: track.gain,
+            trackParentId: track.parentId,
+            trackIndex: 0,
+            wasSelected: false,
+            routingPatches: [],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+        },
+    };
 }
 
 /**
@@ -279,6 +313,40 @@ describe('guarded track restores', () => {
             expect(handleRestoreMidiOutput.validate?.(second, { actions: [second], actionIndex: 0 })).toBe(false);
         });
 
+        it('does not bleed a pre-removal MIDI output restore across removeTrack and restoreTrack', () => {
+            withTrack({ id: 't1', midiOutputTrackId: 'a' });
+            const preRemoval = {
+                type: 'restoreMidiOutput' as const,
+                payload: { trackId: 't1', expected: 'a', replacement: 'b' },
+            };
+            const remove = {
+                type: 'removeTrack' as const,
+                payload: { trackId: 't1' },
+            };
+            const restore = makeRestoreTrackAction('t1', { midiOutputTrackId: 'c' });
+            const freshExpected = {
+                type: 'restoreMidiOutput' as const,
+                payload: { trackId: 't1', expected: 'c', replacement: 'd' },
+            };
+            const staleExpected = {
+                type: 'restoreMidiOutput' as const,
+                payload: { trackId: 't1', expected: 'b', replacement: 'd' },
+            };
+
+            expect(
+                handleRestoreMidiOutput.validate?.(freshExpected, {
+                    actions: [preRemoval, remove, restore, freshExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(true);
+            expect(
+                handleRestoreMidiOutput.validate?.(staleExpected, {
+                    actions: [preRemoval, remove, restore, staleExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(false);
+        });
+
         it('is not itself undoable', () => {
             expect(handleRestoreMidiOutput.undoable).toBe(false);
         });
@@ -369,6 +437,40 @@ describe('guarded track restores', () => {
             expect(handleRestoreTrackInput.canReapplyAfterDivergence?.(second)).toBe(true);
             expect(handleRestoreTrackInput.validate?.(second, { actions: [first, second], actionIndex: 1 })).toBe(true);
             expect(handleRestoreTrackInput.validate?.(second, { actions: [second], actionIndex: 0 })).toBe(false);
+        });
+
+        it('does not bleed a pre-removal input restore across removeTrack and restoreTrack', () => {
+            withTrack({ id: 't1', inputId: 'in-a' });
+            const preRemoval = {
+                type: 'restoreTrackInput' as const,
+                payload: { trackId: 't1', expected: 'in-a', replacement: 'in-b' },
+            };
+            const remove = {
+                type: 'removeTrack' as const,
+                payload: { trackId: 't1' },
+            };
+            const restore = makeRestoreTrackAction('t1', { inputId: 'in-c' });
+            const freshExpected = {
+                type: 'restoreTrackInput' as const,
+                payload: { trackId: 't1', expected: 'in-c', replacement: 'in-d' },
+            };
+            const staleExpected = {
+                type: 'restoreTrackInput' as const,
+                payload: { trackId: 't1', expected: 'in-b', replacement: 'in-d' },
+            };
+
+            expect(
+                handleRestoreTrackInput.validate?.(freshExpected, {
+                    actions: [preRemoval, remove, restore, freshExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(true);
+            expect(
+                handleRestoreTrackInput.validate?.(staleExpected, {
+                    actions: [preRemoval, remove, restore, staleExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(false);
         });
 
         it('is not itself undoable', () => {
