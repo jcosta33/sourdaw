@@ -223,15 +223,21 @@ describe('GlutenLevelHistory', () => {
         expect(drawn(container, 'reduction-line')).toBe('M729.8 176.9L733.1 176.9');
     });
 
-    it('stops asking for frames and readings when it goes away', () => {
+    it('cancels the frame it is waiting for when it goes away', () => {
         const { unmount } = render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
         tick(0, HIT);
         expect(frames.size).toBe(1);
 
         unmount();
         expect(frames.size).toBe(0);
+    });
+
+    it('asks for no frame for a reading that arrives after it has gone', () => {
+        // Gone while at rest, so no cancelled frame stands in the way of a new request.
+        render(<GlutenLevelHistory deviceId={DEVICE_ID} />).unmount();
 
         act(() => updateGlutenMeters(DEVICE_ID, HIT));
+
         expect(frames.size).toBe(0);
     });
 
