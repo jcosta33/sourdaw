@@ -89,7 +89,7 @@ export const DawFilterChipGroup = <Value extends string>({
                         tabIndex={index === tabStopIndex ? 0 : -1}
                         onClick={() => onValueChange(option.value)}
                         className={cn(
-                            'flex cursor-pointer items-center gap-1 rounded-sm border border-transparent px-2.5 py-1 text-caption font-medium outline-none transition-colors',
+                            'flex cursor-pointer items-center gap-1 rounded-sm border border-transparent px-2.5 py-1 text-caption font-medium outline-none focus-visible:outline-solid transition-colors',
                             FOCUS_ROW_CLASS_NAME,
                             isActive
                                 ? cn(PICK_ONE_ROW_CLASS_NAMES.selected, option.activeClassName)

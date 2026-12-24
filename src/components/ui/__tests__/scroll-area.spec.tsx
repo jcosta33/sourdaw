@@ -25,6 +25,7 @@ describe('ScrollArea', () => {
 
         expect(viewport).toHaveClass(
             'outline-none',
+            'forced-colors:focus-visible:outline-solid',
             'forced-colors:focus-visible:outline-2',
             'forced-colors:focus-visible:-outline-offset-2',
             'forced-colors:focus-visible:outline-[CanvasText]'
