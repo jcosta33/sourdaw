@@ -20,7 +20,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
         <SectionTitle icon={<LayoutTemplate className="size-4" />} title="Layout" />
 
         <FieldGroup label="Panel Placement">
-            <p className="text-[10px] text-muted-foreground mb-3 leading-relaxed">
+            <p className="text-caption text-muted-foreground mb-3 leading-relaxed">
                 Choose whether each side-panel docks to the left or right edge of the screen.
             </p>
             <Stack gap={4}>

@@ -228,7 +228,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             sideOffset={4}
                             role="menu"
                             aria-label="Add device"
-                            className="daw-floating-surface w-48 p-0 py-1 rounded-md"
+                            className="daw-floating-surface w-48 p-0 py-1"
                         >
                             <DawMenuSectionLabel>Effects</DawMenuSectionLabel>
                             {effectPlugins.map((plugin) => (

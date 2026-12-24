@@ -213,7 +213,7 @@ export const TempoEditor = (): ReactElement => {
                           ref={time.mapPanelRef}
                           role="dialog"
                           aria-label="Tempo map editor"
-                          className="daw-floating-surface fixed z-50 w-72 rounded-md p-2"
+                          className="daw-floating-surface fixed z-50 w-72 rounded-lg p-2"
                           style={{
                               ...time.mapPanelPosition,
                               maxWidth: 'min(18rem, calc(100vw - 1.5rem))',

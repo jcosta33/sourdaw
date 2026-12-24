@@ -203,7 +203,7 @@ function PianoRollNoteList({ triggerId, onDismiss, ...listbox }: NoteListProps):
             id={id}
             role="dialog"
             aria-labelledby={triggerId}
-            className="daw-floating-surface absolute top-0 right-0 z-20 flex max-h-full w-96 max-w-full flex-col overflow-hidden rounded-md p-2 text-sm"
+            className="daw-floating-surface absolute top-0 right-0 z-20 flex max-h-full w-96 max-w-full flex-col overflow-hidden rounded-lg p-2 text-sm"
             onBlur={(event) => {
                 if (event.relatedTarget?.id !== triggerId && !event.currentTarget.contains(event.relatedTarget)) {
                     onDismiss();

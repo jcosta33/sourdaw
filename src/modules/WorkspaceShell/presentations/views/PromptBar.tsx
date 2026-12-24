@@ -183,7 +183,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
             return null;
         }
         return (
-            <div className="daw-floating-surface absolute top-full left-0 right-0 z-50 mt-1 max-h-80 overflow-y-auto rounded-md py-1">
+            <div className="daw-floating-surface absolute top-full left-0 right-0 z-50 mt-1 max-h-80 overflow-y-auto rounded-lg py-1">
                 {listboxOpen && !hasQuery ? (
                     <div className="px-3 py-1 text-[9px] uppercase tracking-wider text-muted-foreground/50 font-medium">
                         Available commands

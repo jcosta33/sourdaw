@@ -162,7 +162,7 @@ const MissingMediaPanelContent = ({ items }: { items: MissingMediaItem[] }): Rea
                     align="start"
                     sideOffset={6}
                     aria-label="Missing media"
-                    className="w-80 rounded-md border border-border-hairline bg-surface-raised p-2 shadow-lg"
+                    className="w-80 bg-surface-raised p-2"
                 >
                     <p className="px-2 py-1 text-xs text-muted-foreground">
                         The project opened without this audio. Playback is silent where it is referenced.

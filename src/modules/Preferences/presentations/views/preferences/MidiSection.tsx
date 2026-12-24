@@ -43,7 +43,7 @@ export const MidiSection = ({ prefs, update }: SectionProps): ReactElement => (
                     className="flex-1"
                     aria-label="Default MIDI velocity"
                 />
-                <span className="text-[10px] font-mono text-muted-foreground w-6 text-right">
+                <span className="text-caption font-mono text-muted-foreground w-6 text-right">
                     {prefs.defaultVelocity}
                 </span>
             </Row>

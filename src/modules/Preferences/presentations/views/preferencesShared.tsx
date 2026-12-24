@@ -3,6 +3,7 @@
  */
 import { type ReactElement, useState, useEffect, useRef } from 'react';
 
+import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -24,7 +25,11 @@ export const SectionTitle = ({ icon, title }: { icon: ReactElement; title: strin
 
 export const FieldGroup = ({ label, children }: { label: string; children: React.ReactNode }): ReactElement => (
     <Stack as="section" gap={1.5}>
-        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider block">{label}</label>
+        <label className="block">
+            <DawEyebrowLabel size="sm" className="text-foreground">
+                {label}
+            </DawEyebrowLabel>
+        </label>
         {children}
     </Stack>
 );
@@ -95,7 +100,7 @@ export const VoiceKeyEditor = ({
                 >
                     {listening ? 'Press a key...' : currentKey.toUpperCase()}
                 </CaptureKeyButton>
-                <span className="text-[10px] text-muted-foreground">
+                <span className="text-caption text-muted-foreground">
                     {listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}
                 </span>
             </Row>

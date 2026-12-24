@@ -85,11 +85,11 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
                         className="flex-1"
                         aria-label="UI Scale"
                     />
-                    <span className="text-[10px] font-mono text-muted-foreground w-8 text-right">
+                    <span className="text-caption font-mono text-muted-foreground w-8 text-right">
                         {Math.round(uiScaleDraft)}%
                     </span>
                 </Row>
-                <p className="text-[10px] text-muted-foreground mt-1.5 leading-relaxed">
+                <p className="text-caption text-muted-foreground mt-1.5 leading-relaxed">
                     Adjust the global interface size. Useful for high-DPI displays or custom window scaling.
                 </p>
             </FieldGroup>

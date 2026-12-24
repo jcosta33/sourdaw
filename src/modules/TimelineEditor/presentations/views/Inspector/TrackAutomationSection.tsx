@@ -211,7 +211,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                             sideOffset={4}
                             role="menu"
                             aria-label="Add automation lane"
-                            className="daw-floating-surface w-48 p-0 py-1 rounded-md"
+                            className="daw-floating-surface w-48 p-0 py-1"
                         >
                             <DawMenuSectionLabel>Track</DawMenuSectionLabel>
                             {parameterButton('gain', 'Gain')}

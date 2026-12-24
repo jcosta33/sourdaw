@@ -50,7 +50,7 @@ export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElemen
                         </option>
                     ))}
                 </DawCompactSelect>
-                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                <p className="text-caption leading-relaxed text-muted-foreground">
                     {profileDescription} Chrome chooses the actual device latency. Takes effect after reloading Sourdaw.
                 </p>
             </FieldGroup>

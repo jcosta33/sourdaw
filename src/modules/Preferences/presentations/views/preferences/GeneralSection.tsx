@@ -91,7 +91,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             </option>
                         ))}
                     </DawCompactSelect>
-                    <p id={AUTO_SAVE_DESCRIPTION_ID} className="text-[10px] leading-relaxed text-muted-foreground">
+                    <p id={AUTO_SAVE_DESCRIPTION_ID} className="text-caption leading-relaxed text-muted-foreground">
                         Auto Save creates a reopenable local project snapshot while playback is stopped. Turning it off
                         stops scheduled snapshots; crash-recovery data still updates in the background.
                     </p>
@@ -112,7 +112,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                     />
                     {prefs.metronomeEnabled ? (
                         <Stack gap={1}>
-                            <span className="text-[10px] text-muted-foreground block">Volume</span>
+                            <span className="text-caption text-muted-foreground block">Volume</span>
                             <Slider
                                 value={[prefs.metronomeVolume * 100]}
                                 onValueChange={([value]) => {
@@ -133,7 +133,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
             <FieldGroup label="Recording">
                 <Stack gap={3}>
                     <Stack gap={1}>
-                        <span id={`${groupId}-count-in`} className="text-[10px] text-muted-foreground block">
+                        <span id={`${groupId}-count-in`} className="text-caption text-muted-foreground block">
                             Count-In (bars)
                         </span>
                         <Row role="group" aria-labelledby={`${groupId}-count-in`} align="stretch" gap={1}>
@@ -163,7 +163,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                         </Row>
                         {prefs.preRollEnabled ? (
                             <Stack gap={1}>
-                                <span id={`${groupId}-pre-roll`} className="text-[10px] text-muted-foreground block">
+                                <span id={`${groupId}-pre-roll`} className="text-caption text-muted-foreground block">
                                     Pre-roll bars
                                 </span>
                                 <Row role="group" aria-labelledby={`${groupId}-pre-roll`} align="stretch" gap={1}>
@@ -187,10 +187,10 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
             <Separator />
             <FieldGroup label="Mixer">
                 <Stack gap={1}>
-                    <span id={`${groupId}-solo-mode`} className="text-[10px] text-muted-foreground block">
+                    <span id={`${groupId}-solo-mode`} className="text-caption text-muted-foreground block">
                         Solo Mode
                     </span>
-                    <p className="text-[10px] text-muted-foreground leading-relaxed mb-2">
+                    <p className="text-caption text-muted-foreground leading-relaxed mb-2">
                         Determines how soloed tracks affect others. SIP (Solo In Place) is standard.
                     </p>
                     <Row role="group" aria-labelledby={`${groupId}-solo-mode`} align="stretch" gap={1}>

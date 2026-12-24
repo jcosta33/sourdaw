@@ -159,7 +159,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                     sideOffset={4}
                     role="menu"
                     aria-label="Arrangement menu"
-                    className="daw-floating-surface w-56 rounded-md border border-border bg-surface-overlay py-1 select-none"
+                    className="daw-floating-surface w-56 bg-surface-overlay py-1 select-none"
                     onOpenAutoFocus={(event) => {
                         event.preventDefault();
                         const openingRadioId = activeRadioId ?? navigableArrangements[0]?.id;

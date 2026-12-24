@@ -255,7 +255,7 @@ export const AiSection = (): ReactElement => {
                     {MODEL_RELEASE_ADMISSION.webLlm ? <option value="webllm">Browser WebLLM</option> : null}
                     {hostedProvidersAvailable ? <option value="cloud">Hosted provider</option> : null}
                 </DawCompactSelect>
-                <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                <p className="mt-1 text-caption leading-relaxed text-muted-foreground">
                     {MODEL_RELEASE_ADMISSION.webLlm
                         ? 'Automatic uses WebLLM in this browser only. Select a hosted provider explicitly to send prompts remotely.'
                         : 'No local language model is admitted in this release. Hosted providers remain desktop-only.'}
@@ -265,7 +265,7 @@ export const AiSection = (): ReactElement => {
                 <Row gap={2}>
                     <span
                         className={cn(
-                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-medium',
+                            'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-medium',
                             backend === 'webllm' && 'bg-[var(--color-accent-cyan)]/15 text-[var(--color-accent-cyan)]',
                             backend === 'cloud' &&
                                 'bg-[var(--color-accent-lavender)]/15 text-[var(--color-accent-lavender)]',
@@ -280,7 +280,7 @@ export const AiSection = (): ReactElement => {
             <Separator />
             {hostedProvidersAvailable ? (
                 <FieldGroup label="Hosted AI provider">
-                    <p className="text-[10px] text-muted-foreground mb-2 leading-relaxed">
+                    <p className="text-caption text-muted-foreground mb-2 leading-relaxed">
                         Your key is sent once to create an in-memory native session. It is never saved in Preferences or
                         included in later AI requests. This session-only key must be entered again after restarting
                         Sourdaw.
@@ -322,7 +322,7 @@ export const AiSection = (): ReactElement => {
                                     className="h-8 text-xs font-mono"
                                     aria-label="Hosted AI model"
                                 />
-                                <p className="mt-1 text-[9px] leading-tight text-muted-foreground">
+                                <p className="mt-1 text-caption leading-tight text-muted-foreground">
                                     Custom endpoints define their own model IDs.
                                 </p>
                             </div>
@@ -361,7 +361,7 @@ export const AiSection = (): ReactElement => {
                         <div className="mb-1.5">
                             <label
                                 htmlFor="hosted-ai-reasoning-effort"
-                                className="mb-1 block text-[10px] text-muted-foreground"
+                                className="mb-1 block text-caption text-muted-foreground"
                             >
                                 Reasoning effort
                             </label>
@@ -395,7 +395,7 @@ export const AiSection = (): ReactElement => {
                         <div className="mb-1.5">
                             <label
                                 htmlFor="hosted-ai-thinking"
-                                className="mb-1 block text-[10px] text-muted-foreground"
+                                className="mb-1 block text-caption text-muted-foreground"
                             >
                                 Extended thinking
                             </label>
@@ -464,7 +464,7 @@ export const AiSection = (): ReactElement => {
                             <option value="none">No authentication</option>
                         </DawCompactSelect>
                     ) : null}
-                    <label htmlFor="hosted-ai-api-key" className="mb-1 block text-[10px] text-muted-foreground">
+                    <label htmlFor="hosted-ai-api-key" className="mb-1 block text-caption text-muted-foreground">
                         API key
                         {provider === 'openai-compatible' ? ' (required when API-key authentication is selected)' : ''}
                     </label>
@@ -508,7 +508,7 @@ export const AiSection = (): ReactElement => {
                         </Button>
                     </Row>
                     {configurationError ? (
-                        <p className="mt-1.5 text-[10px] text-destructive" role="alert">
+                        <p className="mt-1.5 text-caption text-destructive" role="alert">
                             {configurationError}
                         </p>
                     ) : null}
@@ -525,7 +525,7 @@ export const AiSection = (): ReactElement => {
                     ) : null}
 
                     <Row justify="between" className="mt-2">
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-caption text-muted-foreground">
                             Status:{' '}
                             <span
                                 className={
@@ -543,7 +543,7 @@ export const AiSection = (): ReactElement => {
                             <Button
                                 variant="ghost"
                                 size="xs"
-                                className="text-destructive text-[10px]"
+                                className="text-destructive"
                                 disabled={configurationPending}
                                 onClick={() => {
                                     void removeHostedProvider();
@@ -556,14 +556,14 @@ export const AiSection = (): ReactElement => {
                 </FieldGroup>
             ) : (
                 <FieldGroup label="Hosted AI provider">
-                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    <p className="text-caption text-muted-foreground leading-relaxed">
                         Hosted providers require the desktop app. Web builds never accept provider credentials.
                     </p>
                 </FieldGroup>
             )}
             <Separator />
             <FieldGroup label="Browser AI">
-                <p className="text-[10px] text-muted-foreground leading-relaxed mb-2">
+                <p className="text-caption text-muted-foreground leading-relaxed mb-2">
                     Kokoro vocal previews run locally in the browser. No server required.
                 </p>
                 <div className="border border-border/30 rounded overflow-hidden">
@@ -578,11 +578,11 @@ export const AiSection = (): ReactElement => {
             </FieldGroup>
             <Separator />
             <FieldGroup label="Audio Analysis">
-                <p className="text-[10px] text-muted-foreground leading-relaxed">
+                <p className="text-caption text-muted-foreground leading-relaxed">
                     Audio analysis features (pitch detection, spectral analysis, polyphonic audio-to-MIDI) run entirely
                     in the browser. No API key required.
                 </p>
-                <Grid cols={2} gapX={4} gapY={0.5} className="mt-1.5 text-[10px]">
+                <Grid cols={2} gapX={4} gapY={0.5} className="mt-1.5 text-caption">
                     <span className="text-muted-foreground">Polyphonic MIDI</span>
                     <span className="text-right text-foreground">@spotify/basic-pitch</span>
                     <span className="text-muted-foreground">Pitch Detection</span>

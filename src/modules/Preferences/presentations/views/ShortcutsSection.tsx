@@ -2,6 +2,7 @@ import { type ReactElement, useState, useEffect } from 'react';
 
 import { Keyboard } from 'lucide-react';
 
+import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
 import { Row, Stack } from '#/components/layout';
@@ -152,7 +153,7 @@ export const ShortcutsSection = (): ReactElement => {
         <>
             <Row justify="between" align="center" className="mb-4 pr-6">
                 <SectionTitle icon={<Keyboard className="size-4" />} title="Keyboard Shortcuts" />
-                <Button variant="ghost" size="xs" onClick={resetMappings} className="text-[10px] text-muted-foreground">
+                <Button variant="ghost" size="xs" onClick={resetMappings}>
                     Reset to Defaults
                 </Button>
             </Row>
@@ -160,8 +161,10 @@ export const ShortcutsSection = (): ReactElement => {
             <Stack gap={4}>
                 {categories.map((category) => (
                     <div key={category}>
-                        <h3 className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                            {CATEGORY_LABELS[category] ?? category}
+                        <h3 className="mb-2">
+                            <DawEyebrowLabel size="sm" className="text-foreground">
+                                {CATEGORY_LABELS[category] ?? category}
+                            </DawEyebrowLabel>
                         </h3>
                         <div className="grid grid-cols-[1fr_auto] gap-y-2 gap-x-4">
                             {(grouped.get(category) ?? []).map((def) => {
