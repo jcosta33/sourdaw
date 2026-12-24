@@ -224,7 +224,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                         <span>Save</span>
                         <DawKeycap
                             compact
-                            className="ml-auto border-transparent bg-transparent px-0 text-muted-foreground/60"
+                            className="ml-auto h-4 border-transparent bg-transparent px-0 py-0 text-muted-foreground/60"
                         >
                             ⌘S
                         </DawKeycap>
@@ -235,7 +235,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                         <span>Export Audio…</span>
                         <DawKeycap
                             compact
-                            className="ml-auto border-transparent bg-transparent px-0 text-muted-foreground/60"
+                            className="ml-auto h-4 border-transparent bg-transparent px-0 py-0 text-muted-foreground/60"
                         >
                             ⌘⇧E
                         </DawKeycap>
