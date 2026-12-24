@@ -161,19 +161,32 @@ async function expectMuteAndSolo(row: Locator): Promise<void> {
     expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
 }
 
-/** No control the row draws crosses the row's edge. A hidden one takes no width. */
+/**
+ * No control the row draws crosses the row's edge. A hidden M or S takes no width. A button in a closed
+ * slot keeps its own box, which the slot clips, so it is not measured but must not take the pointer.
+ */
 async function expectControlsInside(row: Locator): Promise<void> {
-    const crossing = await row.locator('[data-track-menu-anchor]').evaluate((header) => {
+    const wrong = await row.locator('[data-track-menu-anchor]').evaluate((header) => {
         const edge = header.getBoundingClientRect();
-        return [...header.querySelectorAll('button, [role="separator"]')]
-            .filter((control) => {
-                const { left, right, top, bottom, width } = control.getBoundingClientRect();
-                return width > 0 && (left < edge.left || right > edge.right || top < edge.top || bottom > edge.bottom);
-            })
-            .map((control) => control.getAttribute('aria-label'));
+        const crossing: (string | null)[] = [];
+        const pressableInClosedSlot: (string | null)[] = [];
+        for (const control of header.querySelectorAll('button, [role="separator"]')) {
+            const { left, right, top, bottom, width } = control.getBoundingClientRect();
+            if (control.closest('[data-rest]')?.getBoundingClientRect().width === 0) {
+                if (control.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) {
+                    pressableInClosedSlot.push(control.getAttribute('aria-label'));
+                }
+            } else if (
+                width > 0 &&
+                (left < edge.left || right > edge.right || top < edge.top || bottom > edge.bottom)
+            ) {
+                crossing.push(control.getAttribute('aria-label'));
+            }
+        }
+        return { crossing, pressableInClosedSlot };
     });
 
-    expect(crossing).toEqual([]);
+    expect(wrong).toEqual({ crossing: [], pressableInClosedSlot: [] });
 }
 
 /** A rename or a key press leaves the row focused, which keeps its controls drawn. */
