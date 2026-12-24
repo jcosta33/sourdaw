@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { RULER_CLOTH_WIDTH, RULER_POLE_WIDTH, type RulerFlag } from './rulerFlagLayout';
@@ -47,6 +48,7 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
                 style={{ left: hitLeft, width: HIT_WIDTH }}
                 title={flag.name}
                 {...buttonProps}
+                {...HEADER_ITEM_PROPS}
             >
                 <span
                     aria-hidden="true"

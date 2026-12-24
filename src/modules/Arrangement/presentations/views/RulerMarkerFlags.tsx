@@ -4,7 +4,7 @@ import { type timeSignatureMapStore, type transportStore } from '#/modules/Trans
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
-import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
+import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 
 import { type Marker } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';
@@ -92,6 +92,10 @@ export const RulerMarkerFlags = ({
     };
 
     const openFlagMenu = (markerId: string, x: number, y: number, fromKeyboard: boolean): void => {
+        // A long press sends no mouse down, and the menu must not come back to an item.
+        if (!fromKeyboard) {
+            releaseHeaderFocus();
+        }
         model.setActiveId(markerId);
         model.setMenu({ kind: 'marker', x, y, markerId, fromKeyboard });
     };
@@ -229,10 +233,8 @@ export const RulerMarkerFlags = ({
                                     }}
                                     tabIndex={flag.id === tabStopId ? 0 : -1}
                                     aria-label={`${marker.name}, ${describeMarkerPosition(flag.beat, project)}`}
-                                    onBlur={() => model.setFocusedId(null)}
                                     onFocus={() => {
                                         model.setActiveId(flag.id);
-                                        model.setFocusedId(flag.id);
                                         const isOutOfView = flag.poleX + FLAG_REACH_PX < 0 || flag.poleX > viewWidth;
                                         if (isOutOfView) {
                                             reveal(marker.beat);

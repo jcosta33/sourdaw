@@ -74,6 +74,8 @@
     --color-clip-edge: #d8c8b0;
     /* Timeline header: the slot its rows sit in, the track list band, and the well round the arrangement. */
     --color-timeline-header-slot: #060505;
+    /* The ground inside the overview's view frame, one step above the strip. */
+    --color-timeline-overview-view: var(--surface-raised);
     --color-timeline-band-line: rgba(255, 240, 218, 0.12);
     --color-timeline-loop: #d98a45;
     --color-timeline-loop-off: #2b2927;
@@ -498,6 +500,7 @@
     --color-timeline-folder-lane: var(--color-bg-tray);
     --color-clip-edge: #3d322a;
     --color-timeline-header-slot: var(--color-bg-well);
+    --color-timeline-overview-view: var(--surface-base);
     --color-timeline-band-line: rgba(255, 254, 250, 0.5);
     --color-timeline-loop: #a35512;
     --color-timeline-loop-off: #9a9187;

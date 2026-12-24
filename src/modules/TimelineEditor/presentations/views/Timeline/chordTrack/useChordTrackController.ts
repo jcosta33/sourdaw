@@ -13,7 +13,7 @@ import {
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
-import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
+import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 import { useLongPress } from '#/utils/UI/useLongPress';
 
 import { type LanePointerPosition, useLaneDragSession } from '../../../hooks/useLaneDragSession';
@@ -399,6 +399,7 @@ function openChordMenuAt(context: ChordTrackActionContext, request: ChordMenuReq
         return;
     }
     // Only the pointer asks here; a chord's keys open its menu themselves.
+    releaseHeaderFocus();
     const focused = document.activeElement;
     context.menuByPointerRef.current = true;
     context.menuOpenerRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;

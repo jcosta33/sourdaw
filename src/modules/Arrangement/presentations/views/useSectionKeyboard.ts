@@ -46,8 +46,6 @@ export const useSectionKeyboard = ({
     const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
     /** The section whose button, menu or name field has focus. */
     const focusOwnerRef = useRef<string | null>(null);
-    /** The same, for the render, which keeps that section mounted. */
-    const [focusedId, setFocusedId] = useState<string | null>(null);
     /** A section being deleted by pointer, whose focus moves to no neighbour. */
     const unrecoveredRef = useRef<string | null>(null);
     /** The order at the last render, to find the neighbour of a section that has since gone. */
@@ -207,17 +205,14 @@ export const useSectionKeyboard = ({
 
     const holdFocus = (section: ArrangementSection): void => {
         focusOwnerRef.current = section.id;
-        setFocusedId(section.id);
         setActiveId(section.id);
     };
     const releaseFocus = (): void => {
         focusOwnerRef.current = null;
-        setFocusedId(null);
     };
 
     return {
         tabStopId,
-        focusedId,
         releaseFocus,
         announcement,
         focusSection,

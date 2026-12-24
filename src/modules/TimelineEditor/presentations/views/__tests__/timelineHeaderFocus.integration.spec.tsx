@@ -1,0 +1,347 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { TooltipProvider } from '#/components/ui/tooltip';
+import { Container } from '#/infra/di/Container';
+import { createEventBus } from '#/infra/events/createEventBus';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { AdjustmentLayerStrip, ArrangementBar, BeatRulerBar } from '#/modules/Arrangement/presentations/views';
+import {
+    adjustmentLayerStore,
+    clipSelectionStore,
+    defaultTrackState,
+    markerStore,
+    timelineViewStore,
+    trackStore,
+} from '#/modules/Arrangement/stores';
+import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { clearHandlerRegistry, getHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    registerProductionCommandHandlers,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+} from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { chordTrackStore } from '#/modules/MIDI/stores';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { timeSignatureMapStore } from '#/modules/Transport/stores';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import { pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
+import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
+
+import { ClipDummy } from '../../../../Arrangement/__tests__/ClipDummy';
+import { TrackDummy } from '../../../../Arrangement/__tests__/TrackDummy';
+import { ChordTrackLane } from '../Timeline/ChordTrackLane';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
+/** The header rows as the timeline column stacks them, beside a button that is none of their items. */
+const Host = () => {
+    useGlobalKeyboardShortcuts();
+    return (
+        <>
+            <button type="button">A track button</button>
+            <ArrangementBar pixelsPerBeat={10} scrollX={0} />
+            <AdjustmentLayerStrip pixelsPerBeat={10} scrollX={0} />
+            <BeatRulerBar />
+            <ChordTrackLane pixelsPerBeat={10} scrollX={0} viewportWidth={1000} />
+        </>
+    );
+};
+
+const noActionHistoryMetadataPort = {
+    record: () => [],
+    markReverted: () => ({ status: 'unavailable' as const }),
+    clear: () => undefined,
+};
+
+const named = (name: RegExp) => () => screen.getByRole('button', { name });
+const intro = named(/^Intro, bar/);
+const verse = named(/^Verse, bar/);
+const flag = named(/^Drop, bar/);
+const chord = named(/^C chord at beat 4/);
+const region = named(/^Adjustment region, beats 8/);
+const regionEdge = () => screen.getByRole('separator', { name: 'Region end' });
+
+const clipIds = () => trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
+const headerContents = () => ({
+    sections: markerStore.value?.sections.length,
+    markers: markerStore.value?.markers.length,
+    chords: chordTrackStore.value?.events.length,
+    regions: adjustmentLayerStore.value?.layers[0]?.regions.length,
+});
+const AS_SEEDED = { sections: 2, markers: 1, chords: 1, regions: 1 };
+
+async function pressKey(key: string, init: KeyboardEventInit = {}): Promise<void> {
+    await act(async () => {
+        fireEvent.keyDown(document.activeElement!, { key, code: key === ' ' ? 'Space' : key, ...init });
+    });
+}
+
+async function rightClick(target: HTMLElement): Promise<void> {
+    pressWithMouse(target, { button: 2, clientX: 90 });
+    await act(async () => {
+        fireEvent.contextMenu(target, { clientX: 90, clientY: 10 });
+    });
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+}
+
+/** A touch held on an item: no mouse event reaches it before its menu opens. */
+function longPress(target: HTMLElement): void {
+    vi.useFakeTimers();
+    fireEvent.pointerDown(target, { pointerType: 'touch', pointerId: 7, button: 0, clientX: 90, clientY: 10 });
+    act(() => {
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+    });
+    vi.useRealTimers();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+}
+
+describe('the timeline header items against the real shortcut listener and action path', () => {
+    beforeEach(() => {
+        Container.clear();
+        setNotificationEventBus(createEventBus());
+        setArrangementEventBus(createEventBus<Record<string, never>>());
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('timeline header focus integration');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+        timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 10, autoScrollEnabled: true });
+        timeSignatureMapStore.set({ changes: [{ beat: 0, numerator: 4, denominator: 4 }] });
+        markerStore.set({
+            markers: [{ id: 'mk-1', beat: 12, name: 'Drop', color: '' }],
+            sections: [
+                { id: 'sec-1', startBeat: 0, endBeat: 16, name: 'Intro', color: '' },
+                { id: 'sec-2', startBeat: 16, endBeat: 32, name: 'Verse', color: '' },
+            ],
+        });
+        chordTrackStore.set({
+            enabled: false,
+            events: [{ id: 'c1', beat: 4, duration: 4, root: 0, quality: 'major' }],
+        });
+        adjustmentLayerStore.set({
+            layers: [
+                {
+                    id: 'layer-1',
+                    name: 'Lift',
+                    effectType: 'volume',
+                    parameters: [],
+                    affectedTrackIds: [],
+                    insertionIndex: 0,
+                    regions: [{ id: 'r1', startBeat: 8, endBeat: 16, blend: 1, fadeInBeats: 0, fadeOutBeats: 0 }],
+                    enabled: true,
+                    mix: 1,
+                    color: '#336699',
+                },
+            ],
+        });
+        setTrackStoreState({
+            ...structuredClone(defaultTrackState),
+            tracks: [TrackDummy.create({ clips: [ClipDummy.create({ id: 'clip-1' })] })],
+            selectedTrackId: 'track-1',
+        });
+        clipSelectionStore.set({
+            ...clipSelectionStore.value!,
+            selectedClipId: 'clip-1',
+            selectedClipIds: ['clip-1'],
+        });
+        // The seeds reach project truth now, as they would have by the next frame.
+        flushAutomergeStorageWrites();
+        Object.assign(HTMLElement.prototype, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+        Reflect.deleteProperty(HTMLElement.prototype, 'setPointerCapture');
+        Reflect.deleteProperty(HTMLElement.prototype, 'releasePointerCapture');
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        clearHandlerRegistry();
+        setTrackStoreState(structuredClone(defaultTrackState));
+        markerStore.set({ markers: [], sections: [] });
+        chordTrackStore.set({ enabled: false, events: [] });
+        adjustmentLayerStore.set({ layers: [] });
+        timeSignatureMapStore.set({ changes: [] });
+        projectStore.set(structuredClone(defaultProjectStoreState));
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    const renderHeader = () => {
+        render(<Host />, { wrapper: TooltipProvider });
+        return vi.spyOn(getHandlerMap().togglePlayback!, 'execute').mockReturnValue(undefined);
+    };
+
+    const expectTransportAndClips = async (toggled: ReturnType<typeof renderHeader>): Promise<void> => {
+        await pressKey(' ');
+        await expect.poll(() => toggled.mock.calls.length).toBe(1);
+        await pressKey('Delete');
+        await expect.poll(clipIds).toEqual([]);
+        expect(headerContents()).toEqual(AS_SEEDED);
+    };
+
+    const items = [
+        ['the Intro section', intro],
+        ['a marker flag', flag],
+        ['a chord', chord],
+        ['a region', region],
+        ['a region edge', regionEdge],
+    ] as const;
+    const pressed = [
+        ['the Intro section', intro],
+        ['the Verse section', verse],
+        ['a marker flag', flag],
+        ['a chord', chord],
+        ['a region', region],
+    ] as const;
+
+    it.each(
+        items.flatMap(([heldName, held]) =>
+            pressed.map(([targetName, target]) => ({ heldName, held, targetName, target }))
+        )
+    )(
+        'leaves Space and Delete to the transport and the clips: $heldName focused by key, $targetName pressed',
+        async ({ held, target }) => {
+            const toggled = renderHeader();
+            act(() => held().focus());
+
+            pressWithMouse(target(), { clientX: 90 });
+
+            expect(document.body).toHaveFocus();
+            await expectTransportAndClips(toggled);
+        }
+    );
+
+    it.each([
+        ['body', region],
+        ['end edge', regionEdge],
+    ])('leaves Delete to the clips after a region’s %s is middle-pressed', async (_name, target) => {
+        const toggled = renderHeader();
+
+        await act(async () => {
+            pressWithMouse(target(), { button: 1, clientX: 90 });
+        });
+
+        await expectTransportAndClips(toggled);
+    });
+
+    it.each([
+        ['body', region],
+        ['start edge', () => screen.getByRole('separator', { name: 'Region start' })],
+        ['end edge', regionEdge],
+        ['fade-in handle', () => screen.getByRole('slider', { name: 'Fade in' })],
+        ['fade-out handle', () => screen.getByRole('slider', { name: 'Fade out' })],
+    ])('leaves Delete to the clips after a region’s %s is right-clicked', async (_name, target) => {
+        const toggled = renderHeader();
+        await rightClick(target());
+
+        await pressKey('Escape');
+
+        await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+        await expectTransportAndClips(toggled);
+    });
+
+    it('keeps the focus on anything that is not a header item', () => {
+        renderHeader();
+        const other = screen.getByRole('button', { name: 'A track button' });
+        act(() => other.focus());
+
+        for (const [, target] of pressed) {
+            pressWithMouse(target(), { clientX: 90 });
+            expect(other).toHaveFocus();
+        }
+    });
+
+    it.each(pressed)('does not hand the focus back after a right-click menu on %s', async (_name, target) => {
+        const toggled = renderHeader();
+        act(() => flag().focus());
+        await rightClick(target());
+
+        await pressKey('Escape');
+
+        await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+        expect(document.body).toHaveFocus();
+        await expectTransportAndClips(toggled);
+    });
+
+    it.each(pressed)('does not hand the focus back after a long press on %s', async (_name, target) => {
+        const toggled = renderHeader();
+        act(() => regionEdge().focus());
+        longPress(target());
+
+        await pressKey('Escape');
+
+        await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+        expect(document.body).toHaveFocus();
+        await expectTransportAndClips(toggled);
+    });
+
+    it.each(pressed)(
+        'leaves Delete to the clips after %s is pressed beside a menu opened by key',
+        async (_name, target) => {
+            const toggled = renderHeader();
+            act(() => intro().focus());
+            await pressKey('F10', { shiftKey: true });
+            expect(screen.getByRole('menu')).toBeInTheDocument();
+
+            await act(async () => {
+                pressWithMouse(target(), { clientX: 90 });
+            });
+
+            await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+            await expectTransportAndClips(toggled);
+        }
+    );
+
+    it.each(pressed)('closes a menu opened by pointer when %s is pressed', async (_name, target) => {
+        const toggled = renderHeader();
+        await rightClick(intro());
+
+        await act(async () => {
+            pressWithMouse(target(), { clientX: 90 });
+        });
+
+        await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+        await expectTransportAndClips(toggled);
+    });
+
+    it.each([
+        ['a section', intro],
+        ['a marker flag', flag],
+        ['a chord', chord],
+        ['a region', region],
+    ])('returns to %s when Escape closes the menu a key opened on it', async (_name, item) => {
+        renderHeader();
+        act(() => item().focus());
+        await pressKey('F10', { shiftKey: true });
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+
+        await pressKey('Escape');
+
+        await expect.poll(() => screen.queryByRole('menu')).toBeNull();
+        expect(item()).toHaveFocus();
+    });
+});

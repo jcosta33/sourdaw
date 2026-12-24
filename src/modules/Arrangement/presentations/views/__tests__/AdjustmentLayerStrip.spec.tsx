@@ -392,6 +392,63 @@ describe('AdjustmentLayerStrip', () => {
         });
     });
 
+    describe('grips', () => {
+        const grips = () => [
+            screen.getByRole('separator', { name: 'Region start' }),
+            screen.getByRole('separator', { name: 'Region end' }),
+            screen.getByRole('slider', { name: 'Fade in' }),
+            screen.getByRole('slider', { name: 'Fade out' }),
+        ];
+
+        it('are unseen at rest but keep their size and cursor, and show on hover, focus and without hover', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            expect(grips()[0]!.closest('[data-region-id]')).toHaveClass('group/region');
+            for (const grip of grips()) {
+                expect(grip).toHaveClass(
+                    'opacity-0',
+                    'group-hover/region:opacity-100',
+                    'group-focus-within/region:opacity-100',
+                    '[@media(hover:none)]:opacity-100'
+                );
+                expect(grip).not.toHaveClass('opacity-100');
+            }
+            const [start, , fadeIn] = grips();
+            expect(start).toHaveClass('w-1', 'cursor-ew-resize', 'focus-visible:ring-1');
+            expect(fadeIn).toHaveStyle({ width: '8px', height: '8px' });
+            expect(fadeIn).toHaveClass('cursor-col-resize');
+        });
+
+        it.each(['Region start', 'Region end', 'Fade in', 'Fade out'])(
+            'stay shown while %s is dragged, also with the pointer outside the region, until the release',
+            (name) => {
+                mocks.layers = [layerWithRegion()];
+                renderStrip();
+                const role = name.startsWith('Fade') ? 'slider' : 'separator';
+
+                fireEvent.mouseDown(screen.getByRole(role, { name }), { button: 0, clientX: 40 });
+                fireEvent.mouseMove(window, { clientX: 400 });
+                fireEvent.mouseLeave(screen.getByRole(role, { name }).closest('[data-region-id]')!);
+
+                for (const grip of grips()) {
+                    expect(grip).toHaveClass('opacity-100');
+                }
+                fireEvent.mouseUp(window);
+                for (const grip of grips()) {
+                    expect(grip).not.toHaveClass('opacity-100');
+                }
+            }
+        );
+
+        it('leave the name clear of the left one and cut it short of the right one', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            expect(screen.getByText(layerWithRegion().name)).toHaveClass('px-2', 'truncate');
+        });
+    });
+
     describe('layer name', () => {
         const name = () => screen.getByText('EQ Layer');
 
@@ -529,6 +586,25 @@ describe('AdjustmentLayerStrip', () => {
                 expect(control(label)).not.toHaveAttribute('tabindex', '-1');
             }
             expect(control('Remove layer').closest('[role="gridcell"]')).toHaveClass('pointer-events-none', 'right-0');
+        });
+
+        it('lays the keys’ grounds square and touching, with each focus ring inside its own key', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            const cell = control('Remove layer').closest('[role="gridcell"]');
+            expect(cell).toHaveClass('flex', 'top-px', 'right-0');
+            expect(cell?.className).not.toMatch(/\bgap-|\brounded/u);
+            expect(cell?.childElementCount).toBe(3);
+            for (const label of ['Disable layer', 'Affected tracks', 'Remove layer']) {
+                expect(control(label)).toHaveClass(
+                    'h-[18px]',
+                    'w-6',
+                    'bg-timeline-chord-chip',
+                    'focus-visible:ring-inset'
+                );
+                expect(control(label).className).not.toMatch(/\brounded/u);
+            }
         });
 
         it('always shows the off control of a layer that is off, and only that one', () => {

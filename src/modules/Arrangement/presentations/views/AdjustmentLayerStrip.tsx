@@ -22,6 +22,7 @@ import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
+import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 import {
     SIGNAL_TEXT_CLASS,
     SIGNAL_TINT_CLASS,
@@ -125,6 +126,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         null
     );
     const [fadePreview, setFadePreview] = useState<FadePreview | null>(null);
+    /** The region under a live drag, whose grips stay shown wherever the pointer goes. */
+    const [draggedRegionId, setDraggedRegionId] = useState<string | null>(null);
     // The layer row that holds the strip's single tab stop; arrows move it.
     const [focusedLayerId, setFocusedLayerId] = useState<string | null>(null);
     const dragStateRef = useRef<DragState>(null);
@@ -187,16 +190,18 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         region: AdjustmentRegion,
         kind: 'move' | 'resizeStart' | 'resizeEnd'
     ) => {
+        // Before the button check: a right press must not focus the region either.
+        keepFocusOnPress(e);
         if (e.button !== 0) {
             return;
         }
-        e.preventDefault();
         e.stopPropagation();
         const startClientX = e.clientX;
         const origStart = region.startBeat;
         const origEnd = region.endBeat;
 
         dragStateRef.current = { kind, layerId: layer.id, regionId: region.id, startClientX, origStart, origEnd };
+        setDraggedRegionId(region.id);
 
         // Last position computed by handleMove, read synchronously by handleUp.
         // Using a plain closure variable (rather than reading dragPreview state
@@ -247,6 +252,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
                 });
             }
             setDragPreview(null);
+            setDraggedRegionId(null);
         };
 
         dragCleanupRef.current = detachListeners;
@@ -260,10 +266,10 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         region: AdjustmentRegion,
         kind: 'fadeIn' | 'fadeOut'
     ) => {
+        keepFocusOnPress(e);
         if (e.button !== 0) {
             return;
         }
-        e.preventDefault();
         e.stopPropagation();
         const startClientX = e.clientX;
         const regionWidthBeats = Math.max(0.0001, region.endBeat - region.startBeat);
@@ -279,6 +285,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             origFadeOut,
             regionWidthBeats,
         };
+        setDraggedRegionId(region.id);
 
         // Last fade computed by handleMove, read synchronously by handleUp.
         // Using a plain closure variable (rather than reading fadePreview state
@@ -323,6 +330,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
                 });
             }
             setFadePreview(null);
+            setDraggedRegionId(null);
         };
 
         dragCleanupRef.current = detachListeners;
@@ -390,6 +398,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     };
 
     const openRegionMenu = (layer: AdjustmentLayer, region: AdjustmentRegion, point: LongPressPoint) => {
+        // Only the pointer asks here, and a long press sends no mouse down.
+        releaseHeaderFocus();
         setContextMenu({ kind: 'region', x: point.clientX, y: point.clientY, layer, region });
     };
 
@@ -464,6 +474,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
                             laneWidth={stripWidth}
                             dragPreview={dragPreview}
                             fadePreview={fadePreview}
+                            draggedRegionId={draggedRegionId}
                             isTabStop={layer.id === tabStopLayerId}
                             onRowFocus={() => setFocusedLayerId(layer.id)}
                             onLaneClick={handleLaneClick}
@@ -623,6 +634,7 @@ type AdjustmentLayerRowProps = {
     laneWidth: number;
     dragPreview: { regionId: string; startBeat: number; endBeat: number } | null;
     fadePreview: FadePreview | null;
+    draggedRegionId: string | null;
     isTabStop: boolean;
     onRowFocus: () => void;
     onLaneClick: (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => void;
@@ -663,6 +675,7 @@ const AdjustmentLayerRow = ({
     laneWidth,
     dragPreview,
     fadePreview,
+    draggedRegionId,
     isTabStop,
     onRowFocus,
     onLaneClick,
@@ -737,7 +750,8 @@ const AdjustmentLayerRow = ({
             <span
                 aria-hidden="true"
                 className={cn(
-                    'pointer-events-none absolute top-0 truncate px-1 text-[11px] font-medium leading-5',
+                    // Inset by the width of the widest grip at the region's end, on both sides.
+                    'pointer-events-none absolute top-0 truncate px-2 text-[11px] font-medium leading-5',
                     SIGNAL_TEXT_CLASS
                 )}
                 style={{ ...signalColorStyle(layer.color), left: visibleLeft, width: visibleRight - visibleLeft }}
@@ -821,6 +835,7 @@ const AdjustmentLayerRow = ({
                         pixelsPerBeat={pixelsPerBeat}
                         width={width}
                         fadePreview={fadePreview}
+                        isDragged={region.id === draggedRegionId}
                         onContextMenu={(e) => {
                             longPress.settle();
                             onRegionContextMenu(e, layer, region);

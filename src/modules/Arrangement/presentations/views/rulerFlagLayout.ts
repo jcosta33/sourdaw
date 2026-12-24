@@ -48,8 +48,6 @@ type RulerFlagsInput = {
     viewWidth: number;
     /** The flag that last held the keyboard; it is laid out even out of view. */
     activeId: string | null;
-    /** The flag that has focus, which a press on another leaves in place; it stays laid out too. */
-    focusedId: string | null;
     measureText: (text: string, kind: RulerTextKind) => number;
 };
 
@@ -82,7 +80,6 @@ export function getRulerFlags({
     scrollX,
     viewWidth,
     activeId,
-    focusedId,
     measureText,
 }: RulerFlagsInput): { flags: RulerFlag[]; tabStopId: string | null } {
     const placed = placePoles(markers, pixelsPerBeat, scrollX);
@@ -97,7 +94,7 @@ export function getRulerFlags({
 
     for (const [index, entry] of placed.entries()) {
         const { marker, poleX, endsBeat } = entry;
-        if (!isInView(entry) && marker.id !== tabStopId && marker.id !== focusedId) {
+        if (!isInView(entry) && marker.id !== tabStopId) {
             continue;
         }
 

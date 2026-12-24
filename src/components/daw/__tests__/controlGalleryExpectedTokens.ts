@@ -84,6 +84,11 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-clip-edge', darkValue: '#d8c8b0', lightValue: '#3d322a' },
     { name: '--color-timeline-header-slot', darkValue: '#060505', lightValue: 'var(--color-bg-well)' },
     {
+        name: '--color-timeline-overview-view',
+        darkValue: 'var(--surface-raised)',
+        lightValue: 'var(--surface-base)',
+    },
+    {
         name: '--color-timeline-band-line',
         darkValue: 'rgba(255, 240, 218, 0.12)',
         lightValue: 'rgba(255, 254, 250, 0.5)',

@@ -37,6 +37,11 @@ describe.each(THEMES)('the overview frame in the %s theme', (theme) => {
         expect(contrastRatio(insideColor, '#000000')).toBeGreaterThan(contrastRatio(groundColor, '#000000'));
     });
 
+    it('fills the frame with the theme’s own step above the strip', () => {
+        expect(frame.ground).toBe('--color-timeline-overview-view');
+        expect(insideColor).toBe(readThemeToken(theme, theme === 'dark' ? '--surface-raised' : '--surface-base'));
+    });
+
     it('rests on a quieter line than it shows under the pointer', () => {
         expect(contrastRatio(readThemeToken(theme, frame.rest), groundColor)).toBeLessThan(
             contrastRatio(readThemeToken(theme, frame.bright), groundColor)

@@ -538,18 +538,19 @@ describe('section bar against the real shortcut listener and action path', () =>
             expect(section('Chorus')).not.toHaveFocus();
         });
 
-        it('keeps the focused section mounted when another is pressed and it scrolls away', () => {
+        it('releases the focused section, which then leaves with the view, when another is pressed', () => {
             vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
             render(<Host />);
             const intro = focusSection('Intro');
             pressWithMouse(section('Verse'), { clientX: 200 });
+            expect(document.body).toHaveFocus();
 
             act(() => {
                 timelineViewStore.set({ ...timelineViewStore.value!, scrollX: 5000 });
             });
 
-            expect(section('Intro')).toBe(intro);
-            expect(intro).toHaveFocus();
+            expect(intro).not.toBeInTheDocument();
+            expect(section('Verse')).toHaveAttribute('tabindex', '0');
         });
     });
 });

@@ -241,18 +241,19 @@ describe('marker flags against the real shortcut listener and action path', () =
             expect(flag('Intro')).not.toHaveFocus();
         });
 
-        it('keeps the focused flag mounted when another is pressed and it scrolls away', () => {
+        it('releases the focused flag, which then leaves with the view, when another is pressed', () => {
             vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300);
             render(<Host />);
             const intro = focusFlag('Intro');
             pressWithMouse(flag('Verse'), { clientX: 230 });
+            expect(document.body).toHaveFocus();
 
             act(() => {
                 timelineViewStore.set({ ...timelineViewStore.value!, scrollX: 5000 });
             });
 
-            expect(flag('Intro')).toBe(intro);
-            expect(intro).toHaveFocus();
+            expect(intro).not.toBeInTheDocument();
+            expect(flag('Verse')).toHaveAttribute('tabindex', '0');
         });
     });
 

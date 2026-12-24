@@ -4,7 +4,7 @@ import { useStore } from '#/infra/store/useStore';
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector, defaultTransportState } from '#/modules/Transport/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
-import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
+import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
@@ -72,6 +72,10 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     }
 
     const openSectionMenu = (sectionId: string, x: number, y: number, fromKeyboard = false): void => {
+        // A long press sends no mouse down, and the menu must not come back to an item.
+        if (!fromKeyboard) {
+            releaseHeaderFocus();
+        }
         setMenu({ kind: 'section', x, y, sectionId, fromKeyboard });
     };
     const startRename = (sectionId: string, fromKeyboard: boolean): void => {
@@ -195,12 +199,9 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                         const left = startBeat * pixelsPerBeat - scrollX;
                         const width = (endBeat - startBeat) * pixelsPerBeat;
 
-                        // Cull sections outside the bar. The tab stop, the focused section and the
-                        // one being named stay mounted.
-                        const isKept =
-                            section.id === keyboard.tabStopId ||
-                            section.id === keyboard.focusedId ||
-                            section.id === editingId;
+                        // Cull sections outside the bar. The tab stop, which is also the focused
+                        // section, and the one being named stay mounted.
+                        const isKept = section.id === keyboard.tabStopId || section.id === editingId;
                         if (!isKept && (left + width < 0 || left > viewWidth)) {
                             return null;
                         }

@@ -27,7 +27,6 @@ const layOut = (input: Layout) =>
         scrollX: 0,
         viewWidth: 640,
         activeId: null,
-        focusedId: null,
         measureText,
         ...input,
     });

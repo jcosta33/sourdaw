@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
 import { Row } from '#/components/layout';
+import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { type ArrangementSection } from '../../models/Marker';
@@ -66,6 +67,7 @@ export const SectionBarItem = ({
                 type="button"
                 className="absolute inset-0 flex cursor-[inherit] items-start border-0 bg-transparent p-0 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus/70"
                 {...buttonProps}
+                {...HEADER_ITEM_PROPS}
             >
                 <span className="min-w-0 truncate px-[7px] pt-px text-[11px] font-medium leading-[17px]">
                     {section.name}

@@ -34,7 +34,8 @@ const LayerKey = ({ label, alwaysShown = false, className, onPress, children }: 
                 size="bare"
                 type="button"
                 className={cn(
-                    'flex h-[18px] w-6 items-center justify-center rounded-[2px] bg-timeline-chord-chip text-text-secondary hover:text-text-primary',
+                    // The ring is drawn inside: the row clips at its edge and the next key would cover it.
+                    'flex h-[18px] w-6 items-center justify-center bg-timeline-chord-chip text-text-secondary hover:text-text-primary focus-visible:ring-inset',
                     alwaysShown ? 'pointer-events-auto' : REVEALED_BY_ROW_CLASS,
                     className
                 )}
@@ -65,11 +66,7 @@ export const AdjustmentLayerControls = ({
     onOpenAffectedTracks,
     onRemoveLayer,
 }: AdjustmentLayerControlsProps): ReactElement => (
-    <div
-        role="gridcell"
-        data-layer-controls=""
-        className="pointer-events-none absolute right-0 top-px z-10 flex gap-px"
-    >
+    <div role="gridcell" data-layer-controls="" className="pointer-events-none absolute right-0 top-px z-10 flex">
         <LayerKey
             label={enabled ? 'Disable layer' : 'Enable layer'}
             // A layer that is off says so at rest.

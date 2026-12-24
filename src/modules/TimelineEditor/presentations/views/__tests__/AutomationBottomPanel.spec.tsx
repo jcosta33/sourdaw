@@ -5,6 +5,7 @@ import { scrollTimelineViewportHorizontallyFromWheel } from '#/modules/Arrangeme
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type Track } from '../../../models/TrackViewTypes';
+import { ArrangeFrame } from '../ArrangeView/ArrangeFrame';
 import { AutomationBottomPanel } from '../AutomationBottomPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -323,6 +324,39 @@ describe('AutomationBottomPanel', () => {
         } finally {
             width.mockRestore();
         }
+    });
+
+    describe('beat 1 under the arrangement’s frame', () => {
+        const framePadding = () => {
+            const { container, unmount } = render(<ArrangeFrame>{null}</ArrangeFrame>);
+            const padding = Number.parseFloat((container.firstElementChild as HTMLElement).style.paddingLeft);
+            unmount();
+            return padding;
+        };
+
+        const renderPanel = (trackListOpen: boolean) => {
+            mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+            mocks.workspaceStore.value = { trackListOpen, trackListWidth: 200 };
+            render(<AutomationBottomPanel />);
+            return screen.getByTestId('beat-ruler');
+        };
+
+        it('starts the ruler and lanes past the track list and the frame', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(true);
+
+            expect(padding).toBeGreaterThan(0);
+            expect(ruler.closest('.grid')).toHaveStyle({
+                gridTemplateColumns: `${200 + padding}px minmax(0,1fr)`,
+            });
+        });
+
+        it('keeps the frame’s inset with the track list closed', () => {
+            const padding = framePadding();
+            const ruler = renderPanel(false);
+
+            expect(ruler.parentElement).toHaveStyle({ paddingLeft: `${padding}px` });
+        });
     });
 
     it('lets the full track name wrap in its own header row', () => {

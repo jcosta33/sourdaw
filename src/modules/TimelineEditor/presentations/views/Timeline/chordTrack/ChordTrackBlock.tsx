@@ -4,6 +4,7 @@ import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
+import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { fitChordLabel, getChordDisplayName, measureChordLabel } from './chordLabel';
@@ -74,6 +75,7 @@ const ChordTrackBlock = ({
             aria-haspopup="menu"
             aria-label={`${formatChordName(event)} chord at beat ${String(event.beat)}`}
             data-chord-event-id={event.id}
+            {...HEADER_ITEM_PROPS}
             onKeyDown={(keyboardEvent) => onKeyDown(keyboardEvent, event)}
             onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
             title={`${getChordDisplayName(rootName, event.quality)} — ${event.duration} beats`}
