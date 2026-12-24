@@ -1047,7 +1047,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     >
                         <div
                             className={`h-full rounded-full transition-all duration-300 ease-out ${
-                                progress === 100 ? 'bg-state-success' : 'bg-brass-top'
+                                progress === 100 ? 'bg-state-success' : 'bg-lit'
                             }`}
                             style={{ width: `${progress}%` }}
                         />
