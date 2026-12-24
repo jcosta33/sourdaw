@@ -7,21 +7,35 @@ type FaderGrab = {
     onVolume: (volume: number) => void;
 };
 
+type ActiveDrag = {
+    pointerId: number;
+    release: () => void;
+};
+
 export type StartFaderDrag = (event: ReactPointerEvent<HTMLElement>, grab: FaderGrab) => void;
 
-/** One drag at a time for a set of faders: a new press, or the set leaving the screen, ends the last. */
+/**
+ * One drag at a time for a set of faders, owned by the pointer that started it. That pointer pressing
+ * again, the window losing focus or the set leaving the screen ends it.
+ */
 export function useFaderDrag(): StartFaderDrag {
-    const activeDragCleanupRef = useRef<(() => void) | null>(null);
+    const activeDragRef = useRef<ActiveDrag | null>(null);
 
     useEffect(
         () => () => {
-            activeDragCleanupRef.current?.();
+            activeDragRef.current?.release();
         },
         []
     );
 
     return (event, { volume, onVolume }) => {
-        activeDragCleanupRef.current?.();
+        const { pointerId } = event;
+        const heldByAnother = activeDragRef.current !== null && activeDragRef.current.pointerId !== pointerId;
+        if (event.button !== 0 || heldByAnother) {
+            return;
+        }
+        activeDragRef.current?.release();
+
         const fader = event.currentTarget;
         // The cap is the fader's only child, so a press on anything but the fader itself took hold of the cap.
         const tookCap = event.target !== fader;
@@ -34,20 +48,27 @@ export function useFaderDrag(): StartFaderDrag {
             follow(event.clientY);
         }
 
-        const onMove = (move: PointerEvent) => follow(move.clientY);
-        const release = () => {
-            document.removeEventListener('pointermove', onMove);
-            document.removeEventListener('pointerup', release);
-            document.removeEventListener('pointercancel', release);
-            window.removeEventListener('blur', release);
-            if (activeDragCleanupRef.current === release) {
-                activeDragCleanupRef.current = null;
+        const onMove = (move: PointerEvent) => {
+            if (move.pointerId === pointerId) {
+                follow(move.clientY);
             }
         };
-        activeDragCleanupRef.current = release;
+        const onEnd = (end: PointerEvent) => {
+            if (end.pointerId === pointerId) {
+                release();
+            }
+        };
+        const release = () => {
+            document.removeEventListener('pointermove', onMove);
+            document.removeEventListener('pointerup', onEnd);
+            document.removeEventListener('pointercancel', onEnd);
+            window.removeEventListener('blur', release);
+            activeDragRef.current = null;
+        };
+        activeDragRef.current = { pointerId, release };
         document.addEventListener('pointermove', onMove);
-        document.addEventListener('pointerup', release);
-        document.addEventListener('pointercancel', release);
+        document.addEventListener('pointerup', onEnd);
+        document.addEventListener('pointercancel', onEnd);
         window.addEventListener('blur', release);
     };
 }

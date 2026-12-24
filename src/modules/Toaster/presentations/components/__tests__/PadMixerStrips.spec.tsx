@@ -202,6 +202,57 @@ describe('dragging a Toaster mixer fader', () => {
         expect(onPadParam).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['middle', 1],
+        ['right', 2],
+    ])('takes nothing from a press of the %s button', (_which, button) => {
+        const { onPadParam, fader } = mount();
+
+        fireEvent.pointerDown(fader, { button, clientY: 210 });
+        fireEvent.pointerMove(document, { clientY: 160 });
+
+        expect(onPadParam).not.toHaveBeenCalled();
+    });
+
+    it('carries on through a right press during a drag', () => {
+        const { onPadParam, fader } = mount();
+        fireEvent.pointerDown(fader, { pointerId: 1, clientY: 210 });
+        onPadParam.mockClear();
+
+        fireEvent.pointerDown(fader, { pointerId: 1, button: 2, clientY: 310 });
+        fireEvent.pointerMove(document, { pointerId: 1, clientY: 160 });
+
+        expect(onPadParam.mock.calls).toEqual([[0, 'volume', 0.75]]);
+    });
+
+    it('takes nothing from a second finger while the first is dragging', () => {
+        const { onPadParam, fader } = mount();
+        const other = placeFader('P1');
+        fireEvent.pointerDown(fader, { pointerId: 1, clientY: 210 });
+        onPadParam.mockClear();
+
+        fireEvent.pointerDown(other, { pointerId: 2, clientY: 310 });
+        fireEvent.pointerMove(document, { pointerId: 2, clientY: 110 });
+        expect(onPadParam).not.toHaveBeenCalled();
+
+        fireEvent.pointerMove(document, { pointerId: 1, clientY: 160 });
+        expect(onPadParam.mock.calls).toEqual([[0, 'volume', 0.75]]);
+    });
+
+    it.each([
+        ['lifting', () => fireEvent.pointerUp(document, { pointerId: 2 })],
+        ['being cancelled', () => fireEvent.pointerCancel(document, { pointerId: 2 })],
+    ])('is not ended by another pointer %s', (_how, end) => {
+        const { onPadParam, fader } = mount();
+        fireEvent.pointerDown(fader, { pointerId: 1, clientY: 210 });
+        onPadParam.mockClear();
+
+        end();
+        fireEvent.pointerMove(document, { pointerId: 1, clientY: 160 });
+
+        expect(onPadParam.mock.calls).toEqual([[0, 'volume', 0.75]]);
+    });
+
     it('ends when another fader is taken, though no release was seen', () => {
         const { onPadParam, fader } = mount();
         const other = placeFader('P1');
