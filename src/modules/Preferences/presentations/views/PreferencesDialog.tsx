@@ -112,6 +112,8 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                     className={cn(
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
                                         FOCUS_ROW_CLASS_NAME,
+                                        // Button's own classes hide the outline, so the row's has to be turned back on.
+                                        'focus-visible:ring-0 focus-visible:outline-solid',
                                         section === item.id ? PAGE_TAB_CLASS_NAMES.selected : PAGE_TAB_CLASS_NAMES.idle
                                     )}
                                     onClick={() => setSection(item.id)}
