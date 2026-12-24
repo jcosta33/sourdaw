@@ -43,10 +43,11 @@ export const GlutenTypeCards = ({
                             'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                             active
                                 ? PICK_ONE_ROW_CLASS_NAMES.selected
-                                : cn(PICK_ONE_ROW_CLASS_NAMES.idle, 'hover:bg-choice-fill-hover hover:text-choice')
+                                : cn(PICK_ONE_ROW_CLASS_NAMES.idle, 'group hover:bg-choice-fill-hover')
                         )}
                     >
-                        <span className="text-sm leading-[18px] font-[450]">{meta.label}</span>
+                        {/* Hover brightens the name alone, so a description never outshines the chosen card's. */}
+                        <span className="text-sm leading-[18px] font-[450] group-hover:text-choice">{meta.label}</span>
                         <span
                             id={descriptionId}
                             className={cn('text-[11px] leading-[14px]', active && 'text-text-secondary')}
