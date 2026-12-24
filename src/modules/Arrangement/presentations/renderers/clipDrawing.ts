@@ -47,7 +47,6 @@ import {
     noteEdgePixels,
     PITCH_LINE_CSS_PX,
     showsClipName,
-    MAX_WAVEFORM_BINS,
     outlineInset,
     OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
@@ -74,6 +73,9 @@ import {
     forEachBodySegment,
 } from './timelineRows';
 import { type ClipInk, readTimelinePalette, type TimelinePalette } from './timelinePalette';
+
+/** Canvas builds and fills one path of all a waveform's bins, so its cost grows with them. */
+const CANVAS_MAX_WAVEFORM_BINS = 600;
 
 type BodyGradients = WeakMap<ClipInk, Map<number, CanvasGradient>>;
 
@@ -644,7 +646,7 @@ const drawWaveformPeaks = (
         model,
         sampleRate: buffer.sampleRate,
         bufferLength: buffer.length,
-        maxBins: MAX_WAVEFORM_BINS,
+        maxBins: CANVAS_MAX_WAVEFORM_BINS,
     });
     if (occurrences.length === 0) {
         return;
