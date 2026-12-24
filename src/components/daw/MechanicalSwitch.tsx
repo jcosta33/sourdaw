@@ -57,7 +57,7 @@ export function MechanicalSwitch({
                 aria-checked={checked}
                 onClick={() => onChange(!checked)}
                 className={cn(
-                    'relative overflow-hidden rounded-md bg-switch-floor shadow-recess',
+                    'relative overflow-hidden rounded-md daw-recess bg-switch-floor',
                     // Painted before the cap, so the cap covers it until it has moved up.
                     checked && ['before:absolute before:size-1 before:rounded-full before:daw-bulb', bulb],
                     // Forced colours drop the recess. An outline of its own leaves the focus outline free.

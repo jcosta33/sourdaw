@@ -121,7 +121,7 @@ describe('the lamp and the line', () => {
         render(element());
         const track = screen.getByRole('switch', { checked: true });
 
-        expect(track).toHaveClass('before:daw-bulb', 'bg-switch-floor');
+        expect(track).toHaveClass('before:daw-bulb', 'daw-recess', 'bg-switch-floor');
         expect(track).not.toHaveClass('daw-key-on');
         // The cap is the slider's, whose line is measured above against every shade of it.
         expect(track.querySelector('.daw-cap')).not.toBeNull();

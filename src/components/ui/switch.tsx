@@ -22,7 +22,7 @@ export function Switch({ checked, onCheckedChange, ...props }: SwitchProps): Rea
             role="switch"
             aria-checked={checked}
             className={cn(
-                'relative h-5 w-9 rounded-full bg-switch-floor shadow-recess',
+                'relative h-5 w-9 rounded-full daw-recess bg-switch-floor',
                 // Painted before the cap, so the cap covers it until it has slid away.
                 checked &&
                     'before:absolute before:top-2 before:left-[7px] before:size-1 before:rounded-full before:daw-bulb',
