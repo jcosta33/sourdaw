@@ -59,7 +59,7 @@ const CLIP_SOURCE_PROPERTY = '--timeline-clip-source';
 export type TimelinePalette = Record<TokenName, TimelineInk> & {
     clipInk: (color: string, variant: ClipInkVariant) => ClipInk;
     /** Clip name ink; muting a clip or its track fades the name. */
-    clipNameInk: (clipMuted: boolean, trackMuted: boolean) => TimelineInk;
+    clipNameInk: (muted: boolean) => TimelineInk;
 };
 
 const BODY_WEIGHTS: Record<ClipInkVariant, { top: number; bottom: number; chroma: number }> = {
@@ -70,8 +70,8 @@ const BODY_WEIGHTS: Record<ClipInkVariant, { top: number; bottom: number; chroma
 };
 const EDGE_WEIGHT = 0.7;
 const CONTENT_WEIGHT = 0.52;
-const MUTED_CLIP_NAME_ALPHA = 0.6;
-const MUTED_TRACK_ALPHA = 0.6;
+// 4.5:1 on a muted body over the light theme's lane needs 0.71.
+const MUTED_CLIP_NAME_ALPHA = 0.75;
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const NAME_CONTRAST = 4.5;
@@ -186,7 +186,7 @@ function createClipInkCache(tokens: Record<TokenName, TimelineInk>, liftsColour:
             ? clampRgba(parseCssColor(liftSignalColor(color)) ?? UNPARSABLE_CLIP_COLOUR)
             : (parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR);
         const source = scaleChroma(parsed, weights.chroma);
-        const body = liftsColour ? source : bodySource(source, weights, tokens);
+        const body = bodySource(source, weights, tokens);
         const bodyTop = inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba));
         const bodyBottom = inkOf(mixOklab(body, weights.bottom, tokens.bodyBottomGround.rgba));
         const mixed = mixOklab(source, CONTENT_WEIGHT, tokens.noteGround.rgba);
@@ -213,24 +213,12 @@ function createPalette(values: readonly string[], clipSource: string): TimelineP
         TimelineInk
     >;
     const [red, green, blue] = tokens.clipName.rgba;
-    const faded = (alpha: number): TimelineInk => inkOf([red, green, blue, alpha]);
-    const nameInks = {
-        rest: tokens.clipName,
-        clipMuted: faded(MUTED_CLIP_NAME_ALPHA),
-        trackMuted: faded(MUTED_TRACK_ALPHA),
-        bothMuted: faded(MUTED_CLIP_NAME_ALPHA * MUTED_TRACK_ALPHA),
-    };
+    const mutedName = inkOf([red, green, blue, MUTED_CLIP_NAME_ALPHA]);
     return {
         ...tokens,
         clipInk: createClipInkCache(tokens, clipSource === 'lifted'),
-        clipNameInk(clipMuted, trackMuted) {
-            if (clipMuted && trackMuted) {
-                return nameInks.bothMuted;
-            }
-            if (clipMuted) {
-                return nameInks.clipMuted;
-            }
-            return trackMuted ? nameInks.trackMuted : nameInks.rest;
+        clipNameInk(muted) {
+            return muted ? mutedName : tokens.clipName;
         },
     };
 }

@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
@@ -8,32 +5,15 @@ import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { clampRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '#/utils/UI/signalInk';
 
-import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
+import {
+    applyShippedTheme as applyTheme,
+    applyTimelineTestTokens,
+    removeShippedTheme,
+    removeTimelineTestTokens,
+} from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
-
-const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    ''
-);
-
-function declarationsOf(selector: string): [string, string][] {
-    const start = tokenSource.indexOf(`${selector} {`);
-    const block = tokenSource.slice(start, tokenSource.indexOf('\n}', start));
-    return [...block.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((match) => [match[1]!, match[2]!.trim()]);
-}
-
-const applied = new Set<string>();
-
-function applyTheme(theme: 'dark' | 'light'): void {
-    const declarations = [...declarationsOf('@theme'), ...(theme === 'light' ? declarationsOf(':root.light') : [])];
-    for (const [property, value] of declarations) {
-        document.documentElement.style.setProperty(property, value);
-        applied.add(property);
-    }
-    resetResolvedTokenCache();
-}
 
 function luminance([red, green, blue]: Rgba): number {
     const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
@@ -71,10 +51,7 @@ const EXTREME_COLOURS = ['#ffffff', '#000000', '#ffff00', '#0000ff'];
 const HUE_SWEEP = Array.from({ length: 72 }, (_unused, index) => `oklch(0.6 0.15 ${index * 5})`);
 
 afterEach(() => {
-    for (const property of applied) {
-        document.documentElement.style.removeProperty(property);
-    }
-    applied.clear();
+    removeShippedTheme();
     removeTimelineTestTokens();
 });
 
@@ -241,9 +218,6 @@ describe('the playhead glow on light paper', () => {
 
 describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (theme) => {
     const ALL_COLOURS = [...STOCK_COLOURS, ...EXTREME_COLOURS];
-    // In the light theme the body mixed from white or pure yellow stays under 5 from the pale lane.
-    const APART_FROM_LANE =
-        theme === 'light' ? ALL_COLOURS.filter((color) => color !== '#ffffff' && color !== '#ffff00') : ALL_COLOURS;
     const VARIANTS = ['rest', 'selected'] as const;
 
     it.each([...ALL_COLOURS, ...HUE_SWEEP])('keeps the name readable on a %s clip, at rest and selected', (color) => {
@@ -269,7 +243,7 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
         }
     });
 
-    it.each(APART_FROM_LANE)('sets a %s clip apart from the lane', (color) => {
+    it.each(ALL_COLOURS)('sets a %s clip apart from the lane', (color) => {
         applyTheme(theme);
         const palette = readTimelinePalette();
 

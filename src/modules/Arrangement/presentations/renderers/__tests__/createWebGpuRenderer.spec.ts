@@ -2633,16 +2633,14 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(handles.setBindGroup).toHaveBeenCalled();
     });
 
-    it('fades a clip on a muted track and keeps it apart from a muted clip', async () => {
+    it('gives a muted clip and a clip on a muted track the same muted look', async () => {
         const muted = { ...clip_at('muted', 4, 8), muted: true };
         const track = { ...track_of('t', 0, [clip_at('plain', 0, 4), muted]), muted: true };
 
         const { rects } = await render([track], 48);
 
         const edge = readTimelinePalette().clipInk('#336699', 'muted').edge.rgba;
-        const plain = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
-        expect(rects_in(rects, plain)[0]!.alpha).toBeCloseTo(0.6);
-        expect(rects_in(rects, edge)[0]!.alpha).toBeCloseTo(0.6 * 0.38);
+        expect(rects_in(rects, edge).map((rect) => Math.round(rect.alpha * 100) / 100)).toEqual([0.38, 0.38]);
     });
 
     it('dashes a ghost and a linked clip in their own inks', async () => {
@@ -3506,7 +3504,7 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
         const { inks } = await frame([{ ...one_clip_track(0, 40, clip), muted: true }]);
 
-        const ink = readTimelinePalette().clipNameInk(false, true).css;
+        const ink = readTimelinePalette().clipNameInk(true).css;
         expect(inks).toContainEqual({ text: 'Generating...', color: ink });
     });
 

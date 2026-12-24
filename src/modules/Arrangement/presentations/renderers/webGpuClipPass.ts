@@ -15,13 +15,13 @@ import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './au
 import {
     CLIP_CORNER_RADIUS_CSS_PX,
     CLIP_CONTENT_SIDE_INSET_CSS_PX,
-    clipAlpha,
-    clipBodyAlpha,
     clipBodySpan,
     clipColor,
     clipContent,
     clipCornerInset,
     clipDisplayName,
+    clipFade,
+    type ClipFade,
     clipInkVariant,
     FADE_WEDGE_ALPHA,
     fadeInEndY,
@@ -487,7 +487,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         ink: ClipInk,
         trackTop: number,
         trackHeight: number,
-        alpha: number,
+        fade: ClipFade,
         { used, allowed }: ContentPlan
     ): void {
         const buffer =
@@ -509,11 +509,11 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             batch.limitTo(Math.min(limit, start + allowed[kind] - used[kind]));
         }
         if (content === 'notes') {
-            drawMidiNotes(clip, box, ink, trackTop, trackHeight, alpha);
+            drawMidiNotes(clip, box, ink, trackTop, trackHeight, 1);
         } else if (buffer && clip.audioBufferId) {
-            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, alpha);
+            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, fade.content);
         } else {
-            drawHintBars(box, ink, trackTop, trackHeight, alpha);
+            drawHintBars(box, ink, trackTop, trackHeight, fade.content);
         }
         used[kind] += batch.count - start;
         if (allowed) {
@@ -527,10 +527,11 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         ink: ClipInk,
         trackTop: number,
         trackHeight: number,
-        alpha: number,
+        fade: ClipFade,
         content: ContentPlan
     ): void {
-        drawGivableContent(clip, box, ink, trackTop, trackHeight, alpha, content);
+        drawGivableContent(clip, box, ink, trackTop, trackHeight, fade, content);
+        const alpha = fade.content;
 
         if (clip.loopEnabled) {
             drawLoopMarks(clip, box, ink, alpha);
@@ -609,8 +610,9 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         const covers = stacking && stacking.covers.length > 0 ? stacking.covers : null;
         const nameRoom = clipNameRoom(clip, stacking, model, dpr, CLIP_LABEL_INSET_CSS_PX);
         const isSelected = clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
-        const ink = palette.clipInk(clipColor(clip, trackColor), clipInkVariant(clip.muted, isSelected));
-        const alpha = clipAlpha(trackMuted);
+        const muted = clip.muted || trackMuted;
+        const ink = palette.clipInk(clipColor(clip, trackColor), clipInkVariant(muted, isSelected));
+        const fade = clipFade(muted, clip.isGhost ?? false);
         const inset = outlineInset(isSelected, (box.right - box.left) / dpr, (box.bottom - box.top) / dpr);
         const outline = (color: ClipInk['edge'], dashCss: number, gapCss: number, shift = 0): void => {
             if (inset === null) {
@@ -618,40 +620,32 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             }
             const by = inset * dpr;
             const dashBox = { left: left + by, right: right - by, top: box.top + by, bottom: box.bottom - by };
-            dashedOutline(dashBox, color, dashCss, gapCss, alpha, shift);
+            dashedOutline(dashBox, color, dashCss, gapCss, 1, shift);
         };
 
         if (clip.generating) {
-            const pulse = generatingBodyAlpha(now) * alpha;
+            const pulse = generatingBodyAlpha(now);
             bodyBand(box, covers, 0, box.bottom - box.top, ink.edge.rgba, ink.edge.rgba, pulse);
             outline(ink.edge, 4, 4, (now / 1000) * 20 * dpr);
             if (isSelected) {
-                drawSelection(box, alpha);
+                drawSelection(box, 1);
             }
-            const nameInk = palette.clipNameInk(false, trackMuted).css;
+            const nameInk = palette.clipNameInk(muted).css;
             addName('Generating...', WEBGPU_GENERATING_LABEL_FONT, nameInk, box, nameRoom, trackTop);
             return;
         }
 
-        drawBody(box, covers, ink, alpha * clipBodyAlpha(clip));
-        const contentAlpha = alpha * (clip.isGhost ? 0.6 : 1);
-        drawContent(clip, box, ink, trackTop, trackHeight, contentAlpha, content);
+        drawBody(box, covers, ink, fade.body);
+        drawContent(clip, box, ink, trackTop, trackHeight, fade, content);
         if (clip.isGhost) {
             outline(palette.ghost, 4, 3);
         } else if (clip.isLinkedInstance) {
             outline(palette.linked, 3, 2);
         }
         if (isSelected) {
-            drawSelection(box, alpha);
+            drawSelection(box, 1);
         }
-        addName(
-            clipDisplayName(clip),
-            WEBGPU_LABEL_FONT,
-            palette.clipNameInk(clip.muted, trackMuted).css,
-            box,
-            nameRoom,
-            trackTop
-        );
+        addName(clipDisplayName(clip), WEBGPU_LABEL_FONT, palette.clipNameInk(muted).css, box, nameRoom, trackTop);
     }
 
     return { drawClip };

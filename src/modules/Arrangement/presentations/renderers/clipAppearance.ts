@@ -23,9 +23,16 @@ export const MIN_SEAM_SPACING_CSS_PX = 4;
 export const SEAM_DASH_CSS_PX = 3;
 const SOLID_SEAM_SPACING_CSS_PX = 16;
 
-const MUTED_CLIP_BODY_ALPHA = 0.38;
-const GHOST_BODY_ALPHA = 0.4;
-const MUTED_TRACK_ALPHA = 0.6;
+/**
+ * How far a clip's body, and its waveform, bars, fades and loop marks, are faded over the lane.
+ * Notes and outlines never are: a merged run of notes is already drawn see-through.
+ */
+export type ClipFade = { body: number; content: number };
+
+const PLAYING_FADE: ClipFade = { body: 1, content: 1 };
+// The content cannot go under 0.75 and keep a waveform at 3:1 on the light theme.
+const MUTED_FADE: ClipFade = { body: 0.38, content: 0.8 };
+const GHOST_FADE: ClipFade = { body: 0.4, content: 0.8 };
 const MAX_HINT_BARS = 80;
 /** The note area of the shortest track row; a shorter lane has none to speak of. */
 const MIN_WAVEFORM_AREA_CSS_PX = 6;
@@ -58,17 +65,12 @@ export function clipInkVariant(muted: boolean, selected: boolean): ClipInkVarian
     return selected ? 'selected' : 'rest';
 }
 
-/** Alpha of everything in the clip, which a muted track lowers. */
-export function clipAlpha(trackMuted: boolean): number {
-    return trackMuted ? MUTED_TRACK_ALPHA : 1;
-}
-
-/** Alpha of the clip body relative to the rest of the clip. */
-export function clipBodyAlpha(clip: ClipRenderModel): number {
-    if (clip.muted) {
-        return MUTED_CLIP_BODY_ALPHA;
+/** `muted` covers the clip's own mute and its track's, which look the same and do not add up. */
+export function clipFade(muted: boolean, ghost: boolean): ClipFade {
+    if (muted) {
+        return MUTED_FADE;
     }
-    return clip.isGhost ? GHOST_BODY_ALPHA : 1;
+    return ghost ? GHOST_FADE : PLAYING_FADE;
 }
 
 export function clipDisplayName(clip: ClipRenderModel): string {

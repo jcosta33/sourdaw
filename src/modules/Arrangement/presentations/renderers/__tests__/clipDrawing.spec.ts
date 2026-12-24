@@ -1017,7 +1017,7 @@ describe('drawClip outlines and names', () => {
     it.each([
         { kind: { muted: true }, trackMuted: false, alpha: 0.38 },
         { kind: { isGhost: true }, trackMuted: false, alpha: 0.4 },
-        { kind: {}, trackMuted: true, alpha: 0.6 },
+        { kind: {}, trackMuted: true, alpha: 0.38 },
     ])('lays the top line of a see-through clip once, at $alpha', ({ kind, trackMuted, alpha }) => {
         const { ctx } = recording_ctx();
 
@@ -1091,7 +1091,7 @@ describe('drawClip outlines and names', () => {
 
         drawClip(ctx, clip_of({ generating: true }), create_test_model(), 0, 40, true);
 
-        const ink = readTimelinePalette().clipNameInk(false, true).css;
+        const ink = readTimelinePalette().clipNameInk(true).css;
         expect(texts).toEqual([{ text: 'Generating...', color: ink, alpha: 1 }]);
     });
 });

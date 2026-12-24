@@ -19,13 +19,12 @@ import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './au
 import {
     CLIP_CORNER_RADIUS_CSS_PX,
     CLIP_CONTENT_SIDE_INSET_CSS_PX,
-    clipAlpha,
-    clipBodyAlpha,
     clipBodySpan,
     clipColor,
     clipContent,
     clipCornerInset,
     clipDisplayName,
+    clipFade,
     clipInkVariant,
     FADE_WEDGE_ALPHA,
     fadeInEndY,
@@ -199,8 +198,9 @@ export const drawClip = (
     const { top: clipY, height: clipH } = clipBodySpan(trackY, trackHeight, 1);
     const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
     const palette = readTimelinePalette();
-    const ink = palette.clipInk(clipColor(clip, ''), clipInkVariant(clip.muted, isSelected));
-    const alpha = clipAlpha(trackMuted);
+    const muted = clip.muted || trackMuted;
+    const ink = palette.clipInk(clipColor(clip, ''), clipInkVariant(muted, isSelected));
+    const fade = clipFade(muted, clip.isGhost ?? false);
     const inset = outlineInset(isSelected, w, clipH);
     const drawDashes = (color: string, dash: number[]): void => {
         if (inset === null) {
@@ -216,7 +216,7 @@ export const drawClip = (
     };
 
     if (clip.generating) {
-        ctx.globalAlpha = generatingBodyAlpha(now) * alpha;
+        ctx.globalAlpha = generatingBodyAlpha(now);
         ctx.fillStyle = ink.edge.css;
         traceClipBody(ctx, x, clipY, w, clipH);
         if (covers) {
@@ -225,24 +225,22 @@ export const drawClip = (
             ctx.fill();
         }
 
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = 1;
         ctx.lineDashOffset = -(now / 1000) * 20;
         drawDashes(ink.edge.css, [4, 4]);
         ctx.lineDashOffset = 0;
 
         // The name ink carries the muted fade itself.
-        ctx.globalAlpha = 1;
-        const nameInk = palette.clipNameInk(false, trackMuted).css;
+        const nameInk = palette.clipNameInk(muted).css;
         drawClipName(ctx, 'Generating...', nameInk, x, nameRoom, trackY, GENERATING_LABEL_FONT);
         if (isSelected) {
-            ctx.globalAlpha = alpha;
             drawSelectionMark();
             ctx.globalAlpha = 1;
         }
         return;
     }
 
-    const bodyAlpha = alpha * clipBodyAlpha(clip);
+    const bodyAlpha = fade.body;
     ctx.globalAlpha = bodyAlpha;
     ctx.fillStyle = bodyGradient(ctx, ink, clipH);
     ctx.translate(0, clipY);
@@ -268,12 +266,11 @@ export const drawClip = (
     ctx.fillRect(x, clipY, w, 1);
     ctx.restore();
 
-    ctx.globalAlpha = alpha * (clip.isGhost ? 0.6 : 1);
-
     const cachedAudioBuffer =
         clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
 
     const content = clipContent(clip, cachedAudioBuffer !== null);
+    ctx.globalAlpha = content === 'notes' ? 1 : fade.content;
     if (content === 'notes') {
         drawMidiNotePreview(ctx, clip, model, ink, palette, sides, musicalX, trackY, musicalW, trackHeight);
     } else if (content === 'waveform' && cachedAudioBuffer) {
@@ -282,6 +279,7 @@ export const drawClip = (
         drawWaveformHint(ctx, ink, musicalX, trackY, musicalW, trackHeight);
     }
 
+    ctx.globalAlpha = fade.content;
     if (clip.loopEnabled) {
         drawClipLoopMarkers(ctx, clip, model, ink.content.css, sides, clipY, clipH);
     }
@@ -292,10 +290,9 @@ export const drawClip = (
 
     // The name ink carries the muted fade itself.
     ctx.globalAlpha = 1;
-    const nameInk = palette.clipNameInk(clip.muted, trackMuted).css;
+    const nameInk = palette.clipNameInk(muted).css;
     drawClipName(ctx, clipDisplayName(clip), nameInk, x, nameRoom, trackY);
 
-    ctx.globalAlpha = alpha;
     if (clip.isGhost) {
         drawDashes(palette.ghost.css, [4, 3]);
     } else if (clip.isLinkedInstance) {
