@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { DawPickerRow } from '../DawPickerRow';
-import { HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from '../rowState';
+import { HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
 
 describe('DawPickerRow', () => {
     describe('element-type selection', () => {
@@ -43,21 +43,22 @@ describe('DawPickerRow', () => {
         it('applies the active recessed selection class when active is true', () => {
             render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button).toHaveClass(...SELECTED_ROW_CLASS_NAME.split(' '));
+            expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
             expect(button).not.toHaveClass(...HOVER_ROW_CLASS_NAME.split(' '));
         });
 
-        it('applies the recessed hover class when active is false', () => {
+        it('applies the flat idle and hover classes when active is false', () => {
             render(<DawPickerRow heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button).toHaveClass('bg-bg-recess', ...HOVER_ROW_CLASS_NAME.split(' '));
-            expect(button).not.toHaveClass(...SELECTED_ROW_CLASS_NAME.split(' '));
+            expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...HOVER_ROW_CLASS_NAME.split(' '));
+            expect(button).not.toHaveClass('daw-recess');
+            expect(button).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
             render(<DawPickerRow heading="Item" className="my-custom" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button).toHaveClass('my-custom', ...SELECTED_ROW_CLASS_NAME.split(' '));
+            expect(button).toHaveClass('my-custom', ...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
         });
     });
 

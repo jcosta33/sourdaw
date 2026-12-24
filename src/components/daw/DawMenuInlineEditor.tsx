@@ -40,7 +40,7 @@ export const DawMenuInlineEditor = ({
     };
 
     return (
-        <Stack gap={1} className="mx-1 my-0.5 rounded bg-bg-recess px-2 py-1.5">
+        <Stack gap={1} className="mx-1 my-0.5 rounded px-2 py-1.5">
             <label htmlFor={inputId} className="text-caption font-medium text-text-tertiary">
                 {label}
             </label>

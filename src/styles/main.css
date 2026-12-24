@@ -393,6 +393,12 @@
     }
 }
 
+/* The lamp alone, for a pressed row in a multi-select list: `daw-key-on`'s lamp on a plain floor. */
+@utility daw-lamp {
+    @apply daw-key-light;
+    background: var(--key-lamp), var(--color-recess-floor);
+}
+
 /* A pressed key shows a short lamp (`daw-key-on`). A switch that is on and a selected tab are places
  * rather than pressed keys, so they keep the light as a line across the whole foot. */
 @utility daw-key-on-line {

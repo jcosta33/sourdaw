@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
@@ -233,6 +234,39 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             ),
         ]).toEqual([]);
         expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
+    });
+
+    it('keeps the chosen picker row label at 4.5:1 on the pressed floor and the idle row label at 4.5:1 on the sheet', () => {
+        render(
+            createElement(DawPickerRow, {
+                heading: 'Alpha',
+                active: true,
+                onClick: () => undefined,
+            })
+        );
+        render(
+            createElement(DawPickerRow, {
+                heading: 'Beta',
+                onClick: () => undefined,
+            })
+        );
+        const chosenRow = screen.getByRole('button', { name: 'Alpha' });
+        const idleRow = screen.getByRole('button', { name: 'Beta' });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, chosenRow), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleRow),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+        expect(labelColor(theme, chosenRow)).not.toEqual(labelColor(theme, idleRow));
     });
 
     it.each(THEMES)('keeps the warm section title, text-lit, at 4.5:1 on bg-bg-recess in the %s theme', (theme) => {

@@ -25,7 +25,7 @@ export const DawDiagramFrame = ({
     children,
     ...props
 }: DawDiagramFrameProps): ReactElement => (
-    <Stack className={cn('overflow-hidden rounded-lg bg-bg-recess shadow-elevation-inset', className)} {...props}>
+    <Stack className={cn('overflow-hidden rounded-lg daw-recess', className)} {...props}>
         {title !== undefined || actions !== undefined ? (
             <DawHeaderBand
                 compact={compact}

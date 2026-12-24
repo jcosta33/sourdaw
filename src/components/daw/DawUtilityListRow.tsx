@@ -3,8 +3,7 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from './rowState';
 
 type DawUtilityListRowProps = {
     title: ReactNode;
@@ -35,11 +34,7 @@ export const DawUtilityListRow = ({
         <>
             {startSlot ? <div className="shrink-0">{startSlot}</div> : null}
             <div className="min-w-0 flex-1">
-                <div
-                    className={cn('truncate text-caption text-foreground', active ? 'font-medium' : '', titleClassName)}
-                >
-                    {title}
-                </div>
+                <div className={cn('truncate text-caption', active ? 'font-medium' : '', titleClassName)}>{title}</div>
                 {subtitle ? (
                     <div className={cn('text-caption text-text-tertiary', subtitleClassName)}>{subtitle}</div>
                 ) : null}
@@ -49,10 +44,10 @@ export const DawUtilityListRow = ({
     );
 
     const sharedClassName = cn(
-        'mx-1 my-px w-[calc(100%-0.5rem)] px-2 py-1.5 text-left transition-colors',
-        RECESSED_SURFACE_CLASS_NAME,
+        'mx-1 my-px w-[calc(100%-0.5rem)] rounded-sm px-2 py-1.5 text-left transition-colors',
+        PICK_ONE_ROW_CLASS_NAMES.idle,
         onPress && !active ? HOVER_ROW_CLASS_NAME : '',
-        active ? SELECTED_ROW_CLASS_NAME : '',
+        active ? PICK_ONE_ROW_CLASS_NAMES.selected : '',
         FOCUS_ROW_CLASS_NAME,
         dimmed ? 'opacity-40' : '',
         className

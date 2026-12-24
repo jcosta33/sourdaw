@@ -25,6 +25,8 @@ const surfaces = [
     ['daw-readout-well', 'recoloured'],
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
+    // The lamp of a pressed multi-select row, drawn over the floor; a fill class would hide it.
+    ['daw-lamp', 'fixed'],
     ['daw-flush', 'shadowOnly'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
