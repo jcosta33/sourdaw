@@ -66,6 +66,42 @@ function HeaderScroller({
     );
 }
 
+/** The device's mark and name. Both let a press through to the move control behind them. */
+function DeviceName({
+    stacked,
+    label,
+    titleId,
+    deviceColor,
+}: {
+    stacked: boolean;
+    label: string;
+    titleId: string;
+    deviceColor: string;
+}): ReactElement {
+    return (
+        <div
+            className={cn(
+                'pointer-events-none relative flex min-w-0 shrink-0 items-center gap-2.5',
+                // As tall as close and its margin, so the name stays level with close over a taller first line.
+                stacked ? 'col-start-1 row-start-1 h-[29px] self-start' : 'mr-2.5'
+            )}
+        >
+            <span
+                aria-hidden="true"
+                data-testid="floating-device-panel-mark"
+                className="pointer-events-none h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]"
+                style={{ backgroundColor: deviceColor }}
+            />
+            <span
+                id={titleId}
+                className="pointer-events-none min-w-0 truncate text-[15px] font-medium leading-5 text-text-primary"
+            >
+                {label}
+            </span>
+        </div>
+    );
+}
+
 /**
  * The move control covers the whole row and comes first, so empty space moves the window and Tab reads the
  * row as it is drawn. What lies over it is transparent to the pointer apart from real controls. A narrow row
@@ -150,26 +186,7 @@ export function DeviceTitleRow({
                 className="absolute inset-0 cursor-move touch-none select-none rounded-t-[5px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus"
                 {...movement}
             />
-            <div
-                className={cn(
-                    'pointer-events-none relative flex min-w-0 shrink-0 items-center gap-2.5',
-                    // As tall as close and its margin, so the name stays level with close over a taller first line.
-                    stacked ? 'col-start-1 row-start-1 h-[29px] self-start' : 'mr-2.5'
-                )}
-            >
-                <span
-                    aria-hidden="true"
-                    data-testid="floating-device-panel-mark"
-                    className="pointer-events-none h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]"
-                    style={{ backgroundColor: deviceColor }}
-                />
-                <span
-                    id={titleId}
-                    className="pointer-events-none min-w-0 truncate text-[15px] font-medium leading-5 text-text-primary"
-                >
-                    {label}
-                </span>
-            </div>
+            <DeviceName stacked={stacked} label={label} titleId={titleId} deviceColor={deviceColor} />
             {stacked ? [actions, close, preset] : [preset, actions, close]}
         </Row>
     );
