@@ -33,6 +33,14 @@ async function box(locator: Locator): Promise<{ left: number; right: number; top
     });
 }
 
+async function patchIconKeys(dialog: Locator) {
+    return Promise.all(
+        ['Open save preset dialog', 'Reset patch to default', 'Randomize patch'].map((name) =>
+            box(dialog.getByRole('button', { name, exact: true }))
+        )
+    );
+}
+
 test.describe('Fermenter window row', () => {
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120000);
@@ -190,6 +198,41 @@ test.describe('Fermenter window row', () => {
         expect(spoken).toContain('text: Init');
         expect(spoken).not.toContain('*');
     });
+
+    for (const { width, gap } of [
+        { width: 642, gap: 4 },
+        { width: 660, gap: 4 },
+        { width: 665, gap: 4 },
+        { width: 700, gap: 10 },
+        { width: 900, gap: 10 },
+    ]) {
+        test(`keeps the title row on one line with ${gap}px between its keys in a ${width}px window`, async ({
+            page,
+        }) => {
+            const dialog = fermenter(page);
+            await setWindowWidth(page, width);
+            const presets = await box(dialog.getByRole('button', { name: 'Presets', exact: true }));
+            const [save, reset, randomize] = await patchIconKeys(dialog);
+
+            // The row's 43px lie between the window's border and the tab row.
+            const rowTop = (await box(dialog)).top + 1;
+            expect((await box(dialog.getByTestId('floating-device-panel-tabs'))).top - rowTop).toBe(43);
+            expect([reset.top, randomize.top]).toEqual([save.top, save.top]);
+            expect(Math.round(save.left - presets.right)).toBe(gap);
+            expect(Math.round(reset.left - save.right)).toBe(gap);
+            expect(Math.round(randomize.left - reset.right)).toBe(gap);
+        });
+    }
+
+    for (const width of [480, 320]) {
+        test(`wraps save, reset and randomize together in a ${width}px window`, async ({ page }) => {
+            await setWindowWidth(page, width);
+
+            const [save, reset, randomize] = await patchIconKeys(fermenter(page));
+
+            expect([reset.top, randomize.top]).toEqual([save.top, save.top]);
+        });
+    }
 
     for (const width of [383, 384, 385, 639, 640, 641, 895, 896, 897]) {
         test(`cuts and overlaps nothing in a ${width}px window`, async ({ page }) => {

@@ -116,6 +116,10 @@ function CompareKeys({ activeSlot, onShowSlot }: Pick<PatchHeaderProps, 'activeS
 
 type PatchKeysProps = Omit<PatchHeaderProps, 'tabs' | 'activeSlot' | 'onShowSlot'>;
 
+// Between 642px, where the window's row becomes one line, and 700px the drawn 10px between keys do not fit. The
+// container is 2px narrower than the window.
+const KEY_GAP = 'gap-2.5 @min-[640px]/device-window:@max-[698px]/device-window:gap-1';
+
 function PatchKeys({
     patchName,
     modified,
@@ -137,7 +141,8 @@ function PatchKeys({
             aria-label="Current patch"
             data-slot="patch-keys"
             className={cn(
-                'flex min-w-0 flex-wrap items-center gap-2.5 data-[slot=patch-keys]:pointer-events-none [&>*]:pointer-events-auto',
+                'flex min-w-0 flex-wrap items-center data-[slot=patch-keys]:pointer-events-none [&>*]:pointer-events-auto',
+                KEY_GAP,
                 modified && compactStatus && MODIFIED_MARK
             )}
         >
@@ -168,21 +173,30 @@ function PatchKeys({
             >
                 Presets
             </Button>
-            <Button
-                ref={draft.saveKeyRef}
-                type="button"
-                size="icon-panel"
-                onClick={draft.pressSaveKey}
-                aria-label={naming ? 'Save preset' : 'Open save preset dialog'}
+            {/* One box, so that a narrow row wraps the three keys together. */}
+            <div
+                data-slot="patch-icon-keys"
+                className={cn(
+                    'flex shrink-0 data-[slot=patch-icon-keys]:pointer-events-none [&>*]:pointer-events-auto',
+                    KEY_GAP
+                )}
             >
-                <Save aria-hidden="true" strokeWidth={1.8} />
-            </Button>
-            <Button type="button" size="icon-panel" onClick={onReset} aria-label="Reset patch to default">
-                <RotateCcw aria-hidden="true" strokeWidth={1.8} />
-            </Button>
-            <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
-                <Shuffle aria-hidden="true" strokeWidth={1.8} />
-            </Button>
+                <Button
+                    ref={draft.saveKeyRef}
+                    type="button"
+                    size="icon-panel"
+                    onClick={draft.pressSaveKey}
+                    aria-label={naming ? 'Save preset' : 'Open save preset dialog'}
+                >
+                    <Save aria-hidden="true" strokeWidth={1.8} />
+                </Button>
+                <Button type="button" size="icon-panel" onClick={onReset} aria-label="Reset patch to default">
+                    <RotateCcw aria-hidden="true" strokeWidth={1.8} />
+                </Button>
+                <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
+                    <Shuffle aria-hidden="true" strokeWidth={1.8} />
+                </Button>
+            </div>
             {modified ? (
                 <span className={compactStatus ? 'sr-only' : 'text-[11px] text-text-tertiary'}>Modified</span>
             ) : null}
