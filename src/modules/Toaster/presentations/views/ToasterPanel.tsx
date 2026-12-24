@@ -12,7 +12,7 @@ import { type ToasterPanelModel, useToasterPanel } from './toaster/useToasterPan
 
 function NoPadsFallback({ panel }: { panel: ToasterPanelModel }): ReactElement {
     return (
-        <Stack className="h-full min-h-0 p-4">
+        <Stack className="device-window-content h-full min-h-0 py-4">
             <PanelHeader panel={panel} hasViews={false} />
             {panel.isKitsOpen ? (
                 <div id={getSequenceBoxId(panel.deviceId)} className="min-h-0 flex-1">
@@ -40,7 +40,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     return (
         <div className="@container flex min-h-full min-w-0 flex-col" role="region" aria-label="Toaster controls">
             <PanelHeader panel={panel} hasViews />
-            <div className="flex flex-1 flex-col gap-[18px] px-4 pt-[14px] @min-[936px]:flex-row">
+            <div className="device-window-content flex flex-1 flex-col gap-[18px] pt-[14px] @min-[936px]:flex-row">
                 <PadsColumn panel={panel} />
                 <SequenceColumn panel={panel} />
             </div>

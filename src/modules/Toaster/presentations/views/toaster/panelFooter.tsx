@@ -19,7 +19,7 @@ export const PanelFooter = ({
     panel: ToasterPanelModel;
     selectedPad: PadState;
 }): ReactElement => (
-    <footer className="flex shrink-0 flex-wrap items-stretch gap-[18px] px-4 py-[14px] @min-[1104px]:h-[154px] @min-[1104px]:flex-nowrap">
+    <footer className="flex shrink-0 flex-wrap items-stretch device-window-content gap-[18px] py-[14px] @min-[1104px]:h-[154px] @min-[1104px]:flex-nowrap">
         <SelectedPadGroup
             deviceId={panel.deviceId}
             selectedPadIndex={panel.state.selectedPadIndex}
