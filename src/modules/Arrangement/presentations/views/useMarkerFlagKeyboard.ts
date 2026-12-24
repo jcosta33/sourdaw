@@ -24,6 +24,27 @@ import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 const REVEAL_MARGIN_PX = 24;
 export const FLAG_REACH_PX = RULER_POLE_WIDTH + RULER_CLOTH_WIDTH;
 
+/** The scroll that brings the flag on a beat into view; null when it already is. */
+function getRevealScrollX(beat: number, pixelsPerBeat: number, scrollX: number, viewWidth: number): number | null {
+    const contentX = beat * pixelsPerBeat;
+    const poleX = contentX - scrollX;
+    if (poleX < 0) {
+        return contentX - REVEAL_MARGIN_PX;
+    }
+    if (poleX + FLAG_REACH_PX > viewWidth) {
+        return contentX + FLAG_REACH_PX + REVEAL_MARGIN_PX - viewWidth;
+    }
+    return null;
+}
+
+/** A marker, and the one that takes its focus once it is gone: the next by beat, else the previous. */
+function findMarkerAndNeighbour(markers: readonly Marker[], markerId: string) {
+    const ordered = sortMarkersByBeat(markers);
+    const index = ordered.findIndex((marker) => marker.id === markerId);
+    const marker = ordered[index];
+    return { marker, neighbour: marker ? (ordered[index + 1] ?? ordered[index - 1]) : undefined };
+}
+
 type MarkerFlagKeyboardInput = {
     model: RulerMarkerFlagsModel;
     surfaceRef: RefObject<HTMLDivElement | null>;
@@ -46,12 +67,9 @@ export const useMarkerFlagKeyboard = ({
     const moveToNextBeat = useBeatMoves({ read: readMarkerBeat, write: moveMarkerFlag });
 
     const reveal = (beat: number): void => {
-        const contentX = beat * pixelsPerBeat;
-        const poleX = contentX - scrollX;
-        if (poleX < 0) {
-            setScrollX(contentX - REVEAL_MARGIN_PX);
-        } else if (poleX + FLAG_REACH_PX > viewWidth) {
-            setScrollX(contentX + FLAG_REACH_PX + REVEAL_MARGIN_PX - viewWidth);
+        const revealed = getRevealScrollX(beat, pixelsPerBeat, scrollX, viewWidth);
+        if (revealed !== null) {
+            setScrollX(revealed);
         }
     };
 
@@ -72,9 +90,7 @@ export const useMarkerFlagKeyboard = ({
     };
 
     const deleteMarker = async (markerId: string, moveFocus: boolean): Promise<void> => {
-        const ordered = sortMarkersByBeat(markers);
-        const index = ordered.findIndex((marker) => marker.id === markerId);
-        const marker = ordered[index];
+        const { marker, neighbour } = findMarkerAndNeighbour(markers, markerId);
         if (!marker || !(await removeMarkerFlag(markerId))) {
             return;
         }
@@ -82,7 +98,6 @@ export const useMarkerFlagKeyboard = ({
         if (!moveFocus) {
             return;
         }
-        const neighbour = ordered[index + 1] ?? ordered[index - 1];
         if (neighbour) {
             focusFlag(neighbour);
             return;
