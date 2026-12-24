@@ -1,4 +1,5 @@
 import {
+    type ComponentProps,
     type Dispatch,
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
@@ -15,11 +16,13 @@ import {
 
 import { GripHorizontal, X } from 'lucide-react';
 
+import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { clamp } from '#/utils/Math/clamp';
+import { cn } from '#/utils/Styles/cn';
 import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
 import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
@@ -48,6 +51,8 @@ type FloatingDevicePanelProps = {
     label: string;
     labelColor: string;
     borderColor: string;
+    /** Turns the title row into the device window's row, which panels can put controls in. */
+    deviceColor?: string;
     geometry: DevicePanelGeometry | null;
     openingPointer?: ShowDevicePanelGenericPayload['openingPointer'];
     setGeometry: Dispatch<SetStateAction<DevicePanelGeometry | null>>;
@@ -360,6 +365,7 @@ function DevicePanelResizeHandles({
     widthHandleRef,
     heightHandleRef,
     resize,
+    aboveTitleRow,
 }: {
     label: string;
     area: Size;
@@ -367,13 +373,14 @@ function DevicePanelResizeHandles({
     widthHandleRef: RefObject<HTMLDivElement | null>;
     heightHandleRef: RefObject<HTMLDivElement | null>;
     resize: (axis: keyof Size, delta: number) => void;
+    aboveTitleRow: boolean;
 }): ReactElement {
     return (
         <>
             <DragResizeHandle
                 ref={widthHandleRef}
                 side="right"
-                className="absolute inset-y-8 right-0 touch-none"
+                className={cn('absolute inset-y-8 right-0 touch-none', aboveTitleRow && 'z-20')}
                 aria-label={`Resize ${label} width`}
                 aria-valuemin={Math.min(MIN_SIZE.width, area.width - bounds.left)}
                 aria-valuenow={bounds.width}
@@ -393,6 +400,77 @@ function DevicePanelResizeHandles({
                 onCapturedResizeStart={watchDragEscape}
             />
         </>
+    );
+}
+
+type TitleMovement = Pick<
+    ComponentProps<'button'>,
+    'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture' | 'onKeyDown'
+>;
+
+/**
+ * The move control covers the whole row and comes first, so empty space moves the window and Tab reads the
+ * row as it is drawn. What lies over it is transparent to the pointer apart from real controls. In a narrow
+ * window the slots and close take the lines under the name, which keeps close last both ways. The 614px
+ * breakpoint is the row's content box in a window 640px wide.
+ */
+function DeviceTitleRow({
+    label,
+    titleId,
+    deviceColor,
+    movement,
+    onPresetHost,
+    onActionsHost,
+    onDismiss,
+}: {
+    label: string;
+    titleId: string;
+    deviceColor: string;
+    movement: TitleMovement;
+    onPresetHost: (host: HTMLDivElement | null) => void;
+    onActionsHost: (host: HTMLDivElement | null) => void;
+    onDismiss: () => void;
+}): ReactElement {
+    return (
+        <Row
+            shrink={false}
+            wrap
+            gap={2.5}
+            className="@container relative z-10 min-h-11 border-b border-shadow-edge py-1.5 pl-3.5 pr-2.5 shadow-[0_1px_0_var(--color-edge-sheet)]"
+        >
+            <button
+                type="button"
+                aria-label={`Move ${label} panel`}
+                title="Drag or use arrow keys to move"
+                className="absolute inset-0 cursor-move touch-none select-none rounded-t-[5px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus"
+                {...movement}
+            />
+            <span
+                aria-hidden="true"
+                data-testid="floating-device-panel-mark"
+                className="pointer-events-none relative h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]"
+                style={{ backgroundColor: deviceColor }}
+            />
+            <span
+                id={titleId}
+                className="pointer-events-none relative min-w-0 truncate text-[15px] font-medium leading-5 text-text-primary"
+            >
+                {label}
+            </span>
+            <div className="pointer-events-none relative flex min-w-0 flex-1 flex-wrap items-center gap-2.5 @max-[614px]:has-[div:not(:empty)]:basis-full">
+                <div ref={onPresetHost} className="ml-2.5 flex min-w-0 empty:hidden @max-[614px]:ml-0" />
+                <div ref={onActionsHost} className="ml-auto flex min-w-0 @max-[614px]:ml-0" />
+                <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="pointer-events-auto ml-2.5 @max-[614px]:ml-auto"
+                    onClick={onDismiss}
+                    aria-label={`Close ${label}`}
+                >
+                    <X className="size-3.5" />
+                </Button>
+            </div>
+        </Row>
     );
 }
 
@@ -416,6 +494,7 @@ export function FloatingDevicePanel({
     label,
     labelColor,
     borderColor,
+    deviceColor,
     geometry,
     openingPointer,
     setGeometry,
@@ -428,6 +507,11 @@ export function FloatingDevicePanel({
     const widthHandleRef = useRef<HTMLDivElement>(null);
     const heightHandleRef = useRef<HTMLDivElement>(null);
     const area = useWorkspaceArea(workspaceRef);
+    // State rather than refs: the slots can only portal once their hosts exist, and a ref callback's
+    // update is applied before the first paint.
+    const [presetHost, setPresetHost] = useState<HTMLDivElement | null>(null);
+    const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
+    const headerHosts = deviceColor === undefined ? null : { preset: presetHost, actions: actionsHost };
     const bounds = fitGeometry(geometry, area);
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
@@ -471,31 +555,49 @@ export function FloatingDevicePanel({
                 }}
                 className={`pointer-events-auto absolute isolate focus:outline-none ${borderColor}`}
             >
-                <Row shrink={false} className="relative z-10 gap-1 border-b border-border/30 bg-surface-app pl-2 pr-1">
-                    <button
-                        type="button"
-                        aria-label={`Move ${label} panel`}
-                        title="Drag or use arrow keys to move"
-                        className="flex min-w-0 flex-1 cursor-move touch-none select-none items-center gap-2 py-1.5 text-left"
-                        {...titleMovement}
+                {deviceColor === undefined ? (
+                    <Row
+                        shrink={false}
+                        className="relative z-10 gap-1 border-b border-border/30 bg-surface-app pl-2 pr-1"
                     >
-                        <GripHorizontal aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                        <span
-                            id={titleId}
-                            className={`truncate text-xs font-bold uppercase tracking-wider ${labelColor}`}
+                        <button
+                            type="button"
+                            aria-label={`Move ${label} panel`}
+                            title="Drag or use arrow keys to move"
+                            className="flex min-w-0 flex-1 cursor-move touch-none select-none items-center gap-2 py-1.5 text-left"
+                            {...titleMovement}
                         >
-                            {label}
-                        </span>
-                    </button>
-                    <Button variant="ghost" size="icon-xs" onClick={dismiss} aria-label={`Close ${label}`}>
-                        <X className="size-3.5" />
-                    </Button>
-                </Row>
+                            <GripHorizontal aria-hidden="true" className="size-3.5 text-muted-foreground" />
+                            <span
+                                id={titleId}
+                                className={`truncate text-xs font-bold uppercase tracking-wider ${labelColor}`}
+                            >
+                                {label}
+                            </span>
+                        </button>
+                        <Button variant="ghost" size="icon-xs" onClick={dismiss} aria-label={`Close ${label}`}>
+                            <X className="size-3.5" />
+                        </Button>
+                    </Row>
+                ) : (
+                    <DeviceTitleRow
+                        label={label}
+                        titleId={titleId}
+                        deviceColor={deviceColor}
+                        movement={titleMovement}
+                        onPresetHost={setPresetHost}
+                        onActionsHost={setActionsHost}
+                        onDismiss={dismiss}
+                    />
+                )}
                 <div
                     data-testid="floating-device-panel-body"
-                    className="relative isolate min-h-0 flex-1 overflow-auto overscroll-contain mr-[5px]"
+                    className={cn(
+                        'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
+                        deviceColor === undefined && 'mr-[5px]'
+                    )}
                 >
-                    {children}
+                    <DevicePanelHeaderProvider hosts={headerHosts}>{children}</DevicePanelHeaderProvider>
                 </div>
                 <DevicePanelResizeHandles
                     label={label}
@@ -504,6 +606,7 @@ export function FloatingDevicePanel({
                     widthHandleRef={widthHandleRef}
                     heightHandleRef={heightHandleRef}
                     resize={resize}
+                    aboveTitleRow={deviceColor !== undefined}
                 />
             </DawUtilityPanel>
         </div>

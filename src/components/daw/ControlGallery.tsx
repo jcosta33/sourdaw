@@ -19,6 +19,7 @@ import { DawPluginLed } from './DawPluginLed';
 import { DawPluginToggle } from './DawPluginToggle';
 import { DawSwatchRow } from './DawSwatchRow';
 import { DawTransportCluster } from './DawTransportCluster';
+import { DevicePresetSlot } from './DevicePresetSlot';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
 import { LED } from './LED';
@@ -55,7 +56,10 @@ const LED_TONES = [
     'sage',
     'copper',
 ] as const;
-const KNOB_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
+const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel'] as const;
+// Only the knob takes the device colours, so they stay out of the tones the chips share.
+const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
+const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
 const BUTTON_SIZES = ['xs', 'sm', 'default'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
@@ -150,10 +154,35 @@ function KnobGallery(): ReactElement {
                 ))}
             </div>
             <div className="flex flex-wrap items-end gap-4">
-                {KNOB_TONES.map((tone) => (
+                {[...KNOB_TONES, ...DEVICE_KNOB_TONES].map((tone) => (
                     <RotaryKnob key={tone} value={0.7} onChange={() => {}} min={0} max={1} label={tone} tone={tone} />
                 ))}
             </div>
+        </GallerySection>
+    );
+}
+
+function PresetSlotGallery(): ReactElement {
+    const [index, setIndex] = useState(0);
+    const step = (direction: number): void =>
+        setIndex((current) => (current + direction + PRESET_NAMES.length) % PRESET_NAMES.length);
+    return (
+        <GallerySection title="Preset slot">
+            <DevicePresetSlot
+                name={PRESET_NAMES[index] ?? PRESET_NAMES[0]}
+                onPrevious={() => step(-1)}
+                onNext={() => step(1)}
+                previousLabel="Previous gallery preset"
+                nextLabel="Next gallery preset"
+            />
+            <DevicePresetSlot
+                name="Unavailable"
+                onPrevious={() => {}}
+                onNext={() => {}}
+                previousLabel="Previous unavailable preset"
+                nextLabel="Next unavailable preset"
+                disabled
+            />
         </GallerySection>
     );
 }
@@ -595,6 +624,7 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                     </p>
                 </header>
                 <KnobGallery />
+                <PresetSlotGallery />
                 <FaderGallery />
                 <ToggleGallery />
                 <ChoiceBoxGallery />

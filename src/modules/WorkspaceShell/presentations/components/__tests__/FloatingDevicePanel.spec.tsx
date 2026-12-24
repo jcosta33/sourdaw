@@ -1,12 +1,19 @@
 import { useState, type ReactNode } from 'react';
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { BacteriaPanel } from '#/modules/Bacteria/presentations/views';
 import { beginDragGesture, isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { FloatingDevicePanel, type DevicePanelGeometry } from '../FloatingDevicePanel';
+
+// The frame's behaviour cases run with the plain title row and again with the device window's row.
+const FRAMES: { frame: string; deviceColor?: string }[] = [
+    { frame: 'with its title row' },
+    { frame: 'with a device colour', deviceColor: 'var(--color-device-gluten)' },
+];
+let frameColor: string | undefined;
 
 function Workspace({ children }: { children?: ReactNode }) {
     const [open, setOpen] = useState(false);
@@ -22,6 +29,7 @@ function Workspace({ children }: { children?: ReactNode }) {
                     label="Sampler"
                     labelColor="text-lit"
                     borderColor="border-lit"
+                    deviceColor={frameColor}
                     otherSurfaceOwnsEscape={() => false}
                     geometry={geometry}
                     setGeometry={setGeometry}
@@ -58,7 +66,11 @@ function mockPointerCapture(element: HTMLElement): void {
     Object.defineProperty(element, 'hasPointerCapture', { value: (id: number) => captured.has(id) });
 }
 
-describe('FloatingDevicePanel', () => {
+describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
+    beforeEach(() => {
+        frameColor = deviceColor;
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
@@ -424,6 +436,7 @@ describe('FloatingDevicePanel', () => {
                 label="Sampler"
                 labelColor="text-lit"
                 borderColor="border-lit"
+                deviceColor={frameColor}
                 otherSurfaceOwnsEscape={() => false}
                 geometry={null}
                 setGeometry={setGeometry}
