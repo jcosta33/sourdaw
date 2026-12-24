@@ -10,6 +10,8 @@ const HIDE_GLYPH_PAINT = `
     }
 `;
 
+const HIDE_TOOLTIP = '[data-slot="tooltip-content"] { visibility: hidden !important; }';
+
 async function readScreenshot(locator: Locator, png: Buffer, fillColor?: string) {
     return locator.page().evaluate(
         async ({ png, fillColor }) => {
@@ -79,9 +81,10 @@ function groundUnderGlyph(painted: number[], hidden: number[], width: number): n
  */
 async function minimumTextContrast(label: Locator, over: 'box' | 'glyph' = 'box'): Promise<number> {
     const fillColor = await label.evaluate((element) => getComputedStyle(element).webkitTextFillColor);
-    const painted = await label.screenshot();
+    // Nothing but the glyph may change between the two captures.
+    const painted = await label.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP });
     // Remove just the glyph so the capture retains the painted surface underneath it.
-    const screenshot = await label.screenshot({ style: HIDE_GLYPH_PAINT });
+    const screenshot = await label.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP + HIDE_GLYPH_PAINT });
     const { pixels, foreground, width } = await readScreenshot(label, screenshot, fillColor);
     let ground = Array.from({ length: pixels.length / 4 }, (_, pixel) => pixel);
     if (over === 'glyph') {
@@ -126,7 +129,7 @@ async function keyboardFocusContrast(mute: Locator): Promise<number> {
             height: 4,
         },
         // A tooltip can open on keyboard focus. Exclude its paint from the comparison.
-        style: '[data-slot="tooltip-content"] { visibility: hidden !important; }',
+        style: HIDE_TOOLTIP,
     };
     await page.keyboard.press('Tab');
     await expect(mute).not.toBeFocused();
