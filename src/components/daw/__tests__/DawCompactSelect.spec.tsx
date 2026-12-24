@@ -56,4 +56,17 @@ describe('DawCompactSelect', () => {
         expect(declared(true).get('appearance')).toBe('auto');
         expect(declared(true).get('background-image')).toBe('none');
     });
+
+    it('draws the chevron as two halves of one triangle pointing down', () => {
+        const image = stylesheetRules()
+            .filter((rule) => rule.selector === '.daw-select-chevron' && rule.conditional.length === 0)
+            .flatMap((rule) => rule.declarations)
+            .find(({ property }) => property === 'background-image')?.value;
+
+        // The left half fills its top right, the right half its top left.
+        expect(image?.replace(/\s+/gu, ' ')).toBe(
+            'linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0), ' +
+                'linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0)'
+        );
+    });
 });
