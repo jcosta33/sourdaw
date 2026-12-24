@@ -24,6 +24,21 @@ const category = (list: HTMLElement, name: string): HTMLElement =>
 
 const row = (list: HTMLElement, name: RegExp): HTMLElement => within(list).getByRole('button', { name });
 
+function scrollerOf(presetRow: HTMLElement): HTMLElement {
+    const scroller = presetRow.parentElement;
+    if (!scroller) {
+        throw new Error('a preset row must sit in the list');
+    }
+    return scroller;
+}
+
+/** Stands in for layout this environment does not compute: a 100px list and a 24px row at `top` in it. */
+function layOutRow(scroller: HTMLElement, presetRow: HTMLElement, top: number): void {
+    Object.defineProperty(scroller, 'clientHeight', { value: 100 });
+    Object.defineProperty(presetRow, 'offsetTop', { value: top });
+    Object.defineProperty(presetRow, 'offsetHeight', { value: 24 });
+}
+
 describe('the Gluten preset list', () => {
     it('narrows the rows to the search and counts them', () => {
         const list = renderOpenList();
@@ -83,14 +98,8 @@ describe('the Gluten preset list', () => {
     it('marks only the current preset and scrolls the list down to it when it opens', async () => {
         const list = renderOpenList('Gentle Glue');
         const current = row(list, /Gentle Glue/);
-        const scroller = current.parentElement;
-        if (!scroller) {
-            throw new Error('the current row must sit in the list');
-        }
-        // Layout this environment does not compute: a 100px list and a 24px row that starts below it.
-        Object.defineProperty(scroller, 'clientHeight', { value: 100 });
-        Object.defineProperty(current, 'offsetTop', { value: 200 });
-        Object.defineProperty(current, 'offsetHeight', { value: 24 });
+        const scroller = scrollerOf(current);
+        layOutRow(scroller, current, 200);
 
         expect(within(list).getAllByRole('button', { pressed: true })).toEqual([category(list, 'All'), current]);
         await waitFor(() => expect(scroller.scrollTop).toBe(124));
@@ -98,10 +107,47 @@ describe('the Gluten preset list', () => {
 
     it('leaves every column in the tone of its row', () => {
         const list = renderOpenList();
+        const columns = Array.from(row(list, /Gentle Glue/).children);
 
-        for (const column of row(list, /Gentle Glue/).children) {
+        expect(columns).toHaveLength(3);
+        for (const column of columns) {
             expect(column).not.toHaveClass('text-muted-foreground');
         }
+    });
+
+    it('scrolls back up to a current preset above the visible part', async () => {
+        const list = renderOpenList('Gentle Glue');
+        const current = row(list, /Gentle Glue/);
+        const scroller = scrollerOf(current);
+        layOutRow(scroller, current, 40);
+        scroller.scrollTop = 200;
+
+        await waitFor(() => expect(scroller.scrollTop).toBe(40));
+    });
+
+    it('reveals the preset that becomes current while the list is open', async () => {
+        const { rerender } = render(<GlutenPresetMenu deviceId="gluten-list-device" presetName="Bus Glue" />);
+        const list = openList();
+        const next = row(list, /Gentle Glue/);
+        const scroller = scrollerOf(next);
+        layOutRow(scroller, next, 200);
+
+        rerender(<GlutenPresetMenu deviceId="gluten-list-device" presetName="Gentle Glue" />);
+
+        await waitFor(() => expect(scroller.scrollTop).toBe(124));
+    });
+
+    it('closes on Escape from a category key and keeps the search text', async () => {
+        const list = renderOpenList();
+        search(list, 'opto');
+        const vocal = category(list, 'vocal');
+        vocal.focus();
+
+        fireEvent.keyDown(vocal, { key: 'Escape', code: 'Escape' });
+
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Gluten presets' })).toBeNull());
+        const reopened = openList();
+        expect(within(reopened).getByRole('searchbox', { name: 'Search Gluten presets' })).toHaveValue('opto');
     });
 
     it('may grow to 30rem, within the room on screen', () => {
