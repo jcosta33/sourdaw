@@ -13,6 +13,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, type Track, trackStore } from '#/modules/Arrangement/stores';
+import { getPluginById } from '#/modules/Arrangement/useCases';
 import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -850,6 +851,25 @@ describe('Gluten complete editor through the real project action', () => {
         });
 
         await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 1 }));
+    });
+
+    it('writes the declared maximum at the top of the amount field and the declared minimum at Nothing', async () => {
+        const declared = getPluginById('gluten')?.parameters.find((parameter) => parameter.id === 'blendAmount');
+        if (!declared) {
+            throw new Error('Expected Gluten to declare blendAmount');
+        }
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await release(dragAmount(-900));
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: declared.maxValue }));
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: '' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: declared.minValue }));
     });
 
     it('makes all control groups reachable while retaining the primary controls and values', () => {

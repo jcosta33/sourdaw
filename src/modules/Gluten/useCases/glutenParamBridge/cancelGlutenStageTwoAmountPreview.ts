@@ -4,7 +4,10 @@ import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { DEFAULT_PATCH } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
+import { createFlushHandlers } from './createFlushHandlers';
 import { bridgeDeps, livePreviews, paramBatcher } from './helpers';
+
+const { previewParam } = createFlushHandlers(bridgeDeps);
 
 /**
  * Put panel and engine back on the saved second-stage amount when a previewed drag ends without a write.
@@ -29,5 +32,5 @@ export function cancelGlutenStageTwoAmountPreview(deviceId: string): void {
     const savedAmount = device?.parameterValues[GLUTEN_PARAM_IDS.blendAmount] ?? DEFAULT_PATCH.blendAmount;
 
     setGlutenParam(deviceId, GLUTEN_PARAM_IDS.blendAmount, savedAmount);
-    bridgeDeps.updateDeviceParam(target.trackId, target.deviceId, GLUTEN_PARAM_IDS.blendAmount, savedAmount);
+    previewParam(compositeKey, { deviceId, key: GLUTEN_PARAM_IDS.blendAmount, value: savedAmount });
 }

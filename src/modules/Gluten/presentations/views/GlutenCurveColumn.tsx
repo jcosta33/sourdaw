@@ -22,7 +22,9 @@ const CurveKnob = ({
     name,
     value,
     valueText,
-    range,
+    min,
+    max,
+    activeRange,
     step,
     defaultValue,
     gate,
@@ -32,7 +34,14 @@ const CurveKnob = ({
     name: string;
     value: number;
     valueText: string;
-    range: GlutenControlRange;
+    /**
+     * The widest travel of any compressor type, written as numbers at the call site: the census of knob travel
+     * against the declared parameter range reads them from the source.
+     */
+    min: number;
+    max: number;
+    /** The narrower travel of the current type, where it has one. */
+    activeRange?: GlutenControlRange;
     step: number;
     defaultValue: number;
     gate: GlutenControlGate;
@@ -45,8 +54,8 @@ const CurveKnob = ({
                 name={name}
                 valueText={valueText}
                 value={value}
-                min={range.min}
-                max={range.max}
+                min={activeRange?.min ?? min}
+                max={activeRange?.max ?? max}
                 step={step}
                 defaultValue={defaultValue}
                 disabled={gate.isInert}
@@ -86,7 +95,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Threshold"
                     value={patch.threshold}
                     valueText={formatValue(patch.threshold, 'dB')}
-                    range={{ min: -60, max: 0 }}
+                    min={-60}
+                    max={0}
                     step={0.5}
                     defaultValue={-18}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.threshold, 'Threshold')}
@@ -97,7 +107,9 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Ratio"
                     value={ratio}
                     valueText={formatRatio(patch)}
-                    range={ratioRange}
+                    min={1}
+                    max={20}
+                    activeRange={ratioRange}
                     step={0.5}
                     defaultValue={clampToRange(4, ratioRange)}
                     gate={ratioGate}
@@ -108,7 +120,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Knee"
                     value={patch.knee}
                     valueText={formatValue(patch.knee, 'dB-width')}
-                    range={{ min: 0, max: 30 }}
+                    min={0}
+                    max={30}
                     step={0.5}
                     defaultValue={6}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.knee, 'Knee')}
