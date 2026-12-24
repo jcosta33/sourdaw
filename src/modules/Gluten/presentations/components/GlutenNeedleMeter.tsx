@@ -42,8 +42,10 @@ const MARKS = METER_MARKS_DB.map((db) => {
 });
 
 // SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
-const SCALE_CLASS_NAME = 'stroke-lit forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]';
-const TEXT_CLASS_NAME = 'fill-lit font-display text-[11px] forced-colors:fill-[CanvasText]';
+const SCALE_CLASS_NAME = 'stroke-screen-scale forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]';
+const TEXT_CLASS_NAME = 'fill-screen-scale font-display text-[11px] forced-colors:fill-[CanvasText]';
+const GLOW_CLASS_NAME =
+    'bg-[radial-gradient(ellipse_85%_80%_at_50%_108%,var(--color-screen-glow),transparent_78%)] forced-colors:bg-none';
 
 /** Gain reduction on a needle. `grDb` is the engine's reading, zero or below. */
 export const GlutenNeedleMeter = ({ grDb, label }: { grDb: number; label: string }): ReactElement => {
@@ -60,7 +62,9 @@ export const GlutenNeedleMeter = ({ grDb, label }: { grDb: number; label: string
             aria-valuenow={displayGrDb}
             aria-valuetext={`${displayGrDb.toFixed(1)} dB of gain reduction`}
             className={cn(
-                'daw-screen h-[126px] w-[224px] max-w-full shrink-0 overflow-hidden rounded-[3px]',
+                // As wide as its place gives; the scale stays centred at its drawn size.
+                'daw-screen h-[126px] w-full overflow-hidden rounded-[3px]',
+                GLOW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
         >
@@ -71,7 +75,7 @@ export const GlutenNeedleMeter = ({ grDb, label }: { grDb: number; label: string
                     d={HOT_ARC}
                     fill="none"
                     strokeWidth={3}
-                    className="stroke-meter-clip forced-colors:stroke-[CanvasText]"
+                    className="stroke-screen-scale-high forced-colors:stroke-[CanvasText]"
                 />
                 <path d={TICKS} fill="none" strokeWidth={1.2} className={SCALE_CLASS_NAME} />
                 {MARKS.map((mark) => (
@@ -85,7 +89,7 @@ export const GlutenNeedleMeter = ({ grDb, label }: { grDb: number; label: string
                     d={`M${METER_PIVOT_X} ${METER_PIVOT_Y}L${METER_PIVOT_X} 42`}
                     transform={needleTransform(0)}
                     strokeWidth={1.6}
-                    className="stroke-text-primary forced-colors:stroke-[CanvasText]"
+                    className="stroke-cap-pointer forced-colors:stroke-[CanvasText]"
                 />
                 <text x={12} y={115} className={TEXT_CLASS_NAME}>
                     Reduction, dB

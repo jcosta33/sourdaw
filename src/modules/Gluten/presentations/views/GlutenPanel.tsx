@@ -923,15 +923,17 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     >
                         <GlutenCurveColumn deviceId={deviceId} patch={patch} />
                         <div className="@container flex min-w-0 flex-col gap-3.5 @[46rem]:flex-1">
-                            {/* The meter drops under the types when the column cannot hold both. */}
-                            <div className="flex flex-wrap items-start gap-3.5">
-                                <div className="min-w-0 flex-[1_1_17rem]">
+                            {/* The meter stands beside the types from a 510px column, and across it below that. */}
+                            <div className="flex flex-col gap-3.5 @[510px]:flex-row @[510px]:items-start">
+                                <div className="min-w-0 @[510px]:flex-1">
                                     <GlutenTypeRow deviceId={deviceId} patch={patch} />
                                 </div>
-                                <GlutenReductionMeter
-                                    deviceId={deviceId}
-                                    label={`${patch.name} gain reduction meter`}
-                                />
+                                <div className="@[510px]:w-56 @[510px]:shrink-0">
+                                    <GlutenReductionMeter
+                                        deviceId={deviceId}
+                                        label={`${patch.name} gain reduction meter`}
+                                    />
+                                </div>
                             </div>
                             <Grid gap={3} className="@[60rem]:grid-cols-2">
                                 <ControlCard title="Compressor controls" detail={compressorNotice}>

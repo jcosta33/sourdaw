@@ -111,6 +111,10 @@
     --color-screen-label: #a39e98;
     --color-screen-grid: rgba(255, 238, 214, 0.055);
     --color-screen-reference: #6b655e;
+    /* A needle scale on a screen: its figures and arc, the arc's high end, and the warmth at the foot. */
+    --color-screen-scale: #e0b174;
+    --color-screen-scale-high: #e0703f;
+    --color-screen-glow: rgba(240, 160, 80, 0.26);
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
@@ -516,6 +520,9 @@
     --color-screen-label: #4d4640;
     --color-screen-grid: rgba(40, 31, 24, 0.05);
     --color-screen-reference: #66605a;
+    --color-screen-scale: #5a2c12;
+    --color-screen-scale-high: #9a4318;
+    --color-screen-glow: rgba(240, 160, 80, 0.12);
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;
