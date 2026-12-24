@@ -133,4 +133,13 @@ describe('a parameter that sets others along with it', () => {
 
         expect(handleSetDeviceParameter.validateSessionEntry?.({ action, inverseAction, redoAction })).toBe(true);
     });
+
+    it('still runs an undo recorded before values were set along, deriving them from its Amount', () => {
+        const recorded = setAmount(50);
+        recorded.payload.expectedValue = 90;
+        recorded.payload.expectedValuePresent = true;
+
+        expect(handleSetDeviceParameter.execute(recorded)).not.toEqual({ status: 'conflict' });
+        expect(stored()).toEqual({ amount: 50, threshold: -22.5, ratio: 5 });
+    });
 });
