@@ -45,6 +45,8 @@ export const GlutenVcaControls = ({ deviceId, patch }: { deviceId: string; patch
                 min={0}
                 max={2}
                 step={1}
+                // The chip type is one of three, so Shift has no smaller step to take.
+                fineStep={1}
                 defaultValue={1}
                 gate={gateFor(patch, GLUTEN_PARAM_IDS.vcaType, 'VCA type')}
             />

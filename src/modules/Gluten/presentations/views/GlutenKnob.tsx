@@ -46,6 +46,7 @@ export const GlutenKnob = ({
     max,
     activeRange,
     step,
+    fineStep,
     defaultValue,
     gate,
     scale,
@@ -67,6 +68,8 @@ export const GlutenKnob = ({
     /** The narrower travel of the current type, where it has one. */
     activeRange?: GlutenControlRange;
     step: number;
+    /** The step with Shift, for a value that a tenth of `step` means nothing to. */
+    fineStep?: number;
     defaultValue: number;
     gate: GlutenControlGate;
     scale?: 'log';
@@ -84,6 +87,7 @@ export const GlutenKnob = ({
                 min={activeRange?.min ?? min}
                 max={activeRange?.max ?? max}
                 step={step}
+                fineStep={fineStep}
                 defaultValue={defaultValue}
                 disabled={gate.isInert}
                 dimmed={gate.isInert}
