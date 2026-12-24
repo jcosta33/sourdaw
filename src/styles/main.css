@@ -618,25 +618,19 @@
 
 @utility daw-knob-cap {
     background:
-        radial-gradient(
-            ellipse 90% 80% at 50% 8%,
-            color-mix(in srgb, var(--color-recess-cut) 72%, transparent),
-            transparent 72%
-        ),
+        radial-gradient(ellipse 90% 80% at 50% 8%, var(--color-knob-cap-shade), transparent 72%),
         conic-gradient(
             from 20deg,
-            var(--color-cap-mid),
+            var(--color-cap-seam),
             var(--color-cap-high) 9%,
             var(--color-cap-mid) 22%,
             var(--color-cap-low) 38%,
-            var(--color-cap-high) 55%,
-            var(--color-cap-mid) 70%,
+            var(--color-cap-glint) 55%,
+            var(--color-cap-dim) 70%,
             var(--color-cap-low) 84%,
-            var(--color-cap-mid)
+            var(--color-cap-seam)
         );
-    --tw-shadow:
-        inset 0 1px 3px var(--color-recess-cut), inset 0 0 0 1px var(--color-shadow-edge),
-        0 1px 0 var(--color-light-edge);
+    --tw-shadow: var(--shadow-knob-cap);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);

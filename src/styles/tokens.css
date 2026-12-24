@@ -194,10 +194,17 @@
     --color-brass-hover-bottom: #d88943;
     --color-brass-pressed-top: #af692d;
     --color-brass-pressed-bottom: #be7332;
+    /* The knob: a domed cap with a copper rim, inside the ring its value lights. */
+    --color-knob-track: #060505;
+    --color-knob-cap-shade: rgba(0, 0, 0, 0.72);
+    --color-cap-seam: #3a342e;
     --color-cap-low: #2a2622;
+    --color-cap-dim: #332e29;
     --color-cap-mid: #3b352f;
+    --color-cap-glint: #5c534a;
     --color-cap-high: #6a6056;
     --color-cap-pointer: #ffeed6;
+    --shadow-knob-cap: inset 0 0 0 1.5px #8a5536, inset 0 2px 1px 1px rgba(0, 0, 0, 0.55), 0 1.5px 1.5px #000000;
     /* The fader: a slot, marks either side of it, and a copper cap with a line, lit from above. */
     --color-fader-slot: #040303;
     --color-fader-mark: #d9c7ac;
@@ -489,10 +496,17 @@
     --color-brass-hover-bottom: #cf8039;
     --color-brass-pressed-top: #b5682a;
     --color-brass-pressed-bottom: #c67630;
-    --color-cap-low: #b3a899;
-    --color-cap-mid: #c9bfb1;
-    --color-cap-high: #e4dccf;
-    --color-cap-pointer: #292521;
+    --color-knob-track: #a19b93;
+    --color-knob-cap-shade: rgba(48, 40, 32, 0.26);
+    --color-cap-seam: #b9b4ad;
+    --color-cap-low: #a8a39b;
+    --color-cap-dim: #b3aea6;
+    --color-cap-mid: #bbb6af;
+    --color-cap-glint: #d4d0ca;
+    --color-cap-high: #dcd8d2;
+    --color-cap-pointer: #26221f;
+    --shadow-knob-cap:
+        inset 0 0 0 1.5px #a86843, inset 0 2px 1px 1px rgba(48, 30, 16, 0.28), 0 1.5px 1.5px rgba(48, 40, 32, 0.5);
     --color-fader-slot: #6d655c;
     --color-fader-mark: #3a3029;
     --color-fader-tick: rgba(48, 42, 36, 0.38);

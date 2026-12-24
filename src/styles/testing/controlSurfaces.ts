@@ -332,8 +332,7 @@ export function shortfalls(theme: Theme, foreground: Painted, surfaces: readonly
 }
 
 // The one shade drawn over a conic cap: a token at its heaviest at the top, gone by 72% of the radius.
-const CAP_SHADE =
-    /radial-gradient\(\s*ellipse 90% 80% at 50% 8%,\s*color-mix\(\s*in srgb,\s*var\((--[\w-]+)\)\s+(\d+)%,\s*transparent\s*\),\s*transparent 72%\s*\)/u;
+const CAP_SHADE = /radial-gradient\(\s*ellipse 90% 80% at 50% 8%,\s*var\((--[\w-]+)\),\s*transparent 72%\s*\)/u;
 
 /**
  * The tokens of the utility's conic gradient, which a knob cap turns around its centre, bare and under
@@ -346,8 +345,8 @@ export function conicSurfaces(theme: Theme, utility: string): Surface[] {
     if (tokens.size < 2) {
         throw new Error(`${utility} has fewer than two readable conic colour stops`);
     }
-    const [, shadeToken, percent] = CAP_SHADE.exec(body) ?? [];
-    if (shadeToken === undefined || percent === undefined || body.match(/-gradient\(/gu)?.length !== 2) {
+    const shadeToken = CAP_SHADE.exec(body)?.[1];
+    if (shadeToken === undefined || body.match(/-gradient\(/gu)?.length !== 2) {
         throw new Error(`${utility} is not its conic gradient under the one known radial shade`);
     }
     const shade = readColour(theme, `var(${shadeToken})`);
@@ -357,7 +356,7 @@ export function conicSurfaces(theme: Theme, utility: string): Surface[] {
             { name: `${utility} ${token}`, color: bare },
             {
                 name: `${utility} ${token} under ${shadeToken}`,
-                color: mix(shade.hex, bare, (shade.alpha * Number(percent)) / 100),
+                color: mix(shade.hex, bare, shade.alpha),
             },
         ];
     });
