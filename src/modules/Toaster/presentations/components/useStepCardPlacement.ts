@@ -3,7 +3,7 @@ import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
 /** Where the card was asked for: the pointer, or the step it opens under. */
 export type StepCardAnchor = { x: number; top: number; bottom: number };
 
-export const STEP_CARD_WIDTH_PX = 340;
+export const STEP_CARD_WIDTH_PX = 360;
 const WINDOW_INSET_PX = 8;
 
 /**

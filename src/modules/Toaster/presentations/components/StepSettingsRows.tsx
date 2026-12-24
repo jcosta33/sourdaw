@@ -62,7 +62,7 @@ export function StepSettingRow<Value>(props: StepSettingProps<Value>): ReactElem
 
     return (
         <div role="group" aria-labelledby={labelId} data-step-row="" className="flex h-7 items-center">
-            <span id={labelId} className="w-16 shrink-0 text-caption leading-tight text-text-tertiary">
+            <span id={labelId} className="w-[52px] shrink-0 text-caption leading-tight text-text-tertiary">
                 {heading}
             </span>
             <div className="min-w-0 flex-1">

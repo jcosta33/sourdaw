@@ -119,7 +119,7 @@ export const StepSettingsCard = ({ pad, anchor, ...rows }: StepSettingsCardProps
             onClose={onClose}
             onKeyDown={(event) => handleStepCardKey(event, onClose)}
             {...placement}
-            className="w-[340px] max-w-[calc(100vw-16px)] p-3"
+            className="w-[360px] max-w-[calc(100vw-16px)] p-3"
             role="menu"
             aria-label="Step Settings"
         >

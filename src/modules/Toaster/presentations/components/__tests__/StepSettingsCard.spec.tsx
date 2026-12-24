@@ -416,9 +416,9 @@ describe('StepSettingsCard placement', () => {
 
     it.each([
         { corner: 'top left', x: 0, y: 0, left: '8px', top: '8px' },
-        { corner: 'top right', x: 1199, y: 10, left: '852px', top: '10px' },
+        { corner: 'top right', x: 1199, y: 10, left: '832px', top: '10px' },
         { corner: 'bottom left', x: 20, y: 699, left: '20px', top: '299px' },
-        { corner: 'bottom right', x: 1199, y: 699, left: '852px', top: '299px' },
+        { corner: 'bottom right', x: 1199, y: 699, left: '832px', top: '299px' },
         { corner: 'the lower middle', x: 500, y: 450, left: '500px', top: '50px' },
         { corner: 'mid window', x: 500, y: 350, left: '500px', top: '292px' },
     ])('stands whole inside the window from $corner', ({ x, y, left, top }) => {
