@@ -138,6 +138,29 @@ describe('Toaster kit list layout and search', () => {
         expect(count()).toHaveTextContent(/^0 kits$/);
     });
 
+    it.each(['rye', 'skippy', 'zzzz'])('holds the room of the longest count behind the count for %s', (query) => {
+        openList();
+        const room = count().previousElementSibling;
+
+        type(query);
+
+        expect(room).toHaveTextContent(/^22 kits$/);
+        expect(room).toHaveAttribute('aria-hidden', 'true');
+        // Both in one grid cell, so the wider of the two sets the width.
+        expect(room).toHaveClass('invisible', 'col-start-1', 'row-start-1');
+        expect(count()).toHaveClass('col-start-1', 'row-start-1');
+        expect(count().parentElement).toHaveClass('grid', 'justify-items-end');
+    });
+
+    it('stands the no-match message where the first name would, with the side padding of a row', () => {
+        openList();
+        expect(row('Blank Flour')).toHaveClass('px-2');
+
+        type('zzzz');
+
+        expect(screen.getByText('No kits match your search.')).toHaveClass('px-2', 'leading-[15px]', 'pt-[2.5px]');
+    });
+
     it('clears a search on the first Escape and closes the list on the second', () => {
         openList();
         type('skippy');

@@ -87,7 +87,10 @@ function KitColumn({ panel, presets }: PanelSectionProps & { presets: PresetSumm
 function KitColumns({ panel }: PanelSectionProps): ReactElement {
     const presets = panel.visiblePresets;
     if (presets.length === 0) {
-        return <p className="text-[11px] text-text-tertiary">No kits match your search.</p>;
+        // Where the first name would stand: a row's side padding, and its first line in a row of the least height.
+        return (
+            <p className="px-2 pt-[2.5px] text-[11px] leading-[15px] text-text-tertiary">No kits match your search.</p>
+        );
     }
     // From every kit, not only those found, so a search leaves the rows their height.
     const rowsPerColumn = Math.ceil(panel.kitCount / 2);
@@ -121,8 +124,14 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
                     inputClassName="h-full"
                     containerClassName={SEARCH_EDGE_CLASS_NAME}
                 />
-                <span role="status" className="shrink-0 text-[11px] text-text-tertiary tabular-nums">
-                    {found === 1 ? '1 kit' : `${found} kits`}
+                <span className="grid shrink-0 justify-items-end text-[11px] text-text-tertiary tabular-nums">
+                    {/* Holds the room of the longest count, so the field keeps its width while a search is typed. */}
+                    <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+                        {panel.kitCount} kits
+                    </span>
+                    <span role="status" className="col-start-1 row-start-1">
+                        {found === 1 ? '1 kit' : `${found} kits`}
+                    </span>
                 </span>
             </Row>
             <div
