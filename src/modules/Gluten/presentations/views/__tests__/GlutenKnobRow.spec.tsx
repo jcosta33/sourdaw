@@ -213,6 +213,27 @@ describe('a knob of the row under the level display', () => {
         expect(knob('Amount')).toHaveAttribute('aria-valuetext', '50%');
         expect(knob('Attack')).toHaveAttribute('aria-valuetext', '1.2 ms');
     });
+
+    // The printed line under a knob, which a screen reader does not read.
+    function printed(name: string): string {
+        return knob(name).parentElement?.lastElementChild?.textContent ?? '';
+    }
+
+    // Attack's steps count from its shortest time, 0.02 ms, so a step from 10 lands on 10.12.
+    it.each([
+        ['Attack', 'vca', { attack: 10 }, ['10.12 ms', '10.22 ms'], ['10 ms', '10 ms']],
+        ['Release', 'vca', { release: 1000 }, ['1.001 s', '1.002 s'], ['1.00 s', '1.00 s']],
+        ['Attack', 'fet', { attack: 0.5 }, ['510 µs', '520 µs'], ['510 µs', '520 µs']],
+    ] as const)('speaks every step of %s on %s', (name, topology, start, spoken, shown) => {
+        renderPanel({ ...start, topology: TOPOLOGY_VALUES[topology] });
+
+        for (const [index, text] of spoken.entries()) {
+            fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
+
+            expect(knob(name)).toHaveAttribute('aria-valuetext', text);
+            expect(printed(name)).toBe(shown[index]);
+        }
+    });
 });
 
 describe('the two automatic keys', () => {

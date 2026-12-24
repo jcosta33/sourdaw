@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
-import { describePreset, formatValue } from '../formatGlutenValue';
+import { describePreset, formatSpokenMilliseconds, formatValue } from '../formatGlutenValue';
 
 describe('formatValue', () => {
     it.each([
@@ -29,6 +29,21 @@ describe('formatValue', () => {
         [2, 'st', '2.00 st'],
     ])('prints %s with unit %s as %s', (value, unit, expected) => {
         expect(formatValue(value, unit)).toBe(expected);
+    });
+});
+
+describe('formatSpokenMilliseconds', () => {
+    it.each([
+        [0.05, '50 µs'],
+        [10, '10 ms'],
+        [10.1, '10.1 ms'],
+        [10.120000000000001, '10.12 ms'],
+        [1.001, '1.001 ms'],
+        [1000, '1 s'],
+        [1001, '1.001 s'],
+        [1000.1, '1.0001 s'],
+    ])('says %s as %s', (value, expected) => {
+        expect(formatSpokenMilliseconds(value)).toBe(expected);
     });
 });
 

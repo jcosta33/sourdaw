@@ -19,6 +19,7 @@ export const GlutenKnob = ({
     name,
     value,
     valueText,
+    spokenText,
     min,
     max,
     activeRange,
@@ -33,6 +34,8 @@ export const GlutenKnob = ({
     name: string;
     value: number;
     valueText: string;
+    /** Said in place of `valueText` when the printed value is rounded more coarsely than the knob steps. */
+    spokenText?: string;
     /**
      * The widest travel of any compressor type, written as numbers at the call site: the census of knob travel
      * against the declared parameter range reads them from the source.
@@ -54,6 +57,7 @@ export const GlutenKnob = ({
                 scale={scale}
                 name={name}
                 valueText={valueText}
+                spokenText={spokenText}
                 value={value}
                 min={activeRange?.min ?? min}
                 max={activeRange?.max ?? max}

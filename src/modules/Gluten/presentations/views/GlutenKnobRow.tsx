@@ -8,7 +8,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { type GlutenControlGate } from '../../models/GlutenTopologyGating';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenControlReason } from '../components/GlutenControlReason';
-import { formatValue } from '../helpers/formatGlutenValue';
+import { formatSpokenMilliseconds, formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, glutenAttackStep } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 
@@ -75,6 +75,7 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                         name="Attack"
                         value={attack}
                         valueText={formatValue(attack, 'ms')}
+                        spokenText={formatSpokenMilliseconds(attack)}
                         min={0.02}
                         max={250}
                         activeRange={attackRange}
@@ -90,6 +91,7 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                         name="Release"
                         value={patch.release}
                         valueText={formatValue(patch.release, 'ms')}
+                        spokenText={formatSpokenMilliseconds(patch.release)}
                         min={25}
                         max={5000}
                         step={1}
