@@ -6,7 +6,7 @@ import { glutenBlendStage } from '../../models/GlutenTopologyGating';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GlutenLevelDot } from '../components/GlutenLevelDot';
-import { formatRatio, formatValue } from '../helpers/formatGlutenValue';
+import { formatRatio, formatSpokenStep, formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenRatioRange } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
@@ -44,6 +44,7 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Threshold"
                     value={patch.threshold}
                     valueText={formatValue(patch.threshold, 'dB')}
+                    spokenText={formatSpokenStep(patch.threshold, 0.05, 'dB')}
                     min={-60}
                     max={0}
                     step={0.5}
@@ -57,6 +58,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Ratio"
                     value={ratio}
                     valueText={formatRatio(patch)}
+                    // A refused Ratio reads Auto, which has no step to hide.
+                    spokenText={ratioGate.isInert ? undefined : formatSpokenStep(ratio, 0.05, ':1')}
                     min={1}
                     max={20}
                     activeRange={ratioRange}
@@ -71,6 +74,7 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Knee"
                     value={patch.knee}
                     valueText={formatValue(patch.knee, 'dB-width')}
+                    spokenText={formatSpokenStep(patch.knee, 0.05, 'dB-width')}
                     min={0}
                     max={30}
                     step={0.5}

@@ -25,6 +25,9 @@ afterEach(() => {
 
 describe('a fine key step', () => {
     it.each([
+        ['Threshold', 'threshold', -18],
+        ['Ratio', 'ratio', 4],
+        ['Knee', 'knee', 6],
         ['Attack', 'attack', 10],
         ['Release', 'release', 300],
         ['Amount', 'amount', 50],
