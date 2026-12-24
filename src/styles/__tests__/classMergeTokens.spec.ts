@@ -31,7 +31,8 @@ const prefixesWithoutMerging = [
     'lamp',
 ];
 
-// Exact custom-property names that no utility reads, so no class of theirs can compete.
+// Exact custom-property names that no token class is generated from. `daw-inset-surface` reads both in its
+// background, but no `--inset-tint-*` utility exists, so nothing can compete with it and they need no merge decision.
 const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
