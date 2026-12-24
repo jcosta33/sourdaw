@@ -261,10 +261,9 @@ export const ClipView = (): ReactElement => {
                                             size="sm"
                                             aria-pressed={clip.id === selectedClip?.id}
                                             onClick={() => handleSelectClip(clip.id)}
-                                            // A flex box draws no ellipsis on its own text.
-                                            className="block max-w-36 truncate"
                                         >
-                                            {clip.name}
+                                            {/* A flex box draws no ellipsis on its own text. */}
+                                            <span className="max-w-36 truncate">{clip.name}</span>
                                         </Button>
                                     ))}
                                 </DawKeySlot>

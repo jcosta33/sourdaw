@@ -583,8 +583,8 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        const buttonA = screen.getByText('Clip A');
-        const buttonB = screen.getByText('Clip B');
+        const buttonA = screen.getByRole('button', { name: 'Clip A' });
+        const buttonB = screen.getByRole('button', { name: 'Clip B' });
         expect(buttonB).toHaveAttribute('aria-pressed', 'true');
         expect(buttonA).toHaveAttribute('aria-pressed', 'false');
 
@@ -649,8 +649,8 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        expect(screen.getByText('Clip A')).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByText('Clip B')).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'Clip B' })).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('opens only selected MIDI clips in selection order regardless of track kind', () => {
