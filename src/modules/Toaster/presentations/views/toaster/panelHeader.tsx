@@ -5,7 +5,7 @@ import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
 
-import { closeKitsOnEscape, getKitsKeyId } from './kitsKey';
+import { getKitsKeyId, toggleKitsFromKey } from './kitsKey';
 import { getSequenceBoxId, getViewTabPrefix } from './sequenceBoxId';
 import { type ToasterPanelModel, type ToasterView } from './useToasterPanel';
 
@@ -29,8 +29,7 @@ function KitsKey({ panel }: PanelSectionProps): ReactElement {
             className={KITS_OPEN_CLASS_NAME}
             aria-expanded={panel.isKitsOpen}
             aria-controls={panel.isKitsOpen ? getSequenceBoxId(panel.deviceId) : undefined}
-            onClick={panel.onToggleKits}
-            onKeyDown={(event) => closeKitsOnEscape(event, panel)}
+            onClick={(event) => toggleKitsFromKey(event, panel)}
         >
             Kits
         </Button>
