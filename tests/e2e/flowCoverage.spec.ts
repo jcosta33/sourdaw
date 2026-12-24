@@ -102,7 +102,27 @@ test.describe('Chord track with template', () => {
                     isPlaying: transportStore.value?.isPlaying,
                 };
             });
+        // Pop Song ships no clips, so give Delete one to remove: on the Kick row, well past the flag.
+        const kickRow = page
+            .getByRole('grid', { name: /Track list/i })
+            .first()
+            .locator('[data-track-id]')
+            .filter({ has: page.getByText('Kick', { exact: true }) });
+        const timeline = page.getByLabel('Timeline editor surface');
+        const rowBox = await kickRow.boundingBox();
+        const timelineBox = await timeline.boundingBox();
+        if (!rowBox || !timelineBox) {
+            throw new Error('the Kick row and the timeline must both be laid out');
+        }
+        const laneY = rowBox.y - timelineBox.y + rowBox.height / 2;
+        await timeline.click({ button: 'right', position: { x: 25 * 12 + 2, y: laneY } });
+        await page.getByRole('menuitem', { name: 'Add Clip Here' }).click();
+        await expect.poll(async () => (await readProject()).clips).toBeGreaterThan(0);
+        // A click on the empty lane puts the keyboard back on the timeline, with the playhead near the start.
+        await timeline.click({ position: { x: 2 * 12, y: laneY } });
+
         const before = await readProject();
+        expect(before.clips).toBeGreaterThan(0);
 
         for (const item of items) {
             await item.click();
@@ -117,6 +137,7 @@ test.describe('Chord track with template', () => {
             await expect.poll(readProject).toMatchObject({ ...before, clips: 0, isPlaying: false });
             await page.keyboard.press(`${MOD}+z`);
             await expect.poll(async () => (await readProject()).clips).toBe(before.clips);
+            await expect.poll(readProject).toEqual(before);
         }
     });
 });

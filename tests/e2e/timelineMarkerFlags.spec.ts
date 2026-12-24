@@ -36,6 +36,16 @@ const poleOffset = async (
     return Math.abs(pole.x - ruler.x - (MARKER_BEAT * pixelsPerBeat - scrollX));
 };
 
+/** How far below the ruler's top the flag's cloth starts. */
+const clothDrop = async (page: import('@playwright/test').Page): Promise<number> => {
+    const ruler = await page.getByLabel('Beat ruler').boundingBox();
+    const cloth = await page.getByTestId('marker-cloth').boundingBox();
+    if (!ruler || !cloth) {
+        throw new Error('the ruler and the marker cloth must both be laid out');
+    }
+    return cloth.y - ruler.y;
+};
+
 test.describe('Marker flags on the beat ruler', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
@@ -71,10 +81,17 @@ test.describe('Marker flags on the beat ruler', () => {
         await page.keyboard.press('-');
         await expect.poll(() => poleOffset(page, DEFAULT_PIXELS_PER_BEAT, scrolled)).toBeLessThanOrEqual(1);
 
-        // The loop line covers 3px to 5px of the ruler; the cloth starts at 7px.
-        const ruler = await page.getByLabel('Beat ruler').boundingBox();
-        const cloth = await page.getByTestId('marker-cloth').boundingBox();
-        expect((cloth?.y ?? 0) - (ruler?.y ?? 0)).toBeCloseTo(7, 0);
+        // The loop line covers 3px to 5px of the ruler at either height. A ruler with nothing else in the
+        // header is 32px and drops its content by 5px, so the cloth starts at 12px.
+        await expect.poll(async () => (await page.getByLabel('Beat ruler').boundingBox())?.height).toBeCloseTo(32, 0);
+        await expect.poll(() => clothDrop(page)).toBeCloseTo(12, 0);
+
+        // A section ends that: the ruler is 22px and the cloth starts at 7px.
+        await page.getByLabel('Beat ruler').click({ button: 'right', position: { x: 50, y: 10 } });
+        await page.getByRole('button', { name: /^Add Section at Beat \d+$/ }).click();
+        await expect(page.getByRole('region', { name: 'Arrangement sections' })).toBeVisible();
+        await expect.poll(async () => (await page.getByLabel('Beat ruler').boundingBox())?.height).toBeCloseTo(22, 0);
+        await expect.poll(() => clothDrop(page)).toBeCloseTo(7, 0);
     });
 
     test('A click on a flag leaves the playhead, and a click beside it moves it', async ({ page }) => {
