@@ -5,8 +5,7 @@
  * the main timeline. Users can capture the current arrangement, reorder
  * sections freely, and commit back when ready.
  *
- * Shares the section look of ArrangementBar (a coloured line over a faint tint)
- * and its context menus.
+ * Shares ArrangementBar's context menus and section colours.
  */
 
 import { type ReactElement, type MouseEvent, useState, useRef, useEffect } from 'react';

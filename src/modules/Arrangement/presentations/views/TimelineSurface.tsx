@@ -442,7 +442,7 @@ export const TimelineSurface = (): ReactElement => {
                     role="status"
                     aria-live="polite"
                 >
-                    <Stack align="center" gap={2} className="daw-floating-surface rounded-md px-4 py-3">
+                    <Stack align="center" gap={2} className="daw-floating-surface rounded-lg px-4 py-3">
                         <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
                         <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
                     </Stack>
@@ -455,7 +455,7 @@ export const TimelineSurface = (): ReactElement => {
                     role="status"
                     aria-live="polite"
                 >
-                    <Row gap={2} className="daw-floating-surface rounded-md px-4 py-2">
+                    <Row gap={2} className="daw-floating-surface rounded-lg px-4 py-2">
                         {/* Decorative spinner: only animate when the user has not
                             requested reduced motion (prefers-reduced-motion). */}
                         <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-lit border-t-transparent" />
