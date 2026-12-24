@@ -110,6 +110,14 @@ describe('the Detector keys', () => {
             fireEvent.click(control);
         }
 
+        // The saved value is written later than these checks run; the keys' own state changes at once.
+        for (const [name, pressed] of [
+            ['Thrust off', 'true'],
+            ['Thrust med', 'false'],
+            ['Thrust loud', 'false'],
+        ] as const) {
+            expect(keyIn('Thrust', name)).toHaveAttribute('aria-pressed', pressed);
+        }
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Thrust has no use here.');
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(savedGlutenValue('thrust')).toBeUndefined();
