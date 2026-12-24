@@ -197,7 +197,8 @@ export const drawClip = (
     if (bodyAlpha < 1) {
         ctx.save();
         ctx.clip();
-        ctx.fillRect(x, 1, w, clipH - 1);
+        // Past the sides and foot, so the clip alone shapes those antialiased edges.
+        ctx.fillRect(x - 1, 1, w + 2, clipH);
         ctx.restore();
     } else {
         ctx.fill();

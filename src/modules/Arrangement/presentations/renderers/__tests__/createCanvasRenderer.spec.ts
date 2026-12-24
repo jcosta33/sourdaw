@@ -376,16 +376,17 @@ describe('createCanvasRenderer', () => {
                 selected: false,
             }));
             takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
-            const tracks = [
-                createTestTrack({ id: 't0', index: 0 }),
-                createTestTrack({ id: 't1', index: 1, height }),
-            ];
+            const tracks = [createTestTrack({ id: 't0', index: 0 }), createTestTrack({ id: 't1', index: 1, height })];
             const renderer = createCanvasRenderer(canvas);
             renderer.resize(400, 200);
+            // A border covers half its line width past the path it strokes.
+            const boxes: { top: number; bottom: number }[] = [];
+            vi.mocked(ctx.strokeRect).mockImplementation((_x, y, _w, h) => {
+                boxes.push({ top: y - ctx.lineWidth / 2, bottom: y + h + ctx.lineWidth / 2 });
+            });
 
             renderer.render(createTestModel({ tracks }));
 
-            const boxes = vi.mocked(ctx.strokeRect).mock.calls.map(([, y, , h]) => ({ top: y, bottom: y + h }));
             expect(boxes).toHaveLength(count);
             // The lane under test starts below a 40 px track.
             expect(Math.min(...boxes.map((box) => box.top))).toBeGreaterThanOrEqual(40);
@@ -394,6 +395,40 @@ describe('createCanvasRenderer', () => {
             const named = fillTextLog.filter((entry) => entry.text.startsWith('Take '));
             expect(named).toHaveLength((height - 2) / count >= 14 ? count : 0);
         });
+    });
+
+    // 100 takes leave boxes far under a pixel high.
+    it.each([1, 100])('keeps the border of %d takes inside their boxes', (count) => {
+        const takes = Array.from({ length: count }, (_unused, index) => ({
+            id: `take-${index}`,
+            name: `Take ${index}`,
+            startBeat: 0,
+            endBeat: 4,
+            selected: false,
+        }));
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const borders: { left: number; top: number; right: number; bottom: number; w: number; h: number }[] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((x, y, w, h) => {
+            const half = ctx.lineWidth / 2;
+            borders.push({ left: x - half, top: y - half, right: x + w + half, bottom: y + h + half, w, h });
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
+
+        const { textPrimary } = readTimelinePalette();
+        const boxes = fillRectLog.filter((entry) => entry.fillStyle === textPrimary.css && entry.h < 40);
+        expect(boxes).toHaveLength(count);
+        expect(borders).toHaveLength(count);
+        for (const [index, border] of borders.entries()) {
+            const box = boxes[index]!;
+            expect(border.left).toBeCloseTo(box.x);
+            expect(border.top).toBeCloseTo(box.y);
+            expect(border.right).toBeCloseTo(box.x + box.w);
+            expect(border.bottom).toBeCloseTo(box.y + box.h);
+            expect(Math.min(border.w, border.h)).toBeGreaterThanOrEqual(0);
+        }
     });
 
     it('starts the next track row below the variation lanes of the track above, and draws lanes in that gap', () => {

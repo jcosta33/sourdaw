@@ -1025,6 +1025,15 @@ describe('drawClip outlines and names', () => {
         expect(onLine).toEqual([alpha]);
     });
 
+    it('fills past the sides and foot of a see-through body, so its clip alone shapes those edges', () => {
+        const { ctx } = recording_ctx();
+
+        drawClip(ctx, clip_of({ muted: true }), create_test_model(), 0, 40);
+
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 100, 37, 2);
+        expect(ctx.fillRect).toHaveBeenCalledWith(49, 1, 102, 37);
+    });
+
     it.each([{ muted: true }, {}])('paints the body under the top line, %o', (kind) => {
         const { ctx } = recording_ctx();
 

@@ -315,8 +315,10 @@ function drawTakeLanes(
             fillWithAlpha(ctx, palette.textPrimary.css, TAKE_FILL_ALPHA[state], x, y, w, boxHeight);
             ctx.globalAlpha = TAKE_BORDER_ALPHA[state];
             ctx.strokeStyle = palette.textPrimary.css;
-            ctx.lineWidth = 1;
-            ctx.strokeRect(x, y, w, boxHeight);
+            // A stroke centres on its path, so this one is inset to lie inside the box, as WebGPU draws it.
+            const line = Math.min(1, w, boxHeight);
+            ctx.lineWidth = line;
+            ctx.strokeRect(x + line / 2, y + line / 2, w - line, boxHeight - line);
             ctx.globalAlpha = 1;
 
             if (rowHeight >= MIN_NAMED_TAKE_ROW_HEIGHT) {
