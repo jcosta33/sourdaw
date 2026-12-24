@@ -218,6 +218,14 @@ describe('FloatingDevicePanel device window row in two lines', () => {
         expect(drawnInTwoLines).not.toContain(true);
     });
 
+    it('sets the device name at weight 500, past the app-wide medium', () => {
+        openEditor();
+        const name = screen.getByText('Gluten');
+
+        expect(name).toHaveClass('font-[500]');
+        expect(name).not.toHaveClass('font-medium');
+    });
+
     it('places the name, actions and close on the first line and the preset across the second', () => {
         mockWidth(318);
         openEditor();
