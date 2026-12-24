@@ -67,6 +67,7 @@ function track(id: string, name: string, clips: Clip[], extra: Partial<Track> = 
             initialDeviceId: `${id}-device`,
             initialAlternativeId: `${id}-alternative`,
         }),
+        height: 80,
         clips,
         ...extra,
     };
