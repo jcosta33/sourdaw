@@ -128,7 +128,11 @@ describe('FloatingDevicePanel device window tab row', () => {
         renderEditor(<DevicePanelHeaderSlots actions={<button>Delta</button>} />);
 
         expect(tabRow().childNodes).toHaveLength(0);
-        expect(tabRow()).toHaveAttribute('class', 'relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px]');
+        // Nothing on it draws, pads or takes height: it only places the strip and says how its keys behave.
+        expect(tabRow()).toHaveAttribute(
+            'class',
+            'relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset'
+        );
     });
 
     it('draws the tabs in the panel body of a window without a device colour', () => {
@@ -195,5 +199,94 @@ describe('FloatingDevicePanel device window tab row', () => {
         expect(screen.getByRole('tabpanel', { name: 'Tone' })).toBeInTheDocument();
         // Both tab clicks reached the panel that drew them.
         expect(screen.getByRole('status', { name: 'Panel presses' })).toHaveTextContent('2');
+    });
+});
+
+const WIDE_EDGE = '[--device-window-inset:15px]';
+const NARROW_EDGE = '[--device-window-inset:7px]';
+
+/** The elements that set the inner edge for what is under them. */
+const edgeSetters = (dialog: HTMLElement): Element[] =>
+    [dialog, ...dialog.querySelectorAll('*')].filter((element) =>
+        element.getAttribute('class')?.includes('[--device-window-inset:')
+    );
+
+describe('FloatingDevicePanel device window inner edge', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    it.each([
+        { width: 320, edge: NARROW_EDGE, other: WIDE_EDGE },
+        { width: 383, edge: NARROW_EDGE, other: WIDE_EDGE },
+        { width: 384, edge: WIDE_EDGE, other: NARROW_EDGE },
+        { width: 1200, edge: WIDE_EDGE, other: NARROW_EDGE },
+    ])('sets the edge of a window $width wide once, on the window', ({ width, edge, other }) => {
+        mockWidth(width);
+        const dialog = renderEditor();
+
+        expect(dialog).toHaveClass(edge);
+        expect(dialog).not.toHaveClass(other);
+        expect(edgeSetters(dialog)).toEqual([dialog]);
+    });
+
+    it('moves the title row, the tab row and the content together, as all three read the one edge', () => {
+        const row = mockWidth(384);
+        const dialog = renderEditor();
+        const titleRow = screen.getByRole('button', { name: 'Close Gluten' }).parentElement;
+
+        for (const [width, edge] of [
+            [383, NARROW_EDGE],
+            [384, WIDE_EDGE],
+        ] as const) {
+            row.resizeTo(width);
+
+            expect(dialog).toHaveClass(edge);
+            expect(titleRow).toHaveClass('px-(--device-window-inset)');
+            expect(tabRow()).toHaveClass('[--daw-tab-strip-side-padding:var(--device-window-inset)]');
+            expect(screen.getByRole('tablist')).toHaveClass('px-[var(--daw-tab-strip-side-padding,8px)]');
+            // The body and what holds it keep no edge of their own, so a panel's `device-window-content` reads this.
+            expect(edgeSetters(dialog)).toEqual([dialog]);
+        }
+    });
+
+    it("draws the tab row's focus outlines inside the keys, which the window would clip", () => {
+        renderEditor();
+
+        expect(tabRow()).toHaveClass('[&_button]:focus-visible:ring-inset');
+    });
+
+    it('ends the close cross on the edge and keeps its key clear of the window border', () => {
+        renderEditor();
+
+        expect(screen.getByRole('button', { name: 'Close Gluten' })).toHaveClass(
+            '-mr-[min(9.625px,calc(var(--device-window-inset)-1px))]',
+            '[&_svg]:translate-x-[max(0px,calc(10.625px-var(--device-window-inset)))]'
+        );
+    });
+
+    it("has the body measure the window's width, and keep 3px at the right for a scrollbar to clear the handle", () => {
+        renderEditor();
+
+        expect(body()).toHaveClass(
+            '[--device-window-width:100cqw]',
+            '@max-[1198px]/device-window:mr-[3px]',
+            '[@container_device-window_(height<654px)]:mr-[3px]',
+            '@max-[1198px]/device-window:mb-[5px]',
+            '[@container_device-window_(height<654px)]:mb-[5px]'
+        );
+    });
+
+    it('gives a window without a device colour no edge', () => {
+        render(
+            <EditorWindow>
+                <TabbedPanel />
+            </EditorWindow>
+        );
+
+        expect(edgeSetters(screen.getByRole('dialog', { name: 'Gluten' }))).toEqual([]);
+        expect(body()).toHaveClass('mr-[5px]');
+        expect(body()).not.toHaveClass('[--device-window-width:100cqw]');
     });
 });

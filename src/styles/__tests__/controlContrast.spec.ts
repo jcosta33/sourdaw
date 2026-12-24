@@ -365,6 +365,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         );
         const chosenRow = screen.getByRole('button', { name: 'Alpha' });
         const idleRow = screen.getByRole('button', { name: 'Beta' });
+        expect(chosenRow).toHaveClass('bg-choice-fill');
 
         expect([
             ...shortfalls(
