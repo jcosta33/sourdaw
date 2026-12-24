@@ -193,6 +193,40 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(noteCall?.[2]).toBe(25);
         });
 
+        it('leaves the name off while the notes are edited', () => {
+            drawClip(mockCtx, inlineClip({}), create_test_model(), 0, 80);
+
+            expect(mockCtx.fillText).not.toHaveBeenCalled();
+        });
+
+        it('edges a note on the left only, as the other renderer does', () => {
+            const clip = inlineClip({
+                midiNotes: [{ id: 'n1', startBeat: 0, duration: 1, pitch: 60, velocity: 100 }],
+            });
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 80);
+
+            const [x, y, , height] = mockCtx.roundRect.mock.calls.find((args: number[]) => args[2] === 25)!;
+            expect(mockCtx.fillRect).toHaveBeenCalledWith(x, y, 1, height);
+        });
+
+        it('keeps a note of a crowded pitch window a device pixel tall', () => {
+            const midiNotes = [0, 119].map((pitch) => ({
+                id: `n${pitch}`,
+                startBeat: 0,
+                duration: 1,
+                pitch,
+                velocity: 100,
+            }));
+
+            drawClip(mockCtx, inlineClip({ midiNotes }), create_test_model(), 0, 40);
+
+            const heights = mockCtx.roundRect.mock.calls
+                .filter((args: number[]) => args[2] === 25)
+                .map((args: number[]) => args[3]);
+            expect(heights).toEqual([1, 1]);
+        });
+
         it('draws the pitch grid for an inline clip with no notes', () => {
             drawClip(mockCtx, inlineClip({}), create_test_model(), 0, 80);
 

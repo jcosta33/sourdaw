@@ -39,6 +39,9 @@ import {
     NAME_VEIL_FADE_CSS_PX,
     NAME_VEIL_PAD_CSS_PX,
     NAME_VEIL_ROW_HEIGHT_CSS_PX,
+    noteEdgePixels,
+    PITCH_LINE_CSS_PX,
+    showsClipName,
     outlineInset,
     OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
@@ -289,9 +292,11 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                 palette.lane.rgba,
                 alpha * INLINE_BACKDROP_ALPHA
             );
+            // Whole device pixels, or a thin line between two pixel centres is never rasterised.
+            const line = Math.max(1, Math.round(dpr * PITCH_LINE_CSS_PX));
             for (let row = 0; row <= pitchWindow.pitchRange + 1; row++) {
-                const lineY = frame.contentTop + row * pitchWindow.rowHeight;
-                batch.rect(box.from, lineY - dpr * 0.25, box.to, lineY + dpr * 0.25, palette.gridBar.rgba, alpha);
+                const top = Math.round(frame.contentTop + row * pitchWindow.rowHeight - line / 2);
+                batch.rect(box.from, top, box.to, top + line, palette.gridBar.rgba, alpha);
             }
         }
         // The note area, pitch window, repeats and bar sizes come from the shared law, so this
@@ -321,11 +326,13 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                 if (x + noteWidth < 0 || x > width) {
                     return;
                 }
-                fill(x, y, noteWidth, noteHeight, 1);
+                const drawnWidth = Math.max(noteWidth, 1);
+                const drawnHeight = Math.max(noteHeight, 1);
+                fill(x, y, drawnWidth, drawnHeight, 1);
                 // An edge on the left keeps two touching notes of one pitch apart.
-                const noteEdge = Math.max(1, dpr / 2);
-                if (noteWidth > noteEdge * 2) {
-                    batch.rect(x, y, x + noteEdge, y + noteHeight, ink.edge.rgba, alpha);
+                const noteEdge = noteEdgePixels(dpr);
+                if (drawnWidth > noteEdge * 2) {
+                    batch.rect(x, y, x + noteEdge, y + drawnHeight, ink.edge.rgba, alpha);
                 }
             }
         );
@@ -674,14 +681,9 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
 
         drawBody(box, covers, ink, fade.body);
         // Queued before the content, which thins behind the name in a short row. Labels are drawn later.
-        const nameEnd = addName(
-            clipDisplayName(clip),
-            WEBGPU_LABEL_FONT,
-            palette.clipNameInk(muted).css,
-            box,
-            nameRoom,
-            trackTop
-        );
+        const nameEnd = showsClipName(clip)
+            ? addName(clipDisplayName(clip), WEBGPU_LABEL_FONT, palette.clipNameInk(muted).css, box, nameRoom, trackTop)
+            : null;
         let veil: NameVeil | null = null;
         if (nameEnd !== null && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX * dpr) {
             veil = { right: nameEnd + NAME_VEIL_PAD_CSS_PX * dpr, share: fade.underName };

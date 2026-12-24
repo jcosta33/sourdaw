@@ -42,6 +42,9 @@ import {
     NAME_VEIL_FADE_CSS_PX,
     NAME_VEIL_PAD_CSS_PX,
     NAME_VEIL_ROW_HEIGHT_CSS_PX,
+    noteEdgePixels,
+    PITCH_LINE_CSS_PX,
+    showsClipName,
     outlineInset,
     OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
@@ -316,7 +319,7 @@ export const drawClip = (
 
     // Fitted before the content, which thins behind the name in a short row.
     const layout = nameLayout(x, nameRoom, trackY);
-    const name = fitClipName(ctx, clipDisplayName(clip), layout);
+    const name = showsClipName(clip) ? fitClipName(ctx, clipDisplayName(clip), layout) : null;
     let veil: NameVeil | null = null;
     if (name && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX && content !== 'notes') {
         const right = layout.xCssPx + measureFittedLabel(ctx, name) + NAME_VEIL_PAD_CSS_PX;
@@ -560,7 +563,7 @@ const drawMidiNotePreview = (
 
         // Horizontal lines for pitches
         ctx.strokeStyle = palette.gridBar.css;
-        ctx.lineWidth = 0.5;
+        ctx.lineWidth = PITCH_LINE_CSS_PX;
         for (let index = 0; index <= pitches.pitchRange + 1; index++) {
             const ly = contentTop + index * pitches.rowHeight;
             ctx.beginPath();
@@ -596,14 +599,20 @@ const drawMidiNotePreview = (
         return;
     }
 
+    const devicePixel = 1 / dpr;
+    const edge = noteEdgePixels(dpr) / dpr;
     forEachMidiNoteRect(clip, frame, pitches, { inline: true, visibleBeats }, (_note, x, y, width, height) => {
+        const noteWidth = Math.max(width, devicePixel);
+        const noteHeight = Math.max(height, devicePixel);
+        ctx.fillStyle = ink.content.css;
         ctx.beginPath();
-        ctx.roundRect(x, y, width, height, 1);
+        ctx.roundRect(x, y, noteWidth, noteHeight, 1);
         ctx.fill();
-        // Note border when inline
-        ctx.strokeStyle = ink.edge.css;
-        ctx.lineWidth = 0.5;
-        ctx.stroke();
+        // An edge on the left keeps two touching notes of one pitch apart.
+        if (noteWidth > edge * 2) {
+            ctx.fillStyle = ink.edge.css;
+            ctx.fillRect(x, y, edge, noteHeight);
+        }
     });
 };
 

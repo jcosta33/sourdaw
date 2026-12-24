@@ -2264,9 +2264,11 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     /** Loop seams share the note ink and are exactly 1 px wide. */
     const note_rects_between_seams = (rects: DecodedRect[]): DecodedRect[] =>
         note_rects(rects).filter((rect) => rect.x2 - rect.x1 > 1);
-    /** Pitch lines share the bar line ink; only they are thinner than a pixel. */
-    const pitch_lines = (rects: DecodedRect[]): DecodedRect[] =>
-        rects_in(rects, readTimelinePalette().gridBar.rgba).filter((rect) => rect.y2 - rect.y1 < 1);
+    /** Pitch lines share the bar line ink; only they start at the clip and run its width. */
+    const pitch_lines = (rects: DecodedRect[], dpr = 1): DecodedRect[] =>
+        rects_in(rects, readTimelinePalette().gridBar.rgba).filter(
+            (rect) => rect.x1 === 2 * 25 * dpr && rect.x2 === 10 * 25 * dpr
+        );
     /** The backdrop is in the lane ink, and unlike the lane rows starts at the clip. */
     const backdrops = (rects: DecodedRect[]): DecodedRect[] =>
         rects_in(rects, readTimelinePalette().lane.rgba).filter((rect) => rect.x1 === 2 * 25);
@@ -2354,6 +2356,52 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         expect(backdrop[0]!.y2).toBeCloseTo(frame.contentTop + frame.contentHeight, 3);
         // The octave from middle C is twelve rows, ruled by thirteen lines.
         expect(pitch_lines(rects)).toHaveLength(13);
+    });
+
+    it.each([0.8, 1, 1.25, 1.5, 2])('rules the pitch rows on whole device pixels at ratio %d', async (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+
+        for (const height of [40, 80]) {
+            const model = midi_model({ isInlineEditing: true, notes: [] });
+            model.tracks = model.tracks.map((track) => ({ ...track, height }));
+            const lines = pitch_lines(await render_midi(model), dpr);
+
+            expect(lines).toHaveLength(13);
+            for (const line of lines) {
+                expect(Number.isInteger(line.y1)).toBe(true);
+                expect(line.y2 - line.y1).toBe(Math.max(1, Math.round(dpr / 2)));
+            }
+        }
+    });
+
+    it.each([0.8, 1, 2])('keeps a note of a crowded pitch window a device pixel tall at ratio %d', async (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        // Ten octaves in 36 px: a row is a third of a px, less than the px an inline note leaves under it.
+        const notes = [0, 119].map((pitch) => ({ id: `n${pitch}`, pitch, velocity: 100, startBeat: 0, duration: 2 }));
+        const model = midi_model({ isInlineEditing: true, notes });
+        model.tracks = model.tracks.map((track) => ({ ...track, height: 40 }));
+
+        const drawn = note_rects(await render_midi(model));
+
+        expect(drawn).toHaveLength(2);
+        for (const note of drawn) {
+            expect(note.y2 - note.y1).toBeGreaterThanOrEqual(1 - 1e-3);
+        }
+    });
+
+    it('leaves the name off a clip whose notes are being edited', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render(midi_model({ isInlineEditing: true, notes: [] }));
+
+        expect(handles.labelFillText.mock.calls.map(([text]) => text)).not.toContain('MIDI Clip');
     });
 
     it('draws the body, top edge and name of a clip without notes, and no bars', async () => {

@@ -17,6 +17,18 @@ export const SELECTION_RING_CSS_PX = 1.5;
 export const HINT_BAR_ALPHA = 0.35;
 export const FADE_WEDGE_ALPHA = 0.45;
 export const INLINE_BACKDROP_ALPHA = 0.5;
+/** The inline editor's pitch lines. */
+export const PITCH_LINE_CSS_PX = 0.5;
+
+/** The width of the edge down the left of an inline note, in device px. */
+export function noteEdgePixels(dpr: number): number {
+    return Math.max(1, dpr / 2);
+}
+
+/** The inline editor's notes are what the musician works on, so no name is drawn over them. */
+export function showsClipName(clip: ClipRenderModel): boolean {
+    return !clip.isInlineEditing;
+}
 export const RESIZE_HANDLE_ALPHA = 0.8;
 /** Loop seams closer than this would fill the clip solid. */
 export const MIN_SEAM_SPACING_CSS_PX = 4;
