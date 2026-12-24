@@ -2,9 +2,6 @@ import { type ReactElement, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { Row } from '#/components/layout';
-import { cn } from '#/utils/Styles/cn';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import {
     type DrumEngineType,
@@ -14,15 +11,16 @@ import {
     type ToasterKit,
 } from '../../models/ToasterKit';
 
-import { StepSequencerCell } from './StepSequencerCell';
+import { StepSequencerRow } from './StepSequencerRow';
 import { StepSequencerRuler } from './StepSequencerRuler';
-import { STEP_NAME_COLUMN_CLASS_NAME } from './stepRowGeometry';
 
 type StepSequencerProps = {
     pattern: Pattern;
     pads: PadState[];
     /** The row whose name is marked, as the pad being edited. */
     selectedPadIndex?: number;
+    /** With it, a row's name is a button that chooses that pad. */
+    onSelectPad?: (padIndex: number) => void;
     modalVoicing?: ToasterKit['modalVoicing'];
     currentStep: number;
     isPlaying: boolean;
@@ -90,27 +88,11 @@ function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly
     return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : BASE_SOUND_LOCK_ENGINES;
 }
 
-function StepRowName({ name, selected }: { name: string; selected: boolean }): ReactElement {
-    return (
-        <span className={cn(STEP_NAME_COLUMN_CLASS_NAME, 'flex')}>
-            <span
-                data-row-name=""
-                title={name}
-                className={cn(
-                    'h-[19px] w-full truncate rounded-micro px-2 text-xs leading-[19px]',
-                    selected ? 'bg-choice-fill font-[450] text-choice' : 'text-text-tertiary'
-                )}
-            >
-                {name}
-            </span>
-        </span>
-    );
-}
-
 export const StepSequencer = ({
     pattern,
     pads,
     selectedPadIndex,
+    onSelectPad,
     modalVoicing,
     currentStep,
     isPlaying,
@@ -130,6 +112,7 @@ export const StepSequencer = ({
         y: number;
     } | null>(null);
     const stepCount = pattern.stepsPerBar * pattern.bars;
+    const playingStep = isPlaying ? currentStep : -1;
     const soundLockEngines = getSoundLockEngines(modalVoicing);
     const hasContextMenu = Boolean(
         onSetSoundLock || onSetRetrigger || onSetCondition || onSetProbability || onSetMicroTiming
@@ -190,23 +173,18 @@ export const StepSequencer = ({
                 }
 
                 return (
-                    <Row className="pad-tint gap-[3px]" key={track.padIndex} style={padColorStyle(pad.color)}>
-                        <StepRowName name={pad.name} selected={track.padIndex === selectedPadIndex} />
-
-                        {track.steps.slice(0, stepCount).map((step, stepIndex) => (
-                            <StepSequencerCell
-                                key={stepIndex}
-                                padIndex={track.padIndex}
-                                stepIndex={stepIndex}
-                                padName={pad.name}
-                                step={step}
-                                isCurrent={isPlaying && stepIndex === currentStep}
-                                onPointerDown={handleStepPointerDown}
-                                onToggle={onToggleStep}
-                                onOpenMenu={openStepMenu}
-                            />
-                        ))}
-                    </Row>
+                    <StepSequencerRow
+                        key={track.padIndex}
+                        pad={pad}
+                        padIndex={track.padIndex}
+                        steps={track.steps.slice(0, stepCount)}
+                        selected={track.padIndex === selectedPadIndex}
+                        playingStep={playingStep}
+                        onSelectPad={onSelectPad}
+                        onPointerDown={handleStepPointerDown}
+                        onToggle={onToggleStep}
+                        onOpenMenu={openStepMenu}
+                    />
                 );
             })}
 
