@@ -1,19 +1,37 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDefaultKit, type PadState } from '../../../models/ToasterKit';
+import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
 import { PadGrid } from '../PadGrid';
 
-type Light = { pad: string | null; keyframes: Keyframe[] };
+type Light = {
+    pad: string | null;
+    keyframes: Keyframe[];
+    options: KeyframeAnimationOptions;
+    cancel: () => void;
+};
 
 const lit: Light[] = [];
 
-function pads(changes: Record<number, Partial<PadState>> = {}): PadState[] {
+type Changes = Record<number, Partial<PadState>>;
+
+function pads(changes: Changes = {}): PadState[] {
     return createDefaultKit().pads.map((pad, index) => ({ ...pad, name: `P${index}`, ...changes[index] }));
 }
 
-function renderPads(changes: Record<number, Partial<PadState>> = {}, chosen = 0): void {
-    render(<PadGrid pads={pads(changes)} selectedIndex={chosen} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
+function grid(changes: Changes = {}, chosen = 0, sixteenLevelsTarget?: SixteenLevelsTarget): ReactElement {
+    return (
+        <PadGrid
+            pads={pads(changes)}
+            selectedIndex={chosen}
+            onSelectPad={vi.fn()}
+            onTriggerPad={vi.fn()}
+            sixteenLevelsTarget={sixteenLevelsTarget}
+            targetPadName={`P${chosen}`}
+        />
+    );
 }
 
 function pad(index: number): HTMLElement {
@@ -36,9 +54,10 @@ beforeEach(() => {
     lit.length = 0;
     Object.defineProperty(HTMLElement.prototype, 'animate', {
         configurable: true,
-        value: function animate(this: HTMLElement, keyframes: Keyframe[]) {
-            lit.push({ pad: this.getAttribute('data-pad-light'), keyframes });
-            return { cancel: vi.fn() };
+        value: function animate(this: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+            const cancel = vi.fn();
+            lit.push({ pad: this.getAttribute('data-pad-light'), keyframes, options, cancel });
+            return { cancel };
         },
     });
 });
@@ -52,7 +71,7 @@ afterEach(() => {
 describe('a struck pad', () => {
     it('is pressed in for the moment of the hit', () => {
         vi.useFakeTimers();
-        renderPads();
+        render(grid());
         expect(pad(1)).not.toHaveAttribute('data-struck');
 
         strike(1);
@@ -65,29 +84,36 @@ describe('a struck pad', () => {
         expect(pad(1)).not.toHaveAttribute('data-struck');
     });
 
-    it('lights its element to full strength and fades it, leaving the face and text as they were', () => {
-        renderPads();
+    it("lights its element from full strength back to rest, without changing the pad's class or style", () => {
+        render(grid());
         const resting = { className: pad(1).className, style: pad(1).getAttribute('style') };
 
         strike(1);
 
-        expect(lit).toEqual([{ pad: '1', keyframes: [{ opacity: 1, offset: 0 }] }]);
+        expect(lit).toHaveLength(1);
+        // One keyframe, so the fade runs to the element's own opacity, which is the resting one.
+        expect(lit[0]?.keyframes).toEqual([{ opacity: 1, offset: 0 }]);
+        expect(lit[0]?.options.duration).toBeCloseTo((76 * 1000) / 60);
+        expect(lit[0]?.options.easing).toMatch(/^linear\(0\.000, .*, 1\)$/u);
+        expect(lit[0]?.options.fill).toBeUndefined();
+        expect(light(1).style.opacity).toBe('0.08');
         expect(pad(1).className).toBe(resting.className);
         expect(pad(1).getAttribute('style')).toBe(resting.style);
     });
 
-    it('lights and goes out without a fade when reduced motion is asked for', () => {
-        renderPads();
+    it('holds its light for 120ms without a fade when reduced motion is asked for', () => {
+        render(grid());
         const answer = window.matchMedia('(prefers-reduced-motion: reduce)');
         vi.mocked(window.matchMedia).mockReturnValueOnce({ ...answer, matches: true });
 
         strike(1);
 
-        expect(lit).toEqual([{ pad: '1', keyframes: [{ opacity: 1 }, { opacity: 1 }] }]);
+        expect(lit[0]?.keyframes).toEqual([{ opacity: 1 }, { opacity: 1 }]);
+        expect(lit[0]?.options).toEqual({ duration: 120 });
     });
 
-    it('keeps a muted pad dark and says so', () => {
-        renderPads({ 1: { muted: true } });
+    it('starts no light on a muted pad, takes its element to no opacity and says Mute', () => {
+        render(grid({ 1: { muted: true } }));
 
         strike(1);
 
@@ -97,8 +123,20 @@ describe('a struck pad', () => {
         expect(pad(1)).toHaveTextContent('Mute');
     });
 
-    it("keeps a pad silenced by another pad's solo dark", () => {
-        renderPads({ 2: { soloed: true } });
+    it('ends a fading light when its pad is muted, and no other', () => {
+        const view = render(grid());
+        strike(1);
+        strike(2);
+        expect(lit[0]?.cancel).not.toHaveBeenCalled();
+
+        view.rerender(grid({ 1: { muted: true } }));
+
+        expect(lit[0]?.cancel).toHaveBeenCalled();
+        expect(lit[1]?.cancel).not.toHaveBeenCalled();
+    });
+
+    it("starts no light on a pad silenced by another pad's solo", () => {
+        render(grid({ 2: { soloed: true } }));
 
         strike(1);
         strike(2);
@@ -109,35 +147,46 @@ describe('a struck pad', () => {
 
 describe("a pad's words", () => {
     it('names the engine in words and keeps the stored name in the title', () => {
-        renderPads({ 0: { engineType: 'hihat-fm-closed' } });
+        render(grid({ 0: { engineType: 'hihat-fm-closed' } }));
 
         const engine = pad(0).querySelector('[data-pad-engine]');
         expect(engine).toHaveTextContent(/^Closed$/);
         expect(engine).toHaveAttribute('title', 'hihat-fm-closed');
     });
 
-    it('draws the chosen pad as pressed and no other', () => {
-        renderPads({}, 2);
+    it('reports the chosen pad as pressed in its ARIA state, and no other', () => {
+        render(grid({}, 2));
 
         expect(pad(2)).toHaveAttribute('aria-pressed', 'true');
         expect(pad(1)).toHaveAttribute('aria-pressed', 'false');
     });
+});
 
-    it('lights the chosen drum, not the level, in 16 Levels', () => {
-        render(
-            <PadGrid
-                pads={pads({ 0: { muted: true } })}
-                selectedIndex={0}
-                onSelectPad={vi.fn()}
-                onTriggerPad={vi.fn()}
-                sixteenLevelsTarget="velocity"
-                targetPadName="P0"
-            />
-        );
+describe('a level struck in 16 Levels', () => {
+    it('lights its own element while the chosen drum is audible', () => {
+        render(grid({}, 0, 'velocity'));
+
+        strike(5);
+
+        expect(lit.map((entry) => entry.pad)).toEqual(['5']);
+        expect(light(5).style.opacity).toBe('0.08');
+    });
+
+    it('starts no light while the chosen drum is muted', () => {
+        render(grid({ 0: { muted: true } }, 0, 'velocity'));
 
         strike(5);
 
         expect(lit).toEqual([]);
         expect(light(5).style.opacity).toBe('0');
+    });
+
+    it('ends its fading light when the chosen drum is muted', () => {
+        const view = render(grid({}, 0, 'velocity'));
+        strike(5);
+
+        view.rerender(grid({ 0: { muted: true } }, 0, 'velocity'));
+
+        expect(lit[0]?.cancel).toHaveBeenCalled();
     });
 });
