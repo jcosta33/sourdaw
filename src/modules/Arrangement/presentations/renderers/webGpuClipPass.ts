@@ -44,6 +44,7 @@ import {
     noteEdgePixels,
     PITCH_LINE_CSS_PX,
     showsClipName,
+    thinMarkPixels,
     outlineInset,
     OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
@@ -304,7 +305,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
 
     /** The top line stays solid over the whole clip; only the body under it lets an earlier clip through. */
     function drawBody(box: ClipBox, covers: readonly BeatSpan[] | null, ink: ClipInk, alpha: number): void {
-        const line = dpr;
+        const line = thinMarkPixels(dpr);
         roundedBand(box, 0, line, ink.edge.rgba, ink.edge.rgba, alpha);
         bodyBand(box, covers, line, box.bottom - box.top, ink.bodyTop.rgba, ink.bodyBottom.rgba, alpha);
     }
@@ -458,7 +459,8 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             }
             const half = hintBarHalfHeight(x, (amplitude * 2) / dpr) * dpr;
             const barAlpha = alphaUnderName(veil, x * dpr, (x + 1) * dpr, alpha * HINT_BAR_ALPHA);
-            batch.rect(x * dpr, midY - half, (x + 1) * dpr, midY + half, ink.content.rgba, barAlpha);
+            const barRight = x * dpr + thinMarkPixels(dpr);
+            batch.rect(x * dpr, midY - half, barRight, midY + half, ink.content.rgba, barAlpha);
         }
     }
 
@@ -478,7 +480,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                     x,
                     box.top,
                     box.bottom,
-                    Math.min(dpr, box.right - x),
+                    Math.min(thinMarkPixels(dpr), box.right - x),
                     length,
                     length + dash,
                     ink.content,
@@ -494,6 +496,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         const centerX = box.right - 12 * dpr;
         const centerY = box.top + 7 * dpr;
         const step = (Math.PI * 1.4) / LOOP_ARC_SEGMENTS;
+        const stroke = thinMarkPixels(1.2 * dpr);
         for (let index = 0; index < LOOP_ARC_SEGMENTS; index++) {
             const from = Math.PI * 0.8 + index * step;
             batch.line(
@@ -501,15 +504,15 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                 centerY + Math.sin(from) * radius,
                 centerX + Math.cos(from + step) * radius,
                 centerY + Math.sin(from + step) * radius,
-                1.2 * dpr,
+                stroke,
                 ink.content.rgba,
                 alpha
             );
         }
         const tipX = centerX + radius * 0.7;
         const tipY = centerY - radius * 0.7;
-        batch.line(tipX - 2 * dpr, tipY - 2 * dpr, tipX, tipY, 1.2 * dpr, ink.content.rgba, alpha);
-        batch.line(tipX, tipY, tipX - 2 * dpr, tipY + 2 * dpr, 1.2 * dpr, ink.content.rgba, alpha);
+        batch.line(tipX - 2 * dpr, tipY - 2 * dpr, tipX, tipY, stroke, ink.content.rgba, alpha);
+        batch.line(tipX, tipY, tipX - 2 * dpr, tipY + 2 * dpr, stroke, ink.content.rgba, alpha);
     }
 
     /**
@@ -546,7 +549,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             0,
             alpha * FADE_WEDGE_ALPHA
         );
-        batch.line(edgeX, edgeY, innerX, innerY, dpr, ink.content.rgba, alpha);
+        batch.line(edgeX, edgeY, innerX, innerY, thinMarkPixels(dpr), ink.content.rgba, alpha);
     }
 
     /**

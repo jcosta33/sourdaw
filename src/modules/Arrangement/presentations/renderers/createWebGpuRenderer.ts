@@ -7,6 +7,7 @@ import {
 import { getRenderedTrackExtent, getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
+import { thinMarkPixels } from './clipAppearance';
 import { CLIP_LABEL_ASCENT_CSS_PX, WEBGPU_LABEL_FONT } from './clipLabel';
 import { createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
@@ -158,7 +159,7 @@ function drawRows(
         const widthCss = width / dpr;
 
         batch.rect(0, top, width, bottom, isFolder ? palette.folderLane.rgba : palette.lane.rgba);
-        batch.rect(0, bottom - dpr, width, bottom, palette.rowLine.rgba);
+        batch.rect(0, bottom - thinMarkPixels(dpr), width, bottom, palette.rowLine.rgba);
 
         if (track.id === hintTrackId) {
             const baseline = topCss + track.height / 2 + 4;
@@ -169,7 +170,7 @@ function drawRows(
             const laneTop = bottom + index * VARIATION_LANE_HEIGHT * dpr;
             const laneBottom = laneTop + VARIATION_LANE_HEIGHT * dpr;
             batch.rect(0, laneTop, width, laneBottom, palette.folderRow.rgba);
-            batch.rect(0, laneBottom - dpr, width, laneBottom, palette.rowLine.rgba);
+            batch.rect(0, laneBottom - thinMarkPixels(dpr), width, laneBottom, palette.rowLine.rgba);
             const baseline = laneTop / dpr + 16;
             addLabel(lane.name, WEBGPU_LABEL_FONT, palette.textTertiary.css, 4, baseline, widthCss - 8);
         }
@@ -247,7 +248,7 @@ function drawTakeLanes(
         // A box under a device pixel can fall between pixel centres and not be drawn at all.
         const boxHeight = Math.max(1, takeBoxHeight(rowHeight) * dpr);
         // Border lines no thicker than the box, which keeps them inside it.
-        const line = Math.min(dpr, boxHeight);
+        const line = Math.min(thinMarkPixels(dpr), boxHeight);
         for (const [index, take] of lane.takes.entries()) {
             const left = (take.startBeat - model.viewportStartBeat) * perBeat;
             const right = (take.endBeat - model.viewportStartBeat) * perBeat;
@@ -259,8 +260,8 @@ function drawTakeLanes(
             batch.rect(left, top, right, bottom, ink, TAKE_FILL_ALPHA[state]);
             batch.rect(left, top, right, top + line, ink, TAKE_BORDER_ALPHA[state]);
             batch.rect(left, bottom - line, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
-            batch.rect(left, top, left + dpr, bottom, ink, TAKE_BORDER_ALPHA[state]);
-            batch.rect(right - dpr, top, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
+            batch.rect(left, top, left + thinMarkPixels(dpr), bottom, ink, TAKE_BORDER_ALPHA[state]);
+            batch.rect(right - thinMarkPixels(dpr), top, right, bottom, ink, TAKE_BORDER_ALPHA[state]);
             if (takeNameShows(laneHeight, rowHeight, index)) {
                 addLabel(
                     take.name,

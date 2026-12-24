@@ -3772,3 +3772,76 @@ describe('createWebGpuRenderer waveform under a name in a short row', () => {
         expect(new Set(alphas(0, 400))).toEqual(new Set([1]));
     });
 });
+
+describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
+    afterEach(() => {
+        set_device_pixel_ratio(1);
+        mocks.takeLanes = { lanes: [] };
+    });
+
+    it('draws every line and bar at least a device px thick at ratio 0.8', async () => {
+        set_device_pixel_ratio(0.8);
+        mocks.getCachedAudioBuffer.mockReturnValue(null);
+        // Placeholder bars, loop seams with their icon, and a fade line, over a take lane and an envelope.
+        const clip = full_width_clip('c', {
+            startBeat: 0,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+            fadeOutBeats: 2,
+        });
+        const track: TrackRenderModel = {
+            ...one_clip_track(0, 80, clip),
+            automationLanes: [
+                {
+                    id: 'pan',
+                    trackId: 'row-0',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    minValue: -1,
+                    maxValue: 1,
+                    valueAtBeat: () => 0,
+                },
+            ],
+        };
+        const take = { id: 't', clipId: 'c', name: 'Take', startBeat: 1, endBeat: 5, selected: false };
+        mocks.takeLanes = { lanes: [{ id: 'lane', trackId: 'row-0', takes: [take], activeCompRegions: [] }] };
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 160;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render({ ...create_test_model(), tracks: [track] });
+        const rects = decode_rects(handles, canvas);
+
+        const palette = readTimelinePalette();
+        const content = rects_in(rects, content_ink('#336699'));
+        // Bars and seams stand upright, so their thickness is across.
+        const upright = content.filter((rect) => rect.upright);
+        expect(upright.length).toBeGreaterThan(0);
+        expect(Math.min(...upright.map((rect) => rect.x2 - rect.x1))).toBeGreaterThanOrEqual(1 - 2e-3);
+        const marks = {
+            'row line': rects_in(rects, palette.rowLine.rgba),
+            'top line': rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba),
+            // The take's fill is the one quad with room to spare; the rest are its borders.
+            'take border': rects_in(rects, palette.textPrimary.rgba).slice(1),
+        };
+        for (const [name, drawn] of Object.entries(marks)) {
+            expect(drawn.length, name).toBeGreaterThan(0);
+            for (const rect of drawn) {
+                expect(Math.min(rect.x2 - rect.x1, rect.y2 - rect.y1), name).toBeGreaterThanOrEqual(1 - 2e-3);
+            }
+        }
+        // Fade line and loop icon: a stroke's thickness lies between its first and third corner.
+        const strokes = content.filter((rect) => !rect.upright);
+        expect(strokes.length).toBeGreaterThan(0);
+        for (const { corners } of strokes) {
+            const [from, , to] = corners;
+            expect(Math.hypot(to![0] - from![0], to![1] - from![1])).toBeGreaterThanOrEqual(1 - 2e-3);
+        }
+    });
+});

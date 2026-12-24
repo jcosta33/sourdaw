@@ -7,6 +7,7 @@ import {
 } from '../../models/TimelineRenderModel';
 import { AUTOMATION_SUB_LANE_HEIGHT, getAutomationSubLaneTop } from '../../models/TimelineTrackExtent';
 
+import { thinMarkPixels } from './clipAppearance';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
 import { type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
@@ -34,7 +35,7 @@ export function createWebGpuInlineAutomationPass(
     function drawBackings(): void {
         for (const { top } of rows) {
             batch.rect(0, top, width, top + AUTOMATION_SUB_LANE_HEIGHT * dpr, palette.lane.rgba);
-            batch.rect(0, top, width, top + dpr, palette.rowLine.rgba);
+            batch.rect(0, top, width, top + thinMarkPixels(dpr), palette.rowLine.rgba);
         }
     }
 

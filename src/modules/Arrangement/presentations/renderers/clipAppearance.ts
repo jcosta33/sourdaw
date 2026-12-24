@@ -17,6 +17,11 @@ export const SELECTION_RING_CSS_PX = 1.5;
 export const HINT_BAR_ALPHA = 0.35;
 export const FADE_WEDGE_ALPHA = 0.45;
 export const INLINE_BACKDROP_ALPHA = 0.5;
+
+/** A 1 CSS px line or bar in device px, never so thin that it falls between two pixel centres. */
+export function thinMarkPixels(dpr: number): number {
+    return Math.max(1, dpr);
+}
 /** The inline editor's pitch lines. */
 export const PITCH_LINE_CSS_PX = 0.5;
 
