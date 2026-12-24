@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
@@ -26,7 +27,7 @@ import {
     tokenColor,
     type Painted,
 } from '../testing/controlSurfaces';
-import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { contrastRatio, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
@@ -94,7 +95,7 @@ describe('the lamp and the line', () => {
         expect(litKeyRule('daw-key-on-line')).toContain(line);
     });
 
-    it('gives a selected tab the line', () => {
+    it('gives a selected tab the recess, and the choice label in place of a lamp', () => {
         render(
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
@@ -110,10 +111,16 @@ describe('the lamp and the line', () => {
         const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
         const unselectedTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
-        expect(tab).toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
-        expect(tab).not.toHaveClass('daw-key-on');
-        expect(tab).not.toHaveClass('aria-selected:daw-key-on');
-        expect(unselectedTab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab).toHaveClass('daw-recess', 'text-choice');
+        expect(tab).not.toHaveClass(
+            'shadow-[inset_0_-1.5px_0_var(--color-lit)]',
+            'daw-lamp',
+            'daw-key-on',
+            'daw-key-on-line',
+            'aria-selected:daw-key-on'
+        );
+        expect(unselectedTab).not.toHaveClass('daw-recess', 'text-choice');
+        expect(unselectedTab).toHaveClass('text-choice-idle');
     });
 
     it.each([
@@ -184,7 +191,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         ]).toEqual([]);
     });
 
-    it('keeps the selected line tab label at 4.5:1 and its underline at 3:1 on the strip grounds', () => {
+    it('keeps the selected tab label at 4.5:1 on the pressed floor and the idle label at 4.5:1 on the sheet', () => {
         render(
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
@@ -197,14 +204,62 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
                 onChange: () => undefined,
             })
         );
-        const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
-        expect(tab).toHaveClass('text-text-primary');
-        const grounds = [tokenColor(theme, '--surface-base'), tokenColor(theme, '--surface-default')];
+        const selectedTab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const idleTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
         expect([
-            ...shortfalls(theme, labelColor(theme, tab), grounds, 4.5),
-            ...shortfalls(theme, tokenColor(theme, '--color-lit'), grounds, 3),
+            ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleTab),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
         ]).toEqual([]);
+        expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
+    });
+
+    it('keeps the chosen picker row label at 4.5:1 on the pressed floor and the idle row label at 4.5:1 on the sheet', () => {
+        render(
+            createElement(DawPickerRow, {
+                heading: 'Alpha',
+                active: true,
+                onClick: () => undefined,
+            })
+        );
+        render(
+            createElement(DawPickerRow, {
+                heading: 'Beta',
+                onClick: () => undefined,
+            })
+        );
+        const chosenRow = screen.getByRole('button', { name: 'Alpha' });
+        const idleRow = screen.getByRole('button', { name: 'Beta' });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, chosenRow), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleRow),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+        expect(labelColor(theme, chosenRow)).not.toEqual(labelColor(theme, idleRow));
+    });
+
+    it.each(THEMES)('keeps the warm section title, text-lit, at 4.5:1 on bg-bg-recess in the %s theme', (theme) => {
+        expect(
+            shortfalls(theme, tokenColor(theme, '--color-lit'), [tokenColor(theme, '--color-bg-recess')], 4.5)
+        ).toEqual([]);
     });
 
     it.each(CHIP_TONES)('keeps the %s chip label at 4.5:1 or better on its key', (tone) => {

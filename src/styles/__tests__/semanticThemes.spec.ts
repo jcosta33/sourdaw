@@ -498,20 +498,9 @@ describe('semantic light theme', () => {
         return (title.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
     };
 
-    const dawInsetSurfaceStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
-        const insetTint = (token: string): CssColor => {
-            const value = readColor(token);
-            return value === 'transparent' ? { color: '#000000', alpha: 0 } : parseCssColor(value);
-        };
-        const topWhite = insetTint('--inset-tint-top');
-        const bottomWhite = insetTint('--inset-tint-bottom');
-        const panelInset = readColor('--color-bg-panelInset');
-        const at = (position: number): string => {
-            const whiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (position / 100);
-            return composite(topWhite.color, panelInset, whiteAlpha);
-        };
-        return { top: at(0), center: at(50), bottom: at(100) };
-    };
+    const dawRecessStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => ({
+        floor: readColor('--color-recess-floor'),
+    });
 
     it('keeps diagram titles readable on both real header stops and preserves caller overrides', () => {
         const titleClasses = diagramTitleClasses();
@@ -547,13 +536,13 @@ describe('semantic light theme', () => {
             throw new Error('Expected the compact textarea to render');
         }
         const classes = (textarea.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('daw-inset-surface');
+        expect(classes).toContain('daw-recess');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
             throw new Error('Missing final compact textarea placeholder foreground');
         }
         expect(foregroundClass).toBe('placeholder:text-text-tertiary');
-        for (const [stop, background] of Object.entries(dawInsetSurfaceStops())) {
+        for (const [stop, background] of Object.entries(dawRecessStops())) {
             const placeholderForeground = controlForeground(foregroundClass, background);
             expect(
                 contrast(placeholderForeground, background),
@@ -572,7 +561,7 @@ describe('semantic light theme', () => {
             throw new Error('Expected the shared input to render');
         }
         const classes = (input.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('daw-inset-surface');
+        expect(classes).toContain('daw-recess');
         expect(classes).toContain('text-text-primary');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
@@ -581,7 +570,7 @@ describe('semantic light theme', () => {
         expect(foregroundClass).toBe('placeholder:text-text-tertiary');
 
         const enteredForeground = readColor('--color-text-primary');
-        for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {
+        for (const [stop, background] of Object.entries(dawRecessStops(readColor))) {
             const placeholderForeground = placeholderColor(foregroundClass, background, readColor);
             expect(placeholderForeground).not.toBe(enteredForeground);
             expect(
@@ -604,9 +593,10 @@ describe('semantic light theme', () => {
         expect(preferencesSource).toContain('<DialogContent size="workspace">');
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(workspaceClass).not.toContain('bg-surface-raised');
+        const sheetClass = /\bsheet:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
+        expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
-        const bodyAlphaSource = /\bbg-surface-base\/(\d+)/u.exec(bodyClass)?.[1];
-        const bodyAlpha = bodyAlphaSource === undefined ? 0 : Number(bodyAlphaSource) / 100;
+        expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
         const labelClass = /<span className="([^"]*)">\{group\.label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
         const mutedClass = /\btext-muted-foreground(?:\/(\d+))?\b/u.exec(labelClass ?? '');
         if (mutedClass === null) {
@@ -615,7 +605,7 @@ describe('semantic light theme', () => {
 
         const muted = readLightColor('--color-muted-foreground');
         for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
-            const background = composite(readLightColor('--surface-base'), sheet, bodyAlpha);
+            const background = sheet;
             const foreground =
                 mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
             expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);

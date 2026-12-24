@@ -5,7 +5,7 @@ import { KeyboardMusic, AudioLines, Keyboard, Palette, Cpu, Sparkles, Settings, 
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawSideRail } from '#/components/daw/DawSideRail';
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -93,7 +93,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     {/* ── Sidebar navigation ── */}
                     <DawSideRail className="w-[180px] overflow-y-auto p-3">
                         <Stack as="nav" aria-label="Preferences sections" gap={0.5} className="h-max min-h-full">
-                            <DialogHeader className="mb-3">
+                            <DialogHeader className="mb-1 pt-2">
                                 <DialogTitle className="text-sm font-semibold">Preferences</DialogTitle>
                             </DialogHeader>
                             {NAV_ITEMS.map((item) => (
@@ -107,8 +107,8 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
                                         FOCUS_ROW_CLASS_NAME,
                                         section === item.id
-                                            ? cn('font-medium', SELECTED_ROW_CLASS_NAME)
-                                            : cn('text-muted-foreground', HOVER_ROW_CLASS_NAME)
+                                            ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected)
+                                            : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME)
                                     )}
                                     onClick={() => setSection(item.id)}
                                 >

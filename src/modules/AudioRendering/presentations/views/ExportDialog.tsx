@@ -6,6 +6,7 @@ import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
+import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { Grid, Row, Stack } from '#/components/layout';
@@ -1031,7 +1032,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             return (
                 <Stack gap={1.5} className="animate-in fade-in duration-300">
                     <Row align="end" justify="between" className="text-xs">
-                        <span className={`font-medium ${progress === 100 ? 'text-accent-mint' : 'text-lit'}`}>
+                        <span className={`font-medium ${progress === 100 ? 'text-accent-mint' : 'text-foreground'}`}>
                             {statusText}
                         </span>
                         <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
@@ -1047,7 +1048,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             className={`h-full rounded-full transition-all duration-300 ease-out ${
                                 progress === 100
                                     ? 'bg-green-500 shadow-[0_0_10px_rgba(34,197,94,0.4)]'
-                                    : 'bg-gradient-to-r from-amber-600 to-orange-400 shadow-[0_0_12px_rgba(251,146,60,0.6)]'
+                                    : 'bg-text-secondary shadow-[0_0_12px_rgba(255,255,255,0.15)]'
                             }`}
                             style={{ width: `${progress}%` }}
                         >
@@ -1178,7 +1179,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
 
                 <DawDialogBody scrollable className="gap-4 px-6 py-5 scroll-pb-5">
                     <BrowserExportUnavailableNotice unavailable={browserExportUnavailable} />
-                    <DawDialogSection tone="warm" title="Export type">
+                    <DawDialogSection title="Export type">
                         <Grid cols={3} gap={2}>
                             <Button
                                 variant={mode === 'mixdown' ? 'default' : 'outline'}
@@ -1215,7 +1216,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         </Grid>
                     </DawDialogSection>
 
-                    <DawDialogSection tone="warm" title="Render Range">
+                    <DawDialogSection title="Render Range">
                         <Stack gap={1.5} role="radiogroup" aria-label="Render range">
                             <RangeRadio
                                 label="Whole project"
@@ -1249,7 +1250,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         </Stack>
                     </DawDialogSection>
 
-                    <DawDialogSection tone="warm" title="Tail" detail="Extra seconds so reverb/delay can ring out.">
+                    <DawDialogSection title="Tail" detail="Extra seconds so reverb/delay can ring out.">
                         <Row gap={3}>
                             <Row gap={2}>
                                 <Input
@@ -1276,7 +1277,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     checked={autoTail}
                                     onChange={(e) => setAutoTail(e.target.checked)}
                                     disabled={exporting}
-                                    className="accent-[var(--color-lit)]"
                                 />
                                 Auto-detect
                             </Row>
@@ -1292,11 +1292,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     </DawDialogSection>
 
                     {mode === 'render-to-clip' ? (
-                        <DawDialogSection
-                            tone="warm"
-                            title="Target Track"
-                            detail="Where to place the rendered audio clip."
-                        >
+                        <DawDialogSection title="Target Track" detail="Where to place the rendered audio clip.">
                             <DawCompactSelect
                                 value={renderTargetTrackId}
                                 onChange={(e) => setRenderTargetTrackId(e.target.value)}
@@ -1315,7 +1311,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     ) : null}
 
                     {mode !== 'render-to-clip' ? (
-                        <DawDialogSection tone="warm" title="Delivery targets">
+                        <DawDialogSection title="Delivery targets">
                             <DawCompactSelect
                                 aria-label="Delivery preset"
                                 value={deliveryPreset}
@@ -1399,7 +1395,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     {mode !== 'render-to-clip' ? (
                         <>
                             <DawDialogSection
-                                tone="warm"
                                 title="Loudness reports"
                                 detail="Stems, WAV only: a .loudness.json beside each stem measures the exact file written."
                             >
@@ -1414,48 +1409,36 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 </Row>
                             </DawDialogSection>
 
-                            <DawDialogSection tone="warm" title="Ingredients">
+                            <DawDialogSection title="Ingredients">
                                 <Grid cols={3} gap={2}>
                                     {FORMAT_OPTIONS.map((freq) => {
                                         const active = formats.has(freq.value);
                                         return (
-                                            <Button
-                                                variant="bare"
-                                                size="bare"
+                                            <DawChooserCard
                                                 type="button"
                                                 key={freq.value}
                                                 data-testid={`export-format-${freq.value}`}
-                                                className={`flex-col items-stretch justify-start gap-0 whitespace-normal rounded-lg border px-3 py-2.5 text-left transition-all ${
-                                                    active
-                                                        ? 'border-lit/50 bg-lit/10 shadow-[inset_0_1px_0_var(--color-light-edge)]'
-                                                        : 'border-border-hairline bg-surface-panel hover:border-border hover:bg-surface-raised'
-                                                }`}
+                                                title={freq.label}
+                                                description={freq.desc}
+                                                compact
+                                                active={active}
+                                                selection="multi-select"
                                                 onClick={() => toggleFormat(freq.value)}
                                                 role="checkbox"
                                                 aria-checked={active}
                                                 disabled={exporting}
-                                            >
-                                                <div
-                                                    className={`min-w-0 text-sm font-semibold ${active ? 'text-lit' : 'text-text-secondary'}`}
-                                                >
-                                                    {freq.label}
-                                                </div>
-                                                <div className="mt-0.5 min-w-0 text-[10px] text-text-secondary">
-                                                    {freq.desc}
-                                                </div>
-                                            </Button>
+                                            />
                                         );
                                     })}
                                 </Grid>
                             </DawDialogSection>
 
                             <DawDialogSection
-                                tone="warm"
                                 title="Fidelity"
                                 detail="Choose sample rate, bit depth, and compression quality."
                                 bodyClassName="grid grid-cols-2 items-start gap-4"
                             >
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                <div className="rounded-lg p-3">
                                     <label
                                         className="text-dense text-muted-foreground"
                                         htmlFor="export-output-channels"
@@ -1478,7 +1461,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         <option value="2">Stereo</option>
                                     </DawCompactSelect>
                                 </div>
-                                <div className="rounded-lg border border-border-hairline bg-surface-well/50 p-3">
+                                <div className="rounded-lg p-3">
                                     <DawEyebrowLabel
                                         size="sm"
                                         className="mb-2 block font-bold tracking-widest text-muted-foreground/70"
@@ -1630,7 +1613,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         </>
                     ) : null}
 
-                    <DawDialogSection tone="warm" title="Export status" detail={exportStatusDetail}>
+                    <DawDialogSection title="Export status" detail={exportStatusDetail}>
                         <div className={showExportError || browserExportUnavailable ? 'min-h-10' : 'h-10'}>
                             {renderExportStatus()}
                         </div>
@@ -1655,7 +1638,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     ) : null}
                 </DawDialogBody>
 
-                <DawDialogFooter tone="warm" align="end" className="px-6">
+                <DawDialogFooter align="end" className="px-6">
                     {renderFooter()}
                 </DawDialogFooter>
             </DialogContent>
@@ -1675,10 +1658,8 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
     const active = activeValue === value;
     return (
         <label
-            className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-compact transition-all ${
-                active
-                    ? 'border-lit/50 bg-lit/10 text-lit'
-                    : 'border-border-hairline bg-surface-raised text-muted-foreground hover:border-border hover:text-foreground'
+            className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-compact transition-all ${
+                active ? 'daw-recess text-choice' : 'daw-flush text-choice-idle hover:text-foreground'
             } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
         >
             <input
@@ -1688,7 +1669,6 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
                 checked={active}
                 disabled={disabled}
                 onChange={() => onChange(value)}
-                className="accent-[var(--color-lit)]"
             />
             {label}
         </label>

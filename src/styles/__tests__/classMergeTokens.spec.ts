@@ -27,16 +27,16 @@ const prefixesWithoutMerging = [
     'knob',
     'slider',
     'double',
-    // Plain custom properties that no utility reads: `--floating-surround`, `--inset-tint-*` and
-    // `--timeline-section-line-mix`.
-    'floating',
-    'inset',
     'key',
+    // A plain custom property that no utility reads: `--timeline-section-line-mix`.
     'timeline',
     // Plain custom properties that no utility reads: the arrangement track row's light and shares.
     'track',
     'lamp',
 ];
+
+// Exact custom-property names that no utility reads, so no class of theirs can compete.
+const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;
@@ -54,7 +54,9 @@ describe('class merging of token names', () => {
 
     it('has a decision for every token prefix in the theme', () => {
         const decided = new Set([...namespaces.map(({ namespace }) => namespace), ...prefixesWithoutMerging]);
-        const undecided = Array.from(darkDeclarations.keys()).filter((name) => !decided.has(name.split('-')[2] ?? ''));
+        const undecided = Array.from(darkDeclarations.keys()).filter(
+            (name) => !decided.has(name.split('-')[2] ?? '') && !tokensWithoutMerging.includes(name)
+        );
 
         expect(undecided).toEqual([]);
     });

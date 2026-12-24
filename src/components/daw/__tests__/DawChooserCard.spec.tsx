@@ -22,4 +22,44 @@ describe('DawChooserCard', () => {
         fireEvent.click(screen.getByRole('button'));
         expect(onClick).toHaveBeenCalled();
     });
+
+    it('presses the chosen card of a pick-one group and dims the rest', () => {
+        render(
+            <>
+                <DawChooserCard title="Chosen" active />
+                <DawChooserCard title="Other" />
+            </>
+        );
+
+        const chosen = screen.getByRole('button', { name: 'Chosen' });
+        const other = screen.getByRole('button', { name: 'Other' });
+        expect(chosen).toHaveClass('daw-recess', 'text-choice');
+        expect(chosen).not.toHaveClass('daw-lamp', 'daw-flush');
+        expect(other).toHaveClass('daw-flush', 'text-choice-idle');
+        expect(other).not.toHaveClass('daw-recess');
+    });
+
+    it('gives every card of a multi-select group the lamp, pressed in as well when selected', () => {
+        render(
+            <>
+                <DawChooserCard title="On" selection="multi-select" active />
+                <DawChooserCard title="Off" selection="multi-select" />
+            </>
+        );
+
+        const on = screen.getByRole('button', { name: 'On' });
+        const off = screen.getByRole('button', { name: 'Off' });
+        expect(on).toHaveClass('daw-lamp', 'daw-recess', 'text-foreground', 'flex', 'items-start');
+        expect(on).not.toHaveClass('daw-flush');
+        expect(off).toHaveClass('daw-lamp', 'daw-flush', 'text-foreground', 'flex', 'items-start');
+        expect(off).not.toHaveClass('daw-recess', 'text-choice-idle');
+        expect(off).not.toHaveClass('daw-key-on');
+    });
+
+    it('keeps a pick-one card off the lamp and out of the flex row', () => {
+        render(<DawChooserCard title="Pick" />);
+
+        const pick = screen.getByRole('button', { name: 'Pick' });
+        expect(pick).not.toHaveClass('daw-lamp', 'flex');
+    });
 });

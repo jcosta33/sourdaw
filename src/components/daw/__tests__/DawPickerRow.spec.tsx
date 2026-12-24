@@ -2,6 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { DawPickerRow } from '../DawPickerRow';
+import { HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
 
 describe('DawPickerRow', () => {
     describe('element-type selection', () => {
@@ -42,27 +43,22 @@ describe('DawPickerRow', () => {
         it('applies the active recessed selection class when active is true', () => {
             render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('bg-surface-raised');
-            expect(button.className).toContain('var(--color-light-edge)');
-            expect(button.className).toContain('text-text-primary');
-            expect(button.className).toContain('inset_2px_0_0_var(--color-lit)');
+            expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+            expect(button).not.toHaveClass(...HOVER_ROW_CLASS_NAME.split(' '));
         });
 
-        it('applies the recessed hover class when active is false', () => {
+        it('applies the flat idle and hover classes when active is false', () => {
             render(<DawPickerRow heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('bg-bg-recess');
-            expect(button.className).toContain('hover:bg-surface-raised/60');
-            expect(button.className).toContain('hover:text-text-primary');
-            expect(button.className).not.toContain('inset_2px_0_0_var(--color-lit)');
+            expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...HOVER_ROW_CLASS_NAME.split(' '));
+            expect(button).not.toHaveClass('daw-recess');
+            expect(button).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
             render(<DawPickerRow heading="Item" className="my-custom" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('my-custom');
-            // active variant class survives the merge
-            expect(button.className).toContain('bg-surface-raised');
+            expect(button).toHaveClass('my-custom', ...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
         });
     });
 

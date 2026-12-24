@@ -3,10 +3,24 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from './rowState';
+import {
+    FOCUS_ROW_CLASS_NAME,
+    HOVER_ROW_CLASS_NAME,
+    MULTI_SELECT_ROW_CLASS_NAMES,
+    PICK_ONE_ROW_CLASS_NAMES,
+} from './rowState';
+
+const SELECTION_CLASS_NAMES = {
+    'pick-one': PICK_ONE_ROW_CLASS_NAMES,
+    'multi-select': MULTI_SELECT_ROW_CLASS_NAMES,
+} as const;
+
+// The lamp is drawn before the content, so the row lays out as a flex row. The dot's 5px top margin centres it
+// on the 11px title line, which sits 8px down the row's padding.
+const MULTI_SELECT_LAMP_CLASS_NAME = 'daw-lamp flex items-start before:mt-[5px]';
 
 type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
+    selection?: keyof typeof SELECTION_CLASS_NAMES;
     title: ReactNode;
     description?: ReactNode;
     startSlot?: ReactNode;
@@ -24,6 +38,7 @@ export const DawChooserCard = ({
     endSlot,
     badge,
     active = false,
+    selection = 'pick-one',
     dimmed = false,
     compact = false,
     className,
@@ -34,17 +49,19 @@ export const DawChooserCard = ({
     <button
         type={type}
         className={cn(
-            'my-px w-full text-left transition-all',
-            RECESSED_SURFACE_CLASS_NAME,
+            'my-px w-full rounded-sm text-left transition-all',
             compact ? 'px-2 py-2' : 'px-3 py-3',
-            active ? SELECTED_ROW_CLASS_NAME : HOVER_ROW_CLASS_NAME,
+            selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
+            active
+                ? SELECTION_CLASS_NAMES[selection].selected
+                : cn(SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
             FOCUS_ROW_CLASS_NAME,
-            dimmed ? 'text-text-tertiary' : 'text-foreground',
+            dimmed ? 'text-text-tertiary' : '',
             className
         )}
         {...props}
     >
-        <Row align="start" gap={2.5}>
+        <Row align="start" gap={2.5} className="min-w-0 flex-1">
             {startSlot ? <div className="shrink-0">{startSlot}</div> : null}
 
             <div className="min-w-0 flex-1">

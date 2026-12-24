@@ -69,6 +69,15 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Gamma')).toHaveAttribute('aria-selected', 'false');
     });
 
+    it('labels the selected tab in the choice colour and the others in the quiet one', () => {
+        renderStrip({ activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveClass('text-choice');
+        expect(tab('Alpha')).not.toHaveClass('text-choice-idle');
+        expect(tab('Gamma')).toHaveClass('text-choice-idle');
+        expect(tab('Gamma')).not.toHaveClass('text-choice');
+    });
+
     it('gives each tab a stable DOM id built from the prefix', () => {
         renderStrip();
 
@@ -110,21 +119,57 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta').className).toContain('is-active-beta');
     });
 
-    it('underlines the selected tab in the line variant, and recesses the tabs and lights the selected key in the inlay variant', () => {
+    it('presses the selected tab into the sheet with the bright label, and leaves the others flat with the dim label', () => {
         const { rerender } = renderStrip({ activeId: 'a' });
-        expect(screen.getByRole('tablist', { name: 'Letters' })).not.toHaveClass('daw-inset-surface');
-        expect(tab('Alpha').className).toContain('shadow-[inset');
-        expect(tab('Alpha').className).not.toContain('daw-key-on');
+        expect(tab('Alpha')).toHaveClass('daw-recess', 'text-choice');
+        expect(tab('Beta')).not.toHaveClass('daw-recess', 'text-choice');
+        expect(tab('Beta')).toHaveClass('text-choice-idle');
 
-        rerender({ variant: 'inlay' });
-        expect(screen.getByRole('tablist', { name: 'Letters' }).parentElement).toHaveClass(
-            'daw-inset-surface',
-            'rounded-sm'
+        rerender({ activeId: 'b' });
+        expect(tab('Beta')).toHaveClass('daw-recess', 'text-choice');
+        expect(tab('Alpha')).not.toHaveClass('daw-recess', 'text-choice');
+        expect(tab('Alpha')).toHaveClass('text-choice-idle');
+    });
+
+    it('lets a tab section colour on its selected label override the strip choice colour', () => {
+        renderStrip({
+            activeId: 'a',
+            items: [
+                { id: 'a', label: 'Alpha', activeClassName: 'text-key-label hover:text-key-label' },
+                { id: 'b', label: 'Beta' },
+            ],
+        });
+
+        expect(tab('Alpha')).toHaveClass('daw-recess', 'text-key-label');
+        expect(tab('Alpha')).not.toHaveClass('text-choice');
+    });
+
+    it('draws no line, lamp or frame on any tab, and keeps the tabs on the sheet', () => {
+        renderStrip({ activeId: 'a' });
+        const tablist = screen.getByRole('tablist', { name: 'Letters' });
+
+        expect(tablist.parentElement).not.toHaveClass('daw-inset-surface');
+        expect(tab('Alpha')).not.toHaveClass(
+            'daw-key-on-line',
+            'daw-key-on',
+            'shadow-[inset_0_-1.5px_0_var(--color-lit)]'
         );
-        expect(tab('Alpha').className).toContain('daw-key-on-line');
-        expect(tab('Alpha').className).not.toContain('shadow-[inset');
-        expect(tab('Beta').className).toContain('bg-transparent');
-        expect(tab('Beta').className).not.toContain('daw-key-on');
+        expect(tab('Alpha')).toHaveClass('rounded-md');
+        expect(tab('Alpha')).toHaveClass('h-[25px]', 'my-1');
+        expect(tab('Alpha')).toHaveClass('relative', 'before:absolute', 'before:inset-x-0', 'before:-inset-y-[1.5px]');
+    });
+
+    it('shows keyboard focus on the selected and the unselected tab', () => {
+        renderStrip({ activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring');
+        expect(tab('Beta')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring');
+    });
+
+    it('keeps a keyboard-focused tab clear of the opaque scroll arrows', () => {
+        renderStrip();
+
+        expect(screen.getByRole('tablist', { name: 'Letters' })).toHaveClass('scroll-px-9');
     });
 
     it('reports the clicked tab, including the already selected one', () => {
@@ -570,5 +615,28 @@ describe('DawTabStrip overflow affordance', () => {
 
         expect(screen.getByRole('tablist', { name: 'Letters' })).toBeInTheDocument();
         expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    });
+
+    it('keeps the regular strip at 25px tall with tabs at their natural width', () => {
+        renderStrip();
+
+        expect(tab('Alpha')).toHaveClass('h-[25px]', 'shrink-0');
+        expect(tab('Alpha')).not.toHaveClass('h-[26px]', 'flex-1', 'min-w-max');
+    });
+
+    it('makes the browser strip 26px tall and leaves its tabs at their natural width', () => {
+        renderStrip({ size: 'browser' });
+
+        expect(tab('Alpha')).toHaveClass('h-[26px]', 'shrink-0');
+        expect(tab('Alpha')).not.toHaveClass('h-[25px]', 'flex-1');
+    });
+
+    it('shares the strip among equal tabs that never shrink below their label', () => {
+        renderStrip({ size: 'browser', equalWidth: true });
+
+        for (const name of ['Alpha', 'Beta', 'Gamma']) {
+            expect(tab(name)).toHaveClass('h-[26px]', 'flex-1', 'min-w-max');
+            expect(tab(name)).not.toHaveClass('shrink-0');
+        }
     });
 });
