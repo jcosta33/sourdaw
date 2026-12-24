@@ -11,15 +11,17 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { stylesheetRules } from '../testing/mainStylesheetRules';
+
 // Every class that draws a control as on or held.
 const onClasses = [
     'daw-key-on',
     'aria-pressed:daw-key-on',
-    'daw-key-on-line',
-    'aria-selected:daw-key-on-line',
+    'aria-selected:daw-key-on',
     'daw-brass-pressed',
     'active:daw-brass-pressed',
     'data-[active=true]:daw-brass-pressed',
+    'enabled:aria-pressed:daw-brass-pressed',
 ];
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
@@ -49,6 +51,8 @@ const css = compiler.build([
     ...thumbRings,
     ...outlineDroppers,
     ...focusOutlines,
+    'daw-knob-cap',
+    'daw-brass',
 ]);
 
 function positionOf(className: string): number {
@@ -67,7 +71,8 @@ function ruleOf(className: string): string {
     const start = positionOf(className);
     let depth = 0;
     for (let index = css.indexOf('{', start); index < css.length; index += 1) {
-        depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
+        depth += css[index] === '{' ? 1 : 0;
+        depth -= css[index] === '}' ? 1 : 0;
         if (depth === 0) {
             return css.slice(start, index + 1);
         }
@@ -86,12 +91,24 @@ describe('control states', () => {
         expect(forced).toMatch(/Highlight;\s*border-bottom: 3px solid Highlight;/u);
     });
 
-    // A chosen segment is a recess, which is all shadow and fill. Its mark is nothing but the query, which
-    // Tailwind then writes round the rule rather than inside it.
-    it('gives a chosen segment the same foot under forced colours', () => {
-        expect(css).toMatch(
-            /@media \(forced-colors: active\) \{\s*\.daw-forced-on \{\s*border-color: Highlight;\s*border-bottom: 3px solid Highlight;/u
+    // The foot is drawn over the item's bottom, so the item's own border keeps its width and no other item changes.
+    it('draws the selected foot as an absolute bar over the item under forced colours', () => {
+        const foot = stylesheetRules().find(
+            ({ selector, conditional }) =>
+                selector === '.daw-forced-on::after' && conditional.some((prelude) => prelude.includes('forced-colors'))
         );
+        const declared = (property: string): string | undefined =>
+            foot?.declarations.find((declaration) => declaration.property === property)?.value;
+
+        expect(declared('position')).toBe('absolute');
+        expect(declared('bottom')).toBe('0');
+        expect(declared('height')).toBe('3px');
+        expect(declared('background-color')).toBe('Highlight');
+    });
+
+    // The foot is absolutely positioned, so the chosen row must be its containing block under forced colours.
+    it('makes the chosen row the containing block of its foot under forced colours', () => {
+        expect(css).toMatch(/@media \(forced-colors: active\) \{\s*\.daw-forced-on \{\s*position: relative;/u);
     });
 
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
@@ -109,10 +126,78 @@ describe('control states', () => {
         expect(positionOf(focus)).toBeGreaterThan(positionOf(hover));
     });
 
-    it.each(['active:daw-brass-pressed', 'data-[active=true]:daw-brass-pressed'])(
-        'lets %s win over the brass hover',
-        (className) => {
-            expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
+    it.each([
+        'active:daw-brass-pressed',
+        'data-[active=true]:daw-brass-pressed',
+        'enabled:aria-pressed:daw-brass-pressed',
+    ])('lets %s win over the brass hover', (className) => {
+        expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
+    });
+});
+
+// The main key draws no border of its own, and forced colours drop its ring and fill.
+describe('main key under forced colours', () => {
+    it('gives the resting brass a border', () => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf('daw-brass'))?.[1];
+
+        expect(forced).toContain('border: 1px solid ButtonBorder;');
+    });
+});
+
+// Forced colours drop the lamp's colour, socket and glow, so off and on differ by shape.
+describe('lamp under forced colours', () => {
+    it('draws a hollow ring while off and a filled dot while on', () => {
+        const forced = stylesheetRules()
+            .filter(({ selector, conditional }) => selector.includes('.daw-lamp') && conditional.length > 0)
+            .map(({ selector, declarations }) => ({
+                lit: selector.includes("aria-pressed='true'"),
+                paints: declarations.map(({ property, value }) => `${property}: ${value}`),
+            }));
+
+        expect(forced).toEqual([
+            { lit: false, paints: ['border: 1px solid CanvasText', 'background-color: Canvas'] },
+            { lit: true, paints: ['border-color: Highlight', 'background-color: Highlight'] },
+        ]);
+    });
+});
+
+/** The body of every forced-colours block as `main.css` writes it, nested rules included. */
+function forcedBlocks(): string[] {
+    const source = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+    return Array.from(source.matchAll(/@media \(forced-colors: active\) \{/gu), (match) => {
+        const start = match.index + match[0].length;
+        let depth = 1;
+        let end = start;
+        while (depth > 0 && end < source.length) {
+            depth += source[end] === '{' ? 1 : 0;
+            depth -= source[end] === '}' ? 1 : 0;
+            end += 1;
         }
-    );
+        return source.slice(start, end - 1);
+    });
+}
+
+// A browser forces `background-image` to none for anything but a file, so a gradient draws no mark there.
+describe('marks under forced colours', () => {
+    it('paints none of them with a gradient', () => {
+        expect(forcedBlocks().length).toBeGreaterThan(0);
+        expect(forcedBlocks().filter((block) => block.includes('gradient('))).toEqual([]);
+    });
+
+    // A block that only recolours a gradient drawn outside it has to keep that gradient.
+    it('keeps the gradient wherever a block only hands it a system colour', () => {
+        const recolouring = forcedBlocks().filter((block) => /(?:^|[{;\s])--[\w-]+:\s*CanvasText/u.test(block));
+
+        expect(recolouring.length).toBeGreaterThan(0);
+        expect(recolouring.filter((block) => !block.includes('forced-color-adjust: none;'))).toEqual([]);
+    });
+});
+
+// Forced colours drop the gradients and shadows that are all there is of a knob.
+describe('knob under forced colours', () => {
+    it('draws the cap with a border', () => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf('daw-knob-cap'))?.[1];
+
+        expect(forced).toContain('border: 1px solid CanvasText;');
+    });
 });

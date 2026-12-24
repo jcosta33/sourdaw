@@ -3,7 +3,7 @@
  * native offline render (#2225, #7512).
  */
 
-import { type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 
 import { type AudioGraphAddSendCommand, type AudioGraphCommand } from '../../models/AudioGraphBackend';
 // Project truth spells a built-in's parameters as the ids a panel authors; the
@@ -11,6 +11,7 @@ import { type AudioGraphAddSendCommand, type AudioGraphCommand } from '../../mod
 // the whole batch, by strip, over one it cannot name (#3893).
 import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNativeBody';
 
+import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { createDisabledSinkStripCommand } from './createDisabledSinkStripCommand';
@@ -59,7 +60,7 @@ function resolveNativeRoutingSets(input: BuildNativeOfflineGraphCommandsInput) {
     const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
     const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busIds, trackIds, disabledSinks);
-    return { disabledSinks, busIds, routingBusIds, routingTrackIds };
+    return { projectTracks, disabledSinks, busIds, routingBusIds, routingTrackIds };
 }
 
 function resolveStripDevices(track: Track, captured?: ReturnType<typeof captureOfflineRenderInput>) {
@@ -73,6 +74,7 @@ function resolveStripDevices(track: Track, captured?: ReturnType<typeof captureO
 
 function buildNativeStripCommands({
     renderableTracks,
+    projectTracks,
     disabledSinks,
     contributingTrackIds,
     soloGatedByTrackId,
@@ -80,20 +82,41 @@ function buildNativeStripCommands({
     captured,
 }: {
     renderableTracks: readonly Track[];
+    projectTracks: readonly Track[];
     disabledSinks: readonly Track[];
     contributingTrackIds: ReadonlySet<string>;
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
     vcaMultiplierByTrackId: ReadonlyMap<string, number>;
     captured?: ReturnType<typeof captureOfflineRenderInput>;
 }): AudioGraphCommand[] {
+    const vcaCommands = buildActiveVcaTrackCommands(projectTracks, renderableTracks);
     const renderableCommands = renderableTracks.map((track): AudioGraphCommand => {
-        const state = {
+        const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+        const state: {
+            gain: number;
+            pan: number;
+            muted: boolean;
+            soloGated: boolean;
+            vcaMultiplier: number;
+            soloed?: boolean;
+            soloSafe?: boolean;
+            vcaId?: string | null;
+        } = {
             gain: track.gain,
             pan: track.pan,
             muted: track.muted,
             soloGated: soloGatedByTrackId.get(track.id) ?? false,
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            vcaMultiplier: activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1),
         };
+        if (track.soloed) {
+            state.soloed = true;
+        }
+        if (track.soloSafe) {
+            state.soloSafe = true;
+        }
+        if (activeVca) {
+            state.vcaId = activeVca.id;
+        }
         const devices = resolveStripDevices(track, captured);
         const shared = {
             name: track.name,
@@ -107,7 +130,7 @@ function buildNativeStripCommands({
         }
         return { kind: 'create-track-strip', trackId: track.id, ...shared };
     });
-    return [...renderableCommands, ...disabledSinks.map(createDisabledSinkStripCommand)];
+    return [...vcaCommands, ...renderableCommands, ...disabledSinks.map(createDisabledSinkStripCommand)];
 }
 
 function buildNativeRoutingCommands({
@@ -151,9 +174,10 @@ export function buildNativeOfflineGraphCommands(
     input: BuildNativeOfflineGraphCommandsInput
 ): Readonly<{ stripCommands: AudioGraphCommand[]; routingCommands: AudioGraphCommand[] }> {
     const { renderableTracks, captured, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId } = input;
-    const { disabledSinks, busIds, routingBusIds, routingTrackIds } = resolveNativeRoutingSets(input);
+    const { projectTracks, disabledSinks, busIds, routingBusIds, routingTrackIds } = resolveNativeRoutingSets(input);
     const stripCommands = buildNativeStripCommands({
         renderableTracks,
+        projectTracks,
         disabledSinks,
         contributingTrackIds,
         soloGatedByTrackId,

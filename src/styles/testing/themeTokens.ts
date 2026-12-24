@@ -91,6 +91,38 @@ function oklab(hex: string): readonly [number, number, number] {
     ];
 }
 
+/**
+ * `oklch(from hex L C h)`: the colour's hue at another lightness and chroma, channels clipped to sRGB as the
+ * browser paints them. An omitted value keeps the colour's own.
+ */
+export function withLightnessAndChroma(hex: string, lightness?: number, chroma?: number): string {
+    if (lightness === undefined && chroma === undefined) {
+        return hex;
+    }
+    const [ownLightness, a, b] = oklab(hex);
+    const hue = Math.atan2(b, a);
+    const level = lightness ?? ownLightness;
+    const strength = chroma ?? Math.hypot(a, b);
+    const green = strength * Math.cos(hue);
+    const blue = strength * Math.sin(hue);
+    const long = (level + 0.3963377774 * green + 0.2158037573 * blue) ** 3;
+    const medium = (level - 0.1055613458 * green - 0.0638541728 * blue) ** 3;
+    const short = (level - 0.0894841775 * green - 1.291485548 * blue) ** 3;
+    const linear = [
+        4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
+        -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
+        -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short,
+    ];
+    const channels = linear.map((channel) => {
+        const clipped = Math.min(1, Math.max(0, channel));
+        const encoded = clipped <= 0.0031308 ? clipped * 12.92 : 1.055 * clipped ** (1 / 2.4) - 0.055;
+        return Math.round(encoded * 255)
+            .toString(16)
+            .padStart(2, '0');
+    });
+    return `#${channels.join('')}`;
+}
+
 /** Euclidean OKLab distance, times 100. */
 export function colorDistance(first: string, second: string): number {
     const [firstL, firstA, firstB] = oklab(first);

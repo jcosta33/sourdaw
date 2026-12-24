@@ -11,7 +11,7 @@ export function DesktopStartupError({
         <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
             <section
                 aria-labelledby="desktop-startup-error-title"
-                className="daw-floating-surface w-full max-w-md rounded-md p-6 text-center"
+                className="daw-floating-surface w-full max-w-md rounded-lg p-6 text-center"
                 role="alert"
             >
                 <h1 id="desktop-startup-error-title" className="text-lg font-semibold">

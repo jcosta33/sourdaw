@@ -19,7 +19,7 @@ type DawHeaderBandProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
     sticky?: boolean;
 };
 
-const BAND_CLASS_NAME = 'border-b border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]';
+const BAND_CLASS_NAME = 'border-b border-shadow-edge';
 const STICKY_CLASS_NAME = 'sticky top-0 z-10 bg-surface-panel';
 
 const TITLE_CLASS_NAMES: Record<DawHeaderBandTone, string> = {

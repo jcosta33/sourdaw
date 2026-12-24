@@ -18,6 +18,7 @@ type SuppliedPlanResolution = { status: 'planned'; plan: GluePlan } | { status: 
 type GluePlanResolution = SuppliedPlanResolution | { status: 'unplannable' };
 
 const STALE_PLAN_REASON = 'The glue this command recorded no longer matches the project';
+const UNPLANNABLE_GLUE_REASON = 'Glue requires at least two adjacent compatible clips on one track';
 
 function carriesPlan(payload: GlueClipsAction['payload']): boolean {
     return payload.expected !== undefined || payload.replacement !== undefined;
@@ -61,6 +62,17 @@ function prepareAction(action: GlueClipsAction): GluePlanResolution {
 }
 
 export const handleGlueClips = createHandler<'glueClips'>({
+    canReportConflict: true,
+    compensationRefusalReason: (action) => {
+        const resolution = prepareAction(action);
+        if (resolution.status === 'refused') {
+            return STALE_PLAN_REASON;
+        }
+        if (resolution.status === 'unplannable') {
+            return UNPLANNABLE_GLUE_REASON;
+        }
+        return null;
+    },
     materializeCommandArguments: (action) => {
         prepareAction(action);
     },
@@ -72,9 +84,10 @@ export const handleGlueClips = createHandler<'glueClips'>({
         if (resolution.status === 'refused') {
             return { status: 'conflict', reason: STALE_PLAN_REASON };
         }
-        return toHandlerExecutionResult(
-            restoreClipGlueState({ expected: resolution.plan.previous, replacement: resolution.plan.next })
-        );
+        if (restoreClipGlueState({ expected: resolution.plan.previous, replacement: resolution.plan.next })) {
+            return { status: 'written' };
+        }
+        return { status: 'conflict', reason: STALE_PLAN_REASON };
     },
     describe: (action) => {
         const resolution = prepareAction(action);

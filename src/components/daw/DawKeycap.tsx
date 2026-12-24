@@ -9,7 +9,7 @@ type DawKeycapProps = ComponentProps<'kbd'> & {
 export const DawKeycap = ({ compact = false, className, children, ...props }: DawKeycapProps): ReactElement => (
     <kbd
         className={cn(
-            'inline-flex min-w-[20px] items-center justify-center rounded-sm bg-bg-recess px-1.5 font-mono text-caption text-text-tertiary shadow-elevation-inset',
+            'inline-flex shrink-0 items-center justify-center whitespace-nowrap px-1.5 font-mono text-caption text-text-tertiary',
             compact ? 'py-0.5' : 'py-1',
             className
         )}

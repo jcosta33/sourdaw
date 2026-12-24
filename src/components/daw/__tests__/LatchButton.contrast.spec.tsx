@@ -45,15 +45,21 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
             </LatchButton>
         );
         const button = screen.getByRole('button', { name: variant });
-        // The surfaces below are read from the key utility, so nothing else may paint behind the label.
-        expect(backgroundPaint(button)).toEqual(['daw-key-on']);
+        // The surfaces below are read from the key utility, so nothing else may paint behind the label: the
+        // lamp is a dot before it or a line under it.
+        expect(backgroundPaint(button)).toEqual(['daw-key-on', variant === 'lit' ? 'daw-lamp' : 'daw-lamp-line']);
         const surfaces = [
             tokenColor(theme, '--color-recess-floor'),
             ...gradientSurfaces(theme, 'daw-key'),
-            litKeySurface(theme, button),
+            litKeySurface(theme),
         ];
 
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
+        // The ratio above is of the colour at full strength, so nothing may fade the lit label.
+        const faded = [button, ...button.querySelectorAll('*')].flatMap((element) =>
+            Array.from(element.classList).filter((name) => /^opacity-/u.test(name))
+        );
+        expect(faded).toEqual([]);
     });
 
     it('keeps the painted labels of lit latches at least 8 apart, as signalColors.spec keeps their source colours', () => {

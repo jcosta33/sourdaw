@@ -107,7 +107,7 @@ export const DawContextMenuSurface = ({
                 ref={setSurfaceRef}
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
-                className={cn('daw-floating-surface fixed z-50 rounded-md py-1', className)}
+                className={cn('daw-floating-surface fixed z-50 rounded-lg py-1', className)}
                 style={{ ...positionStyle, ...style }}
                 {...props}
             >

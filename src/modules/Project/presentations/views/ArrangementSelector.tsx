@@ -261,6 +261,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 }}
                                             >
                                                 <DawPickerRow
+                                                    selection="pick-one"
                                                     heading={arr.name}
                                                     active={isActive}
                                                     compact

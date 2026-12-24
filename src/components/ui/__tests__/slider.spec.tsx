@@ -25,6 +25,90 @@ describe('Slider', () => {
         );
     });
 
+    it('draws a 12 by 14 cap, and turns it and its line when the slider stands', () => {
+        render(<Slider min={0} max={100} aria-label="Level" />);
+        render(<Slider min={0} max={100} orientation="vertical" aria-label="Drawbar" />);
+        const lying = screen.getByRole('slider', { name: 'Level' }).querySelector('span');
+        const standing = screen.getByRole('slider', { name: 'Drawbar' }).querySelector('span');
+
+        expect(lying).toHaveClass('h-3.5', 'w-3');
+        expect(lying).not.toHaveClass('[--cap-line-turn:180deg]');
+        expect(standing).toHaveClass('h-3', 'w-3.5', '[--cap-line-turn:180deg]');
+    });
+
+    it('answers a click on a 16px thumb box, and across a strip at least 6px wide in both directions', () => {
+        const { container } = render(<Slider min={0} max={100} aria-label="Level" />);
+
+        expect(screen.getByRole('slider', { name: 'Level' })).toHaveClass('size-4');
+        expect(container.querySelector('[data-slot="slider"]')).toHaveClass(
+            'data-[orientation=horizontal]:min-h-1.5',
+            'data-[orientation=vertical]:min-w-1.5'
+        );
+    });
+
+    it('stops the drawn track 2px short of each end, where the cap stops', () => {
+        const { container } = render(<Slider min={0} max={100} aria-label="Level" />);
+
+        expect(container.querySelector('[data-slot="slider-track"]')).toHaveClass(
+            'data-[orientation=horizontal]:mx-0.5',
+            'data-[orientation=vertical]:my-0.5'
+        );
+    });
+
+    it('takes the value under the pointer from the whole slider, not from the shorter track', () => {
+        const onValueChange = vi.fn();
+        const { container } = render(
+            <Slider min={0} max={100} defaultValue={[0]} onValueChange={onValueChange} aria-label="Level" />
+        );
+        const boxes = { slider: { left: 0, width: 200 }, 'slider-track': { left: 2, width: 196 } };
+        for (const [slot, { left, width }] of Object.entries(boxes)) {
+            const element = container.querySelector(`[data-slot="${slot}"]`);
+            if (!(element instanceof HTMLElement)) {
+                throw new TypeError(`Missing ${slot}`);
+            }
+            vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(new DOMRect(left, 0, width, 20));
+            Object.assign(element, { setPointerCapture: () => undefined, hasPointerCapture: () => false });
+        }
+
+        // Pressing the thumb only picks it up; a press anywhere else moves it there.
+        const track = container.querySelector('[data-slot="slider-track"]');
+        if (track === null) {
+            throw new TypeError('Missing track');
+        }
+        fireEvent.pointerDown(track, { pointerId: 1, clientX: 50 });
+
+        // 50 of 200 is 25. Read from the track it would be 48 of 196, which steps to 24.
+        expect(onValueChange).toHaveBeenLastCalledWith([25]);
+    });
+
+    it("draws the cap's line as a fill in forced colours, which drop gradients", () => {
+        render(<Slider min={0} max={100} aria-label="Level" />);
+        render(<Slider min={0} max={100} orientation="vertical" aria-label="Drawbar" />);
+        const line = [
+            'forced-colors:bg-[Canvas]',
+            'forced-colors:after:absolute',
+            'forced-colors:after:bg-[CanvasText]',
+        ];
+
+        expect(screen.getByRole('slider', { name: 'Level' }).querySelector('span')).toHaveClass(
+            ...line,
+            'forced-colors:after:w-px'
+        );
+        expect(screen.getByRole('slider', { name: 'Drawbar' }).querySelector('span')).toHaveClass(
+            ...line,
+            'forced-colors:after:h-px'
+        );
+    });
+
+    it('keeps the filled part and the slot line apart in forced colours', () => {
+        const { container } = render(<Slider min={0} max={100} aria-label="Level" />);
+
+        expect(container.querySelector('[data-slot="slider-range"]')).toHaveClass('forced-colors:bg-[Highlight]');
+        expect(container.querySelector('[data-slot="slider-track"]')).toHaveClass(
+            'forced-colors:before:bg-[CanvasText]'
+        );
+    });
+
     it('should call onValueChange when value updates from controlled props', () => {
         const onValueChange = vi.fn();
         const { rerender } = render(

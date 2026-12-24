@@ -51,6 +51,7 @@ export const TrackAlternativesSection = ({ track }: TrackAlternativesSectionProp
                     <ChoiceCard
                         key={alt.id}
                         className="flex flex-col justify-center"
+                        selection="pick-one"
                         selected={alt.id === track.activeAlternativeId}
                         onClick={() => {
                             if (alt.id !== track.activeAlternativeId) {
@@ -62,7 +63,7 @@ export const TrackAlternativesSection = ({ track }: TrackAlternativesSectionProp
                         }}
                     >
                         <Row justify="between" className="w-full">
-                            <span className="truncate text-xs font-medium text-foreground">{alt.name}</span>
+                            <span className="truncate text-xs font-medium">{alt.name}</span>
                             <Row gap={0.5} shrink={false}>
                                 <DawMicroBadge className="mr-1">
                                     {getAlternativeClips(track, alt).length}c

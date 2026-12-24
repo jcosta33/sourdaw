@@ -1,5 +1,6 @@
 /**
- * An idle key is a flat face with a seam, a pressed one is the shared recess, and one of several has no lamp.
+ * An idle key is a flat face with a seam, a pressed one is the shared recess, and the lamp is drawn only
+ * on a key that is on or off by itself.
  */
 
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-const radioDropsLamp = '[&[role=radio]]:bg-none';
+import { stylesheetRules } from '../testing/mainStylesheetRules';
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
@@ -20,15 +21,7 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
         return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
     },
 });
-const css = compiler.build([
-    'daw-key',
-    'daw-key-hover',
-    'daw-key-on',
-    'daw-key-on-line',
-    'aria-checked:daw-key-on',
-    'active:daw-key-on',
-    radioDropsLamp,
-]);
+const css = compiler.build(['daw-key', 'daw-key-hover', 'daw-key-on', 'aria-checked:daw-key-on', 'active:daw-key-on']);
 
 function positionOf(className: string): number {
     const escaped = `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`;
@@ -40,8 +33,8 @@ function positionOf(className: string): number {
     return position;
 }
 
-/** The rule's declarations outside forced colours, and those inside. */
-function ruleOf(className: string): { normal: string; forced: string } {
+/** The rule's declarations outside forced colours, and those inside when it has a forced-colours block. */
+function ruleOf(className: string): { normal: string; forced: string | undefined } {
     const start = positionOf(className);
     const forcedBlock = /@media \(forced-colors: active\) \{([^{}]*)\}/u;
     let depth = 0;
@@ -49,10 +42,19 @@ function ruleOf(className: string): { normal: string; forced: string } {
         depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
         if (depth === 0) {
             const rule = css.slice(start, index + 1);
-            return { normal: rule.replace(forcedBlock, ''), forced: forcedBlock.exec(rule)?.[1] ?? '' };
+            return { normal: rule.replace(forcedBlock, ''), forced: forcedBlock.exec(rule)?.[1] };
         }
     }
     throw new Error(`The rule for ${className} does not close`);
+}
+
+/** The forced-colours declarations of a key that must have them: a missing block is a failure, not an empty one. */
+function forcedBlockOf(className: string): string {
+    const { forced } = ruleOf(className);
+    if (forced === undefined) {
+        throw new Error(`The rule for ${className} has no forced-colors block`);
+    }
+    return forced;
 }
 
 describe('flat keys', () => {
@@ -68,23 +70,30 @@ describe('flat keys', () => {
     });
 
     it('gives an idle key a real border under forced colours', () => {
-        expect(ruleOf('daw-key').forced).toContain('border: 1px solid ButtonBorder;');
+        expect(forcedBlockOf('daw-key')).toContain('border: 1px solid ButtonBorder;');
     });
 
-    // A key with a lamp at its foot takes the recess without the haze that would lie over the lamp.
-    it.each([
-        ['daw-key-on', '--shadow-recess-lamp'],
-        ['daw-key-on-line', '--shadow-recess'],
-    ])('presses %s into the recess, with no border', (utility, shadow) => {
+    it.each(['daw-key-on'])('presses %s into the shared recess, with no border', (utility) => {
         const { normal } = ruleOf(utility);
 
         expect(normal).toContain('var(--color-recess-floor)');
-        expect(normal).toContain(`var(${shadow})`);
+        expect(normal).toContain('var(--shadow-recess)');
         expect(normal).not.toMatch(/border|light-edge|recess-cut/u);
     });
 
-    // It takes the images away, so it has to come after every rule that lists the lamp as one.
-    it.each(['aria-checked:daw-key-on', 'active:daw-key-on'])('takes the lamp of %s off a radio', (lit) => {
-        expect(positionOf(radioDropsLamp)).toBeGreaterThan(positionOf(lit));
+    // A radio, one of several, is matched by none of the lamp's selectors.
+    it('draws the lamp only on a key that says by itself whether it is on', () => {
+        const selectors = stylesheetRules()
+            .map(({ selector }) => selector.replaceAll(/\s+/gu, ''))
+            .filter((selector) => selector.includes('.daw-lamp'));
+
+        expect(selectors).toEqual([
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])",
+            ".daw-lamp-over:is([aria-pressed],[role='switch'],[role='checkbox'])",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])::before",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed='true'],[role='switch'][aria-checked='true'],[role='checkbox'][aria-checked='true'])::before",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])::before",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed='true'],[role='switch'][aria-checked='true'],[role='checkbox'][aria-checked='true'])::before",
+        ]);
     });
 });

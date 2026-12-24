@@ -87,6 +87,7 @@ import {
     type StripAutomationDeviceEntry,
     type StripAutomationWritesInput,
 } from '../offlineRender/projectStripAutomationWrites';
+import { projectVcaAutomationWrites } from '../offlineRender/projectVcaAutomationWrites';
 
 import { admittedSendBusIds } from './admittedSendBusIds';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -111,6 +112,8 @@ export type LiveAutomationWrites = Readonly<{
 export type LiveAutomationWritesInput = Readonly<{
     /** Every strip this session builds, in project order — tracks and buses alike, matching the mixer state `projectLiveGraphTopology` gives both. */
     stripTracks: readonly Track[];
+    /** Active canonical `kind === 'vca'` tracks whose `gain` automation lanes project onto `vca-fader` targets. */
+    vcaTracks?: readonly Track[];
     lanes: readonly AutomationLane[];
     /** The absolute-time window lane B's writer is about to schedule into. */
     regionStartSeconds: number;
@@ -209,9 +212,66 @@ function collectExcludedDeviceLanes(options: CollectExcludedDeviceLanesOptions):
     return exclusions;
 }
 
+function appendVcaAutomationWrites(input: {
+    vcaTracks: readonly Track[];
+    lanes: readonly AutomationLane[];
+    regionStartSeconds: number;
+    durationSeconds: number;
+    changes: LiveAutomationWritesInput['changes'];
+    projectBeatToSeconds: (beat: number) => number;
+    sampleRate: number;
+    slewTickSeconds: number;
+    resolveLaneCeiling: LiveAutomationWritesInput['resolveLaneCeiling'];
+    entries: LiveAutomationWritesEntry[];
+    exclusions: LiveAutomationWritesExclusion[];
+}): void {
+    const {
+        vcaTracks,
+        lanes,
+        regionStartSeconds,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds,
+        resolveLaneCeiling,
+        entries,
+        exclusions,
+    } = input;
+    if (vcaTracks.length === 0) {
+        return;
+    }
+    const vcaProjected = projectVcaAutomationWrites({
+        vcaTracks,
+        lanes,
+        regionStartSeconds,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds,
+        resolveLaneCeiling,
+    });
+    if (vcaProjected.outcome === 'declined') {
+        exclusions.push({
+            stripId: vcaProjected.trackId,
+            subjectId: vcaProjected.trackId,
+            reason: vcaProjected.reason,
+        });
+        return;
+    }
+    for (const entry of vcaProjected.entries) {
+        entries.push({
+            target: entry.target,
+            writes: entry.writes.map((write) => offsetWrite(write, regionStartSeconds)),
+        });
+    }
+}
+
 export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): LiveAutomationWrites {
     const {
         stripTracks,
+        vcaTracks = [],
         lanes,
         regionStartSeconds,
         regionEndSeconds,
@@ -228,31 +288,13 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
 
     const busStripIds = new Set(stripTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const durationSeconds = Math.max(0, regionEndSeconds - regionStartSeconds);
-    const laneById = new Map<string, AutomationLane>();
-    for (const lane of lanes) {
-        laneById.set(lane.id, lane);
-    }
-
+    const laneById = new Map(lanes.map((lane) => [lane.id, lane]));
     const entries: LiveAutomationWritesEntry[] = [];
     const exclusions: LiveAutomationWritesExclusion[] = [];
 
     for (const track of stripTracks) {
         const carried = carriedDeviceEntries(track.id);
-        // `automationMode: 'off'` produces no writes at all — enforced inside
-        // `projectStripAutomationWrites` itself, and it reads no lane at all,
-        // the orphan device lane included. So a strip with automation turned
-        // off never earns an exclusion for a lane it was never going to read,
-        // and has no consumer for the clip-bounds map either.
-        exclusions.push(
-            ...collectExcludedDeviceLanes({
-                track,
-                lanes,
-                laneById,
-                carried,
-                deviceParameterLaw,
-            })
-        );
-
+        exclusions.push(...collectExcludedDeviceLanes({ track, lanes, laneById, carried, deviceParameterLaw }));
         const compensationDelaySec = compensationDelaySeconds(track.id);
         const projected = projectStripAutomationWrites({
             track,
@@ -289,6 +331,20 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
             });
         }
     }
+
+    appendVcaAutomationWrites({
+        vcaTracks,
+        lanes,
+        regionStartSeconds,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds,
+        resolveLaneCeiling,
+        entries,
+        exclusions,
+    });
 
     return { entries, exclusions };
 }

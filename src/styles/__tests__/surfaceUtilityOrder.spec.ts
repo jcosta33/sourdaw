@@ -25,9 +25,11 @@ const surfaces = [
     ['daw-readout-well', 'recoloured'],
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
-    // The lamp of a pressed multi-select row, drawn over the floor; a fill class would hide it.
-    ['daw-lamp', 'fixed'],
     ['daw-flush', 'shadowOnly'],
+    // Forced colours draw the foot of a selected item; a border colour class on the same element still wins.
+    ['daw-forced-on', 'fullyRecoloured'],
+    // The focus outline is drawn inside the edge.
+    ['daw-forced-focus', 'fixed'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
     ['daw-header-band', 'fixed'],
@@ -40,13 +42,21 @@ const surfaces = [
     ['daw-key', 'recolouredBorderless'],
     ['daw-key-hover', 'recolouredBorderless'],
     ['daw-key-on', 'recolouredBorderless'],
-    ['daw-key-on-line', 'recolouredBorderless'],
-    ['daw-cap', 'fullyRecoloured'],
-    // Brass and the knob's cap are drawn as images, which a fill class does not cover.
+    // Brass and the slider's and knob's caps are drawn as images, which a fill class does not cover.
+    ['daw-cap', 'shadowOnly'],
     ['daw-brass', 'shadowOnly'],
     ['daw-brass-hover', 'shadowOnly'],
     ['daw-brass-pressed', 'shadowOnly'],
     ['daw-knob-cap', 'shadowOnly'],
+    // The lamp line is an image over whatever fill the key has, which a fill class therefore keeps.
+    ['daw-lamp-line', 'shadowOnly'],
+    // The fader draws these itself: a cap and marks painted as images, and a slot with a floor of its own.
+    ['daw-fader-cap', 'shadowOnly'],
+    ['daw-fader-slot', 'recolouredBorderless'],
+    ['daw-fader-tick', 'fullyRecoloured'],
+    ['daw-fader-mark', 'fullyRecoloured'],
+    // The bulb is a switch's own light, which only its `before:` variant draws.
+    ['daw-bulb', 'recolouredBorderless'],
 ] as const;
 
 type Winner = 'class' | 'surface';
@@ -67,8 +77,8 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
     shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
 };
 
-// These only name layers for another rule to list, so they win or lose against no colour class.
-const layerDefinitions = ['daw-key-light'];
+// These only name a colour for another rule to paint, so they win or lose against no colour class.
+const layerDefinitions = ['daw-lamp-tone'];
 
 // These draw only under forced colours, where no colour class of a theme applies.
 const forcedColourMarks = ['daw-forced-on'];
@@ -118,7 +128,8 @@ describe('surface utility order', () => {
     it('has a decision for every daw surface in main.css', () => {
         const declared = Array.from(mainStylesheet.matchAll(/^@utility (daw-[\w-]+)/gmu), (match) => match[1]);
 
-        const decided = [...surfaces.map(([name]) => name), ...layerDefinitions, ...forcedColourMarks];
+        // The forced-colors marks are among the surfaces, which hold their order too.
+        const decided = [...surfaces.map(([name]) => name), ...layerDefinitions];
         expect(decided.toSorted()).toEqual(declared.toSorted());
     });
 

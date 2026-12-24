@@ -10,18 +10,35 @@ type MechanicalSwitchProps = ClosedProps<{
     size?: 'sm' | 'md' | 'lg';
 }>;
 
+/** Each size's track, the cap where it is on, how far it slides down off, and the bulb it uncovers below. */
+const SIZES = {
+    sm: {
+        track: 'w-4 h-7',
+        cap: 'h-4 top-1',
+        off: 'translate-y-[5px]',
+        bulb: 'before:left-1.5 before:top-[22px]',
+    },
+    md: {
+        track: 'w-6 h-10',
+        cap: 'h-6 top-1.5',
+        off: 'translate-y-2',
+        bulb: 'before:left-2.5 before:top-[33px]',
+    },
+    lg: {
+        track: 'w-8 h-12',
+        cap: 'h-[29px] top-1.5',
+        off: 'translate-y-[11px]',
+        bulb: 'before:left-3.5 before:top-[39px]',
+    },
+} as const;
+
 /**
  * MechanicalSwitch
  *
- * A piece of the sheet raised in a black inlay. On, it sits up and the light under the key fills the
- * inlay below it; off, it sits down and the inlay is dark.
+ * A copper cap lying in a recess. On, it sits up and uncovers a lit bulb below it; off, it covers the bulb.
  */
 export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: MechanicalSwitchProps): ReactElement {
-    const sizeConfig = {
-        sm: 'w-4 h-7',
-        md: 'w-6 h-10',
-        lg: 'w-8 h-12',
-    };
+    const { track, cap, off, bulb } = SIZES[size];
 
     return (
         <div className="flex flex-col items-center gap-1.5">
@@ -31,18 +48,24 @@ export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: Mech
                 aria-checked={checked}
                 onClick={() => onChange(!checked)}
                 className={cn(
-                    'relative overflow-hidden rounded-sm',
-                    checked ? 'daw-key-on-line' : 'daw-readout-well',
+                    'relative overflow-hidden rounded-md daw-recess bg-switch-floor',
+                    // Painted before the cap, so the cap covers it until it has moved up.
+                    checked && ['before:absolute before:size-1 before:rounded-full before:daw-bulb', bulb],
+                    // Forced colours drop the recess. An outline of its own leaves the focus outline free.
+                    'forced-colors:after:absolute forced-colors:after:inset-0 forced-colors:after:rounded-[inherit] forced-colors:after:border forced-colors:after:border-[CanvasText]',
                     'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
-                    sizeConfig[size]
+                    track
                 )}
             >
                 <div
                     className={cn(
-                        'absolute h-[62%] rounded-micro',
-                        'border-t border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
-                        // On, the track has no border, so the part is set in by the pixel one would take.
-                        checked ? 'inset-x-[2px] top-[6px]' : 'inset-x-[1px] bottom-[1px]'
+                        // The cap's line lies across the way it slides.
+                        'daw-cap absolute inset-x-0.5 rounded-micro [--cap-line-turn:180deg]',
+                        'transition-transform duration-100 motion-reduce:transition-none',
+                        // Forced colours drop the gradients, so the line is drawn again as a fill.
+                        'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-1/2 forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
+                        cap,
+                        !checked && off
                     )}
                 />
             </button>

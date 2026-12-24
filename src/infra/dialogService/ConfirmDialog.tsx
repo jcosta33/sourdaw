@@ -74,14 +74,8 @@ export const ConfirmDialog = (): ReactElement => {
                         isDanger ? 'border-[var(--color-state-danger)]/40' : 'border-border'
                     )}
                 >
-                    {pending.title ? (
-                        <DialogTitle className="mb-2 text-sm font-semibold text-foreground">
-                            {pending.title}
-                        </DialogTitle>
-                    ) : null}
-                    <DialogDescription className="text-xs text-foreground/90 leading-relaxed">
-                        {pending.message}
-                    </DialogDescription>
+                    {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
+                    <DialogDescription>{pending.message}</DialogDescription>
                     <Row align="stretch" justify="end" gap={2} className="mt-4">
                         <Button ref={cancelRef} variant="ghost" size="sm" onClick={cancel}>
                             {pending.cancelLabel ?? 'Cancel'}

@@ -38,6 +38,7 @@ const { mocks } = vi.hoisted(() => {
 });
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    findActiveVcaTrack: vi.fn(),
     getHeldClips: vi.fn(() => []),
     sanitizeTrackSnapshot: (value: unknown) => value,
     isFrozenTrackRefusingRecording: vi.fn(() => false),

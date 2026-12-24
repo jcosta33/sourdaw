@@ -32,6 +32,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     readMusicalRange: vi.fn(),
     resolveEligibleDeviceWriteTarget: vi.fn(),
     trackStore: { value: null, subscribe: vi.fn(() => () => undefined) },
+    findActiveVcaTrack: vi.fn(),
     getTrackEligibility: vi.fn(),
     shouldCreateLiveTrackStrip: vi.fn(),
     deriveEffectiveAudibility: vi.fn(),

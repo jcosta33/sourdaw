@@ -13,8 +13,17 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 
+import { stylesheetRules } from './mainStylesheetRules';
 import { readColour, surfaceBackdrops } from './surfaceBackdrops';
-import { contrastRatio, darkDeclarations, lightDeclarations, mix, readThemeToken, type Theme } from './themeTokens';
+import {
+    contrastRatio,
+    darkDeclarations,
+    lightDeclarations,
+    mix,
+    readThemeToken,
+    withLightnessAndChroma,
+    type Theme,
+} from './themeTokens';
 
 function readStylesheet(name: string): string {
     return readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
@@ -58,7 +67,16 @@ type Stop = { readonly token: string; readonly white: number };
 
 // A token on its own or lifted toward white, with an optional position.
 const TOKEN_STOP =
-    /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+[\d.]+%)?$/u;
+    /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+(?:[\d.]+(?:px|%)|calc\(100% - [\d.]+px\)))?$/u;
+
+/** The slider cap's line, read from the layer that draws it across the middle of the cap. */
+function sliderCapLine(theme: Theme, face: Element): Painted | undefined {
+    const token =
+        /linear-gradient\(\s*var\(--cap-line-turn, 90deg\),\s*transparent calc\(50% - 0\.5px\),\s*var\((--[\w-]+)\) 0 calc\(50% \+ 0\.5px\),\s*transparent 0\s*\)/u.exec(
+            utilityBody('daw-cap')
+        )?.[1];
+    return token !== undefined && face.classList.contains('daw-cap') ? tokenColor(theme, token) : undefined;
+}
 
 /** The stops the utility's plain (not repeating) vertical gradient runs through. */
 function gradientStops(utility: string): Stop[] {
@@ -82,23 +100,9 @@ function gradientStops(utility: string): Stop[] {
     return stops;
 }
 
-/**
- * A lit key rule as it paints: where it applies `daw-key-light`, the lamp and glow it lists by name are
- * written out from that utility. A layer it does not list, or lists without applying it, stays unread.
- */
+/** The shipped rule of a key that is on. */
 export function litKeyRule(utility: string): string {
-    const body = utilityBody(utility);
-    if (!body.includes('@apply daw-key-light;')) {
-        return body;
-    }
-    const layers = utilityBody('daw-key-light');
-    return body.replaceAll(/var\((--key-(?:lamp|glow))\)/gu, (_reference, name: string) => {
-        const layer = new RegExp(`${name}:\\s*([^;]+);`, 'u').exec(layers)?.[1];
-        if (layer === undefined) {
-            throw new Error(`daw-key-light does not define ${name}`);
-        }
-        return layer;
-    });
+    return utilityBody(utility);
 }
 
 // A shading gradient over one ground colour, which a caller's `bg-*` class replaces.
@@ -154,24 +158,17 @@ function ownValue(element: Element, property: string): string | undefined {
 
 const KEY_LABEL_DECLARATION = /--color-key-label:\s*([^;]+);/u;
 
-/** The light a key has with no `--key-light` of its own, as both rules that paint it name it. */
+/** The light a key has with no `--key-light` of its own, as the label's rule names it. */
 function fallbackLight(): string {
-    const rules = [
-        KEY_LABEL_DECLARATION.exec(mainStylesheet)?.[1] ?? '',
-        litKeyRule('daw-key-on'),
-        litKeyRule('daw-key-on-line'),
-    ];
-    const named = rules.map((rule) =>
-        Array.from(rule.matchAll(/var\(--key-light,\s*var\((--[\w-]+)\)\)/gu), (match) => match[1] ?? '')
-    );
-    const [token, ...others] = new Set(named.flat());
-    if (named.some((tokens) => tokens.length === 0) || token === undefined || others.length > 0) {
-        throw new Error('--color-key-label and the lit key rules do not agree on one fallback light');
+    const rule = KEY_LABEL_DECLARATION.exec(mainStylesheet)?.[1] ?? '';
+    const token = /var\(--key-light,\s*var\((--[\w-]+)\)\)/u.exec(rule)?.[1];
+    if (token === undefined) {
+        throw new Error('--color-key-label names no fallback light');
     }
     return token;
 }
 
-/** The light a key is given by its `--key-light` class; the rules' own fallback otherwise. */
+/** The light a key is given by its `--key-light` class; the label rule's fallback otherwise. */
 export function keyLightToken(element: Element): string {
     const own = ownValue(element, '--key-light');
     if (own === undefined) {
@@ -194,63 +191,89 @@ function themedShare(theme: Theme, element: Element, token: string): number {
     return Number(share) / 100;
 }
 
-/** The rules that paint a key that is on: with the short lamp, or with the line across its foot. */
-export type LitKeyUtility = 'daw-key-on' | 'daw-key-on-line';
+// The fill both forms of the lamp paint: the dot before a label and the line at a foot.
+const LAMP_FILL = 'var(--lamp, var(--color-lamp))';
 
-/** The lamp on a pressed key, read from the top layer of the shipped `daw-key-on` rule. */
-export function keyLampColor(theme: Theme, key: Element): Painted {
-    const lamp =
-        /background:\s*linear-gradient\(\s*90deg,\s*transparent,\s*var\(--key-light,\s*var\(--[\w-]+\)\)\s+1px calc\(100% - 1px\),\s*transparent\s*\)\s*center\s+bottom\s*\/\s*10px 2px no-repeat,/u;
-    if (!lamp.test(litKeyRule('daw-key-on'))) {
-        throw new Error('daw-key-on has no readable lamp as its top layer');
+/** The declarations of the lit dot, outside forced colours. */
+function litDot(property: string): string {
+    const values = stylesheetRules()
+        .filter(({ selector, conditional }) => conditional.length === 0 && /aria-pressed='true'/u.test(selector))
+        .filter(({ selector }) => selector.includes('.daw-lamp') && selector.endsWith('::before'))
+        .flatMap(({ declarations }) => declarations)
+        .filter((declaration) => declaration.property === property);
+    const [only, ...others] = values;
+    if (only === undefined || others.length > 0) {
+        throw new Error(`Expected one ${property} on the lit lamp`);
+    }
+    return only.value;
+}
+
+/** The colour of a lit key's lamp: the element's own `--lamp`, its tone lifted as the rule mixes it, or the shared one. */
+export function lampColor(theme: Theme, key: Element): Painted {
+    const line = utilityBody('daw-lamp-line');
+    if (litDot('background-color') !== LAMP_FILL || !line.includes(`linear-gradient(${LAMP_FILL}, ${LAMP_FILL})`)) {
+        throw new Error('A lamp rule does not paint the --lamp colour');
+    }
+    const own = ownValue(key, '--lamp');
+    if (own !== undefined) {
+        const token = /^var\((--[\w-]+)\)$/u.exec(own)?.[1];
+        if (token === undefined) {
+            throw new Error(`--lamp is not a token: ${own}`);
+        }
+        return tokenColor(theme, token);
+    }
+    if (!key.classList.contains('daw-lamp-tone')) {
+        return tokenColor(theme, '--color-lamp');
+    }
+    const tone = 'oklch(from var(--key-light) var(--lamp-lightness) var(--lamp-chroma) h)';
+    if (!utilityBody('daw-lamp-tone').includes(tone)) {
+        throw new Error('daw-lamp-tone does not take its hue from its light');
     }
     const light = keyLightToken(key);
-    return { name: `lamp ${light}`, color: readThemeToken(theme, light) };
+    const lightness = lampShare(theme, key, '--lamp-lightness', 'l');
+    const chroma = lampShare(theme, key, '--lamp-chroma', 'c');
+    return {
+        name: `lamp ${light} at lightness ${lightness ?? 'its own'}, chroma ${chroma ?? 'its own'}`,
+        color: withLightnessAndChroma(readThemeToken(theme, light), lightness, chroma),
+    };
+}
+
+/** A lamp's themed lightness or chroma; `undefined` where the theme keeps the tone's own. */
+function lampShare(theme: Theme, key: Element, token: string, own: 'l' | 'c'): number | undefined {
+    const value = ownValue(key, token) ?? readThemeToken(theme, token);
+    if (value === own) {
+        return undefined;
+    }
+    if (!/^\d*\.?\d+$/u.test(value)) {
+        throw new Error(`${token} is neither a number nor ${own}: ${value}`);
+    }
+    return Number(value);
 }
 
 /**
- * The ground of a pressed key where its lamp sits, at the bottom centre. The glow is centred below the
- * key, so the key itself never shows its whole strength: it has faded this far by the bottom edge.
+ * What a lit lamp is seen against: its socket where the theme has one, which both forms draw, and the
+ * pressed floor otherwise.
  */
-export function litKeyFootSurface(theme: Theme, key: Element): Surface {
-    const body = litKeyRule('daw-key-on');
-    const glow =
-        /radial-gradient\(\s*ellipse \d+% (\d+)% at 50% (\d+)%,\s*color-mix\(\s*in srgb,\s*var\(--key-light,\s*var\(--[\w-]+\)\)\s*var\((--[\w-]+)\),\s*transparent\),\s*transparent (\d+)%\s*\),\s*var\((--[\w-]+)\);/u.exec(
-            body
-        );
-    const [, height, centre, strength, end, ground] = glow ?? [];
+export function lampGround(theme: Theme): Surface {
     if (
-        height === undefined ||
-        centre === undefined ||
-        strength === undefined ||
-        end === undefined ||
-        ground === undefined
+        !litDot('box-shadow').startsWith('0 0 0 1px var(--color-lamp-seat),') ||
+        !utilityBody('daw-lamp-line').includes('linear-gradient(var(--color-lamp-seat), var(--color-lamp-seat))')
     ) {
-        throw new Error('daw-key-on has no readable glow over its ground');
+        throw new Error('A lamp rule draws no socket');
     }
-    // How far along the glow's radius the bottom edge lies, then the strength left there.
-    const reached = (Number(centre) - 100) / Number(height) / (Number(end) / 100);
-    const light = keyLightToken(key);
-    const share = themedShare(theme, key, strength) * (1 - reached);
-    return {
-        name: `daw-key-on foot ${ground} under ${light} at ${(share * 100).toFixed(1)}%`,
-        color: mix(readThemeToken(theme, light), readThemeToken(theme, ground), share),
-    };
+    const seat = tokenColor(theme, '--color-lamp-seat');
+    return seat.color === 'transparent' ? tokenColor(theme, '--color-recess-floor') : seat;
 }
 
-/** A key that is on, at the brightest the light under it can be: its whole strength over the pressed ground. */
-export function litKeySurface(theme: Theme, key: Element, utility: LitKeyUtility = 'daw-key-on'): Surface {
-    const light = keyLightToken(key);
-    const body = litKeyRule(utility);
-    const strength = /var\((--[\w-]+)\),\s*transparent\)/u.exec(body)?.[1];
-    const ground = /transparent 75%\s*\),\s*var\((--[\w-]+)\)/u.exec(body)?.[1];
-    if (strength === undefined || ground === undefined) {
-        throw new Error(`${utility} has no readable light and ground`);
+/** A key that is on: the flat recess. */
+export function litKeySurface(theme: Theme): Surface {
+    const body = litKeyRule('daw-key-on');
+    // The recess is one flat floor: the rule must add no paint of its own over it.
+    if (!body.includes('@apply daw-recess;') || /(?<![\w-])background/u.test(body)) {
+        throw new Error('daw-key-on is not the flat recess');
     }
-    return {
-        name: `${utility} ${ground} under ${light}`,
-        color: mix(readThemeToken(theme, light), readThemeToken(theme, ground), themedShare(theme, key, strength)),
-    };
+    const floor = flatSurface(theme, 'daw-recess');
+    return { name: `daw-key-on ${floor.name}`, color: floor.color };
 }
 
 /** `text-key-label` as the shipped rule mixes it on the given key. */
@@ -282,10 +305,28 @@ function isTextButNotColour(value: string): boolean {
 }
 
 /**
+ * The label of a key that reads `--key-text`, in the state a variant prefix names (`hover:`, `aria-pressed:`);
+ * a state that moves the variable nowhere keeps the resting colour.
+ */
+export function keyTextColor(theme: Theme, key: Element, prefix = ''): Painted {
+    for (const wanted of [prefix, '']) {
+        const opening = `${wanted}[--key-text:var(`;
+        const className = Array.from(key.classList).find((name) => name.startsWith(opening) && name.endsWith(')]'));
+        if (className !== undefined) {
+            return tokenColor(theme, className.slice(opening.length, -2));
+        }
+    }
+    throw new Error(`No --key-text among: ${key.className}`);
+}
+
+/**
  * The colour a text class paints on an element of the key `key`, or `undefined` for a text class that
  * is not a colour.
  */
 export function textColor(theme: Theme, className: string, key: Element): Painted | undefined {
+    if (className === 'text-(--key-text)') {
+        return keyTextColor(theme, key);
+    }
     if (className === 'text-key-label') {
         return keyLabelColor(theme, key);
     }
@@ -313,8 +354,7 @@ export function shortfalls(theme: Theme, foreground: Painted, surfaces: readonly
 }
 
 // The one shade drawn over a conic cap: a token at its heaviest at the top, gone by 72% of the radius.
-const CAP_SHADE =
-    /radial-gradient\(\s*ellipse 90% 80% at 50% 8%,\s*color-mix\(\s*in srgb,\s*var\((--[\w-]+)\)\s+(\d+)%,\s*transparent\s*\),\s*transparent 72%\s*\)/u;
+const CAP_SHADE = /radial-gradient\(\s*ellipse 90% 80% at 50% 8%,\s*var\((--[\w-]+)\),\s*transparent 72%\s*\)/u;
 
 /**
  * The tokens of the utility's conic gradient, which a knob cap turns around its centre, bare and under
@@ -327,8 +367,8 @@ export function conicSurfaces(theme: Theme, utility: string): Surface[] {
     if (tokens.size < 2) {
         throw new Error(`${utility} has fewer than two readable conic colour stops`);
     }
-    const [, shadeToken, percent] = CAP_SHADE.exec(body) ?? [];
-    if (shadeToken === undefined || percent === undefined || body.match(/-gradient\(/gu)?.length !== 2) {
+    const shadeToken = CAP_SHADE.exec(body)?.[1];
+    if (shadeToken === undefined || body.match(/-gradient\(/gu)?.length !== 2) {
         throw new Error(`${utility} is not its conic gradient under the one known radial shade`);
     }
     const shade = readColour(theme, `var(${shadeToken})`);
@@ -338,7 +378,7 @@ export function conicSurfaces(theme: Theme, utility: string): Surface[] {
             { name: `${utility} ${token}`, color: bare },
             {
                 name: `${utility} ${token} under ${shadeToken}`,
-                color: mix(shade.hex, bare, (shade.alpha * Number(percent)) / 100),
+                color: mix(shade.hex, bare, shade.alpha),
             },
         ];
     });
@@ -375,14 +415,7 @@ export const CONTROL_FACES: readonly ControlFace[] = [
     {
         utility: 'daw-key-on',
         element: () => createElement(LatchButton, { active: true }, 'On'),
-        surfaces: (theme, face) => [litKeySurface(theme, face)],
-        foreground: faceLabelColor,
-        minimum: 4.5,
-    },
-    {
-        utility: 'daw-key-on-line',
-        element: () => createElement(Button, { 'aria-selected': true }, 'Tab'),
-        surfaces: (theme, face) => [litKeySurface(theme, face, 'daw-key-on-line')],
+        surfaces: (theme) => [litKeySurface(theme)],
         foreground: faceLabelColor,
         minimum: 4.5,
     },
@@ -411,7 +444,7 @@ export const CONTROL_FACES: readonly ControlFace[] = [
         utility: 'daw-cap',
         element: () => createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }),
         surfaces: (theme) => gradientSurfaces(theme, 'daw-cap'),
-        foreground: (theme, _face, container) => pointerColor(theme, container),
+        foreground: (theme, face) => sliderCapLine(theme, face),
         minimum: 3,
     },
     {

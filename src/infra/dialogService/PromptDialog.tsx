@@ -81,14 +81,8 @@ export const PromptDialog = (): ReactElement => {
                         DIALOG_SERVICE_LAYER
                     )}
                 >
-                    {pending.title ? (
-                        <DialogTitle className="mb-2 text-sm font-semibold text-foreground">
-                            {pending.title}
-                        </DialogTitle>
-                    ) : null}
-                    <DialogDescription className="text-xs text-foreground/90 leading-relaxed">
-                        {pending.message}
-                    </DialogDescription>
+                    {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
+                    <DialogDescription>{pending.message}</DialogDescription>
                     <Input
                         ref={inputRef}
                         value={value}

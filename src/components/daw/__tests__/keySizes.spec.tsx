@@ -14,22 +14,22 @@ const sizes: [string, ReactElement, string[]][] = [
     ['Button sm', <Button size="sm">Key</Button>, ['h-[26px]', 'px-[9px]']],
     ['Button icon-sm', <Button size="icon-sm">Key</Button>, ['size-[26px]', 'p-0']],
     ['Button icon-wide', <Button size="icon-wide">Key</Button>, ['h-[26px]', 'w-[34px]', 'rounded-sm', 'p-0']],
-    // A flat key has no border, so the drawn 14px from the face to the label is all padding.
-    ['Button default', <Button>Key</Button>, ['h-7', 'px-[14px]']],
-    ['destructive Button default', <Button variant="destructive">Key</Button>, ['h-7', 'px-[14px]']],
-    ['row Button default', <Button variant="row">Key</Button>, ['min-h-7', 'px-[14px]']],
-    // Behind a 1px border, 13px of padding draws the same 14px.
-    ['primary Button default', <Button variant="primary">Key</Button>, ['h-7', 'px-[13px]']],
+    // 28px high with 14px at each side: the ghost looks, which have a border of their own, have 13px inside it.
+    ['Button default', <Button>Key</Button>, ['h-7', 'px-3.5']],
+    ['destructive Button default', <Button variant="destructive">Key</Button>, ['h-7', 'px-3.5']],
+    ['row Button default', <Button variant="row">Key</Button>, ['min-h-7', 'px-3.5']],
+    ['link Button default', <Button variant="link">Key</Button>, ['h-7', 'px-3.5']],
+    ['primary Button default', <Button variant="primary">Key</Button>, ['h-7', 'px-3.5']],
     ['ghost Button default', <Button variant="ghost">Key</Button>, ['h-7', 'px-[13px]']],
     ['Button icon', <Button size="icon">Key</Button>, ['size-8']],
     ['Button xs', <Button size="xs">Key</Button>, ['h-5', 'px-[7px]']],
-    // Brass and ghost keep a border of their own, so their padding stays.
+    // Brass draws no border, so it takes the pixel like a flat key; ghost keeps one of its own.
     [
         'primary Button sm',
         <Button variant="primary" size="sm">
             Key
         </Button>,
-        ['h-[26px]', 'px-2'],
+        ['h-[26px]', 'px-[9px]'],
     ],
     [
         'ghost Button sm',
@@ -45,13 +45,21 @@ const sizes: [string, ReactElement, string[]][] = [
         <LatchButton variant="primary" size="sm">
             Key
         </LatchButton>,
-        ['h-[26px]', 'px-1.5'],
+        ['h-[26px]', 'px-[7px]'],
     ],
     // Drawn 18px high, with the 20px it was still there to hit.
     [
         'LatchButton icon-sm',
         <LatchButton size="icon-sm">Key</LatchButton>,
-        ['w-5', 'h-[18px]', 'after:-inset-y-px', 'overflow-visible'],
+        [
+            'w-5',
+            'h-[18px]',
+            'overflow-visible',
+            'after:absolute',
+            'after:inset-x-0',
+            'after:-inset-y-px',
+            "after:content-['']",
+        ],
     ],
     ['transport latch', <LatchButton size="transport">Key</LatchButton>, ['size-9']],
     ['transport Play latch', <LatchButton size="transport-play">Key</LatchButton>, ['h-9', 'w-14']],
@@ -78,11 +86,12 @@ describe('a key that is one of several', () => {
                 </Button>
             );
 
+            // `daw-lamp` draws nothing on a radio: flatKeys.spec holds its selectors to that.
             expect(screen.getByRole('radio')).toHaveClass(
-                '[&[role=radio]]:bg-none',
                 '[&[role=radio]]:text-choice-idle',
                 '[&[role=radio][aria-checked=true]]:text-choice'
             );
+            expect(screen.getByRole('radio')).not.toHaveAttribute('aria-pressed');
         }
     );
 
@@ -94,7 +103,8 @@ describe('a key that is one of several', () => {
         );
         const chip = screen.getByRole('radio');
 
-        expect(chip).toHaveClass('daw-key-on', '[&[role=radio]]:bg-none', 'text-choice');
+        expect(chip).toHaveClass('daw-key-on', 'text-choice');
+        expect(chip).not.toHaveAttribute('aria-pressed');
         expect(chip.className).not.toContain('--key-light');
     });
 

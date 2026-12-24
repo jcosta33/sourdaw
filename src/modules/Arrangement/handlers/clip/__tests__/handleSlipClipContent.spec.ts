@@ -204,4 +204,20 @@ describe('handleSlipClipContent', () => {
             })
         ).toEqual({ status: refused ? 'conflict' : 'no-write' });
     });
+
+    it('reports conflict on a guarded MIDI slip when slipClipContent writes nothing', () => {
+        expect(handleSlipClipContent.canReportConflict).toBe(true);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 't1', clips: [ClipDummy.create({ id: 'cm', trackId: 't1', type: 'midi', midiOffsetBeats: 0 })] },
+            ],
+        });
+        mocks.slipClipContent.mockReturnValueOnce(false);
+        expect(
+            handleSlipClipContent.execute({
+                type: 'slipClipContent',
+                payload: { clipId: 'cm', clipType: 'midi', offset: 1, expectedOffset: 0 },
+            })
+        ).toEqual({ status: 'conflict' });
+    });
 });

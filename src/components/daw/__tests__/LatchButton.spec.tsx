@@ -38,25 +38,117 @@ describe('LatchButton — active vs inactive styling', () => {
         expect(btn).toHaveClass('daw-key', 'hover:daw-key-hover');
         expect(btn).not.toHaveClass('daw-key-on');
     });
+
+    it.each(['lit', 'solo', 'mute', 'record', 'play'] as const)(
+        'presses a %s latch that is off into the recess while held, and brightens its label',
+        (variant) => {
+            render(<LatchButton variant={variant}>Test</LatchButton>);
+            const btn = screen.getByRole('button', { name: 'Test' });
+
+            expect(btn).toHaveClass('active:daw-key-on', 'group/latch');
+            expect(btn.querySelector('span')).toHaveClass(
+                'group-hover/latch:text-text-primary',
+                'group-active/latch:text-text-primary'
+            );
+        }
+    );
+
+    it('lights a lit latch with the shared lamp and the bright label', () => {
+        render(<LatchButton active>Test</LatchButton>);
+        const btn = screen.getByRole('button', { name: 'Test' });
+
+        expect(btn).toHaveClass('daw-lamp');
+        // A light of its own would replace the shared lamp.
+        expect(btn.className).not.toMatch(/\[--(?:lamp|key-light):/u);
+        expect(btn.querySelector('span')).toHaveClass('text-text-primary');
+    });
+
+    it.each([false, true])('rings the latch under keyboard focus (active=%s)', (active) => {
+        render(<LatchButton active={active}>Test</LatchButton>);
+
+        expect(screen.getByRole('button', { name: 'Test' })).toHaveClass(
+            'focus-visible:ring-1',
+            'focus-visible:ring-ring'
+        );
+    });
 });
 
 describe('LatchButton — meaning of the light', () => {
-    it.each([
-        ['lit', '--color-lit'],
-        ['solo', '--color-state-solo'],
-        ['mute', '--color-state-mute'],
-        ['record', '--color-state-record'],
-        ['play', '--color-state-play'],
-    ] as const)('lights an active %s latch in its own colour and labels it from that light', (variant, light) => {
+    it.each(['record', 'play'] as const)('draws an active %s latch with a line in its colour', (variant) => {
         render(
             <LatchButton active variant={variant}>
                 Key
             </LatchButton>
         );
         const btn = screen.getByRole('button', { name: 'Key' });
-        expect(btn).toHaveClass(`[--key-light:var(${light})]`);
+        expect(btn).toHaveClass(
+            'daw-lamp-line',
+            `[--lamp:var(--color-lamp-${variant})]`,
+            `[--key-light:var(--color-state-${variant})]`
+        );
         expect(btn.querySelector('span')).toHaveClass('text-key-label');
     });
+
+    it.each(['solo', 'mute'] as const)('draws an active %s latch with a coloured letter and line', (variant) => {
+        render(
+            <LatchButton active variant={variant} size="icon-sm">
+                Key
+            </LatchButton>
+        );
+        const btn = screen.getByRole('button', { name: 'Key' });
+        expect(btn).toHaveClass('daw-lamp-line', `[--lamp:var(--color-lamp-${variant})]`);
+        expect(btn.querySelector('span')).toHaveClass(`text-letter-${variant}`);
+    });
+
+    it.each([
+        ['xs', 'daw-lamp'],
+        ['sm', 'daw-lamp'],
+        ['md', 'daw-lamp'],
+        ['lg', 'daw-lamp'],
+        ['transport', 'daw-lamp-over'],
+        ['transport-toggle', 'daw-lamp-over'],
+    ] as const)('gives a %s lit latch its lamp whether it is on or off', (size, lamp) => {
+        const { rerender } = render(<LatchButton size={size}>Key</LatchButton>);
+        const btn = screen.getByRole('button', { name: 'Key' });
+        expect(btn).toHaveClass(lamp);
+
+        rerender(
+            <LatchButton size={size} active>
+                Key
+            </LatchButton>
+        );
+        expect(btn).toHaveClass(lamp);
+        expect(btn.querySelector('span')).toHaveClass('text-text-primary');
+    });
+
+    // PRE and POST in a send announce no pressed state, and the line is still their mark.
+    it.each(['icon', 'icon-sm'] as const)('gives a %s lit latch the line while it is on', (size) => {
+        const { rerender } = render(<LatchButton size={size}>Key</LatchButton>);
+        const btn = screen.getByRole('button', { name: 'Key' });
+        expect(btn).not.toHaveAttribute('aria-pressed');
+        expect(btn.className).not.toContain('daw-lamp');
+
+        rerender(
+            <LatchButton size={size} active>
+                Key
+            </LatchButton>
+        );
+        expect(btn).toHaveClass('daw-lamp-line');
+        expect(btn.querySelector('span')).toHaveClass('text-text-primary');
+    });
+
+    it.each(['transport', 'transport-toggle', 'icon'] as const)(
+        'gives the %s record key no lamp: its circle says it',
+        (size) => {
+            render(
+                <LatchButton active variant="record" size={size}>
+                    Key
+                </LatchButton>
+            );
+
+            expect(screen.getByRole('button', { name: 'Key' }).className).not.toContain('daw-lamp');
+        }
+    );
 
     it.each(['solo', 'mute', 'record'] as const)('keeps an inactive %s latch muted and unlit', (variant) => {
         render(
@@ -66,8 +158,9 @@ describe('LatchButton — meaning of the light', () => {
         );
         const btn = screen.getByRole('button', { name: 'Key' });
         expect(btn.className).not.toContain('--key-light');
+        expect(btn.className).not.toContain('daw-lamp');
         expect(btn.querySelector('span')).toHaveClass('text-text-secondary');
-        expect(btn.querySelector('span')!.className).not.toContain('state-');
+        expect(btn.querySelector('span')!.className).not.toMatch(/state-|letter-/u);
     });
 
     it('is brass at rest and pressed brass when active for the primary latch', () => {
