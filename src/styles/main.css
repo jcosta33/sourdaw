@@ -865,9 +865,10 @@
         display: contents;
     }
 
+    /* The name asks for 20px and gives way first where the keys leave less, so nothing leaves the row. */
     .track-row-channel .track-row-name {
-        flex: var(--track-name-flex, 1 1 0%);
-        min-width: var(--track-name-min, 20px);
+        flex: var(--track-name-flex, 1 1 20px);
+        min-width: 0;
         opacity: var(--track-name-opacity, 1);
     }
 
@@ -875,7 +876,7 @@
      * keeps its size for the name's box to clip: a clip of its own would round off its press area. */
     .track-row-channel .track-row-name > :is([data-track-name], input) {
         order: -1;
-        min-width: var(--track-name-min, 20px);
+        min-width: var(--track-name-min, min(20px, 100%));
     }
 
     .track-row-channel .track-row-name > :not([data-track-name], input, button, :focus-visible) {
