@@ -126,7 +126,7 @@ export const ExportFidelityLoudness = ({
     onTargetLufsChange,
     onCeilingDbTpChange,
 }: ExportFidelityLoudnessProps): ReactElement => (
-    <div className="col-span-2 p-3">
+    <div className="col-span-2">
         <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
             Loudness
         </DawEyebrowLabel>

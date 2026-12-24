@@ -1419,9 +1419,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             <DawDialogSection
                                 title="Fidelity"
                                 detail="Choose sample rate, bit depth, and compression quality."
-                                bodyClassName="grid grid-cols-2 items-start gap-4"
+                                bodyClassName="grid grid-cols-2 items-start gap-x-4 gap-y-10"
                             >
-                                <div className="p-3">
+                                <div>
                                     <label className="mb-2 flex" htmlFor="export-output-channels">
                                         <DawEyebrowLabel size="sm" className="text-foreground">
                                             Output channels
@@ -1444,7 +1444,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         <option value="2">Stereo</option>
                                     </DawCompactSelect>
                                 </div>
-                                <div className="p-3">
+                                <div>
                                     <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Sample Rate
                                     </DawEyebrowLabel>
@@ -1477,7 +1477,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="p-3">
+                                <div>
                                     <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         {exportBitDepthLabel}
                                     </DawEyebrowLabel>
@@ -1500,7 +1500,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     ) : null}
                                 </div>
 
-                                <div className="p-3">
+                                <div>
                                     <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Dither
                                     </DawEyebrowLabel>
@@ -1543,7 +1543,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 />
 
                                 {formats.has('mp3') ? (
-                                    <div className="col-span-2 p-3">
+                                    <div className="col-span-2">
                                         <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                             MP3 Quality
                                         </DawEyebrowLabel>
