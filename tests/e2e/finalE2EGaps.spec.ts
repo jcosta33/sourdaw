@@ -50,6 +50,7 @@ test.describe('Track operations', () => {
         await page.getByRole('button', { name: 'Track options', exact: true }).click();
         await page.getByRole('menuitem', { name: 'Add folder' }).click();
         await page.waitForTimeout(500);
+        await expect(track_list.getByRole('button', { name: 'Collapse folder Folder 1' })).toBeVisible();
 
         const rows_after = await track_list.getByRole('row').count();
         expect(rows_after).toBeGreaterThan(rows_before);

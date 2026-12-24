@@ -54,6 +54,7 @@ test.describe('Track list header — test-id targeted', () => {
         const folder = page.getByTestId('add-folder-button');
         await folder.click();
         await page.waitForTimeout(500);
+        await expect(trackList.getByRole('button', { name: 'Collapse folder Folder 1' })).toBeVisible();
 
         const afterRows = await trackList.getByRole('row').count();
         expect(afterRows).toBeGreaterThan(initialRows);
