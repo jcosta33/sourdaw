@@ -135,7 +135,7 @@ describe('Fermenter Source, Unison and Noise', () => {
     const dial = (name: string) => knob(name).querySelector('.rounded-full');
     const storedValues = () => trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
 
-    it('dims Width through the MIDI-learn knob, says why on focus and still sets it', async () => {
+    it('dims Width in the panel on the Wavetable engine, says why on focus and still sets it', async () => {
         renderPanel({ oscEngine: 0 });
         const width = knob('Pulse width');
 
@@ -172,7 +172,7 @@ describe('Fermenter Source, Unison and Noise', () => {
         expect(storedValues()).toEqual({ ...previousValues, noiseLevel: expect.closeTo(0.01, 5) });
     });
 
-    it('keeps MIDI learn on the knobs of the row', () => {
+    it('takes the context menu of the Noise level knob, which the row names itself', () => {
         renderPanel({});
 
         const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
@@ -183,7 +183,7 @@ describe('Fermenter Source, Unison and Noise', () => {
         expect(menu.defaultPrevented).toBe(true);
     });
 
-    it('keeps Width on the analog square and on every other engine', () => {
+    it('keeps Width live on the analog square and dimmed on FM', () => {
         const view = renderPanel({ oscEngine: 1, oscWaveform: 2 });
 
         expect(screen.getByText('Patch waveform model · pulse width not shown')).toBeVisible();
@@ -216,7 +216,7 @@ describe('Fermenter Source, Unison and Noise', () => {
         expect(knob('Voices')).toHaveAttribute('aria-valuenow', '4');
     });
 
-    it('routes a noise colour key to the project', async () => {
+    it('routes the Brown noise key to the project', async () => {
         renderPanel({});
         const keys = within(screen.getByRole('group', { name: 'Noise colour' }));
 
@@ -234,7 +234,7 @@ describe('Fermenter Source, Unison and Noise', () => {
         expect(within(panel).queryByRole('slider', { name: 'Voices' })).not.toBeInTheDocument();
     });
 
-    it("keeps the engine's own controls below the row", () => {
+    it("keeps FM's own controls below the row", () => {
         renderPanel({ oscEngine: 2 });
 
         const noise = screen.getByRole('group', { name: 'Noise' });

@@ -41,6 +41,25 @@ async function box(locator: Locator): Promise<{ left: number; top: number; width
     });
 }
 
+/** Waits for each group and its controls, so that no measurement runs over an empty set. */
+async function findGroups(page: Page, names: string[]): Promise<void> {
+    for (const name of names) {
+        await expect(group(page, name)).toBeVisible();
+        await expect(group(page, name).getByRole('slider').first()).toBeVisible();
+    }
+    if (names.includes('Noise')) {
+        await expect(group(page, 'Noise colour').getByRole('button')).toHaveCount(3);
+    }
+}
+
+async function chooseEngine(page: Page, name: string): Promise<void> {
+    const key = fermenter(page)
+        .getByRole('group', { name: 'Oscillator engine' })
+        .getByRole('button', { name, exact: true });
+    await key.click();
+    await expect(key).toHaveAttribute('aria-pressed', 'true');
+}
+
 /** The printed names, values and key labels of the row that do not fit their boxes. */
 async function cutTexts(page: Page): Promise<string[]> {
     const cut: string[] = [];
@@ -89,6 +108,7 @@ test.describe('Fermenter Source, Unison and Noise', () => {
 
     test('lays the three groups out to their places in a wide window', async ({ page }) => {
         await setWindowWidth(page, 1200);
+        await findGroups(page, GROUP_NAMES);
         const origin = await box(fermenter(page));
         const source = await box(group(page, 'Source'));
         const unison = await box(group(page, 'Unison'));
@@ -126,6 +146,7 @@ test.describe('Fermenter Source, Unison and Noise', () => {
     test('keeps every name and value whole, and nothing over anything, in the narrowest window', async ({ page }) => {
         await setWindowWidth(page, 320);
         const editor = fermenter(page).getByRole('region', { name: 'Fermenter editor controls' });
+        await findGroups(page, GROUP_NAMES);
 
         expect(await cutTexts(page)).toEqual([]);
         expect(await overlaps(page)).toEqual([]);
@@ -137,6 +158,93 @@ test.describe('Fermenter Source, Unison and Noise', () => {
         expect(noise.top).toBeGreaterThanOrEqual(unison.top + unison.height);
         expect(Math.abs(unison.left - source.left)).toBeLessThanOrEqual(0.5);
         expect(Math.abs(noise.left - source.left)).toBeLessThanOrEqual(0.5);
+    });
+
+    test('gives Unison and Noise a line of their own between the narrow and wide layouts', async ({ page }) => {
+        // 560px of window leaves the editor between the 24rem and 40rem breakpoints.
+        await setWindowWidth(page, 560);
+        await findGroups(page, GROUP_NAMES);
+        const source = await box(group(page, 'Source'));
+        const unison = await box(group(page, 'Unison'));
+        const noise = await box(group(page, 'Noise'));
+
+        expect(unison.top).toBeGreaterThanOrEqual(source.top + source.height);
+        expect(Math.abs(noise.top - unison.top)).toBeLessThanOrEqual(1);
+        expect(noise.left).toBeGreaterThanOrEqual(unison.left + unison.width);
+        expect(await cutTexts(page)).toEqual([]);
+        expect(await overlaps(page)).toEqual([]);
+    });
+
+    test('puts Source and Noise side by side, or one under the other, on an engine without unison', async ({
+        page,
+    }) => {
+        await setWindowWidth(page, 1200);
+        await chooseEngine(page, 'FM');
+        await findGroups(page, ['Source', 'Noise']);
+        await expect(group(page, 'Unison')).toHaveCount(0);
+        let source = await box(group(page, 'Source'));
+        let noise = await box(group(page, 'Noise'));
+
+        expect(Math.abs(noise.top - source.top)).toBeLessThanOrEqual(1);
+        expect(Math.abs(noise.left - (source.left + source.width) - 38)).toBeLessThanOrEqual(1);
+        const ratio = await box(fermenter(page).getByRole('slider', { name: 'fmRatio1', exact: true }));
+        expect(ratio.top).toBeGreaterThanOrEqual(noise.top + noise.height);
+
+        await setWindowWidth(page, 320);
+        source = await box(group(page, 'Source'));
+        noise = await box(group(page, 'Noise'));
+        expect(noise.top).toBeGreaterThanOrEqual(source.top + source.height);
+        expect(await cutTexts(page)).toEqual([]);
+        expect(await overlaps(page)).toEqual([]);
+    });
+
+    test('tabs through Source, Unison and Noise in the order they are drawn', async ({ page }) => {
+        const dialog = fermenter(page);
+        await findGroups(page, GROUP_NAMES);
+        const slider = (name: string) => dialog.getByRole('slider', { name, exact: true });
+        const colour = (name: string) => group(page, 'Noise colour').getByRole('button', { name, exact: true });
+        const order = [
+            slider('Level'),
+            slider('Coarse'),
+            slider('Fine'),
+            slider('Pulse width'),
+            slider('Voices'),
+            slider('Detune'),
+            slider('Spread'),
+            slider('Noise level'),
+            colour('White'),
+            colour('Pink'),
+            colour('Brown'),
+        ];
+
+        await slider('Level').focus();
+        for (const next of order.slice(1)) {
+            await page.keyboard.press('Tab');
+            await expect(next).toBeFocused();
+        }
+    });
+
+    test('keeps the chosen noise colour and a dimmed Width apart under forced colours', async ({ page }) => {
+        await page.emulateMedia({ forcedColors: 'active' });
+        await findGroups(page, GROUP_NAMES);
+        const colour = (name: string) => group(page, 'Noise colour').getByRole('button', { name, exact: true });
+        const paint = (locator: Locator) =>
+            locator.evaluate((element) => {
+                const style = getComputedStyle(element);
+                return `${style.color} ${style.backgroundColor} ${style.borderColor} ${style.outlineStyle}`;
+            });
+        await colour('Pink').click();
+        await expect(colour('Pink')).toHaveAttribute('aria-pressed', 'true');
+        await page.mouse.move(0, 0);
+
+        await expect.poll(async () => (await paint(colour('Pink'))) !== (await paint(colour('Brown')))).toBe(true);
+        // Width is dimmed on the Wavetable engine; its dial must still be there to see and to set.
+        const dial = fermenter(page)
+            .getByRole('slider', { name: 'Pulse width', exact: true })
+            .locator('.rounded-full')
+            .first();
+        await expect(dial).toBeVisible();
+        expect((await box(dial)).width).toBeGreaterThan(30);
     });
 
     test('dims Width with its reason, and lets it be set, until the Analog square plays alone', async ({ page }) => {
