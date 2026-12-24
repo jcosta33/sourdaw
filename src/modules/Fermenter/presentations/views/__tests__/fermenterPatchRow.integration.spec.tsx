@@ -179,6 +179,16 @@ describe('the Fermenter patch row', () => {
             }
         );
 
+        it('claims the Enter that saves, so it cannot also press the key focus returns to', () => {
+            renderInWindow();
+            const field = openNameField();
+            fireEvent.change(field, { target: { value: 'My rye' } });
+
+            const unclaimed = fireEvent.keyDown(field, { key: 'Enter' });
+
+            expect(unclaimed).toBe(false);
+        });
+
         it.each(['Enter', 'the save key'])('saves with %s and returns focus to the save key', (route) => {
             renderInWindow();
             const field = openNameField();

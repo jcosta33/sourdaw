@@ -64,6 +64,8 @@ function PresetNameField({
             return;
         }
         if (event.key === 'Enter') {
+            // Focus moves to the save key during this press, whose default action would then click it.
+            event.preventDefault();
             onSubmit();
             return;
         }

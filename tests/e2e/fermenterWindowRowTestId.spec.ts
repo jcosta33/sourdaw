@@ -92,6 +92,19 @@ test.describe('Fermenter window row', () => {
         await expect(saveKey).toBeFocused();
     });
 
+    test('saves on Enter and leaves the name field closed with focus on the save key', async ({ page }) => {
+        const dialog = fermenter(page);
+        const saveKey = dialog.getByRole('button', { name: 'Open save preset dialog', exact: true });
+        const field = dialog.getByRole('textbox', { name: 'Preset name', exact: true });
+
+        await saveKey.click();
+        await field.fill('Morning rye');
+        await field.press('Enter');
+
+        await expect(saveKey).toBeFocused();
+        await expect(field).toHaveCount(0);
+    });
+
     test('leaves the name field alone on an Escape that only cancels a text composition', async ({ page }) => {
         const dialog = fermenter(page);
         await dialog.getByRole('button', { name: 'Open save preset dialog', exact: true }).click();
