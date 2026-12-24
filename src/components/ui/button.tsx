@@ -107,6 +107,17 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
 /** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
 const SEGMENT_LABEL = 'text-xs font-[450] rounded-md';
 
+/** A row that can be chosen is dim while another one is. A row with no chosen state is an action, so it is bright. */
+function rowClassName(selected: boolean, props: ComponentProps<'button'>): string {
+    if (selected || isCurrent(props['aria-current'])) {
+        return PICK_ONE_ROW_CLASS_NAMES.selected;
+    }
+
+    const states = [props['aria-pressed'], props['aria-checked'], props['aria-selected'], props['aria-current']];
+    const label = states.some((state) => state !== undefined) ? PICK_ONE_ROW_CLASS_NAMES.idle : 'text-text-primary';
+    return cn(label, HOVER_ROW_CLASS_NAME);
+}
+
 /** The looks of `segment` and `row` that depend on whether the button is the selected one. */
 function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
     const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
@@ -119,9 +130,7 @@ function selectionClassName(variant: string | null, props: ComponentProps<'butto
         );
     }
     if (variant === 'row') {
-        return selected || isCurrent(props['aria-current'])
-            ? PICK_ONE_ROW_CLASS_NAMES.selected
-            : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME);
+        return rowClassName(selected, props);
     }
     return undefined;
 }

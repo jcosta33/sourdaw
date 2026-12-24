@@ -333,13 +333,31 @@ describe('Button', () => {
         expect(row).not.toHaveClass('hover:bg-surface-raised/60');
     });
 
+    it.each([{}, { 'aria-expanded': true }] as const)(
+        'gives a row marked %o, with no chosen state, a bright name and a hover surface',
+        (selection) => {
+            render(
+                <Button type="button" variant="row" {...selection}>
+                    Line
+                </Button>
+            );
+
+            const row = screen.getByRole('button', { name: 'Line' });
+            for (const selected of PICK_ONE_ROW_CLASS_NAMES.selected.split(' ')) {
+                expect(row).not.toHaveClass(selected);
+            }
+            expect(row).not.toHaveClass('text-choice-idle');
+            expect(row).toHaveClass('text-text-primary', 'hover:bg-surface-raised/60', 'w-full', 'justify-start');
+        }
+    );
+
     it.each([
-        {},
         { 'aria-pressed': false },
         { 'aria-pressed': 'mixed' },
+        { 'aria-checked': false },
+        { 'aria-selected': false },
         { 'aria-current': false },
         { 'aria-current': 'false' },
-        { 'aria-expanded': true },
     ] as const)('leaves a row marked %o at rest with a hover surface', (selection) => {
         render(
             <Button type="button" variant="row" {...selection}>
