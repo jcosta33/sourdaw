@@ -38,6 +38,7 @@ import { GlutenDetectorStrip } from './GlutenDetectorStrip';
 import { GlutenKnobRow } from './GlutenKnobRow';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
 import { GlutenReadoutStrip } from './GlutenReadoutStrip';
+import { GlutenSidechainStrip } from './GlutenSidechainStrip';
 import { GlutenTypeRow } from './GlutenTypeRow';
 
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced'] as const;
@@ -315,134 +316,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             sectionContent = <GlutenDetectorStrip deviceId={deviceId} patch={patch} />;
             break;
         case 'Sidechain':
-            sectionContent = (
-                <Grid gap={3} className="@[43rem]:grid-cols-2">
-                    <ControlCard title="Sidechain filters" detail={sidechainNotice}>
-                        <Row wrap gap={1.5}>
-                            <ToggleChip
-                                label="HPF"
-                                active={patch.scHpfEnabled}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scHpfEnabled, 'HPF')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(
-                                        deviceId,
-                                        GLUTEN_PARAM_IDS.scHpfEnabled,
-                                        !patch.scHpfEnabled
-                                    )
-                                }
-                            />
-                            <ToggleChip
-                                label="LPF"
-                                active={patch.scLpfEnabled}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scLpfEnabled, 'LPF')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(
-                                        deviceId,
-                                        GLUTEN_PARAM_IDS.scLpfEnabled,
-                                        !patch.scLpfEnabled
-                                    )
-                                }
-                            />
-                            <ToggleChip
-                                label="SC EQ"
-                                active={patch.scEqEnabled}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqEnabled, 'SC EQ')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.scEqEnabled, !patch.scEqEnabled)
-                                }
-                            />
-                        </Row>
-                        <Grid gap={3} className="grid-cols-3 @[64rem]:grid-cols-5">
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.scHpfFreq}
-                                param={GLUTEN_PARAM_IDS.scHpfFreq}
-                                label="SC HPF"
-                                min={20}
-                                max={500}
-                                step={1}
-                                defaultValue={80}
-                                unit="Hz"
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scHpfFreq, 'SC HPF')}
-                            />
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.scLpfFreq}
-                                param={GLUTEN_PARAM_IDS.scLpfFreq}
-                                label="SC LPF"
-                                min={1000}
-                                max={MAX_AUDIBLE_FREQ_HZ}
-                                step={100}
-                                defaultValue={MAX_AUDIBLE_FREQ_HZ}
-                                unit="Hz"
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scLpfFreq, 'SC LPF')}
-                            />
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.scEqFreq}
-                                param={GLUTEN_PARAM_IDS.scEqFreq}
-                                label="SC EQ"
-                                min={MIN_AUDIBLE_FREQ_HZ}
-                                max={MAX_AUDIBLE_FREQ_HZ}
-                                step={10}
-                                defaultValue={1000}
-                                unit="Hz"
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqFreq, 'SC EQ')}
-                            />
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.scEqGain}
-                                param={GLUTEN_PARAM_IDS.scEqGain}
-                                label="EQ Gain"
-                                min={-18}
-                                max={18}
-                                step={0.5}
-                                defaultValue={0}
-                                unit="dB"
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqGain, 'EQ Gain')}
-                            />
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.scEqQ}
-                                param={GLUTEN_PARAM_IDS.scEqQ}
-                                label="EQ Q"
-                                min={0.1}
-                                max={10}
-                                step={0.1}
-                                defaultValue={1}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqQ, 'EQ Q')}
-                            />
-                        </Grid>
-                    </ControlCard>
-                    <ControlCard title="Sidechain source" detail={sourceNotice}>
-                        <Row wrap gap={1.5}>
-                            <ToggleChip
-                                label="Ext SC"
-                                active={patch.extSidechain}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.extSidechain, 'Ext SC')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(
-                                        deviceId,
-                                        GLUTEN_PARAM_IDS.extSidechain,
-                                        !patch.extSidechain
-                                    )
-                                }
-                            />
-                        </Row>
-                        <LensBar label="HPF" value={normalize(patch.scHpfFreq, 20, 500)} accentColor={accentColor} />
-                        <LensBar
-                            label="LPF"
-                            value={normalize(patch.scLpfFreq, SC_LPF_FREQ_RANGE.min, SC_LPF_FREQ_RANGE.max)}
-                            accentColor={accentColor}
-                        />
-                        <LensBar label="Link" value={patch.stereoLink} accentColor={accentColor} />
-                    </ControlCard>
-                </Grid>
-            );
+            sectionContent = <GlutenSidechainStrip deviceId={deviceId} patch={patch} />;
             break;
         case 'Routing':
             sectionContent = (

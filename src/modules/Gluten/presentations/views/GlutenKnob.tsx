@@ -9,9 +9,22 @@ import { GlutenControlReason } from '../components/GlutenControlReason';
 import { type GlutenControlRange } from '../helpers/glutenControlRanges';
 
 type GlutenKnobParam = (typeof GLUTEN_PARAM_IDS)[
-    'threshold' | 'ratio' | 'knee' | 'attack' | 'release' | 'amount' | 'range' | 'makeup' | 'mix'];
+    | 'threshold'
+    | 'ratio'
+    | 'knee'
+    | 'attack'
+    | 'release'
+    | 'amount'
+    | 'range'
+    | 'makeup'
+    | 'mix'
+    | 'scHpfFreq'
+    | 'scLpfFreq'
+    | 'scEqFreq'
+    | 'scEqGain'
+    | 'scEqQ'];
 
-/** A knob of the Dynamics overview, which keeps its reason with it while the gate dims it. */
+/** A panel knob, which keeps its reason with it while the gate dims it. */
 export const GlutenKnob = ({
     deviceId,
     param,
@@ -29,7 +42,7 @@ export const GlutenKnob = ({
 }: {
     deviceId: string;
     param: GlutenKnobParam;
-    size: 'panel' | 'panel-lg';
+    size: 'panel-sm' | 'panel' | 'panel-lg';
     name: string;
     value: number;
     valueText: string;

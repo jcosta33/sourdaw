@@ -1,53 +1,16 @@
 import { type ReactElement } from 'react';
 
-import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
-import { type GlutenControlGate } from '../../models/GlutenTopologyGating';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
-import { GlutenControlReason } from '../components/GlutenControlReason';
+import { GlutenLampKey } from '../components/GlutenLampKey';
 import { formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, glutenAttackStep } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 
 import { GlutenKnob } from './GlutenKnob';
-
-/** An on/off key that stays focusable while dimmed, so its reason can be read, and then does nothing. */
-const AutoKey = ({
-    label,
-    isOn,
-    gate,
-    onToggle,
-}: {
-    label: string;
-    isOn: boolean;
-    gate: GlutenControlGate;
-    onToggle: () => void;
-}): ReactElement => (
-    <GlutenControlReason reason={gate.explanation}>
-        {(reasonId) => (
-            <Button
-                type="button"
-                size="panel"
-                // As a block: inline, the key would sit on a text line and stand its wrapper 2px taller than itself.
-                className="flex w-[118px] aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
-                aria-pressed={isOn}
-                aria-disabled={gate.isInert || undefined}
-                aria-describedby={reasonId}
-                onClick={() => {
-                    if (gate.isInert) {
-                        return;
-                    }
-                    onToggle();
-                }}
-            >
-                {label}
-            </Button>
-        )}
-    </GlutenControlReason>
-);
 
 const Divider = ({ className }: { className: string }): ReactElement => (
     <div aria-hidden="true" className={cn('daw-groove-y hidden w-0.5 shrink-0', className)} />
@@ -156,13 +119,15 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
             </div>
             <Divider className="@[40rem]:block" />
             <div className="flex shrink-0 justify-center gap-2 @[40rem]:flex-col @[40rem]:items-center">
-                <AutoKey
+                <GlutenLampKey
+                    isWide
                     label="Auto release"
                     isOn={patch.autoRelease}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.autoRelease, 'Auto release')}
                     onToggle={() => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoRelease, !patch.autoRelease)}
                 />
-                <AutoKey
+                <GlutenLampKey
+                    isWide
                     label="Auto gain"
                     isOn={patch.autoMakeup}
                     gate={gateFor(patch, GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain')}
