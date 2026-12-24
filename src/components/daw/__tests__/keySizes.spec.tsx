@@ -23,13 +23,17 @@ const sizes: [string, ReactElement, string[]][] = [
     ['ghost Button default', <Button variant="ghost">Key</Button>, ['h-7', 'px-[13px]']],
     ['Button icon', <Button size="icon">Key</Button>, ['size-8']],
     ['Button xs', <Button size="xs">Key</Button>, ['h-5', 'px-[7px]']],
-    ['Button panel', <Button size="panel">Key</Button>, ['h-7', 'min-w-7', 'px-[11px]', 'gap-[7px]', 'daw-lamp']],
+    [
+        'Button panel',
+        <Button size="panel">Key</Button>,
+        ['h-7', 'min-w-7', 'px-[11px]', 'gap-[7px]', 'daw-lamp', 'leading-[1.3]'],
+    ],
     [
         'ghost Button panel',
         <Button variant="ghost" size="panel">
             Key
         </Button>,
-        ['h-7', 'px-[10px]', 'daw-lamp'],
+        ['h-7', 'px-[10px]', 'daw-lamp', 'leading-[1.3]'],
     ],
     ['Button icon-panel', <Button size="icon-panel">Key</Button>, ['size-7', 'p-0', 'aria-pressed:daw-lamp-line']],
     [
@@ -37,7 +41,7 @@ const sizes: [string, ReactElement, string[]][] = [
         <Button variant="segment" size="panel-segment">
             Key
         </Button>,
-        ['h-6', 'px-2.5', 'text-xs', 'font-[450]'],
+        ['h-6', 'px-2.5', 'text-xs', 'font-[450]', 'leading-[1.3]'],
     ],
     // Brass draws no border, so it takes the pixel like a flat key; ghost keeps one of its own.
     [

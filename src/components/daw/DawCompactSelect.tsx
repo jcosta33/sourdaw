@@ -11,7 +11,7 @@ type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
 const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
     micro: 'h-5 rounded-sm px-1 text-caption',
     sm: 'h-6 rounded-sm px-2 py-1 text-xs',
-    panel: 'daw-select-chevron h-7 rounded-sm pr-6 pl-[9px] text-xs font-normal',
+    panel: 'daw-select-chevron h-7 rounded-sm pr-6 pl-[9px] text-xs font-normal leading-[1.3]',
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {

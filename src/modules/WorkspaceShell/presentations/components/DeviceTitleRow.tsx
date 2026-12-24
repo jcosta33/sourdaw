@@ -73,12 +73,13 @@ function HeaderScroller({
     const { scrollerRef, overflows } = useScrollOverflow();
 
     return (
-        // The padding and matching margin keep focus rings inside the scroller's clip.
+        // The padding and matching margin keep focus rings inside the scroller's clip, and the scroll padding
+        // keeps the ring of a control that focus scrolls into view inside it too.
         <div
             ref={scrollerRef}
             data-testid={testId}
             className={cn(
-                'pointer-events-none relative -m-0.5 flex min-h-0 min-w-0 flex-col self-stretch overflow-y-auto p-0.5 [justify-content:safe_center] has-[>:empty]:hidden',
+                'pointer-events-none relative -m-0.5 flex min-h-0 min-w-0 scroll-p-0.5 flex-col self-stretch overflow-y-auto p-0.5 [justify-content:safe_center] has-[>:empty]:hidden',
                 className,
                 overflows && 'pointer-events-auto'
             )}
@@ -139,10 +140,12 @@ export function DeviceTitleRow({
             key="close"
             variant="ghost"
             size="icon-panel"
-            // The margins put the key midway above the row's line, at its right end.
+            // The margins put the key midway above the row's line, at its right end. Narrow: it stays at the top.
             className={cn(
-                'pointer-events-auto relative mb-px self-center',
-                stacked ? 'col-start-3 row-start-1' : 'ml-auto peer-has-[>:not(:empty)]/actions:ml-2'
+                'pointer-events-auto relative mb-px',
+                stacked
+                    ? 'col-start-3 row-start-1 self-start'
+                    : 'ml-auto self-center peer-has-[>:not(:empty)]/actions:ml-2'
             )}
             onClick={onDismiss}
             aria-label={`Close ${label}`}
@@ -159,7 +162,8 @@ export function DeviceTitleRow({
             className={cn(
                 'relative z-10 max-h-[50cqh] min-h-[43px] border-b border-shadow-edge py-1.5 pl-[13px] pr-[9px] shadow-[0_1px_0_var(--color-edge-sheet)]',
                 stacked &&
-                    'grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto] auto-rows-[minmax(0,1fr)] gap-y-1.5'
+                    // A lone first line is centred in the row rather than stretched to it.
+                    'grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto] auto-rows-[minmax(0,1fr)] gap-y-1.5 [align-content:safe_center]'
             )}
         >
             <button
@@ -172,7 +176,8 @@ export function DeviceTitleRow({
             <div
                 className={cn(
                     'pointer-events-none relative flex min-w-0 shrink-0 items-center gap-2.5',
-                    stacked ? 'col-start-1 row-start-1' : 'mr-2.5'
+                    // As tall as close and its margin, so the name stays level with close over a taller first line.
+                    stacked ? 'col-start-1 row-start-1 h-[29px] self-start' : 'mr-2.5'
                 )}
             >
                 <span

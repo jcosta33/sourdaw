@@ -67,7 +67,7 @@ const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
     regular: COMPACT_TAB_BOX,
     browser: COMPACT_TAB_BOX,
     // The pressed shape covers the box's sides, so a second focus ring is drawn over it.
-    panel: 'relative flex items-center rounded-md text-[12.5px] font-normal focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring',
+    panel: 'relative flex items-center rounded-md text-[12.5px] font-normal leading-[1.3] focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring',
 };
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');

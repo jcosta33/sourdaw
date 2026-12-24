@@ -55,7 +55,7 @@ const buttonVariants = cva(
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
                 /** A device panel's key. */
-                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450]',
+                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
                 /** One choice in a `panel` size `DawKeySlot`; the `segment` look sets its label and corner. */
                 'panel-segment': 'h-6 px-2.5',
                 icon: 'size-8 rounded-sm',
@@ -159,6 +159,8 @@ function Button({
             className={cn(
                 buttonVariants({ variant, size, fullWidth, grow }),
                 selectionClassName(variant, props),
+                // After the looks, whose text size would otherwise drop it from the merged classes.
+                size === 'panel-segment' && 'leading-[1.3]',
                 className
             )}
             {...props}

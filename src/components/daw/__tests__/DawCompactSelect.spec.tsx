@@ -33,9 +33,11 @@ describe('DawCompactSelect', () => {
             'pl-[9px]',
             'pr-6',
             'text-xs',
-            'font-normal'
+            'font-normal',
+            'leading-[1.3]'
         );
         expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('daw-select-chevron');
+        expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('leading-[1.3]');
     });
 
     it('draws the chevron from a theme token, and hands forced colours back to the system arrow', () => {

@@ -202,6 +202,33 @@ describe('FloatingDevicePanel device window row in two lines', () => {
         expect(scroller('preset')).toHaveClass('col-span-3', 'col-start-1', 'row-start-2', 'min-h-0');
     });
 
+    it('holds close and the name to the top line when the actions take several lines', () => {
+        const row = mockWidth(318);
+        openEditor();
+        const close = screen.getByRole('button', { name: 'Close Gluten' });
+        const name = screen.getByText('Gluten').parentElement;
+
+        expect(close).toHaveClass('self-start', 'mb-px');
+        expect(close).not.toHaveClass('self-center');
+        expect(name).toHaveClass('self-start', 'h-[29px]', 'items-center');
+        expect(close.parentElement).toHaveClass('[align-content:safe_center]');
+
+        row.resizeTo(1198);
+        expect(close).toHaveClass('self-center');
+        expect(close).not.toHaveClass('self-start');
+        expect(name).not.toHaveClass('self-start', 'h-[29px]');
+        expect(close.parentElement).not.toHaveClass('[align-content:safe_center]');
+    });
+
+    it.each([318, 1198])('insets what focus scrolls into view by each scroller padding at %i wide', (width) => {
+        mockWidth(width);
+        openEditor();
+
+        for (const slot of ['preset', 'actions'] as const) {
+            expect(scroller(slot)).toHaveClass('p-0.5', 'scroll-p-0.5');
+        }
+    });
+
     it('moves the same hosts and content when the width changes, keeping what the panel had drawn', () => {
         const row = mockWidth(1198);
         const dialog = openEditor();

@@ -693,7 +693,7 @@ describe('DawTabStrip panel size', () => {
         expect(shape('Beta')).toHaveClass('h-[26px]', 'px-[11px]');
         expect(shape('Beta')).not.toHaveClass('daw-recess', 'daw-forced-on');
         expect(shape('Alpha')).toHaveTextContent('Alpha');
-        expect(tab('Alpha')).toHaveClass('text-choice', 'text-[12.5px]', 'font-normal');
+        expect(tab('Alpha')).toHaveClass('text-choice', 'text-[12.5px]', 'font-normal', 'leading-[1.3]');
         expect(tab('Beta')).toHaveClass('text-choice-idle');
     });
 
