@@ -245,6 +245,22 @@ describe('Fermenter engine row', () => {
         expect(readProjectPatch()?.activeLayer).toBe(0);
     });
 
+    // A saved project's count is read back as written. The engine truncates it and keeps it within 1 to 4.
+    it.each([
+        [2.5, 2],
+        [0, 1],
+        [-3, 1],
+        [9, 4],
+    ])('offers the layers the engine renders for a stored layer count of %s', (stored, rendered) => {
+        seedProjectPatch({ ...DEFAULT_PATCH, numLayers: stored });
+        renderPanel();
+
+        const usable = layerKeys().filter((key) => key.getAttribute('aria-disabled') !== 'true');
+
+        expect(usable.map((key) => key.textContent)).toEqual(['1', '2', '3', '4'].slice(0, rendered));
+        expect(readProjectPatch()?.numLayers).toBe(stored);
+    });
+
     it('shows a stored unused layer as chosen and unavailable without rewriting the project', () => {
         seedProjectPatch({ ...DEFAULT_PATCH, numLayers: 1, activeLayer: 1 });
         renderPanel();

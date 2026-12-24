@@ -103,6 +103,10 @@ test.describe('Fermenter engine row and warp section', () => {
         await page.keyboard.press('Tab');
         await expect(unused).toBeFocused();
         await expect(tooltip).toHaveText(UNUSED_REASON);
+        for (const key of ['Enter', 'Space']) {
+            await page.keyboard.press(key);
+            await expect(unused).toHaveAttribute('aria-pressed', 'false');
+        }
 
         const amount = dialog.getByRole('slider', { name: 'Warp amount', exact: true });
         await expect(amount).toHaveAccessibleDescription('No effect while Warp is off.');
