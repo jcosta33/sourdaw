@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeAppAction } from '#/modules/Command/useCases';
@@ -112,5 +112,32 @@ describe('ChordTimelinePicker', () => {
         open();
 
         expect(readBox()).toHaveStyle({ left });
+    });
+
+    it('stays open for a Tab from one of its chords to the next', () => {
+        render(<Harness />);
+        open();
+
+        fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+    });
+
+    it.each([
+        { way: 'Tab from its last chord', edge: -1, shiftKey: false, claimed: false },
+        { way: 'Shift+Tab from its first', edge: 0, shiftKey: true, claimed: true },
+    ])('closes on $way and leaves the focus at its opener', ({ edge, shiftKey, claimed }) => {
+        render(<Harness />);
+        const opener = open();
+        const chords = within(screen.getByRole('menu')).getAllByRole('button');
+        const from = chords.at(edge)!;
+        act(() => from.focus());
+
+        // An unclaimed Tab goes on from the opener, where the focus now stands.
+        const unclaimed = fireEvent.keyDown(from, { key: 'Tab', shiftKey });
+
+        expect(unclaimed).toBe(!claimed);
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(opener).toHaveFocus();
     });
 });

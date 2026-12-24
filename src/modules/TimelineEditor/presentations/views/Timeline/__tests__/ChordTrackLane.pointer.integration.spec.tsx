@@ -6,6 +6,7 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
+import { useStore } from '#/infra/store/useStore';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -35,6 +36,7 @@ import { pressOutside, pressWithMouse } from '#/utils/UI/__tests__/pressWithMous
 import { ClipDummy } from '../../../../../Arrangement/__tests__/ClipDummy';
 import { TrackDummy } from '../../../../../Arrangement/__tests__/TrackDummy';
 import { ChordTrackLane } from '../ChordTrackLane';
+import { ChordTrackRow } from '../ChordTrackRow';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -43,6 +45,20 @@ beforeEach(() => {
 const Host = () => {
     useGlobalKeyboardShortcuts();
     return <ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />;
+};
+
+const RowHost = ({ onRemovedByKey }: { onRemovedByKey: () => void }) => {
+    useGlobalKeyboardShortcuts();
+    const { events } = useStore(chordTrackStore, { enabled: false, events: [] });
+    return (
+        <ChordTrackRow
+            hasChords={events.length > 0}
+            pixelsPerBeat={16}
+            scrollX={0}
+            viewportWidth={1000}
+            onRemovedByKey={onRemovedByKey}
+        />
+    );
 };
 
 const noActionHistoryMetadataPort = {
@@ -125,6 +141,62 @@ describe('chords pressed by pointer, against the real shortcut listener and acti
         render(<Host />, { wrapper: TooltipProvider });
         return vi.spyOn(getHandlerMap().togglePlayback!, 'execute').mockReturnValue(undefined);
     };
+
+    it('deletes the chord whose menu is open after a right-click inside that menu, over another chord', async () => {
+        chordTrackStore.set({
+            enabled: false,
+            events: [
+                { id: 'c1', beat: 4, duration: 4, root: 0, quality: 'major' },
+                { id: 'c2', beat: 12, duration: 4, root: 7, quality: 'major' },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        renderLane();
+        await rightClick();
+
+        // At 16px a beat the second chord covers 192px to 256px.
+        await act(async () => {
+            fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Delete Chord' }), {
+                clientX: 200,
+                clientY: 10,
+            });
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Chord' }));
+        });
+
+        await expect.poll(() => chordTrackStore.value?.events.map(({ id }) => id)).toEqual(['c2']);
+    });
+
+    it.each([
+        {
+            way: 'by key',
+            byKey: true,
+            remove: async () => {
+                act(() => chord().focus());
+                await pressKey('Delete');
+            },
+        },
+        {
+            way: 'from its menu by pointer',
+            byKey: false,
+            remove: async () => {
+                await rightClick();
+                await act(async () => {
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Chord' }));
+                });
+            },
+        },
+    ])('announces the removal of the last chord $way after the lane has gone', async ({ byKey, remove }) => {
+        const onRemovedByKey = vi.fn();
+        render(<RowHost onRemovedByKey={onRemovedByKey} />, { wrapper: TooltipProvider });
+
+        await remove();
+
+        await expect.poll(() => screen.queryByRole('region', { name: 'Chord track' })).toBeNull();
+        await expect.poll(() => screen.getByRole('status').textContent).toBe('Removed C chord at beat 4.');
+        expect(onRemovedByKey).toHaveBeenCalledTimes(byKey ? 1 : 0);
+    });
 
     it('leaves Delete to the selected clips', async () => {
         renderLane();

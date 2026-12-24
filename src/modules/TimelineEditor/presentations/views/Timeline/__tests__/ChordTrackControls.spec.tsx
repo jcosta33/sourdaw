@@ -1,15 +1,20 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ChordTrackControls } from '../chordTrack/ChordTrackControls';
 
-const controls = (eventCount: number, enabled = false, onToggleEnabled: () => void = vi.fn()): ReactElement => (
+const controls = (
+    eventCount: number,
+    enabled = false,
+    onToggleEnabled: () => void = vi.fn(),
+    showAddMenu = false
+): ReactElement => (
     <ChordTrackControls
         enabled={enabled}
         eventCount={eventCount}
         pending={false}
-        showAddMenu={false}
+        showAddMenu={showAddMenu}
         addRef={createRef<HTMLDivElement>()}
         pickerOpenerRef={createRef<HTMLElement>()}
         onToggleEnabled={onToggleEnabled}
@@ -71,6 +76,15 @@ describe('ChordTrackControls', () => {
 
         expect(getOptionsKey(false)).not.toHaveClass('daw-key-on');
         expect(getOptionsKey(false)).not.toHaveClass('daw-lamp-line');
+    });
+
+    it('keeps the focus out of an open picker when the options menu closes by Escape', async () => {
+        render(controls(0, false, vi.fn(), true));
+        openOptions();
+
+        fireEvent.keyDown(screen.getByRole('menu', { name: 'Chord track options' }), { key: 'Escape' });
+
+        await waitFor(() => expect(getOptionsKey(false)).toHaveFocus());
     });
 
     it('runs the toggle from the harmonic following check item', () => {

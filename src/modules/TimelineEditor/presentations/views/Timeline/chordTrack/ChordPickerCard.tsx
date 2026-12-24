@@ -63,7 +63,27 @@ export const ChordPickerCard = ({
         onPick(root, quality);
     };
 
+    /** Tab past either end leaves the card: it closes, and the focus goes on from its opener. */
+    const handleTab = (event: KeyboardEvent<HTMLDivElement>): void => {
+        const chords = event.currentTarget.querySelectorAll('button');
+        const edge = chords[event.shiftKey ? 0 : chords.length - 1];
+        if (event.target !== edge) {
+            return;
+        }
+        returnsFocusRef.current = false;
+        // Backwards the opener is the stop itself; forwards the key goes on to what follows it.
+        if (event.shiftKey) {
+            event.preventDefault();
+        }
+        openerRef.current?.focus();
+        onClose();
+    };
+
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (event.key === 'Tab') {
+            handleTab(event);
+            return;
+        }
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();

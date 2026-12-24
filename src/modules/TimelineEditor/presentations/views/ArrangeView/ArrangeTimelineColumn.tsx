@@ -15,7 +15,7 @@ import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 import { getBeatRulerHeight } from '../arrangementLayout';
 import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTimelinePicker } from '../Timeline/ChordTimelinePicker';
-import { ChordTrackLane } from '../Timeline/ChordTrackLane';
+import { ChordTrackRow } from '../Timeline/ChordTrackRow';
 import { ScratchPadView } from '../Timeline/ScratchPadView';
 import { TimelineMinimapResizeHandle } from '../TimelineMinimapResizeHandle';
 
@@ -90,13 +90,13 @@ export const ArrangeTimelineColumn = ({
                 />
                 <AdjustmentLayerStrip pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
                 <BeatRulerBar height={getBeatRulerHeight(state)} />
-                {state.hasChords ? (
-                    <ChordTrackLane
-                        pixelsPerBeat={state.pixelsPerBeat}
-                        scrollX={state.scrollX}
-                        viewportWidth={layout.viewportWidth}
-                    />
-                ) : null}
+                <ChordTrackRow
+                    hasChords={state.hasChords}
+                    pixelsPerBeat={state.pixelsPerBeat}
+                    scrollX={state.scrollX}
+                    viewportWidth={layout.viewportWidth}
+                    onRemovedByKey={focusRuler}
+                />
             </div>
             <ChordTimelinePicker controller={chordPicker} />
             <TimelineSurface />

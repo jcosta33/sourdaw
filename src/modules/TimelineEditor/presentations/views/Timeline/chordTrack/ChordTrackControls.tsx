@@ -31,6 +31,50 @@ export type ChordTrackControlsProps = {
     onClear: () => void;
 };
 
+type ChordOptionsContentProps = Pick<
+    ChordTrackControlsProps,
+    'enabled' | 'eventCount' | 'pending' | 'onToggleEnabled' | 'onOpenAddMenu' | 'onClear'
+> & { pickerRef: RefObject<HTMLDivElement | null> };
+
+const ChordOptionsContent = ({
+    enabled,
+    eventCount,
+    pending,
+    pickerRef,
+    onToggleEnabled,
+    onOpenAddMenu,
+    onClear,
+}: ChordOptionsContentProps): ReactElement => {
+    /** Set by "Add chord": the one way out of this menu that goes into the picker. */
+    const opensPickerRef = useRef(false);
+    const handleAddChord = (): void => {
+        opensPickerRef.current = true;
+        onOpenAddMenu();
+    };
+    // The menu holds the focus until it has closed, then would give it to its key, not to the picker.
+    const handleCloseAutoFocus = (event: Event): void => {
+        if (opensPickerRef.current) {
+            opensPickerRef.current = false;
+            event.preventDefault();
+            pickerRef.current?.querySelector('button')?.focus();
+        }
+    };
+
+    return (
+        <DropdownMenuContent align="end" sideOffset={4} className="w-48" onCloseAutoFocus={handleCloseAutoFocus}>
+            <DropdownMenuCheckboxItem checked={enabled} disabled={pending} onCheckedChange={onToggleEnabled}>
+                Harmonic following
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuItem inset disabled={pending} onClick={handleAddChord}>
+                Add chord
+            </DropdownMenuItem>
+            <DropdownMenuItem inset disabled={pending || eventCount === 0} onClick={onClear}>
+                Clear all chords
+            </DropdownMenuItem>
+        </DropdownMenuContent>
+    );
+};
+
 /** Laid over the lane's right end, so that it takes no width from the blocks. */
 export const ChordTrackControls = ({
     enabled,
@@ -73,33 +117,15 @@ export const ChordTrackControls = ({
                             </Button>
                         </DropdownMenuTrigger>
                     </TooltipTrigger>
-                    <DropdownMenuContent
-                        align="end"
-                        sideOffset={4}
-                        className="w-48"
-                        // The menu holds the focus until it has closed, then would give it to its key, not to
-                        // the picker it opened.
-                        onCloseAutoFocus={(event) => {
-                            if (showAddMenu) {
-                                event.preventDefault();
-                                pickerRef.current?.querySelector('button')?.focus();
-                            }
-                        }}
-                    >
-                        <DropdownMenuCheckboxItem
-                            checked={enabled}
-                            disabled={pending}
-                            onCheckedChange={onToggleEnabled}
-                        >
-                            Harmonic following
-                        </DropdownMenuCheckboxItem>
-                        <DropdownMenuItem inset disabled={pending} onClick={onOpenAddMenu}>
-                            Add chord
-                        </DropdownMenuItem>
-                        <DropdownMenuItem inset disabled={pending || eventCount === 0} onClick={onClear}>
-                            Clear all chords
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
+                    <ChordOptionsContent
+                        enabled={enabled}
+                        eventCount={eventCount}
+                        pending={pending}
+                        pickerRef={pickerRef}
+                        onToggleEnabled={onToggleEnabled}
+                        onOpenAddMenu={onOpenAddMenu}
+                        onClear={onClear}
+                    />
                 </DropdownMenu>
                 <TooltipContent side="top">{optionsName}</TooltipContent>
             </Tooltip>
@@ -136,10 +162,12 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
     } else if (actionStatus) {
         statusText = actionStatus;
     }
+    // Text stands over the chips, so it gets a ground of its own; an empty region paints nothing.
+    const ground = 'bg-surface-base px-1';
     return (
         <>
             <span
-                className="absolute right-7 z-40 text-[11px] text-text-secondary"
+                className={cn('absolute right-7 z-40 text-[11px] text-text-secondary', statusText && ground)}
                 role="status"
                 aria-atomic="true"
                 aria-live="polite"
@@ -147,7 +175,7 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
                 {statusText ?? ''}
             </span>
             <span
-                className="absolute right-7 z-40 text-[11px] text-destructive"
+                className={cn('absolute right-7 z-40 text-[11px] text-destructive', actionError && ground)}
                 role="alert"
                 aria-atomic="true"
                 aria-live="assertive"

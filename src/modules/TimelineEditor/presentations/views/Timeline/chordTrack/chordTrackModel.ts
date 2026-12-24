@@ -70,6 +70,8 @@ export type DragState = {
 };
 
 export type ActionEffects = {
+    /** Runs for a change that was written, even when the lane has left the screen meanwhile. */
+    onCommitted?: () => void;
     onSettled?: () => void;
     onApplied?: () => void;
 };

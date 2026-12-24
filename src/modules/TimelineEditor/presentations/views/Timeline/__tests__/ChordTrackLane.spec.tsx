@@ -1132,6 +1132,43 @@ describe('ChordTrackLane', () => {
             expect(menu).toHaveStyle({ left: '70px' });
         });
 
+        const renderTwoChords = (): { first: HTMLElement; second: HTMLElement } => {
+            const events = [oneEvent, { id: 'c2', beat: 12, duration: 4, root: 7, quality: 'major' as const }];
+            mockChordState = { enabled: false, events };
+            configureAutomergeStoragePort(null);
+            chordTrackStore.set({ enabled: false, events });
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const second = screen.getByRole('button', { name: 'G chord at beat 12' });
+            return { first: getChordBlock(), second };
+        };
+
+        it('leaves the menu of the chord it opened after a held press inside that menu, over another chord', () => {
+            const { first } = renderTwoChords();
+            fireEvent.contextMenu(first, { clientX: 70, clientY: 10 });
+            const item = screen.getByRole('menuitem', { name: 'Delete Chord' });
+
+            fireEvent.pointerDown(item, { ...touch, clientX: 200, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveAccessibleName('Chord actions for C');
+        });
+
+        it.each([
+            { where: 'another chord', secondTarget: (second: HTMLElement) => second },
+            { where: 'the empty lane', secondTarget: () => screen.getByRole('region', { name: 'Chord track' }) },
+        ])('leaves a drag running under a second finger held on $where', ({ secondTarget }) => {
+            const { first, second } = renderTwoChords();
+            fireEvent.pointerDown(first, { ...touch, clientX: 70, clientY: 10 });
+            fireEvent.pointerMove(first, { ...touch, clientX: 102, clientY: 10 });
+
+            fireEvent.pointerDown(secondTarget(second), { ...touch, pointerId: 8, clientX: 200, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            fireEvent.pointerUp(first, { ...touch, clientX: 102, clientY: 10 });
+            expectAction({ type: 'moveChordEvent', payload: { eventId: 'c1', beat: 6 } });
+        });
+
         it('opens one menu and drops the drag when the platform asks before the timer does', () => {
             const block = pressChord();
             fireEvent.pointerMove(block, { ...touch, clientX: 78, clientY: 10 });
