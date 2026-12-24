@@ -16,8 +16,8 @@ import {
 
 import { GripHorizontal, X } from 'lucide-react';
 
-import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 import { DawUtilityPanel } from '#/components/daw/DawUtilityPanel';
+import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
@@ -358,6 +358,16 @@ function useTitleMovement(
     };
 }
 
+// A device window is one flat sheet, so its handles draw only while they are pointed at, held or focused. They
+// lie over the body and the title row.
+const FLAT_SHEET_HANDLE =
+    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:after:opacity-100';
+
+// Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the handles that lie over its
+// edges. The queries read inside the window's 1px border, hence 2px less.
+const DEVICE_BODY_SCROLLBAR_ROOM =
+    '@max-[1198px]/device-window:mr-[5px] @max-[1198px]/device-window:mb-[5px] [@container_device-window_(height<654px)]:mr-[5px] [@container_device-window_(height<654px)]:mb-[5px]';
+
 function DevicePanelResizeHandles({
     label,
     area,
@@ -365,7 +375,7 @@ function DevicePanelResizeHandles({
     widthHandleRef,
     heightHandleRef,
     resize,
-    aboveTitleRow,
+    flatSheet,
 }: {
     label: string;
     area: Size;
@@ -373,14 +383,14 @@ function DevicePanelResizeHandles({
     widthHandleRef: RefObject<HTMLDivElement | null>;
     heightHandleRef: RefObject<HTMLDivElement | null>;
     resize: (axis: keyof Size, delta: number) => void;
-    aboveTitleRow: boolean;
+    flatSheet: boolean;
 }): ReactElement {
     return (
         <>
             <DragResizeHandle
                 ref={widthHandleRef}
                 side="right"
-                className={cn('absolute inset-y-8 right-0 touch-none', aboveTitleRow && 'z-20')}
+                className={cn('absolute inset-y-8 right-0 touch-none', flatSheet && FLAT_SHEET_HANDLE)}
                 aria-label={`Resize ${label} width`}
                 aria-valuemin={Math.min(MIN_SIZE.width, area.width - bounds.left)}
                 aria-valuenow={bounds.width}
@@ -391,7 +401,7 @@ function DevicePanelResizeHandles({
             <DragResizeHandle
                 ref={heightHandleRef}
                 side="bottom"
-                className="touch-none"
+                className={cn('touch-none', flatSheet && ['absolute inset-x-0 bottom-0', FLAT_SHEET_HANDLE])}
                 aria-label={`Resize ${label} height`}
                 aria-valuemin={Math.min(MIN_SIZE.height, area.height - bounds.top)}
                 aria-valuenow={bounds.height}
@@ -411,8 +421,8 @@ type TitleMovement = Pick<
 /**
  * The move control covers the whole row and comes first, so empty space moves the window and Tab reads the
  * row as it is drawn. What lies over it is transparent to the pointer apart from real controls. In a narrow
- * window the slots and close take the lines under the name, which keeps close last both ways. The 614px
- * breakpoint is the row's content box in a window 640px wide.
+ * window a row with slot content stacks them under the name, with close after them and outside their
+ * scroller, so it stays in view when the row reaches half the window's height.
  */
 function DeviceTitleRow({
     label,
@@ -434,9 +444,8 @@ function DeviceTitleRow({
     return (
         <Row
             shrink={false}
-            wrap
             gap={2.5}
-            className="@container relative z-10 min-h-11 border-b border-shadow-edge py-1.5 pl-3.5 pr-2.5 shadow-[0_1px_0_var(--color-edge-sheet)]"
+            className="relative z-10 max-h-[50cqh] min-h-[43px] border-b border-shadow-edge py-1.5 pl-[13px] pr-[9px] shadow-[0_1px_0_var(--color-edge-sheet)] @max-[640px]/device-window:has-[[data-header-host]>*]:flex-col @max-[640px]/device-window:has-[[data-header-host]>*]:items-stretch @max-[640px]/device-window:has-[[data-header-host]>*]:gap-1.5"
         >
             <button
                 type="button"
@@ -445,25 +454,41 @@ function DeviceTitleRow({
                 className="absolute inset-0 cursor-move touch-none select-none rounded-t-[5px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus"
                 {...movement}
             />
-            <span
-                aria-hidden="true"
-                data-testid="floating-device-panel-mark"
-                className="pointer-events-none relative h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]"
-                style={{ backgroundColor: deviceColor }}
-            />
-            <span
-                id={titleId}
-                className="pointer-events-none relative min-w-0 truncate text-[15px] font-medium leading-5 text-text-primary"
-            >
-                {label}
-            </span>
-            <div className="pointer-events-none relative flex min-w-0 flex-1 flex-wrap items-center gap-2.5 @max-[614px]:has-[div:not(:empty)]:basis-full">
-                <div ref={onPresetHost} className="ml-2.5 flex min-w-0 empty:hidden @max-[614px]:ml-0" />
-                <div ref={onActionsHost} className="ml-auto flex min-w-0 @max-[614px]:ml-0" />
+            <div className="pointer-events-none relative flex min-w-0 shrink-0 items-center gap-2.5">
+                <span
+                    aria-hidden="true"
+                    data-testid="floating-device-panel-mark"
+                    className="pointer-events-none h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]"
+                    style={{ backgroundColor: deviceColor }}
+                />
+                <span
+                    id={titleId}
+                    className="pointer-events-none min-w-0 truncate text-[15px] font-medium leading-5 text-text-primary"
+                >
+                    {label}
+                </span>
+            </div>
+            <div className="pointer-events-none relative flex min-h-0 min-w-0 flex-auto items-center gap-2.5 @max-[640px]/device-window:items-stretch">
+                {/* The padding and matching margin keep focus rings inside the scroller's clip. */}
+                <div
+                    data-testid="floating-device-panel-slots"
+                    className="-m-0.5 flex min-h-0 min-w-0 flex-1 flex-wrap items-center gap-2.5 p-0.5 @max-[640px]/device-window:overflow-y-auto"
+                >
+                    <div
+                        ref={onPresetHost}
+                        data-header-host=""
+                        className="ml-2.5 flex min-w-0 empty:hidden @max-[640px]/device-window:ml-0"
+                    />
+                    <div
+                        ref={onActionsHost}
+                        data-header-host=""
+                        className="ml-auto flex min-w-0 @max-[640px]/device-window:ml-0"
+                    />
+                </div>
                 <Button
                     variant="ghost"
                     size="icon-sm"
-                    className="pointer-events-auto ml-2.5 @max-[614px]:ml-auto"
+                    className="pointer-events-auto ml-2.5 @max-[640px]/device-window:ml-auto @max-[640px]/device-window:self-end"
                     onClick={onDismiss}
                     aria-label={`Close ${label}`}
                 >
@@ -553,7 +578,10 @@ export function FloatingDevicePanel({
                         blurResize();
                     }
                 }}
-                className={`pointer-events-auto absolute isolate focus:outline-none ${borderColor}`}
+                // The device window's row and body size themselves against the window.
+                className={`pointer-events-auto absolute isolate focus:outline-none ${borderColor}${
+                    deviceColor === undefined ? '' : ' [container:device-window/size]'
+                }`}
             >
                 {deviceColor === undefined ? (
                     <Row
@@ -594,7 +622,7 @@ export function FloatingDevicePanel({
                     data-testid="floating-device-panel-body"
                     className={cn(
                         'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
-                        deviceColor === undefined && 'mr-[5px]'
+                        deviceColor === undefined ? 'mr-[5px]' : DEVICE_BODY_SCROLLBAR_ROOM
                     )}
                 >
                     <DevicePanelHeaderProvider hosts={headerHosts}>{children}</DevicePanelHeaderProvider>
@@ -606,7 +634,7 @@ export function FloatingDevicePanel({
                     widthHandleRef={widthHandleRef}
                     heightHandleRef={heightHandleRef}
                     resize={resize}
-                    aboveTitleRow={deviceColor !== undefined}
+                    flatSheet={deviceColor !== undefined}
                 />
             </DawUtilityPanel>
         </div>

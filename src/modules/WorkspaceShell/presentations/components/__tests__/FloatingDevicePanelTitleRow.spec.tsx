@@ -163,6 +163,15 @@ describe('FloatingDevicePanel device window row', () => {
         ]);
     });
 
+    it('keeps close outside the element that scrolls the slot controls', () => {
+        openEditor();
+        const slots = screen.getByTestId('floating-device-panel-slots');
+
+        expect(slots).toContainElement(screen.getByRole('button', { name: 'Next preset' }));
+        expect(slots).toContainElement(screen.getByRole('button', { name: 'Delta' }));
+        expect(slots).not.toContainElement(screen.getByRole('button', { name: 'Close Gluten' }));
+    });
+
     it('moves the window from the move control behind the row and not from a slot control', () => {
         mockWorkspaceSize();
         const dialog = openEditor();

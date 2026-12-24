@@ -41,7 +41,7 @@ export const DevicePresetSlot = ({
         <span
             aria-live="polite"
             title={name}
-            className="min-w-0 flex-1 truncate text-center text-[12.5px] font-[450] text-text-primary"
+            className="min-w-0 flex-1 translate-y-[0.5px] truncate text-center text-[12.5px] font-[450] leading-7 text-text-primary"
         >
             {name}
         </span>
