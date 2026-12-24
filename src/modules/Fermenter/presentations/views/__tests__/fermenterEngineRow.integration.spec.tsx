@@ -6,6 +6,7 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { TooltipProvider } from '#/components/ui/tooltip';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -159,7 +160,8 @@ describe('Fermenter engine row', () => {
         return render(
             <QueryClientProvider client={client}>
                 <FermenterPanel deviceId={DEVICE} />
-            </QueryClientProvider>
+            </QueryClientProvider>,
+            { wrapper: TooltipProvider }
         );
     }
 
@@ -223,8 +225,19 @@ describe('Fermenter engine row', () => {
         expect(await screen.findByRole('tooltip')).toHaveTextContent(
             'Layer 3 is not in use. Add it on the Layers tab.'
         );
+        expect(unused).toHaveFocus();
+        expect(unused).toHaveAccessibleDescription('Layer 3 is not in use. Add it on the Layers tab.');
+        expect(unused.parentElement?.closest('[aria-describedby]')).toBeNull();
 
+        // A finger does not hover, so a tap has to open the reason by itself.
+        act(() => unused.blur());
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+        fireEvent.pointerDown(unused, { pointerType: 'touch', pointerId: 1 });
+        fireEvent.pointerUp(unused, { pointerType: 'touch', pointerId: 1 });
         fireEvent.click(unused);
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(
+            'Layer 3 is not in use. Add it on the Layers tab.'
+        );
 
         expect(getFermenterState(DEVICE).patch.activeLayer).toBe(0);
         expect(unused).toHaveAttribute('aria-pressed', 'false');
