@@ -6,7 +6,7 @@ import { glutenCardNotice, glutenControlGate, type GlutenControlGate } from '../
  * the ones it is reporting on.
  *
  * Keyed by the same patch keys `GLUTEN_TOPOLOGY_OWNED_CONTROLS` lists, and
- * asserted total against it in `glutenTopologyControlGating.spec.tsx` — a
+ * asserted total against it in `glutenPanelGates.spec.ts` — a
  * control added to a Character block without a label here would drop silently
  * out of the notice.
  */
