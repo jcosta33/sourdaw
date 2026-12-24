@@ -29,12 +29,21 @@ export type ScheduleOfflineTracksVcaAutomationInput = Readonly<{
     sampleRate: number;
 }>;
 
+function resolveExcludedTrackId(input: ScheduleOfflineTracksVcaAutomationInput): string | undefined {
+    if (input.excludeTrackId !== undefined) {
+        return input.excludeTrackId;
+    }
+    if (!input.excludeTarget || (input.excludeTarget.includeVca && input.excludeTarget.includeAutomation)) {
+        return undefined;
+    }
+    return input.excludeTarget.trackId;
+}
+
 export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksVcaAutomationInput): void {
     const {
         projectTracks,
         tracks,
         trackStripsById,
-        excludeTrackId,
         captured,
         lanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [],
         latency = captured?.latency,
@@ -49,11 +58,7 @@ export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksV
         return;
     }
 
-    const effectiveExcludeTrackId =
-        excludeTrackId ??
-        (input.excludeTarget && !(input.excludeTarget.includeVca && input.excludeTarget.includeAutomation)
-            ? input.excludeTarget.trackId
-            : undefined);
+    const effectiveExcludeTrackId = resolveExcludedTrackId(input);
     const targetStrips = tracks.flatMap((track) => {
         if (effectiveExcludeTrackId !== undefined && track.id === effectiveExcludeTrackId) {
             return [];
