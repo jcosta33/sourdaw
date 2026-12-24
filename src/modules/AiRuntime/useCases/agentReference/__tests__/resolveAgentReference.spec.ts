@@ -2373,4 +2373,87 @@ describe('a name read by the words a user types for it (#5395, #5450)', () => {
             ).toMatchObject({ status: 'resolved', id: 'eq-lead' });
         });
     });
+
+    describe('kind-noun disambiguation on colliding tracks', () => {
+        function kindTracksProject(
+            tracks: readonly { id: string; name: string; kind: ProjectContext['tracks'][number]['kind'] }[]
+        ): ProjectContext {
+            const project = createProjectState();
+            const template = project.tracks[0]!;
+            return {
+                ...project,
+                tracks: tracks.map(({ id, name, kind }) => ({ ...template, id, name, kind })),
+                selectedTrackId: null,
+            };
+        }
+
+        it('does not narrow "mute Strings and Strings Bus" using the outread "Strings" span inside "Strings Bus"', () => {
+            const project = kindTracksProject([
+                { id: 'strings-audio', name: 'Strings', kind: 'audio' },
+                { id: 'strings-bus', name: 'Strings', kind: 'bus' },
+                { id: 'strings-bus-named', name: 'Strings Bus', kind: 'bus' },
+            ]);
+
+            expect(resolveTrack('mute Strings and Strings Bus', 'strings-bus', project)).toMatchObject({
+                status: 'rejected',
+                reason: 'ambiguous-target',
+                candidateIds: ['strings-audio', 'strings-bus', 'strings-bus-named'],
+            });
+        });
+
+        it('does not narrow "mute Strings and Strings VCA" using the outread "Strings" span inside "Strings VCA"', () => {
+            const project = kindTracksProject([
+                { id: 'strings-audio', name: 'Strings', kind: 'audio' },
+                { id: 'strings-vca', name: 'Strings', kind: 'vca' },
+                { id: 'strings-vca-named', name: 'Strings VCA', kind: 'vca' },
+            ]);
+
+            expect(resolveTrack('mute Strings and Strings VCA', 'strings-vca', project)).toMatchObject({
+                status: 'rejected',
+                reason: 'ambiguous-target',
+                candidateIds: ['strings-audio', 'strings-vca', 'strings-vca-named'],
+            });
+        });
+
+        it('narrows only the colliding span in "mute Strings VCA and Strings Bus" without dropping Strings Bus', () => {
+            const project = kindTracksProject([
+                { id: 'strings-audio', name: 'Strings', kind: 'audio' },
+                { id: 'strings-vca', name: 'Strings', kind: 'vca' },
+                { id: 'strings-bus-named', name: 'Strings Bus', kind: 'bus' },
+            ]);
+
+            expect(resolveTrack('mute Strings VCA and Strings Bus', 'strings-vca', project)).toMatchObject({
+                status: 'rejected',
+                reason: 'ambiguous-target',
+                candidateIds: ['strings-vca', 'strings-bus-named'],
+            });
+        });
+
+        it('keeps both candidates ambiguous when a second unqualified occurrence is also stated', () => {
+            const project = kindTracksProject([
+                { id: 'strings-audio', name: 'Strings', kind: 'audio' },
+                { id: 'strings-vca', name: 'Strings', kind: 'vca' },
+            ]);
+
+            expect(resolveTrack('mute Strings VCA and Strings', 'strings-vca', project)).toMatchObject({
+                status: 'rejected',
+                reason: 'ambiguous-target',
+                candidateIds: ['strings-audio', 'strings-vca'],
+            });
+        });
+
+        it('resolves "mute Strings VCA" to the VCA and "mute Strings track" to the non-VCA track', () => {
+            const project = kindTracksProject([
+                { id: 'strings-audio', name: 'Strings', kind: 'audio' },
+                { id: 'strings-vca', name: 'Strings', kind: 'vca' },
+            ]);
+
+            expect(resolveTrack('mute Strings VCA', 'strings-vca', project)).toEqual(
+                resolvedTo('strings-vca', 'Strings', 'exact-name')
+            );
+            expect(resolveTrack('mute Strings track', 'strings-audio', project)).toEqual(
+                resolvedTo('strings-audio', 'Strings', 'exact-name')
+            );
+        });
+    });
 });

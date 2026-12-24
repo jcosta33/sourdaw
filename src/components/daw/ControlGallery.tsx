@@ -65,7 +65,15 @@ const BUTTON_VARIANTS = [
     'link',
 ] as const;
 const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;
-const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-lg'] as const;
+const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon', 'icon-lg'] as const;
+const LATCH_SIZES = [
+    { size: 'xs', label: 'XS' },
+    { size: 'sm', label: 'SM' },
+    { size: 'md', label: 'MD' },
+    { size: 'lg', label: 'LG' },
+    { size: 'icon', label: 'IC' },
+    { size: 'icon-sm', label: 'S' },
+] as const;
 /** The drawn keys of the transport bar, shown at their sizes before the bar uses them. */
 const TRANSPORT_LATCHES = [
     { size: 'transport', label: 'Rec' },
@@ -249,6 +257,13 @@ function LatchGallery(): ReactElement {
             <div role="group" aria-label="Lit latches" className="flex items-center gap-2">
                 {LIT_LATCHES.map(({ variant, label, name }) => (
                     <LatchButton key={variant} variant={variant} size="icon-sm" active aria-pressed aria-label={name}>
+                        {label}
+                    </LatchButton>
+                ))}
+            </div>
+            <div role="group" aria-label="Latch sizes" className="flex items-center gap-2">
+                {LATCH_SIZES.map(({ size, label }) => (
+                    <LatchButton key={size} size={size} title={`size ${size}`}>
                         {label}
                     </LatchButton>
                 ))}

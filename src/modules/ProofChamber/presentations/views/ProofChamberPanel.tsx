@@ -619,7 +619,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                     <ChamberChip
                                         key={algorithm.id}
                                         size="xs"
-                                        tone="amber"
+                                        choice
                                         active={params.algorithm === algorithm.id}
                                         onClick={() => selectAlgorithm(algorithm.id)}
                                     >
@@ -637,6 +637,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                         size="xs"
                                         title={space.mood}
                                         aria-label={`${space.label} ${space.mood}`}
+                                        choice
                                         active={params.space === space.id}
                                         onClick={() => selectSpace(space.id)}
                                     >

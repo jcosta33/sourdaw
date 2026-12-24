@@ -257,7 +257,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         findActiveVcaTrack: actual.findActiveVcaTrack,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
-        getVcaGroupsState: actual.getVcaGroupsState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
         activeRecordingRef: { current: [] },
         readMusicalRangeInputs: vi.fn(() => []),
@@ -3012,9 +3011,7 @@ describe('ExportDialog', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
         const key = screen.getByTestId('export-start');
-        const shadows = key.className
-            .split(' ')
-            .filter((name) => name.startsWith('shadow-') || name.includes(':shadow-'));
+        const shadows = key.className.split(' ').filter((name) => /(^|:)shadow-/u.test(name));
 
         expect(key).toBeEnabled();
         // The pressed rule carries the deeper shadow (controlContrast.spec), and no caller class replaces it.

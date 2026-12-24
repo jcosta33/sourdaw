@@ -28,7 +28,6 @@ function select(track: Track) {
         midi: null,
         automationLanes: [],
         sidechainRoutes: [],
-        vcaGroups: [],
         takeLanes: { lanes: [] },
         gainEnvelopes: {},
         adjustmentLayers: [],

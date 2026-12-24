@@ -57,7 +57,7 @@ export const CrumbsModeStrip = ({
     mode: CrumbsMode;
     onModeChange: (mode: CrumbsMode) => void;
 }): ReactElement => (
-    <Row role="group" aria-label="Sampler mode" wrap gap={1}>
+    <Row role="group" aria-label="Sampler mode" wrap gap={0.5} className="@sm:gap-1">
         {MODES.map(({ id, label }) => (
             <DawPluginChip
                 key={id}

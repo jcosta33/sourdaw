@@ -177,7 +177,12 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     <span className="text-sm font-medium text-[var(--color-accent-lavender)]">Drop sample here</span>
                 </Row>
             ) : null}
-            <Row justify="between" wrap gap={1} className="shrink-0 px-2.5 pt-1.5 pb-1 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5">
+            <Row
+                justify="between"
+                wrap
+                gap={1}
+                className="shrink-0 px-1 pt-2.5 pb-1 @sm:px-2.5 @sm:pt-1.5 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5"
+            >
                 <CrumbsModeStrip mode={mode} onModeChange={(nextMode) => switchCrumbsMode(deviceId, nextMode)} />
                 <Row role="group" aria-label="Status" wrap gap={1}>
                     <DawPluginLed tone="lavender" className="flex items-center gap-1 py-0.5">
