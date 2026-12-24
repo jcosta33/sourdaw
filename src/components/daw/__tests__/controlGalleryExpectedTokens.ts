@@ -108,7 +108,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-edge-sheet', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(61, 50, 42, 0.14)' },
     { name: '--color-recess-cut', darkValue: '#000000', lightValue: 'rgba(70, 55, 40, 0.34)' },
     { name: '--color-cast-shadow', darkValue: 'rgba(0, 0, 0, 0.8)', lightValue: 'rgba(70, 55, 40, 0.28)' },
-    { name: '--shadow-plate-edge', darkValue: 'inset 0 0 0 1px var(--color-edge-sheet)', lightValue: null },
     {
         name: '--shadow-sheet-menu',
         darkValue:

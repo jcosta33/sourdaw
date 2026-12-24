@@ -119,8 +119,7 @@
     --color-edge-sheet: rgba(255, 238, 214, 0.055);
     --color-recess-cut: #000000;
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
-    /* Sheet edge and drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
-    --shadow-plate-edge: inset 0 0 0 1px var(--color-edge-sheet);
+    /* Drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
     --shadow-sheet-menu:
         0 4.63px 3.61px 0.78px rgba(0, 0, 0, 0.72), 0 5.2px 2.34px 0.26px rgba(0, 0, 0, 0.379),
         0 0.67px 9.79px 0.52px rgba(0, 0, 0, 0.242);
