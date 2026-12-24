@@ -50,7 +50,7 @@ describe('ChatComposer', () => {
 
         const select = screen.getByRole('combobox', { name: 'Agent execution mode' });
         expect(select).toBeInTheDocument();
-        expect(select).toHaveClass('h-5', 'daw-inset-surface');
+        expect(select).toHaveClass('h-5', 'daw-recess');
 
         fireEvent.change(select, { target: { value: 'apply' } });
         expect(onExecutionModeChange).toHaveBeenCalledWith('apply');
@@ -82,7 +82,9 @@ describe('ChatComposer', () => {
         const [, button] = screen.getAllByRole('button');
         expect(button).toHaveAttribute('data-variant', variant);
         expect(button).toHaveClass('daw-key');
-        expect(button?.className).not.toMatch(/(?:^|\s|:)(?:bg|shadow)-/u);
+        // The shared key's radio rules name `bg-none`; they apply to no button without that role.
+        expect(button).not.toHaveAttribute('role', 'radio');
+        expect(button?.className.replaceAll(/\[&\[role=radio\][^\s]*/gu, '')).not.toMatch(/(?:^|\s|:)(?:bg|shadow)-/u);
         expect(button?.classList.contains('text-muted-foreground')).toBe(muted);
     });
 });

@@ -8,9 +8,9 @@ const inputVariants = cva('', {
     variants: {
         variant: {
             default: [
-                'daw-inset-surface h-8 w-full min-w-0 rounded-sm px-3 py-1 text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
-                'focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring',
-                'aria-invalid:border-destructive/70 aria-invalid:ring-1 aria-invalid:ring-destructive/20',
+                'daw-recess h-8 w-full min-w-0 rounded-sm px-3 py-1 text-sm text-text-primary transition-[color,box-shadow,border-color,filter] outline-none selection:bg-lit/30 selection:text-text-primary file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
+                'focus-visible:ring-1 focus-visible:ring-ring',
+                'aria-invalid:ring-1 aria-invalid:ring-destructive/70',
             ],
             /** Text edited in place: the parent supplies the surface, so only focus and invalid draw a line. */
             inline: [

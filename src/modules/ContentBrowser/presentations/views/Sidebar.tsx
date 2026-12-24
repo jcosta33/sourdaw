@@ -61,8 +61,6 @@ const TAB_ITEMS = [
 
 const MAIN_TAB_ID_PREFIX = 'browser-tab';
 const LIBRARY_SUB_TAB_ID_PREFIX = 'browser-library-tab';
-const MAIN_TAB_CLASS_NAME = 'h-7 gap-1 px-2 text-[10px]';
-const LIBRARY_SUB_TAB_CLASS_NAME = 'h-6 flex-1 gap-1 min-w-[88px] text-[10px]';
 
 const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'folders', label: 'Folders', icon: FolderSync },
@@ -238,10 +236,8 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
-                    variant="inlay"
                     className="shrink-0 px-2 pb-2"
                     scrollerClassName="gap-1"
-                    tabClassName={LIBRARY_SUB_TAB_CLASS_NAME}
                 />
                 {renderLibrarySubTab()}
             </>
@@ -280,10 +276,8 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     preview.stop();
                     setActiveTab(tab);
                 }}
-                variant="inlay"
                 className="shrink-0 border-b border-border/20"
                 scrollerClassName="w-full"
-                tabClassName={MAIN_TAB_CLASS_NAME}
             />
             {currentStack.length > 1 ? (
                 <RailBackBar

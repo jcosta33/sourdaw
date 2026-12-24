@@ -3,8 +3,7 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from './rowState';
 
 type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
     title: ReactNode;
@@ -34,12 +33,11 @@ export const DawChooserCard = ({
     <button
         type={type}
         className={cn(
-            'my-px w-full text-left transition-all',
-            RECESSED_SURFACE_CLASS_NAME,
+            'my-px w-full rounded-sm text-left transition-all',
             compact ? 'px-2 py-2' : 'px-3 py-3',
-            active ? SELECTED_ROW_CLASS_NAME : HOVER_ROW_CLASS_NAME,
+            active ? PICK_ONE_ROW_CLASS_NAMES.selected : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME),
             FOCUS_ROW_CLASS_NAME,
-            dimmed ? 'text-text-tertiary' : 'text-foreground',
+            dimmed ? 'text-text-tertiary' : '',
             className
         )}
         {...props}

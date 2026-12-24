@@ -3,6 +3,7 @@ import { type ComponentProps } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { PICK_ONE_ROW_CLASS_NAMES } from '../../daw/rowState';
 import { Button } from '../button';
 
 /** Compile-time cases: the type check fails here if a boxed look ever takes the unpadded `inline` size. */
@@ -227,7 +228,7 @@ describe('Button', () => {
         { 'aria-current': true },
         { 'aria-current': 'page' },
         { 'aria-current': 'step' },
-    ] as const)('raises a row marked %o', (selection) => {
+    ] as const)('presses a row marked %o', (selection) => {
         render(
             <Button type="button" variant="row" {...selection}>
                 Line
@@ -235,7 +236,8 @@ describe('Button', () => {
         );
 
         const row = screen.getByRole('button', { name: 'Line' });
-        expect(row).toHaveClass('bg-surface-raised', 'text-text-primary');
+        expect(row).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+        expect(row).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '));
         expect(row).not.toHaveClass('hover:bg-surface-raised/60');
     });
 
@@ -254,8 +256,9 @@ describe('Button', () => {
         );
 
         const row = screen.getByRole('button', { name: 'Line' });
-        expect(row).not.toHaveClass('bg-surface-raised');
-        expect(row).toHaveClass('hover:bg-surface-raised/60', 'w-full', 'justify-start');
+        expect(row).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
+        expect(row).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), 'hover:bg-surface-raised/60');
+        expect(row).toHaveClass('w-full', 'justify-start');
     });
 
     it('gives a row a minimum height in place of a fixed one', () => {

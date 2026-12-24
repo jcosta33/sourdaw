@@ -4,7 +4,7 @@ import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { SELECTED_ROW_CLASS_NAME } from './rowState';
+import { PICK_ONE_ROW_CLASS_NAMES } from './rowState';
 
 type DawHierarchyRowProps = ClosedProps<HTMLAttributes<HTMLElement>> & {
     as?: 'button' | 'div';
@@ -32,7 +32,7 @@ export const DawHierarchyRow = ({
     const classNames = cn(
         'relative w-full shrink-0 rounded-sm border-b border-border-soft px-1 py-0 text-left transition-colors',
         active
-            ? SELECTED_ROW_CLASS_NAME
+            ? PICK_ONE_ROW_CLASS_NAMES.selected
             : 'bg-surface-tray text-muted-foreground hover:bg-surface-base hover:text-foreground'
     );
     const style = { paddingLeft: `${depth * indentStep + 4}px`, height };

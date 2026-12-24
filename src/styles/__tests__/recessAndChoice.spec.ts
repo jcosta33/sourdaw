@@ -13,7 +13,7 @@ import { contrastRatio, readThemeToken, THEMES } from '../testing/themeTokens';
 // Where a choice that was not taken lies: a sheet, from its lit top to its base, or a raised header.
 const SHEETS = ['--surface-base', '--surface-default', '--surface-plate-top', '--surface-raised'] as const;
 
-// Every sheet and well a checkbox or radio can sit on; a dialog section is a well of `--color-bg-recess`.
+// Every sheet and well a checkbox or radio can sit on; `--color-bg-recess` is a well, as a field is.
 const BOX_GROUNDS = [...SHEETS, '--surface-overlay', '--surface-dialog', '--color-bg-recess'] as const;
 
 describe('choice edge', () => {

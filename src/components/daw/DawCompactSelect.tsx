@@ -14,8 +14,8 @@ const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, strin
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {
-    overlay: 'daw-inset-surface hover:bg-accent',
-    inset: 'daw-inset-surface hover:bg-accent',
+    overlay: 'daw-recess hover:bg-accent',
+    inset: 'daw-recess hover:bg-accent',
 };
 
 const ALIGN_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['align']>, string> = {
@@ -34,7 +34,7 @@ export const DawCompactSelect = ({
 }: DawCompactSelectProps): ReactElement => (
     <select
         className={cn(
-            'cursor-pointer border text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
+            'cursor-pointer text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
             'focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
             SIZE_CLASS_NAMES[size],
             TONE_CLASS_NAMES[tone],

@@ -34,9 +34,10 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
             >
                 <DialogContent
                     showCloseButton={false}
+                    frame="none"
                     aria-modal="true"
                     aria-label="Merge Failed"
-                    className="w-full max-w-sm sm:max-w-sm p-0 border-none bg-transparent shadow-none"
+                    className="w-full max-w-sm sm:max-w-sm"
                 >
                     <DawUtilityPanel className="w-full">
                         <DawHeaderBand
@@ -72,9 +73,10 @@ export const MergeResultDialog = ({ result, onClose }: MergeResultDialogProps): 
         >
             <DialogContent
                 showCloseButton={false}
+                frame="none"
                 aria-modal="true"
                 aria-label="Merge Complete"
-                className="w-full max-w-sm sm:max-w-sm p-0 border-none bg-transparent shadow-none"
+                className="w-full max-w-sm sm:max-w-sm"
             >
                 <DawUtilityPanel className="w-full">
                     <DawHeaderBand

@@ -9,7 +9,7 @@ type DawUtilityNoticeProps = HTMLAttributes<HTMLDivElement> & {
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawUtilityNoticeProps['tone']>, string> = {
-    neutral: 'border border-transparent bg-bg-recess shadow-elevation-inset',
+    neutral: 'border border-transparent',
     dashed: 'border border-dashed border-border-soft bg-transparent',
 };
 

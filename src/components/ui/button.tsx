@@ -3,7 +3,7 @@ import { type ComponentProps } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { cn } from '#/utils/Styles/cn';
 
 /** One of several (`role="radio"`): no lamp, and the label says which one is chosen. */
@@ -96,8 +96,8 @@ function selectionClassName(variant: string | null, props: ComponentProps<'butto
     }
     if (variant === 'row') {
         return selected || isCurrent(props['aria-current'])
-            ? SELECTED_ROW_CLASS_NAME
-            : cn('text-text-secondary', HOVER_ROW_CLASS_NAME);
+            ? PICK_ONE_ROW_CLASS_NAMES.selected
+            : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME);
     }
     return undefined;
 }

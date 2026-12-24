@@ -3,8 +3,7 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from './rowState';
 
 type DawPickerRowProps = {
     heading: ReactNode;
@@ -42,10 +41,9 @@ export const DawPickerRow = ({
     onKeyDown,
 }: DawPickerRowProps): ReactElement => {
     const sharedClassName = cn(
-        'group my-px w-full text-left transition-all',
-        RECESSED_SURFACE_CLASS_NAME,
+        'group my-px w-full rounded-sm text-left transition-all',
         compact ? 'px-2 py-1.5' : 'px-3 py-2',
-        active ? SELECTED_ROW_CLASS_NAME : HOVER_ROW_CLASS_NAME,
+        active ? PICK_ONE_ROW_CLASS_NAMES.selected : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME),
         FOCUS_ROW_CLASS_NAME,
         className
     );
@@ -54,12 +52,7 @@ export const DawPickerRow = ({
         <>
             {startSlot ? <div className="mt-0.5 shrink-0">{startSlot}</div> : null}
             <div className="min-w-0 flex-1">
-                <div
-                    className={cn(
-                        compact ? 'text-caption font-medium' : 'text-xs font-medium',
-                        'truncate text-foreground'
-                    )}
-                >
+                <div className={cn(compact ? 'text-caption font-medium' : 'text-xs font-medium', 'truncate')}>
                     {heading}
                 </div>
                 {description ? (

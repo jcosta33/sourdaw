@@ -3,6 +3,8 @@ import { createElement } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DawDialogSection } from '#/components/daw/DawDialogSection';
+import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
@@ -116,7 +118,7 @@ describe('the short lamp and the line', () => {
         expect(reaching).toEqual([]);
     });
 
-    it('gives a selected tab the line', () => {
+    it('presses a selected tab into the sheet with no line', () => {
         render(
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
@@ -132,10 +134,10 @@ describe('the short lamp and the line', () => {
         const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
         const unselectedTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
-        expect(tab).toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
-        expect(tab).not.toHaveClass('daw-key-on');
-        expect(tab).not.toHaveClass('aria-selected:daw-key-on');
-        expect(unselectedTab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab).toHaveClass('daw-recess', 'text-choice');
+        expect(tab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]', 'daw-key-on', 'daw-key-on-line');
+        expect(unselectedTab).not.toHaveClass('daw-recess', 'text-choice');
+        expect(unselectedTab).toHaveClass('text-choice-idle');
     });
 
     it.each([
@@ -170,13 +172,31 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
         render(createElement(Button, { variant: 'segment', 'aria-pressed': selected }, 'Beat'));
         return screen.getByRole('button', { name: 'Beat', pressed: selected });
     };
-    // A slot draws no tray, so its keys lie on whatever holds it: a dialog, a panel or a dialog section.
+    // A slot draws no tray and a dialog section no ground, so keys lie on a dialog sheet, a panel or a raised header.
     const grounds = () => [
         ...gradientSurfaces(theme, 'daw-floating-surface'),
         ...gradientSurfaces(theme, 'daw-panel-surface'),
-        tokenColor(theme, '--color-bg-recess'),
         tokenColor(theme, '--surface-raised'),
     ];
+
+    it('finds no ground of its own under a key in a dialog section', () => {
+        const { container } = render(
+            createElement(DawDialogSection, { title: 'Grid' }, createElement(Button, { variant: 'segment' }, 'Beat'))
+        );
+        const section = container.firstElementChild;
+        const key = screen.getByRole('button', { name: 'Beat' });
+        const holders: string[] = [];
+        for (
+            let element = key.parentElement;
+            element !== null && element !== container;
+            element = element.parentElement
+        ) {
+            holders.push(element.className);
+        }
+
+        expect(holders).toContain(section?.className);
+        expect(holders.join(' ')).not.toMatch(/(?:^|[\s:])(?:bg-|daw-[\w-]*(?:surface|recess|well|tray))/u);
+    });
 
     it('tells the chosen label from the others at 3:1 or better', () => {
         const chosen = labelColor(theme, segment(true));
@@ -262,7 +282,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         ]).toEqual([]);
     });
 
-    it('keeps the selected line tab label at 4.5:1 and its underline at 3:1 on the strip grounds', () => {
+    it('keeps the selected tab label at 4.5:1 on the pressed floor and the idle label at 4.5:1 on the sheet', () => {
         render(
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
@@ -275,14 +295,62 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
                 onChange: () => undefined,
             })
         );
-        const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
-        expect(tab).toHaveClass('text-text-primary');
-        const grounds = [tokenColor(theme, '--surface-base'), tokenColor(theme, '--surface-default')];
+        const selectedTab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const idleTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
         expect([
-            ...shortfalls(theme, labelColor(theme, tab), grounds, 4.5),
-            ...shortfalls(theme, tokenColor(theme, '--color-lit'), grounds, 3),
+            ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleTab),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
         ]).toEqual([]);
+        expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
+    });
+
+    it('keeps the chosen picker row label at 4.5:1 on the pressed floor and the idle row label at 4.5:1 on the sheet', () => {
+        render(
+            createElement(DawPickerRow, {
+                heading: 'Alpha',
+                active: true,
+                onClick: () => undefined,
+            })
+        );
+        render(
+            createElement(DawPickerRow, {
+                heading: 'Beta',
+                onClick: () => undefined,
+            })
+        );
+        const chosenRow = screen.getByRole('button', { name: 'Alpha' });
+        const idleRow = screen.getByRole('button', { name: 'Beta' });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, chosenRow), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleRow),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+        expect(labelColor(theme, chosenRow)).not.toEqual(labelColor(theme, idleRow));
+    });
+
+    it.each(THEMES)('keeps the warm section title, text-lit, at 4.5:1 on bg-bg-recess in the %s theme', (theme) => {
+        expect(
+            shortfalls(theme, tokenColor(theme, '--color-lit'), [tokenColor(theme, '--color-bg-recess')], 4.5)
+        ).toEqual([]);
     });
 
     it.each(CHIP_TONES)('keeps the %s chip label at 4.5:1 or better on its key', (tone) => {

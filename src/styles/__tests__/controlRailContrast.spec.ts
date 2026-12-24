@@ -80,7 +80,7 @@ const floatingSurfaceBackgrounds = (base: Rgba): Rgba[] => {
             r: lerp(top.r, bottom.r, t),
             g: lerp(top.g, bottom.g, t),
             b: lerp(top.b, bottom.b, t),
-            a: 1,
+            a: lerp(top.a, bottom.a, t),
         };
         return over(sheet, base);
     });

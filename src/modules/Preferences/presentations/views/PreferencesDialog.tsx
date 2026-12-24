@@ -5,7 +5,7 @@ import { KeyboardMusic, AudioLines, Keyboard, Palette, Cpu, Sparkles, Settings, 
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawSideRail } from '#/components/daw/DawSideRail';
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -107,8 +107,8 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
                                         FOCUS_ROW_CLASS_NAME,
                                         section === item.id
-                                            ? cn('font-medium', SELECTED_ROW_CLASS_NAME)
-                                            : cn('text-muted-foreground', HOVER_ROW_CLASS_NAME)
+                                            ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected)
+                                            : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME)
                                     )}
                                     onClick={() => setSection(item.id)}
                                 >

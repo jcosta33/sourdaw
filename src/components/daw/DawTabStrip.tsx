@@ -28,9 +28,6 @@ export type DawTabStripItem<TId extends string> = {
     attributes?: Record<string, string>;
 };
 
-/** `line` underlines the selected tab; `inlay` sets the tabs into a recessed slot and lights the selected key. */
-export type DawTabStripVariant = 'line' | 'inlay';
-
 type DawTabStripProps<TId extends string> = {
     /** Accessible name of the tablist. */
     label: string;
@@ -41,31 +38,15 @@ type DawTabStripProps<TId extends string> = {
     onChange: (id: TId) => void;
     /** DOM id of the tabpanel the tabs control; `aria-controls` is omitted without one. */
     panelId?: string;
-    variant?: DawTabStripVariant;
     className?: string;
     scrollerClassName?: string;
     tabClassName?: string;
 };
 
-const FRAME_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
-    line: '',
-    inlay: 'daw-inset-surface rounded-sm p-0.5',
-};
-
-const TAB_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
-    line: 'font-normal text-text-tertiary',
-    inlay: 'font-medium bg-transparent text-text-tertiary',
-};
-
-const selectedTabClassName = (variant: DawTabStripVariant, selected: boolean): string | undefined => {
-    if (!selected) {
-        return undefined;
-    }
-    if (variant === 'inlay') {
-        return 'daw-key-on-line text-text-primary';
-    }
-    return 'text-text-primary shadow-[inset_0_-1.5px_0_var(--color-lit)]';
-};
+// The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
+// flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
+const tabStateClassName = (selected: boolean): string =>
+    selected ? 'daw-recess text-choice' : 'text-choice-idle hover:text-choice';
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
 const ARROW_WIDTH_PX = 24;
@@ -279,7 +260,6 @@ export const DawTabStrip = <TId extends string>({
     activeId,
     onChange,
     panelId,
-    variant = 'line',
     className,
     scrollerClassName,
     tabClassName,
@@ -313,13 +293,13 @@ export const DawTabStrip = <TId extends string>({
 
     return (
         <div className={cn('min-w-0', className)}>
-            <div className={cn('relative', FRAME_VARIANT_CLASS[variant])}>
+            <div className="relative">
                 <div
                     ref={scrollRef}
                     role="tablist"
                     aria-label={label}
                     style={edgeMaskStyle({ canScrollLeft, canScrollRight })}
-                    className={cn('flex gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
+                    className={cn('flex scroll-px-9 gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
                 >
                     {items.map((item) => {
                         const Icon = item.icon;
@@ -336,11 +316,11 @@ export const DawTabStrip = <TId extends string>({
                                 variant="bare"
                                 size="bare"
                                 className={cn(
-                                    'flex h-5 shrink-0 items-center gap-1 rounded-sm px-2 text-caption hover:text-text-primary',
-                                    TAB_VARIANT_CLASS[variant],
+                                    // The tab is 25px tall, but its hit area still reaches 28px: the invisible `before` fills the 1.5px on each side.
+                                    'relative flex h-[25px] shrink-0 items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                                     tabClassName,
                                     item.className,
-                                    selectedTabClassName(variant, selected),
+                                    tabStateClassName(selected),
                                     selected ? item.activeClassName : undefined
                                 )}
                                 onClick={() => onChange(item.id)}
