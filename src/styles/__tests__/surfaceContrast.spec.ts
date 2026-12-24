@@ -32,6 +32,19 @@ const textBearingGradientSurfaces = gradientSurfaceNames.filter(
     (name) => !gradientsWithoutText.includes(name) && !controlFaces.includes(name)
 );
 
+describe('transparent gradient layers', () => {
+    const insetTints = ['--inset-tint-top', '--inset-tint-bottom'];
+
+    it('throws on a transparent token the caller does not name', () => {
+        expect(() => surfaceBackdrops('dark', 'daw-inset-surface')).toThrow('is transparent');
+    });
+
+    it('reads a transparent token the caller names as adding nothing', () => {
+        const panel = readThemeToken('dark', '--color-bg-panelInset');
+        expect(surfaceBackdrops('dark', 'daw-inset-surface', insetTints)).toEqual([panel, panel]);
+    });
+});
+
 describe('gradient surfaces', () => {
     it('reads the shared surfaces that draw a gradient', () => {
         expect(textBearingGradientSurfaces).toEqual(
@@ -46,7 +59,7 @@ describe('gradient surfaces', () => {
         );
     });
 
-    // The inset surface's tint is transparent in the light theme by design; no other surface may be.
+    // The inset surface's tint is transparent in the dark theme by design; no other surface may be.
     const expectedTransparentTokens: Record<string, readonly string[]> = {
         'daw-inset-surface': ['--inset-tint-top', '--inset-tint-bottom'],
     };

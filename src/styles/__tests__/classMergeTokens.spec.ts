@@ -29,11 +29,9 @@ const prefixesWithoutMerging = [
     'double',
     'key',
     'lamp',
+    // The inset tint is read as a plain var() by `daw-inset-surface`; Tailwind builds no utility from `--inset-tint-*`.
+    'inset',
 ];
-
-// Exact custom-property names that no token class is generated from. `daw-inset-surface` reads both in its
-// background, but no `--inset-tint-*` utility exists, so nothing can compete with it and they need no merge decision.
-const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;
@@ -51,9 +49,7 @@ describe('class merging of token names', () => {
 
     it('has a decision for every token prefix in the theme', () => {
         const decided = new Set([...namespaces.map(({ namespace }) => namespace), ...prefixesWithoutMerging]);
-        const undecided = Array.from(darkDeclarations.keys()).filter(
-            (name) => !decided.has(name.split('-')[2] ?? '') && !tokensWithoutMerging.includes(name)
-        );
+        const undecided = Array.from(darkDeclarations.keys()).filter((name) => !decided.has(name.split('-')[2] ?? ''));
 
         expect(undecided).toEqual([]);
     });

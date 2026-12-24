@@ -308,9 +308,9 @@ for (const theme of THEMES) {
                 ).toBeLessThan(480);
             }
 
-            // Read the tiles the page renders, so an extra or renamed tile fails rather than being skipped.
-            const renderedTileIds = await dialog.evaluate((dialogElement) =>
-                Array.from(dialogElement.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
+            // Read every format tile on the page, so an extra or renamed tile fails rather than being skipped.
+            const renderedTileIds = await dialog.page().evaluate(() =>
+                Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
                     (tile) => tile.dataset.testid ?? ''
                 )
             );
