@@ -239,6 +239,15 @@ describe('Toaster views', () => {
         expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('draws no lamp on the Play key, stopped or playing', () => {
+        renderPanel();
+        expect(screen.getByRole('button', { name: 'Play' })).not.toHaveClass('daw-lamp');
+
+        act(() => writeRecord({ isPlaying: true, currentStep: 0 }));
+
+        expect(screen.getByRole('button', { name: 'Stop' })).not.toHaveClass('daw-lamp');
+    });
+
     it.each([-1, 16, 20])('shows no step number while step index %i is outside a 16-step pattern', (currentStep) => {
         renderPanel();
 
