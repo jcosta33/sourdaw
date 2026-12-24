@@ -26,7 +26,17 @@ type ConditionMarkProps = CellPosition & {
     hasProbability: boolean;
 };
 
+// Beside a repeat mark there is room for three letters, which would cut the word short.
+const SHORT_CONDITION_MARKS: Partial<Record<StepCondition, string>> = {
+    fill: 'F',
+    'not-fill': '!F',
+    first: '1',
+    'not-first': '!1',
+};
+
 function ConditionMark(props: ConditionMarkProps): ReactElement {
+    const mark = props.hasRatchet ? (SHORT_CONDITION_MARKS[props.condition] ?? props.condition) : props.condition;
+
     return (
         <span
             data-testid={`toaster-step-condition-${props.padIndex}-${props.stepIndex}`}
@@ -38,7 +48,7 @@ function ConditionMark(props: ConditionMarkProps): ReactElement {
                 props.hasProbability && 'mr-1'
             )}
         >
-            {props.condition}
+            {mark}
         </span>
     );
 }
