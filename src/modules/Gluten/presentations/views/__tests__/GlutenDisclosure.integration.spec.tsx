@@ -620,6 +620,110 @@ describe('Gluten complete editor through the real project action', () => {
         await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.39 }));
     });
 
+    /** Press the amount field and move up or down, one percent for every two pixels. */
+    function dragAmount(...heights: number[]): HTMLElement {
+        const field = screen.getByRole('spinbutton', { name: 'Second stage amount' });
+        fireEvent.pointerDown(field, { button: 0, pointerId: 1, clientY: 100 });
+        for (const clientY of heights) {
+            fireEvent.pointerMove(field, { pointerId: 1, clientY });
+        }
+        return field;
+    }
+
+    function heardAmounts(): number[] {
+        return updateDeviceParam.mock.calls.flatMap(([, , key, value]) => (key === 'blendAmount' ? [value] : []));
+    }
+
+    async function nextFrame(): Promise<void> {
+        await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    }
+
+    it('plays the amount while it is dragged and writes it once, as one undo step', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        expect(heardAmounts()).toEqual([0.5]);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 60 });
+        await nextFrame();
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.6 }));
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(heardAmounts().at(-1)).toBe(0.6);
+        expect(field).toHaveAttribute('aria-valuenow', '60');
+
+        await act(() => undo());
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+    });
+
+    it('leaves engine, panel and project on the old amount when a drag is interrupted', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        fireEvent.pointerCancel(field, { pointerId: 1 });
+        await nextFrame();
+
+        expect(heardAmounts()).toEqual([0.5, 0.4]);
+        expect(glutenStore.value?.a?.patch.blendAmount).toBe(0.4);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('leaves the engine on the saved amount when a drag ends where it began', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        // Back to the start and released before a frame: the last preview is still waiting.
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 100 });
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+        await nextFrame();
+
+        expect(heardAmounts().at(-1)).toBe(0.4);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it.each<[string, (field: HTMLElement) => void]>([
+        ['dragged to the bottom', (field) => fireEvent.pointerUp(field, { pointerId: 1 })],
+        ['stepped down from 1%', (field) => fireEvent.keyDown(field, { key: 'ArrowDown', shiftKey: true })],
+    ])('keeps the amount at 1% or more when it is %s', async (_gesture, finish) => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        const field = dragAmount(900);
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+        await act(async () => {
+            finish(field);
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.01 }));
+        expect(field).toBeInTheDocument();
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('puts the amount back to 100% on a double click', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.doubleClick(screen.getByRole('spinbutton', { name: 'Second stage amount' }));
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 1 }));
+    });
+
     it('makes all control groups reachable while retaining the primary controls and values', () => {
         render(<GlutenPanel deviceId="a" />);
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));

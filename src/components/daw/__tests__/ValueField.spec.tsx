@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
 import { ValueField } from '../ValueField';
 
 describe('ValueField', () => {
@@ -23,6 +25,78 @@ describe('ValueField', () => {
 
         expect(field).toHaveClass('h-7', 'text-xs', 'leading-[1.3]', 'rounded-sm');
         expect(field).not.toHaveClass('py-0.5', 'text-[11px]');
+    });
+
+    it('adds a forced-colours edge and focus at the panel size only', () => {
+        render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Panel" size="panel" />);
+        render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Compact" />);
+        const forced = ['focus-visible:daw-forced-focus', ...FORCED_EDGE_CLASS_NAME.split(' ')];
+
+        expect(screen.getByRole('spinbutton', { name: 'Panel' })).toHaveClass(...forced);
+        for (const name of forced) {
+            expect(screen.getByRole('spinbutton', { name: 'Compact' })).not.toHaveClass(name);
+        }
+    });
+
+    describe('a release-committed drag that is heard on the way', () => {
+        function startDrag(value = 40) {
+            const onChange = vi.fn();
+            const onPreview = vi.fn();
+            const view = render(
+                <ValueField
+                    value={value}
+                    min={1}
+                    max={100}
+                    commitMode="release"
+                    onChange={onChange}
+                    onPreview={onPreview}
+                    ariaLabel="Amount"
+                />
+            );
+            const field = screen.getByRole('spinbutton', { name: 'Amount' });
+            fireEvent.pointerDown(field, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(field, { pointerId: 1, clientY: 90 });
+            return { ...view, field, onChange, onPreview };
+        }
+
+        it('previews each new value and writes once on release', () => {
+            const { field, onChange, onPreview } = startDrag();
+            fireEvent.pointerMove(field, { pointerId: 1, clientY: 90 });
+            fireEvent.pointerMove(field, { pointerId: 1, clientY: 80 });
+
+            expect(onPreview.mock.calls).toEqual([[45], [50]]);
+            expect(onChange).not.toHaveBeenCalled();
+
+            fireEvent.pointerUp(field, { pointerId: 1 });
+            fireEvent.lostPointerCapture(field, { pointerId: 1 });
+
+            expect(onChange.mock.calls).toEqual([[50]]);
+            expect(onPreview.mock.calls).toEqual([[45], [50]]);
+        });
+
+        it.each<[string, (field: HTMLElement) => void]>([
+            ['the pointer is cancelled', (field) => fireEvent.pointerCancel(field, { pointerId: 1 })],
+            ['capture is lost', (field) => fireEvent.lostPointerCapture(field, { pointerId: 1 })],
+            ['the window loses focus', () => fireEvent.blur(window)],
+        ])('hands back the starting value once, and writes nothing, when %s', (_interruption, interrupt) => {
+            const { field, onChange, onPreview, unmount } = startDrag();
+
+            interrupt(field);
+            fireEvent.pointerUp(field, { pointerId: 1 });
+            unmount();
+
+            expect(onPreview.mock.calls).toEqual([[45], [40]]);
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('hands back the starting value when the field is taken off the page', () => {
+            const { onChange, onPreview, unmount } = startDrag();
+
+            unmount();
+
+            expect(onPreview.mock.calls).toEqual([[45], [40]]);
+            expect(onChange).not.toHaveBeenCalled();
+        });
     });
 
     it('should call onReset on double click', () => {

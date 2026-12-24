@@ -10,6 +10,7 @@ import {
 
 import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type ValueFieldProps = ClosedProps<{
     value: number;
@@ -56,6 +57,11 @@ type ValueFieldProps = ClosedProps<{
      * history entry per pixel of drag is not a history.
      */
     commitMode?: 'live' | 'release';
+    /**
+     * With `commitMode="release"`, hears a drag before it is written: each new value on the way, and the
+     * value the drag started from if it is interrupted. `onChange` still comes once, on release.
+     */
+    onPreview?: (val: number) => void;
     /** `'panel'` stands as tall as `DawCompactSelect`'s panel size, for a field beside one. */
     size?: 'sm' | 'panel';
 }>;
@@ -98,6 +104,7 @@ export const ValueField = ({
     onReset,
     readOnly = false,
     commitMode = 'live',
+    onPreview,
     size = 'sm',
 }: ValueFieldProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
@@ -110,6 +117,16 @@ export const ValueField = ({
     const startValueRef = useRef(value);
     const rootRef = useRef<HTMLDivElement>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
+    const revertPreviewRef = useRef<() => void>(() => {});
+
+    /** Hand back the value a drag started from, if the drag has moved and will not be written. */
+    const revertPreview = (): void => {
+        if (pendingValueRef.current === null) {
+            return;
+        }
+        pendingValueRef.current = null;
+        onPreview?.(startValueRef.current);
+    };
 
     /**
      * The single exit for a drag that does not end in `pointerup`: `pointercancel`
@@ -139,7 +156,7 @@ export const ValueField = ({
         // An interrupted gesture is an abort, not a commit. Dropping the pending
         // value matters most for `commitMode="release"`, where committing it would
         // write a value the user never released on — as an undoable command.
-        pendingValueRef.current = null;
+        revertPreview();
         setPendingValue(null);
         if (pointerId === null || !rootRef.current) {
             return;
@@ -168,6 +185,7 @@ export const ValueField = ({
 
     useLayoutEffect(() => {
         finalizeDragRef.current = finalizeDrag;
+        revertPreviewRef.current = revertPreview;
 
         /**
          * A drag already in flight when `readOnly` flips true has to be dropped,
@@ -225,6 +243,9 @@ export const ValueField = ({
             finalizeDrag();
         }
     });
+
+    // A field taken off the page mid-drag sees no further pointer event.
+    useEffect(() => () => revertPreviewRef.current(), []);
 
     // A drag interrupted by a window or tab switch never sees `pointerup`.
     useEffect(() => {
@@ -293,6 +314,9 @@ export const ValueField = ({
         newValue = snapToStep(newValue, currentStep);
 
         if (commitMode === 'release') {
+            if (newValue !== (pendingValueRef.current ?? startValueRef.current)) {
+                onPreview?.(newValue);
+            }
             pendingValueRef.current = newValue;
             setPendingValue(newValue);
             return;
@@ -432,6 +456,7 @@ export const ValueField = ({
                     // pointercancel, zero `onChange`. `RotaryKnob` already carries
                     // it. `select-none` only stops text selection; it does not
                     // surrender the gesture.
+                    size === 'panel' && ['focus-visible:daw-forced-focus', FORCED_EDGE_CLASS_NAME],
                     'daw-recess flex items-center justify-center rounded-sm px-1.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                     'transition-[color,box-shadow,border-color] duration-fast',
                     'cursor-ns-resize',
