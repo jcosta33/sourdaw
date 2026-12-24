@@ -1,3 +1,4 @@
+import { getTrackStepCount } from '../models/getTrackStepCount';
 import { getTrackStepIndex } from '../models/getTrackStepIndex';
 import { isToasterPadAudible } from '../models/isToasterPadAudible';
 import { type Step, type ToasterKit } from '../models/ToasterKit';
@@ -46,7 +47,7 @@ export function getToasterStepLights({ deviceId, kit, currentStep }: GetToasterS
             deviceId,
             patternId: sourcePattern.id,
             stepsPerBar: pattern.stepsPerBar,
-            loopLengthBeats: (track.stepsOverride ?? patternStepCount) * (4 / pattern.stepsPerBar),
+            loopLengthBeats: getTrackStepCount(track, patternStepCount) * (4 / pattern.stepsPerBar),
             padIndex: track.padIndex,
             stepIndex,
             step,
