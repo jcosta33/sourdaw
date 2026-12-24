@@ -260,15 +260,19 @@
     --color-switch-floor: #0b0a09;
     /* A key that is on: how much of its light its label keeps before the text colour takes over. */
     --key-label-tone: 90%;
-    /* A pad's colour is mixed before it is drawn: how much of it each step keeps, and toward what. */
+    /* A pad's colour is mixed before it is drawn: how much of it the line keeps, and toward what. */
     --pad-line-share: 62%;
     --pad-line-ink: #fff0d6;
     /* How much of its line colour a chosen pad's edge keeps: the weakest of the pad colours lands at 3:1. */
-    --pad-edge-share: 82%;
-    --pad-body-top-share: 40%;
-    --pad-body-top-ground: #171412;
-    --pad-body-bottom-share: 27%;
-    --pad-body-bottom-ground: #110f0e;
+    --pad-edge-share: 66%;
+    /* How much of its line colour a pad's coloured text keeps. */
+    --pad-text-share: 96%;
+    --pad-face-top: #0a0908;
+    --pad-face-bottom: #171513;
+    /* The middle of the glow under a pad's lines; the engine's name stays at 4.5:1 at full light. */
+    --pad-glow-share: 42%;
+    --pad-shadow-chosen: 0 0.5px 0 rgb(255 238 214 / 0.055);
+    --pad-shadow-struck: inset 0 3px 7px #000000, inset 0 1.5px 0.5px #020202, 0 0.5px 0 rgb(255 238 214 / 0.016);
 
     /* Radii */
     --radius-micro: 2px;
@@ -594,9 +598,13 @@
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
     --pad-line-ink: #2a1a0e;
-    --pad-edge-share: 100%;
-    --pad-body-top-share: 36%;
-    --pad-body-top-ground: #d3cec7;
-    --pad-body-bottom-share: 25%;
-    --pad-body-bottom-ground: #c4beb6;
+    --pad-edge-share: 93%;
+    --pad-text-share: 75%;
+    --pad-face-top: #d3cec7;
+    --pad-face-bottom: #e4dfd8;
+    --pad-glow-share: 22%;
+    --pad-shadow-chosen: 0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --pad-shadow-struck:
+        inset 0 3px 7px rgba(58, 44, 30, 0.35), inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35),
+        0 0.5px 0 rgba(255, 253, 249, 0.48);
 }

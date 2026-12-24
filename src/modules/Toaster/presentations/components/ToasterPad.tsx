@@ -1,0 +1,88 @@
+import { type ReactElement } from 'react';
+
+import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
+import { padColorStyle } from '#/utils/UI/padColors';
+
+import { getDrumEngineLabel } from '../../models/getDrumEngineLabel';
+
+import { type PadView } from './getPadView';
+import { PadElement } from './PadElement';
+import { type PadPress } from './usePadPress';
+
+type ToasterPadProps = {
+    index: number;
+    view: PadView;
+    struck: boolean;
+    press: PadPress;
+};
+
+function PadNameLine({ view }: { view: PadView }): ReactElement {
+    if (view.levelText !== null) {
+        return (
+            <span data-pad-name="" className="absolute top-[7px] right-1.5 left-2 flex flex-col text-(--pad-text)">
+                <span className="truncate text-xs/[15px] font-[450] tabular-nums">{view.levelText}</span>
+                <span className="truncate text-[11px]/[13px]">{view.name}</span>
+            </span>
+        );
+    }
+    return (
+        <span className="absolute top-[7px] right-1.5 left-2 flex items-baseline gap-[3px]">
+            <span data-pad-name="" className="line-clamp-2 min-w-0 flex-1 text-xs/[15px] font-[450] wrap-anywhere">
+                {view.name}
+            </span>
+            {view.chokeGroup > 0 ? (
+                <span className="shrink-0 text-[11px]/[13px] text-text-tertiary tabular-nums">C{view.chokeGroup}</span>
+            ) : null}
+        </span>
+    );
+}
+
+function PadEngineLine({ view }: { view: PadView }): ReactElement {
+    return (
+        <span className="absolute right-1.5 bottom-[7px] left-2 flex items-baseline justify-between gap-1 text-[11px]/[13px]">
+            <span
+                data-pad-engine=""
+                className={cn(
+                    'min-w-0 truncate',
+                    view.chosen === true || view.levelText !== null ? 'text-(--pad-text)' : 'text-text-tertiary'
+                )}
+                title={view.engineType}
+            >
+                {getDrumEngineLabel(view.engineType)}
+            </span>
+            {view.muted ? <span className="shrink-0 text-text-tertiary">Mute</span> : null}
+        </span>
+    );
+}
+
+export const ToasterPad = ({ index, view, struck, press }: ToasterPadProps): ReactElement => (
+    <Button
+        variant="bare"
+        size="bare"
+        type="button"
+        data-testid={`toaster-pad-${index}`}
+        className={cn(
+            'pad-tint toaster-pad relative block min-h-0 min-w-0 overflow-hidden rounded-sm text-left font-normal whitespace-normal text-text-secondary transition-[color] select-none hover:text-text-primary aria-pressed:text-text-primary',
+            'focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid'
+        )}
+        style={padColorStyle(view.color)}
+        aria-label={view.label}
+        title={view.label}
+        aria-pressed={view.chosen}
+        data-struck={struck || undefined}
+        onClick={(event) => press.click(index, event)}
+        onMouseDown={(event) => press.mouseDown(index, event)}
+        onMouseUp={(event) => press.mouseUp(index, event)}
+        onMouseLeave={() => press.mouseLeave(index)}
+        onKeyDown={(event) => press.keyDown(index, event)}
+        onKeyUp={(event) => press.keyUp(index, event)}
+        onBlur={() => press.blur(index)}
+    >
+        <PadElement index={index} out={view.elementOut} />
+        <span data-pad-content="" className="absolute inset-0">
+            <PadNameLine view={view} />
+            <PadEngineLine view={view} />
+        </span>
+    </Button>
+);

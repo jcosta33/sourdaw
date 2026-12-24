@@ -241,9 +241,25 @@
 /* The colours a pad is drawn in, from the `--pad` its element sets. */
 @utility pad-tint {
     --pad-line: color-mix(in oklab, var(--pad) var(--pad-line-share), var(--pad-line-ink));
-    --pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-body-bottom-ground));
-    --pad-body-top: color-mix(in oklab, var(--pad) var(--pad-body-top-share), var(--pad-body-top-ground));
-    --pad-body-bottom: color-mix(in oklab, var(--pad) var(--pad-body-bottom-share), var(--pad-body-bottom-ground));
+    --pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-face-bottom));
+    /* The line colour as text: taken further toward the ink where the line itself is under 4.5:1. */
+    --pad-text: color-mix(in oklab, var(--pad-line) var(--pad-text-share), var(--pad-line-ink));
+}
+
+/* A pad's element: lines 1px high every 7px over a soft glow. Its opacity is how hot it is. */
+@utility toaster-pad-light {
+    background:
+        repeating-linear-gradient(180deg, var(--pad-line) 0 1px, transparent 1px 7px) 0 43px / 100% 29px no-repeat,
+        radial-gradient(
+            ellipse 80% 42% at 50% 60%,
+            color-mix(in srgb, var(--pad-line) var(--pad-glow-share), transparent),
+            transparent 80%
+        );
+    will-change: opacity;
+
+    @media (forced-colors: active) {
+        display: none;
+    }
 }
 
 /* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the
@@ -454,6 +470,52 @@
         .daw-select-chevron {
             appearance: auto;
             background-image: none;
+        }
+    }
+}
+
+/* A Toaster pad: a face pressed into the sheet, edged in its colour while chosen, pressed deeper while a
+ * hit lasts. The shadows go through `--tw-shadow`, so a ring utility adds to them. */
+@layer components {
+    .toaster-pad {
+        --tw-shadow: var(--shadow-recess);
+        background: linear-gradient(180deg, var(--pad-face-top), var(--pad-face-bottom));
+        box-shadow: var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    }
+
+    .toaster-pad[aria-pressed='true'] {
+        --tw-shadow: inset 0 0 0 1px var(--pad-edge), var(--pad-shadow-chosen);
+    }
+
+    .toaster-pad[data-struck] {
+        --tw-shadow: var(--pad-shadow-struck);
+    }
+
+    .toaster-pad[aria-pressed='true'][data-struck] {
+        --tw-shadow: inset 0 0 0 1px var(--pad-edge), var(--pad-shadow-struck);
+    }
+
+    .toaster-pad[data-struck] > [data-pad-content] {
+        translate: 0 0.5px;
+    }
+
+    /* Forced colours drop every shadow and colour mix, so borders draw the pad: thin at rest, thick while
+     * chosen, and a dashed inner frame while a hit lasts. */
+    @media (forced-colors: active) {
+        .toaster-pad {
+            border: 1px solid ButtonBorder;
+        }
+
+        .toaster-pad[aria-pressed='true'] {
+            border: 4px solid Highlight;
+        }
+
+        .toaster-pad[data-struck]::after {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            border: 2px dashed CanvasText;
+            pointer-events: none;
         }
     }
 }
