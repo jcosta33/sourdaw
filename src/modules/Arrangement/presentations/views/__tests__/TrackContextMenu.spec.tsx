@@ -779,6 +779,7 @@ describe('TrackContextMenu', () => {
         ['audio', 'Test Track · Audio track'],
         ['midi', 'Test Track · MIDI track'],
         ['bus', 'Test Track · Bus track'],
+        ['vca', 'Test Track · VCA'],
     ] as const)('names the %s track and its kind first', (kind, line) => {
         openMenu({ ...mockTrack, kind });
         expect(screen.getByRole('menu').firstElementChild).toHaveTextContent(line);

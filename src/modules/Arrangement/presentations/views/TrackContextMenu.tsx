@@ -59,6 +59,7 @@ const TRACK_KIND_NAME: Record<Track['kind'], string> = {
     bus: 'Bus track',
     master: 'Master track',
     folder: 'Folder',
+    vca: 'VCA',
 };
 
 function getVariationLanesItems(track: Track, close: () => void): MenuItem[] {
