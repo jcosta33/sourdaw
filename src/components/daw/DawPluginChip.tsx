@@ -46,8 +46,9 @@ const ACTIVE_TONE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['tone']>, s
 };
 
 const SIZE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['size']>, string> = {
-    xs: 'min-h-6 px-2 py-0.5',
-    sm: 'min-h-6 px-3 py-1',
+    // A flat key has no border: the pixel one took on each side is in the padding.
+    xs: 'min-h-6 px-[9px] py-[3px]',
+    sm: 'min-h-6 px-[13px] py-[5px]',
 };
 
 const SIZE_FONT_SIZES: Record<NonNullable<DawPluginChipProps['size']>, string> = {
@@ -92,6 +93,20 @@ export const DawPluginChip = ({
     ...props
 }: DawPluginChipProps): ReactElement => {
     const inert = isAriaDisabled(props['aria-disabled']);
+    // One of several has no lamp and no tone: the pressed shape and the label say which is chosen.
+    const radio = props.role === 'radio';
+
+    let keyClassName: string;
+    if (radio && active) {
+        keyClassName = 'daw-key-on [&[role=radio]]:bg-none text-choice';
+    } else if (radio) {
+        keyClassName = 'daw-key text-choice-idle';
+    } else if (active) {
+        keyClassName = cn('daw-key-on', ACTIVE_TONE_CLASS_NAMES[tone]);
+    } else {
+        keyClassName = 'daw-key text-text-secondary';
+    }
+
     return (
         <button
             type={type}
@@ -105,13 +120,14 @@ export const DawPluginChip = ({
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
                 caps ? 'uppercase tracking-[0.18em]' : '',
-                active ? cn('daw-key-on', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary',
+                keyClassName,
                 // Hover feedback is a promise that the control will respond, so
                 // an inert chip must not make it. Chosen here rather than with
                 // an `aria-disabled:hover:` variant because two variants of the
                 // same property resolve by stylesheet order, not by class-list
                 // order, and this has to win.
-                !active && !inert ? 'hover:daw-key-hover hover:text-text-primary' : '',
+                !active && !inert ? 'hover:daw-key-hover' : '',
+                !active && !inert && !radio ? 'hover:text-text-primary' : '',
                 // Not `pointer-events-none`: the reason lives in `title`, and
                 // suppressing pointer events would take the explanation away
                 // with the interactivity.

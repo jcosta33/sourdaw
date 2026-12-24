@@ -940,7 +940,9 @@ describe('semantic light theme', () => {
             for (const utility of ['daw-key', 'daw-key-on', 'daw-key-on-line', 'daw-key-light']) {
                 const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1];
                 expect(body, utility).toBeDefined();
-                expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|background-color|filter)\s*:/u);
+                expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|filter)\s*:/u);
+                // A flat face is its one token, which the grounds below require to be opaque.
+                expect(body, utility).not.toMatch(/(?<![\w-])background-color\s*:(?!\s*var\(--)/u);
             }
             const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule('daw-key-on'))?.[1];
             if (groundToken === undefined) {
