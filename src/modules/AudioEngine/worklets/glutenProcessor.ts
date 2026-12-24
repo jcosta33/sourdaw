@@ -39,6 +39,9 @@ export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
 /** The level the engine meters silence at (`SILENCE_DB` in `proof/metering.rs`). */
 const SILENCE_DB = -100;
 
+/** The shortest stretch one meter reading covers: a screen that reads once a frame must not skip one. */
+const MIN_READING_SECONDS = 0.021;
+
 type UnknownRecord = Record<string, unknown>;
 const MAX_ID_LENGTH = 128;
 function isRecord(value: unknown): value is UnknownRecord {
@@ -66,6 +69,11 @@ class GlutenProcessor extends AudioWorkletProcessor {
     _faulted = false;
     _processFault = createProcessFault();
     _meterCounter = 0;
+    _blocksPerReading = Math.ceil((sampleRate * MIN_READING_SECONDS) / WORKLET_RENDER_QUANTUM_FRAMES);
+    /** The highest levels and the deepest reduction since the last reading, so that no hit falls between two. */
+    _heldInputDb = SILENCE_DB;
+    _heldOutputDb = SILENCE_DB;
+    _heldGrDb = 0;
     /** Input has been heard since the last silent reading, so the meters still have to fall. */
     _owesSilentReading = false;
     _sabView: Float32Array | null = null;
@@ -248,11 +256,18 @@ class GlutenProcessor extends AudioWorkletProcessor {
      * Nothing feeds the device, so no block will be metered until something does. Without this the
      * panel would keep the last block's levels. Latency still holds, so its slot is left alone.
      */
+    _resetHeldLevels(): void {
+        this._heldInputDb = SILENCE_DB;
+        this._heldOutputDb = SILENCE_DB;
+        this._heldGrDb = 0;
+    }
+
     _publishSilentReading(): void {
         if (!this._owesSilentReading || !this._sabView) {
             return;
         }
         this._owesSilentReading = false;
+        this._resetHeldLevels();
         beginTelemetryPublish(this._sabSeqView);
         this._sabView[0] = 0;
         this._sabView[1] = SILENCE_DB;
@@ -330,8 +345,14 @@ class GlutenProcessor extends AudioWorkletProcessor {
                 out1.set(this._outRightView.get(outMem, outRightPtr, frames));
             }
 
+            if (this._sabView) {
+                this._heldGrDb = Math.min(this._heldGrDb, inst.get_gr_db());
+                this._heldInputDb = Math.max(this._heldInputDb, inst.get_input_db());
+                this._heldOutputDb = Math.max(this._heldOutputDb, inst.get_output_db());
+            }
+
             this._meterCounter++;
-            if (this._meterCounter >= 8) {
+            if (this._meterCounter >= this._blocksPerReading) {
                 this._meterCounter = 0;
                 if (this._sabView) {
                     // Seqlock publish (audit RT-2): counter odd, six non-atomic
@@ -339,14 +360,15 @@ class GlutenProcessor extends AudioWorkletProcessor {
                     // inside this window retries instead of consuming a snapshot
                     // torn across two meter blocks.
                     beginTelemetryPublish(this._sabSeqView);
-                    this._sabView[0] = inst.get_gr_db();
-                    this._sabView[1] = inst.get_input_db();
-                    this._sabView[2] = inst.get_output_db();
+                    this._sabView[0] = this._heldGrDb;
+                    this._sabView[1] = this._heldInputDb;
+                    this._sabView[2] = this._heldOutputDb;
                     this._sabView[3] = inst.get_crest();
                     this._sabView[4] = inst.get_phase_corr();
                     this._sabView[5] = inst.get_latency_samples();
                     endTelemetryPublish(this._sabSeqView);
                 }
+                this._resetHeldLevels();
             }
         } catch {
             this._faulted = true;
