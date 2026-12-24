@@ -49,7 +49,7 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
         />
         <Stack
             gap={1}
-            className="min-h-0 flex-1 overflow-auto p-0.5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
+            className="min-h-0 flex-1 overflow-auto py-0.5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
             role="region"
             aria-label="Kit results"
         >

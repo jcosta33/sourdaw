@@ -98,9 +98,7 @@ function StepRowName({ name, selected }: { name: string; selected: boolean }): R
                 title={name}
                 className={cn(
                     'h-[19px] w-full truncate rounded-micro px-2 text-xs leading-[19px]',
-                    selected
-                        ? 'bg-surface-raised font-[450] text-text-primary shadow-[inset_2px_0_var(--color-device-toaster)]'
-                        : 'text-text-tertiary'
+                    selected ? 'bg-surface-raised font-[450] text-text-primary' : 'text-text-tertiary'
                 )}
             >
                 {name}
