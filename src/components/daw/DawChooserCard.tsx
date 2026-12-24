@@ -2,6 +2,7 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
 
@@ -38,8 +39,10 @@ export const DawChooserCard = ({
     <button
         type={type}
         className={cn(
-            'my-px w-full rounded-sm border border-transparent text-left transition-all disabled:pointer-events-none disabled:opacity-50',
-            compact ? 'px-2 py-2' : 'px-3 py-3',
+            'my-px w-full rounded-sm text-left transition-all disabled:pointer-events-none disabled:opacity-50',
+            FORCED_EDGE_CLASS_NAME,
+            // No border: its pixel is padding, so the inset shadow reaches the top edge and the size is unchanged.
+            compact ? 'px-[9px] py-[9px]' : 'px-[13px] py-[13px]',
             selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
             active
                 ? ROW_SELECTION_CLASS_NAMES[selection].selected

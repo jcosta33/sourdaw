@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type DawCompactTextareaProps = ComponentProps<'textarea'> & {
     monospace?: boolean;
@@ -13,7 +14,8 @@ export const DawCompactTextarea = ({
 }: DawCompactTextareaProps): ReactElement => (
     <textarea
         className={cn(
-            'w-full rounded-sm daw-recess border border-transparent px-2 py-1 text-xs text-foreground placeholder:text-text-tertiary resize-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:border-ring',
+            'w-full rounded-sm daw-recess px-[9px] py-[5px] text-xs text-foreground placeholder:text-text-tertiary resize-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
+            FORCED_EDGE_CLASS_NAME,
             monospace ? 'font-mono' : '',
             className
         )}

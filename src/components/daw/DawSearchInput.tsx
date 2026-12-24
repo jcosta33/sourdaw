@@ -3,6 +3,7 @@ import { type ComponentProps, type KeyboardEvent, type ReactElement } from 'reac
 import { Search, X } from 'lucide-react';
 
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 export type DawSearchInputProps = Omit<ComponentProps<'input'>, 'size' | 'value' | 'onChange'> & {
     value: string;
@@ -30,8 +31,14 @@ const SIZE_ICON_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> 
 };
 
 const VARIANT_CLASS: Record<NonNullable<DawSearchInputProps['variant']>, string> = {
-    default: 'rounded-sm daw-recess border border-transparent',
+    default: `rounded-sm daw-recess ${FORCED_EDGE_CLASS_NAME}`,
     ghost: 'bg-transparent border-transparent',
+};
+
+// The recessed default has no border, so it gives the pixel back as padding and keeps its size. Ghost has none.
+const RECESS_PADDING_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> = {
+    sm: 'px-[9px] py-px',
+    micro: 'px-[7px] py-px',
 };
 
 export const DawSearchInput = ({
@@ -67,6 +74,7 @@ export const DawSearchInput = ({
                 'relative flex min-w-0 items-center w-full transition-colors focus-within:ring-1 focus-within:ring-ring',
                 VARIANT_CLASS[variant],
                 SIZE_CONTAINER_CLASS[size],
+                variant === 'default' ? RECESS_PADDING_CLASS[size] : '',
                 containerClassName,
                 className
             )}

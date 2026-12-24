@@ -105,13 +105,13 @@ describe('DawSearchInput', () => {
         const input = screen.getByRole('searchbox', { name: 'Search' });
         const icon = container.querySelector('svg');
 
-        expect(wrapper).toHaveClass('h-7', 'gap-1.5', 'px-2');
+        expect(wrapper).toHaveClass('h-7', 'gap-1.5', 'px-[9px]', 'py-px');
         expect(input).toHaveClass('text-compact');
         expect(icon).toHaveClass('size-3.5');
 
         rerender(<DawSearchInput value="" onChange={vi.fn()} size="micro" aria-label="Search" />);
 
-        expect(wrapper).toHaveClass('h-6', 'gap-1', 'px-1.5');
+        expect(wrapper).toHaveClass('h-6', 'gap-1', 'px-[7px]', 'py-px');
         expect(input).toHaveClass('text-dense');
         expect(icon).toHaveClass('size-3');
     });

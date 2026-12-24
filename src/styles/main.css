@@ -328,20 +328,18 @@
    component keeps the lane free. Forced colours keep the browser's arrow, which they can draw. */
 @utility daw-select-chevron {
     appearance: none;
-    /* Important, because an inset surface's background shorthand also sets the background and can sort
-       after this utility, which would wipe the arrow out. Longhands, so the select's own fill stays. */
     background-image:
         linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
-        linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0) !important;
-    background-repeat: no-repeat !important;
-    background-size: 4px 4px !important;
+        linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);
+    background-repeat: no-repeat;
+    background-size: 4px 4px;
     background-position:
         right calc(var(--select-chevron-inset, 10px) + 4px) center,
-        right var(--select-chevron-inset, 10px) center !important;
+        right var(--select-chevron-inset, 10px) center;
 
     @media (forced-colors: active) {
         appearance: auto;
-        background-image: none !important;
+        background-image: none;
     }
 }
 

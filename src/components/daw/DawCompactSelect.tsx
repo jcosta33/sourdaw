@@ -1,6 +1,7 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
     size?: 'micro' | 'sm';
@@ -8,9 +9,11 @@ type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
     align?: 'left' | 'center' | 'right';
 };
 
+// No border: an inset shadow is painted inside the border, so a border would leave a light strip above the
+// shadow. Its pixel is padding instead, so each size keeps its box.
 const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
-    micro: 'h-5 rounded-sm px-1 text-caption',
-    sm: 'h-6 rounded-sm px-2 py-1 text-xs',
+    micro: 'h-5 rounded-sm px-[5px] py-px text-caption',
+    sm: 'h-6 rounded-sm px-[9px] py-[5px] text-xs',
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {
@@ -27,8 +30,8 @@ const ALIGN_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['align']>, str
 // Each size's chevron lane and its arrow offset from the right edge. It comes after the caller's className,
 // so cn drops any padding-right a caller passes instead of letting it cover the arrow.
 const CHEVRON_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
-    micro: 'daw-select-chevron [--select-chevron-inset:6px] pr-4',
-    sm: 'daw-select-chevron [--select-chevron-inset:10px] pr-6',
+    micro: 'daw-select-chevron [--select-chevron-inset:6px] pr-[18px]',
+    sm: 'daw-select-chevron [--select-chevron-inset:10px] pr-[25px]',
 };
 
 export const DawCompactSelect = ({
@@ -41,7 +44,8 @@ export const DawCompactSelect = ({
 }: DawCompactSelectProps): ReactElement => (
     <select
         className={cn(
-            'cursor-pointer border border-transparent text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
+            'cursor-pointer text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
+            FORCED_EDGE_CLASS_NAME,
             'focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
             SIZE_CLASS_NAMES[size],
             TONE_CLASS_NAMES[tone],

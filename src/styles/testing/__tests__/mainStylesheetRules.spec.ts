@@ -39,14 +39,15 @@ describe('mainStylesheetRules', () => {
     it('draws the select chevron as a solid token-coloured triangle, and gives forced colours back the browser arrow', () => {
         const chevron = /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
 
-        // Important, so an inset surface's background shorthand, which sets the background too, cannot wipe it out.
+        // No `!important`: a caller's surface is no longer put on a select, so nothing has to beat the arrow.
         expect(chevron).toContain('appearance: none');
         expect(chevron).toContain('linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0)');
-        expect(chevron).toContain('linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0) !important;');
-        expect(chevron).toContain('background-size: 4px 4px !important;');
+        expect(chevron).toContain('linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);');
+        expect(chevron).toContain('background-size: 4px 4px;');
+        expect(chevron).not.toContain('!important');
         // The select's own fill is a background-color, which the arrow must leave alone.
         expect(chevron).not.toMatch(/^\s*background:/mu);
-        expect(chevron).toContain('background-image: none !important;');
+        expect(chevron).toContain('background-image: none;');
         // The lane's arrow offset is the one custom property both sizes set.
         expect(chevron).toContain('var(--select-chevron-inset, 10px)');
         expect(chevron).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/iu);
