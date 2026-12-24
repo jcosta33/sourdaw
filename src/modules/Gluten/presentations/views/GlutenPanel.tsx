@@ -217,7 +217,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const tabIdPrefix = useId();
     const panelId = useId();
     const workspaceRef = useRef<HTMLElement>(null);
-    const sectionRef = useRef<HTMLDivElement>(null);
+    const tabPanelRef = useRef<HTMLDivElement>(null);
 
     const projectDevice = trackState.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     const projectParameterValues = projectDevice?.parameterValues;
@@ -295,12 +295,12 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
     // Revealed after the chosen section has rendered, so its place in the workspace is the new one.
     useEffect(() => {
-        revealSection(workspaceRef.current, sectionRef.current, section);
+        revealSection(workspaceRef.current, tabPanelRef.current, section);
     }, [section]);
 
     function selectSection(next: GlutenSection): void {
         if (next === section) {
-            revealSection(workspaceRef.current, sectionRef.current, section);
+            revealSection(workspaceRef.current, tabPanelRef.current, section);
         }
         setSection(next);
     }
@@ -784,7 +784,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }
 
     return (
-        <div className="@container flex h-full min-h-0 min-w-0 flex-col">
+        <div className="@container/panel flex h-full min-h-0 min-w-0 flex-col">
             <DevicePanelHeaderSlots
                 preset={
                     <>
@@ -854,15 +854,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [--readout-strip-height:94px] @[24rem]:[--readout-strip-height:66px] @[43rem]:[--readout-strip-height:42px] [@container_device-window_(height>=400px)]:scroll-pb-(--readout-strip-height)"
             >
                 {/* Directly inside the scroller, where the shared class can measure the room left of its edge. */}
-                {/* It is also the panel of every tab: the overview is Dynamics, and stays above the other sections. */}
-                <Stack
-                    gap={3}
-                    shrink={false}
-                    id={panelId}
-                    role="tabpanel"
-                    aria-labelledby={getDawTabId(tabIdPrefix, section)}
-                    className="device-window-content pt-3.5 pb-[11px]"
-                >
+                <Stack gap={3} shrink={false} className="device-window-content pt-3.5 pb-[11px]">
                     <section
                         aria-label="Gluten dynamics overview"
                         className="flex shrink-0 flex-col gap-[18px] @[46rem]:flex-row @[46rem]:items-start"
@@ -885,15 +877,25 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                     />
                                 </div>
                             </div>
-                            <GlutenLevelHistory deviceId={deviceId} />
-                            <GlutenKnobRow deviceId={deviceId} patch={patch} />
+                            {/* One panel for every tab: what a tab chooses stands here, under the types. */}
+                            <div
+                                ref={tabPanelRef}
+                                id={panelId}
+                                role="tabpanel"
+                                aria-labelledby={getDawTabId(tabIdPrefix, section)}
+                                className="flex flex-col gap-3.5"
+                            >
+                                {/* Beside the curve the history gives up what a tab's controls take. */}
+                                <div className="flex flex-col gap-3.5 @[46rem]/panel:min-h-[222px]">
+                                    {sectionContent}
+                                    <div className="flex h-[222px] flex-col @[46rem]/panel:h-auto @[46rem]/panel:min-h-[108px] @[46rem]/panel:flex-1">
+                                        <GlutenLevelHistory deviceId={deviceId} />
+                                    </div>
+                                </div>
+                                <GlutenKnobRow deviceId={deviceId} patch={patch} />
+                            </div>
                         </div>
                     </section>
-                    {sectionContent === null ? null : (
-                        <div ref={sectionRef} className="shrink-0">
-                            {sectionContent}
-                        </div>
-                    )}
                 </Stack>
                 <GlutenReadoutStrip deviceId={deviceId} />
             </Stack>

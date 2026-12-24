@@ -21,7 +21,10 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
 
     return (
         <div
-            className={cn('daw-screen relative h-[222px] w-full overflow-hidden rounded-[3px]', FORCED_EDGE_CLASS_NAME)}
+            className={cn(
+                'daw-screen relative min-h-0 w-full flex-1 overflow-hidden rounded-[3px]',
+                FORCED_EDGE_CLASS_NAME
+            )}
         >
             {/* SVG paint is not replaced under forced colours, so each mark names the system colour it takes. */}
             <svg
