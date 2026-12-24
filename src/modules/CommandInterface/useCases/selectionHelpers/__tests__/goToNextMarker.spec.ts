@@ -80,6 +80,44 @@ describe('goToNextMarker', () => {
         expect(mocks.seekPlayhead).not.toHaveBeenCalled();
     });
 
+    const playheadAt = (playheadPosition: number) =>
+        mocks.getTransportState.mockReturnValue({ playheadPosition } as ReturnType<typeof getTransportState>);
+    const section = (startBeat: number) => ({
+        id: `s${startBeat}`,
+        startBeat,
+        endBeat: startBeat + 8,
+        name: 'S',
+        color: 'x',
+    });
+    const marker = (beat: number) => ({ id: `m${beat}`, beat, name: 'M', color: 'x' });
+
+    it('stops at section starts where there are no markers', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [], sections: [section(16), section(8)] });
+        playheadAt(0);
+
+        goToNextMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(8);
+    });
+
+    it('counts a marker and a section on one beat as one stop', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [marker(8)], sections: [section(8), section(16)] });
+        playheadAt(8);
+
+        goToNextMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(16);
+    });
+
+    it('stops at a marker between two sections', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [marker(12)], sections: [section(8), section(16)] });
+        playheadAt(8);
+
+        goToNextMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(12);
+    });
+
     it('treats a missing transport snapshot as playhead 0', () => {
         mocks.getMarkerState.mockReturnValue({
             markers: [{ id: 'a', beat: 4, name: 'A', color: 'x' }],
