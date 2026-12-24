@@ -759,12 +759,6 @@ describe('applyImportedProjectData round-trip hydration', () => {
 
     it('keeps autosave stopped and marks durability pending when the initial CRDT snapshot fails', async () => {
         compactProject.mockRejectedValueOnce(new Error('storage unavailable'));
-        resetCrdtProject.mockImplementationOnce((name, onAuthorityReplaced) => {
-            crdtAuthority.value = name;
-            crdtAuthority.epoch += 1;
-            onAuthorityReplaced?.();
-            return Promise.resolve({ status: 'replaced', finalize: () => Promise.resolve('authority-mismatch') });
-        });
 
         await expect(applyImportedProjectData({ data: makeProject() })).resolves.toBe(true);
 
