@@ -33,7 +33,8 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.threshold, value, isTransient)
                 }
             >
-                <GlutenLevelDot deviceId={deviceId} settings={patch} />
+                {/* With Ext SC on, the detector hears an outside signal whose level the panel does not get. */}
+                {patch.extSidechain ? null : <GlutenLevelDot deviceId={deviceId} settings={patch} />}
             </GlutenCurve>
             <div className="grid grid-cols-3 @[34.5rem]:grid-cols-1 @[34.5rem]:content-between @[34.5rem]:px-6 @[46rem]:grid-cols-3 @[46rem]:content-normal @[46rem]:px-0">
                 <GlutenKnob
