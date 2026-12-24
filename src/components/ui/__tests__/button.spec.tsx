@@ -205,6 +205,25 @@ describe('Button', () => {
         }
     );
 
+    it('presses an open secondary key in with a bright label, and lights no lamp or line', () => {
+        render(
+            <Button type="button" variant="secondary" size="icon-xs" aria-expanded>
+                Snapshots
+            </Button>
+        );
+        render(
+            <Button type="button" variant="ghost" size="xs" aria-expanded={false}>
+                Closed
+            </Button>
+        );
+
+        const open = screen.getByRole('button', { name: 'Snapshots' });
+        expect(open).toHaveAttribute('aria-expanded', 'true');
+        expect(open).toHaveClass('aria-expanded:daw-key-on', 'aria-expanded:[--key-text:var(--color-text-primary)]');
+        expect(Array.from(open.classList).filter((name) => /^aria-expanded:daw-lamp/u.test(name))).toEqual([]);
+        expect(screen.getByRole('button', { name: 'Closed' })).not.toHaveClass('aria-expanded:daw-key-on');
+    });
+
     it('should forward click handlers', () => {
         const onClick = vi.fn();
         render(

@@ -252,6 +252,26 @@ describe('LoopStationPanel', () => {
         );
     });
 
+    it('announces whether Sync and Arm are on', () => {
+        renderPanel();
+        expect(screen.getByRole('button', { name: 'Disable sync to transport' })).toHaveAttribute(
+            'aria-pressed',
+            'true'
+        );
+        expect(screen.getByRole('button', { name: 'Arm loop station' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('announces Sync off and Arm on', () => {
+        mocks.loopState.armed = true;
+        mocks.loopState.syncToTransport = false;
+        renderPanel();
+        expect(screen.getByRole('button', { name: 'Enable sync to transport' })).toHaveAttribute(
+            'aria-pressed',
+            'false'
+        );
+        expect(screen.getByRole('button', { name: 'Disarm loop station' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('dispatches Record only for an armed audio track', () => {
         mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: false }];
         mocks.loopState.slots = [

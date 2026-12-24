@@ -105,6 +105,18 @@ describe('MixerPanel', () => {
         expect(saveMixerSnapshot).toHaveBeenCalled();
     });
 
+    it('announces whether the snapshot list is open', () => {
+        render(<MixerPanel />);
+        const recall = screen.getByLabelText('Recall mixer snapshot');
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.click(recall);
+        expect(recall).toHaveAttribute('aria-expanded', 'true');
+
+        fireEvent.click(recall);
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+    });
+
     // The global shortcut layer gates Delete / Backspace on
     // closest('[role="menu"]') (#3618): without a menu-role ancestor a Delete
     // from inside the open dropdown deletes the arrangement clips behind it.
