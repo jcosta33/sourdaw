@@ -632,7 +632,8 @@ button.daw-key-quiet:disabled[data-variant='segment']:is(
 button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
         [role='radio'][aria-checked='true'],
         [aria-selected='true']
-    ) {
+    ),
+.daw-quiet-chosen {
     --quiet-label: color-mix(in srgb, var(--color-choice-idle) 88%, var(--color-choice));
 }
 

@@ -1619,9 +1619,11 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
     let state = active
         ? 'cursor-pointer text-choice'
         : 'cursor-pointer text-choice-idle hover:bg-choice-fill-hover hover:text-foreground';
-    // The radio fades itself when disabled, so the frame only greys its text.
+    // Not now: the label goes quiet at full strength, and the chosen row keeps its flat fill.
     if (disabled) {
-        state = 'cursor-not-allowed text-text-disabled';
+        state = active
+            ? 'daw-quiet-chosen cursor-not-allowed text-(--quiet-label)'
+            : 'cursor-not-allowed text-choice-idle';
     }
 
     return (
