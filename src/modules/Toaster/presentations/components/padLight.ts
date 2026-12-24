@@ -33,6 +33,11 @@ export function lightPadElement(element: Element | null | undefined, strength: n
     running.set(element, animation);
 }
 
+/** Ends a fade that is still running: an animation overrides the element's own opacity for as long as it lasts. */
+export function putOutPadLight(element: Element): void {
+    running.get(element)?.cancel();
+}
+
 export function findPadLight(root: Element | null, padIndex: number): Element | null | undefined {
     return root?.querySelector(`[data-pad-light="${padIndex}"]`);
 }
