@@ -298,6 +298,7 @@ export const commandRequiresSeedByActionType: { readonly [Type in AppActionType]
     setVcaGain: false,
     restoreLegacyVcaState: false,
     setMidiOutput: false,
+    setTrackVca: false,
     clearMidiOutput: false,
     restoreMidiOutput: false,
     addNotes: false,

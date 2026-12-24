@@ -369,6 +369,7 @@ export const macroGeneratedIdByActionType: {
     setVcaGain: noGeneratedId,
     restoreLegacyVcaState: noGeneratedId,
     setMidiOutput: noGeneratedId,
+    setTrackVca: noGeneratedId,
     clearMidiOutput: noGeneratedId,
     restoreMidiOutput: noGeneratedId,
     addNotes: noGeneratedId,

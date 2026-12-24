@@ -325,6 +325,7 @@ export const legacyRangeRemovalByActionType: {
     setVcaGain: notLegacyRangeWrite,
     restoreLegacyVcaState: notLegacyRangeWrite,
     setMidiOutput: notLegacyRangeWrite,
+    setTrackVca: notLegacyRangeWrite,
     clearMidiOutput: notLegacyRangeWrite,
     restoreMidiOutput: notLegacyRangeWrite,
     addNotes: notLegacyRangeWrite,

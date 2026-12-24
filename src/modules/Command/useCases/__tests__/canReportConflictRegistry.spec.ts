@@ -1946,6 +1946,25 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
             return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
         },
     },
+    {
+        title: 'setTrackVca conflicts when expectedVcaTrackId diverges from the live track assignment',
+        actionType: 'setTrackVca',
+        createDivergedAction: () => {
+            const state = trackStore.value ?? defaultTrackState;
+            setTrackStoreState({
+                ...state,
+                tracks: [...state.tracks, createTrack({ id: 'vca-live', name: 'VCA 1', kind: 'vca' })],
+            });
+            return {
+                type: 'setTrackVca',
+                payload: {
+                    trackId: 'track-live',
+                    vcaTrackId: 'vca-live',
+                    expectedVcaTrackId: 'vca-stale',
+                },
+            };
+        },
+    },
     ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
     ...AUTOMATION_CONFLICT_FIXTURES,
     ...BATCH_FEATURE_CONFLICT_FIXTURES,

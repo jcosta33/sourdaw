@@ -58,6 +58,19 @@ function occurrenceIndicesEqual(left: readonly number[], right: readonly number[
     return left.length === right.length && left.every((index, position) => index === right[position]);
 }
 
+function trackMembershipMatches(
+    track: { kind: string; vcaGroupId: string | null } | undefined,
+    patch: RestoreLegacyVcaStatePayload['trackMemberships'][number]
+): boolean {
+    if (!track) {
+        return false;
+    }
+    if (track.kind === 'vca' && patch.replacementVcaGroupId !== null) {
+        return false;
+    }
+    return (track.vcaGroupId ?? null) === patch.expectedVcaGroupId;
+}
+
 function expectedStateMatches(payload: RestoreLegacyVcaStatePayload): boolean {
     const groups = getVcaGroupsState();
     const trackState = getTrackStoreState();
@@ -99,7 +112,7 @@ function expectedStateMatches(payload: RestoreLegacyVcaStatePayload): boolean {
 
     for (const patch of payload.trackMemberships) {
         const track = trackState?.tracks.find((candidate) => candidate.id === patch.trackId);
-        if (!track || (track.vcaGroupId ?? null) !== patch.expectedVcaGroupId) {
+        if (!trackMembershipMatches(track, patch)) {
             return false;
         }
     }

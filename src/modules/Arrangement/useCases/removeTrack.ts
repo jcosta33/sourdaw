@@ -27,6 +27,7 @@ import { collectHostedPluginInstances } from './device/collectHostedPluginInstan
 import { unloadDiscardedHostedPlugins } from './device/unloadDiscardedHostedPlugins';
 import { finalizeCommittedTrackRuntimeRemoval } from './finalizeCommittedTrackRuntimeRemoval';
 import { refreshToasterPadBindings } from './refreshToasterPadBindings';
+import { applySoloLogic } from './toggleTrackState/applySoloLogic';
 
 type RemoveTrackOptions = {
     deferRuntimeEffects?: boolean;
@@ -101,11 +102,17 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             // by silently falling back to master. Resolve both in the same store
             // write so project truth is never observable in the dangling state.
             const survivors = state.tracks.filter((time) => time.id !== trackId);
-            const { tracks, repointedOutputs } = reconcileRoutingAfterRemoval({
+            const { tracks: routedTracks, repointedOutputs } = reconcileRoutingAfterRemoval({
                 removedTrackId: trackId,
                 removedOutputId: track.outputId,
                 remainingTracks: survivors,
             });
+            let tracks = routedTracks;
+            if (removedTrack.kind === 'vca') {
+                tracks = routedTracks.map((candidate) =>
+                    candidate.vcaGroupId === trackId ? { ...candidate, vcaGroupId: null } : candidate
+                );
+            }
             setTrackState({
                 ...state,
                 tracks,
@@ -167,6 +174,9 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                     effects.push(() => setTrackOutput(repointed.trackId, repointed.outputId));
                 }
                 effects.push(() => refreshToasterPadBindings(tracks, removedTrack.parentId));
+                if (removedTrack.kind === 'vca' && (removedTrack.muted || removedTrack.soloed)) {
+                    effects.push(() => applySoloLogic());
+                }
                 if (!options.suppressRemovedEvent) {
                     effects.push(() => {
                         void eventBus.emit('track.removed', { trackId });

@@ -305,6 +305,7 @@ export const preservesTrimCoordinatesByActionType: {
     setVcaGain: false,
     restoreLegacyVcaState: false,
     setMidiOutput: false,
+    setTrackVca: false,
     clearMidiOutput: false,
     restoreMidiOutput: false,
     addNotes: false,

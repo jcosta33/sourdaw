@@ -4,7 +4,10 @@ import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -19,7 +22,6 @@ import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     clearActionHistory as clearCrdtActionHistory,
     createCrdtDoc,
-    getCrdtDoc,
     markActionHistoryEntryReverted,
     recordActionHistoryEntry,
     registerCrdtStorageRuntime,
@@ -53,16 +55,6 @@ const noActionHistoryMetadataPort = {
 type LegacyVcaState = {
     groups: ReturnType<typeof getVcaGroupsState>;
     memberships: Array<{ trackId: string; vcaGroupId: string | null }>;
-};
-
-type RawTrackCleanupState = {
-    id: string;
-    inputId?: unknown;
-    armed?: unknown;
-};
-
-type RawProjectDocument = {
-    tracks?: { tracks: RawTrackCleanupState[] };
 };
 
 type NotificationEvents = {
@@ -506,7 +498,6 @@ describe('legacy VCA action history', () => {
                 type: 'setTrackInput',
                 payload: { trackId: DORMANT_ACTION_TRACK_ID, inputId: null },
             },
-            assertTrack: (track: RawTrackCleanupState) => expect(track.inputId).toBeNull(),
         },
         {
             label: 'disarm cleanup',
@@ -514,41 +505,23 @@ describe('legacy VCA action history', () => {
                 type: 'armTrack',
                 payload: { trackId: DORMANT_ACTION_TRACK_ID, armed: false },
             },
-            assertTrack: (track: RawTrackCleanupState) => expect(track.armed).toBe(false),
         },
-    ] satisfies Array<{ label: string; action: AppAction; assertTrack: (track: RawTrackCleanupState) => void }>)(
-        'records macro, replay, and undo history for permitted dormant $label',
-        async ({ action, assertTrack }) => {
+    ] satisfies Array<{ label: string; action: AppAction }>)(
+        'enforces clean vca projection so $label on a canonical vca track is a clean no-op',
+        async ({ action }) => {
             seedDormantActionTarget();
-            const before = structuredClone(trackStore.value);
+            flushAutomergeStorageWrites();
+            trackStore.hydrate();
+            const projected = trackStore.value?.tracks.find((track) => track.id === DORMANT_ACTION_TRACK_ID);
+            expect(projected?.kind).toBe('vca');
+            expect(projected?.inputId).toBeNull();
+            expect(projected?.armed).toBe(false);
 
             await executeAppAction(action);
 
-            expect(trackStore.value).not.toEqual(before);
-            const rawTracks = getCrdtDoc<RawProjectDocument>('root')?.tracks?.tracks;
-            const updated = rawTracks?.find((track) => track.id === DORMANT_ACTION_TRACK_ID);
-            if (!updated) {
-                throw new Error('Expected updated dormant action target in committed tracks slot');
-            }
-            assertTrack(updated);
-            expect(trackStore.value?.tracks.some((track) => track.id === DORMANT_ACTION_TRACK_ID)).toBe(false);
-            expect(macroStore.value?.currentRecording).toEqual([
-                expect.objectContaining({
-                    type: action.type,
-                    payload: expect.objectContaining(action.payload),
-                }),
-            ]);
-            if (action.type === 'armTrack') {
-                expect(macroStore.value?.currentRecording[0]).toEqual(
-                    expect.objectContaining({
-                        payload: expect.objectContaining({
-                            midiInputOwnerId: expect.stringMatching(/^arm-command-/),
-                        }),
-                    })
-                );
-            }
-            expect(actionHistoryStore.value?.entries).toHaveLength(1);
-            expect(undoStore.value?.past).toHaveLength(1);
+            expect(macroStore.value?.currentRecording).toEqual([]);
+            expect(actionHistoryStore.value?.entries).toEqual([]);
+            expect(undoStore.value?.past).toEqual([]);
         }
     );
 

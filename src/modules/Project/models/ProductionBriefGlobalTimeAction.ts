@@ -298,6 +298,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     setVcaGain: false,
     restoreLegacyVcaState: false,
     setMidiOutput: false,
+    setTrackVca: false,
     clearMidiOutput: false,
     restoreMidiOutput: false,
     addNotes: false,

@@ -302,6 +302,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     setVcaGain: 'none',
     restoreLegacyVcaState: 'none',
     setMidiOutput: 'none',
+    setTrackVca: 'none',
     clearMidiOutput: 'none',
     restoreMidiOutput: 'none',
     addNotes: 'none',

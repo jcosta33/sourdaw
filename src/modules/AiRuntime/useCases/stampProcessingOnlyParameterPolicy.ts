@@ -338,6 +338,7 @@ const stampByActionType: Stamp = {
     setVcaGain: leaveUnstamped,
     restoreLegacyVcaState: leaveUnstamped,
     setMidiOutput: leaveUnstamped,
+    setTrackVca: leaveUnstamped,
     clearMidiOutput: leaveUnstamped,
     restoreMidiOutput: leaveUnstamped,
     addNotes: leaveUnstamped,
