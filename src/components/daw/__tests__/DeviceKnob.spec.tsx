@@ -121,6 +121,16 @@ describe('DeviceKnob', () => {
         expect(screen.getByText('4.0:1')).not.toHaveClass('text-text-tertiary');
     });
 
+    it('says the spoken text in place of the printed value, which stays as it is', () => {
+        render(
+            <DeviceKnob size="panel" name="Ratio" valueText="4:1" spokenText="4.2:1" value={42} onChange={vi.fn()} />
+        );
+
+        expect(knob()).toHaveAttribute('aria-valuetext', '4.2:1');
+        expect(screen.getByText('4:1')).toBeInTheDocument();
+        expect(screen.queryByText('4.2:1')).not.toBeInTheDocument();
+    });
+
     it('draws the knob component it is given, with the parameter, the name and the value in words', () => {
         const rotaryKnob = vi.fn(({ paramId }: RotaryKnobProps) => <div data-testid="given-knob">{paramId}</div>);
         render(

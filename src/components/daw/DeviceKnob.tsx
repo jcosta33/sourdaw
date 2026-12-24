@@ -13,6 +13,8 @@ type DeviceKnobProps = ClosedProps<
     name: string;
     /** The value with its unit, shown under the name and said by the knob. */
     valueText: string;
+    /** Said in place of `valueText` when the printed value is rounded more coarsely than the knob steps. */
+    spokenText?: string;
     /** Draws the knob. A caller passes one that adds behaviour, such as MIDI learn. */
     rotaryKnob?: RotaryKnobComponent;
 };
@@ -26,6 +28,7 @@ const LINE_CLASS_NAME = 'whitespace-nowrap text-[11px] leading-[13px]';
 export const DeviceKnob = ({
     name,
     valueText,
+    spokenText,
     rotaryKnob: Knob = RotaryKnob,
     ...knobProps
 }: DeviceKnobProps): ReactElement => {
@@ -36,7 +39,7 @@ export const DeviceKnob = ({
 
     return (
         <div data-slot="device-knob" className="flex flex-col items-center">
-            <Knob {...knobProps} aria-label={name} aria-valuetext={valueText} />
+            <Knob {...knobProps} aria-label={name} aria-valuetext={spokenText ?? valueText} />
             <span aria-hidden="true" className={cn('mt-[7px] text-text-tertiary', LINE_CLASS_NAME, disabledFade)}>
                 {name}
             </span>
