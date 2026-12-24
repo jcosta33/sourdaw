@@ -646,8 +646,11 @@ describe('ClipView', () => {
         // The floor is the wrapper's width, which a wrapper that clipped its own overflow would not keep.
         const name = screen.getByTitle('Track track-1');
         expect(name).toHaveClass('truncate');
-        expect(name.parentElement).toHaveClass('w-24', 'shrink', 'basis-[max-content]', 'max-w-48');
+        expect(name.parentElement).toHaveClass('w-14', 'shrink', 'basis-[max-content]', 'max-w-48');
         expect(name.parentElement).not.toHaveClass('truncate');
+        // The clip keys give way long before the names do.
+        const switcher = screen.getByRole('button', { name: 'Clip A' }).closest('.w-41\\.25');
+        expect(switcher).toHaveClass('shrink-[9999]', 'basis-[max-content]');
         expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('data-size', 'xs');
     });
 

@@ -62,10 +62,11 @@ function revealFocusedClipKey(event: FocusEvent<HTMLDivElement>): void {
 type HeaderNameProps = { name: string; className: string; children: ReactNode };
 
 // The strip cuts long names short. The wrapper has no overflow of its own, so as a flex item with a width it never
-// shrinks below the smaller of that width and its name: a short name stays whole, a long one keeps that much.
+// shrinks below the smaller of that width and its name: a short name stays whole, a long one keeps that much. The
+// clip keys give way first, down to their own floor.
 function HeaderName({ name, className, children }: HeaderNameProps): ReactElement {
     return (
-        <div className="w-24 max-w-48 shrink basis-[max-content]">
+        <div className="w-14 max-w-48 shrink basis-[max-content]">
             <span className={cn('block truncate text-xs', className)} title={name}>
                 {children}
             </span>
@@ -270,8 +271,9 @@ export const ClipView = (): ReactElement => {
                 ) : null}
                 {selectedTrack.clips.length > 1 ? (
                     // As a flex item with a width, this never shrinks below the smaller of that width and its
-                    // keys: room for one key stays, and short key rows get no blank space.
-                    <div className="-my-1 -mr-0.75 ml-1 w-41.25 shrink basis-[max-content]">
+                    // keys: room for one key stays, and short key rows get no blank space. Its shrink factor is so much
+                    // larger than the names' that they lose less than a layout unit before it reaches that floor.
+                    <div className="-my-1 -mr-0.75 ml-1 w-41.25 shrink-[9999] basis-[max-content]">
                         {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
                         clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
                         meet a scrolled key get one pixel more. */}
