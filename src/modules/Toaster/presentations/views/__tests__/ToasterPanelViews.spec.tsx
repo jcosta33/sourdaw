@@ -175,6 +175,19 @@ describe('Toaster views', () => {
         expect(mocks.selectMorphSourcePattern).toHaveBeenLastCalledWith(DEVICE_ID, 'B1');
     });
 
+    it('opens the patterns from the name and selects the one chosen', async () => {
+        renderPanel();
+        addPatternB();
+        const trigger = screen.getByRole('button', { name: 'Choose pattern' });
+
+        fireEvent.keyDown(trigger, { key: 'Enter' });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pattern B1' }));
+        });
+
+        expect(mocks.selectMorphSourcePattern.mock.calls).toEqual([[DEVICE_ID, 'B1']]);
+    });
+
     it('keeps a long pattern name whole for a screen reader and in the morph target list', () => {
         const longName = 'Breakbeat with ghost notes';
         renderPanel();

@@ -26,6 +26,12 @@ export const PatternPicker = ({ panel }: { panel: ToasterPanelModel }): ReactEle
                 disabled={patterns.length < 2}
                 onPrevious={() => step(-1)}
                 onNext={() => step(1)}
+                choices={{
+                    label: 'Choose pattern',
+                    items: patterns,
+                    chosenId: activePatternId,
+                    onChoose: (id) => void panel.onSelectPattern(id),
+                }}
             />
         </div>
     );
