@@ -80,6 +80,10 @@ const TRANSPORT_LATCHES = [
     { size: 'transport-play', label: 'Play' },
     { size: 'transport-toggle', label: 'Loop' },
 ] as const;
+const LATCH_ROWS = [
+    { row: 'Latch sizes', sizes: LATCH_SIZES },
+    { row: 'Transport latches', sizes: TRANSPORT_LATCHES },
+];
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
 const LIT_LATCHES = [
     { variant: 'solo', label: 'S', name: 'Latched solo' },
@@ -381,20 +385,15 @@ function LatchGallery(): ReactElement {
                     </LatchButton>
                 ))}
             </div>
-            <div role="group" aria-label="Latch sizes" className="flex items-center gap-2">
-                {LATCH_SIZES.map(({ size, label }) => (
-                    <LatchButton key={size} size={size} title={`size ${size}`}>
-                        {label}
-                    </LatchButton>
-                ))}
-            </div>
-            <div role="group" aria-label="Transport latches" className="flex items-center gap-2">
-                {TRANSPORT_LATCHES.map(({ size, label }) => (
-                    <LatchButton key={size} size={size} title={`size ${size}`}>
-                        {label}
-                    </LatchButton>
-                ))}
-            </div>
+            {LATCH_ROWS.map(({ row, sizes }) => (
+                <div key={row} role="group" aria-label={row} className="flex items-center gap-2">
+                    {sizes.map(({ size, label }) => (
+                        <LatchButton key={size} size={size} title={`size ${size}`}>
+                            {label}
+                        </LatchButton>
+                    ))}
+                </div>
+            ))}
             {LATCH_VARIANTS.map((variant) => (
                 <div key={variant} className="flex items-center gap-2">
                     <LatchButton variant={variant}>{variant}</LatchButton>
