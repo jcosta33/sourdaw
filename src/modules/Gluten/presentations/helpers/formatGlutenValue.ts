@@ -2,6 +2,16 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 
 import { TOPOLOGY_META } from './glutenTypeAndStyle';
 
+function formatMilliseconds(value: number): string {
+    if (value < 1) {
+        return `${(value * 1000).toFixed(0)} µs`;
+    }
+    if (value >= 1000) {
+        return `${(value / 1000).toFixed(2)} s`;
+    }
+    return `${value.toFixed(0)} ms`;
+}
+
 export function formatValue(value: number, unit?: string): string {
     if (!unit) {
         return `${value.toFixed(2)}`;
@@ -27,13 +37,7 @@ export function formatValue(value: number, unit?: string): string {
     }
 
     if (unit === 'ms') {
-        if (value < 1) {
-            return `${(value * 1000).toFixed(0)} µs`;
-        }
-        if (value >= 1000) {
-            return `${(value / 1000).toFixed(2)} s`;
-        }
-        return `${value.toFixed(0)} ms`;
+        return formatMilliseconds(value);
     }
 
     if (unit === 'Hz') {
