@@ -138,6 +138,10 @@ function selectPresetRow(name: string): HTMLElement {
     return preset;
 }
 
+function openPresets(): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+}
+
 function expectPatchName(name: string): void {
     expect(screen.getByLabelText('Current preset')).toHaveTextContent(name);
 }
@@ -275,7 +279,7 @@ describe('Gluten complete editor through the real project action', () => {
         expect(ratio).toHaveAttribute('aria-valuenow', '3');
         expect(attack).toHaveAttribute('aria-valuenow', '10');
         expect(knee).toHaveAttribute('aria-valuenow', '6');
-        openSection('Presets');
+        openPresets();
         const preset = selectPresetRow('Gentle Glue');
 
         await waitFor(() => expectPatchName('Gentle Glue'));
@@ -332,6 +336,27 @@ describe('Gluten complete editor through the real project action', () => {
         expectRuntimePreset(GENTLE_GLUE_PARAMETERS);
     });
 
+    it('moves two presets on two quick presses of Next preset, each its own undo step', async () => {
+        render(<GlutenPanel deviceId="a" />);
+        const before = structuredClone(rawTrack());
+        const next = screen.getByRole('button', { name: 'Next preset' });
+
+        fireEvent.click(next);
+        fireEvent.click(next);
+
+        await waitFor(() => expectPatchName('Gentle Glue'));
+        expect(rawTrack().devices[0]!.parameterValues).toEqual(GENTLE_GLUE_PARAMETERS);
+        expect(undoHistoryStore.value?.past).toMatchObject([{ label: 'Load Bus Glue' }, { label: 'Load Gentle Glue' }]);
+        expect(undoHistoryStore.value?.past).toHaveLength(2);
+        expect(notify).not.toHaveBeenCalled();
+
+        await act(() => undo());
+        // Bus Glue carries the initial patch's numbers.
+        expect(rawTrack().devices[0]!.parameterValues).toEqual(INIT_PARAMETERS);
+        await act(() => undo());
+        expect(rawTrack()).toEqual(before);
+    });
+
     it('marks an equal explicit Bus Glue pick without changing project history', async () => {
         const project = trackStore.value!;
         const track = project.tracks[0]!;
@@ -341,7 +366,7 @@ describe('Gluten complete editor through the real project action', () => {
         const before = structuredClone(rawTrack());
         render(<GlutenPanel deviceId="a" />);
         expectPatchName('Init');
-        openSection('Presets');
+        openPresets();
         const preset = selectPresetRow('Bus Glue');
         await waitFor(() => expectPatchName('Bus Glue'));
         expect(rawTrack()).toEqual(before);
@@ -356,7 +381,7 @@ describe('Gluten complete editor through the real project action', () => {
         flushAutomergeStorageWrites();
         const before = structuredClone(rawTrack());
         render(<GlutenPanel deviceId="a" />);
-        openSection('Presets');
+        openPresets();
         await act(async () => {
             selectPresetRow('Gentle Glue');
         });
@@ -520,7 +545,7 @@ describe('Gluten complete editor through the real project action', () => {
             expectPatchName('Init');
         }
 
-        openSection('Presets');
+        openPresets();
         expect(screen.getByRole('searchbox', { name: 'Search Gluten presets' })).toBeVisible();
         expect(screen.getByRole('button', { name: /Bus Glue/ })).toBeVisible();
         expect(primary.getByRole('slider', { name: 'Threshold' })).toBe(threshold);
@@ -550,9 +575,12 @@ describe('Gluten complete editor through the real project action', () => {
         fireEvent.click(sections.getByRole('button', { name: 'Sidechain' }));
         expect(editor.getByRole('slider', { name: 'SC HPF' })).toBeVisible();
         expect(editor.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
-        fireEvent.click(sections.getByRole('button', { name: 'Presets' }));
-        fireEvent.change(editor.getByLabelText('Search Gluten presets'), { target: { value: 'Gentle' } });
-        expect(editor.getByRole('button', { name: /Gentle Glue/ })).toBeVisible();
+        fireEvent.click(editor.getByRole('button', { name: 'Presets' }));
+        const list = within(screen.getByRole('dialog', { name: 'Gluten presets' }));
+        fireEvent.change(list.getByLabelText('Search Gluten presets'), { target: { value: 'Gentle' } });
+        expect(list.getByRole('button', { name: /Gentle Glue/ })).toBeVisible();
+        expect(screen.getAllByRole('searchbox')).toHaveLength(1);
+        expect(peer.getByRole('button', { name: 'Presets' })).toHaveAttribute('aria-expanded', 'false');
         expect(peer.getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
         expect(peer.queryByLabelText('Search Gluten presets')).toBeNull();
         expect(peer.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-43');

@@ -1,13 +1,13 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 
+import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
+import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginInsetCard } from '#/components/daw/DawPluginInsetCard';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
-import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
-import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -33,13 +33,13 @@ import { glutenStore, getGlutenState, type GlutenState } from '../../stores/glut
 import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
 import { loadGlutenPatchWithAudio } from '../../useCases/glutenParamBridge/loadGlutenPatchWithAudio';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
-import { GLUTEN_PRESETS } from '../../useCases/glutenPresets';
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
-import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPreset';
+import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
+import { ControlCard } from '../components/ControlCard';
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GrHistory } from '../components/GrHistory';
 import { GrMeter } from '../components/GrMeter';
-import { describePreset, formatValue } from '../helpers/formatGlutenValue';
+import { formatValue } from '../helpers/formatGlutenValue';
 import {
     clampToRange,
     glutenAttackRange,
@@ -51,10 +51,10 @@ import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } fro
 import { buildStylePatch, STYLE_META, STYLES, TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 import { useGlutenMeters } from '../hooks/useGlutenMeters';
 
-const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced', 'Presets'] as const;
-type GlutenSection = (typeof SECTIONS)[number];
+import { GlutenPresetMenu } from './GlutenPresetMenu';
 
-const CATEGORIES = ['all', ...new Set(GLUTEN_PRESETS.map((preset) => preset.category))];
+const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced'] as const;
+type GlutenSection = (typeof SECTIONS)[number];
 
 const LensBar = ({
     label,
@@ -77,26 +77,6 @@ const LensBar = ({
             />
         </div>
     </Stack>
-);
-
-const ControlCard = ({
-    title,
-    detail,
-    children,
-}: {
-    title: string;
-    detail?: string | null;
-    children: ReactNode;
-}): ReactElement => (
-    <DawPluginSectionCard
-        aria-label={title}
-        className="gluten-window min-w-0"
-        title={title}
-        titleClassName="text-[var(--color-accent-lavender)]/68"
-    >
-        {detail ? <p className="wrap-anywhere text-compact leading-snug text-muted-foreground">{detail}</p> : null}
-        {children}
-    </DawPluginSectionCard>
 );
 
 /**
@@ -216,8 +196,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const sectionId = useId();
     const workspaceRef = useRef<HTMLElement>(null);
     const sectionRef = useRef<HTMLElement>(null);
-    const [search, setSearch] = useState('');
-    const [category, setCategory] = useState('all');
 
     const projectDevice = trackState.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     const projectParameterValues = projectDevice?.parameterValues;
@@ -234,14 +212,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
 
     const { patch } = state;
     const currentPatch = patch;
-
-    const searchTerm = search.trim().toLowerCase();
-    const filteredPresets = GLUTEN_PRESETS.filter((preset) => {
-        const matchesCategory = category === 'all' ? true : preset.category === category;
-        const matchesSearch =
-            searchTerm.length === 0 ? true : `${preset.name} ${preset.category}`.toLowerCase().includes(searchTerm);
-        return matchesCategory && matchesSearch;
-    });
 
     const topologyMeta = TOPOLOGY_META[currentPatch.topology];
     const accentColor = topologyMeta.color;
@@ -945,74 +915,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 </Grid>
             );
             break;
-        case 'Presets':
-            sectionContent = (
-                <ControlCard title="Factory presets">
-                    <Row wrap gap={2}>
-                        <DawSearchInput
-                            value={search}
-                            onChange={setSearch}
-                            placeholder="Search presets"
-                            aria-label="Search Gluten presets"
-                            className="w-auto flex-1"
-                        />
-                        <DawPluginLed tone="lavender">{filteredPresets.length} ready</DawPluginLed>
-                    </Row>
-                    <Row role="group" aria-label="Preset categories" wrap gap={1.5}>
-                        {CATEGORIES.map((entry) => (
-                            <DawPluginChip
-                                key={entry}
-                                active={category === entry}
-                                tone="lavender"
-                                size="sm"
-                                onClick={() => setCategory(entry)}
-                            >
-                                {entry === 'all' ? 'All' : entry}
-                            </DawPluginChip>
-                        ))}
-                    </Row>
-                    {filteredPresets.length > 0 ? (
-                        <Grid gap={2} className="@[32rem]:grid-cols-2 @[48rem]:grid-cols-3 @[64rem]:grid-cols-4">
-                            {filteredPresets.map((preset) => {
-                                const active = preset.patch.name === patch.name;
-                                return (
-                                    <Stack
-                                        key={preset.id}
-                                        as="button"
-                                        type="button"
-                                        align="start"
-                                        gap={0.5}
-                                        aria-pressed={active}
-                                        className={
-                                            active
-                                                ? 'gluten-window min-w-0 border-[var(--color-accent-lavender)]/60 px-3 py-2 text-left'
-                                                : 'gluten-window min-w-0 px-3 py-2 text-left hover:border-border-active'
-                                        }
-                                        onClick={() => {
-                                            void selectGlutenFactoryPreset(deviceId, preset.id);
-                                        }}
-                                    >
-                                        <Row justify="between" align="baseline" wrap gap={1} className="w-full">
-                                            <span className="min-w-0 wrap-anywhere text-compact font-medium text-foreground">
-                                                {preset.name}
-                                            </span>
-                                            <span className="text-micro uppercase tracking-wide text-muted-foreground">
-                                                {preset.category}
-                                            </span>
-                                        </Row>
-                                        <span className="wrap-anywhere text-dense text-muted-foreground">
-                                            {describePreset(preset.patch)}
-                                        </span>
-                                    </Stack>
-                                );
-                            })}
-                        </Grid>
-                    ) : (
-                        <p className="text-compact text-muted-foreground">No presets match your search.</p>
-                    )}
-                </ControlCard>
-            );
-            break;
         default: {
             const unhandledSection: never = section;
             throw new Error(`Unknown Gluten section: ${String(unhandledSection)}`);
@@ -1020,34 +922,47 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     }
 
     return (
-        <div className="gluten-faceplate @container grid h-full min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] rounded-[26px]">
-            <Row as="header" wrap justify="between" gap={2} className="border-b border-border-soft px-3 py-2">
-                <output
-                    className="min-w-0 wrap-anywhere text-dense font-semibold text-foreground"
-                    aria-label="Current preset"
-                >
-                    {patch.name}
-                </output>
-                <Row
-                    role="group"
-                    aria-label="Gluten editor sections"
-                    wrap
-                    gap={1}
-                    className="flex-auto basis-56 @[30rem]:justify-end"
-                >
-                    {SECTIONS.map((name) => (
-                        <DawPluginChip
-                            key={name}
-                            tone="lavender"
-                            caps={false}
-                            active={section === name}
-                            aria-controls={sectionId}
-                            onClick={() => selectSection(name)}
-                        >
-                            {name}
-                        </DawPluginChip>
-                    ))}
-                </Row>
+        <div className="gluten-faceplate @container flex h-full min-h-0 min-w-0 flex-col rounded-[26px]">
+            <DevicePanelHeaderSlots
+                preset={
+                    <>
+                        {/* The slot draws the name; the group gives it one to be read by. */}
+                        <div role="group" aria-label="Current preset" className="flex">
+                            <DevicePresetSlot
+                                name={patch.name}
+                                previousLabel="Previous preset"
+                                nextLabel="Next preset"
+                                onPrevious={() => {
+                                    void stepGlutenFactoryPreset(deviceId, -1);
+                                }}
+                                onNext={() => {
+                                    void stepGlutenFactoryPreset(deviceId, 1);
+                                }}
+                            />
+                        </div>
+                        <GlutenPresetMenu deviceId={deviceId} presetName={patch.name} />
+                    </>
+                }
+            />
+            <Row
+                role="group"
+                aria-label="Gluten editor sections"
+                wrap
+                gap={1}
+                className="border-b border-border-soft px-3 py-2"
+            >
+                {SECTIONS.map((name) => (
+                    <DawPluginChip
+                        key={name}
+                        tone="lavender"
+                        caps={false}
+                        active={section === name}
+                        aria-controls={sectionId}
+                        onClick={() => selectSection(name)}
+                    >
+                        {name}
+                    </DawPluginChip>
+                ))}
             </Row>
             <Stack
                 as="section"
@@ -1055,7 +970,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 aria-label="Gluten workspace"
                 tabIndex={0}
                 gap={3}
-                className="min-w-0 overflow-y-auto overscroll-contain p-3"
+                className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-3"
             >
                 <Grid
                     as="section"

@@ -1,0 +1,46 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { ActiveDeviceEditor } from '../deviceEditors';
+
+function openWindow(): { onClose: () => void; window: ReturnType<typeof within> } {
+    const onClose = vi.fn<() => void>();
+    render(<ActiveDeviceEditor panel={{ kind: 'gluten', deviceId: 'gluten-window-device' }} onClose={onClose} />);
+    return { onClose, window: within(screen.getByRole('dialog', { name: 'Gluten' })) };
+}
+
+const pressEscape = (): void => {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape', code: 'Escape' });
+};
+
+describe('the Gluten device window', () => {
+    it('draws the preset slot and the Presets key in its title row', () => {
+        const { window } = openWindow();
+
+        const presetSlot = within(window.getByTestId('floating-device-panel-preset-scroller'));
+        expect(presetSlot.getByRole('button', { name: 'Previous preset' })).toBeVisible();
+        expect(presetSlot.getByRole('group', { name: 'Current preset' })).toHaveTextContent('Init');
+        expect(presetSlot.getByRole('button', { name: 'Next preset' })).toBeVisible();
+        expect(presetSlot.getByRole('button', { name: 'Presets' })).toBeVisible();
+    });
+
+    it('takes focus into the preset list and gives it back, closing the list before the window', async () => {
+        const { onClose, window } = openWindow();
+        const presets = window.getByRole('button', { name: 'Presets' });
+        presets.focus();
+
+        fireEvent.click(presets);
+        const search = screen.getByRole('searchbox', { name: 'Search Gluten presets' });
+        await waitFor(() => expect(search).toHaveFocus());
+
+        pressEscape();
+
+        await waitFor(() => expect(presets).toHaveFocus());
+        expect(screen.queryByRole('searchbox', { name: 'Search Gluten presets' })).toBeNull();
+        expect(onClose).not.toHaveBeenCalled();
+
+        pressEscape();
+
+        expect(onClose).toHaveBeenCalledOnce();
+    });
+});
