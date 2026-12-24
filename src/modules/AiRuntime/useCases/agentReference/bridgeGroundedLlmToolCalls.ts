@@ -228,12 +228,14 @@ import { refusesCreativeWholePromptScope } from './refusesCreativeWholePromptSco
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
 import { retainsCourtesyLevelContinuation } from './retainsCourtesyLevelContinuation';
-import {
+import { vcaTargetPromptScope } from './vcaTargetPromptScope';
+
+const {
     collectNamedProjectTracks,
     getUnassignTrackVcaTargetPrompt,
     isTrackVcaUnassignTarget,
     stripProtectedVcaClausesFromTargetPrompt,
-} from './vcaTargetPromptScope';
+} = vcaTargetPromptScope;
 
 type BridgeGroundedLlmToolCallsInput = {
     calls: readonly ToolCallResult[];

@@ -6,7 +6,7 @@ import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { type ActionPromptScope } from './groundingStrategies/promptScope';
 import { readExplicitProtections } from './readExplicitProtections';
 
-export function collectNamedProjectTracks(
+function collectNamedProjectTracks(
     text: string,
     tracks: readonly { id: string; name: string }[]
 ): readonly string[] {
@@ -33,7 +33,7 @@ export function collectNamedProjectTracks(
         .map(({ id }) => id);
 }
 
-export function isTrackVcaUnassignTarget(
+function isTrackVcaUnassignTarget(
     callName: string,
     targetRule: { argument: string },
     groundedArguments: Readonly<Record<string, unknown>>
@@ -41,7 +41,7 @@ export function isTrackVcaUnassignTarget(
     return callName === 'setTrackVca' && targetRule.argument === 'trackId' && groundedArguments.vcaTrackId === null;
 }
 
-export function getUnassignTrackVcaTargetPrompt(actionScope: ActionPromptScope): string {
+function getUnassignTrackVcaTargetPrompt(actionScope: ActionPromptScope): string {
     const fromSeparator = /\bfrom\b/iu.exec(actionScope.masked);
     if (!fromSeparator) {
         return actionScope.text;
@@ -54,7 +54,7 @@ export function getUnassignTrackVcaTargetPrompt(actionScope: ActionPromptScope):
     return hasLeftTargetEvidence ? actionScope.text.slice(0, fromSeparator.index).trim() : actionScope.text;
 }
 
-export function stripProtectedVcaClausesFromTargetPrompt(targetPrompt: string, context: ProjectContext): string {
+function stripProtectedVcaClausesFromTargetPrompt(targetPrompt: string, context: ProjectContext): string {
     const vcaTracks = context.tracks.filter((track) => track.kind === 'vca');
     if (vcaTracks.length === 0) {
         return targetPrompt;
@@ -72,3 +72,10 @@ export function stripProtectedVcaClausesFromTargetPrompt(targetPrompt: string, c
         targetPrompt
     );
 }
+
+export const vcaTargetPromptScope = {
+    collectNamedProjectTracks,
+    getUnassignTrackVcaTargetPrompt,
+    isTrackVcaUnassignTarget,
+    stripProtectedVcaClausesFromTargetPrompt,
+} as const;
