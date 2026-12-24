@@ -790,6 +790,32 @@
         color: HighlightText;
         text-decoration: underline 2px;
     }
+
+    .toaster-strip-name[aria-pressed='true']:focus-visible {
+        outline-color: HighlightText;
+    }
+
+    /* A mute or solo key has a border here, 3px at its foot when on or held down, and the area to hit is
+     * measured from inside it: each offset grows by the border's width. */
+    .toaster-strip-key::after {
+        top: -4px;
+        bottom: -4px;
+    }
+
+    .toaster-strip-key[aria-pressed='true']::after,
+    .toaster-strip-key:active::after {
+        bottom: -6px;
+    }
+
+    .toaster-strip-key[data-strip-key='mute']::after {
+        left: -5px;
+        right: -2px;
+    }
+
+    .toaster-strip-key[data-strip-key='solo']::after {
+        left: -2px;
+        right: -5px;
+    }
 }
 
 /* The seam of a face level with its sheet, over whatever fill it has. */

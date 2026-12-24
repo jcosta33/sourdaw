@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+
 import { type PadState } from '../../../models/ToasterKit';
 import { PadMixer } from '../PadMixer';
 
@@ -263,5 +265,139 @@ describe('dragging a Toaster mixer fader', () => {
         fireEvent.pointerMove(document, { clientY: 160 });
 
         expect(onPadParam.mock.calls).toEqual([[1, 'volume', 0.75]]);
+    });
+});
+
+describe('the keyboard on a Toaster mixer fader', () => {
+    function mount(volume: number) {
+        const onPadParam = vi.fn();
+        render(<PadMixer pads={[makePad(0, { volume })]} onPadParam={onPadParam} />);
+        return { onPadParam, fader: screen.getByRole('slider', { name: 'P0 volume' }) };
+    }
+
+    it.each(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])(
+        'leaves %s with Cmd, Ctrl or Alt held to the app',
+        (key) => {
+            const { onPadParam, fader } = mount(0.5);
+
+            const untouched = [{ metaKey: true }, { ctrlKey: true }, { altKey: true }].map((held) =>
+                fireEvent.keyDown(fader, { key, ...held })
+            );
+
+            // `fireEvent` answers false when the default was prevented.
+            expect(untouched).toEqual([true, true, true]);
+            expect(onPadParam).not.toHaveBeenCalled();
+        }
+    );
+
+    it.each([
+        ['ArrowUp', 0.6],
+        ['ArrowDown', 0.4],
+    ])('steps by a tenth on %s with Shift held', (key, volume) => {
+        const { onPadParam, fader } = mount(0.5);
+
+        fireEvent.keyDown(fader, { key, shiftKey: true });
+
+        expect(onPadParam.mock.calls).toEqual([[0, 'volume', volume]]);
+    });
+});
+
+describe('the readings of a Toaster mixer strip', () => {
+    it('reads the volume to assistive technology as a percentage', () => {
+        render(<PadMixer pads={[makePad(0, { volume: 0.84 })]} onPadParam={vi.fn()} />);
+
+        expect(screen.getByRole('slider', { name: 'P0 volume' })).toHaveAttribute('aria-valuetext', '84%');
+    });
+
+    it('rounds a volume between two percents to the nearer one', () => {
+        const { container } = render(<PadMixer pads={[makePad(0, { volume: 0.846 })]} onPadParam={vi.fn()} />);
+
+        expect(container.querySelector('[data-strip-volume]')).toHaveTextContent(/^85$/u);
+        expect(screen.getByRole('slider', { name: 'P0 volume' })).toHaveAttribute('aria-valuenow', '85');
+    });
+
+    it.each([
+        [-0.006, 'L1'],
+        [-0.004, 'C'],
+        [0.004, 'C'],
+        [0.006, 'R1'],
+    ])('rounds a pan near the centre: %s reads %s', (pan, reading) => {
+        const { container } = render(<PadMixer pads={[makePad(0, { pan })]} onPadParam={vi.fn()} />);
+
+        expect(container.querySelector('[data-strip-pan]')).toHaveTextContent(`Pan ${reading}`);
+    });
+});
+
+describe('the chosen Toaster mixer strip name', () => {
+    function classesOfNames(onSelectPad?: (padIndex: number) => void): [string[], string[]] {
+        const { container } = render(
+            <PadMixer
+                pads={[makePad(0), makePad(1)]}
+                selectedIndex={0}
+                onPadParam={vi.fn()}
+                onSelectPad={onSelectPad}
+            />
+        );
+        const [chosen = [], other = []] = [...container.querySelectorAll('[data-strip-name]')].map((name) =>
+            (name.getAttribute('class') ?? '').split(' ')
+        );
+        return [chosen, other];
+    }
+
+    // The mark of the chosen row in the Pattern view: a fill and a heavier weight, so not colour alone.
+    it.each([
+        ['as a button', vi.fn()],
+        ['as plain text', undefined],
+    ])('carries the chosen row mark and the other does not, %s', (_how, onSelectPad) => {
+        const [chosen, other] = classesOfNames(onSelectPad);
+
+        expect(chosen).toEqual(expect.arrayContaining(['bg-choice-fill', 'font-[450]', 'text-choice']));
+        expect(other).toContain('text-text-tertiary');
+        expect(other).not.toContain('bg-choice-fill');
+        expect(other).not.toContain('font-[450]');
+        expect(chosen.join(' ')).not.toMatch(/underline|pad-text/u);
+    });
+
+    it('keeps the same box chosen or not: 2px of fill above the text and 1px at each side', () => {
+        const [chosen, other] = classesOfNames(vi.fn());
+
+        const box = ['-mt-0.5', 'h-[42px]', 'pt-0.5', 'w-[calc(100%-2px)]', 'px-px', 'rounded-micro'];
+        expect(chosen).toEqual(expect.arrayContaining(box));
+        expect(other).toEqual(expect.arrayContaining(box));
+    });
+});
+
+/** What forced colours set on the `::after` of this key, a later rule over an earlier one. */
+function forcedHitArea(key: Element): Map<string, string> {
+    const rules = stylesheetRules().filter(
+        ({ selector, conditional }) =>
+            conditional.join(' ').includes('forced-colors') &&
+            selector.includes('.toaster-strip-key') &&
+            key.matches(selector.replaceAll('::after', ''))
+    );
+    return new Map(rules.flatMap((rule) => rule.declarations).map(({ property, value }) => [property, value]));
+}
+
+describe('Toaster mixer mute and solo under forced colours', () => {
+    // Forced colours give a key a border, 3px at its foot when it is on, and the click area is measured
+    // from inside that border. The key is 19 by 18, and 2px part M from S.
+    it.each([
+        ['off', false, 1],
+        ['on', true, 3],
+    ])('are 24 by 24 to hit and apart from each other, %s', (_state, latched, foot) => {
+        render(<PadMixer pads={[makePad(0, { muted: latched, soloed: latched })]} onPadParam={vi.fn()} />);
+        const reach = (name: string) => {
+            const offsets = forcedHitArea(screen.getByRole('button', { name }));
+            const out = (side: string, border: number) => -Number.parseInt(offsets.get(side) ?? '', 10) - border;
+            return { left: out('left', 1), right: out('right', 1), top: out('top', 1), bottom: out('bottom', foot) };
+        };
+
+        const mute = reach('Mute P0');
+        const solo = reach('Solo P0');
+
+        for (const key of [mute, solo]) {
+            expect([19 + key.left + key.right, 18 + key.top + key.bottom]).toEqual([24, 24]);
+        }
+        expect(mute.right + solo.left).toBe(2);
     });
 });

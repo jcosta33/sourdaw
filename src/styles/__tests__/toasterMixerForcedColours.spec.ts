@@ -4,7 +4,10 @@ import { stylesheetRules } from '../testing/mainStylesheetRules';
 
 function forced(selector: string): Map<string, string> {
     const declarations = stylesheetRules()
-        .filter((rule) => rule.selector === selector && rule.conditional.join(' ').includes('forced-colors'))
+        .filter(
+            (rule) =>
+                rule.selector.split(/,\s*/u).includes(selector) && rule.conditional.join(' ').includes('forced-colors')
+        )
         .flatMap((rule) => rule.declarations);
     return new Map(declarations.map(({ property, value }) => [property, value]));
 }
@@ -35,6 +38,17 @@ describe('the Toaster mixer under forced colours', () => {
         expect(chosen.get('background')).toBe('Highlight');
         expect(chosen.get('color')).toBe('HighlightText');
         expect(chosen.get('text-decoration')).toBe('underline 2px');
+    });
+
+    it('rings a focused chosen name in the text colour of its fill', () => {
+        expect(forced(".toaster-strip-name[aria-pressed='true']:focus-visible").get('outline-color')).toBe(
+            'HighlightText'
+        );
+    });
+
+    // A key held down takes the thicker foot before it latches, and a click that lands there must still count.
+    it('keeps the click area of a mute or solo key held down', () => {
+        expect(forced('.toaster-strip-key:active::after').get('bottom')).toBe('-6px');
     });
 });
 

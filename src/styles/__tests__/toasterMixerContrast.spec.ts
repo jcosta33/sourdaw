@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
@@ -7,6 +10,12 @@ import { contrastRatio, mix, mixInOklab, readThemeToken, THEMES, type Theme } fr
 
 const CAP = '.toaster-fader-cap';
 const MUTED_CAP = '.toaster-fader-cap[data-muted]';
+// Read from the fader's source: a spec out here may not import a module's internals.
+const FADER_CAP_HEIGHT = Number(
+    /FADER_CAP_HEIGHT = (\d+);/u.exec(
+        readFileSync(resolve(process.cwd(), 'src/modules/Toaster/presentations/components/faderTravel.ts'), 'utf8')
+    )?.[1]
+);
 // The cap is 20px high and its line 1.5px in the middle: the shades from a pixel above it to a pixel below.
 const BESIDE_THE_LINE = [8.25, 9.2, 10, 10.8, 11.75];
 
@@ -41,7 +50,7 @@ function capShade(theme: Theme, at: number): string {
         [0, mixerColour(theme, '--mixer-cap-top')],
         [9.2, mixerColour(theme, '--mixer-cap-upper')],
         [10.8, mixerColour(theme, '--mixer-cap-lower')],
-        [20, mixerColour(theme, '--mixer-cap-foot')],
+        [FADER_CAP_HEIGHT, mixerColour(theme, '--mixer-cap-foot')],
     ];
     const after = stops.findIndex(([position], index) => index > 0 && position >= at);
     const [lowerAt, lower] = stops[after - 1] ?? [0, ''];
@@ -79,12 +88,13 @@ describe.each(THEMES)('%s Toaster mixer contrast', (theme) => {
 
     it('keeps every strip name at 4.5:1 or better on the well, chosen or not', () => {
         const floor = readThemeToken(theme, '--color-recess-floor');
-        const share = Number.parseInt(readThemeToken(theme, '--pad-text-share'), 10) / 100;
-        const chosen = PAD_COLORS.map((pad) =>
-            mixInOklab(padLine(theme, pad), readThemeToken(theme, '--pad-line-ink'), share)
-        );
-        const names = [...chosen, readThemeToken(theme, '--color-text-tertiary')];
+        // The chosen name lies on the choice fill, a tint over the well.
+        const tint = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill'));
+        const [, red, green, blue, alpha] = tint ?? [];
+        const ink = `#${[red, green, blue].map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')}`;
+        const chosen = contrastRatio(readThemeToken(theme, '--color-choice'), mix(ink, floor, Number(alpha)));
+        const other = contrastRatio(readThemeToken(theme, '--color-text-tertiary'), floor);
 
-        expect(Math.min(...names.map((name) => contrastRatio(name, floor)))).toBeGreaterThanOrEqual(4.5);
+        expect(Math.min(chosen, other)).toBeGreaterThanOrEqual(4.5);
     });
 });
