@@ -252,7 +252,7 @@ function renderPanelWithTopology(topology: GlutenTopology): void {
         [DEVICE_ID]: { patch: { ...DEFAULT_PATCH, topology }, uiLevel: 5 },
     };
     render(<GlutenPanel deviceId={DEVICE_ID} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
     expect(screen.getByRole('region', { name: 'Character' })).toBeVisible();
 }
 

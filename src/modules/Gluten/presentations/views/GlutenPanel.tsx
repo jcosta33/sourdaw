@@ -8,6 +8,7 @@ import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
+import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -181,6 +182,22 @@ const Knob = ({
     </Stack>
 );
 
+/** Brings the chosen section back into the workspace's view. Dynamics keeps the overview above it in view too. */
+function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
+    if (!workspace || !task) {
+        return;
+    }
+    if (section === 'Dynamics') {
+        workspace.scrollTop = 0;
+        return;
+    }
+    const viewport = workspace.getBoundingClientRect();
+    const sectionTop = task.getBoundingClientRect().top;
+    if (sectionTop < viewport.top || sectionTop > viewport.bottom - 48) {
+        workspace.scrollTop += sectionTop - viewport.top;
+    }
+}
+
 const defaultGlutenInstances: Record<string, GlutenState> = {};
 const defaultTrackState = { tracks: [], selectedTrackId: null, ghostClips: [] };
 
@@ -194,9 +211,10 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     // and a tick on another open panel leaves this one untouched.
     const { grDb, inputDb, outputDb, crest, phaseCorr, latency } = useGlutenMeters(deviceId);
     const [section, setSection] = useState<GlutenSection>('Dynamics');
-    const sectionId = useId();
+    const tabIdPrefix = useId();
+    const panelId = useId();
     const workspaceRef = useRef<HTMLElement>(null);
-    const sectionRef = useRef<HTMLElement>(null);
+    const sectionRef = useRef<HTMLDivElement>(null);
 
     const projectDevice = trackState.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     const projectParameterValues = projectDevice?.parameterValues;
@@ -307,24 +325,16 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         );
     }
 
+    // Revealed after the chosen section has rendered, so its place in the workspace is the new one.
+    useEffect(() => {
+        revealSection(workspaceRef.current, sectionRef.current, section);
+    }, [section]);
+
     function selectSection(next: GlutenSection): void {
+        if (next === section) {
+            revealSection(workspaceRef.current, sectionRef.current, section);
+        }
         setSection(next);
-        const workspace = workspaceRef.current;
-        const task = sectionRef.current;
-        if (!workspace || !task) {
-            return;
-        }
-
-        if (next === 'Dynamics') {
-            workspace.scrollTop = 0;
-            return;
-        }
-
-        const viewport = workspace.getBoundingClientRect();
-        const sectionTop = task.getBoundingClientRect().top;
-        if (sectionTop < viewport.top || sectionTop > viewport.bottom - 48) {
-            workspace.scrollTop += sectionTop - viewport.top;
-        }
     }
 
     let sectionContent: ReactElement;
@@ -943,26 +953,16 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     </>
                 }
             />
-            <Row
-                role="group"
-                aria-label="Gluten editor sections"
-                wrap
-                gap={1}
-                className="border-b border-border-soft px-3 py-2"
-            >
-                {SECTIONS.map((name) => (
-                    <DawPluginChip
-                        key={name}
-                        tone="lavender"
-                        caps={false}
-                        active={section === name}
-                        aria-controls={sectionId}
-                        onClick={() => selectSection(name)}
-                    >
-                        {name}
-                    </DawPluginChip>
-                ))}
-            </Row>
+            <DawTabStrip
+                size="panel"
+                label="Gluten editor sections"
+                idPrefix={tabIdPrefix}
+                items={SECTIONS.map((name) => ({ id: name, label: name }))}
+                activeId={section}
+                onChange={selectSection}
+                panelId={panelId}
+                className="shrink-0"
+            />
             <Stack
                 as="section"
                 ref={workspaceRef}
@@ -1200,9 +1200,15 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         </DawPluginInsetCard>
                     </ControlCard>
                 </Grid>
-                <section id={sectionId} ref={sectionRef} aria-label={section} className="shrink-0">
+                <div
+                    ref={sectionRef}
+                    id={panelId}
+                    role="tabpanel"
+                    aria-labelledby={getDawTabId(tabIdPrefix, section)}
+                    className="shrink-0"
+                >
                     {sectionContent}
-                </section>
+                </div>
             </Stack>
         </div>
     );

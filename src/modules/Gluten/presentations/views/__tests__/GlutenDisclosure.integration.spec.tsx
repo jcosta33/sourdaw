@@ -147,10 +147,10 @@ function expectPatchName(name: string): void {
 }
 
 function openSection(name: string): void {
-    const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
-    const choice = sections.getByRole('button', { name });
+    const sections = within(screen.getByRole('tablist', { name: 'Gluten editor sections' }));
+    const choice = sections.getByRole('tab', { name });
     fireEvent.click(choice);
-    expect(choice).toHaveAttribute('aria-pressed', 'true');
+    expect(choice).toHaveAttribute('aria-selected', 'true');
 }
 
 const SECTION_CONTROLS = [
@@ -529,7 +529,7 @@ describe('Gluten complete editor through the real project action', () => {
 
         for (const { name, sliders, buttons } of SECTION_CONTROLS) {
             openSection(name);
-            const task = within(screen.getByRole('region', { name }));
+            const task = within(screen.getByRole('tabpanel', { name }));
             for (const slider of sliders) {
                 expect(task.getByRole('slider', { name: slider })).toBeVisible();
             }
@@ -574,8 +574,8 @@ describe('Gluten complete editor through the real project action', () => {
         expect(before.devices[0]?.deviceState).toBeUndefined();
         expect(editor.getByRole('slider', { name: 'Attack' })).toBeVisible();
 
-        const sections = within(editor.getByRole('group', { name: 'Gluten editor sections' }));
-        fireEvent.click(sections.getByRole('button', { name: 'Sidechain' }));
+        const sections = within(editor.getByRole('tablist', { name: 'Gluten editor sections' }));
+        fireEvent.click(sections.getByRole('tab', { name: 'Sidechain' }));
         expect(editor.getByRole('slider', { name: 'SC HPF' })).toBeVisible();
         expect(editor.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
         fireEvent.click(editor.getByRole('button', { name: 'Presets' }));
@@ -584,7 +584,7 @@ describe('Gluten complete editor through the real project action', () => {
         expect(list.getByRole('button', { name: /Gentle Glue/ })).toBeVisible();
         expect(screen.getAllByRole('searchbox')).toHaveLength(1);
         expect(peer.getByRole('button', { name: 'Presets' })).toHaveAttribute('aria-expanded', 'false');
-        expect(peer.getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        expect(peer.getByRole('tab', { name: 'Dynamics' })).toHaveAttribute('aria-selected', 'true');
         expect(peer.queryByLabelText('Search Gluten presets')).toBeNull();
         expect(peer.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-43');
         expect(captureDurableDocumentWitness()).toBe(witness);
@@ -606,7 +606,7 @@ describe('Gluten complete editor through the real project action', () => {
             projectCrdtToStores({ resetProjections: true });
         });
 
-        expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('tab', { name: 'Advanced' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('slider', { name: 'Attack' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuenow', '-27');
         expect(screen.getByRole('slider', { name: 'Makeup' })).toHaveAttribute('aria-valuenow', '5');

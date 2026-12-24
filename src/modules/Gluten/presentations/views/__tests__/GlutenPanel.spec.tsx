@@ -23,16 +23,66 @@ describe('GlutenPanel', () => {
 
     it('opens on Dynamics with the complete editor navigation', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
-        const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
-        expect(sections.getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        const sections = within(screen.getByRole('tablist', { name: 'Gluten editor sections' }));
+        expect(sections.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+            'Dynamics',
+            'Detector',
+            'Sidechain',
+            'Routing',
+            'Advanced',
+        ]);
+        expect(sections.getByRole('tab', { name: 'Dynamics' })).toHaveAttribute('aria-selected', 'true');
         expect(screen.getByRole('slider', { name: 'Attack' })).toBeVisible();
+    });
+
+    it('points the chosen tab at the panel it names', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const routing = screen.getByRole('tab', { name: 'Routing' });
+
+        fireEvent.click(routing);
+
+        const panel = screen.getByRole('tabpanel', { name: 'Routing' });
+        expect(routing).toHaveAttribute('aria-controls', panel.id);
+        expect(within(panel).getByRole('slider', { name: 'Link' })).toBeVisible();
+    });
+
+    it('reveals the selected task again when it has been scrolled out of view', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        const sidechain = screen.getByRole('tab', { name: 'Sidechain' });
+        fireEvent.click(sidechain);
+        const task = screen.getByRole('tabpanel', { name: 'Sidechain' });
+        workspace.scrollTop = 30;
+        vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+        vi.spyOn(task, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 300, 400));
+
+        fireEvent.click(sidechain);
+
+        expect(sidechain).toHaveAttribute('aria-selected', 'true');
+        expect(workspace.scrollTop).toBe(280);
+    });
+
+    it('reveals a newly chosen section once it has rendered', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        const task = screen.getByRole('tabpanel', { name: 'Dynamics' });
+        workspace.scrollTop = 30;
+        vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+        // Where the section sits depends on what it is showing.
+        vi.spyOn(task, 'getBoundingClientRect').mockImplementation(
+            () => new DOMRect(0, task.textContent?.includes('Stereo routing') ? 350 : 100, 300, 400)
+        );
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
+
+        expect(workspace.scrollTop).toBe(280);
     });
 
     it('should expose the supported oversampling factors and not the invalid factor 3', () => {
         // Fix 3 — the OS control is now a discrete toggle over {1×, 2×, 4×}; the
         // step-1 knob that could select 3 is gone.
         render(<GlutenPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
         expect(screen.getByRole('button', { name: '1×' })).toBeVisible();
         expect(screen.getByRole('button', { name: '2×' })).toBeVisible();
         expect(screen.getByRole('button', { name: '4×' })).toBeVisible();

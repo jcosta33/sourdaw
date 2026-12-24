@@ -27,7 +27,7 @@ describe('the Gluten device window', () => {
     it('draws Delta and Match as switches in the title row, with no second copy below it', () => {
         const { window } = openWindow();
         const actions = within(window.getByTestId('floating-device-panel-actions-scroller'));
-        fireEvent.click(window.getByRole('button', { name: 'Advanced' }));
+        fireEvent.click(window.getByRole('tab', { name: 'Advanced' }));
 
         for (const name of ['Delta', 'Match']) {
             expect(actions.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');

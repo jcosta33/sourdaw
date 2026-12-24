@@ -53,9 +53,9 @@ function renderPanel(patch: Partial<GlutenPatch>) {
 }
 
 function openSection(name: string): void {
-    const sections = within(screen.getByRole('group', { name: 'Gluten editor sections' }));
-    fireEvent.click(sections.getByRole('button', { name }));
-    expect(screen.getByRole('region', { name })).toBeVisible();
+    const sections = within(screen.getByRole('tablist', { name: 'Gluten editor sections' }));
+    fireEvent.click(sections.getByRole('tab', { name }));
+    expect(screen.getByRole('tabpanel', { name })).toBeVisible();
 }
 
 function knobFor(label: string): HTMLElement {
