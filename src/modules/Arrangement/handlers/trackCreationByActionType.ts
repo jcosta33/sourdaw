@@ -306,6 +306,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     setVcaGain: 'none',
     restoreLegacyVcaState: 'none',
     setMidiOutput: 'none',
+    setTrackVca: 'none',
     clearMidiOutput: 'none',
     restoreMidiOutput: 'none',
     addNotes: 'none',

@@ -130,7 +130,7 @@ function is_finite_number(value: unknown): value is number {
 }
 
 function is_track_kind(value: unknown): value is TrackKind {
-    return value === 'audio' || value === 'midi' || value === 'bus' || value === 'master' || value === 'folder';
+    return typeof value === 'string' && ['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(value);
 }
 
 function is_input_monitoring(value: unknown): value is InputMonitoring {

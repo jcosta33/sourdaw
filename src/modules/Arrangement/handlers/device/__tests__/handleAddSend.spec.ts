@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { type TrackKind } from '../../../models/Track';
 import { handleAddSend } from '../handleAddSend';
 
 const mocks = vi.hoisted(() => ({
@@ -8,7 +9,7 @@ const mocks = vi.hoisted(() => ({
         () => {
             tracks: {
                 id: string;
-                kind: string;
+                kind: TrackKind;
                 outputId?: string;
                 sends: { busId: string; level: number; preFader?: boolean }[];
                 clips?: unknown[];
@@ -254,5 +255,34 @@ describe('handleAddSend', () => {
                 payload: { trackId: 't1', busId: 'bus-1', level: 0.5 },
             })
         ).toBe(false);
+    });
+
+    it('refuses canonical vca tracks as send sources and routing targets', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 't1', kind: 'audio', outputId: 'master', sends: [], clips: [], devices: [], alternatives: [] },
+                { id: 'bus-1', kind: 'bus', outputId: 'master', sends: [], clips: [], devices: [], alternatives: [] },
+                { id: 'vca-1', kind: 'vca', outputId: '', sends: [], clips: [], devices: [], alternatives: [] },
+            ],
+        });
+
+        const vcaSource = { type: 'addSend', payload: { trackId: 'vca-1', busId: 'bus-1', level: 0.5 } } as const;
+        const vcaSourceGuarded = {
+            type: 'addSend',
+            payload: { trackId: 'vca-1', busId: 'bus-1', level: 0.5, expectedAbsent: true },
+        } as const;
+        expect(handleAddSend.validate?.(vcaSource, { actions: [vcaSource], actionIndex: 0 })).toBe(false);
+        expect(handleAddSend.execute(vcaSource)).toEqual({ status: 'no-write' });
+        expect(handleAddSend.execute(vcaSourceGuarded)).toEqual({ status: 'conflict' });
+
+        const vcaTarget = { type: 'addSend', payload: { trackId: 't1', busId: 'vca-1', level: 0.5 } } as const;
+        const vcaTargetGuarded = {
+            type: 'addSend',
+            payload: { trackId: 't1', busId: 'vca-1', level: 0.5, expectedAbsent: true },
+        } as const;
+        expect(handleAddSend.validate?.(vcaTarget, { actions: [vcaTarget], actionIndex: 0 })).toBe(false);
+        expect(handleAddSend.execute(vcaTarget)).toEqual({ status: 'no-write' });
+        expect(handleAddSend.execute(vcaTargetGuarded)).toEqual({ status: 'conflict' });
+        expect(mocks.setSend).not.toHaveBeenCalled();
     });
 });

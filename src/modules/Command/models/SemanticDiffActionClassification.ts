@@ -321,6 +321,7 @@ export const semanticDiffClassificationByActionType: {
     setVcaGain: NONE,
     restoreLegacyVcaState: NONE,
     setMidiOutput: NONE,
+    setTrackVca: NONE,
     clearMidiOutput: NONE,
     restoreMidiOutput: NONE,
     addNotes: NONE,

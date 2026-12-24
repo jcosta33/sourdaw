@@ -318,6 +318,7 @@ const tempoScalarTransitionByActionType: {
     setVcaGain: notATempoAction,
     restoreLegacyVcaState: notATempoAction,
     setMidiOutput: notATempoAction,
+    setTrackVca: notATempoAction,
     clearMidiOutput: notATempoAction,
     restoreMidiOutput: notATempoAction,
     addNotes: notATempoAction,

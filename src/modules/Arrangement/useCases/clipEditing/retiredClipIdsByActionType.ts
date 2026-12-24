@@ -317,6 +317,7 @@ const retiredClipIdsByActionType: {
     setVcaGain: retiresNoClip,
     restoreLegacyVcaState: retiresNoClip,
     setMidiOutput: retiresNoClip,
+    setTrackVca: retiresNoClip,
     clearMidiOutput: retiresNoClip,
     restoreMidiOutput: retiresNoClip,
     addNotes: retiresNoClip,

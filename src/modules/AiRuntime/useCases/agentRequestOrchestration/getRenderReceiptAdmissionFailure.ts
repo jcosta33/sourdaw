@@ -313,6 +313,7 @@ const renderReceiptGateByActionType: GateLookup = {
     setVcaGain: notRenderReceiptGated,
     restoreLegacyVcaState: notRenderReceiptGated,
     setMidiOutput: notRenderReceiptGated,
+    setTrackVca: notRenderReceiptGated,
     clearMidiOutput: notRenderReceiptGated,
     restoreMidiOutput: notRenderReceiptGated,
     addNotes: notRenderReceiptGated,

@@ -32,30 +32,43 @@ export type ApplySoloLogicOutput = {
     soloGatedTrackIds: ReadonlySet<string>;
 };
 
-function isRoutedToSoloedTrack(
-    track: Track,
-    allTracks: readonly Track[],
-    liveStripTrackIds: ReadonlySet<string>,
-    visited = new Set<string>()
-): boolean {
-    if (track.outputId === 'master') {
-        return false;
+function buildActiveVcaById(tracks: readonly Track[]): Map<string, Track> {
+    const activeVcaById = new Map<string, Track>();
+    for (const track of tracks) {
+        if (track.kind === 'vca' && !track.disabled) {
+            activeVcaById.set(track.id, track);
+        }
     }
-    if (visited.has(track.id)) {
+    return activeVcaById;
+}
+
+function getControllingVca(track: Track, activeVcaById: ReadonlyMap<string, Track>): Track | undefined {
+    if (track.kind === 'vca' || !track.vcaGroupId) {
+        return undefined;
+    }
+    return activeVcaById.get(track.vcaGroupId);
+}
+
+type RoutingSoloContext = {
+    allTracks: readonly Track[];
+    liveStripTrackIds: ReadonlySet<string>;
+    activeVcaById: ReadonlyMap<string, Track>;
+};
+
+function isRoutedToSoloedTrack(track: Track, context: RoutingSoloContext, visited = new Set<string>()): boolean {
+    if (track.outputId === 'master' || visited.has(track.id)) {
         return false;
     }
     visited.add(track.id);
-    const outputTrack = allTracks.find((candidate) => candidate.id === track.outputId);
-    if (!outputTrack) {
+    const outputTrack = context.allTracks.find((candidate) => candidate.id === track.outputId);
+    if (!outputTrack || outputTrack.disabled) {
         return false;
     }
-    if (outputTrack.disabled) {
-        return false;
-    }
-    if (outputTrack.soloed && liveStripTrackIds.has(outputTrack.id)) {
+    const outputSoloed = outputTrack.soloed || getControllingVca(outputTrack, context.activeVcaById)?.soloed === true;
+    if (outputSoloed && context.liveStripTrackIds.has(outputTrack.id)) {
         return true;
     }
-    return isRoutedToSoloedTrack(outputTrack, allTracks, liveStripTrackIds, visited);
+    return isRoutedToSoloedTrack(outputTrack, context, visited);
 }
 
 function restoreSavedGain(
@@ -73,6 +86,31 @@ function restoreSavedGain(
     }
 }
 
+function resolveEffectiveTrackFlags(
+    track: Track,
+    activeVcaById: ReadonlyMap<string, Track>
+): { effectivelyMuted: boolean; effectivelySoloed: boolean } {
+    const controllingVca = getControllingVca(track, activeVcaById);
+    return {
+        effectivelyMuted: track.muted || controllingVca?.muted === true,
+        effectivelySoloed: track.soloed || controllingVca?.soloed === true,
+    };
+}
+
+export function hasActiveSoloTrack(
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track> = buildActiveVcaById(tracks)
+): boolean {
+    return tracks.some(
+        (track) =>
+            track.kind !== 'master' &&
+            !track.disabled &&
+            liveStripTrackIds.has(track.id) &&
+            (track.soloed || getControllingVca(track, activeVcaById)?.soloed === true)
+    );
+}
+
 // Authoritative solo/mute planner for the live engine. The offline exporter does
 // not re-derive this math: `stores/effectiveAudibility` projects this same plan
 // into a per-track audibility read model that the export path consumes, so live
@@ -86,14 +124,15 @@ export function applySoloLogic({
     const nextSavedGains = new Map(savedGains);
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
-    const anySoloed = tracks.some(
-        (track) => track.kind !== 'master' && !track.disabled && track.soloed && liveStripTrackIds.has(track.id)
-    );
+    const activeVcaById = buildActiveVcaById(tracks);
+    const anySoloed = hasActiveSoloTrack(tracks, liveStripTrackIds, activeVcaById);
 
     for (const track of tracks) {
         if (!liveStripTrackIds.has(track.id) || track.kind === 'master') {
             continue;
         }
+
+        const { effectivelyMuted, effectivelySoloed } = resolveEffectiveTrackFlags(track, activeVcaById);
 
         if (track.disabled) {
             restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
@@ -104,34 +143,35 @@ export function applySoloLogic({
 
         if (!anySoloed) {
             restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
-            actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
+            actions.push({ type: 'setMute', trackId: track.id, muted: effectivelyMuted });
             continue;
         }
 
         if (track.soloSafe) {
-            actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
+            actions.push({ type: 'setMute', trackId: track.id, muted: effectivelyMuted });
             continue;
         }
 
-        const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds);
+        const routedToSoloed = isRoutedToSoloedTrack(track, { allTracks: tracks, liveStripTrackIds, activeVcaById });
 
-        if (soloMode === 'pfl' && track.soloed) {
+        if (soloMode === 'pfl' && effectivelySoloed) {
             if (!nextSavedGains.has(track.id)) {
                 nextSavedGains.set(track.id, track.gain);
             }
             actions.push({ type: 'setGain', trackId: track.id, gain: 1.0 });
             actions.push({ type: 'setMute', trackId: track.id, muted: false });
-        } else if (soloMode === 'pfl' && !track.soloed) {
+        } else if (soloMode === 'pfl' && !effectivelySoloed) {
+            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
             actions.push({ type: 'setMute', trackId: track.id, muted: !routedToSoloed });
         } else {
-            const shouldMute = !track.soloed && !routedToSoloed;
-            actions.push({ type: 'setMute', trackId: track.id, muted: shouldMute || track.muted });
+            const shouldMute = !effectivelySoloed && !routedToSoloed;
+            actions.push({ type: 'setMute', trackId: track.id, muted: shouldMute || effectivelyMuted });
         }
 
         // Disabled tracks returned above as gated regardless of solo; solo-safe
         // and soloed tracks returned above or are explicitly audible; everything
         // else that solo is silencing is gated while a solo is engaged.
-        if (!track.soloed && !routedToSoloed) {
+        if (!effectivelySoloed && !routedToSoloed) {
             soloGatedTrackIds.add(track.id);
         }
     }

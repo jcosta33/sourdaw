@@ -10,8 +10,18 @@ import { updateTrack } from '../../useCases/updateTrack';
  */
 export const handleRestoreMidiOutput = createHandler<'restoreMidiOutput'>({
     execute: (action) => {
-        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
-        if (!track || track.midiOutputTrackId !== action.payload.expected) {
+        const tracks = getTrackStoreState()?.tracks;
+        const track = tracks?.find((candidate) => candidate.id === action.payload.trackId);
+        let destination;
+        if (action.payload.replacement !== null) {
+            destination = tracks?.find((candidate) => candidate.id === action.payload.replacement);
+        }
+        if (
+            !track ||
+            track.kind === 'vca' ||
+            destination?.kind === 'vca' ||
+            track.midiOutputTrackId !== action.payload.expected
+        ) {
             return { status: 'conflict' };
         }
         if (track.midiOutputTrackId === action.payload.replacement) {

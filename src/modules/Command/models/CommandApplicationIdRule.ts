@@ -305,6 +305,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     setVcaGain: noApplicationIdRule,
     restoreLegacyVcaState: noApplicationIdRule,
     setMidiOutput: noApplicationIdRule,
+    setTrackVca: noApplicationIdRule,
     clearMidiOutput: noApplicationIdRule,
     restoreMidiOutput: noApplicationIdRule,
     addNotes: noApplicationIdRule,

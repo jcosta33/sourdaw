@@ -383,6 +383,7 @@ const plannedBusByActionType: {
     setVcaGain: unchangedBus,
     restoreLegacyVcaState: unchangedBus,
     setMidiOutput: unchangedBus,
+    setTrackVca: unchangedBus,
     clearMidiOutput: unchangedBus,
     restoreMidiOutput: unchangedBus,
     addNotes: unchangedBus,

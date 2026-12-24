@@ -344,6 +344,7 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     setVcaGain: ruleDrivenArguments,
     restoreLegacyVcaState: ruleDrivenArguments,
     setMidiOutput: ruleDrivenArguments,
+    setTrackVca: ruleDrivenArguments,
     clearMidiOutput: ruleDrivenArguments,
     restoreMidiOutput: ruleDrivenArguments,
     addNotes: (argumentsValue) => {
