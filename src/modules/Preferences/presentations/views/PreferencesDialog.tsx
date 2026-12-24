@@ -94,7 +94,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     <DawSideRail className="w-[180px] overflow-y-auto p-3">
                         <Stack as="nav" aria-label="Preferences sections" gap={0.5} className="h-max min-h-full">
                             <DialogHeader className="mb-1 pt-2">
-                                <DialogTitle className="text-sm font-semibold">Preferences</DialogTitle>
+                                <DialogTitle>Preferences</DialogTitle>
                             </DialogHeader>
                             {NAV_ITEMS.map((item) => (
                                 <Button
