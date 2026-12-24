@@ -644,7 +644,7 @@ describe('AppShell', () => {
         const shellTrackSubscriptions: string[] = [];
         let shellBodyCalls = 0;
         const recordShellCall = (store: unknown): void => {
-            if (!/at AppShell \(/.test(new Error('caller probe').stack ?? '')) {
+            if (!(new Error('caller probe').stack ?? '').includes('at AppShell (')) {
                 return;
             }
             shellBodyCalls += 1;

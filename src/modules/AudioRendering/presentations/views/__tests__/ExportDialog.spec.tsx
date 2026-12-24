@@ -2995,7 +2995,9 @@ describe('ExportDialog', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
         const key = screen.getByTestId('export-start');
-        const shadows = key.className.split(' ').filter((name) => /(^|:)shadow-/u.test(name));
+        const shadows = key.className
+            .split(' ')
+            .filter((name) => name.startsWith('shadow-') || name.includes(':shadow-'));
 
         expect(key).toBeEnabled();
         // The pressed rule carries the deeper shadow (controlContrast.spec), and no caller class replaces it.

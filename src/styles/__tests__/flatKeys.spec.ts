@@ -39,7 +39,11 @@ function ruleOf(className: string): { normal: string; forced: string | undefined
     const forcedBlock = /@media \(forced-colors: active\) \{([^{}]*)\}/u;
     let depth = 0;
     for (let index = css.indexOf('{', start); index < css.length; index += 1) {
-        depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
+        if (css[index] === '{') {
+            depth += 1;
+        } else if (css[index] === '}') {
+            depth -= 1;
+        }
         if (depth === 0) {
             const rule = css.slice(start, index + 1);
             return { normal: rule.replace(forcedBlock, ''), forced: forcedBlock.exec(rule)?.[1] };
