@@ -1,12 +1,13 @@
 import {
     getMidiClipNotesSnapshot,
     projectArpeggio,
+    projectMidiNotesByClipIdThroughRestores,
     readArpeggioSettings,
     restoreMidiClipNotes,
 } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerExecutionResult } from '#/utils/handlerContract';
-import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
+import { type AppAction, type HandlerExecutionResult, type HandlerValidationContext } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { trackStore } from '../../stores/trackStore';
@@ -121,9 +122,74 @@ function executeDirectArpeggio(action: ArpeggiateAction): HandlerExecutionResult
     return { status };
 }
 
+type ComparableMidiNote = {
+    id: string;
+    pitch: number;
+    startBeat: number;
+    duration: number;
+    velocity: number;
+    probability?: number;
+    pressure?: number;
+    slide?: number;
+    pitchBend?: number;
+    pitchBendRangeSemitones?: number;
+    channel?: number;
+    articulation?: string;
+    recordingPassIndex?: number;
+    expression?: unknown;
+};
+
+function midiNoteBaseEqual(left: ComparableMidiNote, right: ComparableMidiNote): boolean {
+    return (
+        left.id === right.id &&
+        left.pitch === right.pitch &&
+        left.startBeat === right.startBeat &&
+        left.duration === right.duration &&
+        left.velocity === right.velocity &&
+        left.channel === right.channel
+    );
+}
+
+function midiNoteDetailsEqual(left: ComparableMidiNote, right: ComparableMidiNote): boolean {
+    return (
+        left.probability === right.probability &&
+        left.pressure === right.pressure &&
+        left.slide === right.slide &&
+        left.pitchBend === right.pitchBend &&
+        left.pitchBendRangeSemitones === right.pitchBendRangeSemitones &&
+        left.articulation === right.articulation &&
+        left.recordingPassIndex === right.recordingPassIndex &&
+        Object.hasOwn(left, 'recordingPassIndex') === Object.hasOwn(right, 'recordingPassIndex') &&
+        valuesEqual(left.expression, right.expression)
+    );
+}
+
+function midiNoteSnapshotsEqual(left: readonly ComparableMidiNote[], right: readonly ComparableMidiNote[]): boolean {
+    return (
+        left.length === right.length &&
+        left.every((leftNote, index) => {
+            const rightNote = right[index];
+            return (
+                rightNote !== undefined &&
+                midiNoteBaseEqual(leftNote, rightNote) &&
+                midiNoteDetailsEqual(leftNote, rightNote)
+            );
+        })
+    );
+}
+
+function readExpectedClipNotes(clipId: string, context?: HandlerValidationContext) {
+    if (context && context.actionIndex > 0) {
+        const projected = projectMidiNotesByClipIdThroughRestores(context.actions.slice(0, context.actionIndex));
+        return projected[clipId] ?? null;
+    }
+    return getMidiClipNotesSnapshot(clipId);
+}
+
 function findGuardedArpeggiateRefusal(
     clipId: string,
-    guarded: Extract<ReturnType<typeof getGuardedArpeggio>, { status: 'guarded' }>
+    guarded: Extract<ReturnType<typeof getGuardedArpeggio>, { status: 'guarded' }>,
+    context?: HandlerValidationContext
 ): string | null {
     const track = (trackStore.value?.tracks ?? []).find((candidate) => candidate.id === guarded.replayGuard.trackId);
     if (!track) {
@@ -139,8 +205,8 @@ function findGuardedArpeggiateRefusal(
     if ((clip.locked === true) !== guarded.replayGuard.expectedClipLocked) {
         return `Clip "${clip.id}" locked state has changed`;
     }
-    const liveNotes = getMidiClipNotesSnapshot(clipId);
-    if (liveNotes === null || !jsonValuesEqual(liveNotes, guarded.expectedNotes)) {
+    const targetNotes = readExpectedClipNotes(clipId, context);
+    if (targetNotes === null || !midiNoteSnapshotsEqual(targetNotes, guarded.expectedNotes)) {
         return `Clip "${clip.id}" notes have changed`;
     }
     return null;
@@ -168,20 +234,20 @@ function findDirectArpeggiateRefusal(action: ArpeggiateAction): string | null {
     return null;
 }
 
-function findArpeggiateRefusal(action: ArpeggiateAction): string | null {
+function findArpeggiateRefusal(action: ArpeggiateAction, context?: HandlerValidationContext): string | null {
     const guarded = getGuardedArpeggio(action);
     if (guarded.status === 'invalid') {
         return 'Incomplete arpeggiate guard payload';
     }
     if (guarded.status === 'guarded') {
-        return findGuardedArpeggiateRefusal(action.payload.clipId, guarded);
+        return findGuardedArpeggiateRefusal(action.payload.clipId, guarded, context);
     }
     return findDirectArpeggiateRefusal(action);
 }
 
 export const handleArpeggiate = createHandler<'arpeggiate'>({
     canReportConflict: true,
-    validate: (action) => findArpeggiateRefusal(action) === null,
+    validate: (action, context) => findArpeggiateRefusal(action, context) === null,
     validationRefusalReason: findArpeggiateRefusal,
     compensationRefusalReason: findArpeggiateRefusal,
     execute: (alpha) => {
@@ -211,7 +277,7 @@ export const handleArpeggiate = createHandler<'arpeggiate'>({
             return result;
         }
         const label = `Track "${guarded.trackName}" (${guarded.replayGuard.trackId}), clip "${guarded.clipName}" (${alpha.payload.clipId}): add ${String(guarded.addedNotes.length)} syncopated offbeat eighth-note arpeggio notes; preserve ${String(guarded.expectedNotes.length)} source notes, absolute voicing, velocities, expression, and harmonic boundaries`;
-        if (context !== undefined && findArpeggiateRefusal(alpha) !== null) {
+        if (context !== undefined && findArpeggiateRefusal(alpha, context) !== null) {
             return { label, inverseAction: null };
         }
         const { clipId } = alpha.payload;

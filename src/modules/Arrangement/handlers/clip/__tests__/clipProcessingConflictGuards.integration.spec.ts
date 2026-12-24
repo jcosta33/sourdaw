@@ -291,7 +291,8 @@ describe('clip processing conflict guards and atomic batches', () => {
         });
 
         // One undo retains the conflicted crossfade head, steps over it, and undoes setClipColor.
-        await undo();
+        const undoResult = await undo();
+        expect(undoResult).toMatchObject({ headConsumed: false });
         expect(undoStore.value?.past).toHaveLength(1);
         expect(undoStore.value?.future).toHaveLength(1);
         expect(trackStore.value?.tracks[0]?.clips[0]?.color).toBe('#111111');
@@ -315,7 +316,8 @@ describe('clip processing conflict guards and atomic batches', () => {
         });
 
         // One undo retains the conflicted MIDI slip head, steps over it, and undoes setClipColor.
-        await undo();
+        const undoResult = await undo();
+        expect(undoResult).toMatchObject({ headConsumed: false });
         expect(undoStore.value?.past).toHaveLength(1);
         expect(undoStore.value?.future).toHaveLength(1);
         expect(trackStore.value?.tracks[0]?.clips[0]?.color).toBe(originalColor);
@@ -544,5 +546,222 @@ describe('clip processing conflict guards and atomic batches', () => {
                 writable: true,
             });
         }
+    });
+
+    it('steps over conflicted splitClip, glueClips, and reverseClip entries without overwriting diverged state', async () => {
+        // splitClip step-over
+        seedMidiTrack([ClipDummy.create({ id: 'sp-s', name: 'Split', type: 'midi', startBeat: 0, endBeat: 8 })], {
+            'sp-s': SOURCE_CHORD,
+        });
+        const splitColorBefore = trackStore.value?.tracks[0]?.clips[0]?.color;
+        await executeAppAction({ type: 'setClipColor', payload: { clipId: 'sp-s', color: '#22aa44' } });
+        await executeAppAction({ type: 'splitClip', payload: { clipId: 'sp-s', beat: 4 } });
+        mutateClip('sp-s', (clip) => {
+            clip.name = 'Peer Split Edit';
+        });
+        const splitUndo = await undo();
+        expect(splitUndo).toMatchObject({ headConsumed: false });
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.name).toBe('Peer Split Edit');
+        expect(trackStore.value?.tracks[0]?.clips[0]?.color).toBe(splitColorBefore);
+
+        // glueClips step-over (clean setClipColor sits on an unaffected clip gl-peer)
+        clearUndoHistory();
+        seedMidiTrack(
+            [
+                ClipDummy.create({ id: 'gl-1', name: 'G1', type: 'midi', startBeat: 0, endBeat: 4 }),
+                ClipDummy.create({ id: 'gl-2', name: 'G2', type: 'midi', startBeat: 4, endBeat: 8 }),
+                ClipDummy.create({ id: 'gl-peer', name: 'Peer', type: 'midi', startBeat: 12, endBeat: 16 }),
+            ],
+            { 'gl-1': SOURCE_CHORD, 'gl-2': [], 'gl-peer': [] }
+        );
+        const glueColorBefore = trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'gl-peer')?.color;
+        await executeAppAction({ type: 'setClipColor', payload: { clipId: 'gl-peer', color: '#aa4422' } });
+        await executeAppAction({ type: 'glueClips', payload: { clipIds: ['gl-1', 'gl-2'] } });
+        const gluedClipId = trackStore.value?.tracks[0]?.clips.find((c) => c.id !== 'gl-peer')?.id;
+        if (!gluedClipId) {
+            throw new Error('Expected glued clip');
+        }
+        mutateClip(gluedClipId, (clip) => {
+            clip.name = 'Peer Glue Edit';
+        });
+        const glueUndo = await undo();
+        expect(glueUndo).toMatchObject({ headConsumed: false });
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === gluedClipId)?.name).toBe('Peer Glue Edit');
+        expect(trackStore.value?.tracks[0]?.clips.find((c) => c.id === 'gl-peer')?.color).toBe(glueColorBefore);
+
+        // reverseClip step-over
+        clearUndoHistory();
+        const originalAudioBuffer = globalThis.AudioBuffer;
+        class FakeAudioBuffer {
+            readonly duration: number;
+            readonly length: number;
+            readonly numberOfChannels: number;
+            readonly sampleRate: number;
+            private readonly channels: Float32Array[];
+            constructor(options: { numberOfChannels?: number; length: number; sampleRate: number }) {
+                this.numberOfChannels = options.numberOfChannels ?? 1;
+                this.length = options.length;
+                this.sampleRate = options.sampleRate;
+                this.duration = options.length / options.sampleRate;
+                this.channels = Array.from({ length: this.numberOfChannels }, () => new Float32Array(options.length));
+            }
+            getChannelData(channel: number) {
+                return this.channels[channel]!;
+            }
+            copyFromChannel(destination: Float32Array, channel: number, startInChannel = 0) {
+                destination.set(this.channels[channel]!.subarray(startInChannel, startInChannel + destination.length));
+            }
+            copyToChannel(source: Float32Array, channel: number, startInChannel = 0) {
+                this.channels[channel]!.set(source, startInChannel);
+            }
+        }
+        Object.defineProperty(globalThis, 'AudioBuffer', {
+            value: FakeAudioBuffer,
+            configurable: true,
+            writable: true,
+        });
+        try {
+            buffers.set('buf-rev-so', makeToneBuffer(4800, 0.4));
+            seedAudioTrack([
+                ClipDummy.create({
+                    id: 'rv-s',
+                    color: '#111111',
+                    name: 'Rev',
+                    startBeat: 0,
+                    endBeat: 1,
+                    audioBufferId: 'buf-rev-so',
+                }),
+            ]);
+            await executeAppAction({ type: 'setClipColor', payload: { clipId: 'rv-s', color: '#4422aa' } });
+            await executeAppAction({
+                type: 'reverseClip',
+                payload: { clipId: 'rv-s', reversedBufferId: 'buf-rev-so-out' },
+            });
+            mutateClip('rv-s', (clip) => {
+                clip.audioBufferId = 'buf-rev-peer';
+            });
+            await undo();
+            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.future).toHaveLength(1);
+            expect(trackStore.value?.tracks[0]?.clips[0]?.audioBufferId).toBe('buf-rev-peer');
+            expect(trackStore.value?.tracks[0]?.clips[0]?.color).toBe('#111111');
+        } finally {
+            Object.defineProperty(globalThis, 'AudioBuffer', {
+                value: originalAudioBuffer,
+                configurable: true,
+                writable: true,
+            });
+        }
+    });
+
+    it('refuses multi-action batches that edit a clip before normalizeClip or crossfadeClips', async () => {
+        buffers.set('buf-norm-b', makeToneBuffer(16, 0.5));
+        seedAudioTrack([
+            ClipDummy.create({ id: 'nb1', audioBufferId: 'buf-norm-b', gain: 0.5, startBeat: 0, endBeat: 4 }),
+            ClipDummy.create({ id: 'nb2', audioBufferId: 'buf-norm-b', gain: 1, startBeat: 4, endBeat: 8 }),
+        ]);
+
+        const normBatch = await executeAppActionBatch(
+            [
+                { type: 'setClipGain', payload: { clipId: 'nb1', gain: 1.25 } },
+                { type: 'normalizeClip', payload: { clipId: 'nb1' } },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+        expect(normBatch.status).toBe('rejected');
+        expect(normBatch).toMatchObject({
+            reason: 'Action conflicts with current project state: normalizeClip: Normalize clip must not follow an earlier edit of its clip in the same batch',
+        });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.gain).toBe(0.5);
+
+        const xfBatch = await executeAppActionBatch(
+            [
+                { type: 'setClipFade', payload: { clipId: 'nb1', fadeInBeats: 0, fadeOutBeats: 0.5 } },
+                { type: 'crossfadeClips', payload: { clipAId: 'nb1', clipBId: 'nb2', durationBeats: 1 } },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+        expect(xfBatch.status).toBe('rejected');
+        expect(xfBatch).toMatchObject({
+            reason: 'Action conflicts with current project state: crossfadeClips: Crossfade clips must not follow an earlier edit of either clip or the tempo map in the same batch',
+        });
+        expect(trackStore.value?.tracks[0]?.clips[0]?.fadeOutBeats).toBe(0);
+    });
+
+    it('commits a valid [addNotes, guardedArpeggiate] atomic batch and undoes/redoes cleanly', async () => {
+        seedMidiTrack([ClipDummy.create({ id: 'ab1', name: 'Chord Clip', type: 'midi', startBeat: 0, endBeat: 4 })], {
+            ab1: [],
+        });
+
+        const materializedChord: MidiClipNoteSnapshot[] = [
+            { id: 'n-c', pitch: 60, startBeat: 0, duration: 2, velocity: 100, probability: 100 },
+            { id: 'n-e', pitch: 64, startBeat: 0, duration: 2, velocity: 90, probability: 100 },
+        ];
+        const arpAction = buildGuardedArpeggiate('ab1', materializedChord);
+        const batchResult = await executeAppActionBatch(
+            [{ type: 'addNotes', payload: { clipId: 'ab1', notes: materializedChord } }, arpAction],
+            { source: 'prompt', requireCompensation: true }
+        );
+        expect(batchResult.status).toBe('committed');
+        expect((midiStore.value?.notesByClipId.ab1 ?? []).length).toBeGreaterThan(materializedChord.length);
+
+        await undo();
+        expect(midiStore.value?.notesByClipId.ab1 ?? []).toEqual(materializedChord);
+
+        await undo();
+        expect(midiStore.value?.notesByClipId.ab1 ?? []).toEqual([]);
+
+        await redo();
+        expect(midiStore.value?.notesByClipId.ab1 ?? []).toEqual(materializedChord);
+
+        await redo();
+        expect((midiStore.value?.notesByClipId.ab1 ?? []).length).toBeGreaterThan(materializedChord.length);
+    });
+
+    it('refuses stale quantizeTransients inside an atomic compensated batch with its domain reason', async () => {
+        buffers.set('buf-qt-b', makeToneBuffer(4800, 0.5));
+        seedAudioTrack([ClipDummy.create({ id: 'qb1', audioBufferId: 'buf-qt-b', startBeat: 0, endBeat: 4 })]);
+
+        const refused = await executeAppActionBatch(
+            [
+                {
+                    type: 'quantizeTransients',
+                    payload: {
+                        clipId: 'qb1',
+                        gridSize: 0.25,
+                        strength: 100,
+                        plan: {
+                            source: { audioBufferId: 'buf-qt-b', sampleRate: 48_000, length: 4800 },
+                            clock: { tempo: 120, changes: [] },
+                            expected: {
+                                trackId: 'track-1',
+                                clips: [],
+                                clipOrder: [],
+                                clipSatellites: [],
+                                clipAutomationLanes: [],
+                            },
+                            replacement: {
+                                trackId: 'track-1',
+                                clips: [],
+                                clipOrder: [],
+                                clipSatellites: [],
+                                clipAutomationLanes: [],
+                            },
+                            moves: [],
+                            skipped: [],
+                        },
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+        expect(refused.status).toBe('rejected');
+        expect(refused).toMatchObject({
+            reason: 'Action conflicts with current project state: quantizeTransients: The transient quantize this command recorded no longer matches the project',
+        });
     });
 });

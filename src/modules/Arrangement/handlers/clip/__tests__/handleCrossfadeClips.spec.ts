@@ -202,6 +202,70 @@ describe('handleCrossfadeClips', () => {
         expect(mocks.crossfadeClips).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['clipB.loopOriginBeat', { loopEnabled: true, loopLength: 4, loopOriginBeat: 2 }],
+        ['clipB.stretchRatio', { stretchMode: 'timestretch' as const, stretchRatio: 2 }],
+    ])('refuses execute when %s diverges between describe and execute', (_field, divergedClipB) => {
+        const action = {
+            type: 'crossfadeClips' as const,
+            payload: { clipAId: 'c1', clipBId: 'c2', durationBeats: 1 },
+        };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    clips: [
+                        ClipDummy.create({ id: 'c1', startBeat: 0, endBeat: 4, fadeInBeats: 0, fadeOutBeats: 0 }),
+                        ClipDummy.create({
+                            id: 'c2',
+                            startBeat: 4,
+                            endBeat: 8,
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            loopOriginBeat: 4,
+                            stretchMode: 'timestretch',
+                            stretchRatio: 1,
+                            audioOffsetBeats: 2,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        });
+        expect(handleCrossfadeClips.describe(action).inverseAction).not.toBeNull();
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    clips: [
+                        ClipDummy.create({ id: 'c1', startBeat: 0, endBeat: 4, fadeInBeats: 0, fadeOutBeats: 0 }),
+                        ClipDummy.create({
+                            id: 'c2',
+                            startBeat: 4,
+                            endBeat: 8,
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            loopOriginBeat: 4,
+                            stretchMode: 'timestretch',
+                            stretchRatio: 1,
+                            audioOffsetBeats: 2,
+                            ...divergedClipB,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        });
+        expect(handleCrossfadeClips.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleCrossfadeClips.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.crossfadeClips).not.toHaveBeenCalled();
+    });
+
     it('atomically restores both clip snapshots when compensation expectations still match', () => {
         const result = handleRestoreCrossfadeClips.execute({
             type: 'restoreCrossfadeClips',

@@ -1,4 +1,4 @@
-import { expect, vi } from 'vitest';
+import { expect, vi, type MockInstance } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -7,7 +7,9 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
+    defaultGainEnvelopeStoreState,
     defaultTrackState,
+    gainEnvelopeStore,
     takeLaneStore,
     trackStore,
     warpStateStore,
@@ -112,6 +114,7 @@ function makeToneBuffer(sampleCount = 4800, amplitude = 0.5): AudioBuffer {
 
 let previousProjectState: typeof projectStore.value | undefined;
 let previousNotificationBus: NotificationEventBus | undefined;
+let audioBufferCacheSetSpy: MockInstance<(typeof audioBufferCache)['set']> | undefined;
 
 function installNotificationBus(): void {
     try {
@@ -138,9 +141,11 @@ function resetFixtureRoot(): void {
     midiStore.hydrate();
     automationStore.hydrate();
     warpStateStore.hydrate();
+    gainEnvelopeStore.hydrate();
     takeLaneStore.set({ lanes: [] });
     automationStore.set({ lanes: [] });
     warpStateStore.set({ states: {} });
+    gainEnvelopeStore.set(defaultGainEnvelopeStoreState);
     transportStore.set({ ...defaultTransportState, tempo: 120, isPlaying: false, isRecording: false });
     tempoMapStore.set({ changes: [] });
     midiStore.set({
@@ -152,6 +157,8 @@ function resetFixtureRoot(): void {
 }
 
 function cleanupFixtureRoot(): void {
+    flushAutomergeStorageWrites();
+    configureAutomergeStoragePort(null);
     setElasticRootIdentityProvider(null);
     if (previousNotificationBus !== undefined) {
         setNotificationEventBus(previousNotificationBus);
@@ -161,12 +168,14 @@ function cleanupFixtureRoot(): void {
         projectStore.set(previousProjectState);
         previousProjectState = undefined;
     }
+    audioBufferCacheSetSpy = undefined;
     vi.restoreAllMocks();
     removeCrdtDoc('root');
     trackStore.set({ ...defaultTrackState, tracks: [] });
     takeLaneStore.set({ lanes: [] });
     automationStore.set({ lanes: [] });
     warpStateStore.set({ states: {} });
+    gainEnvelopeStore.set(defaultGainEnvelopeStoreState);
     transportStore.set(defaultTransportState);
     tempoMapStore.set({ changes: [] });
     midiStore.set({
@@ -182,13 +191,20 @@ function snapshotRefusalGuards(): () => void {
     const tracks = structuredClone(trackStore.value);
     const takeLanes = structuredClone(takeLaneStore.value);
     const automation = structuredClone(automationStore.value);
+    const warpStates = structuredClone(warpStateStore.value);
+    const gainEnvelopes = structuredClone(gainEnvelopeStore.value);
     const midi = structuredClone(midiStore.value);
     return () => {
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(raw);
         expect(trackStore.value).toEqual(tracks);
         expect(takeLaneStore.value).toEqual(takeLanes);
         expect(automationStore.value).toEqual(automation);
+        expect(warpStateStore.value).toEqual(warpStates);
+        expect(gainEnvelopeStore.value).toEqual(gainEnvelopes);
         expect(midiStore.value).toEqual(midi);
+        if (audioBufferCacheSetSpy) {
+            expect(audioBufferCacheSetSpy).not.toHaveBeenCalled();
+        }
     };
 }
 
@@ -239,6 +255,7 @@ function makeClip(overrides: Partial<Clip> & { id: string }): Clip {
 
 function seedAudioTrack(clips: Clip[], bufferMap?: Record<string, AudioBuffer>): void {
     resetFixtureRoot();
+    audioBufferCacheSetSpy = vi.spyOn(audioBufferCache, 'set').mockImplementation(() => undefined);
     if (bufferMap) {
         vi.spyOn(audioBufferCache, 'get').mockImplementation((id) => bufferMap[id]);
     }
@@ -579,7 +596,7 @@ export const CLIP_PROCESSING_CONFLICT_FIXTURES: readonly Slice1DivergedFixture[]
                 { type: 'slipClipContent', payload: { clipId: 'cp-slip-a', clipType: 'audio', offset: 1 } },
                 () =>
                     mutateClip('cp-slip-a', (candidate) => {
-                        candidate.audioOffsetBeats = 2;
+                        candidate.audioBufferId = 'cp-buf-peer';
                     }),
                 'slipClipContent audio'
             );

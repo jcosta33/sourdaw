@@ -1,19 +1,21 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
+import { changesTempo } from '../../models/ChangesTempoByActionType';
 import { type Clip } from '../../models/Track';
 import { captureClipAudioSource, type ClipAudioSourceFields } from '../../useCases/clipEditing/clipAudioSourceFields';
 import { consumedStretchFactor } from '../../useCases/clipEditing/consumedStretchFactor';
 import { crossfadeClipBLoopOriginEntry } from '../../useCases/clipEditing/crossfadeClipBLoopOriginEntry';
 import { crossfadeClips, DEFAULT_CROSSFADE_BEATS } from '../../useCases/clipEditing/crossfadeClips';
 import { findCrossfadePair } from '../../useCases/clipEditing/findCrossfadePair';
-import { isSameClipAudioSource } from '../../useCases/clipEditing/isSameClipAudioSource';
 import { resolveCrossfadeClipB } from '../../useCases/clipEditing/resolveCrossfadeClipB';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { liveTempoTimeline } from '../../useCases/liveTempoTimeline';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isCrossfadeClipsSessionEntry } from './isCrossfadeClipsSessionEntry';
+import { touchesClip } from './readPlannedClip';
 
 function isValidCrossfadeGeometry(
     clipAEndBeat: number,
@@ -204,77 +206,30 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
 }
 
 type CrossfadeClipsAction = Extract<AppAction, { type: 'crossfadeClips' }>;
-type CrossfadeSnapshot = NonNullable<ReturnType<typeof computeCrossfadeSnapshots>>['previous'];
+type CrossfadeSnapshots = NonNullable<ReturnType<typeof computeCrossfadeSnapshots>>;
+type CapturedCrossfadeState = {
+    durationBeats: number;
+    previous: CrossfadeSnapshots['previous'];
+    next: CrossfadeSnapshots['next'];
+};
 
-const capturedCrossfadeStates = new WeakMap<object, CrossfadeSnapshot>();
+const CROSSFADE_PRIOR_EDIT_REFUSAL =
+    'Crossfade clips must not follow an earlier edit of either clip or the tempo map in the same batch';
 
-function readLiveCrossfadePreState(clipA: Clip, clipB: Clip): CrossfadeSnapshot {
-    const snapshot: CrossfadeSnapshot = {
-        clipAEndBeat: clipA.endBeat,
-        clipAFadeOutBeats: clipA.fadeOutBeats,
-        clipBStartBeat: clipB.startBeat,
-        clipBFadeInBeats: clipB.fadeInBeats,
-    };
-    if (clipB.audioOffsetBeats !== undefined) {
-        snapshot.clipBAudioOffsetBeats = clipB.audioOffsetBeats;
-    }
-    if (clipB.midiOffsetBeats !== undefined) {
-        snapshot.clipBMidiOffsetBeats = clipB.midiOffsetBeats;
-    }
-    const audioSource = captureClipAudioSource(clipB);
-    if (audioSource) {
-        snapshot.clipBAudioSource = audioSource;
-    }
-    const clipAPartialFadeOut = readPartialFadeOut(clipA);
-    if (clipAPartialFadeOut) {
-        snapshot.clipAPartialFadeOut = clipAPartialFadeOut;
-    }
-    const clipBPartialFadeIn = readPartialFadeIn(clipB);
-    if (clipBPartialFadeIn) {
-        snapshot.clipBPartialFadeIn = clipBPartialFadeIn;
-    }
-    return snapshot;
-}
+const capturedCrossfadeStates = new WeakMap<object, CapturedCrossfadeState>();
 
-function partialFadeMatches<TFade extends Record<string, number | undefined>>(
-    left: TFade | undefined,
-    right: TFade | undefined,
-    keys: readonly (keyof TFade)[]
-): boolean {
-    if (left === undefined && right === undefined) {
-        return true;
-    }
-    if (left === undefined || right === undefined) {
+function priorActionInvalidatesCrossfade(clipA: Clip, clipB: Clip, context?: HandlerValidationContext): boolean {
+    if (!context || context.actionIndex <= 0) {
         return false;
     }
-    return keys.every((key) => Object.is(left[key], right[key]));
+    return context.actions
+        .slice(0, context.actionIndex)
+        .some((prior) => changesTempo(prior.type) || touchesClip(prior, clipA) || touchesClip(prior, clipB));
 }
 
-function crossfadeAudioSourceMatches(
-    left: ClipAudioSourceFields | undefined,
-    right: ClipAudioSourceFields | undefined
-): boolean {
-    if (right === undefined) {
-        return left === undefined;
-    }
-    return isSameClipAudioSource(left ?? {}, right);
-}
-
-function crossfadePreStatesMatch(left: CrossfadeSnapshot, right: CrossfadeSnapshot): boolean {
-    return (
-        Object.is(left.clipAEndBeat, right.clipAEndBeat) &&
-        Object.is(left.clipAFadeOutBeats, right.clipAFadeOutBeats) &&
-        Object.is(left.clipBStartBeat, right.clipBStartBeat) &&
-        Object.is(left.clipBFadeInBeats, right.clipBFadeInBeats) &&
-        Object.is(left.clipBAudioOffsetBeats, right.clipBAudioOffsetBeats) &&
-        Object.is(left.clipBMidiOffsetBeats, right.clipBMidiOffsetBeats) &&
-        crossfadeAudioSourceMatches(left.clipBAudioSource, right.clipBAudioSource) &&
-        partialFadeMatches(left.clipAPartialFadeOut, right.clipAPartialFadeOut, [
-            'fadeOutStartGain',
-            'fadeOutEndGain',
-        ]) &&
-        partialFadeMatches(left.clipBPartialFadeIn, right.clipBPartialFadeIn, ['fadeInStartGain', 'fadeInEndGain'])
-    );
+function capturedCrossfadeMatchesPair(clipA: Clip, clipB: Clip, captured: CapturedCrossfadeState): boolean {
+    const liveSnapshots = computeCrossfadeSnapshots(clipA, clipB, captured.durationBeats);
+    return liveSnapshots !== null && valuesEqual(liveSnapshots, { previous: captured.previous, next: captured.next });
 }
 
 function findEligibleCrossfadePair(
@@ -296,7 +251,7 @@ function findEligibleCrossfadePair(
     return { pair, refusal: null };
 }
 
-function findCrossfadeRefusal(action: CrossfadeClipsAction): string | null {
+function findCrossfadeRefusal(action: CrossfadeClipsAction, context?: HandlerValidationContext): string | null {
     const durationBeats = action.payload.durationBeats ?? DEFAULT_CROSSFADE_BEATS;
     if (!Number.isFinite(durationBeats) || durationBeats < 0) {
         return 'Invalid crossfade duration';
@@ -305,30 +260,30 @@ function findCrossfadeRefusal(action: CrossfadeClipsAction): string | null {
     if (eligible.pair === null) {
         return eligible.refusal;
     }
+    if (priorActionInvalidatesCrossfade(eligible.pair.clipA, eligible.pair.clipB, context)) {
+        return CROSSFADE_PRIOR_EDIT_REFUSAL;
+    }
     if (!computeCrossfadeSnapshots(eligible.pair.clipA, eligible.pair.clipB, durationBeats)) {
         return 'Invalid crossfade geometry';
     }
     const captured = capturedCrossfadeStates.get(action);
-    if (
-        captured !== undefined &&
-        !crossfadePreStatesMatch(readLiveCrossfadePreState(eligible.pair.clipA, eligible.pair.clipB), captured)
-    ) {
+    if (captured !== undefined && !capturedCrossfadeMatchesPair(eligible.pair.clipA, eligible.pair.clipB, captured)) {
         return 'Crossfade clips have changed';
     }
     return null;
 }
 
-function capturedCrossfadeMatchesLive(action: CrossfadeClipsAction, captured: CrossfadeSnapshot): boolean {
+function capturedCrossfadeMatchesLive(action: CrossfadeClipsAction, captured: CapturedCrossfadeState): boolean {
     const eligible = findEligibleCrossfadePair(action.payload.clipAId, action.payload.clipBId);
     if (eligible.pair === null) {
         return false;
     }
-    return crossfadePreStatesMatch(readLiveCrossfadePreState(eligible.pair.clipA, eligible.pair.clipB), captured);
+    return capturedCrossfadeMatchesPair(eligible.pair.clipA, eligible.pair.clipB, captured);
 }
 
 export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
     canReportConflict: true,
-    validate: (action) => findCrossfadeRefusal(action) === null,
+    validate: (action, context) => findCrossfadeRefusal(action, context) === null,
     validationRefusalReason: findCrossfadeRefusal,
     compensationRefusalReason: findCrossfadeRefusal,
     execute: (alpha, context) => {
@@ -354,16 +309,19 @@ export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
             return { label: 'Crossfade clips', inverseAction: null };
         }
         const { clipA, clipB } = pair;
+        if (priorActionInvalidatesCrossfade(clipA, clipB, context)) {
+            capturedCrossfadeStates.delete(action);
+            return { label: 'Crossfade clips', inverseAction: null };
+        }
         const snapshots = computeCrossfadeSnapshots(clipA, clipB, durationBeats);
         if (!snapshots) {
             capturedCrossfadeStates.delete(action);
             return { label: 'Crossfade clips', inverseAction: null };
         }
-        if ((context?.actionIndex ?? 0) === 0) {
-            capturedCrossfadeStates.set(action, readLiveCrossfadePreState(clipA, clipB));
-        } else {
-            capturedCrossfadeStates.delete(action);
-        }
+        capturedCrossfadeStates.set(
+            action,
+            structuredClone({ durationBeats, previous: snapshots.previous, next: snapshots.next })
+        );
         return {
             label: 'Crossfade clips',
             inverseAction: {

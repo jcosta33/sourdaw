@@ -12,8 +12,25 @@ export function projectArpeggiateNotes(
     action: Extract<AppAction, { type: 'arpeggiate' }>,
     notesByClipId: Record<string, MidiNote[]>
 ): void {
-    const { clipId, expectedNotes, addedNotes } = action.payload;
-    if (expectedNotes === undefined || addedNotes === undefined) {
+    const {
+        clipId,
+        addedNotes,
+        clipName,
+        expectedClipLocked,
+        expectedNotes,
+        expectedTrackFrozen,
+        expectedTrackId,
+        trackName,
+    } = action.payload;
+    if (
+        addedNotes === undefined ||
+        clipName === undefined ||
+        expectedClipLocked === undefined ||
+        expectedNotes === undefined ||
+        expectedTrackFrozen === undefined ||
+        expectedTrackId === undefined ||
+        trackName === undefined
+    ) {
         return;
     }
     const notes = notesByClipId[clipId];

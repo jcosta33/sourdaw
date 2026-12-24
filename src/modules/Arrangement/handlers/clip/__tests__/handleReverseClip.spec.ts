@@ -1074,9 +1074,21 @@ describe('handleReverseClip', () => {
             handleReverseClip.describe(action, context);
             seed({ audioBufferId: 'buffer-peer' });
 
-            expect(handleReverseClip.compensationRefusalReason?.(action, context)).toBe(
-                'Clip "c1" audio source has changed'
-            );
+            expect(handleReverseClip.compensationRefusalReason?.(action, context)).toBe('Clip "c1" state has changed');
+            expect(handleReverseClip.execute(action)).toEqual({ status: 'conflict' });
+            expect(mocks.reverseClip).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['name', { name: 'Peer Renamed' }],
+            ['fadeInBeats', { fadeInBeats: 1.25 }],
+        ])('refuses execute when %s diverges between describe and execute', (_field, override) => {
+            seed({});
+            handleReverseClip.describe(action, context);
+            seed(override);
+
+            expect(handleReverseClip.validate?.(action, context)).toBe(false);
+            expect(handleReverseClip.compensationRefusalReason?.(action, context)).toBe('Clip "c1" state has changed');
             expect(handleReverseClip.execute(action)).toEqual({ status: 'conflict' });
             expect(mocks.reverseClip).not.toHaveBeenCalled();
         });

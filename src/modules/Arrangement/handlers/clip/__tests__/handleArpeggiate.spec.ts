@@ -14,6 +14,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     isValidMidiNoteSnapshot: vi.fn(() => true),
     matchesArpeggioProjection: vi.fn(() => false),
     projectArpeggio: mocks.projectArpeggio,
+    projectMidiNotesByClipIdThroughRestores: vi.fn(() => ({})),
     readArpeggioSettings: vi.fn(() => null),
     projectSyncopatedArpeggio: vi.fn(() => null),
     restoreMidiClipNotes: mocks.restoreMidiClipNotes,

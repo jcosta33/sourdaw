@@ -4,6 +4,7 @@ import { readTempoAtBeat } from '#/modules/Transport/stores';
 import { hasPartialFadeEndpoints, type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Clip } from '../../models/Track';
 import { captureClipAudioSource } from '../../useCases/clipEditing/clipAudioSourceFields';
@@ -21,7 +22,21 @@ import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection
 
 type ReverseClipAction = Extract<AppAction, { type: 'reverseClip' }>;
 
-const capturedSourceBufferIds = new WeakMap<object, string>();
+type CapturedReverseState = {
+    clip: Clip;
+    reversed: ReturnType<typeof resolveReversedSource>;
+    analysis: ReturnType<typeof captureClipPitchAnalysis>;
+};
+
+const capturedReverseStates = new WeakMap<object, CapturedReverseState>();
+
+function reverseStateMatchesCaptured(clip: Clip, captured: CapturedReverseState): boolean {
+    return (
+        valuesEqual(clip, captured.clip) &&
+        valuesEqual(resolveReversedSource(clip), captured.reversed) &&
+        valuesEqual(captureClipPitchAnalysis(clip.id), captured.analysis)
+    );
+}
 
 function findAudioClip(clipId: string) {
     for (const track of getTrackStoreState()?.tracks ?? []) {
@@ -79,9 +94,9 @@ function findRefusal(action: ReverseClipAction): string | null {
     if (clip.type !== 'audio' || !clip.audioBufferId) {
         return `Clip "${clipId}" is not an audio clip with audio to reverse`;
     }
-    const capturedBufferId = capturedSourceBufferIds.get(action);
-    if (capturedBufferId !== undefined && clip.audioBufferId !== capturedBufferId) {
-        return `Clip "${clipId}" audio source has changed`;
+    const captured = capturedReverseStates.get(action);
+    if (captured !== undefined && !reverseStateMatchesCaptured(clip, captured)) {
+        return `Clip "${clipId}" state has changed`;
     }
     return findWriteProtectionRefusal({ clipIds: [clipId] }) ?? findAudioRefusal(clip, action.payload.reversedBufferId);
 }
@@ -186,15 +201,15 @@ export const handleReverseClip = createHandler<'reverseClip'>({
         if (bufferRefusal !== null) {
             return { status: 'conflict', reason: bufferRefusal };
         }
-        const capturedBufferId = capturedSourceBufferIds.get(alpha);
-        if (capturedBufferId !== undefined) {
+        const captured = capturedReverseStates.get(alpha);
+        if (captured !== undefined) {
             const clip = findAudioClip(alpha.payload.clipId);
-            if (!clip || clip.audioBufferId !== capturedBufferId) {
+            if (!clip || !reverseStateMatchesCaptured(clip, captured)) {
                 return { status: 'conflict' };
             }
         }
         const didWrite = reverseClip(alpha.payload.clipId, alpha.payload.reversedBufferId);
-        if (!didWrite && (capturedBufferId !== undefined || context?.replaysRecordedHistory === true)) {
+        if (!didWrite && (captured !== undefined || context?.replaysRecordedHistory === true)) {
             return { status: 'conflict' };
         }
         return toHandlerExecutionResult(didWrite);
@@ -203,18 +218,19 @@ export const handleReverseClip = createHandler<'reverseClip'>({
         const clip = findAudioClip(alpha.payload.clipId);
         const reversedBufferId = alpha.payload.reversedBufferId;
         if (!clip || clip.type !== 'audio' || !clip.audioBufferId || !reversedBufferId) {
-            capturedSourceBufferIds.delete(alpha);
+            capturedReverseStates.delete(alpha);
             return { label: 'Reverse clip', inverseAction: null };
         }
         const reversed = resolveReversedSource(clip);
         if (reversed.audioSource === null) {
-            capturedSourceBufferIds.delete(alpha);
+            capturedReverseStates.delete(alpha);
             return { label: 'Reverse clip', inverseAction: null };
         }
+        const analysis = captureClipPitchAnalysis(alpha.payload.clipId);
         if ((context?.actionIndex ?? 0) === 0) {
-            capturedSourceBufferIds.set(alpha, clip.audioBufferId);
+            capturedReverseStates.set(alpha, structuredClone({ clip, reversed, analysis }));
         } else {
-            capturedSourceBufferIds.delete(alpha);
+            capturedReverseStates.delete(alpha);
         }
         const { inversePayload, redoPayload } = buildReverseRestorePayloads({
             clip,
@@ -222,7 +238,7 @@ export const handleReverseClip = createHandler<'reverseClip'>({
             reversedBufferId,
             reversed,
             originalAudioSource: captureClipAudioSource(clip),
-            analysis: captureClipPitchAnalysis(alpha.payload.clipId),
+            analysis,
         });
         return {
             label: 'Reverse clip',

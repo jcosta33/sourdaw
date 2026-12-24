@@ -1,11 +1,14 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { type Clip } from '../../models/Track';
 import { clampClipGain } from '../../transformers/clampClipGain';
 import { getClipNormalizationTargetGain } from '../../useCases/clipEditing/getClipNormalizationTargetGain';
 import { normalizeClip } from '../../useCases/clipEditing/normalizeClip';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+import { touchesClip } from './readPlannedClip';
 
 type NormalizeClipAction = Extract<AppAction, { type: 'normalizeClip' }>;
 
@@ -23,7 +26,14 @@ function findClipWithOwner(clipId: string) {
     return undefined;
 }
 
-function findNormalizeRefusal(action: NormalizeClipAction): string | null {
+function priorActionTouchesClip(clip: Clip, context?: HandlerValidationContext): boolean {
+    if (!context || context.actionIndex <= 0) {
+        return false;
+    }
+    return context.actions.slice(0, context.actionIndex).some((prior) => touchesClip(prior, clip));
+}
+
+function findNormalizeRefusal(action: NormalizeClipAction, context?: HandlerValidationContext): string | null {
     const { clipId, mode, targetDb } = action.payload;
     const owner = findClipWithOwner(clipId);
     if (!owner) {
@@ -32,6 +42,9 @@ function findNormalizeRefusal(action: NormalizeClipAction): string | null {
     const { track, clip } = owner;
     if (clip.type !== 'audio' || !clip.audioBufferId) {
         return `Clip "${clipId}" is not an audio clip with audio to normalize`;
+    }
+    if (priorActionTouchesClip(clip, context)) {
+        return 'Normalize clip must not follow an earlier edit of its clip in the same batch';
     }
     if (track.frozen === true) {
         return `Track "${track.id}" is frozen`;
@@ -67,7 +80,7 @@ function normalizeClipLabel(payload: NormalizeClipAction['payload']): string {
 
 export const handleNormalizeClip = createHandler<'normalizeClip'>({
     canReportConflict: true,
-    validate: (action) => findNormalizeRefusal(action) === null,
+    validate: (action, context) => findNormalizeRefusal(action, context) === null,
     validationRefusalReason: findNormalizeRefusal,
     compensationRefusalReason: findNormalizeRefusal,
     execute: (alpha, context) => {
@@ -107,7 +120,11 @@ export const handleNormalizeClip = createHandler<'normalizeClip'>({
         );
         const label = normalizeClipLabel(alpha.payload);
 
-        if ((context?.actionIndex ?? 0) === 0 && clip && targetGain !== null) {
+        if (clip && priorActionTouchesClip(clip, context)) {
+            capturedNormalizations.delete(alpha);
+            return { label, inverseAction: null };
+        }
+        if (clip && targetGain !== null) {
             capturedNormalizations.set(alpha, { expectedGain: clip.gain, targetGain });
         } else {
             capturedNormalizations.delete(alpha);

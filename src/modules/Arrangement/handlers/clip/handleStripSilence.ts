@@ -20,6 +20,7 @@ type StripSilencePlanResolution = SuppliedPlanResolution | { status: 'unplannabl
 
 const STALE_PLAN_REASON = 'The strip silence this command recorded no longer matches the project';
 const LOCKED_CLIP_REASON = 'The clip is locked';
+const UNPLANNABLE_STRIP_REASON = 'No silence segments found to strip';
 
 /** A locked clip refuses every strip, planned now or carried, as the other clip edits refuse it. */
 function isClipLocked(clipId: string): boolean {
@@ -78,6 +79,19 @@ function prepareAction(action: StripSilenceAction): StripSilencePlanResolution {
 
 export const handleStripSilence = createHandler<'stripSilence'>({
     canReportConflict: true,
+    compensationRefusalReason: (action) => {
+        if (isClipLocked(action.payload.clipId)) {
+            return LOCKED_CLIP_REASON;
+        }
+        const resolution = prepareAction(action);
+        if (resolution.status === 'refused') {
+            return STALE_PLAN_REASON;
+        }
+        if (resolution.status === 'unplannable') {
+            return UNPLANNABLE_STRIP_REASON;
+        }
+        return null;
+    },
     validateSessionEntry: isStripSilenceSessionEntry,
     validateMaterializedCommandArguments: isMaterializedStripSilencePayload,
     materializeCommandArguments: (action) => {
