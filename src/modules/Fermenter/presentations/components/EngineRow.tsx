@@ -1,11 +1,11 @@
 /**
  * The layer keys and engine keys at the head of the Oscillator tab.
  */
-import { type ReactElement, useId } from 'react';
+import { type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '#/components/ui/tooltip';
 
 import { ENGINE_NAMES } from '../../models/FermenterPatch';
 
@@ -20,7 +20,6 @@ type LayerKeyProps = {
 
 /** A layer that is not in use keeps its place in the tab order, so that its reason can be read. */
 const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactElement => {
-    const reasonId = useId();
     const number = index + 1;
     const name = `Layer ${number}`;
 
@@ -39,12 +38,11 @@ const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactEleme
         );
     }
 
-    const reason = `${name} is not in use. Add it on the Layers tab.`;
-
     return (
-        <TooltipProvider>
-            <Tooltip>
-                <TooltipTrigger asChild>
+        <DeviceControlReason reason={`${name} is not in use. Add it on the Layers tab.`}>
+            {(reasonId) => (
+                // The reason's wrapper is what the key slot holds, so the slot's key corner is passed on from here.
+                <div className="flex *:flex-auto *:rounded-[3px]">
                     <Button
                         type="button"
                         variant="segment"
@@ -55,14 +53,10 @@ const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactEleme
                         aria-describedby={reasonId}
                     >
                         <span className="text-choice/40 [:root.light_&]:text-choice/50">{number}</span>
-                        <span id={reasonId} className="sr-only">
-                            {reason}
-                        </span>
                     </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top">{reason}</TooltipContent>
-            </Tooltip>
-        </TooltipProvider>
+                </div>
+            )}
+        </DeviceControlReason>
     );
 };
 

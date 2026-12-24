@@ -94,7 +94,8 @@ test.describe('Fermenter engine row and warp section', () => {
 
         await unused.hover();
         await expect(tooltip).toHaveText(UNUSED_REASON);
-        await unused.click();
+        // Playwright waits for an `aria-disabled` control to be enabled, and this one never will be.
+        await unused.click({ force: true });
         await expect(unused).toHaveAttribute('aria-pressed', 'false');
         await page.mouse.move(0, 0);
 
