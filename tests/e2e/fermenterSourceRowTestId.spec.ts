@@ -59,6 +59,10 @@ async function openAt(page: Page, width: number): Promise<void> {
             return [size.width, size.height];
         })
         .toEqual([width, HEIGHT]);
+    // Text is measured, so the faces it is set in have to be in.
+    await page.evaluate(async () => {
+        await document.fonts.ready;
+    });
 }
 
 type Container = 'inspector' | 'editor';
@@ -175,9 +179,52 @@ async function tornGroups(page: Page, names: string[]): Promise<string[]> {
     return torn;
 }
 
-/** Nothing cut, nothing over anything, every group in one piece, and no sideways scrolling. */
+/**
+ * The knobs' printed names and values that leave their group, or meet another knob's or the colour keys. Each is
+ * as wide as its text, so a caption that is too long never reports itself as cut.
+ */
+async function strayCaptions(page: Page, names: string[]): Promise<string[]> {
+    const stray: string[] = [];
+    const parts: Array<{ owner: string; name: string; left: number; top: number; width: number; height: number }> = [];
+    for (const groupName of names) {
+        const holder = await box(group(page, groupName));
+        const knobs = group(page, groupName).locator('[data-slot="device-knob"]');
+        for (const [index, knob] of (await knobs.all()).entries()) {
+            for (const caption of await knob.locator(':scope > span[aria-hidden="true"]').all()) {
+                const name = `${groupName}: ${await caption.innerText()}`;
+                const place = await box(caption);
+                if (place.left < holder.left - 0.5 || place.left + place.width > holder.left + holder.width + 0.5) {
+                    stray.push(`${name} leaves its group`);
+                }
+                parts.push({ owner: `${groupName} ${index}`, name, ...place });
+            }
+        }
+        if (groupName === 'Noise') {
+            const colours = await box(group(page, 'Noise colour'));
+            parts.push({ owner: 'colour keys', name: 'the noise colour keys', ...colours });
+        }
+    }
+    for (const [index, first] of parts.entries()) {
+        for (const second of parts.slice(index + 1)) {
+            // Side by side they need a whole pixel between them.
+            const met =
+                first.owner !== second.owner &&
+                first.left < second.left + second.width + 1 &&
+                second.left < first.left + first.width + 1 &&
+                first.top < second.top + second.height &&
+                second.top < first.top + first.height;
+            if (met) {
+                stray.push(`${first.name} meets ${second.name}`);
+            }
+        }
+    }
+    return stray;
+}
+
+/** Nothing cut or astray, nothing over anything, every group in one piece, and no sideways scrolling. */
 async function expectWhole(page: Page, names: string[]): Promise<void> {
     expect(await cutTexts(page, names)).toEqual([]);
+    expect(await strayCaptions(page, names)).toEqual([]);
     expect(await overlaps(page, names)).toEqual([]);
     expect(await tornGroups(page, names)).toEqual([]);
     expect(await editorRegion(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
@@ -465,6 +512,9 @@ test.describe('Fermenter Source, Unison and Noise', () => {
             expect(paint).not.toBe('rgba(0, 0, 0, 0)');
         }
         // Width is dimmed on the Wavetable engine; its dial must still be there to see and to set.
+        await expect(dial(page, 'Level')).toHaveCSS('opacity', '1');
+        await expect(dial(page, 'Pulse width')).toHaveCSS('opacity', '0.45');
+        await expect(dial(page, 'Pulse width')).toHaveCSS('background-image', /conic-gradient/u);
         await expect(dial(page, 'Pulse width')).toBeVisible();
         within((await box(dial(page, 'Pulse width'))).width, 38);
     });
@@ -501,25 +551,40 @@ test.describe('Fermenter Source, Unison and Noise', () => {
         await expect(tooltip).toHaveText(UNISON);
     });
 
-    test('shows a whole voice count after a scene morph and steps from it', async ({ page }) => {
+    test('shows a whole voice count for the fraction a scene morph stores, and steps from it', async ({ page }) => {
         await openAt(page, 1200);
         const dialog = fermenter(page);
         await dialog.getByRole('tab', { name: 'Scene Morph', exact: true }).click();
-        const pad = dialog.locator('canvas').filter({ visible: true }).last();
-        const padBox = await pad.boundingBox();
-        if (!padBox) {
-            throw new Error('Expected the scene morph pad');
-        }
-        await page.mouse.click(padBox.x + padBox.width * 0.6, padBox.y + 1);
+        // The corners hold 1, 8, 6 and 1 voices. Three fifths across and a quarter down that 160px pad stores
+        // about 4.65.
+        await dialog
+            .getByRole('tabpanel', { name: 'Scene Morph' })
+            .locator('canvas')
+            .click({ position: { x: 96, y: 40 } });
         await dialog.getByRole('tab', { name: 'Oscillator', exact: true }).click();
         const voices = dialog.getByRole('slider', { name: 'Voices', exact: true });
 
-        await expect(voices).toHaveAttribute('aria-valuenow', /^\d+$/u);
-        const shown = Number(await voices.getAttribute('aria-valuenow'));
-        expect(shown).toBeGreaterThan(1);
-        await expect(group(page, 'Unison').getByText(String(shown), { exact: true })).toBeVisible();
+        await expect.poll(async () => Number(await voices.getAttribute('aria-valuenow'))).toBeGreaterThan(1);
+        await expect(voices).toHaveAttribute('aria-valuenow', '4');
+        await expect(group(page, 'Unison').getByText('4', { exact: true })).toBeVisible();
+
+        // No control prints the stored count, so a saved preset is read for it.
+        await dialog.getByRole('button', { name: 'Open save preset dialog', exact: true }).click();
+        const presetName = dialog.getByRole('textbox', { name: 'Preset name', exact: true });
+        await presetName.fill('Morphed');
+        await presetName.press('Enter');
+        const storedVoices = () =>
+            page.evaluate(() => {
+                const saved: Array<{ name: string; patch: { unisonVoices: number } }> = JSON.parse(
+                    localStorage.getItem('fermenter-user-patches') ?? '[]'
+                );
+                return saved.find((entry) => entry.name === 'Morphed')?.patch.unisonVoices;
+            });
+        await expect.poll(storedVoices).toBeGreaterThan(4.5);
+        expect(await storedVoices()).toBeLessThan(4.8);
+
         await voices.focus();
         await page.keyboard.press('ArrowRight');
-        await expect(voices).toHaveAttribute('aria-valuenow', String(shown + 1));
+        await expect(voices).toHaveAttribute('aria-valuenow', '5');
     });
 });
