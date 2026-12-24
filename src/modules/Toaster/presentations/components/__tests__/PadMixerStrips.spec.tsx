@@ -379,7 +379,7 @@ describe('a long word in a Toaster mixer strip name', () => {
 
         const text = screen.getByRole('button', { name: 'Shimmer' }).querySelector('span');
 
-        expect(text).toHaveClass('tracking-[-0.2px]', 'wrap-break-word');
+        expect(text).toHaveClass('tracking-[-0.32px]', 'wrap-break-word');
         expect(text).not.toHaveClass('hyphens-auto');
     });
 
@@ -392,6 +392,8 @@ describe('a long word in a Toaster mixer strip name', () => {
         expect(nodes.map((node) => node.textContent || node.nodeName)).toEqual(['Wood', 'WBR', 'block']);
         expect(name.textContent).toBe('Woodblock');
         expect(name).toHaveAttribute('title', 'Woodblock');
+        // A browser reads a `<wbr>` in a button's content as a space ("Wood block"); jsdom does not.
+        expect(name).toHaveAttribute('aria-label', 'Woodblock');
     });
 });
 

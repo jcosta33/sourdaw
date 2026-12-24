@@ -23,7 +23,7 @@ export const PadMixerStripName = ({ name, selected, describedBy, onSelect }: Pad
     // Three lines, breaking between words; only a word wider than the strip is broken inside. The letters
     // stand a little closer than elsewhere, which keeps the longest single words whole.
     const text = (
-        <span className="line-clamp-3 min-w-0 tracking-[-0.2px] wrap-break-word">
+        <span className="line-clamp-3 min-w-0 tracking-[-0.32px] wrap-break-word">
             <PadName name={name} />
         </span>
     );
@@ -40,6 +40,8 @@ export const PadMixerStripName = ({ name, selected, describedBy, onSelect }: Pad
             type="button"
             data-strip-name=""
             title={name}
+            // A browser would read the `<wbr>` of `PadName` as a space.
+            aria-label={name}
             aria-pressed={selected}
             aria-describedby={describedBy}
             onClick={onSelect}
