@@ -35,9 +35,18 @@ function draw(
         loopLength?: number;
         visibleBeats?: { from: number; to: number };
         pixelsPerBeat?: number;
+        midiOffsetBeats?: number;
     } = {}
 ): Shape[] {
-    const { drum = true, x = 0, beats = 8, loopLength, visibleBeats, pixelsPerBeat = PIXELS_PER_BEAT } = options;
+    const {
+        drum = true,
+        x = 0,
+        beats = 8,
+        loopLength,
+        visibleBeats,
+        pixelsPerBeat = PIXELS_PER_BEAT,
+        midiOffsetBeats,
+    } = options;
     const clip: ClipRenderModel = {
         id: 'clip',
         startBeat: 0,
@@ -52,6 +61,7 @@ function draw(
         drumNotes: drum,
         loopEnabled: loopLength !== undefined,
         loopLength,
+        midiOffsetBeats,
     };
     const frame = { x, width: beats * pixelsPerBeat, contentTop: AREA_TOP, contentHeight: AREA_HEIGHT };
     const window = resolveMidiPitchWindow(midiNotes, false, AREA_HEIGHT);
@@ -237,6 +247,42 @@ describe('closed-clip note preview', () => {
             [0, 4, 8, 12, 16, 20, 23, 27, 31, 35].map((x) => [x, 1])
         );
         expect(shapes.filter((shape) => shape.x >= 39).map((shape) => [shape.x, shape.strength])).toEqual([[39, 0.74]]);
+    });
+
+    it('keeps the hits of a trimmed loop apart once the earlier ones have ended', () => {
+        // Trimmed by eight beats, the first hit sounds on every beat up to the eighth and the second on
+        // every half beat: a beat of 3.5 px holds them apart from there on.
+        const notes = [note(0, 0), note(1, 8.5)];
+
+        const shapes = draw(notes, { beats: 16, loopLength: 1, midiOffsetBeats: 8, pixelsPerBeat: 3.5 });
+
+        const apart = shapes.filter((shape) => shape.x >= 30);
+        expect(apart.map((shape) => shape.strength)).toEqual(Array.from({ length: 8 }, () => 1));
+        expect(Math.min(...gaps(apart))).toBeGreaterThanOrEqual(1);
+    });
+
+    /** 4096 beats of an eighth-beat loop at 2 px a beat, seen through a 1600 px view. */
+    const longLoop = { beats: 4096, loopLength: 0.125, pixelsPerBeat: 2, visibleBeats: { from: 0, to: 800 } };
+    const endOf = (shapes: Shape[]) => Math.max(...shapes.map((shape) => shape.x + shape.width));
+
+    it.each([
+        ['starting far into the clip', 100.0625],
+        ['past the end of the clip', 100_000.0625],
+    ])('draws a dense loop to the end of the view with a hit %s', (_case, late) => {
+        const shapes = draw([note(0, 0), note(1, late)], longLoop);
+
+        expect(endOf(shapes)).toBeGreaterThanOrEqual(1600);
+    });
+
+    it('draws a dense row of 2000 notes as one shape rather than walk every pass of them', () => {
+        // The softer hits start the first pass and the louder ones later passes, which a walk would show.
+        const notes = Array.from({ length: 2000 }, (_unused, index) =>
+            note(index, index * 0.01, { velocity: index < 25 ? 32 : 127 })
+        );
+
+        const shapes = draw(notes, { beats: 64, loopLength: 0.25 });
+
+        expect(shapes).toHaveLength(1);
     });
 
     it('draws no more for a long looped clip than the view holds', () => {

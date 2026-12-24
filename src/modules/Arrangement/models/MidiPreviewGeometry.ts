@@ -45,6 +45,8 @@ const MAX_DRUM_HIT_BEATS = 0.25;
 const SAME_ONSET_BEATS = 1e-6;
 /** The most loop cycles one row walks, the same as the pass cap of `forEachMidiNoteRect`. */
 const MAX_WALKED_CYCLES = 4096;
+/** The most hits in view a dense loop is walked for when they start in different passes. */
+const MAX_UNEVEN_LOOP_HITS = 4096;
 /** Float error in a position, which must not move a half pixel either way as the view scrolls. */
 const PIXEL_ERROR = 1e-6;
 
@@ -308,31 +310,71 @@ function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visi
     flushColumns(row);
 }
 
+/** Whether any pass of an onset sounds in the clip: it starts before the clip's end and ends after its start. */
+function everDraws({ duration, loopLength, lastPass }: Grid, { start }: Onset, length: number): boolean {
+    return start < duration && start + lastPass * loopLength + length > 0;
+}
+
 /**
  * True when the row's loop is all short merged hits and either they stand equally tall, so the
- * shape is flat anyway, or they are too many to the pixel to be worth walking. Every hit must
- * repeat from the first pass: one starting beyond it leaves the passes before it sparser.
+ * shape is flat anyway, or they are too many to the pixel to be worth walking. Hits that start in
+ * different passes are sparser before the last has joined, so those are walked while the view
+ * holds few enough of them.
  */
-function isSolidLoop({ grid, onsets, from, to, heightOf }: Row, longest: number): boolean {
-    const { loopLength, pixelsPerBeat } = grid;
-    if (loopLength === 0 || longest * pixelsPerBeat > MERGE_SPACING_PX) {
+function isSolidLoop(
+    { grid, drum, onsets, from, to, heightOf }: Row,
+    visibleBeats: MidiPreviewStyle['visibleBeats']
+): boolean {
+    const { duration, loopLength, pixelsPerBeat } = grid;
+    if (loopLength === 0) {
         return false;
     }
-    const height = heightOf(onsets[from]!.note);
+    let count = 0;
+    let height = 0;
+    let cycle = 0;
+    let firstPhase = 0;
+    let previousPhase = 0;
     let uniform = true;
-    let previous = onsets[to - 1]!.phase - loopLength;
+    let sameCycle = true;
     for (let index = from; index < to; index++) {
-        const { note, phase, cycle } = onsets[index]!;
-        if (cycle > 0) {
+        const onset = onsets[index]!;
+        const length = drawnBeats(onset.note, drum);
+        if (!everDraws(grid, onset, length)) {
+            continue;
+        }
+        if (length * pixelsPerBeat > MERGE_SPACING_PX) {
             return false;
         }
-        if ((phase - previous) * pixelsPerBeat >= MERGE_SPACING_PX - PIXEL_ERROR) {
+        if (count === 0) {
+            height = heightOf(onset.note);
+            cycle = onset.cycle;
+            firstPhase = onset.phase;
+        } else if ((onset.phase - previousPhase) * pixelsPerBeat >= MERGE_SPACING_PX - PIXEL_ERROR) {
             return false;
         }
-        previous = phase;
-        uniform &&= heightOf(note) === height;
+        previousPhase = onset.phase;
+        count += 1;
+        uniform &&= heightOf(onset.note) === height;
+        sameCycle &&= onset.cycle === cycle;
     }
-    return uniform || to - from > MAX_WALKED_HITS_PER_PX * loopLength * pixelsPerBeat;
+    // Nothing sounds, so the solid path draws nothing without walking a pass.
+    if (count === 0) {
+        return true;
+    }
+    // The gap from the last hit of a pass to the first of the next.
+    if ((firstPhase + loopLength - previousPhase) * pixelsPerBeat >= MERGE_SPACING_PX - PIXEL_ERROR) {
+        return false;
+    }
+    if (!uniform && count <= MAX_WALKED_HITS_PER_PX * loopLength * pixelsPerBeat) {
+        return false;
+    }
+    if (sameCycle) {
+        return true;
+    }
+    const visibleLength = visibleBeats
+        ? Math.min(duration, visibleBeats.to) - Math.max(0, visibleBeats.from)
+        : duration;
+    return Math.ceil(visibleLength / loopLength) * count > MAX_UNEVEN_LOOP_HITS;
 }
 
 /**
@@ -445,7 +487,7 @@ export function forEachMidiPreviewShape(
             heightOf = () => rowHeight;
         }
         const row: Row = { grid, drum, onsets, from, to, foot, heightOf, visit };
-        if (isSolidLoop(row, longest)) {
+        if (isSolidLoop(row, visibleInClip)) {
             drawSolidLoop(row);
         } else {
             walkRow(row, longest, visibleInClip);
