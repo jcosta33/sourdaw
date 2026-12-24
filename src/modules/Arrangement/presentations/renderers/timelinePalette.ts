@@ -19,6 +19,7 @@ export type ClipInk = {
 const TOKEN_PROPERTIES = {
     lane: '--color-bg-well',
     folderRow: '--color-bg-tray',
+    folderLane: '--color-timeline-folder-lane',
     gridBar: '--color-timeline-grid-bar',
     gridBeat: '--color-timeline-grid-beat',
     rowLine: '--color-timeline-row-line',

@@ -31,6 +31,8 @@ const prefixesWithoutMerging = [
     'floating',
     'inset',
     'key',
+    // Plain custom properties that no utility reads: the arrangement track row's light and shares.
+    'track',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

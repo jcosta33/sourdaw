@@ -67,9 +67,10 @@
     --color-lit: #f4c480;
 
     /* Timeline */
-    --color-timeline-grid-bar: rgba(255, 255, 255, 0.08);
-    --color-timeline-grid-beat: rgba(255, 255, 255, 0.035);
-    --color-timeline-row-line: rgba(255, 255, 255, 0.035);
+    --color-timeline-grid-bar: rgba(255, 240, 218, 0.1);
+    --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
+    --color-timeline-row-line: rgba(255, 240, 218, 0.045);
+    --color-timeline-folder-lane: #080807;
     --color-clip-edge: #d8c8b0;
 
     /* LED tinted off-states */
@@ -327,10 +328,6 @@
     --text-label: 0.75rem;
     --text-value: 0.75rem;
     --text-body: 0.75rem;
-}
-
-:root {
-    color-scheme: dark;
 
     /* Arrangement track rows: the lamp's light on the top edge, and how much of the track colour the
        selected wash and the edge strip carry. */
@@ -340,6 +337,10 @@
 
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
     --color-meter-unlit: rgba(6, 5, 5, 0.88);
+}
+
+:root {
+    color-scheme: dark;
 }
 
 /* Light mode preserves the warm material hierarchy with semantic, measured text and surface pairs. */
@@ -408,6 +409,7 @@
     --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);
     --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
     --color-timeline-row-line: rgba(61, 50, 42, 0.12);
+    --color-timeline-folder-lane: var(--color-bg-tray);
     --color-clip-edge: #3d322a;
     --color-primary: #c08f4c;
 

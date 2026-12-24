@@ -1,5 +1,3 @@
-import { transportStore } from '#/modules/Transport/stores';
-
 import { type TimelineRenderer } from '../../models/RendererBackend';
 import { type TimelineRenderModel, type TrackRenderModel } from '../../models/TimelineRenderModel';
 import { getRenderedTrackExtent, getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
@@ -15,7 +13,6 @@ import {
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
     folderRowTitle,
-    LOOP_EDGE_ALPHA,
     SELECTED_ROW_LINE_ALPHA,
     SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
@@ -162,7 +159,7 @@ function drawRows(
         const topCss = top / dpr;
         const widthCss = width / dpr;
 
-        batch.rect(0, top, width, bottom, isFolder ? palette.folderRow.rgba : palette.lane.rgba);
+        batch.rect(0, top, width, bottom, isFolder ? palette.folderLane.rgba : palette.lane.rgba);
         if (track.id === model.selectedTrackId) {
             drawSelectedRowLines(batch, palette, { width, top, bottom, dpr });
         } else {
@@ -192,26 +189,6 @@ function drawRows(
             addLabel(lane.name, CLIP_LABEL_FONT, palette.textTertiary.css, 4, baseline, widthCss - 8);
         }
         top += extent;
-    }
-}
-
-function drawLoopRegion(
-    batch: QuadBatch,
-    model: TimelineRenderModel,
-    palette: TimelinePalette,
-    { height, dpr }: FrameSize
-): void {
-    const transport = transportStore.value;
-    if (!transport?.isLooping) {
-        return;
-    }
-    const perBeat = model.pixelsPerBeat * dpr;
-    const start = (transport.loopStart - model.viewportStartBeat) * perBeat;
-    const end = (transport.loopEnd - model.viewportStartBeat) * perBeat;
-
-    for (let y = 0; y < height; y += 8 * dpr) {
-        batch.rect(start, y, start + dpr, y + 4 * dpr, palette.textTertiary.rgba, LOOP_EDGE_ALPHA);
-        batch.rect(end, y, end + dpr, y + 4 * dpr, palette.textTertiary.rgba, LOOP_EDGE_ALPHA);
     }
 }
 
@@ -545,7 +522,6 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                 rowTop += getRenderedTrackExtent(track) * dpr;
             }
             automation.drawBackings();
-            drawLoopRegion(batch, model, palette, size);
             drawGrid(batch, model, palette, size);
 
             const backgroundQuads = batch.count;

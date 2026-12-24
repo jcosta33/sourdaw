@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 
-import { getTimelineGridLines } from '../timelineGrid';
+import { getBarStep, getTimelineGridLines, isStrongBarLine } from '../timelineGrid';
 
 const previousTransport = transportStore.value;
 const previousMeterMap = timeSignatureMapStore.value;
@@ -21,6 +21,27 @@ afterEach(() => {
 const strongBeats = (lines: ReturnType<typeof getTimelineGridLines>) =>
     lines.filter((line) => line.strong).map((line) => line.beat);
 
+describe('getBarStep', () => {
+    it.each([
+        [224, 1],
+        [56, 1],
+        [55.9, 2],
+        [28, 2],
+        [27.9, 4],
+        [14, 4],
+        [13.9, 8],
+        [7, 8],
+        [3.5, 16],
+        [1, 64],
+    ])('gives bars %s px wide a step of %s', (barPixels, step) => {
+        expect(getBarStep(barPixels)).toBe(step);
+    });
+
+    it('decides which bar lines are strong', () => {
+        expect([0, 1, 2, 3, 4].map((bar) => isStrongBarLine(bar, 20))).toEqual([true, false, false, false, true]);
+    });
+});
+
 describe('getTimelineGridLines', () => {
     it('marks bar lines strong and beat lines quiet, following a meter change', () => {
         useMeter([{ id: 'waltz', beat: 8, numerator: 3, denominator: 4 }]);
@@ -31,14 +52,30 @@ describe('getTimelineGridLines', () => {
         expect(strongBeats(lines)).toEqual([0, 4, 8, 11, 14]);
     });
 
-    it('drops beat lines and marks every fourth bar once a bar is under 40 px', () => {
+    it('drops beat lines under 40 px a bar and keeps the bars between the step quiet', () => {
         useMeter([]);
 
-        // A 4/4 bar at 9 px per beat is 36 px.
+        // A 4/4 bar at 9 px per beat is 36 px, so the step is 2 bars.
         const lines = getTimelineGridLines(0, 32, 9);
 
         expect(lines.map((line) => line.beat)).toEqual([0, 4, 8, 12, 16, 20, 24, 28, 32]);
-        expect(strongBeats(lines)).toEqual([0, 16, 32]);
+        expect(strongBeats(lines)).toEqual([0, 8, 16, 24, 32]);
+    });
+
+    it('keeps beat lines on 40 to 55 px bars and marks every second bar line', () => {
+        useMeter([]);
+
+        // A 4/4 bar at 12 px per beat is 48 px.
+        const lines = getTimelineGridLines(0, 16, 12);
+
+        expect(lines).toHaveLength(17);
+        expect(strongBeats(lines)).toEqual([0, 8, 16]);
+    });
+
+    it('counts the step from bar 1, not from the first bar in view', () => {
+        useMeter([]);
+
+        expect(strongBeats(getTimelineGridLines(4, 24, 9))).toEqual([8, 16, 24]);
     });
 
     it('returns the same lines for the same view and recomputes after a scroll', () => {

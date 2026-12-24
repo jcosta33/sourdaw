@@ -8,6 +8,7 @@ export const TIMELINE_TEST_TOKENS = {
     '--color-timeline-grid-bar': '#303132',
     '--color-timeline-grid-beat': '#404142',
     '--color-timeline-row-line': '#505152',
+    '--color-timeline-folder-lane': '#606162',
     '--color-lit': '#f0c080',
     '--surface-plate-top': '#181614',
     '--surface-base': '#121110',

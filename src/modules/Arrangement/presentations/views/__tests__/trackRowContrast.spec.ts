@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
@@ -12,21 +9,7 @@ import { TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 const HUE_SWEEP = Array.from({ length: 72 }, (_, index) => `oklch(0.6 0.15 ${String(index * 5)})`);
 const COLORS = [...TRACK_COLOR_PALETTE, ...TRACK_COLOR_PRESETS, ...HUE_SWEEP, '#ffffff', '#000000'];
 
-// The row shares are plain `:root` properties: they name no utility, so they sit outside `@theme`.
-const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
-const SHARE_BLOCK: Record<Theme, RegExp> = {
-    dark: /^:root\s*\{([^}]*)\}/mu,
-    light: /^:root\.light\s*\{([^}]*)\}/mu,
-};
-
-const share = (theme: Theme, name: string): number => {
-    const block = SHARE_BLOCK[theme].exec(tokensStylesheet)?.[1] ?? '';
-    const percent = new RegExp(`${name}:\\s*([\\d.]+)%;`, 'u').exec(block)?.[1];
-    if (percent === undefined) {
-        throw new Error(`tokens.css gives ${name} no share in the ${theme} theme`);
-    }
-    return Number(percent) / 100;
-};
+const share = (theme: Theme, name: string): number => Number.parseFloat(readThemeToken(theme, name)) / 100;
 
 const parse = (color: string): Rgba => {
     const parsed = parseCssColor(color);

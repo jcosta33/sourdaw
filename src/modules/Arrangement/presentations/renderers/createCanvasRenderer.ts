@@ -1,5 +1,3 @@
-import { transportStore } from '#/modules/Transport/stores';
-
 import { type TimelineRenderer } from '../../models/RendererBackend';
 import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
 import {
@@ -20,7 +18,6 @@ import {
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
     folderRowTitle,
-    LOOP_EDGE_ALPHA,
     SELECTED_ROW_LINE_ALPHA,
     SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
@@ -50,7 +47,6 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         ctx.clip();
         ctx.translate(0, -model.scrollY);
         drawRows(ctx, model, palette, width, height, dpr);
-        drawLoopRegion(ctx, model, palette, height);
         drawGrid(ctx, model, palette, width, height, dpr);
         drawClips(ctx, model, palette, width, height);
         drawInlineAutomation(ctx, model, palette, width, height);
@@ -144,7 +140,7 @@ function drawRows(
         }
         const isFolder = track.kind === 'folder';
 
-        ctx.fillStyle = isFolder ? palette.folderRow.css : palette.lane.css;
+        ctx.fillStyle = isFolder ? palette.folderLane.css : palette.lane.css;
         ctx.fillRect(0, top, width, track.height);
         if (track.id === model.selectedTrackId) {
             drawSelectedRowLines(ctx, model, palette, { width, top, bottom: top + track.height, dpr });
@@ -347,33 +343,4 @@ function drawTakeLanes(
             fillWithAlpha(ctx, palette.comp.css, COMP_REGION_ALPHA, x, trackY, w, h);
         }
     }
-}
-
-function drawLoopRegion(
-    ctx: CanvasRenderingContext2D,
-    model: TimelineRenderModel,
-    palette: TimelinePalette,
-    viewportHeight: number
-): void {
-    const transport = transportStore.value;
-    if (!transport?.isLooping) {
-        return;
-    }
-
-    const { pixelsPerBeat, viewportStartBeat, scrollY } = model;
-    const x1 = (transport.loopStart - viewportStartBeat) * pixelsPerBeat;
-    const x2 = (transport.loopEnd - viewportStartBeat) * pixelsPerBeat;
-
-    ctx.globalAlpha = LOOP_EDGE_ALPHA;
-    ctx.strokeStyle = palette.textTertiary.css;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(x1, scrollY);
-    ctx.lineTo(x1, scrollY + viewportHeight);
-    ctx.moveTo(x2, scrollY);
-    ctx.lineTo(x2, scrollY + viewportHeight);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
 }

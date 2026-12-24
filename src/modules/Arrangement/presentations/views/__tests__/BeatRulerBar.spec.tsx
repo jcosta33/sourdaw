@@ -353,7 +353,7 @@ describe('BeatRulerBar', () => {
         }
     });
 
-    it('gives only every fourth bar line the bar ink once bars are narrower than 40px', () => {
+    it('gives only the bar lines on the shared bar step the bar ink', () => {
         // 8px a beat makes a 4/4 bar 32px wide.
         snapshots.view = { ...snapshots.view, pixelsPerBeat: 8 };
         const root = document.documentElement;
@@ -377,7 +377,7 @@ describe('BeatRulerBar', () => {
         try {
             render(<BeatRulerBar />);
 
-            expect([32, 64, 96, 128].map((x) => inkByX.get(x))).toEqual(['#444444', '#444444', '#444444', '#bbbbbb']);
+            expect([32, 64, 96, 128].map((x) => inkByX.get(x))).toEqual(['#444444', '#bbbbbb', '#444444', '#bbbbbb']);
         } finally {
             moveSpy.mockRestore();
             strokeSpy.mockRestore();

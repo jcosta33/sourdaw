@@ -162,16 +162,16 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
         applyTheme(theme);
         const palette = readTimelinePalette();
 
-        for (const ground of [palette.lane.rgba, palette.folderRow.rgba]) {
+        for (const ground of [palette.lane.rgba, palette.folderLane.rgba]) {
             expect(separation(selectedLineOver(palette, ground), ground)).toBeGreaterThanOrEqual(5);
         }
     });
 
     it('keeps folder, empty-track, variation-lane and take text readable', () => {
         applyTheme(theme);
-        const { textSecondary, textTertiary, lane, folderRow } = readTimelinePalette();
+        const { textSecondary, textTertiary, lane, folderRow, folderLane } = readTimelinePalette();
 
-        for (const ground of [lane, folderRow]) {
+        for (const ground of [lane, folderRow, folderLane]) {
             expect(contrast(textSecondary.rgba, ground.rgba)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(textTertiary.rgba, ground.rgba)).toBeGreaterThanOrEqual(4.5);
         }

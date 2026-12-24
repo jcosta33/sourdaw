@@ -249,42 +249,20 @@ describe('createCanvasRenderer', () => {
         expect(linesIn(gridBeat.css).slice(0, 3)).toEqual([20, 40, 60]);
     });
 
-    it('draws the loop region from loopStart/loopEnd pixel bounds only while the transport is looping', () => {
+    it('draws nothing in the canvas for the loop range of a looping project', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
-        const { lit, textTertiary } = readTimelinePalette();
-        const region = () => fillRectLog.find((entry) => entry.w === 80);
-        const strokeAlphas: number[] = [];
-        vi.mocked(ctx.stroke).mockImplementation(() => {
-            strokeAlphas.push(ctx.globalAlpha);
-            strokeLog.push(String(ctx.strokeStyle));
-        });
 
         mocks.transport = { isLooping: false, loopStart: 4, loopEnd: 8 };
-        renderer.render(createTestModel({ playheadPosition: 999 }));
-        expect(ctx.setLineDash).not.toHaveBeenCalled();
-        expect(region()).toBeUndefined();
+        renderer.render(createTestModel({ playheadPosition: 10 }));
+        const notLooping = fillRectLog.splice(0);
 
         mocks.transport = { isLooping: true, loopStart: 4, loopEnd: 8 };
-        renderer.render(createTestModel({ playheadPosition: 999 }));
-        // x1 = 4 * 20 = 80, x2 = 8 * 20 = 160. The ends are dashed and the range between is not filled.
-        expect(region()).toBeUndefined();
-        expect(ctx.setLineDash).toHaveBeenCalledWith([4, 4]);
-        expect(strokeLog).toEqual([textTertiary.css]);
-        expect(strokeAlphas).toEqual([0.4]);
-        expect(vi.mocked(ctx.moveTo).mock.calls).toEqual(
-            expect.arrayContaining([
-                [80, 0],
-                [160, 0],
-            ])
-        );
-        expect(vi.mocked(ctx.lineTo).mock.calls).toEqual(
-            expect.arrayContaining([
-                [80, 200],
-                [160, 200],
-            ])
-        );
-        expect(fillRectLog.filter((entry) => entry.fillStyle === lit.css).map((entry) => entry.w)).toEqual([1, 1]);
+        renderer.render(createTestModel({ playheadPosition: 10 }));
+
+        expect(fillRectLog).toEqual(notLooping);
+        expect(ctx.setLineDash).not.toHaveBeenCalled();
+        expect(ctx.stroke).not.toHaveBeenCalled();
     });
 
     it('marks a selected row with a top and a bottom line and leaves its ground as the lane', () => {
@@ -326,9 +304,9 @@ describe('createCanvasRenderer', () => {
         renderer.resize(400, 200);
         renderer.render(createTestModel({ tracks, selectedTrackId: 'f0', playheadPosition: 999 }));
 
-        const { folderRow } = readTimelinePalette();
+        const { folderLane } = readTimelinePalette();
         const folderFills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 80 && entry.h === 60);
-        expect(folderFills.map((entry) => entry.fillStyle)).toEqual([folderRow.css]);
+        expect(folderFills.map((entry) => entry.fillStyle)).toEqual([folderLane.css]);
         expect(fillTextLog.some((entry) => entry.text === 'DRUMS BUS')).toBe(true);
     });
 

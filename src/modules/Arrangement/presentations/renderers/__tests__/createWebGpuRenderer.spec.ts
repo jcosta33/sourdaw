@@ -2704,7 +2704,7 @@ describe('createWebGpuRenderer frame composition', () => {
         const { handles, rects } = await render([folder], 48);
 
         const palette = readTimelinePalette();
-        expect(rects_in(rects, palette.folderRow.rgba)).toContainEqual(
+        expect(rects_in(rects, palette.folderLane.rgba)).toContainEqual(
             expect.objectContaining({ x1: 0, y1: 0, x2: 1600, y2: 26 })
         );
         expect(handles.labelFillText).toHaveBeenCalledWith('DRUMS', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
@@ -2740,39 +2740,25 @@ describe('createWebGpuRenderer frame composition', () => {
         };
         // At 25 px a beat from beat 2: the clip spans x 0 to 400, the loop 100 to 300, the playhead 50.
         const render_loop = () =>
-            render([track_of('t', 0, [clip_at('c', 2, 18)])], 96, { viewportStartBeat: 2, playheadPosition: 4 });
+            render([track_of('t', 0, [clip_at('c', 2, 18)])], 96, {
+                viewportStartBeat: 2,
+                playheadPosition: 4,
+                scrollY: 8,
+            });
 
         afterEach(() => {
             transportStore.set(previous_transport!);
         });
 
-        it('draws nothing in the lit ink but the playhead while not looping', async () => {
+        it('draws nothing in the canvas for the loop range of a looping project', async () => {
             set_loop(false);
-
-            const { rects } = await render_loop();
-
-            const lit = rects_in(rects, readTimelinePalette().lit.rgba);
-            expect(lit.map(box_of)).toEqual([[50, 0, 51, 96, 1]]);
-        });
-
-        it('dashes both ends of the loop range under the clips and fills nothing between them', async () => {
+            const notLooping = await render_loop();
             set_loop(true);
+            const looping = await render_loop();
 
-            const { rects } = await render_loop();
-
-            const palette = readTimelinePalette();
-            const dashes = rects_in(rects, palette.textTertiary.rgba, 0.4);
-            // Only the playhead stays in the lit ink.
-            expect(rects_in(rects, palette.lit.rgba)).toHaveLength(1);
-            for (const end of [100, 300]) {
-                const column = dashes.filter((rect) => rect.x1 === end);
-                expect(column.map(box_of)).toEqual(
-                    Array.from({ length: 12 }, (_unused, index) => [end, index * 8, end + 1, index * 8 + 4, 0.4])
-                );
-            }
-            expect(dashes).toHaveLength(24);
-            const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
-            expect(Math.max(...dashes.map((rect) => rects.indexOf(rect)))).toBeLessThan(body);
+            expect(looping.rects).toEqual(notLooping.rects);
+            const lit = rects_in(looping.rects, readTimelinePalette().lit.rgba);
+            expect(lit.map(box_of)).toEqual([[50, 0, 51, 96, 1]]);
         });
     });
 
