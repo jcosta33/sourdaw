@@ -229,6 +229,53 @@ function hasOnlyEnumerableStringDataKeys(record: object, expectedCount?: number)
     return true;
 }
 
+function isStrictJsonArray(value: unknown[], seen: Set<object>): boolean {
+    if (seen.has(value) || Reflect.ownKeys(value).length !== value.length + 1) {
+        return false;
+    }
+    seen.add(value);
+    try {
+        for (let index = 0; index < value.length; index += 1) {
+            const descriptor = Object.getOwnPropertyDescriptor(value, index);
+            if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+                return false;
+            }
+            if (!isStrictJsonValue(descriptor.value, seen)) {
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        seen.delete(value);
+    }
+}
+
+function isStrictJsonRecord(value: UnknownRecord, seen: Set<object>): boolean {
+    if (seen.has(value)) {
+        return false;
+    }
+    seen.add(value);
+    try {
+        const keys = Reflect.ownKeys(value);
+        for (let index = 0; index < keys.length; index += 1) {
+            const key = keys[index];
+            if (typeof key !== 'string' || key === '__proto__') {
+                return false;
+            }
+            const descriptor = Object.getOwnPropertyDescriptor(value, key);
+            if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+                return false;
+            }
+            if (!isStrictJsonValue(descriptor.value, seen)) {
+                return false;
+            }
+        }
+        return true;
+    } finally {
+        seen.delete(value);
+    }
+}
+
 function isStrictJsonValue(value: unknown, seen: Set<object> = new Set()): boolean {
     if (value === null || typeof value === 'string' || typeof value === 'boolean') {
         return true;
@@ -237,49 +284,10 @@ function isStrictJsonValue(value: unknown, seen: Set<object> = new Set()): boole
         return Number.isFinite(value) && !Object.is(value, -0);
     }
     if (isPlainArray(value)) {
-        if (seen.has(value) || Reflect.ownKeys(value).length !== value.length + 1) {
-            return false;
-        }
-        seen.add(value);
-        try {
-            for (let index = 0; index < value.length; index += 1) {
-                const descriptor = Object.getOwnPropertyDescriptor(value, index);
-                if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
-                    return false;
-                }
-                if (!isStrictJsonValue(descriptor.value, seen)) {
-                    return false;
-                }
-            }
-            return true;
-        } finally {
-            seen.delete(value);
-        }
+        return isStrictJsonArray(value, seen);
     }
     if (isPlainRecord(value)) {
-        if (seen.has(value)) {
-            return false;
-        }
-        seen.add(value);
-        try {
-            const keys = Reflect.ownKeys(value);
-            for (let index = 0; index < keys.length; index += 1) {
-                const key = keys[index];
-                if (typeof key !== 'string' || key === '__proto__') {
-                    return false;
-                }
-                const descriptor = Object.getOwnPropertyDescriptor(value, key);
-                if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
-                    return false;
-                }
-                if (!isStrictJsonValue(descriptor.value, seen)) {
-                    return false;
-                }
-            }
-            return true;
-        } finally {
-            seen.delete(value);
-        }
+        return isStrictJsonRecord(value, seen);
     }
     return false;
 }
