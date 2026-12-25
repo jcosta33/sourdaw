@@ -18,12 +18,14 @@ test.describe('Toaster Groove template', () => {
         await select.selectOption({ label: 'MPC 60 Feel' });
         await expect(select).toHaveValue('mpc-60');
 
-        const amount = page.getByRole('slider', { name: 'Pattern groove amount' });
+        const amount = page.getByRole('spinbutton', { name: 'Pattern groove amount' });
         await expect(amount).toBeEnabled();
-        await expect(amount).toHaveValue('1');
+        await expect(amount).toHaveValue('100%');
+        await expect(amount).toHaveAttribute('aria-valuenow', '100');
 
         await amount.scrollIntoViewIfNeeded();
         await amount.press('ArrowDown');
-        await expect(amount).toHaveValue('0.99');
+        await expect(amount).toHaveValue('99%');
+        await expect(amount).toHaveAttribute('aria-valuenow', '99');
     });
 });
