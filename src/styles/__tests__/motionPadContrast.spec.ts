@@ -24,10 +24,15 @@ const pad = readFileSync(
     resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/PadArtwork.tsx'),
     'utf8'
 );
-function classesAfter(marker: RegExp): string[] {
-    const classes = new RegExp(`${marker.source}([^"']+)["']`, 'u').exec(pad)?.[1];
+// The labels are the motion pad's own; the artwork they sit on is shared with the other pads.
+const motionPad = readFileSync(
+    resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/XYPad.tsx'),
+    'utf8'
+);
+function classesAfter(marker: RegExp, source = pad): string[] {
+    const classes = new RegExp(`${marker.source}([^"']+)["']`, 'u').exec(source)?.[1];
     if (classes === undefined) {
-        throw new Error(`PadArtwork.tsx has no classes after ${marker.source}`);
+        throw new Error(`The pad has no classes after ${marker.source}`);
     }
     return classes.split(' ');
 }
@@ -38,7 +43,7 @@ const haloClasses = classesAfter(/data-pad-halo\s+className="/u);
 const crosshairClasses = (['x', 'y'] as const).map((axis) =>
     classesAfter(new RegExp(`data-pad-crosshair="${axis}"\\s+className="`, 'u'))
 );
-const labelClasses = classesAfter(/const LABEL_CLASS =\s*'/u);
+const labelClasses = classesAfter(/const LABEL_CLASS =\s*'/u, motionPad);
 const LIGHT_ONLY = '[:root.light_&]:';
 const FORCED_ONLY = 'forced-colors:';
 
