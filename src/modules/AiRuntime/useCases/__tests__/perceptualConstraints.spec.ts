@@ -6029,3 +6029,93 @@ describe('keep chains with trailing phrases (#8583)', () => {
         expect(reading.unsupported).toEqual([{ constraintId: 'unsupported', clause, reason: NET_REASON }]);
     });
 });
+
+describe('keep chain continuations without from or joined by semicolon', () => {
+    it.each([
+        [
+            'keep the vocal from getting harsher or the drums getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting harsher or the drums getting louder',
+                    onTracks('drums')
+                ),
+            ],
+            [
+                {
+                    constraintId: 'unsupported',
+                    clause: 'keep the vocal from getting harsher or the drums getting louder',
+                    reason: 'No measurement the application takes shows that “harsher” holds.',
+                },
+            ],
+        ],
+        [
+            'keep the mix from getting harsher or the vocal quieter',
+            [
+                measured(
+                    'loudness-not-lowered-v1',
+                    'keep the mix from getting harsher or the vocal quieter',
+                    onTracks('vocal')
+                ),
+            ],
+            [
+                {
+                    constraintId: 'unsupported',
+                    clause: 'keep the mix from getting harsher or the vocal quieter',
+                    reason: 'No measurement the application takes shows that “harsher” holds.',
+                },
+            ],
+        ],
+        [
+            'keep the vocal from getting harsher; the drums from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting harsher; the drums from getting louder',
+                    onTracks('drums')
+                ),
+            ],
+            [
+                {
+                    constraintId: 'unsupported',
+                    clause: 'keep the vocal from getting harsher; the drums from getting louder',
+                    reason: 'No measurement the application takes shows that “harsher” holds.',
+                },
+            ],
+        ],
+        [
+            'keep the vocal from getting louder or the drums quieter',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder or the drums quieter',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-lowered-v1',
+                    'keep the vocal from getting louder or the drums quieter',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the vocal from getting louder; the drums getting quieter',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder; the drums getting quieter',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-lowered-v1',
+                    'keep the vocal from getting louder; the drums getting quieter',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+    ])('reads "%s"', (prompt, constraints, unsupported) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
+    });
+});
