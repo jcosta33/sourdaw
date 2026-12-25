@@ -3,8 +3,11 @@
  */
 import { type ReactElement, type ReactNode } from 'react';
 
-/** The pad's screen. Each pad adds its own height. */
-export const PAD_SCREEN_CLASS_NAME = 'daw-screen relative w-full select-none overflow-clip rounded-[3px]';
+/**
+ * The pad's screen. Each pad adds its own height. Its group name is what the crosshair watches for a slider
+ * that has the keyboard's focus.
+ */
+export const PAD_SCREEN_CLASS_NAME = 'group/pad daw-screen relative w-full select-none overflow-clip rounded-[3px]';
 
 const PAD_PUCK_CLASS_NAME =
     'absolute -mt-[7px] -ml-[7px] size-3.5 rounded-full bg-accent-lavender forced-colors:bg-[CanvasText]';
@@ -46,14 +49,15 @@ export const PadArtwork = ({ x, y, hollow = false, children }: PadArtworkProps):
                     style={{ top: offset }}
                 />
             ))}
+            {/* A line comes up to full strength while the slider that moves it has the keyboard's focus. */}
             <div
                 data-pad-crosshair="x"
-                className="absolute inset-y-0 w-px bg-accent-lavender/30 forced-colors:bg-[CanvasText]"
+                className="absolute inset-y-0 w-px bg-accent-lavender/30 group-has-[[aria-orientation=horizontal]:focus-visible]/pad:bg-accent-lavender forced-colors:bg-[CanvasText] forced-colors:group-has-[[aria-orientation=horizontal]:focus-visible]/pad:bg-[Highlight]"
                 style={{ left: puckLeft }}
             />
             <div
                 data-pad-crosshair="y"
-                className="absolute inset-x-0 h-px bg-accent-lavender/30 forced-colors:bg-[CanvasText]"
+                className="absolute inset-x-0 h-px bg-accent-lavender/30 group-has-[[aria-orientation=vertical]:focus-visible]/pad:bg-accent-lavender forced-colors:bg-[CanvasText] forced-colors:group-has-[[aria-orientation=vertical]:focus-visible]/pad:bg-[Highlight]"
                 style={{ top: puckTop }}
             />
             {/* The dot comes in two layers: its halo under the labels, so they stay readable through it, and

@@ -1,7 +1,7 @@
 /**
  * One axis of a pad as a slider for the keyboard and screen readers. Its keys are the knob's (`RotaryKnob`):
  * arrows step, Shift makes the step a tenth, Home and End go to the ends. It draws nothing; the pad it lies
- * over shows the focus.
+ * over shows the focus, and its artwork finds the focused slider by its orientation.
  */
 import { type KeyboardEvent, type ReactElement } from 'react';
 
