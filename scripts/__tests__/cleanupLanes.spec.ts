@@ -38,7 +38,13 @@ import {
 } from '../githubAppIdentity.ts';
 import { CENSUS_ATTEMPTS, laneIsActive } from '../laneActivity.ts';
 import { guardFailureReceiptPath, type GuardFailureReceipt } from '../prContract.ts';
-import { capture as nativeCapture, shellPort, type PullRequest, type ShellRunner } from '../removeLane.ts';
+import {
+    capture as nativeCapture,
+    LaneSafetyRefusal,
+    shellPort,
+    type PullRequest,
+    type ShellRunner,
+} from '../removeLane.ts';
 import { writeGuardFailureReceipt } from '../resourceGuard.ts';
 import * as resourceGuard from '../resourceGuard.ts';
 
@@ -1393,9 +1399,16 @@ describe('absent registered lane folder', () => {
         }
     });
 
-    it.each(['open PR', 'closed unmerged', 'wrong head', 'operation', 'foreign lock', 'active process'])(
+    it.each([
+        ['open PR', 'PR #42 is still active'],
+        ['closed unmerged', 'PR #42 is closed without a supersession receipt'],
+        ['wrong head', 'branch fix/fixture head ownership is unproven'],
+        ['operation', 'worktree has an active merge'],
+        ['foreign lock', 'worktree is locked or shared'],
+        ['active process', 'worktree is active in another process'],
+    ])(
         'preserves %s refusal on an absent lane without tripping the inspection circuit',
-        (condition) => {
+        (condition, expectedReason) => {
             const f = fixture();
             try {
                 if (condition === 'open PR') {
@@ -1419,7 +1432,7 @@ describe('absent registered lane folder', () => {
 
                 const [outcome] = cleanupLanes(f.port);
 
-                expect(outcome).toMatchObject({ lane: f.lane, status: 'protected' });
+                expect(outcome).toMatchObject({ lane: f.lane, status: 'protected', reason: expectedReason });
                 const registered = f.port.removal.worktrees().find((lane) => lane.path === f.lane);
                 expect(registered).toBeDefined();
                 expect(registered?.lockReason).toBe(condition === 'foreign lock' ? 'foreign' : AUTHOR_LOCK_REASON);
@@ -1461,6 +1474,7 @@ describe('absent registered lane folder', () => {
             const [outcome] = cleanupLanes(f.port);
 
             expect(outcome).toMatchObject({ lane: f.lane, status: 'protected' });
+            expect(outcome?.reason).toContain('ENOENT');
             expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.lockReason).toBe(
                 AUTHOR_LOCK_REASON
             );
@@ -1594,7 +1608,13 @@ describe('absent registered lane folder', () => {
 
             const [outcome] = cleanupLanes(f.port);
 
-            expect(outcome).toMatchObject({ lane: f.lane, status: 'protected' });
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'worktree folder is missing .git',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+            expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.locked).toBe(false);
             expect(readFileSync(join(f.lane, 'late.txt'), 'utf8')).toBe('keep');
         } finally {
             f.dispose();
@@ -1636,6 +1656,130 @@ describe('absent registered lane folder', () => {
             expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.lockReason).toBe(
                 AUTHOR_LOCK_REASON
             );
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('preserves the original LaneSafetyRefusal if administrationDirectory fails during restoreAuthorLock', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            const baseAdminDir = f.port.removal.administrationDirectory;
+            let lookups = 0;
+            f.port.removal.administrationDirectory = (path) => {
+                lookups += 1;
+                if (lookups >= 5) {
+                    throw new Error('admin lookup vanished after unlock');
+                }
+                return baseAdminDir!(path);
+            };
+            f.port.removal.remove = () => {
+                throw new LaneSafetyRefusal('late safety refusal');
+            };
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'late safety refusal',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('retires an absent lane even when an unrelated admin entry points to a dangling symlink', () => {
+        const f = fixture();
+        try {
+            const staleAdmin = join(f.root, '.git/worktrees/dangling-other');
+            const danglingLink = join(f.root, 'gone-target');
+            symlinkSync(join(f.root, 'never-existed'), danglingLink);
+            mkdirSync(staleAdmin, { recursive: true });
+            writeFileSync(join(staleAdmin, 'gitdir'), `${join(danglingLink, '.git')}\n`);
+            rmSync(f.lane, { recursive: true });
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({ lane: f.lane, status: 'removed' });
+            expect(f.port.removal.worktrees().some((lane) => lane.path === f.lane)).toBe(false);
+            expect(existsSync(staleAdmin)).toBe(true);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each([
+        ['dangling .git symlink', 'worktree .git must not be a symlink'],
+        ['fake gitdir pointing to primary', 'worktree .git does not point to a registered administration directory'],
+        ['empty .git file', 'worktree .git has invalid gitfile format'],
+        ['nested git init directory', 'worktree .git is not a linked worktree file'],
+    ])(
+        'refuses a recreated folder containing %s without tripping the circuit or deleting it',
+        (kind, expectedReason) => {
+            const f = fixture();
+            try {
+                rmSync(f.lane, { recursive: true });
+                cleanupLanes(f.port, undefined, true);
+                mkdirSync(f.lane);
+                writeFileSync(join(f.lane, 'keep.txt'), 'preserve');
+                if (kind === 'dangling .git symlink') {
+                    symlinkSync(join(f.root, 'missing-dotgit-target'), join(f.lane, '.git'));
+                } else if (kind === 'fake gitdir pointing to primary') {
+                    writeFileSync(join(f.lane, '.git'), `gitdir: ${join(f.root, '.git')}\n`);
+                } else if (kind === 'empty .git file') {
+                    writeFileSync(join(f.lane, '.git'), '');
+                } else if (kind === 'nested git init directory') {
+                    execFileSync('git', ['-C', f.lane, 'init', '-b', 'main'], { env: githubAuthorizationGitEnv() });
+                }
+
+                const first = cleanupLanes(f.port);
+                expect(first.some((item) => item.reason.includes('replaced a previous cleanup identity'))).toBe(true);
+
+                f.advance();
+                const second = cleanupLanes(f.port);
+                expect(second.find((item) => item.lane === f.lane && item.reason === expectedReason)).toMatchObject({
+                    status: 'protected',
+                    reason: expectedReason,
+                });
+                expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+                expect(readFileSync(join(f.lane, 'keep.txt'), 'utf8')).toBe('preserve');
+            } finally {
+                f.dispose();
+            }
+        }
+    );
+
+    it('refuses bookkeeping completion when the parent directory is replaced by a dangling symlink', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            cleanupLanes(f.port, undefined, true);
+            const parent = join(f.root, '.agents/worktrees');
+            rmSync(parent, { recursive: true });
+            symlinkSync(join(f.root, 'missing-parent-target'), parent, 'dir');
+            f.port.removal.worktrees = () => [
+                {
+                    path: f.root,
+                    head: f.head,
+                    branch: 'main',
+                    bare: false,
+                    detached: false,
+                    locked: false,
+                    prunable: false,
+                },
+            ];
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'queued worktree removal path is not canonical within managed roots',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
         } finally {
             f.dispose();
         }

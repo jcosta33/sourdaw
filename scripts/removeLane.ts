@@ -29,6 +29,7 @@ import {
     isValidLaneIdentity,
     runningOperation,
     sameLaneIdentity,
+    worktreeCheckoutViolation,
     type AbsentLaneAdministration,
     type DirectoryStat,
     type LaneIdentity,
@@ -640,7 +641,7 @@ export function laneIdentity(
         adminEntry.isSymbolicLink() ||
         realpathSync(adminPath) !== adminPath
     ) {
-        fail(`worktree administration directory is not canonical: ${adminPath}`);
+        refuse(`worktree administration directory is not canonical: ${adminPath}`);
     }
     return {
         path: lane.path,
@@ -695,7 +696,14 @@ function matchesSurvivorIdentity(
     ) {
         return false;
     }
-    return sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id, port.administrationDirectory));
+    try {
+        return sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id, port.administrationDirectory));
+    } catch (error) {
+        if (error instanceof Error) {
+            return false;
+        }
+        throw error;
+    }
 }
 
 /**
@@ -1075,9 +1083,10 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
         return cachedRepository;
     };
     const primaryRoot = root ?? resolvePrimaryRoot();
-    const assertWorktreeDotGit = (path: string) => {
-        if (lstatSync(join(path, '.git'), { throwIfNoEntry: false }) === undefined) {
-            refuse('worktree folder is missing .git');
+    const assertValidWorktreeCheckout = (path: string, allowStandaloneGitDir = false) => {
+        const violation = worktreeCheckoutViolation(path, shell, primaryRoot, allowStandaloneGitDir);
+        if (violation !== undefined) {
+            refuse(violation);
         }
     };
     const gh = (args: string[]) => shell.capture('gh', args);
@@ -1099,19 +1108,19 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
             if (folderIsAbsent(path)) {
                 return false;
             }
-            assertWorktreeDotGit(path);
+            assertValidWorktreeCheckout(path, false);
             return shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '';
         },
         ignored: (path) => {
             if (folderIsAbsent(path)) {
                 return [];
             }
-            assertWorktreeDotGit(path);
+            assertValidWorktreeCheckout(path, true);
             return listIgnored(path, shell);
         },
         operation: (path) => {
             if (!folderIsAbsent(path)) {
-                assertWorktreeDotGit(path);
+                assertValidWorktreeCheckout(path, false);
             }
             return runningOperation(path, shell, primaryRoot);
         },
