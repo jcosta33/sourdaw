@@ -36,6 +36,7 @@ import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
+import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
 import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { FermenterPanel } from '../FermenterPanel';
@@ -249,6 +250,32 @@ describe('Fermenter envelope picture drag', () => {
         fireEvent(document, new Event('visibilitychange'));
 
         expect(isDragGestureActive()).toBe(true);
+    });
+
+    it.each([
+        ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
+        ['a cancelled pointer', (picture: HTMLElement) => fireEvent.pointerCancel(picture, { pointerId: 1 })],
+    ])('leaves a value changed elsewhere since the drag wrote it, on %s', async (_how, end) => {
+        const picture = startDrag();
+        await expectValues(DRAGGED);
+        act(() => setFermenterParamWithAudio(DEVICE, 'ampSustain', 0.1));
+        await expectValues({ ...DRAGGED, ampSustain: 0.1 });
+
+        end(picture);
+
+        await expectValues({ ampDecay: 0.2, ampSustain: 0.1 });
+    });
+
+    it('puts both back on an Escape that comes before the last move is rendered', async () => {
+        const picture = startDrag();
+        await expectValues(DRAGGED);
+
+        act(() => {
+            fireEvent.pointerMove(picture, { clientX: 300, clientY: 40, pointerId: 1 });
+            fireEvent.keyDown(window, { key: 'Escape' });
+        });
+
+        await expectValues({ ampDecay: 0.2, ampSustain: 0.7 });
     });
 
     it('puts both back on Escape, still without an undo entry', async () => {
