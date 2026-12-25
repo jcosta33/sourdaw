@@ -28,7 +28,7 @@ const GRID_LINES = ['25%', '50%', '75%'];
 // The shadow is the ground's own colour, so the patch fades out over the dot's halo instead of cutting it square.
 // It stops short of the pad's recess, which it would otherwise paint out next to each label.
 const LABEL_CLASS =
-    'absolute bg-screen shadow-[0_0_4px_3px] shadow-screen text-[11px] leading-[14px] text-screen-label';
+    'absolute bg-screen shadow-[0_0_4px_3px] shadow-(color:--color-screen) text-[11px] leading-[14px] text-screen-label';
 
 /** Half the drawn dot (`size-3.5`): a press this close to its centre takes hold of it. */
 const DOT_RADIUS_PX = 7;
