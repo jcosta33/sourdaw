@@ -516,7 +516,7 @@ describe('ClipAudioAiSection', () => {
                 avgRms: 0.2,
                 peakRms: 0.4,
                 avgSpectralCentroid: 1200,
-                avgSpectralFlatness: -0.001,
+                avgSpectralFlatness: -0.01,
                 avgZcr: 0.1,
                 chromaProfile: Array.from({ length: 12 }, () => 0),
                 frameCount: 100,
