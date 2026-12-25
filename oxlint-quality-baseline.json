@@ -12734,14 +12734,6 @@
             "count": 1
         }
     },
-    "src/modules/Fermenter/presentations/components/MacroMatrixEditor.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/OscillatorSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -12784,11 +12776,6 @@
     "src/modules/Fermenter/presentations/components/__tests__/FmSection.spec.tsx": {
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
-        }
-    },
-    "src/modules/Fermenter/presentations/components/__tests__/MacroMatrixEditor.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 3
         }
     },
     "src/modules/Fermenter/presentations/components/__tests__/RotaryAccessibleNames.spec.tsx": {
