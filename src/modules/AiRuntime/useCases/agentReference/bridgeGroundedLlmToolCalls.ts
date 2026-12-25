@@ -125,7 +125,7 @@ import {
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
 import { adjustLevelContinuationClause } from './groundingStrategies/adjustLevelContinuationClause';
-import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
+import { admitsResolvedActionScope } from './groundingStrategies/admitsResolvedActionScope';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import { bindLevelScopeNumber } from './groundingStrategies/bindLevelScopeNumber';
 import { canonicalJson } from './groundingStrategies/canonicalJson';
@@ -1922,12 +1922,17 @@ function resolveActionPromptScope({
         return null;
     }
     if (
-        !answersCoordinatedTargets({
-            selectedScope,
-            scopes: matchingScopes,
-            calls: sameActionAssertedArguments,
-            targetRules: groundingRules.targetRules,
+        !admitsResolvedActionScope({
             appliesOneScopeToExpansion: appliesOneExplicitScopeToCompilerExpansion,
+            assertedArguments,
+            calls: sameActionAssertedArguments,
+            clauses,
+            context,
+            decibelLevelForms,
+            prompt,
+            scopes: matchingScopes,
+            selectedScope,
+            targetRules: groundingRules.targetRules,
         })
     ) {
         return null;
