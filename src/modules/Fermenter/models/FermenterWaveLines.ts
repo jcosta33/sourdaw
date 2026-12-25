@@ -12,6 +12,15 @@ export type FermenterWaveLines = { kind: 'calculated'; lines: readonly Float32Ar
 
 export const LINE_COUNT = 15;
 
+/** The height the lines are laid out for. A shorter picture has fewer and lower lines. */
+const FULL_LINES_HEIGHT = 220;
+
+/** How many lines a picture of this height shows, and what share of their full height each has. */
+export function waveLinesLayout(height: number): { count: number; heightShare: number } {
+    const heightShare = Math.min(1, height / FULL_LINES_HEIGHT);
+    return { count: 1 + Math.round((LINE_COUNT - 1) * heightShare), heightShare };
+}
+
 /** The fields the lines follow and no others, so that a change elsewhere in the patch redraws nothing. */
 export function waveLinesPatch(patch: FermenterWaveLinesPatch): FermenterWaveLinesPatch {
     return {

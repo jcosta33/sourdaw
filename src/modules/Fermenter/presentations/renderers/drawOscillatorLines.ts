@@ -1,11 +1,22 @@
 /**
  * Draws the oscillator picture: lines one behind the other, back to front, each hiding what lies behind it.
  * The lines are laid out on a 760 by 220 field that is stretched to the picture's size, and keep their own
- * width however the field is stretched.
+ * width however the field is stretched. A picture lower than the field shows fewer and lower lines.
  */
+
+import { waveLinesLayout } from '../../models/FermenterWaveLines';
 
 const FIELD_WIDTH = 760;
 const FIELD_HEIGHT = 220;
+const BACK_BASELINE = 66;
+const FRONT_BASELINE = 164;
+/** A full-height front line's rise and fall. */
+const FRONT_HEIGHT = 54;
+/**
+ * The space a full front line leaves under it in the drawing, two of the field's units on a 262px picture. A
+ * low picture keeps it in pixels, where the field's units would shrink it into the clipped edge.
+ */
+const BOTTOM_MARGIN_PX = (2 * 262) / FIELD_HEIGHT;
 const LINE_WIDTH = 1.4;
 /** The share of a line, at each end, over which it fades in from its baseline. */
 const FADE_SHARE = 1 / 14;
@@ -42,13 +53,39 @@ export type OscillatorPicture = {
 
 type Point = { x: number; y: number };
 
-/** Where one line's samples stand, with `depth` 0 at the back and 1 at the front. */
-function linePoints(samples: Float32Array, depth: number, scale: Point): Point[] {
+/** Where the front line stands, in the field's units, on a picture that many pixels high. */
+function frontBaseline(height: number, heightShare: number): number {
+    if (heightShare === 1) {
+        return FRONT_BASELINE;
+    }
+    return FIELD_HEIGHT - (BOTTOM_MARGIN_PX * FIELD_HEIGHT) / height - FRONT_HEIGHT * heightShare;
+}
+
+/** `count` of the lines, evenly apart, the back and front ones always among them. */
+function evenlyPicked(lines: readonly Float32Array[], count: number): readonly Float32Array[] {
+    if (lines.length <= count) {
+        return lines;
+    }
+    const places = new Set(
+        Array.from({ length: count }, (_, place) => Math.round((place * (lines.length - 1)) / (count - 1)))
+    );
+    return lines.filter((_, index) => places.has(index));
+}
+
+type LinePlace = {
+    /** 0 at the back and 1 at the front. */
+    depth: number;
+    front: number;
+    heightShare: number;
+};
+
+/** Where one line's samples stand. */
+function linePoints(samples: Float32Array, { depth, front, heightShare }: LinePlace, scale: Point): Point[] {
     const start = 118 - 88 * depth;
     const end = 642 + 88 * depth;
-    const baseline = 66 + 98 * depth;
+    const baseline = BACK_BASELINE + (front - BACK_BASELINE) * depth;
     // Nine tenths of the drawn heights 28 to 60, so that a full front line ends at 218, inside the field.
-    const height = 25.2 + 28.8 * depth;
+    const height = (25.2 + 28.8 * depth) * heightShare;
     const last = samples.length - 1;
 
     return Array.from(samples, (sample, index) => {
@@ -81,9 +118,13 @@ export function drawOscillatorLines(context: OscillatorPictureContext, picture: 
     context.lineWidth = LINE_WIDTH;
     context.lineJoin = 'round';
 
-    for (const [index, samples] of lines.entries()) {
-        const depth = lines.length > 1 ? index / (lines.length - 1) : 1;
-        const points = linePoints(samples, depth, scale);
+    const { count, heightShare } = waveLinesLayout(height);
+    const shown = evenlyPicked(lines, count);
+    const front = frontBaseline(height, heightShare);
+
+    for (const [index, samples] of shown.entries()) {
+        const depth = shown.length > 1 ? index / (shown.length - 1) : 1;
+        const points = linePoints(samples, { depth, front, heightShare }, scale);
         const first = points[0];
         const final = points.at(-1);
         if (!first || !final) {
