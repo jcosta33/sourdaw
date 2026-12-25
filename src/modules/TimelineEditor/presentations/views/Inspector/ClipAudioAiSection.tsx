@@ -27,6 +27,19 @@ type ClipAudioAiSectionProps = {
     trackId: string;
 };
 
+function formatClipAnalysisSummary(summary: NonNullable<ReturnType<typeof summarizeFeatures>>): string {
+    const rms = Number.isFinite(summary.avgRms) ? summary.avgRms.toFixed(3) : 'unavailable';
+    const brightness = Number.isFinite(summary.avgSpectralCentroid)
+        ? `${summary.avgSpectralCentroid.toFixed(0)} Hz`
+        : 'unavailable';
+    let tonality = 'unavailable';
+    if (Number.isFinite(summary.avgSpectralFlatness)) {
+        tonality = Math.min(1, Math.max(0, 1 - summary.avgSpectralFlatness)).toFixed(2);
+    }
+
+    return `RMS: ${rms} | Brightness: ${brightness} | Tonality: ${tonality}`;
+}
+
 export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): ReactElement => {
     const [denoiseStrength, setDenoiseStrength] = useState(70);
     const [isDenoising, setIsDenoising] = useState(false);
@@ -70,16 +83,12 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
             const bufferId = clip.audioBufferId ?? clip.id;
             const summary = summarizeFeatures(bufferId);
             const pitch = detectDominantPitch(bufferId);
-            if (summary) {
-                setAnalysisResult(
-                    `RMS: ${summary.avgRms.toFixed(3)} | Brightness: ${summary.avgSpectralCentroid.toFixed(0)} Hz | Tonality: ${(1 - summary.avgSpectralFlatness).toFixed(2)}`
-                );
-            }
-            if (pitch) {
-                setPitchResult(
-                    `Dominant: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz, ${(pitch.clarity * 100).toFixed(0)}% clarity)`
-                );
-            }
+            setAnalysisResult(summary ? formatClipAnalysisSummary(summary) : null);
+            setPitchResult(
+                pitch
+                    ? `Dominant: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz, ${(pitch.clarity * 100).toFixed(0)}% clarity)`
+                    : null
+            );
         } finally {
             setIsAnalyzing(false);
         }

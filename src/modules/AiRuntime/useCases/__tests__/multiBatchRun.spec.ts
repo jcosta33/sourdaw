@@ -502,7 +502,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         expect(new Set(seen.map((card) => card.projectRevision)).size).toBe(3);
         expect(proposedCards()).toEqual([]);
         expect(lastMessage()).toMatch(
-            /^The vibe run finished: the brief and 3 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+\n- Batch 3 \(warm vocal\): .+\n- Batch 4 \(warm bass\): .+$/u
+            /^The vibe run finished: the brief and 3 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+\n- Batch 3 \(warm vocal\): .+\n- Batch 4 \(warm bass\): .+\nNo recipe for "open": nothing was planned for it\.$/u
         );
         expect(lastMessage()).toContain('on Drums');
         expect(agentRunLifecycle.get(brief.runId)?.phase).toBe('completed');
@@ -1159,7 +1159,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
             expect(summaries).toHaveLength(1);
             expect(lastMessage()).toBe(summaries[0]?.content);
             expect(summaries[0]?.content).toMatch(
-                /^The vibe run stopped: the brief and 1 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+ on Drums .+\.\n- Batch 3 \(warm vocal\): not applied, the run stopped here\.\n- Batch 4 \(warm bass\): not proposed\.$/u
+                /^The vibe run stopped: the brief and 1 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+ on Drums .+\.\n- Batch 3 \(warm vocal\): not applied, the run stopped here\.\n- Batch 4 \(warm bass\): not proposed\.\nNo recipe for "open": nothing was planned for it\.$/u
             );
         });
 
@@ -1189,7 +1189,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
             );
             expect(summaryMessages()).toHaveLength(1);
             expect(lastMessage()).toMatch(
-                /^The vibe run stopped: the brief and 1 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+\.\n- Batch 3 \(warm vocal\): refused: its target “Vocal” is frozen\.\n- Batch 4 \(warm bass\): not proposed\.$/u
+                /^The vibe run stopped: the brief and 1 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+\.\n- Batch 3 \(warm vocal\): refused: its target “Vocal” is frozen\.\n- Batch 4 \(warm bass\): not proposed\.\nNo recipe for "open": nothing was planned for it\.$/u
             );
             expect(agentRunLifecycle.get(brief.runId)?.phase).toBe('partially-completed');
         });
@@ -1203,7 +1203,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
             expect(agentRunLifecycle.get(brief.runId)?.phase).toBe('completed');
             expect(summaryMessages()).toHaveLength(1);
             expect(lastMessage()).toMatch(
-                /^The vibe run finished: the brief and 2 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+ on Drums .+\.\n- Batch 3 \(warm vocal\): skipped, not applied\.\n- Batch 4 \(warm bass\): .+ on Bass .+\.$/u
+                /^The vibe run finished: the brief and 2 of 3 batches were applied\.\n- Batch 2 \(warm drums\): .+ on Drums .+\.\n- Batch 3 \(warm vocal\): skipped, not applied\.\n- Batch 4 \(warm bass\): .+ on Bass .+\.\nNo recipe for "open": nothing was planned for it\.$/u
             );
             expect(trackDeviceTypes(VOCAL_ID)).toEqual([]);
         });
@@ -1293,6 +1293,147 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
             );
             expect(trackDeviceTypes(BASS_ID)).toEqual([]);
             expect(agentRunLifecycle.get(brief.runId)?.phase).toBe('partially-completed');
+        });
+    });
+
+    describe('unmatched mix qualities on the brief card, stored plan, and final summary', () => {
+        function compileWithDescriptors(requestedDescriptors: readonly string[]) {
+            return () => [
+                {
+                    id: 'brief-compile',
+                    name: 'brief.compile',
+                    arguments: {
+                        vision: 'Whole-mix intent',
+                        mixIntent: {
+                            catalogId: getBriefMixIntentCatalog().catalogId,
+                            requestedDescriptors,
+                        },
+                    },
+                },
+            ];
+        }
+
+        function summaryMessages() {
+            return (chatStore.value?.messages ?? []).filter((message) => message.content.startsWith('The vibe run '));
+        }
+
+        it('reports an unmatched quality on the brief card, persists it on the plan, and includes it on the final summary', async () => {
+            scriptPlanningTurns([briefIntake, compileWithDescriptors(['warm']), proposeBrief]);
+
+            await sendChatMessage('make it louder and warmer');
+
+            const brief = requireOnlyProposedCard();
+            expect(cardContent(brief)).toContain('No recipe for "louder": nothing was planned for it.');
+
+            const schedule = agentRunLifecycle.get(brief.runId)?.plan?.batchSchedule;
+            expect(schedule?.kind).toBe('vibe-run');
+            if (schedule?.kind !== 'vibe-run') {
+                throw new TypeError('Expected a vibe-run schedule');
+            }
+            const stored = readScheduledVibeRunPlan(schedule.serializedPlan);
+            expect(stored?.schemaVersion).toBe(2);
+            if (stored?.schemaVersion !== 2) {
+                throw new TypeError('Expected a measured scheduled plan');
+            }
+            expect(stored.unmatchedQualities).toEqual(['louder']);
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: [] }))).toBeNull();
+            expect(
+                readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: ['louder', 'louder'] }))
+            ).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: [123] }))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: [''] }))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: null }))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: 'louder' }))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: ['quieter'] }))).toBeNull();
+            const { unmatchedQualities: _omitted, ...withoutUnmatched } = stored;
+            expect(withoutUnmatched.planDigest).toBe(stored.planDigest);
+            // Stripping unmatchedQualities without resealing planDigest must fail validation.
+            expect(readScheduledVibeRunPlan(JSON.stringify(withoutUnmatched))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify(stored))).not.toBeNull();
+
+            await expect(confirmPendingChatActions({ confirmationId: brief.id })).resolves.toEqual({
+                status: 'executed',
+            });
+            while (proposedCards().length > 0) {
+                const batch = requireOnlyProposedCard();
+                await expect(confirmPendingChatActions({ confirmationId: batch.id })).resolves.toEqual({
+                    status: 'executed',
+                });
+            }
+
+            const summary = summaryMessages().at(-1)?.content;
+            expect(summary).toContain('No recipe for "louder": nothing was planned for it.');
+        });
+
+        it('also includes the unmatched quality notice when the run stops at a batch card', async () => {
+            scriptPlanningTurns([briefIntake, compileWithDescriptors(['punchy']), proposeBrief]);
+
+            await sendChatMessage('make it louder and punchier');
+            const brief = requireOnlyProposedCard();
+            await expect(confirmPendingChatActions({ confirmationId: brief.id })).resolves.toEqual({
+                status: 'executed',
+            });
+            const firstBatch = requireOnlyProposedCard();
+
+            await expect(cancelPendingChatActions({ confirmationId: firstBatch.id })).resolves.toEqual({
+                status: 'cancelled',
+            });
+
+            expect(summaryMessages().at(-1)?.content).toContain('No recipe for "louder": nothing was planned for it.');
+        });
+
+        it('reports an unmatched quality on the brief card when no descriptor recipe is requested', async () => {
+            scriptPlanningTurns([briefIntake, compileWithDescriptors([]), proposeBrief]);
+
+            await sendChatMessage('make it louder');
+
+            const brief = requireOnlyProposedCard();
+            expect(cardContent(brief)).toContain('No recipe for "louder": nothing was planned for it.');
+            expect(agentRunLifecycle.get(brief.runId)?.plan?.batchSchedule).toBeUndefined();
+        });
+
+        it('omits the notice on both brief card and summary when the unmatched quality is negated', async () => {
+            scriptPlanningTurns([briefIntake, compileWithDescriptors(['warm']), proposeBrief]);
+
+            await sendChatMessage("make this mix warmer but don't make it louder");
+
+            const brief = requireOnlyProposedCard();
+            expect(cardContent(brief)).not.toContain('No recipe for');
+            const schedule = agentRunLifecycle.get(brief.runId)?.plan?.batchSchedule;
+            expect(schedule?.kind).toBe('vibe-run');
+            if (schedule?.kind !== 'vibe-run') {
+                throw new TypeError('Expected a vibe-run schedule');
+            }
+            const stored = readScheduledVibeRunPlan(schedule.serializedPlan);
+            expect(stored?.schemaVersion).toBe(2);
+            if (stored?.schemaVersion !== 2) {
+                throw new TypeError('Expected a measured scheduled plan');
+            }
+            expect(stored.unmatchedQualities).toBeUndefined();
+            expect(readScheduledVibeRunPlan(JSON.stringify(stored))).not.toBeNull();
+
+            await expect(confirmPendingChatActions({ confirmationId: brief.id })).resolves.toEqual({
+                status: 'executed',
+            });
+            while (proposedCards().length > 0) {
+                const batch = requireOnlyProposedCard();
+                await expect(confirmPendingChatActions({ confirmationId: batch.id })).resolves.toEqual({
+                    status: 'executed',
+                });
+            }
+
+            expect(summaryMessages().at(-1)?.content).not.toContain('No recipe for');
+        });
+
+        it('shows the unmatched quality notice on the brief card even when the run is unscheduled for budget', async () => {
+            agentResourceLimitsStore.set({ ...readAgentResourceLimits(), maxRenderJobs: 4 });
+            scriptPlanningTurns([briefIntake, compileWithDescriptors(['warm']), proposeBrief]);
+
+            await sendChatMessage('make it louder and warmer');
+
+            const brief = requireOnlyProposedCard();
+            expect(cardContent(brief)).toContain('No batches were scheduled after the brief:');
+            expect(cardContent(brief)).toContain('No recipe for "louder": nothing was planned for it.');
         });
     });
 });

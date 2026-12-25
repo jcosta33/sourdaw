@@ -41,6 +41,7 @@ import { guardFailureReceiptPath, type GuardFailureReceipt } from '../prContract
 import {
     capture as nativeCapture,
     LaneSafetyRefusal,
+    removeLane,
     shellPort,
     type PullRequest,
     type ShellRunner,
@@ -100,7 +101,15 @@ function fixture() {
             fetch: () => {},
             pullRequests: () => [pr],
             commitPullRequests: () => [pr],
-            reopenedAt: () => [],
+            stateEvents: () => [
+                {
+                    event: 'closed',
+                    createdAt: '2026-08-15T00:00:00Z',
+                    actorNodeId: AUTHOR_BOT_NODE_ID,
+                    actorLogin: 'fixture',
+                    actorType: 'Bot',
+                },
+            ],
             currentDirectory: () => root,
             active: () => false,
             remoteHead: () => undefined,
@@ -2336,6 +2345,79 @@ describe('complete lane activity proof', () => {
             } finally {
                 child.kill();
                 await once(child, 'exit');
+                f.dispose();
+            }
+        }
+    );
+});
+
+describe('failed removal ownership retry in cleanupLanes (#5706)', () => {
+    it('retries an exact owned remainder after native removal dropped registration', () => {
+        const f = fixture();
+        try {
+            const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
+            let first = true;
+            const failingPort: CleanupPort = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    remove: () => {
+                        if (first) {
+                            first = false;
+                            rmSync(adminPath, { recursive: true, force: true });
+                            throw new Error('ENOTEMPTY: directory not empty');
+                        }
+                    },
+                },
+            };
+            const firstOutcomes = cleanupLanes(failingPort);
+            expect(firstOutcomes.find((o) => o.lane === f.lane)?.status).toBe('pending');
+            expect(existsSync(f.lane)).toBe(true);
+            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
+
+            f.advance();
+            const secondOutcomes = cleanupLanes(f.port);
+            expect(secondOutcomes.find((o) => o.lane === f.lane)?.status).toBe('removed');
+            expect(existsSync(f.lane)).toBe(false);
+            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each(['dirtied', 'recreated'])(
+        'protects a %s owned remainder without checkpointing removal authority',
+        (kind) => {
+            const f = fixture();
+            try {
+                const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
+                cleanupLanes(f.port, undefined, true);
+                writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+
+                const failingManualPort = {
+                    ...f.port.removal,
+                    remove: () => {
+                        rmSync(adminPath, { recursive: true, force: true });
+                        throw new Error('ENOTEMPTY: directory not empty');
+                    },
+                };
+                expect(() => removeLane(f.lane, failingManualPort)).toThrow('ENOTEMPTY: directory not empty');
+                expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+
+                if (kind === 'dirtied') {
+                    writeFileSync(join(f.lane, 'unexpected.txt'), 'new file\n');
+                } else {
+                    const backup = join(f.root, 'backup-author');
+                    execFileSync('cp', ['-a', f.lane, backup]);
+                    rmSync(f.lane, { recursive: true, force: true });
+                    execFileSync('mv', [backup, f.lane]);
+                }
+                const outcomes = cleanupLanes(f.port);
+                expect(outcomes.find((o) => o.lane === f.lane)?.status).toBe('protected');
+                expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+                expect(existsSync(f.lane)).toBe(true);
+                expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
+            } finally {
                 f.dispose();
             }
         }

@@ -103,9 +103,11 @@ describe('markExternalPluginEngineAttached', () => {
         writeExternalPluginParameterSnapshot('inst-1', { engineAttached: true, parameters: [PARAMETER] });
         externalPluginServiceMessages.set('inst-1', message);
         externalPluginActivationStore.set({ byInstanceId: { 'inst-1': { status: 'active', message } } });
+        const activation = externalPluginActivationStore.value;
 
         markExternalPluginEngineAttached({ instanceId: 'inst-1' });
 
+        expect(externalPluginActivationStore.value).toBe(activation);
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({ status: 'active', message });
     });
 

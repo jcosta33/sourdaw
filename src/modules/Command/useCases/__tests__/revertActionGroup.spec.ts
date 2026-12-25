@@ -239,7 +239,7 @@ describe('revertActionGroup', () => {
 
         expect(mocks.undoStoreSet).toHaveBeenCalledWith({
             past: [other, concurrent],
-            future: [group],
+            future: [],
         });
         expect(mocks.undoTreeMoveTo).toHaveBeenCalledWith('concurrent');
     });

@@ -54,7 +54,10 @@ import {
     type PullRequestListing,
 } from './pruneRemoteBranchesGithub.ts';
 import {
-    supersededClaimFor,
+    applyBaseDependentGuard,
+    assessSupersession,
+    createHolderClassResolver,
+    dependentBlockReason,
     supersededDeletedLine,
     supersededPlanLine,
     type SupersededClaim,
@@ -62,7 +65,7 @@ import {
 } from './pruneSupersededBranches.ts';
 import {
     readPullRequestComments,
-    readPullRequestReopenedAt,
+    readPullRequestStateEvents,
     readReplacementPullRequest,
 } from './supersessionReceipt.ts';
 
@@ -174,7 +177,7 @@ export function classifyRemoteBranch(
  * A merge into main is what makes a branch spent: a child merged into its parent's branch has not
  * reached main yet. A closed-unmerged pull request leaves its commits nowhere else, so it never
  * counts here; one branch of that kind is released only through the separate, receipt-backed
- * `superseded` route (`supersededClaimFor`), which `classifyWithSupersession` layers on top.
+ * `superseded` route (`assessSupersession`), which `classifyWithSupersession` layers on top.
  */
 function landedTip(branch: RemoteBranch, pullRequest: BranchPullRequest): boolean {
     return (
@@ -223,14 +226,6 @@ function fetchBaseDependentsInBatches(names: string[], port: PruneRemoteBranches
     return result;
 }
 
-function dependentBlockReason(listing: PullRequestListing): string | undefined {
-    if (!listing.complete) {
-        return 'base-dependent pull requests not fully listed';
-    }
-    const dependent = listing.pullRequests.find((pullRequest) => pullRequest.state === PR_STATE.OPEN);
-    return dependent === undefined ? undefined : `open base-dependent pull request #${dependent.number}`;
-}
-
 function requireListing(prMap: Map<string, PullRequestListing>, name: string): PullRequestListing {
     const listing = prMap.get(name);
     if (listing === undefined) {
@@ -239,7 +234,7 @@ function requireListing(prMap: Map<string, PullRequestListing>, name: string): P
     return listing;
 }
 
-type Classification = { branchClass: BranchClass; claim?: SupersededClaim };
+type Classification = { branchClass: BranchClass; claim?: SupersededClaim; unreadableSupersession?: boolean };
 
 /** Only a branch that is otherwise `unmerged` is asked for supersession evidence, which bounds the reads. */
 function classifyWithSupersession(
@@ -252,8 +247,14 @@ function classifyWithSupersession(
     if (branchClass !== 'unmerged') {
         return { branchClass };
     }
-    const claim = supersededClaimFor(branch, listing.pullRequests, port.supersession, log);
-    return claim === undefined ? { branchClass } : { branchClass: 'superseded', claim };
+    const assessment = assessSupersession(branch, listing.pullRequests, port.supersession, log);
+    if (assessment.kind === 'superseded') {
+        return { branchClass: 'superseded', claim: assessment.claim };
+    }
+    if (assessment.kind === 'unreadable') {
+        return { branchClass, unreadableSupersession: true };
+    }
+    return { branchClass };
 }
 
 /** An unselected branch keeps its ordinary class; its evidence is read only if it holds a recorded revision. */
@@ -276,18 +277,26 @@ function classifyBranches(
     prMap: Map<string, PullRequestListing>,
     port: PruneRemoteBranchesPort,
     log: (message: string) => void
-): { classes: Map<string, BranchClass>; claims: Map<string, SupersededClaim> } {
+): { classes: Map<string, BranchClass>; claims: Map<string, SupersededClaim>; unreadableSupersession: Set<string> } {
     const classes = new Map<string, BranchClass>();
     const claims = new Map<string, SupersededClaim>();
+    const unreadableSupersession = new Set<string>();
     for (const branch of branches) {
         const listing = requireListing(prMap, branch.name);
-        const { branchClass, claim } = classifyForRun(branch, listing, isSelected(branch.name), port, log);
+        const {
+            branchClass,
+            claim,
+            unreadableSupersession: unreadable,
+        } = classifyForRun(branch, listing, isSelected(branch.name), port, log);
         classes.set(branch.name, branchClass);
         if (claim !== undefined) {
             claims.set(branch.name, claim);
         }
+        if (unreadable) {
+            unreadableSupersession.add(branch.name);
+        }
     }
-    return { classes, claims };
+    return { classes, claims, unreadableSupersession };
 }
 
 function countByClass(classes: Map<string, BranchClass>): Record<BranchClass, number> {
@@ -495,39 +504,22 @@ export function pruneRemoteBranches(
         branches.map((branch) => branch.name),
         port
     );
-    const { classes, claims } = classifyBranches(branches, isSelected, prMap, port, log);
+    const { classes, claims, unreadableSupersession } = classifyBranches(branches, isSelected, prMap, port, log);
     const dependents = fetchBaseDependentsInBatches(
         branches.map((branch) => branch.name),
         port
     );
-    for (const branch of branches) {
-        if (!isDeletableClass(classes.get(branch.name))) {
-            continue;
-        }
-        const reason = dependentBlockReason(requireListing(dependents, branch.name));
-        if (reason !== undefined) {
-            classes.set(branch.name, 'open');
-            log(`kept ${branch.name}: ${reason}`);
-        }
-    }
+    const survivalClasses = applyBaseDependentGuard(branches, classes, dependents, log);
     const selectedBranches = branches.filter((branch) => isSelected(branch.name));
-    // A copy: the guard reopens branches as it goes, and that must not make one a survivor later.
-    const classesBeforeRevisionGuard = new Map(classes);
-    const holderClass = (holder: RemoteBranch): BranchClass | undefined => {
-        const planned = classesBeforeRevisionGuard.get(holder.name);
-        if (planned !== 'unmerged' || isSelected(holder.name)) {
-            return planned;
-        }
-        // The class a run naming this holder would plan.
-        const { branchClass } = classifyWithSupersession(holder, requireListing(prMap, holder.name), port, log);
-        if (
-            branchClass === 'superseded' &&
-            dependentBlockReason(requireListing(dependents, holder.name)) !== undefined
-        ) {
-            return 'open';
-        }
-        return branchClass;
-    };
+    const holderClass = createHolderClassResolver({
+        survivalClasses,
+        unreadableSupersession,
+        isSelected,
+        prMap,
+        dependents,
+        evidence: port.supersession,
+        log,
+    });
     retainMeasurementRevisionHolders(branches, selectedBranches, classes, holderClass, port, log);
     const selectedClasses = new Map(Array.from(classes).filter(([name]) => isSelected(name)));
     printPlan(selectedBranches, selectedClasses, prMap, claims, log);
@@ -586,7 +578,7 @@ export function shellPort(
             listLiveLedgerMeasurementBranches(gh, LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length)),
         supersession: {
             comments: (number) => readPullRequestComments(gh, REQUIRED_REPOSITORY, number),
-            reopenedAt: (number) => readPullRequestReopenedAt(gh, REQUIRED_REPOSITORY, number),
+            stateEvents: (number) => readPullRequestStateEvents(gh, REQUIRED_REPOSITORY, number),
             replacement: (number) => readReplacementPullRequest(gh, REQUIRED_REPOSITORY, number),
             retainedPullHead: (number) => fetchRetainedPullHead(number, gh),
         },

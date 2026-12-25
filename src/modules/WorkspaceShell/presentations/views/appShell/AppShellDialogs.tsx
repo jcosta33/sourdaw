@@ -1,6 +1,7 @@
-import { Suspense, lazy, useEffect, useState, type ReactElement } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactElement } from 'react';
 
 import { Row, Stack } from '#/components/layout';
+import { focusLandmarkIfUnfocused } from '#/components/ui/dialog';
 import { ConfirmDialog } from '#/infra/dialogService/ConfirmDialog';
 import { NotificationToast } from '#/infra/dialogService/NotificationToast';
 import { PromptDialog } from '#/infra/dialogService/PromptDialog';
@@ -69,6 +70,7 @@ type ShellDialogsInput = {
     branchManagerOpen: boolean;
     commandPaletteOpen: boolean;
     showAlphaNotice: boolean;
+    isProjectLoading: boolean;
     showLaunch: boolean;
     onboardingActive: boolean;
     hasLoadFailure: boolean;
@@ -116,6 +118,7 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
         exportOpen,
         prefsOpen,
         input.showAlphaNotice,
+        input.isProjectLoading,
         input.collaborationPanelOpen,
         input.branchManagerOpen,
         input.commandPaletteOpen,
@@ -142,7 +145,6 @@ export const useShellDialogs = (input: ShellDialogsInput): ShellDialogs => {
 type AppShellDialogsProps = {
     dialogs: ShellDialogs;
     showAlphaNotice: boolean;
-    isProjectLoading: boolean;
     showLaunch: boolean;
     launchExiting: boolean;
     collaborationPanelOpen: boolean;
@@ -152,7 +154,6 @@ type AppShellDialogsProps = {
 export const AppShellDialogs = ({
     dialogs,
     showAlphaNotice,
-    isProjectLoading,
     showLaunch,
     launchExiting,
     collaborationPanelOpen,
@@ -196,9 +197,6 @@ export const AppShellDialogs = ({
             }}
         />
 
-        {/* Loading overlay for returning-user project load */}
-        {isProjectLoading ? <ProjectLoadingOverlay /> : null}
-
         {/* Launch screen overlay — shown for new users, fades out when project initializes */}
         {showLaunch ? <LaunchScreen exiting={launchExiting} /> : null}
     </>
@@ -206,39 +204,61 @@ export const AppShellDialogs = ({
 
 type AppShellGlobalChannelsProps = {
     cheatSheetOnOpenChange: (open: boolean) => void;
+    isProjectLoading: boolean;
+    canRestoreFocusToWorkspace: boolean;
     onboardingActive: boolean;
     projectLoadFailure: { message: string; projectName: string } | null;
 };
 
 export const AppShellGlobalChannels = ({
     cheatSheetOnOpenChange,
+    isProjectLoading,
+    canRestoreFocusToWorkspace,
     onboardingActive,
     projectLoadFailure,
-}: AppShellGlobalChannelsProps): ReactElement => (
-    <>
-        {/* Siblings of the shell root, not children, because the root goes
-            `inert` below. These are the app's only channels for telling the
-            user something and for asking them a question, and `inert`
-            removes a subtree from the accessibility tree as well as the tab
-            order — so inside it a `role="alert"` toast is neither announced
-            nor reachable, and a pending `confirmUser` becomes unclickable
-            with no way to answer it. */}
-        <NotificationToast />
-        <ConfirmDialog />
-        <PromptDialog />
+}: AppShellGlobalChannelsProps): ReactElement => {
+    const wasProjectLoadingRef = useRef(isProjectLoading);
 
-        <ShortcutHelp onOpenChange={cheatSheetOnOpenChange} />
-        {onboardingActive ? <OnboardingTour /> : null}
+    useEffect(() => {
+        const wasProjectLoading = wasProjectLoadingRef.current;
+        wasProjectLoadingRef.current = isProjectLoading;
+        if (!wasProjectLoading || isProjectLoading || !canRestoreFocusToWorkspace) {
+            return;
+        }
+        focusLandmarkIfUnfocused();
+    }, [isProjectLoading, canRestoreFocusToWorkspace]);
 
-        {projectLoadFailure ? (
-            <ProjectLoadFailureOverlay
-                message={projectLoadFailure.message}
-                projectName={projectLoadFailure.projectName}
-                onReload={() => window.location.reload()}
-            />
-        ) : null}
-    </>
-);
+    return (
+        <>
+            {/* Siblings of the shell root, not children, because the root goes
+                `inert` below. These are the app's only channels for telling the
+                user something and for asking them a question, and `inert`
+                removes a subtree from the accessibility tree as well as the tab
+                order — so inside it a `role="alert"` toast is neither announced
+                nor reachable, and a pending `confirmUser` becomes unclickable
+                with no way to answer it. */}
+            <NotificationToast />
+            <ConfirmDialog />
+            <PromptDialog />
+
+            <ShortcutHelp onOpenChange={cheatSheetOnOpenChange} disabled={isProjectLoading} />
+            {onboardingActive ? <OnboardingTour /> : null}
+
+            {/* Loading overlay for returning-user project load — sibling outside
+                `inert` shell root, mounted before failure overlay so load failure
+                keeps focus if both are ever present. */}
+            {isProjectLoading ? <ProjectLoadingOverlay /> : null}
+
+            {projectLoadFailure ? (
+                <ProjectLoadFailureOverlay
+                    message={projectLoadFailure.message}
+                    projectName={projectLoadFailure.projectName}
+                    onReload={() => window.location.reload()}
+                />
+            ) : null}
+        </>
+    );
+};
 
 type OnboardingStartInput = {
     projectInitialized: boolean;

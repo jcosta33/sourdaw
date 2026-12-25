@@ -16,6 +16,47 @@ const OPERATION_MARKERS = [
     ['bisect', 'BISECT_LOG'],
 ] as const;
 
+/**
+ * The lane's own state forbids removal: a cadence recheck, never evidence that inspection itself is
+ * unavailable. Plain errors stay inspection failures, so callers classify by kind, not by message.
+ */
+export class LaneSafetyRefusal extends Error {}
+
+/**
+ * Credential file-name globs: shared between git pathspecs and failed-removal ownership hashing.
+ */
+export const CREDENTIAL_GLOBS = [
+    '.env',
+    '.env.*',
+    '*.pem',
+    '*.key',
+    '*.p12',
+    '*.pfx',
+    '*.keystore',
+    '*.jks',
+    'id_rsa*',
+    'id_ed25519*',
+    'id_ecdsa*',
+    '.npmrc',
+    '.netrc',
+    '.pgpass',
+    'credentials*',
+];
+
+function globPattern(glob: string): string {
+    return glob
+        .split('*')
+        .map((literal) => literal.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*');
+}
+
+const CREDENTIAL_NAME = new RegExp(`^(?:${CREDENTIAL_GLOBS.map(globPattern).join('|')})$`, 'i');
+
+/** A credential is never regenerable output, whatever build-product directory it sits under. */
+export function credentialShaped(rawPath: string): boolean {
+    return rawPath.split('/').some((component) => CREDENTIAL_NAME.test(component));
+}
+
 export function folderIsAbsent(path: string): boolean {
     return lstatSync(path, { throwIfNoEntry: false }) === undefined;
 }
@@ -161,7 +202,7 @@ export type LaneIdentity = {
     | { directory?: undefined; administration: AbsentLaneAdministration }
 );
 
-function isValidDirectoryStat(value: unknown): value is DirectoryStat {
+export function isValidDirectoryStat(value: unknown): value is DirectoryStat {
     if (value === null || typeof value !== 'object') {
         return false;
     }
@@ -205,7 +246,7 @@ export function isValidLaneIdentity(value: unknown): value is LaneIdentity {
     );
 }
 
-function sameDirectoryStat(left: DirectoryStat, right: DirectoryStat): boolean {
+export function sameDirectoryStat(left: DirectoryStat, right: DirectoryStat): boolean {
     return left.dev === right.dev && left.ino === right.ino && left.birthtimeMs === right.birthtimeMs;
 }
 

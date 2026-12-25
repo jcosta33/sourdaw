@@ -20,7 +20,8 @@ use std::time::Instant;
 
 use daw_plugin_host::pinned_directory::PinnedDirectory;
 use daw_plugin_host::scanner::{
-    category_from_clap_features, extract_clap_metadata, scan_directory_bounded, PluginFormat,
+    category_from_clap_features, extract_clap_metadata, scan_directory_bounded, BoundedScanErrors,
+    PluginFormat,
 };
 use daw_plugin_host::{AudioPlugin, ClapWrapper, HostParameterUpdate};
 
@@ -589,7 +590,7 @@ fn the_scanner_walk_lists_the_flat_clap_as_a_candidate() {
     let plugin = InstalledPlugin::create("scanner-walk-lists-the-flat-clap");
 
     let mut candidates = Vec::new();
-    let mut errors = Vec::new();
+    let mut errors = BoundedScanErrors::new(usize::MAX);
     let mut notices = Vec::new();
     let budget = (
         usize::MAX,
@@ -603,10 +604,9 @@ fn the_scanner_walk_lists_the_flat_clap_as_a_candidate() {
         budget,
     );
 
-    assert_eq!(
-        errors,
-        Vec::<String>::new(),
-        "the walk should not report errors over a plain temp directory"
+    assert!(
+        errors.is_empty(),
+        "the walk should not report errors over a plain temp directory: {errors:?}"
     );
     assert_eq!(
         candidates.len(),
