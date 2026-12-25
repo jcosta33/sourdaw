@@ -36,7 +36,7 @@ describe('GlutenCurve', () => {
         const { curve, container } = renderCurve();
 
         expect(curve.tagName).toBe('svg');
-        expect(curve).toHaveAttribute('viewBox', '0 0 362 362');
+        expect(curve.querySelector('svg')).toHaveAttribute('viewBox', '0 0 362 362');
         expect([...container.querySelectorAll('text')].map((text) => text.textContent)).toEqual([
             'Out',
             'In, dB',
@@ -44,6 +44,60 @@ describe('GlutenCurve', () => {
             '−36',
             '−24',
         ]);
+    });
+
+    it('scales only the geometry: the drawing fills the screen and its strokes keep their width', () => {
+        const { curve, container } = renderCurve();
+        const drawing = curve.querySelector('svg');
+
+        expect(curve).not.toHaveAttribute('viewBox');
+        expect(drawing).toHaveAttribute('width', '100%');
+        expect(drawing).toHaveAttribute('height', '100%');
+        for (const slot of ['curve-grid', 'curve-reference', 'curve-threshold', 'curve-line']) {
+            expect(drawing?.querySelector(`[data-slot="${slot}"]`)).toHaveAttribute(
+                'vector-effect',
+                'non-scaling-stroke'
+            );
+        }
+        for (const label of container.querySelectorAll('text')) {
+            expect(drawing?.contains(label)).toBe(false);
+        }
+    });
+
+    // At 362px these percentages and offsets come to the places the labels had in a 362-unit drawing.
+    it('places each label a fixed distance inside the edge, whatever the size of the screen', () => {
+        const { container } = renderCurve();
+
+        expect(
+            [...container.querySelectorAll('text')].map((text) =>
+                ['x', 'dx', 'y', 'dy'].map((name) => text.getAttribute(name))
+            )
+        ).toEqual([
+            ['10', null, '18', null],
+            ['100%', '-10', '100%', '-10'],
+            ['20%', null, '100%', '-10'],
+            ['40%', null, '100%', '-10'],
+            ['60%', null, '100%', '-10'],
+        ]);
+    });
+
+    it('draws the marks given to it over the screen, outside the scaled drawing', () => {
+        render(
+            <GlutenCurve settings={SETTINGS}>
+                <circle data-slot="mark" />
+            </GlutenCurve>
+        );
+        const curve = screen.getByRole('img', { name: 'Gluten compressor transfer curve' });
+
+        const drawing = curve.querySelector('svg');
+        const mark = curve.querySelector('[data-slot="mark"]');
+        if (drawing === null || mark === null) {
+            throw new Error('The curve holds neither its drawing nor the mark given to it.');
+        }
+
+        expect(mark.parentElement).toBe(curve);
+        // SVG paints in document order, so a mark before the drawing would lie under the curve.
+        expect(drawing.compareDocumentPosition(mark)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     // SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
@@ -149,6 +203,24 @@ describe('GlutenCurve threshold drag', () => {
         fireEvent.pointerMove(curve, { clientX: 271.5 * scale, pointerId: 1 });
 
         expect(change.mock.calls[1]?.[0]).toBeCloseTo(-15, 6);
+    });
+
+    it.each([448, 280])('reads the drag against a screen measured %spx wide', (width) => {
+        const { curve, change } = renderCurve({ threshold: -30 }, width / 362);
+
+        // The line at -30 dB stands halfway across. A press 11px from it holds it, and a tenth of the width is 6 dB.
+        fireEvent.pointerDown(curve, { clientX: width / 2 + 11, pointerId: 1 });
+        expect(change).not.toHaveBeenCalled();
+        fireEvent.pointerMove(curve, { clientX: width / 2 + 11 + width / 10, pointerId: 1 });
+        fireEvent.pointerUp(curve, { pointerId: 1 });
+
+        // A press at seven eighths of the width is away from the line, and brings the line there.
+        fireEvent.pointerDown(curve, { clientX: (width * 7) / 8, pointerId: 1 });
+
+        expect(change.mock.calls.map(([, isTransient]) => isTransient)).toEqual([true, false, true]);
+        expect(change.mock.calls[0]?.[0]).toBeCloseTo(-24, 6);
+        expect(change.mock.calls[1]?.[0]).toBeCloseTo(-24, 6);
+        expect(change.mock.calls[2]?.[0]).toBeCloseTo(-7.5, 6);
     });
 
     it('marks the press and every intermediate value transient and commits the settled one exactly once', () => {

@@ -20,6 +20,16 @@ export function curveY(levelDb: number): number {
     return CURVE_SIZE - curveX(levelDb);
 }
 
+/** `curveX` as a share of the screen's width, for a mark placed outside the scaled drawing. */
+export function curvePercentX(levelDb: number): string {
+    return `${(100 * (levelDb - CURVE_MIN_DB)) / (CURVE_MAX_DB - CURVE_MIN_DB)}%`;
+}
+
+/** `curveY` as a share of the screen's height. */
+export function curvePercentY(levelDb: number): string {
+    return `${(100 * (CURVE_MAX_DB - levelDb)) / (CURVE_MAX_DB - CURVE_MIN_DB)}%`;
+}
+
 /** The soft-knee gain computer shared by the engine's topologies (`gain_computer.rs`). */
 function softKneeReductionDb(levelDb: number, threshold: number, ratio: number, kneeWidth: number): number {
     const slope = 1 - 1 / ratio;
