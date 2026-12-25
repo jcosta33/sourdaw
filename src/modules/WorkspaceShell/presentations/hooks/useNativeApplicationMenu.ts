@@ -54,7 +54,7 @@ const allClipIds = (): string[] =>
 
 type OutgoingProjectChoice = Awaited<ReturnType<typeof saveProjectBeforeReplacement>>;
 
-const settleOutgoingProject = async (): Promise<OutgoingProjectChoice> => {
+const settleOutgoingProject = async (targetRecentKey?: string): Promise<OutgoingProjectChoice> => {
     // The shared guard asks whether to leave without saving after a failed
     // save or one that resolved with the project still dirty (issue #3694).
     // A clean save additionally stays while an identity transition is still
@@ -62,7 +62,9 @@ const settleOutgoingProject = async (): Promise<OutgoingProjectChoice> => {
     // mid-transition and only a successful save's receipt clears it, so a
     // pending flag after a clean save means a transition raced this save's
     // tail. Don't Save drops the open project whatever its save left behind.
-    const outgoingProject = await saveProjectBeforeReplacement();
+    const outgoingProject = await saveProjectBeforeReplacement(
+        targetRecentKey !== undefined ? { targetRecentKey } : undefined
+    );
     if (outgoingProject === 'save-closed-takes' && projectStore.value?.identityPersistencePending === true) {
         return 'stay';
     }
@@ -97,7 +99,7 @@ const openRecentProject = async (recentKey: string): Promise<void> => {
         return;
     }
     const isStillChosen = pendingProjectReplacements.capture();
-    const outgoingProject = await settleOutgoingProject();
+    const outgoingProject = await settleOutgoingProject(recentKey);
     if (outgoingProject !== 'stay' && isStillChosen()) {
         await loadRecentProject(recentKey, { outgoingProject, shouldProceed: isStillChosen });
     }
