@@ -71,7 +71,7 @@ describe('AutomationContextMenu', () => {
         renderWithTooltip(<AutomationContextMenu {...defaultProps} section="shape" />);
         for (const name of ['Sine', 'Triangle', 'Sawtooth Up', 'Sawtooth Down', 'Square', 'Random']) {
             const row = screen.getByRole('button', { name });
-            expect(row.querySelector('[aria-hidden="true"]')).toBeInTheDocument();
+            expect(row.querySelector('[aria-hidden="true"]')?.parentElement).toHaveClass('absolute', 'size-3');
         }
     });
 
