@@ -662,6 +662,7 @@ function readProtectionClauses(
     }
     const plain = readPlainProtections({
         masked,
+        scanned,
         references,
         context,
         requireUniqueTrackOwners: options.requireUniqueTrackOwners,

@@ -156,7 +156,7 @@ import { getLabeledSectionName } from './groundingStrategies/getLabeledSectionNa
 import { getPoliteCommandPrefixLength } from './groundingStrategies/getPoliteCommandPrefixLength';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
 import { getReferencedCancellationAction } from './groundingStrategies/getReferencedCancellationAction';
-import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
+import { getReferenceRanges } from './groundingStrategies/getReferenceRanges';
 import { getSectionNameInFullReason } from './groundingStrategies/getSectionNameInFullReason';
 import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
 import { getSectionNewNameFromPrompt } from './groundingStrategies/getSectionNewNameFromPrompt';
@@ -236,14 +236,13 @@ import { refinementRequestReading, type ReferenceCandidate } from './refinementR
 import { refusesCreativeWholePromptScope } from './refusesCreativeWholePromptScope';
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
+import { trackControlProtectionSpans } from './trackControlProtectionSpans';
 import { vcaTargetPromptScope } from './vcaTargetPromptScope';
 
-const {
-    collectNamedProjectTracks,
-    getUnassignTrackVcaTargetPrompt,
-    isTrackVcaUnassignTarget,
-    stripProtectedVcaClausesFromTargetPrompt,
-} = vcaTargetPromptScope;
+const { isTrackControlProtectionQualifier, isTrackControlProtectionVerb, stripTrackControlProtectionSpans } =
+    trackControlProtectionSpans;
+const { getUnassignTrackVcaTargetPrompt, isTrackVcaUnassignTarget, stripProtectedVcaClausesFromTargetPrompt } =
+    vcaTargetPromptScope;
 
 type BridgeGroundedLlmToolCallsInput = {
     calls: readonly ToolCallResult[];
@@ -2060,207 +2059,6 @@ function readsOnlyReferencedLevelClauses(input: {
             ? isLevelContinuationClause(clause.masked, decibelLevelForms)
             : intent.actionType === actionName && intent.referenceSlot !== undefined;
     });
-}
-
-function isTrackControlProtectionVerb(normalized: string): boolean {
-    return /^(?:leav(?:e|ing)|keep(?:ing)?|preserv(?:e|ing)|retain(?:ing)?)\b/u.test(normalized);
-}
-
-function clauseNamesProjectTrack(clauseText: string, tracks: readonly { id: string; name: string }[]): boolean {
-    const normalized = normalizePromptText(clauseText);
-    return tracks.some((track) => {
-        const references = [normalizePromptText(track.id), normalizePromptText(track.name)].filter(
-            (reference) => reference.length > 0
-        );
-        return references.some((reference) => normalized.includes(reference));
-    });
-}
-
-function followingClauseStillNamesTrackControlTarget(
-    clauseText: string,
-    tracks: readonly { id: string; name: string }[]
-): boolean {
-    const normalized = normalizePromptText(clauseText);
-    const protection =
-        /(?:leav(?:e|ing)|keep(?:ing)?|preserv(?:e|ing)|retain(?:ing)?|\bstays\b|\bremains\b|\bunchanged\b)/u.exec(
-            normalized
-        );
-    if (protection?.index === undefined) {
-        return false;
-    }
-    if (protection.index > 0) {
-        const prefixTrackIds = collectNamedProjectTracks(normalized.slice(0, protection.index), tracks);
-        const spanTrackIds = new Set(collectNamedProjectTracks(normalized.slice(protection.index), tracks));
-        if (prefixTrackIds.some((trackId) => !spanTrackIds.has(trackId))) {
-            return true;
-        }
-    }
-    const afterVerb = normalized.slice(protection.index + protection[0].length);
-    const unchanged = /\bunchanged\b/iu.exec(afterVerb);
-    const remainder =
-        unchanged === null
-            ? afterVerb.slice(endIndexAfterLeaveObject(afterVerb, tracks) ?? afterVerb.length)
-            : afterVerb.slice(unchanged.index + unchanged[0].length);
-    return collectNamedProjectTracks(remainder, tracks).length > 0;
-}
-
-function isTrackControlProtectionQualifier(
-    clauseText: string,
-    tracks: readonly { id: string; name: string }[]
-): boolean {
-    if (followingClauseStillNamesTrackControlTarget(clauseText, tracks)) {
-        return false;
-    }
-    const normalized = normalizePromptText(clauseText);
-    if (/\b(?:stays|remains)\b/u.test(normalized) || /\bunchanged\b/u.test(normalized)) {
-        return true;
-    }
-    return isTrackControlProtectionVerb(normalized) && clauseNamesProjectTrack(clauseText, tracks);
-}
-
-function sliceThroughLaterTrackControlIntent(
-    text: string,
-    startIndex: number,
-    searchFrom: number,
-    laterTrackControlIntent: RegExp,
-    keepRemainderWhenNoLaterIntent = false
-): string {
-    const laterIntent = laterTrackControlIntent.exec(text.slice(searchFrom));
-    let end = text.length;
-    if (laterIntent?.index !== undefined) {
-        end = searchFrom + laterIntent.index;
-    } else if (keepRemainderWhenNoLaterIntent) {
-        end = searchFrom;
-    }
-    return `${text.slice(0, startIndex)}${text.slice(end)}`.trim();
-}
-
-function leftmostNamedTrackRange(
-    text: string,
-    tracks: readonly { id: string; name: string }[]
-): ReferenceRange | undefined {
-    const namedIds = new Set(collectNamedProjectTracks(text, tracks));
-    let leftmost: ReferenceRange | undefined;
-    for (const track of tracks) {
-        if (!namedIds.has(track.id)) {
-            continue;
-        }
-        const references = [track.id, track.name].filter((reference) => reference.length > 0);
-        for (const reference of references) {
-            for (const range of getReferenceRanges(text, reference)) {
-                if (
-                    leftmost === undefined ||
-                    range.start < leftmost.start ||
-                    (range.start === leftmost.start && range.end > leftmost.end)
-                ) {
-                    leftmost = range;
-                }
-            }
-        }
-    }
-    return leftmost;
-}
-
-function endIndexAfterStandalonePronoun(text: string, named: ReferenceRange | undefined): number | undefined {
-    const pronoun = /\b(?:it|that|this)\b/iu.exec(text);
-    if (pronoun === null) {
-        return undefined;
-    }
-    const pronounEnd = pronoun.index + pronoun[0].length;
-    if (named !== undefined && named.start < pronoun.index) {
-        return undefined;
-    }
-    const introducesNamedTrack = named !== undefined && /^\s*$/u.test(text.slice(pronounEnd, named.start));
-    if (introducesNamedTrack && !/^it$/iu.test(pronoun[0])) {
-        return undefined;
-    }
-    return pronounEnd;
-}
-
-function endIndexAfterLeaveObject(text: string, tracks: readonly { id: string; name: string }[]): number | undefined {
-    const named = leftmostNamedTrackRange(text, tracks);
-    return endIndexAfterStandalonePronoun(text, named) ?? named?.end;
-}
-
-function stripTrackControlProtectionSpans(text: string, tracks: readonly { id: string; name: string }[]): string {
-    const laterTrackControlIntent = /\b(?:mute|unmute|solo|unsolo)\b/iu;
-    const mutedComplement = /\b(?:muted|unmuted|soloed|unsoloed)\b/iu;
-    const finiteLeave = /\b(?:leave|keep|preserve|retain)\b/iu;
-    const gerund = /\b(?:leaving|keeping|preserving|retaining)\b/iu.exec(text);
-    let withoutGerund = text;
-    if (gerund?.index !== undefined) {
-        const afterGerund = gerund.index + gerund[0].length;
-        if (!mutedComplement.test(text.slice(afterGerund))) {
-            const unchanged = /\bunchanged\b/iu.exec(text.slice(afterGerund));
-            if (unchanged) {
-                withoutGerund = sliceThroughLaterTrackControlIntent(
-                    text,
-                    gerund.index,
-                    afterGerund + unchanged.index + unchanged[0].length,
-                    laterTrackControlIntent,
-                    true
-                );
-            } else {
-                const leaveObjectEnd = endIndexAfterLeaveObject(text.slice(afterGerund), tracks);
-                if (leaveObjectEnd === undefined) {
-                    withoutGerund = sliceThroughLaterTrackControlIntent(
-                        text,
-                        gerund.index,
-                        afterGerund,
-                        laterTrackControlIntent
-                    );
-                } else {
-                    withoutGerund = sliceThroughLaterTrackControlIntent(
-                        text,
-                        gerund.index,
-                        afterGerund + leaveObjectEnd,
-                        laterTrackControlIntent,
-                        true
-                    );
-                }
-            }
-        }
-    }
-    const unchangedLeave = finiteLeave.exec(withoutGerund);
-    let withoutUnchanged = withoutGerund;
-    if (unchangedLeave?.index !== undefined) {
-        const afterLeave = unchangedLeave.index + unchangedLeave[0].length;
-        const unchanged = /\bunchanged\b/iu.exec(withoutGerund.slice(afterLeave));
-        if (unchanged) {
-            withoutUnchanged = sliceThroughLaterTrackControlIntent(
-                withoutGerund,
-                unchangedLeave.index,
-                afterLeave + unchanged.index + unchanged[0].length,
-                laterTrackControlIntent,
-                true
-            );
-        }
-    }
-    const bareLeave = finiteLeave.exec(withoutUnchanged);
-    if (bareLeave?.index === undefined) {
-        return withoutUnchanged;
-    }
-    const afterBareStart = bareLeave.index + bareLeave[0].length;
-    const afterBare = withoutUnchanged.slice(afterBareStart);
-    if (mutedComplement.test(afterBare)) {
-        return withoutUnchanged;
-    }
-    const leaveObjectEnd = endIndexAfterLeaveObject(afterBare, tracks);
-    if (leaveObjectEnd === undefined) {
-        return sliceThroughLaterTrackControlIntent(
-            withoutUnchanged,
-            bareLeave.index,
-            afterBareStart,
-            laterTrackControlIntent
-        );
-    }
-    return sliceThroughLaterTrackControlIntent(
-        withoutUnchanged,
-        bareLeave.index,
-        afterBareStart + leaveObjectEnd,
-        laterTrackControlIntent,
-        true
-    );
 }
 
 function getTrackControlTargetPrompt(
