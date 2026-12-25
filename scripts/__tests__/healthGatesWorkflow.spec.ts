@@ -2785,17 +2785,17 @@ function collectGuardStorageClosure(
                 enqueueRelative(node.moduleSpecifier.text);
             } else if (ts.isCallExpression(node)) {
                 const name = closureCallName(node.expression);
-                if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length >= 1) {
+                if (node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0) {
                     enqueueRelative(staticStringArgument(node.arguments[0]));
-                } else if (name === 'require' && node.arguments.length >= 1) {
+                } else if (name === 'require' && node.arguments.length > 0) {
                     enqueueRelative(staticStringArgument(node.arguments[0]));
                 } else if (
                     ts.isCallExpression(node.expression) &&
                     closureCallName(node.expression.expression) === 'createRequire' &&
-                    node.arguments.length >= 1
+                    node.arguments.length > 0
                 ) {
                     enqueueRelative(staticStringArgument(node.arguments[0]));
-                } else if ((name === 'resolve' || name === 'join') && node.arguments.length >= 1) {
+                } else if ((name === 'resolve' || name === 'join') && node.arguments.length > 0) {
                     const parts = node.arguments.map(staticStringArgument);
                     for (const part of parts) {
                         if (part !== undefined && part.startsWith('scripts/')) {
