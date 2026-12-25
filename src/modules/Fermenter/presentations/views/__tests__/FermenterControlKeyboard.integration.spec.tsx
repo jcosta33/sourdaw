@@ -281,12 +281,7 @@ describe('Fermenter real controls', () => {
                 ['Chorus mix', 'chorusMix', 0, 0.01],
             ],
         ],
-        [
-            'Voice drive',
-            'Effects',
-            'Voice',
-            [['Voice drive', 'voiceDrive', 0, 0.1]],
-        ],
+        ['Voice drive', 'Effects', 'Voice', [['Voice drive', 'voiceDrive', 0, 0.1]]],
     ] as const)('routes %s keyboard steps to their matching parameters', async (_name, section, tab, controls) => {
         renderPanel();
         if (section) {
