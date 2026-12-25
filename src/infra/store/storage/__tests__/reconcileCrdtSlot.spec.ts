@@ -886,6 +886,107 @@ describe('unchanged captured subtree access', () => {
         expect(reads).toBe(0);
         expect((result.slot as typeof slot).title).toBe('after');
     });
+
+    it('keeps every base check active when trustedJsonDesiredAndPresence is enabled', () => {
+        const cases: Array<{ label: string; buildBase: () => unknown; desired: unknown }> = [
+            {
+                label: 'omitted undefined own field',
+                buildBase: () => ({ retained: 1, omitted: undefined }),
+                desired: { retained: 1 },
+            },
+            {
+                label: 'getter property',
+                buildBase: () => {
+                    const obj: Record<string, unknown> = {};
+                    Object.defineProperty(obj, 'value', { enumerable: true, get: () => 1 });
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'symbol key',
+                buildBase: () => ({ value: 1, [Symbol('meta')]: true }),
+                desired: { value: 1 },
+            },
+            {
+                label: 'non-enumerable property',
+                buildBase: () => {
+                    const obj: Record<string, unknown> = { value: 1 };
+                    Object.defineProperty(obj, 'hidden', { enumerable: false, value: 2 });
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'same-key-count non-enumerable property',
+                buildBase: () => {
+                    const obj: Record<string, unknown> = {};
+                    Object.defineProperty(obj, 'value', { enumerable: false, value: 1 });
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'null-prototype record',
+                buildBase: () => {
+                    const obj = Object.create(null) as Record<string, unknown>;
+                    obj.value = 1;
+                    return obj;
+                },
+                desired: { value: 1 },
+            },
+            {
+                label: 'sparse array with extra property',
+                buildBase: () => {
+                    const list: unknown[] = [];
+                    list[1] = 2;
+                    (list as unknown as { extra: boolean }).extra = true;
+                    return list;
+                },
+                desired: [null, 2],
+            },
+            {
+                label: 'signed zero (-0 vs 0)',
+                buildBase: () => ({ value: -0 }),
+                desired: { value: 0 },
+            },
+            {
+                label: 'extra array property',
+                buildBase: () => {
+                    const list = [1, 2];
+                    (list as unknown as { extra: boolean }).extra = true;
+                    return list;
+                },
+                desired: [1, 2],
+            },
+        ];
+
+        for (const testCase of cases) {
+            let reads = 0;
+            const jsonDesired = structuredClone(testCase.desired);
+            const jsonPresence = structuredClone(testCase.desired);
+            const countedDoc = new Proxy<Doc>(
+                { slot: structuredClone(testCase.desired) },
+                {
+                    get(target, key, receiver) {
+                        if (key === 'slot') {
+                            reads += 1;
+                        }
+                        return Reflect.get(target, key, receiver);
+                    },
+                }
+            );
+            reconcileCrdtSlot({
+                doc: countedDoc,
+                key: 'slot',
+                baseValue: testCase.buildBase(),
+                value: jsonDesired,
+                documentPresence: { slot: jsonPresence },
+                trustedJsonDesiredAndPresence: true,
+            });
+            expect(reads, testCase.label).toBeGreaterThan(0);
+        }
+    });
 });
 
 describe('reconcileCrdtSlot cost against a large live Automerge list', () => {
