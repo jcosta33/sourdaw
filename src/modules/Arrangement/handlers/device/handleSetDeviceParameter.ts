@@ -145,6 +145,23 @@ function nativeUnitMatches(
     );
 }
 
+/**
+ * Whether the device is still the type the write was recorded against, and takes
+ * the values the write sets along.
+ */
+function deviceTypeTakesWrite(
+    deviceType: string,
+    payload: { paramId: string; expectedDeviceType?: string; linkedValues?: LinkedParameterReplay }
+): boolean {
+    if (payload.expectedDeviceType !== undefined && deviceType !== payload.expectedDeviceType) {
+        return false;
+    }
+    return (
+        payload.linkedValues === undefined ||
+        isLinkedParameterReplayFor(deviceType, payload.paramId, payload.linkedValues)
+    );
+}
+
 function executionGuardsMatch(
     action: {
         payload: {
@@ -171,7 +188,6 @@ function executionGuardsMatch(
         owner !== undefined &&
         device !== undefined &&
         (action.payload.expectedTrackId === undefined || owner.id === action.payload.expectedTrackId) &&
-        (action.payload.expectedDeviceType === undefined || device.type === action.payload.expectedDeviceType) &&
         (action.payload.expectedDeviceIds === undefined ||
             (action.payload.expectedDeviceIds.length === currentDeviceIds?.length &&
                 action.payload.expectedDeviceIds.every((deviceId, index) => currentDeviceIds[index] === deviceId))) &&
@@ -179,8 +195,7 @@ function executionGuardsMatch(
         (action.payload.expectedValue === undefined ||
             (valuePresent && device.parameterValues[action.payload.paramId] === action.payload.expectedValue)) &&
         (action.payload.expectedTrackFrozen === undefined || owner.frozen === action.payload.expectedTrackFrozen) &&
-        (action.payload.linkedValues === undefined ||
-            isLinkedParameterReplayFor(device.type, action.payload.paramId, action.payload.linkedValues))
+        deviceTypeTakesWrite(device.type, action.payload)
     );
 }
 

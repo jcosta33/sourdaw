@@ -271,6 +271,11 @@ function handleKnobChange(
     if (isTransient) {
         return;
     }
+    commitUnlessUnsavedSourceStays(context, gesture, nextValue);
+}
+
+/** Ends a released gesture: nothing is committed where an unsaved source parameter stays as it was. */
+function commitUnlessUnsavedSourceStays(context: GestureContext, gesture: ParameterGesture, nextValue: number): void {
     if (leavesUnsavedSourceAtDefault(gesture, nextValue)) {
         releaseGestureTouchAutomation(gesture);
         finishGesture(context, gesture);
