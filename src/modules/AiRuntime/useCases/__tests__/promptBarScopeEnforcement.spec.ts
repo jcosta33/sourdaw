@@ -46,9 +46,12 @@ import {
     clearPendingActionConfirmations,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
+import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { type AiChangeNotification } from '../aiChangeNotificationState';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunControls } from '../getAgentRunControlProjection';
+import { getProjectContext } from '../getProjectContext';
+import { planPromptActions } from '../planPromptActions';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 import { subscribeAiChangeNotification } from '../subscribeAiChangeNotification';
 
@@ -79,6 +82,10 @@ vi.mock('../../repositories/webLlm/generateWebLlmCompletion', () => ({
     generateWebLlmCompletion: runtimeMocks.generateWebLlmCompletion,
 }));
 vi.mock('../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));
+vi.mock('../planPromptActions', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../planPromptActions')>();
+    return { planPromptActions: vi.fn(actual.planPromptActions) };
+});
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     updateDeviceParam: runtimeMocks.updateDeviceParam,
@@ -485,5 +492,270 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         } else {
             expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(true);
         }
+    });
+
+    it('keeps valid primitive commands createBus proposals with application-assigned ids working', async () => {
+        const prompt = 'Create a Drum Bus.';
+        trackStore.set({ tracks: [mixTrack('track-drums', 'Drums')], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
+            literalMetricIntakeTurn,
+            () => searchCalls(['create a bus']),
+            discoverSearchedCalls(['createBus']),
+            (userMessage) => {
+                assertDiscoveredCommandSchemas(userMessage, ['createBus']);
+                return [
+                    {
+                        name: 'command.batch.propose',
+                        arguments: {
+                            plan: planWith({
+                                objective: prompt,
+                                capabilityIds: ['createBus'],
+                                scope: {
+                                    targetIds: [],
+                                    targetRanges: [],
+                                    protectedTargetIds: [],
+                                    protectedRanges: [],
+                                },
+                            }),
+                            commands: [{ name: 'createBus', arguments: { name: 'Drum Bus' } }],
+                        },
+                    },
+                ];
+            },
+        ]);
+
+        const result = await submitAdmittedPromptRequest({ prompt, source: 'prompt-bar' });
+
+        expect(['committed', 'executed', 'awaiting-approval'], JSON.stringify(notifications)).toContain(result.status);
+        if (result.status === 'awaiting-approval') {
+            expect(pendingActionConfirmationStore.value?.confirmations).toContainEqual(
+                expect.objectContaining({
+                    id: result.confirmationId,
+                    actions: [expect.objectContaining({ type: 'createBus' })],
+                })
+            );
+        } else {
+            expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(true);
+        }
+    });
+
+    it('refuses a Prompt Bar plan that requests a deferred capability', async () => {
+        seedGuitarVerseProject();
+        scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
+            literalMetricIntakeTurn,
+            () => searchCalls(['dip a track level across a section']),
+            discoverSearchedCalls(['automateParameterRange']),
+            proposeDiscoveredCalls(
+                [
+                    {
+                        id: 'dip-guitar',
+                        name: 'automateParameterRange',
+                        arguments: {
+                            parameterId: 'gain',
+                            range: { section: 'Verse' },
+                            deltaDb: -3,
+                            rampIn: 0.5,
+                            rampOut: 0.5,
+                        },
+                        selector: {
+                            targetArgument: 'trackId',
+                            entity: 'track',
+                            where: { name: 'Guitar' },
+                            quantity: { unit: 'targets', exactly: 1 },
+                        },
+                    },
+                ],
+                ['automateParameterRange'],
+                planWith({
+                    scope: {
+                        targetIds: [GUITAR_ID],
+                        targetRanges: [VERSE_RANGE],
+                        protectedTargetIds: [],
+                        protectedRanges: [],
+                    },
+                    capabilityIds: ['audio-listening'],
+                })
+            ),
+        ]);
+
+        const result = await submitAdmittedPromptRequest({
+            prompt: DIP_GUITAR_PROMPT,
+            source: 'prompt-bar',
+        });
+
+        expect(result.status, JSON.stringify(notifications)).toBe('rejected');
+        expect(agentRunLifecycle.get(result.runId)?.phase).toBe('failed');
+        expect(pendingActionConfirmationStore.value?.confirmations ?? []).toEqual([]);
+        expect(automationStore.value?.lanes ?? []).toEqual([]);
+        expect(notifications).toContainEqual(
+            expect.objectContaining({
+                summary:
+                    'Command not executed: A validated capability, budget, asset, or data-policy prerequisite is unavailable.',
+                details: [],
+            })
+        );
+    });
+
+    it('cancels without recording a decision or opening chat when aborted during stem release', async () => {
+        const controller = new AbortController();
+        const stems = [
+            {
+                stemId: 'stem-abort-release',
+                sourceName: 'Vocal.wav',
+                role: 'other' as const,
+                sourceTempo: 120,
+                durationSeconds: 8,
+                sourceBytes: 64,
+                decodedBytes: 0,
+                audioBufferId: 'prepared-stem-abort-release',
+                trackId: 'track-stem-abort-release',
+                trackName: 'Vocal',
+                trackGain: 1,
+                trackPan: 0,
+                clipId: 'clip-stem-abort-release',
+                assetLeaseId: 'asset-lease-abort-release',
+                assetHash: 'asset-hash-abort-release',
+            },
+        ];
+        const stemAction = {
+            type: 'importStemSet' as const,
+            payload: {
+                selectionId: 'selection-abort-release',
+                groupName: 'Abort Release Stems',
+                projectTempo: 120,
+                folderId: 'folder-abort-release',
+                stems,
+            },
+        };
+        let admittedRunId = '';
+        vi.mocked(planPromptActions).mockImplementationOnce(async (input) => {
+            const runId = input.streamIdentity?.runId;
+            if (!runId) {
+                throw new Error('Expected admitted runId');
+            }
+            admittedRunId = runId;
+            preparedStemImportResources.register({ runId, stems });
+            return {
+                context: getProjectContext(),
+                projectRevision: captureProjectRevision(),
+                result: {
+                    actions: [stemAction],
+                    rawText: 'Import stems',
+                    requiresConfirmation: true,
+                    executionMode: 'atomic',
+                    providerProposal: planWith({
+                        objective: 'Import stems',
+                        capabilityIds: ['importStemSet'],
+                        scope: {
+                            targetIds: [],
+                            targetRanges: [],
+                            protectedTargetIds: [],
+                            protectedRanges: [],
+                        },
+                        alternatives: [
+                            { id: 'alt-import', label: 'Import prepared stems', changesAuthority: true },
+                            { id: 'alt-skip', label: 'Skip import', changesAuthority: false },
+                        ],
+                    }),
+                },
+            };
+        });
+        let finishDiscard: () => void = () => {
+            throw new Error('Expected discard to be called');
+        };
+        const discardStarted = new Promise<void>((resolve) => {
+            vi.spyOn(preparedStemImportResources, 'discard').mockImplementationOnce(
+                () =>
+                    new Promise<void>((resolveDiscard) => {
+                        finishDiscard = () => {
+                            preparedStemImportResources.release({ runId: admittedRunId, stems });
+                            resolveDiscard();
+                        };
+                        resolve();
+                    })
+            );
+        });
+
+        const pending = submitAdmittedPromptRequest({
+            prompt: 'Import stems',
+            source: 'prompt-bar',
+            signal: controller.signal,
+        });
+        await discardStarted;
+        controller.abort();
+        finishDiscard();
+
+        const result = await pending;
+        expect(result.status).toBe('rejected');
+        const run = agentRunLifecycle.get(result.runId);
+        expect(run?.phase).toBe('cancelled');
+        expect(run?.decision).toBeNull();
+        expect(workspaceStore.value?.chatPanelOpen).toBe(false);
+        expect(notifications.filter((notification) => notification.summary.includes('Decision required'))).toEqual([]);
+    });
+
+    it('leaves no dangling decision when requireManualResume throws on needs-user-decision', async () => {
+        seedGuitarVerseProject();
+        scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
+            literalMetricIntakeTurn,
+            () => searchCalls(['dip a track level across a section']),
+            discoverSearchedCalls(['automateParameterRange']),
+            proposeDiscoveredCalls(
+                [
+                    {
+                        id: 'dip-guitar',
+                        name: 'automateParameterRange',
+                        arguments: {
+                            parameterId: 'gain',
+                            range: { section: 'Verse' },
+                            deltaDb: -3,
+                            rampIn: 0.5,
+                            rampOut: 0.5,
+                        },
+                        selector: {
+                            targetArgument: 'trackId',
+                            entity: 'track',
+                            where: { name: 'Guitar' },
+                            quantity: { unit: 'targets', exactly: 1 },
+                        },
+                    },
+                ],
+                ['automateParameterRange'],
+                planWith({
+                    scope: {
+                        targetIds: [GUITAR_ID],
+                        targetRanges: [VERSE_RANGE],
+                        protectedTargetIds: [],
+                        protectedRanges: [],
+                    },
+                    alternatives: [
+                        { id: 'alt-dip', label: 'Dip Guitar', changesAuthority: true },
+                        { id: 'alt-keep', label: 'Keep Guitar', changesAuthority: false },
+                    ],
+                })
+            ),
+        ]);
+        const resumeError = new Error('Manual resume storage unavailable');
+        const requireManualResume = vi.spyOn(agentRunLifecycle, 'requireManualResume').mockImplementationOnce(() => {
+            throw resumeError;
+        });
+
+        await expect(
+            submitAdmittedPromptRequest({
+                prompt: DIP_GUITAR_PROMPT,
+                source: 'prompt-bar',
+            })
+        ).rejects.toBe(resumeError);
+
+        expect(requireManualResume).toHaveBeenCalledOnce();
+        const runId = requireManualResume.mock.calls[0]?.[0].runId;
+        if (!runId) {
+            throw new Error('Expected runId passed to requireManualResume');
+        }
+        const run = agentRunLifecycle.get(runId);
+        expect(run?.phase).toBe('failed');
+        expect(run?.decision).toBeNull();
+        expect(workspaceStore.value?.chatPanelOpen).toBe(false);
     });
 });

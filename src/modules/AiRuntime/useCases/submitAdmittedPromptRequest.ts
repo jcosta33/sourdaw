@@ -454,10 +454,14 @@ export async function submitAdmittedPromptRequest(
             envelope: parsed.envelope,
             authority,
             revision: planned.projectRevision,
+            signal: input.signal,
             transitionFailed: () => transitionTerminalRun(runId, 'failed'),
             releasePlanOwnedStemResources,
         });
         if (planOutcome !== 'recorded') {
+            if (input.signal?.aborted) {
+                await cancelAfterAbort();
+            }
             return { status: planOutcome, runId };
         }
 

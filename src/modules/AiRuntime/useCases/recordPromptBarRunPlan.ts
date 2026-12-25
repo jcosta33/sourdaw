@@ -2,7 +2,7 @@ import { type parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCa
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { toggleChatPanel } from '#/modules/WorkspaceShell/useCases';
 
-import { type AgentRunGrants, type AgentRunPlan } from '../models/AgentRun';
+import { AGENT_RUN_TERMINAL_PHASES, type AgentRunGrants, type AgentRunPlan } from '../models/AgentRun';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type PlannedIntentResult } from '../models/IntentResult';
 import { getAgentPlanProposalIdentity } from '../transformers/normalizeAgentPlanProposal';
@@ -102,6 +102,7 @@ export async function planAndRecordPromptBarRun(input: {
     envelope: Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope'];
     authority: PlanAuthority;
     revision: string;
+    signal?: AbortSignal;
     transitionFailed: () => void;
     releasePlanOwnedStemResources: () => Promise<void>;
 }): Promise<PlanAndRecordPromptBarRunResult> {
@@ -135,11 +136,26 @@ export async function planAndRecordPromptBarRun(input: {
     if (plannedRun.status === 'rejected') {
         input.transitionFailed();
         await input.releasePlanOwnedStemResources();
-        notifyAiChange(`Command not executed: ${plannedRun.reason}`, []);
+        if (input.signal?.aborted !== true) {
+            notifyAiChange(`Command not executed: ${plannedRun.reason}`, []);
+        }
         return 'rejected';
     }
     if (plannedRun.status === 'needs-user-decision') {
         await input.releasePlanOwnedStemResources();
+        const runAfterRelease = agentRunLifecycle.get(input.runId);
+        if (
+            input.signal?.aborted === true ||
+            runAfterRelease === null ||
+            AGENT_RUN_TERMINAL_PHASES.has(runAfterRelease.phase)
+        ) {
+            return 'rejected';
+        }
+        agentRunLifecycle.requireManualResume({
+            runId: input.runId,
+            reason: plannedRun.decision.reason,
+            workIds: [],
+        });
         agentRunLifecycle.recordDecision({
             runId: input.runId,
             decision: {
@@ -160,11 +176,6 @@ export async function planAndRecordPromptBarRun(input: {
                 selectedAlternativeId: null,
                 resumeAttemptId: null,
             },
-        });
-        agentRunLifecycle.requireManualResume({
-            runId: input.runId,
-            reason: plannedRun.decision.reason,
-            workIds: [],
         });
         if (workspaceStore.value?.chatPanelOpen !== true) {
             toggleChatPanel();
@@ -189,7 +200,9 @@ export async function planAndRecordPromptBarRun(input: {
     if (planRefusal !== null) {
         input.transitionFailed();
         await input.releasePlanOwnedStemResources();
-        notifyAiChange(`Command not executed: ${describeAgentRunPlanBoundRefusal(planRefusal)}`, []);
+        if (input.signal?.aborted !== true) {
+            notifyAiChange(`Command not executed: ${describeAgentRunPlanBoundRefusal(planRefusal)}`, []);
+        }
         return 'rejected';
     }
     agentRunLifecycle.recordBatch({
