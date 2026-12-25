@@ -91,13 +91,21 @@ function readLiveMetricGoalBinding(input: ValidateAgentRiskApprovalInput): LiveM
     return readStoredMetricGoalState(pending, serializedGoals);
 }
 
-export function validateAgentRiskApproval(input: ValidateAgentRiskApprovalInput): AgentRiskApprovalValidation {
+function readInitialApprovalRefusal(input: ValidateAgentRiskApprovalInput): AgentRiskApprovalValidation | null {
     const retiredActionRefusal = readRetiredRuntimeActionRefusal({ commandBatch: input.commandBatch });
     if (retiredActionRefusal !== null) {
         return { status: 'invalid', reason: retiredActionRefusal, stale: false };
     }
     if (input.currentRevision !== input.approval.sourceRevision) {
         return { status: 'invalid', reason: 'The approved source revision is stale.', stale: true };
+    }
+    return null;
+}
+
+export function validateAgentRiskApproval(input: ValidateAgentRiskApprovalInput): AgentRiskApprovalValidation {
+    const initialRefusal = readInitialApprovalRefusal(input);
+    if (initialRefusal !== null) {
+        return initialRefusal;
     }
     const liveBinding = readLiveMetricGoalBinding(input);
     if (liveBinding.status === 'invalid') {
