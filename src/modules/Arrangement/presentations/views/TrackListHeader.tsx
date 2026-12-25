@@ -1,6 +1,7 @@
 /**
- * The band over the track column: "Tracks" and two keys, with the rarer controls behind a third key
- * that shows on hover or focus, and on a right-click of the band.
+ * The band over the track column: the master's display, or "Tracks" where there is no master, and two
+ * keys, with the rarer controls behind a third key that shows on hover or focus, and on a right-click
+ * of the band.
  */
 
 import { type MouseEvent, type ReactElement, useRef, useState } from 'react';
@@ -11,7 +12,9 @@ import { cn } from '#/utils/Styles/cn';
 
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { toggleInlineAutomation } from '../../useCases/timelineEditing/toggleInlineAutomation';
+import { useTracks } from '../hooks/useTracks';
 
+import { MasterDisplay } from './MasterDisplay';
 import { MasterFreezeAlert } from './MasterFreezeAlert';
 import { TrackListAddMenu } from './TrackListAddMenu';
 import { TrackListBandKey } from './TrackListBandKey';
@@ -24,15 +27,23 @@ type TrackListHeaderProps = {
     onAddChord?: (opener: HTMLElement | null) => void;
 };
 
+/** The lowest band whose name stands at its top, over the bars; in a lower one it is centred. */
+const NAME_AT_TOP_HEIGHT = 40;
+
 export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): ReactElement => {
     const [isOptionsOpen, setIsOptionsOpen] = useState(false);
     const [optionsAlignOffset, setOptionsAlignOffset] = useState(0);
     const optionsTriggerRef = useRef<HTMLButtonElement>(null);
+    const automationKeyRef = useRef<HTMLButtonElement>(null);
     const isInlineAutomationVisible = useStoreSelector(
         timelineEditingStore,
         (state) => state?.automationVisibility === 'overlay'
     );
     const optionsReveal = useTrackOptionsReveal(isOptionsOpen);
+    const { tracks, selectedTrackId } = useTracks();
+    const masterTrack = tracks.find((track) => track.kind === 'master');
+    const isMasterSelected = masterTrack !== undefined && masterTrack.id === selectedTrackId;
+    const isNameAtTop = masterTrack !== undefined && height >= NAME_AT_TOP_HEIGHT;
 
     const handleOptionsOpenChange = (open: boolean): void => {
         if (open) {
@@ -58,21 +69,43 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
             style={{ height }}
             onContextMenu={handleContextMenu}
         >
+            {masterTrack ? (
+                <MasterDisplay
+                    masterTrackId={masterTrack.id}
+                    isSelected={isMasterSelected}
+                    height={height}
+                    keyRef={automationKeyRef}
+                />
+            ) : null}
             {/* 8px on the right and the column's 1px edge keep the keys 9px in from the column. */}
             <Row
                 gap={2}
-                className="w-full pl-3 pr-2 @max-[188px]/track-band:gap-1 @max-[188px]/track-band:pl-1 @max-[188px]/track-band:pr-1"
+                className={cn(
+                    'w-full pl-3 pr-2 @max-[188px]/track-band:gap-1 @max-[188px]/track-band:pl-1 @max-[188px]/track-band:pr-1',
+                    // Over the master's key, which takes every press that lands on none of these.
+                    masterTrack && 'pointer-events-none relative self-stretch [&_button]:pointer-events-auto'
+                )}
             >
-                <Row gap={2} className="mr-auto @max-[188px]/track-band:gap-1">
+                <Row
+                    gap={2}
+                    className={cn(
+                        'mr-auto @max-[188px]/track-band:gap-1',
+                        // The height of the name's line, so that the warning beside it stays on that line.
+                        isNameAtTop && 'mt-[7px] h-[17px] self-start'
+                    )}
+                >
                     {/* Narrow, the title keeps the width of the options key that lies over it, so
                         that key never reaches the alert. While the key shows, the title is not drawn. */}
                     <strong
+                        // The master's key carries the name.
+                        aria-hidden={masterTrack ? true : undefined}
                         className={cn(
-                            'truncate text-[13px] leading-[1.3] font-semibold text-text-primary @max-[188px]/track-band:min-w-[34px] @max-[156px]/track-band:min-w-6',
+                            'truncate text-[13px] leading-[1.3] font-semibold @max-[188px]/track-band:min-w-[34px] @max-[156px]/track-band:min-w-6',
+                            masterTrack && !isMasterSelected ? 'text-text-secondary' : 'text-text-primary',
                             optionsReveal.titleClassName
                         )}
                     >
-                        Tracks
+                        {masterTrack ? 'Master' : 'Tracks'}
                     </strong>
                     <MasterFreezeAlert />
                 </Row>
@@ -84,6 +117,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
                     revealClassName={optionsReveal.keyClassName}
                 />
                 <TrackListBandKey
+                    ref={automationKeyRef}
                     aria-label="Inline automation"
                     tooltip="Inline automation"
                     aria-pressed={isInlineAutomationVisible}

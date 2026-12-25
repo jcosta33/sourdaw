@@ -100,6 +100,14 @@
     --timeline-flag-pole-share: 0%;
     --color-timeline-flag-pole-ground: var(--color-timeline-ruler-bar);
     --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
+    /* The master display in the corner over the track list: the fill while the master is selected, its
+       bars then from top to low, and the single colour and share they rest in otherwise. */
+    --color-master-corner-wash: color-mix(in oklab, #cf9a5a 13%, #121110);
+    --color-master-corner-end: #171615;
+    --color-master-bar-top: #f4c47c;
+    --color-master-bar-low: #a5622c;
+    --color-master-bar-quiet: #8a6a45;
+    --master-bar-quiet-alpha: 0.5;
     /* What the timeline mixes a clip's body and notes with, and the colour it mixes: `raw` is the
        stored track colour, `lifted` the signal colour. */
     --color-clip-body-top-ground: #171412;
@@ -625,6 +633,12 @@
     --timeline-flag-pole-share: 40%;
     --color-timeline-flag-pole-ground: transparent;
     --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
+    --color-master-corner-wash: color-mix(in oklab, #a8622a 14%, #d7d3cd);
+    --color-master-corner-end: #d9d5cf;
+    --color-master-bar-top: #5e3608;
+    --color-master-bar-low: #a8622a;
+    --color-master-bar-quiet: #8d7a64;
+    --master-bar-quiet-alpha: 0.55;
     --timeline-clip-edge-weight: 70%;
     --timeline-clip-body-top-weight: 36%;
     --timeline-clip-body-bottom-weight: 25%;
