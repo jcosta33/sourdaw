@@ -390,15 +390,30 @@ describe('readExplicitProtections over a held word whose protection names a role
         expect(readExplicitProtections(prompt, context).unreadHeldClauses).toEqual([clause]);
     });
 
+    it.each([
+        ['the drums then Bass stay locked', [...DRUM_IDS, bass.id]],
+        ['the drums then Bass stay unchanged', [...DRUM_IDS, bass.id]],
+        ['the drums, then Bass remain unchanged', [...DRUM_IDS, bass.id]],
+        ['let the drums and the Keys stay locked', [...DRUM_IDS, keys.id]],
+        ['let the drums and the Keys stay unchanged', [...DRUM_IDS, keys.id]],
+        ['let all the drums and the Keys stay locked', [...DRUM_IDS, keys.id]],
+        ['let drums or the Keys remain frozen', [...DRUM_IDS, keys.id]],
+        ['lower Guitar 2 dB and let the drums and the Keys stay unchanged', [...DRUM_IDS, keys.id]],
+        ['lower Guitar 2 dB and let the drums and the Keys stay locked', [...DRUM_IDS, keys.id]],
+    ])('"%s" protects every family member and named track in a let/then stay list', (prompt, protectedIds) => {
+        const read = readExplicitProtections(prompt, context);
+
+        expect(read.protectedTrackIds.toSorted()).toEqual(protectedIds.toSorted());
+        expect(read.unreadHeldClauses).toEqual([]);
+        expect(read.unresolved).toEqual([]);
+    });
+
     // The slot reader starts a stay clause's subjects after `then` or a causative verb, so an earlier family member
     // is left out; its held closer is withheld rather than read as closing the later member alone. A stay clause is
     // quoted from its subject, which here is the whole request, as no hard boundary stands in it.
     it.each([
-        'the drums then Bass stay locked',
-        'let the drums and the Keys stay locked',
-        'let all the drums and the Keys stay locked',
+        'let the loud drums and the Keys stay locked',
         'have all the drums, and the Keys stay frozen',
-        'let drums or the Keys remain frozen',
         'make the mix warmer, have the drums, Keys stay fixed',
         'lower the guitars but the Keys then the drums stay locked',
         // No `then` cut and no causative: the family word in the lead alone makes it no ordinary instruction.

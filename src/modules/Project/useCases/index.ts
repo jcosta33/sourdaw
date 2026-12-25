@@ -75,6 +75,7 @@ export { reportMissingMediaAfterReplay } from './reportMissingMediaAfterReplay';
 
 export { getRecentProjects, recentProjectChanges } from './recentProjects/helpers';
 export { isOpenProjectKey } from './recentProjects/isOpenProjectKey';
+export { listStoredProjects } from './recentProjects/listStoredProjects';
 export { loadRecentProject } from './recentProjects/loadRecentProject';
 export { collectDurableOwnedAudioBufferIds } from './projectPersistence/durableOwnership/collectDurableOwnedAudioBufferIds';
 export { collectTrackStateAudioBufferIds } from './projectPersistence/helpers/collectTrackStateAudioBufferIds';

@@ -47,7 +47,6 @@ import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
 import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
-import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
@@ -67,6 +66,7 @@ import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
+import { resolveTrackCompensationDelay } from './resolveTrackCompensationDelay';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
 import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
@@ -196,6 +196,8 @@ export type ScheduleTrackClipsInput = {
     tally?: OfflineScheduleTally;
     /** Render-time boundary after which scheduled sources belong to the returned buffer. */
     tallyStartSeconds?: number;
+    /** Pre-roll seconds added to allow built-in dynamics compressors to settle before beat 0. */
+    warmupDelaySeconds?: number;
     /**
      * The only cancellation this scheduler observes. The process-wide export
      * flag belongs to the callers that began an export scope: a freeze or
@@ -252,6 +254,7 @@ export async function scheduleTrackClips({
     includeMixerAutomation = true,
     tally,
     tallyStartSeconds = 0,
+    warmupDelaySeconds,
     abortSignal,
     scheduleFrame,
 }: ScheduleTrackClipsInput): Promise<void> {
@@ -293,7 +296,7 @@ export async function scheduleTrackClips({
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
-    const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
+    const compensationDelay = resolveTrackCompensationDelay(track.id, compensationInput, warmupDelaySeconds);
     const regionBoundSeconds = resolveRegionBoundSeconds(regionEndSeconds);
     // Where the region ends for this strip's delayed material.
     const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
@@ -319,6 +322,7 @@ export async function scheduleTrackClips({
                 defaultTempo,
                 changes,
                 projectPpqEndpoints,
+                warmupDelaySeconds,
                 tally,
                 tallyStartSeconds,
             });

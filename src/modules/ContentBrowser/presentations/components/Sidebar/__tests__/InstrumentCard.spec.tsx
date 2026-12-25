@@ -166,6 +166,127 @@ function focusLineRatio(theme: Theme, classNames: string[], ground: string): num
     return contrastRatio(readThemeToken(theme, '--color-ring'), corner);
 }
 
+/** A class that names a colour: a token, a Tailwind grey or a text token. */
+const COLOUR = String.raw`(\[var\(--[\w-]+\)\]|neutral-\d+|text-[a-z-]+)`;
+
+function paintHex(theme: Theme, colour: string): string {
+    return colour.startsWith('text-') ? readThemeToken(theme, `--color-${colour}`) : tintHex(theme, colour);
+}
+
+function classMatch(element: Element, pattern: RegExp): RegExpExecArray {
+    for (const className of element.getAttribute('class')?.split(' ') ?? []) {
+        const match = pattern.exec(className);
+        if (match !== null) {
+            return match;
+        }
+    }
+    throw new Error(`No class matching ${pattern.source} on ${element.outerHTML}`);
+}
+
+function tintOf(element: Element, utility: 'bg' | 'from' | 'to'): Tint {
+    const [, colour = '', percent = ''] = classMatch(element, new RegExp(`^${utility}-${COLOUR}/(\\d+)$`, 'u'));
+    return { colour, alpha: Number(percent) / 100 };
+}
+
+/** The three stops of the card's gradient as painted, at rest and pointed at. */
+function cardGrounds(theme: Theme, card: Element, ground: string): string[] {
+    const classNames = card.className.split(' ');
+    expect(classNames).toContain('via-surface-raised');
+    const end = tintOf(card, 'to');
+
+    return [false, true].flatMap((hovered) => {
+        const start = startTint(classNames, { focused: false, hovered });
+        const under = hovered ? hoverFill(theme, classNames, ground) : readThemeToken(theme, ground);
+        return [
+            mix(tintHex(theme, start.colour), under, start.alpha),
+            readThemeToken(theme, '--color-surface-raised'),
+            mix(tintHex(theme, end.colour), under, end.alpha),
+        ];
+    });
+}
+
+/** The lowest contrast of a mark's colour on its own fill, over every stop the card can put under it. */
+function lowestRatio(theme: Theme, mark: Element, filled: Element, grounds: string[]): number {
+    const [, colour = ''] = classMatch(mark, new RegExp(`^text-${COLOUR}$`, 'u'));
+    const fill = tintOf(filled, 'bg');
+    return Math.min(
+        ...grounds.map((ground) =>
+            contrastRatio(paintHex(theme, colour), mix(paintHex(theme, fill.colour), ground, fill.alpha))
+        )
+    );
+}
+
+/** Two places, never rounded up to the figure a mark has not reached. */
+function roundedDown(ratio: number): string {
+    return (Math.floor(ratio * 100) / 100).toFixed(2);
+}
+
+function markShortfalls(theme: Theme): string[] {
+    const shortfalls: string[] = [];
+    for (const [name, exported] of Object.entries(instrumentCardExports)) {
+        if (typeof exported !== 'object') {
+            continue;
+        }
+        const { unmount } = render(
+            <InstrumentCard icon={Piano} label="X" badge="Y" description="d" theme={exported} onClick={vi.fn()} />
+        );
+        const card = screen.getByRole('button');
+        const badge = screen.getByText('Y');
+        const icon = card.querySelector('svg');
+        const iconBox = icon?.parentElement;
+        if (!icon || !iconBox) {
+            throw new Error(`${name} draws no icon`);
+        }
+        for (const ground of CARD_GROUNDS) {
+            const grounds = cardGrounds(theme, card, ground);
+            const iconRatio = lowestRatio(theme, icon, iconBox, grounds);
+            const badgeRatio = lowestRatio(theme, badge, badge, grounds);
+            if (iconRatio < 3) {
+                shortfalls.push(`${name} icon ${roundedDown(iconRatio)}`);
+            }
+            if (badgeRatio < 4.5) {
+                shortfalls.push(`${name} badge ${roundedDown(badgeRatio)}`);
+            }
+        }
+        unmount();
+    }
+    return shortfalls;
+}
+
+// Each of these draws its mark in its own accent on a tint of that accent, which narrows the gap between the two.
+// They fall short until the accents or their tints change; the figure is the lowest over the card's gradient.
+const ACCENT_ON_ITS_OWN_TINT: Record<Theme, readonly string[]> = {
+    dark: [
+        'FERMENTER_THEME badge 3.82',
+        'TOASTER_THEME badge 4.04',
+        'LEVAIN_THEME badge 3.63',
+        'PROOF_THEME badge 4.22',
+        'KNEAD_THEME badge 3.73',
+        'SCORING_THEME icon 2.22',
+        'SCORING_THEME badge 2.22',
+        'DUTCH_OVEN_THEME badge 4.18',
+        'GLUTEN_THEME badge 3.83',
+        'GRINDER_THEME badge 4.45',
+        'YEAST_THEME icon 2.93',
+        'YEAST_THEME badge 2.93',
+        'CRUMBS_THEME badge 3.83',
+        'CRUST_THEME badge 3.48',
+    ],
+    light: [
+        'TOASTER_THEME badge 4.49',
+        'LEVAIN_THEME badge 3.30',
+        'KNEAD_THEME badge 3.69',
+        'BACTERIA_THEME badge 3.12',
+        'GRINDER_THEME badge 3.68',
+    ],
+};
+
+describe('InstrumentCard marks', () => {
+    it.each(THEMES)('reads its icon at 3:1 and its badge at 4.5:1 in %s, but for the named accents', (theme) => {
+        expect(markShortfalls(theme)).toEqual(ACCENT_ON_ITS_OWN_TINT[theme]);
+    });
+});
+
 describe('InstrumentCard focus line', () => {
     it.each(THEMES)('keeps 3:1 on every card focused and pointed at in %s', (theme) => {
         const ratios = renderCardClassNames().flatMap(([name, classNames]) =>
