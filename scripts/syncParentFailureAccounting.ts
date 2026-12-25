@@ -461,7 +461,7 @@ function resolveArchiveAction(
     ) {
         return 'already-linked';
     }
-    fail(`sync failure archive path already exists: ${archive}`);
+    return fail(`sync failure archive path already exists: ${archive}`);
 }
 
 function assertRealDirectory(path: string): void {
