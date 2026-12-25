@@ -605,14 +605,16 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                     .flatMap((time) => time.clips)
                     .find((context) => context.id === clipId);
                 if (!clipDragPreviewRef.current && clip) {
-                    const pos = {
+                    const pos: ClipPreviewPosition = {
                         trackId: clip.trackId,
                         startBeat: clip.startBeat,
                         endBeat: clip.endBeat,
                         audioOffsetBeats: clip.audioOffsetBeats,
                         midiOffsetBeats: clip.midiOffsetBeats,
-                        loopOriginBeat: clip.loopOriginBeat,
                     };
+                    if (clip.loopOriginBeat !== undefined) {
+                        pos.loopOriginBeat = clip.loopOriginBeat;
+                    }
                     clipDragPreviewRef.current = {
                         positions: new Map([[clipId, { ...pos }]]),
                         originals: new Map([[clipId, { ...pos }]]),
@@ -629,14 +631,19 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                             newOffset
                         );
                     }
-                    preview.positions.set(clipId, {
+                    const nextPos: ClipPreviewPosition = {
                         ...current,
                         audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,
                         audioSlipOffsetBeats: clipType === 'audio' ? newOffset : undefined,
                         midiOffsetBeats:
                             midiPlan === 'refused' ? current.midiOffsetBeats : midiPlan.clip.midiOffsetBeats,
-                        loopOriginBeat: midiPlan === 'refused' ? current.loopOriginBeat : midiPlan.clip.loopOriginBeat,
-                    });
+                    };
+                    if (midiPlan !== 'refused' && midiPlan.clip.loopOriginBeat !== undefined) {
+                        nextPos.loopOriginBeat = midiPlan.clip.loopOriginBeat;
+                    } else if (midiPlan !== 'refused') {
+                        delete nextPos.loopOriginBeat;
+                    }
+                    preview.positions.set(clipId, nextPos);
                 }
                 previewDirtyFlag.value = true;
             }

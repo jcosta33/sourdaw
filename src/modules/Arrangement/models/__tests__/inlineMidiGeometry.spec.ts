@@ -542,4 +542,74 @@ describe('anchored slipped looped MIDI geometry (#9136)', () => {
         ]);
         expect(resolveInlineNoteBeat(clip, 9)).toBeCloseTo(0);
     });
+
+    it('keeps unanchored resolveInlineNoteBeat in the offset octave when offset >= loopLength', () => {
+        const clip: InlineMidiGeometryClip = {
+            startBeat: 8,
+            endBeat: 16,
+            loopEnabled: true,
+            loopLength: 4,
+            midiOffsetBeats: 4,
+            midiNotes: [
+                note('n0', 60, 4, 0.25),
+                note('n1', 61, 5, 0.25),
+                note('n2', 62, 6, 0.25),
+                note('n3', 63, 7, 0.25),
+            ],
+        };
+        expect(resolveInlineNoteBeat(clip, 8)).toBeCloseTo(4);
+        expect(resolveInlineNoteBeat(clip, 9)).toBeCloseTo(5);
+        expect(resolveInlineNoteBeat(clip, 10)).toBeCloseTo(6);
+        const frame = frameFor(clip);
+        expect(resolveInlineMidiPointer(clip, frame, frame.x + PIXELS_PER_BEAT, 40)?.noteBeat).toBeCloseTo(5);
+        const negativeOffset: InlineMidiTimingClip = { ...clip, midiOffsetBeats: -1 };
+        expect(resolveInlineNoteBeat(negativeOffset, 8)).toBeCloseTo(-1);
+    });
+
+    it('keeps triplet loop passes visible when visibleBeats sits on a rounding seam', () => {
+        const loopLength = 1 / 3;
+        const clip: InlineMidiGeometryClip = {
+            startBeat: 0,
+            endBeat: 3,
+            loopEnabled: true,
+            loopLength,
+            loopOriginBeat: 0,
+            midiNotes: [note('t', 60, 0, 0.1)],
+        };
+        const frame = frameFor(clip);
+        const window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
+        const starts: number[] = [];
+        forEachMidiNoteRect(
+            clip,
+            frame,
+            window,
+            { inline: true, visibleBeats: { from: 7 * loopLength, to: 8 * loopLength } },
+            (_note, x) => {
+                starts.push(x / PIXELS_PER_BEAT);
+            }
+        );
+        expect(starts.some((start) => Math.abs(start - 7 * loopLength) < 1e-9)).toBe(true);
+    });
+
+    it('draws zero-duration looped notes including at clip.startBeat and respects pixelScale', () => {
+        const clip: InlineMidiGeometryClip = {
+            startBeat: 8,
+            endBeat: 16,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 5,
+            midiOffsetBeats: 3,
+            midiNotes: [note('z', 60, 3, 0)],
+        };
+        const frame = frameFor(clip);
+        const window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
+        const rects: Array<{ start: number; width: number }> = [];
+        forEachMidiNoteRect(clip, frame, window, { inline: true, pixelScale: 2 }, (_note, x, _y, width) => {
+            rects.push({ start: x / PIXELS_PER_BEAT, width });
+        });
+        expect(rects).toEqual([
+            { start: 8, width: 4 },
+            { start: 12, width: 4 },
+        ]);
+    });
 });

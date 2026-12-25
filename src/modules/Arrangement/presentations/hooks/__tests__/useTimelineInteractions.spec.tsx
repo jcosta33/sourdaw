@@ -680,6 +680,76 @@ describe('useTimelineInteractions', () => {
         });
     });
 
+    it('slip preview on an unanchored looped MIDI clip omits loopOriginBeat and isolates audio slips', () => {
+        mocks.trackStoreValue.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    clips: [
+                        {
+                            id: 'clip-u',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 16,
+                            loopEnabled: true,
+                            loopLength: 4,
+                            midiOffsetBeats: 0,
+                        },
+                        {
+                            id: 'clip-a',
+                            trackId: 'track-1',
+                            type: 'audio',
+                            startBeat: 0,
+                            endBeat: 8,
+                            audioOffsetBeats: 1,
+                        },
+                    ],
+                },
+            ],
+        };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'clip-u', trackId: 'track-1' });
+        mocks.hitTestClipEdge.mockReturnValue({ edge: 'body' });
+        const { result, unmount } = renderHook(() => useTimelineInteractions(canvasRef));
+
+        act(() => {
+            result.current.handleMouseDown({
+                button: 0,
+                ctrlKey: true,
+                shiftKey: true,
+                clientX: 800,
+                clientY: 20,
+            } as any);
+        });
+        act(() => {
+            result.current.handleMouseMove({ clientX: 700, clientY: 20 } as any);
+        });
+
+        const midiPos = clipDragPreviewRef.current?.positions.get('clip-u');
+        expect(midiPos?.midiOffsetBeats).toBe(3);
+        expect(Object.hasOwn(midiPos!, 'loopOriginBeat')).toBe(false);
+        unmount();
+
+        clipDragPreviewRef.current = null;
+        mocks.hitTestClip.mockReturnValue({ clipId: 'clip-a', trackId: 'track-1' });
+        const audioHook = renderHook(() => useTimelineInteractions(canvasRef));
+        act(() => {
+            audioHook.result.current.handleMouseDown({
+                button: 0,
+                ctrlKey: true,
+                shiftKey: true,
+                clientX: 200,
+                clientY: 20,
+            } as any);
+        });
+        act(() => {
+            audioHook.result.current.handleMouseMove({ clientX: 300, clientY: 20 } as any);
+        });
+        const audioPos = clipDragPreviewRef.current?.positions.get('clip-a');
+        expect(audioPos?.audioSlipOffsetBeats).toBe(2);
+        expect(Object.hasOwn(audioPos!, 'loopOriginBeat')).toBe(false);
+    });
+
     const pointer = (pointerId: number, clientX: number, clientY: number) =>
         ({ pointerId, clientX, clientY, nativeEvent: { clientX, clientY } }) as any;
 

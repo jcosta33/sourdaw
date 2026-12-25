@@ -50,12 +50,51 @@ function storedOffset(clipId: string, context?: HandlerValidationContext): numbe
     return clip.midiOffsetBeats ?? 0;
 }
 
+function normalizeStoredLoopOriginBeat(value: number | undefined): number | null {
+    return value !== undefined && Number.isFinite(value) ? value : null;
+}
+
+function hasForgedMidiAnchor(action: SlipAction): boolean {
+    return (
+        action.payload.clipType === 'midi' &&
+        Object.hasOwn(action.payload, 'loopOriginBeat') &&
+        !Object.hasOwn(action.payload, 'rowLiftBeats')
+    );
+}
+
 function storedLoopOriginBeat(clipId: string, context?: HandlerValidationContext): number | null | undefined {
     const clip = readPlannedClip(clipId, context);
     if (!clip) {
         return undefined;
     }
-    return clip.loopOriginBeat ?? null;
+    return normalizeStoredLoopOriginBeat(clip.loopOriginBeat);
+}
+
+function redoMatchesPairedInverse(action: SlipAction, context?: HandlerValidationContext): boolean {
+    const pair = rowReplay.getPair(action);
+    if (!pair || pair.redoAction !== action || action.payload.clipType !== 'midi') {
+        return true;
+    }
+    if (pair.inverseAction.type !== 'slipClipContent') {
+        return false;
+    }
+    const clip = readPlannedClip(action.payload.clipId, context);
+    if (!clip) {
+        return false;
+    }
+    const plan = planMidiSlip(clip, action.payload.offset, {
+        rowLiftBeats: action.payload.rowLiftBeats,
+        loopOriginBeat: action.payload.loopOriginBeat,
+    });
+    if (plan === 'refused') {
+        return false;
+    }
+    const expectedOffset = pair.inverseAction.payload.expectedOffset;
+    const expectedAnchor = pair.inverseAction.payload.expectedLoopOriginBeat;
+    const offsetOk = expectedOffset === undefined || (plan.clip.midiOffsetBeats ?? 0) === expectedOffset;
+    const anchorOk =
+        expectedAnchor === undefined || normalizeStoredLoopOriginBeat(plan.clip.loopOriginBeat) === expectedAnchor;
+    return offsetOk && anchorOk;
 }
 
 function slipGuardsHold(action: SlipAction, context?: HandlerValidationContext): boolean {
@@ -77,6 +116,7 @@ function shouldReportMidiSlipConflict(
         coordinates.refused === true ||
         action.payload.midiRowCoordinates !== undefined ||
         action.payload.expectedOffset !== undefined ||
+        action.payload.expectedLoopOriginBeat !== undefined ||
         context?.replaysRecordedHistory === true
     );
 }
@@ -95,10 +135,10 @@ function isUnguardedSlipReplay(action: SlipAction, context?: HandlerValidationCo
 }
 
 function canExecute(action: SlipAction, context?: HandlerValidationContext): boolean {
-    if (isUnguardedSlipReplay(action, context)) {
+    if (isUnguardedSlipReplay(action, context) || hasForgedMidiAnchor(action)) {
         return false;
     }
-    return slipGuardsHold(action) && rowReplay.canExecute(action);
+    return slipGuardsHold(action) && rowReplay.canExecute(action) && redoMatchesPairedInverse(action);
 }
 
 export const handleSlipClipContent = createHandler<'slipClipContent'>({
@@ -106,8 +146,10 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedOffset !== undefined,
     validate: (action, context) =>
         !isUnguardedSlipReplay(action, context) &&
+        !hasForgedMidiAnchor(action) &&
         admitsBatchClipEdit(action, action.payload.expectedOffset !== undefined, context) &&
-        slipGuardsHold(action, context),
+        slipGuardsHold(action, context) &&
+        redoMatchesPairedInverse(action, context),
     validateSessionEntry: (entry) => audioClipSlipState.isSessionEntry(entry) && rowReplay.validateSessionEntry(entry),
     execute: (action, context) => {
         if (!canExecute(action, context)) {
@@ -164,7 +206,7 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
                     redoAction: { type: 'restoreAudioClipSlip', payload: { ...capture, direction: 'apply' } },
                 };
             }
-            if (!clip) {
+            if (!clip || hasForgedMidiAnchor(action)) {
                 return { label, inverseAction: null };
             }
             const plan = planMidiSlip(clip, action.payload.offset, {
@@ -175,7 +217,7 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
                 return { label, inverseAction: null };
             }
             const previousOffset = clip.midiOffsetBeats ?? 0;
-            const previousLoopOriginBeat = clip.loopOriginBeat ?? null;
+            const previousLoopOriginBeat = normalizeStoredLoopOriginBeat(clip.loopOriginBeat);
             const inversePayload: SlipAction['payload'] = {
                 clipId: clip.id,
                 clipType: action.payload.clipType,
@@ -183,7 +225,7 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
                 rowLiftBeats: plan.rowShiftBeats === 0 ? 0 : -plan.rowShiftBeats,
                 expectedOffset: plan.clip.midiOffsetBeats ?? 0,
                 loopOriginBeat: previousLoopOriginBeat,
-                expectedLoopOriginBeat: plan.clip.loopOriginBeat ?? null,
+                expectedLoopOriginBeat: normalizeStoredLoopOriginBeat(plan.clip.loopOriginBeat),
             };
             const inverseAction = { type: 'slipClipContent' as const, payload: inversePayload };
             const redoAction = {

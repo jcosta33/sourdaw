@@ -645,6 +645,73 @@ describe('exact row captures through real Command history and persistence (#5695
         expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
     });
 
+    it.each(['expectedLoopOriginBeat', 'expectedOffset'] as const)(
+        'refuses a malformed saved slip %s during session hydration',
+        async (field) => {
+            seed(4);
+            await executeAppAction(slip());
+            await settleMirror();
+            const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY)!);
+            saved.past.at(-1).inverseAction.payload[field] = 'bad-value';
+            const before = readRows();
+            const rawBefore = JSON.stringify(getCrdtDoc('root'));
+            sessionStorage.setItem(SESSION_KEY, JSON.stringify(saved));
+            register();
+            expect(undoStore.value?.past).toEqual([]);
+            expect(readRows()).toEqual(before);
+            expect(JSON.stringify(getCrdtDoc('root'))).toBe(rawBefore);
+        }
+    );
+
+    it.each([
+        {
+            name: 'loopLength',
+            seedLoopLength: undefined,
+            change: (clip: Clip) => {
+                clip.loopLength = 4;
+            },
+        },
+        {
+            name: 'duration-derived endBeat',
+            seedLoopLength: undefined,
+            change: (clip: Clip) => {
+                clip.endBeat = 4;
+            },
+        },
+        {
+            name: 'loopEnabled false',
+            seedLoopLength: 4,
+            change: (clip: Clip) => {
+                clip.loopEnabled = false;
+            },
+        },
+    ])(
+        'refuses a slip redo after %s changes the loop basis (memory and reload)',
+        async ({ seedLoopLength, change }) => {
+            seed(seedLoopLength);
+            await executeAppAction(slip());
+            await undo();
+            mutateCrdtDoc<{ tracks: TrackStoreState }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    change(doc.tracks.tracks[0]!.clips[0]!);
+                },
+            });
+            projectCrdtToStores({ resetProjections: true });
+            await settleMirror();
+            const before = snapshot();
+            await redo();
+            await settleMirror();
+            expect(snapshot()).toEqual(before);
+
+            await saveAndReload();
+            const beforeReloaded = snapshot();
+            await redo();
+            await settleMirror();
+            expect(snapshot()).toEqual(beforeReloaded);
+        }
+    );
+
     it('refuses a replay whose live loop basis no longer matches its reciprocal displacement', async () => {
         seed();
         // Slip rotates via loopOriginBeat without lifting rows (#9136); trim exercises non-zero row shift replay.

@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { type Clip, createTrack, type Track } from '../../../models/Track';
+import { planMidiSlip } from '../planMidiSlip';
 import { planStartTrim } from '../planStartTrim';
 import { projectClipFields } from '../projectClipFields';
-import { slippedMidiOffset } from '../slippedMidiOffset';
 import { trimmedLoopOriginBeat } from '../trimmedLoopOriginBeat';
 import { trimmedMidiOffset } from '../trimmedMidiOffset';
 import { trimmedStartBeat } from '../trimmedStartBeat';
@@ -207,10 +207,10 @@ describe('projectClipFields', () => {
     it('wraps a fresh slip into the loop and restores a recorded one verbatim', () => {
         const looped = ClipDummy.create({ type: 'midi', startBeat: 0, endBeat: 16, loopEnabled: true, loopLength: 8 });
 
-        expect(slippedMidiOffset({ clipId: looped.id, clipType: 'midi', offset: 10 }, looped)).toBe(2);
-        expect(slippedMidiOffset({ clipId: looped.id, clipType: 'midi', offset: 10, rowLiftBeats: 0 }, looped)).toBe(
-            10
-        );
+        const fresh = planMidiSlip(looped, 10);
+        const restored = planMidiSlip(looped, 10, { rowLiftBeats: 0 });
+        expect(fresh !== 'refused' ? fresh.clip.midiOffsetBeats : undefined).toBe(2);
+        expect(restored !== 'refused' ? restored.clip.midiOffsetBeats : undefined).toBe(10);
     });
 
     it('reads the head a start trim leaves and keeps the head when the trim is not finite or planned', () => {

@@ -409,4 +409,68 @@ describe('handleSlipClipContent', () => {
         });
         expect(desc.inverseAction).toBeNull();
     });
+
+    it('refuses a forged MIDI slip carrying loopOriginBeat without rowLiftBeats', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [ClipDummy.create({ id: 'cm', trackId: 't1', type: 'midi' })] }],
+        });
+        const forged = {
+            type: 'slipClipContent' as const,
+            payload: { clipId: 'cm', clipType: 'midi' as const, offset: 1, loopOriginBeat: 2 },
+        };
+        expect(handleSlipClipContent.describe(forged).inverseAction).toBeNull();
+        expect(handleSlipClipContent.validate?.(forged)).toBe(false);
+        expect(handleSlipClipContent.execute(forged)).toEqual({ status: 'conflict' });
+        expect(mocks.slipClipContent).not.toHaveBeenCalled();
+    });
+
+    it('normalizes non-finite stored loopOriginBeat to null when describing a MIDI slip', () => {
+        for (const badOrigin of [Number.NaN, Number.POSITIVE_INFINITY]) {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    {
+                        id: 't1',
+                        clips: [
+                            ClipDummy.create({
+                                id: 'cm',
+                                trackId: 't1',
+                                type: 'midi',
+                                loopEnabled: true,
+                                loopLength: 4,
+                                loopOriginBeat: badOrigin,
+                            }),
+                        ],
+                    },
+                ],
+            });
+            const desc = handleSlipClipContent.describe({
+                type: 'slipClipContent',
+                payload: { clipId: 'cm', clipType: 'midi', offset: 1 },
+            });
+            expect(desc.inverseAction).toMatchObject({
+                payload: { loopOriginBeat: null, expectedLoopOriginBeat: null },
+            });
+            expect(desc.redoAction).toMatchObject({
+                payload: { expectedLoopOriginBeat: null },
+            });
+        }
+    });
+
+    it('reports conflict when a slip carrying only expectedLoopOriginBeat writes nothing', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [ClipDummy.create({ id: 'cm', trackId: 't1', type: 'midi', loopOriginBeat: 5 })],
+                },
+            ],
+        });
+        mocks.slipClipContent.mockReturnValueOnce(false);
+        expect(
+            handleSlipClipContent.execute({
+                type: 'slipClipContent',
+                payload: { clipId: 'cm', clipType: 'midi', offset: 1, expectedLoopOriginBeat: 5 },
+            })
+        ).toEqual({ status: 'conflict' });
+    });
 });

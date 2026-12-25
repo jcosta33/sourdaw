@@ -604,5 +604,55 @@ describe('drawClip (Coordinate Conventions)', () => {
                 .map((args: number[]) => args[0]);
             expect(seamXs).toEqual([225]);
         });
+
+        it('draws triplet slipped loop seams on the anchor grid', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-triplet',
+                startBeat: 0,
+                endBeat: 1,
+                name: 'Triplet',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 1 / 3,
+                loopOriginBeat: -1 / 9,
+                midiOffsetBeats: 1 / 9,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model({ pixelsPerBeat: 90 }), 0, 40);
+
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 2)
+                .map((args: number[]) => Math.round(args[0] * 100) / 100);
+            expect(seamXs).toEqual([20, 50, 80]);
+        });
+
+        it('draws no interior seams for an unanchored clip with loopLength undefined', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-unanchored',
+                startBeat: 8,
+                endBeat: 12,
+                name: 'No Length',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                midiOffsetBeats: 3,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            const seamXs = mockCtx.moveTo.mock.calls.filter((args: number[]) => args[1] === 2);
+            expect(seamXs).toEqual([]);
+        });
     });
 });

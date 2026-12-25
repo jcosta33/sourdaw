@@ -1,4 +1,5 @@
-import { resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigin';
+import { LOOP_MODULO_NOISE_TOLERANCE, resolveLoopedOffsetBeats } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type Clip } from '../../models/Track';
 
@@ -37,10 +38,43 @@ function normalizeZero(value: number): number {
     return value === 0 ? 0 : value;
 }
 
+function snapWholeLoopOffset(wrappedOffsetBeats: number, oldOffset: number, loopLengthBeats: number): number {
+    const normalized = normalizeZero(wrappedOffsetBeats);
+    if (Number.isFinite(oldOffset) && Math.abs(normalized - oldOffset) <= LOOP_MODULO_NOISE_TOLERANCE) {
+        return normalizeZero(oldOffset);
+    }
+    if (oldOffset === 0 && loopLengthBeats > 0 && loopLengthBeats - normalized <= LOOP_MODULO_NOISE_TOLERANCE) {
+        return 0;
+    }
+    return normalized;
+}
+
+function applyLoopedAnchor(clip: Clip, context: Clip, midiOffsetBeats: number, oldOffset: number): boolean {
+    const originBeat = context.loopOriginBeat;
+    if (originBeat === undefined) {
+        return true;
+    }
+    if (!Number.isFinite(originBeat)) {
+        delete clip.loopOriginBeat;
+        return true;
+    }
+    if (midiOffsetBeats === oldOffset) {
+        return true;
+    }
+    // Slipping a de-phased clip to a different offset preserves regionStart via a
+    // negative advance (`passesAheadOfAnchor < 0` on Yeast and the scheduler).
+    const nextLoopOriginBeat = originBeat - (midiOffsetBeats - oldOffset);
+    if (!Number.isFinite(nextLoopOriginBeat)) {
+        return false;
+    }
+    clip.loopOriginBeat = normalizeZero(nextLoopOriginBeat);
+    return true;
+}
+
 /**
  * The clip a MIDI slip leaves, and the shift of its stored rows, as a pure law over
  * the clip as it stands. Returns `'refused'` when the resulting offset or anchor is
- * not finite and no write may happen.
+ * not finite, or when `loopOriginBeat` is supplied without `rowLiftBeats`.
  *
  * A recorded inverse (`rowLiftBeats !== undefined`) restores its captured offset,
  * row shift, and optional loop anchor verbatim so saved history replays byte-for-byte.
@@ -60,6 +94,9 @@ export function planMidiSlip(
     if (!Number.isFinite(newOffset)) {
         return 'refused';
     }
+    if (restoration.rowLiftBeats === undefined && restoration.loopOriginBeat !== undefined) {
+        return 'refused';
+    }
     const restoreLoopOriginBeat = normalizeTrimRestoration(restoration.loopOriginBeat);
     if (restoration.rowLiftBeats !== undefined) {
         return restoreRecordedSlip(context, newOffset, restoration.rowLiftBeats, restoreLoopOriginBeat);
@@ -67,26 +104,30 @@ export function planMidiSlip(
     if (!(context.loopEnabled ?? false)) {
         return { clip: { ...context, midiOffsetBeats: newOffset }, rowShiftBeats: 0 };
     }
+    const oldOffset = context.midiOffsetBeats ?? 0;
+    if (newOffset === oldOffset) {
+        return { clip: { ...context, midiOffsetBeats: normalizeZero(oldOffset) }, rowShiftBeats: 0 };
+    }
 
+    const clipDurationBeats = context.endBeat - context.startBeat;
+    const { loopLengthBeats } = projectClipLoopExpansion({
+        clipDurationBeats,
+        configuredLoopLengthBeats: context.loopLength,
+        loopEnabled: true,
+    });
     const wrappedOffsetBeats = resolveLoopedOffsetBeats({
         offsetBeats: newOffset,
         loopEnabled: true,
-        clipDurationBeats: context.endBeat - context.startBeat,
+        clipDurationBeats,
         configuredLoopLengthBeats: context.loopLength,
     });
     if (!Number.isFinite(wrappedOffsetBeats)) {
         return 'refused';
     }
-    const midiOffsetBeats = normalizeZero(wrappedOffsetBeats);
+    const midiOffsetBeats = snapWholeLoopOffset(wrappedOffsetBeats, oldOffset, loopLengthBeats);
     const clip: Clip = { ...context, midiOffsetBeats };
-    const oldOffset = context.midiOffsetBeats ?? 0;
-    const originBeat = context.loopOriginBeat;
-    if (originBeat !== undefined && Number.isFinite(originBeat) && midiOffsetBeats !== oldOffset) {
-        const nextLoopOriginBeat = originBeat - (midiOffsetBeats - oldOffset);
-        if (!Number.isFinite(nextLoopOriginBeat)) {
-            return 'refused';
-        }
-        clip.loopOriginBeat = normalizeZero(nextLoopOriginBeat);
+    if (!applyLoopedAnchor(clip, context, midiOffsetBeats, oldOffset)) {
+        return 'refused';
     }
     return { clip, rowShiftBeats: 0 };
 }

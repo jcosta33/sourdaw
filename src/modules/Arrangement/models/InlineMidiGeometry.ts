@@ -176,7 +176,8 @@ export const resolveInlineNoteBeat = (clip: InlineMidiTimingClip, arrangementBea
     }
     const folded = positiveLoopModulo(clipBeat, loop.loopLen);
     const snapped = snapLoopFold(folded, loop.loopLen);
-    return positiveLoopModulo(snapped + offset, loop.loopLen);
+    const base = Math.floor(offset / loop.loopLen) * loop.loopLen;
+    return base + positiveLoopModulo(snapped + (offset - base), loop.loopLen);
 };
 
 /**
@@ -325,9 +326,15 @@ const resolveVisiblePassRange = (
     }
     const first = Math.max(
         0,
-        Math.ceil((visibleBeats.from - loop.loopLen - minBarBeats - loop.grid.firstPassStartBeat) / loop.loopLen)
+        Math.ceil(
+            (visibleBeats.from - loop.loopLen - minBarBeats - loop.grid.firstPassStartBeat) / loop.loopLen -
+                LOOP_MODULO_NOISE_TOLERANCE
+        )
     );
-    const last = Math.min(lastInClip, Math.floor((visibleBeats.to - loop.grid.firstPassStartBeat) / loop.loopLen));
+    const last = Math.min(
+        lastInClip,
+        Math.floor((visibleBeats.to - loop.grid.firstPassStartBeat) / loop.loopLen + LOOP_MODULO_NOISE_TOLERANCE)
+    );
     return { first, last: Math.min(last, first + MAX_VISIBLE_LOOP_PASSES - 1) };
 };
 
@@ -419,6 +426,8 @@ const emitLoopedNotePass = (input: {
         }
         if (inPassEnd > wrappedStart) {
             emitSegment(note, wrappedStart, inPassEnd - wrappedStart);
+        } else if (note.duration === 0 && wrappedStart >= iterationStartBeat && wrappedStart < passEndBeat) {
+            emitSegment(note, wrappedStart, 0);
         }
     }
 };
@@ -463,7 +472,8 @@ export const forEachMidiNoteRect = (
             return;
         }
         const relStart = segStartBeat - clip.startBeat;
-        if (relStart >= clipDuration || relStart + segDurationBeats <= 0) {
+        const endsBeforeClip = segDurationBeats > 0 ? relStart + segDurationBeats <= 0 : relStart < 0;
+        if (relStart >= clipDuration || endsBeforeClip) {
             return;
         }
         const nx = clipX + (relStart / clipDuration) * clipW;

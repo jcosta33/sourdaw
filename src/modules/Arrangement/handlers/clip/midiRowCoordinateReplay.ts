@@ -41,6 +41,13 @@ function reverseCapture(capture: Capture): Capture {
         })),
     };
 }
+function hasValidSlipExpectedFields(payload: Extract<RowAction, { type: 'slipClipContent' }>['payload']): boolean {
+    const validAnchor =
+        !Object.hasOwn(payload, 'expectedLoopOriginBeat') || isCapturedOffset(payload.expectedLoopOriginBeat);
+    const validOffset = !Object.hasOwn(payload, 'expectedOffset') || isFiniteBeat(payload.expectedOffset);
+    return validAnchor && validOffset;
+}
+
 function isSlipPairCoherent(pair: Pair, inverseCapture: Capture, originalCapture: Capture | undefined): boolean {
     const { action, inverseAction: inverse, redoAction: redo } = pair;
     if (action.type === 'slipClipContent' && inverse.type === 'slipClipContent' && redo.type === 'slipClipContent') {
@@ -48,6 +55,10 @@ function isSlipPairCoherent(pair: Pair, inverseCapture: Capture, originalCapture
             !Object.hasOwn(inverse.payload, 'loopOriginBeat') || isCapturedOffset(inverse.payload.loopOriginBeat);
         const actionAnchorValid =
             !Object.hasOwn(action.payload, 'loopOriginBeat') || isCapturedOffset(action.payload.loopOriginBeat);
+        const expectedFieldsValid =
+            hasValidSlipExpectedFields(action.payload) &&
+            hasValidSlipExpectedFields(inverse.payload) &&
+            hasValidSlipExpectedFields(redo.payload);
         return (
             action.payload.clipType === 'midi' &&
             inverse.payload.clipType === 'midi' &&
@@ -57,6 +68,7 @@ function isSlipPairCoherent(pair: Pair, inverseCapture: Capture, originalCapture
             isFiniteBeat(inverse.payload.rowLiftBeats) &&
             inverseAnchorValid &&
             actionAnchorValid &&
+            expectedFieldsValid &&
             inverse.payload.rowLiftBeats === -inverseCapture.beatDelta &&
             (!hasCapture(action) ||
                 (isFiniteBeat(action.payload.rowLiftBeats) &&
@@ -162,6 +174,7 @@ export function createMidiRowCoordinateReplay(actionType: RowAction['type']) {
             const pair = pairs.get(action);
             return pair ? isCompletePair(pair) : !hasCapture(action);
         },
+        getPair: (action: RowAction): Pair | undefined => pairs.get(action),
         recordApplied: (action: RowAction, capture: Capture): void => {
             const description = pending.get(action);
             if (description) {
