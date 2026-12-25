@@ -15814,11 +15814,6 @@
             "count": 1
         }
     },
-    "src/modules/TimelineEditor/presentations/views/Inspector/ClipGainEnvelopeSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/TimelineEditor/presentations/views/Inspector/ClipInspector.tsx": {
         "eslint/complexity": {
             "count": 1
