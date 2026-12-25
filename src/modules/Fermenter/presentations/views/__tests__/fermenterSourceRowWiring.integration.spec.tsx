@@ -251,9 +251,9 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
     /** What only one engine draws: its unison knobs, or a control or heading of its own. */
     const OWN_PARTS = {
         unison: () => screen.queryByRole('slider', { name: 'Voices' }),
-        fm: () => screen.queryByRole('slider', { name: 'fmRatio1' }),
+        fm: () => screen.queryByRole('slider', { name: 'Operator 1 ratio' }),
         string: () => screen.queryByRole('slider', { name: 'String damping' }),
-        granular: () => screen.queryByText('Grain Cloud'),
+        granular: () => screen.queryByRole('group', { name: 'Grains' }),
         additive: () => screen.queryByRole('slider', { name: 'Additive partials' }),
         sampler: () => screen.queryByRole('slider', { name: 'Sampler start' }),
     };

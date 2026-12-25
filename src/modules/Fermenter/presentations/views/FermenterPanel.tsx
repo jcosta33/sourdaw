@@ -48,8 +48,6 @@ import { subscribeToFermenterPatchOwner } from '../../useCases/subscribeToFermen
 import { loadUserPatches } from '../../useCases/user-patches/load-user-patches';
 import { saveUserPatch } from '../../useCases/user-patches/save-user-patch';
 import { EffectsSection } from '../components/EffectsSection';
-import { EngineControls } from '../components/EngineControls';
-import { engineHasOwnControls } from '../components/engineHasOwnControls';
 import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
 import { fermenterMacroReach } from '../components/fermenterMacroReach';
@@ -96,8 +94,8 @@ type AuditionSession = {
 };
 
 /**
- * The engine row, the picture of the sound, Source to Noise, the engine's own controls, then warp and
- * audio-rate modulation. The picture takes the height the others leave.
+ * The engine row, the picture of the sound, the row from Source to Noise, then warp and audio-rate
+ * modulation. The picture takes the height the others leave.
  */
 type OscillatorTabProps = {
     deviceId: string;
@@ -119,12 +117,6 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
                 <OscillatorDisplay key={deviceId} deviceId={deviceId} patch={patch} onParam={onParam} />
             </div>
             <SourceRow rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />
-            {engineHasOwnControls(patch.oscEngine) ? (
-                <>
-                    <div aria-hidden="true" className="daw-groove-x h-0.5" />
-                    <EngineControls rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />
-                </>
-            ) : null}
             <div aria-hidden="true" className="daw-groove-x h-0.5" />
             <WarpSection
                 warpMode={patch.warpMode}

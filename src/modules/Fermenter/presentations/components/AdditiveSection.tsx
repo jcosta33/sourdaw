@@ -1,13 +1,31 @@
 /**
- * Additive synthesis controls — partials, tilt, odd emphasis, inharmonicity.
+ * The Additive engine's group in the Oscillator tab's row.
  */
 import { type ReactElement } from 'react';
 
-import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Grid, Stack } from '#/components/layout';
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+
+import { additiveOddReason, additiveTiltReason, playedPartials } from './engineControlReasons';
+import { fermenterParamDefault } from './fermenterParamDefault';
+import {
+    formatDecibels,
+    formatFinePercent,
+    formatPercent,
+    speakDecibels,
+    speakFinePercent,
+    speakPercent,
+} from './knobValueText';
+import { namedKnob } from './namedKnob';
+import { ReasonKnob } from './ReasonKnob';
+import { PartGroup } from './PartGroup';
+
+const PartialsKnob = namedKnob('Additive partials');
+const TiltKnob = namedKnob('Additive tilt');
+const OddKnob = namedKnob('Additive odd emphasis');
+const InharmKnob = namedKnob('Additive inharmonicity');
 
 type AdditiveSectionProps = {
+    className?: string;
     partials: number;
     tilt: number;
     oddEmphasis: number;
@@ -15,81 +33,88 @@ type AdditiveSectionProps = {
     onParam: (key: string, value: number) => void;
 };
 
+type SeriesKnobsProps = Pick<AdditiveSectionProps, 'partials' | 'tilt' | 'onParam'>;
+
+const SeriesKnobs = ({ partials, tilt, onParam }: SeriesKnobsProps): ReactElement => {
+    const played = playedPartials(partials);
+
+    return (
+        <>
+            <DeviceKnob
+                size="panel-sm"
+                tone="fermenter"
+                rotaryKnob={PartialsKnob}
+                paramId="additivePartials"
+                name="Partials"
+                valueText={String(played)}
+                value={played}
+                onChange={(value) => onParam('additivePartials', value)}
+                min={1}
+                max={64}
+                step={1}
+                // The engine plays whole partials, so Shift cannot move by less.
+                fineStep={1}
+                defaultValue={fermenterParamDefault('additivePartials')}
+            />
+            <ReasonKnob
+                reason={additiveTiltReason(partials)}
+                rotaryKnob={TiltKnob}
+                paramId="additiveTilt"
+                name="Tilt"
+                valueText={formatDecibels(tilt)}
+                spokenText={speakDecibels(tilt)}
+                value={tilt}
+                onChange={(value) => onParam('additiveTilt', value)}
+                min={-6}
+                max={6}
+                step={0.1}
+                defaultValue={fermenterParamDefault('additiveTilt')}
+                bipolar
+            />
+        </>
+    );
+};
+
 export const AdditiveSection = ({
+    className = '',
     partials,
     tilt,
     oddEmphasis,
     inharmonicity,
     onParam,
 }: AdditiveSectionProps): ReactElement => (
-    <Stack gap={2}>
-        <DawPluginSectionHeader title="Additive" titleClassName="px-1 text-muted-foreground" />
-        <div className="text-[8px] text-muted-foreground/60 px-1">
-            Sum of sine partials — shape the harmonic spectrum directly.
+    <PartGroup name="Partials" className={className}>
+        <div className="grid grid-cols-4 justify-items-center">
+            <SeriesKnobs partials={partials} tilt={tilt} onParam={onParam} />
+            <ReasonKnob
+                reason={additiveOddReason(partials)}
+                rotaryKnob={OddKnob}
+                paramId="additiveOdd"
+                name="Odd"
+                valueText={formatPercent(oddEmphasis)}
+                spokenText={speakPercent(oddEmphasis)}
+                value={oddEmphasis}
+                onChange={(value) => onParam('additiveOdd', value)}
+                min={0}
+                max={1}
+                step={0.01}
+                defaultValue={fermenterParamDefault('additiveOdd')}
+            />
+            <DeviceKnob
+                size="panel-sm"
+                tone="fermenter"
+                rotaryKnob={InharmKnob}
+                paramId="additiveInharm"
+                name="Inharm"
+                valueText={formatFinePercent(inharmonicity)}
+                spokenText={speakFinePercent(inharmonicity)}
+                value={inharmonicity}
+                onChange={(value) => onParam('additiveInharm', value)}
+                min={0}
+                max={0.1}
+                step={0.001}
+                defaultValue={fermenterParamDefault('additiveInharm')}
+            />
         </div>
-        <Grid cols={2} gap={2}>
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label="Additive partials"
-                    value={partials}
-                    onChange={(v) => onParam('additivePartials', v)}
-                    min={1}
-                    max={64}
-                    step={1}
-                    defaultValue={32}
-                    size="lg"
-                    tone="sage"
-                />
-                <span className="text-[7px] text-muted-foreground">Partials</span>
-                <span className="text-[6px] text-muted-foreground/50 font-mono">{partials}</span>
-            </Stack>
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label="Additive tilt"
-                    value={tilt}
-                    onChange={(v) => onParam('additiveTilt', v)}
-                    min={-6}
-                    max={6}
-                    step={0.1}
-                    defaultValue={0}
-                    size="lg"
-                    tone="sage"
-                />
-                <span className="text-[7px] text-muted-foreground">Tilt</span>
-                <span className="text-[6px] text-muted-foreground/50 font-mono">{tilt.toFixed(1)}dB</span>
-            </Stack>
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label="Additive odd emphasis"
-                    value={oddEmphasis}
-                    onChange={(v) => onParam('additiveOdd', v)}
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    defaultValue={0}
-                    size="lg"
-                    tone="sage"
-                />
-                <span className="text-[7px] text-muted-foreground">Odd</span>
-                <span className="text-[6px] text-muted-foreground/50 font-mono">{Math.round(oddEmphasis * 100)}%</span>
-            </Stack>
-            <Stack align="center" gap={0.5}>
-                <RotaryKnob
-                    aria-label="Additive inharmonicity"
-                    value={inharmonicity}
-                    onChange={(v) => onParam('additiveInharm', v)}
-                    min={0}
-                    max={0.1}
-                    step={0.001}
-                    defaultValue={0}
-                    size="lg"
-                    tone="sage"
-                />
-                <span className="text-[7px] text-muted-foreground">Inharm</span>
-                <span className="text-[6px] text-muted-foreground/50 font-mono">
-                    {(inharmonicity * 1000).toFixed(1)}
-                </span>
-            </Stack>
-        </Grid>
-    </Stack>
+    </PartGroup>
 );

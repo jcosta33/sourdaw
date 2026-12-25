@@ -16,6 +16,13 @@ export const speakPercent = (value: number): string => `${exact(value * 100)}%`;
 export const formatCents = (value: number): string => `${Math.round(value)} ct`;
 export const speakCents = (value: number): string => `${exact(value)} ct`;
 
+export const formatTenth = (value: number): string => value.toFixed(1);
+/** For a knob stepped in tenths, whose Shift step is a hundredth. */
+export function speakTenth(value: number): string {
+    const spoken = Number(value.toFixed(2));
+    return spoken === exact(value) ? formatTenth(value) : String(spoken);
+}
+
 /** An offset either side of zero, with its sign. */
 export function formatOffset(value: number, unit: string): string {
     const shown = Math.round(value);
@@ -27,3 +34,36 @@ export function speakOffset(value: number, unit: string): string {
     const shown = Number(value.toFixed(2));
     return `${signed(shown, String(shown))} ${unit}`;
 }
+
+/** A number to two decimals at most, without the noise of binary fractions. */
+const twoDecimals = (value: number): number => Number(value.toFixed(2));
+
+export const formatRatio = (value: number): string => `${formatTenth(value)}×`;
+export const speakRatio = (value: number): string => `${twoDecimals(value)}×`;
+
+export const formatDepth = (value: number): string => value.toFixed(2);
+export const speakDepth = (value: number): string => String(Number(value.toFixed(3)));
+
+export const formatDensity = (value: number): string => `${Math.round(value)} /s`;
+export const speakDensity = (value: number): string => `${exact(value)} /s`;
+
+export const formatMilliseconds = (value: number): string => `${Math.round(value)} ms`;
+export const speakMilliseconds = (value: number): string => `${exact(value)} ms`;
+
+/** How far either side, in semitones. */
+export const formatSpan = (value: number): string => `±${formatTenth(value)} st`;
+export const speakSpan = (value: number): string => `±${speakTenth(value)} st`;
+
+export function formatDecibels(value: number): string {
+    const digits = formatTenth(value);
+    return `${signed(Number(digits), digits)} dB`;
+}
+
+export function speakDecibels(value: number): string {
+    const digits = speakTenth(value);
+    return `${signed(Number(digits), digits)} dB`;
+}
+
+/** A fraction too small to read in whole percent. */
+export const formatFinePercent = (value: number): string => `${(value * 100).toFixed(1)}%`;
+export const speakFinePercent = (value: number): string => `${twoDecimals(value * 100)}%`;

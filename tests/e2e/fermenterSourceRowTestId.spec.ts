@@ -257,7 +257,9 @@ const THREE = ['Source', 'Unison', 'Noise'];
 const STACKED = [['Source'], ['Unison'], ['Noise']];
 const PAIR_BELOW = [['Source'], ['Unison', 'Noise']];
 const ONE_LINE = [THREE];
-const TWO = ['Source', 'Noise'];
+const FM_ROW = ['Source', 'Modulation', 'Noise'];
+const FM_STACKED = [['Source'], ['Modulation'], ['Noise']];
+const FM_PAIR_BELOW = [['Source'], ['Modulation', 'Noise']];
 
 type SwitchCase = {
     at: string;
@@ -284,7 +286,7 @@ function inspectorCase(
         width,
         guess: width + BESIDE_INSPECTOR[columns],
         columns,
-        groups: engine === 'FM' ? TWO : THREE,
+        groups: engine === 'FM' ? FM_ROW : THREE,
         lines,
     };
 }
@@ -305,8 +307,8 @@ function editorCase(at: string, width: number, columns: 1 | 2, lines: string[][]
 const SWITCH_CASES: SwitchCase[] = [
     inspectorCase('just under 24rem', 383, 1, STACKED),
     inspectorCase('at 24rem', 384, 1, PAIR_BELOW),
-    inspectorCase('just under 27rem without unison', 431, 1, [['Source'], ['Noise']], 'FM'),
-    inspectorCase('at 27rem without unison', 432, 1, [TWO], 'FM'),
+    inspectorCase('just under 29rem on FM', 463, 1, FM_STACKED, 'FM'),
+    inspectorCase('at 29rem on FM', 464, 1, FM_PAIR_BELOW, 'FM'),
     inspectorCase('just under 40rem', 639, 1, PAIR_BELOW),
     inspectorCase('at 40rem', 640, 1, ONE_LINE),
     editorCase('just under the two columns', 895, 1, ONE_LINE),
@@ -314,7 +316,7 @@ const SWITCH_CASES: SwitchCase[] = [
     inspectorCase('in the middle of the narrow two columns', 560, 2, PAIR_BELOW),
     inspectorCase('just under 40rem in two columns', 639, 2, PAIR_BELOW),
     inspectorCase('at 40rem in two columns', 640, 2, ONE_LINE),
-    inspectorCase('without unison as the two columns begin', 481, 2, [TWO], 'FM'),
+    inspectorCase('on FM as the two columns begin', 481, 2, FM_PAIR_BELOW, 'FM'),
 ];
 
 test.describe('Fermenter Source, Unison and Noise', () => {
@@ -442,23 +444,25 @@ test.describe('Fermenter Source, Unison and Noise', () => {
     }
 
     for (const { width, lines } of [
-        { width: 1200, lines: [TWO] },
-        { width: 320, lines: [['Source'], ['Noise']] },
+        { width: 1200, lines: [FM_ROW] },
+        { width: 320, lines: FM_STACKED },
     ]) {
-        test(`sets out Source and Noise without unison in a window ${width} wide`, async ({ page }) => {
+        test(`sets out FM's row without unison in a window ${width} wide`, async ({ page }) => {
             await openAt(page, width);
             await chooseEngine(page, 'FM');
-            await findGroups(page, TWO);
+            await findGroups(page, FM_ROW);
             await expect(group(page, 'Unison')).toHaveCount(0);
 
-            expect(await linesOf(page, TWO)).toEqual(lines);
-            await expectWhole(page, TWO);
+            expect(await linesOf(page, FM_ROW)).toEqual(lines);
+            await expectWhole(page, FM_ROW);
             const noise = await box(group(page, 'Noise'));
-            const ratio = await box(fermenter(page).getByRole('slider', { name: 'fmRatio1', exact: true }));
+            const ratio = await box(fermenter(page).getByRole('slider', { name: 'Operator 1 ratio', exact: true }));
             expect(ratio.top).toBeGreaterThanOrEqual(noise.top + noise.height);
             if (width === 1200) {
                 const source = await box(group(page, 'Source'));
-                within(noise.left - (source.left + source.width), 38);
+                const modulation = await box(group(page, 'Modulation'));
+                within(modulation.left - (source.left + source.width), 38);
+                within(noise.left - (modulation.left + modulation.width), 38);
             }
         });
     }

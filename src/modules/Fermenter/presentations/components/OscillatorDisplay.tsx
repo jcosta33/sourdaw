@@ -62,7 +62,9 @@ export const OscillatorDisplay = ({ deviceId, patch, onParam }: OscillatorDispla
             ref={wellRef}
             data-oscillator-display
             className={cn(
-                'daw-screen relative min-h-[150px] flex-1 shrink-0 overflow-clip rounded-[3px]',
+                'daw-screen relative flex-1 shrink-0 overflow-clip rounded-[3px]',
+                // FM's operators take a row of their own, so its picture gives up height for them.
+                patch.oscEngine === 2 ? 'min-h-[120px]' : 'min-h-[150px]',
                 FORCED_EDGE_CLASS_NAME
             )}
         >
