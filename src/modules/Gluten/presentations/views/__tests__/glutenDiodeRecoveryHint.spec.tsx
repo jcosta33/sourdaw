@@ -46,7 +46,7 @@ import { GlutenPanel } from '../GlutenPanel';
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
 
 const DIODE_SOURCE = 'crates/daw-dsp/src/gluten/diode.rs';
-const PANEL_SOURCE = 'src/modules/Gluten/presentations/views/GlutenPanel.tsx';
+const HINT_SOURCE = 'src/modules/Gluten/presentations/views/GlutenDiodeControls.tsx';
 const MANUAL_SOURCE = 'docs/manual/devices/07-gluten.md';
 
 function readSource(relativePath: string): string {
@@ -184,8 +184,8 @@ function readMisorderedReleaseFigures(prose: string, engineMap: readonly number[
 
 /** The caption the panel prints under the Recovery chips, as source text. */
 function readHintProse(): string {
-    const source = readSource(PANEL_SOURCE);
-    const chips = source.indexOf('`Recovery ${value}`');
+    const source = readSource(HINT_SOURCE);
+    const chips = source.indexOf('`Recovery ${position}`');
     if (chips === -1) {
         return '';
     }
