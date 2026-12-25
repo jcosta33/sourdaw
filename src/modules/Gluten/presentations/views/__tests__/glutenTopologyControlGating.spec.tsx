@@ -224,13 +224,13 @@ const CONTROL_LOCATORS: Record<string, () => HTMLElement[]> = {
     thrust: () => [chipFor('Thrust off'), chipFor('Thrust med'), chipFor('Thrust loud')],
 };
 
-/**
- * What each refused control of the overview says, by type. These controls give the reason as their description
- * and tooltip, where the controls of the other tabs carry a `title`.
- */
-const OVERVIEW_REASONS: Record<GlutenTopology, Partial<Record<string, string>>> = {
-    vca: {},
+/** What each control a type refuses says. The reason is the control's description and tooltip. */
+const REFUSAL_REASONS: Record<GlutenTopology, Partial<Record<string, string>>> = {
+    vca: {
+        oversampling: "Oversampling isn't built for VCA yet. Choose FET or Diode to use it.",
+    },
     opto: {
+        oversampling: 'Oversampling has no use on Opto, which has no saturation stage. Choose FET or Diode to use it.',
         ratio: 'Opto sets its own ratio, about 3:1 to 6:1, or up to 10:1 in Limit. Choose VCA, FET or Diode to set it yourself.',
         attack: 'Attack is fixed at about 10 ms on Opto. Choose VCA, FET or Diode to use it.',
         release: 'Release follows the signal on Opto, about 60 ms to 5 s. Choose VCA or FET to use it.',
@@ -317,15 +317,11 @@ describe('every censused control is actually refused on the screen', () => {
                 // same node — a greyed control that cannot say why is the
                 // half-fix `RotaryKnob`'s `disabled` pairing exists to
                 // prevent.
-                if (controlSection(paramKey) === 'Dynamics') {
-                    const sentence = OVERVIEW_REASONS[gap.topology][paramKey];
-                    expect(sentence, `no sentence listed for ${paramKey} on ${gap.topology}`).toBeDefined();
-                    // A title as well would say the reason twice.
-                    expect(element).not.toHaveAttribute('title');
-                    expect(element).toHaveAccessibleDescription(sentence);
-                } else {
-                    expect((element.getAttribute('title') ?? '').length).toBeGreaterThan(40);
-                }
+                const sentence = REFUSAL_REASONS[gap.topology][paramKey];
+                expect(sentence, `no sentence listed for ${paramKey} on ${gap.topology}`).toBeDefined();
+                // A title as well would say the reason twice.
+                expect(element).not.toHaveAttribute('title');
+                expect(element).toHaveAccessibleDescription(sentence);
             }
         }
     });
@@ -376,7 +372,10 @@ describe('a control switched off by another control says so too', () => {
         openSection('Routing');
         const link = knobFor('Link');
         expect(link.getAttribute('aria-disabled')).toBe('true');
-        expect(link.getAttribute('title') ?? '').toContain('Choose Stereo, Mid or Side');
+        expect(link).toHaveAccessibleDescription(
+            'Dual mono keeps the two sides apart, so Link does nothing. Choose Stereo, Mid or Side to use Link.'
+        );
+        expect(link).not.toHaveAttribute('title');
     });
 
     it('leaves Link live in an ordinary stereo mode', () => {
@@ -445,7 +444,10 @@ describe('the Character card follows the DSP, not the selector', () => {
         openSection('Advanced');
         const recovery = chipFor('Recovery 3');
         expect(recovery.getAttribute('aria-disabled')).toBe('true');
-        expect(recovery.getAttribute('title') ?? '').toContain('Choose Diode under Then into');
+        expect(recovery).toHaveAccessibleDescription(
+            "Recovery is for the second stage's Diode, which is off. Choose Diode under Then into to use this."
+        );
+        expect(recovery).not.toHaveAttribute('title');
     });
 
     it('keeps the same Recovery controls mounted when Stage 2 crosses zero engagement', () => {
@@ -528,10 +530,10 @@ describe('a refused control’s reason is readable without a pointer', () => {
 
     // The controls a Diode refuses in the overview, which a sighted player has no pointer to hover.
     const REFUSED_ON_DIODE = [
-        ['Release', () => knobFor('Release'), OVERVIEW_REASONS.diode.release],
-        ['Auto release', () => chipFor('Auto release'), OVERVIEW_REASONS.diode.autoRelease],
-        ['Range', () => knobFor('Range'), OVERVIEW_REASONS.diode.range],
-        ['Knee', () => knobFor('Knee'), OVERVIEW_REASONS.diode.knee],
+        ['Release', () => knobFor('Release'), REFUSAL_REASONS.diode.release],
+        ['Auto release', () => chipFor('Auto release'), REFUSAL_REASONS.diode.autoRelease],
+        ['Range', () => knobFor('Range'), REFUSAL_REASONS.diode.range],
+        ['Knee', () => knobFor('Knee'), REFUSAL_REASONS.diode.knee],
     ] as const;
 
     it.each(REFUSED_ON_DIODE)(
