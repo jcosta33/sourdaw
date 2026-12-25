@@ -185,8 +185,8 @@ describe('Fermenter real controls', () => {
             'Envelopes',
             '',
             [
-                ['ampDecay', 'ampDecay', 0.2, 0.206],
-                ['ampRelease', 'ampRelease', 0.3, 0.306],
+                ['Amp decay', 'ampDecay', 0.2, 0.206],
+                ['Amp release', 'ampRelease', 0.3, 0.306],
             ],
         ],
         [
@@ -194,8 +194,8 @@ describe('Fermenter real controls', () => {
             'Envelopes',
             '',
             [
-                ['ampAttack', 'ampAttack', 0.01, 0.016],
-                ['ampSustain', 'ampSustain', 0.7, 0.71],
+                ['Amp attack', 'ampAttack', 0.01, 0.016],
+                ['Amp sustain', 'ampSustain', 0.7, 0.71],
             ],
         ],
         [
@@ -217,14 +217,14 @@ describe('Fermenter real controls', () => {
                 ['Key track', 'filterKeytrack', 0, 0.01],
             ],
         ],
-        ['LFO Rate', 'Envelopes', '', [['lfoRate', 'lfoRate', 0, 0.1]]],
+        ['LFO Rate', 'Envelopes', '', [['LFO rate', 'lfoRate', 0, 0.1]]],
         [
             'LFO Pitch and Filter',
             'Envelopes',
             '',
             [
-                ['→ Pitch', 'lfoPitchAmount', 0, 0.01],
-                ['→ Filter', 'lfoFilterAmount', 0, 0.01],
+                ['LFO to pitch', 'lfoPitchAmount', 0, 0.01],
+                ['LFO to filter', 'lfoFilterAmount', 0, 0.01],
             ],
         ],
         [

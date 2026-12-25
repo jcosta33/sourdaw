@@ -16,6 +16,13 @@ export const speakPercent = (value: number): string => `${exact(value * 100)}%`;
 export const formatCents = (value: number): string => `${Math.round(value)} ct`;
 export const speakCents = (value: number): string => `${exact(value)} ct`;
 
+/** A time in seconds, shown in ms, and in s from a thousand ms up. */
+export function formatSeconds(value: number): string {
+    const milliseconds = Math.round(value * 1000);
+    return milliseconds >= 1000 ? `${value.toFixed(2)} s` : `${milliseconds} ms`;
+}
+export const speakSeconds = (value: number): string => `${exact(value * 1000)} ms`;
+
 /** A frequency in Hz, in kHz from a thousand up. */
 export function formatHertz(value: number): string {
     return value >= 1000 ? `${(value / 1000).toFixed(1)} kHz` : `${Math.round(value)} Hz`;

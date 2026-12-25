@@ -232,7 +232,7 @@ function SectionContent({
 
     if (section === 'env') {
         return (
-            <Row align="start" wrap gap={4}>
+            <div key={`${deviceId}:${patchOwner}`} className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <EnvelopeSection
                     rotaryKnob={MacroReachKnob}
                     ampA={patch.ampAttack}
@@ -246,20 +246,19 @@ function SectionContent({
                     onAmpChange={(key, value) => onParam(key, value)}
                     onFilterChange={(key, value) => onParam(key, value)}
                 />
-                <div className="border-l border-border/15 pl-4">
-                    <LfoSection
-                        rotaryKnob={MacroReachKnob}
-                        rate={patch.lfoRate}
-                        shape={patch.lfoShape}
-                        pitchAmount={patch.lfoPitchAmount}
-                        filterAmount={patch.lfoFilterAmount}
-                        onRateChange={(value) => onParam('lfoRate', value)}
-                        onShapeChange={(value) => onParam('lfoShape', value)}
-                        onPitchAmountChange={(value) => onParam('lfoPitchAmount', value)}
-                        onFilterAmountChange={(value) => onParam('lfoFilterAmount', value)}
-                    />
-                </div>
-            </Row>
+                <div aria-hidden="true" className="daw-groove-x h-0.5" />
+                <LfoSection
+                    rotaryKnob={MacroReachKnob}
+                    rate={patch.lfoRate}
+                    shape={patch.lfoShape}
+                    pitchAmount={patch.lfoPitchAmount}
+                    filterAmount={patch.lfoFilterAmount}
+                    onRateChange={(value) => onParam('lfoRate', value)}
+                    onShapeChange={(value) => onParam('lfoShape', value)}
+                    onPitchAmountChange={(value) => onParam('lfoPitchAmount', value)}
+                    onFilterAmountChange={(value) => onParam('lfoFilterAmount', value)}
+                />
+            </div>
         );
     }
 
@@ -475,8 +474,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }, [leftView]);
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
-    // The Oscillator and Filter tabs fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight = (section === 'osc' || section === 'filter') && !presetsOpen;
+    // The tabs with a picture fill the editor's height, so each box down to them hands the height on.
+    const tabFillsHeight = (section === 'osc' || section === 'filter' || section === 'env') && !presetsOpen;
 
     function closePresets(): void {
         setLeftView('section');

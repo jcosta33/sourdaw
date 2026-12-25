@@ -49,6 +49,8 @@ describe('the amount a macro moves its target by', () => {
                 'fmLevel4',
                 'ksBrightness',
                 'ksDamping',
+                'lfoFilterAmount',
+                'lfoPitchAmount',
                 'masterGain',
                 'noiseLevel',
                 'oscLevel',
