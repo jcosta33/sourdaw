@@ -226,7 +226,12 @@ describe("a focused pad's ring", () => {
     it('stands 1px off its edge', () => {
         render(grid());
 
-        expect(pad(0)).toHaveClass('focus-visible:outline-1', 'focus-visible:outline-offset-1');
+        expect(pad(0)).toHaveClass(
+            'focus-visible:outline-1',
+            'focus-visible:outline-offset-1',
+            'focus-visible:outline-solid',
+            'focus-visible:outline-ring'
+        );
     });
 });
 

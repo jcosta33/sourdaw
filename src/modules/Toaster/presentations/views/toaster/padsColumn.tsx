@@ -65,9 +65,11 @@ export const PadsColumn = ({ panel }: PanelSectionProps): ReactElement => {
     const padsRef = useRef<HTMLDivElement>(null);
 
     return (
+        // Short of its 390px it leaves 1px of its room: with the 1px the window's edge keeps, that is the 2px a
+        // focused pad's ring needs beside a scrollbar that takes room.
         <section
             aria-label="Pads"
-            className="flex w-full max-w-[390px] shrink-0 flex-col gap-2.5 @min-[936px]:w-[390px]"
+            className="flex w-[calc(100%-1px)] max-w-[390px] shrink-0 flex-col gap-2.5 @min-[936px]:w-[390px]"
         >
             <PadTools panel={panel} />
             <div ref={padsRef} className="flex min-h-[406px] flex-1 flex-col">

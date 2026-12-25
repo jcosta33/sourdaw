@@ -278,6 +278,19 @@ describe('the keyboard on a Toaster mixer fader', () => {
         return { onPadParam, fader: screen.getByRole('slider', { name: 'P0 volume' }) };
     }
 
+    it('leaves the focus ring to the stylesheet, with no outline of its own besides', () => {
+        const { fader } = mount(0.5);
+
+        expect(fader).toHaveClass('toaster-fader', 'outline-none');
+        expect(fader.className).not.toMatch(/outline-(?!none\b)/u);
+    });
+
+    it('keeps 4px of scroll padding beside the strips, for the ring of a control scrolled into view', () => {
+        const { fader } = mount(0.5);
+
+        expect(fader.closest('.toaster-mixer')).toHaveClass('scroll-px-1', 'overflow-x-auto');
+    });
+
     it.each(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])(
         'leaves %s with Cmd, Ctrl or Alt held to the app',
         (key) => {

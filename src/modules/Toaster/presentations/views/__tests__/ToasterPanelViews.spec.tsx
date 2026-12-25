@@ -345,6 +345,16 @@ describe('Toaster views', () => {
         expect(names[1]).not.toHaveClass('text-choice');
     });
 
+    it("keeps 1px of its room beside a pads column that cannot have its 390px, for a focused pad's ring", () => {
+        renderPanel();
+
+        expect(screen.getByRole('region', { name: 'Pads' })).toHaveClass(
+            'w-[calc(100%-1px)]',
+            'max-w-[390px]',
+            '@min-[936px]:w-[390px]'
+        );
+    });
+
     it('has scroll padding classes of the name column width and the ruler height', () => {
         renderPanel();
         const well = screen.getByRole('region', { name: 'Pattern steps' });
@@ -354,6 +364,12 @@ describe('Toaster views', () => {
         expect(well.querySelector('[data-row-name]')?.parentElement).toHaveClass('w-[108px]');
         expect(screen.getByTestId('toaster-step-header')).toHaveClass('pt-2');
         expect(screen.getByTestId('toaster-step-ruler')).toHaveClass('h-[15px]');
+    });
+
+    it("has 1px of scroll padding right and below, clear of the frame's line", () => {
+        renderPanel();
+
+        expect(screen.getByRole('region', { name: 'Pattern steps' })).toHaveClass('scroll-pr-px', 'scroll-pb-px');
     });
 
     it('follows the playhead in the step readout and the ruler', () => {
