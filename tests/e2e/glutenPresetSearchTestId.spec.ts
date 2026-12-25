@@ -144,18 +144,32 @@ test.describe('Gluten panel — preset search filtering', () => {
         const panelBody = dialog.getByTestId('floating-device-panel-body');
         const workspace = panelBody.getByRole('region', { name: 'Gluten workspace', exact: true });
         const primary = workspace.getByRole('region', { name: 'Compressor controls', exact: true });
-        const signal = workspace.getByRole('region', { name: 'Signal', exact: true });
+        const curve = workspace.getByRole('region', { name: 'Curve', exact: true });
+        const curveScreen = workspace.getByRole('img', { name: 'Gluten compressor transfer curve', exact: true });
+        const types = workspace.getByRole('group', { name: 'Primary topology', exact: true });
+        const levels = workspace.getByRole('img', {
+            name: 'Level before and after, with reduction below',
+            exact: true,
+        });
 
         await expect
             .poll(async () => {
-                const a = await primary.boundingBox();
-                const b = await signal.boundingBox();
+                const column = await curve.boundingBox();
+                const controls = await primary.boundingBox();
+                const left = await curveScreen.boundingBox();
+                const top = await types.boundingBox();
+                const bottom = await levels.boundingBox();
                 return (
-                    a !== null &&
-                    b !== null &&
-                    b.x >= a.x + a.width &&
-                    Math.abs(a.y - b.y) < 1 &&
-                    Math.abs(a.y + a.height - b.y - b.height) < 1
+                    column !== null &&
+                    controls !== null &&
+                    left !== null &&
+                    top !== null &&
+                    bottom !== null &&
+                    controls.x >= column.x + column.width &&
+                    top.x >= left.x + left.width &&
+                    bottom.x >= left.x + left.width &&
+                    Math.abs(left.y - top.y) < 1 &&
+                    Math.abs(left.y + left.height - bottom.y - bottom.height) < 1
                 );
             })
             .toBe(true);
@@ -174,9 +188,9 @@ test.describe('Gluten panel — preset search filtering', () => {
         await sections.getByRole('tab', { name: 'Dynamics' }).press('Enter');
         await expect
             .poll(async () => {
-                const a = await primary.boundingBox();
-                const b = await signal.boundingBox();
-                return a !== null && b !== null && b.y >= a.y + a.height;
+                const column = await curve.boundingBox();
+                const controls = await primary.boundingBox();
+                return column !== null && controls !== null && controls.y >= column.y + column.height;
             })
             .toBe(true);
 
