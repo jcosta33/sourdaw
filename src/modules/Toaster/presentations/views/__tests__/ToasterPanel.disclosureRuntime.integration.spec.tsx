@@ -455,7 +455,8 @@ describe('Toaster sections keep the real performance connected', () => {
                     trackStore.value?.tracks[0]?.devices.find((device) => device.id === DEVICE_ID)?.deviceState?.data
                 ).toHaveProperty('kit.masterGain', 0)
             );
-            view('Pattern');
+            view('Mixer');
+            expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'true');
             fireEvent.keyDown(screen.getByRole('slider', { name: 'Master' }), { key: 'End' });
             await waitFor(() => expect(selectedState().kit.masterGain).toBe(2));
             expect(current.setParam).toHaveBeenLastCalledWith('master_gain', 2);
