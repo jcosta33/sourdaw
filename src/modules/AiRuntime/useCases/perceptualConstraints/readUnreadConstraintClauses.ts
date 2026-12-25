@@ -30,6 +30,7 @@ import {
     MASK_GLYPH,
     MIX_PRONOUN,
     MODAL_VERB_NEGATION,
+    MOVE_LEAD_ADVERB,
     MOVE_LEAD_VERB,
     NEGATION,
     NO,
@@ -144,7 +145,7 @@ function protectiveClause(heldTerms: string): RegExp {
  * does rather than holding what it names.
  */
 const PREVENTED_MOVE = new RegExp(
-    String.raw`\b${FROM}\s+(?:(?:${CAUSING_VERB}|${MOVE_LEAD_VERB})\s+)?(?:${DEGREE_WORD}\s+)?${MOVE_WORD}`,
+    String.raw`\b${FROM}\s+${MOVE_LEAD_ADVERB}(?:(?:${CAUSING_VERB}|${MOVE_LEAD_VERB})\s+)?(?:${DEGREE_WORD}\s+)?${MOVE_WORD}`,
     'iu'
 );
 /**

@@ -351,6 +351,20 @@ const STRESSING_ADVERB = words([
     'certainly',
     'truly',
 ]);
+const KEPT_MOVE_ADVERB = words([
+    'gradually',
+    'slowly',
+    'quickly',
+    'suddenly',
+    'steadily',
+    'just',
+    'simply',
+    'merely',
+    'still',
+]);
+export const MOVE_LEAD_ADVERB = String.raw`(?:(?:${STRESSING_ADVERB}|${KEPT_MOVE_ADVERB})\s+)?`;
+const TRAILING_MOVE_ADVERB = words(['again']);
+export const TRAILING_MOVE_TAIL = String.raw`(?:\s+${TRAILING_MOVE_ADVERB})?`;
 /**
  * Any number of stressing adverbs after a negation, modal or wish, each set off by commas or not: "never
  * really", "should absolutely", "to ever", "never, ever", "should, absolutely, never".
