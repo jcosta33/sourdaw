@@ -87,7 +87,7 @@ export const DawMenuButton = ({
         type={type}
         gap={2}
         className={cn(
-            'w-full text-left transition-colors disabled:pointer-events-none disabled:text-label-unavailable',
+            'w-full text-left transition-colors disabled:pointer-events-none',
             MENU_ENTRY_CLASS_NAME,
             tone === 'danger'
                 ? 'text-destructive hover:bg-destructive/10'

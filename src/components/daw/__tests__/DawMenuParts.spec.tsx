@@ -48,14 +48,14 @@ describe('DawMenuParts', () => {
         render(<DawMenuButton disabled>Save</DawMenuButton>);
         const button = screen.getByRole('button', { name: /Save/ });
         expect(button).toHaveClass('disabled:text-label-unavailable');
-        expect(button.className).not.toMatch(/opacity-/u);
+        expect(button.className).not.toMatch(/opacity-(?!100)/u);
     });
 
     it('turns a disabled menu row quiet by its label colour, never by opacity', () => {
         render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
         const row = screen.getByText('No').closest('[aria-disabled="true"]');
         expect(row).toHaveClass('text-label-unavailable');
-        expect(row?.className ?? '').not.toMatch(/opacity-/u);
+        expect(row?.className ?? '').not.toMatch(/opacity-(?!100)/u);
     });
 });
 

@@ -18,6 +18,18 @@ describe('a menu entry rendered through the Button primitive', () => {
         expect(entry).not.toHaveClass('justify-center');
     });
 
+    it('shows a disabled entry by its label colour, never by the Button base opacity', () => {
+        render(
+            <Button variant="bare" size="bare" className={MENU_ENTRY_CLASS_NAME} disabled>
+                Delete chord
+            </Button>
+        );
+
+        const entry = screen.getByRole('button', { name: 'Delete chord' });
+        expect(entry).toHaveClass('disabled:text-label-unavailable', 'disabled:opacity-100');
+        expect(entry).not.toHaveClass('disabled:opacity-50');
+    });
+
     it('keeps an entry that asks for justify-between laid out between its label and trailing content', () => {
         render(
             <Button

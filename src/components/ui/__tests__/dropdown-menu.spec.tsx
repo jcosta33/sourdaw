@@ -65,6 +65,6 @@ describe('DropdownMenu', () => {
         fireEvent.pointerDown(screen.getByRole('button', { name: 'Open menu' }), { pointerId: 1 });
         const item = await screen.findByRole('menuitem', { name: 'Locked' });
         expect(item).toHaveClass('data-[disabled]:text-label-unavailable');
-        expect(item.className).not.toMatch(/opacity-/u);
+        expect(item.className).not.toMatch(/opacity-(?!100)/u);
     });
 });

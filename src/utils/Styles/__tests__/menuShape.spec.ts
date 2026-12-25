@@ -15,7 +15,7 @@ describe('menuShape', () => {
 
     it('gives every entry the same height and label start, ticked or not', () => {
         expect(MENU_ENTRY_CLASS_NAME).toBe(
-            'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs'
+            'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs disabled:text-label-unavailable disabled:opacity-100'
         );
     });
 
