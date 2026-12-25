@@ -5815,6 +5815,8 @@ describe('punch audio capture loop placement', () => {
         await tick(0.01);
         expect(schedulerSession.pendingSeam?.seamAudioTime).toBeCloseTo(51.1, 10);
 
+        const recordStartBeat = playheadClockRef.beat;
+        expect(recordStartBeat).toBeCloseTo(11.82, 10);
         toggleRecording();
         await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
         hardware.followJump = 10;
@@ -5826,12 +5828,12 @@ describe('punch audio capture loop placement', () => {
 
         const firstPass = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
         expect(firstPass).toBeDefined();
-        expect(firstPass.startBeat).toBeCloseTo(11.8, 10);
+        expect(firstPass.startBeat).toBeCloseTo(recordStartBeat, 10);
         expect(firstPass.endBeat).toBeCloseTo(12, 10);
         const clip = recordedClips()[0]!;
         expect(clip.startBeat).toBeCloseTo(8, 10);
         const mediaOrigin = clip.startBeat - (clip.audioOffsetBeats ?? 0);
-        expect(mediaOrigin).toBeCloseTo(11.6, 10);
+        expect(mediaOrigin).toBeCloseTo(recordStartBeat - hardware.latencySeconds * 2, 10);
         expectProjectProjection();
     });
 
@@ -5842,6 +5844,8 @@ describe('punch audio capture loop placement', () => {
         await tick(0.01);
         expect(schedulerSession.pendingSeam?.seamAudioTime).toBeCloseTo(51.1, 10);
 
+        const recordStartBeat = playheadClockRef.beat;
+        expect(recordStartBeat).toBeCloseTo(11.82, 10);
         toggleRecording();
         await vi.waitFor(() => expect(activeRecordingRef.current).toHaveLength(1), { interval: 1 });
         hardware.now = 51.15;
@@ -5852,7 +5856,7 @@ describe('punch audio capture loop placement', () => {
 
         const firstPass = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
         expect(firstPass).toBeDefined();
-        expect(firstPass.startBeat).toBeCloseTo(11.8, 10);
+        expect(firstPass.startBeat).toBeCloseTo(recordStartBeat, 10);
         expect(firstPass.endBeat).toBeCloseTo(12, 10);
         expectProjectProjection();
     });
