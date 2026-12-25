@@ -193,6 +193,10 @@
           "tooling": {
             "description": "Whether known review tooling requires the script unit suite.",
             "value": "${{ jobs.decide.outputs.tooling }}"
+          },
+          "guard": {
+            "description": "Whether the head touches the resource guard storage census closure or its test configuration.",
+            "value": "${{ jobs.decide.outputs.guard }}"
           }
         }
       }
@@ -216,7 +220,8 @@
           "e2e": "${{ steps.scope.outputs.e2e }}",
           "web": "${{ steps.scope.outputs.web }}",
           "code": "${{ steps.scope.outputs.code }}",
-          "tooling": "${{ steps.scope.outputs.tooling }}"
+          "tooling": "${{ steps.scope.outputs.tooling }}",
+          "guard": "${{ steps.scope.outputs.guard }}"
         },
         "steps": [
           {
@@ -227,7 +232,7 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\nguard:\n  - 'scripts/resourceGuard*.ts'\n  - 'scripts/__tests__/resourceGuardStorage.spec.ts'\n  - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'\n  - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'\n  - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'\n  - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'\n  - 'scripts/customLanePath.ts'\n  - 'scripts/e2eServerIdentity.ts'\n  - 'scripts/gitCheckpointMount.ts'\n  - 'scripts/githubAppIdentity.ts'\n  - 'scripts/guardFailureReceipt.ts'\n  - 'scripts/guardRecoveryProof.ts'\n  - 'scripts/pnpmModulesPreflight.ts'\n  - 'scripts/prContract.ts'\n  - 'scripts/processSnapshot.ts'\n  - 'scripts/tokenBearingChildPlacement.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'tsconfig*.json'\n  - 'vite.config.ts'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/nightly.yml'\n  - '.github/workflows/health-gates.yml'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
             }
           },
           {
@@ -244,7 +249,7 @@
             "uses": "dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d",
             "with": {
               "predicate-quantifier": "some-with-excludes",
-              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
+              "filters": "rust:\n  - 'crates/**'\n  - 'Cargo.toml'\n  - 'Cargo.lock'\n  - 'rust-toolchain.toml'\n  - 'scripts/health-gates-server.sh'\n  - 'scripts/health-gates-rust.sh'\n  - 'scripts/ensurePinnedRustToolchain.sh'\n  - 'scripts/guestKernelArchives.py'\n  - '.github/actions/guest-kernel-archives/action.yml'\n  - '.github/workflows/guest-kernel-cache.yml'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/cargo-dependency-seed.yml'\n  - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'\n  - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'\n  - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'\n  - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'\n  - 'src/modules/AudioEngine/wasm/daw_dsp.js'\n  - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'\nserver:\n  - 'server/**'\n  - 'scripts/health-gates-server.sh'\n  - 'package.json'\n  - 'vite.config.ts'\n  - 'scripts/checkVitestCollectionScope.ts'\n  - '.github/workflows/health-gates.yml'\n  - '.github/workflows/nightly.yml'\ne2e:\n  - 'src/**'\n  - 'public/**'\n  - 'tests/e2e/**'\n  - 'playwright.config.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\nweb:\n  - 'src/**'\n  - 'public/**'\n  - 'electron/**'\n  - 'scripts/**'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'vite.config.ts'\n  - 'tsconfig*.json'\n  - 'eslint-suppressions.json'\n  - 'oxlint-quality-baseline.json'\n  - '.dependency-cruiser-known-violations-contract-reexports.json'\nguard:\n  - 'scripts/resourceGuard*.ts'\n  - 'scripts/__tests__/resourceGuardStorage.spec.ts'\n  - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'\n  - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'\n  - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'\n  - 'scripts/__tests__/fixtures/recordedStorageRecovery.ts'\n  - 'scripts/customLanePath.ts'\n  - 'scripts/e2eServerIdentity.ts'\n  - 'scripts/gitCheckpointMount.ts'\n  - 'scripts/githubAppIdentity.ts'\n  - 'scripts/guardFailureReceipt.ts'\n  - 'scripts/guardRecoveryProof.ts'\n  - 'scripts/pnpmModulesPreflight.ts'\n  - 'scripts/prContract.ts'\n  - 'scripts/processSnapshot.ts'\n  - 'scripts/tokenBearingChildPlacement.ts'\n  - 'package.json'\n  - 'pnpm-lock.yaml'\n  - 'tsconfig*.json'\n  - 'vite.config.ts'\n  - '.github/workflows/validation.yml'\n  - '.github/workflows/nightly.yml'\n  - '.github/workflows/health-gates.yml'\n# Everything the scopes above do not claim, minus the two places\n# that hold nothing but prose. Repository metadata is machine-read,\n# not documentation: issue templates, the pull-request template and\n# workflow definitions all land here and force the fast lane that\n# polices them. A path nobody has classified lands here too, which\n# is the point — an unknown path costs a full lane rather than\n# silently skipping the checks that would have observed it.\nunclassified:\n  - '**'\n  - '!docs/**'\n  - '!*.md'\n  - '!crates/**'\n  - '!Cargo.toml'\n  - '!Cargo.lock'\n  - '!rust-toolchain.toml'\n  - '!server/**'\n  - '!src/**'\n  - '!public/**'\n  - '!electron/**'\n  - '!scripts/**'\n  - '!tests/e2e/**'\n  - '!package.json'\n  - '!pnpm-lock.yaml'\n  - '!vite.config.ts'\n  - '!playwright.config.ts'\n  - '!tsconfig*.json'\n  - '!eslint-suppressions.json'\n  - '!oxlint-quality-baseline.json'\n  - '!.dependency-cruiser-known-violations-contract-reexports.json'\n"
             }
           },
           {
@@ -258,9 +263,10 @@
               "SERVER": "${{ steps.filter-retry.outputs.server || steps.filter.outputs.server }}",
               "E2E": "${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}",
               "WEB": "${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}",
+              "GUARD": "${{ steps.filter-retry.outputs.guard || steps.filter.outputs.guard }}",
               "UNCLASSIFIED": "${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}"
             },
-            "run": "set -euo pipefail\n# An empty verdict means both filter attempts failed or never ran;\n# letting it read as `false` would skip every lane under a green job.\nfor verdict in \"$RUST\" \"$SERVER\" \"$E2E\" \"$WEB\" \"$UNCLASSIFIED\"; do\n  if [ \"$verdict\" != \"true\" ] && [ \"$verdict\" != \"false\" ]; then\n    printf 'No scope verdict: both \"Filter changed paths\" and \"Retry changed-paths filter after a transient API failure\" failed or produced no output.\\n' >&2\n    exit 1\n  fi\ndone\ncase \"$PROFILE\" in\n  docs|tooling|broad) ;;\n  *) printf 'Invalid affected profile: %s\\n' \"$PROFILE\" >&2; exit 1 ;;\nesac\nheavy=false\nif [ \"$EVENT\" = \"pull_request_review\" ]; then heavy=true; fi\nrust=$RUST\nserver=$SERVER\ne2e=$E2E\nweb=$WEB\nif [ \"$UNCLASSIFIED\" = \"true\" ]; then\n  rust=true\n  server=true\n  e2e=true\n  web=true\nfi\ntooling=false\nif [ \"$EVENT\" = \"pull_request\" ]; then\n  case \"$PROFILE\" in\n    docs|tooling)\n      rust=false\n      server=false\n      e2e=false\n      web=false\n      if [ \"$PROFILE\" = \"tooling\" ]; then tooling=true; fi\n      ;;\n  esac\nfi\n# `code` is the one question the scope-independent jobs ask: does this\n# head carry anything but prose? Only a change that claims no scope at\n# all — documentation — answers no. A broad pull-request profile is the\n# planner's own verdict that the head is not prose, so it answers yes\n# even when no path filter claims the change (a non-Markdown file under\n# docs/, say); lint and boundaries must never skip it.\ncode=false\nif [ \"$rust\" = \"true\" ] || [ \"$server\" = \"true\" ] || [ \"$e2e\" = \"true\" ] || [ \"$web\" = \"true\" ]; then\n  code=true\nfi\nif [ \"$tooling\" = \"true\" ]; then code=true; fi\nif [ \"$EVENT\" = \"pull_request\" ] && [ \"$PROFILE\" = \"broad\" ]; then code=true; fi\n{\n  printf 'heavy=%s\\n' \"$heavy\"\n  printf 'rust=%s\\n' \"$rust\"\n  printf 'server=%s\\n' \"$server\"\n  printf 'e2e=%s\\n' \"$e2e\"\n  printf 'web=%s\\n' \"$web\"\n  printf 'code=%s\\n' \"$code\"\n  printf 'tooling=%s\\n' \"$tooling\"\n} >> \"$GITHUB_OUTPUT\"\n"
+            "run": "set -euo pipefail\n# An empty verdict means both filter attempts failed or never ran;\n# letting it read as `false` would skip every lane under a green job.\nfor verdict in \"$RUST\" \"$SERVER\" \"$E2E\" \"$WEB\" \"$GUARD\" \"$UNCLASSIFIED\"; do\n  if [ \"$verdict\" != \"true\" ] && [ \"$verdict\" != \"false\" ]; then\n    printf 'No scope verdict: both \"Filter changed paths\" and \"Retry changed-paths filter after a transient API failure\" failed or produced no output.\\n' >&2\n    exit 1\n  fi\ndone\ncase \"$PROFILE\" in\n  docs|tooling|broad) ;;\n  *) printf 'Invalid affected profile: %s\\n' \"$PROFILE\" >&2; exit 1 ;;\nesac\nheavy=false\nif [ \"$EVENT\" = \"pull_request_review\" ]; then heavy=true; fi\nrust=$RUST\nserver=$SERVER\ne2e=$E2E\nweb=$WEB\nguard=$GUARD\nif [ \"$UNCLASSIFIED\" = \"true\" ]; then\n  rust=true\n  server=true\n  e2e=true\n  web=true\n  guard=true\nfi\ntooling=false\nif [ \"$EVENT\" = \"pull_request\" ]; then\n  case \"$PROFILE\" in\n    docs|tooling)\n      rust=false\n      server=false\n      e2e=false\n      web=false\n      guard=false\n      if [ \"$PROFILE\" = \"tooling\" ]; then tooling=true; fi\n      ;;\n  esac\nfi\n# `code` is the one question the scope-independent jobs ask: does this\n# head carry anything but prose? Only a change that claims no scope at\n# all — documentation — answers no. A broad pull-request profile is the\n# planner's own verdict that the head is not prose, so it answers yes\n# even when no path filter claims the change (a non-Markdown file under\n# docs/, say); lint and boundaries must never skip it.\ncode=false\nif [ \"$rust\" = \"true\" ] || [ \"$server\" = \"true\" ] || [ \"$e2e\" = \"true\" ] || [ \"$web\" = \"true\" ] || [ \"$guard\" = \"true\" ]; then\n  code=true\nfi\nif [ \"$tooling\" = \"true\" ]; then code=true; fi\nif [ \"$EVENT\" = \"pull_request\" ] && [ \"$PROFILE\" = \"broad\" ]; then code=true; fi\n{\n  printf 'heavy=%s\\n' \"$heavy\"\n  printf 'rust=%s\\n' \"$rust\"\n  printf 'server=%s\\n' \"$server\"\n  printf 'e2e=%s\\n' \"$e2e\"\n  printf 'web=%s\\n' \"$web\"\n  printf 'code=%s\\n' \"$code\"\n  printf 'tooling=%s\\n' \"$tooling\"\n  printf 'guard=%s\\n' \"$guard\"\n} >> \"$GITHUB_OUTPUT\"\n"
           }
         ]
       },
@@ -931,6 +937,50 @@
           }
         ]
       },
+      "guard-storage-macos": {
+        "name": "Guard storage census (macOS)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.guard == 'true')",
+        "runs-on": "macos-latest",
+        "timeout-minutes": 20,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "timeout-minutes": 3,
+            "continue-on-error": true,
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "${{ env.NODE_VERSION }}",
+              "cache": "pnpm"
+            }
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile"
+          },
+          {
+            "name": "Run guard storage census specs",
+            "env": {
+              "VITEST_MAX_WORKERS": 1
+            },
+            "run": "pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts"
+          }
+        ]
+      },
       "dependency-review": {
         "name": "Dependency review",
         "needs": "decide",
@@ -1023,6 +1073,7 @@
           "native-windows",
           "native-linux",
           "native-windows-crate",
+          "guard-storage-macos",
           "dependency-review",
           "pr-secrets"
         ],
@@ -1036,7 +1087,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"guard-storage-macos\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"guard-storage-macos\"].result == selected(.decide.outputs.guard) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -1882,6 +1933,50 @@
           }
         ]
       },
+      "guard-storage-macos": {
+        "name": "Guard storage census (macOS)",
+        "needs": "decide",
+        "if": "needs.decide.outputs.heavy == 'true'",
+        "runs-on": "macos-latest",
+        "timeout-minutes": 20,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            "with": {
+              "persist-credentials": false
+            }
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "timeout-minutes": 3,
+            "continue-on-error": true,
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "${{ env.NODE_VERSION }}",
+              "cache": "pnpm"
+            }
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile"
+          },
+          {
+            "name": "Run guard storage census specs",
+            "env": {
+              "VITEST_MAX_WORKERS": 1
+            },
+            "run": "pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts"
+          }
+        ]
+      },
       "desktop-measure": {
         "name": "Desktop latency measurement (macOS)",
         "needs": "decide",
@@ -2598,6 +2693,7 @@
           "native-windows",
           "native-linux",
           "native-windows-crate",
+          "guard-storage-macos",
           "desktop-measure",
           "e2e",
           "e2e-report",

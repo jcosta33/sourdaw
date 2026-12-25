@@ -90,6 +90,7 @@ const SCOPE_OUTPUT_REFERENCES = {
     web: '${{ steps.scope.outputs.web }}',
     code: '${{ steps.scope.outputs.code }}',
     tooling: '${{ steps.scope.outputs.tooling }}',
+    guard: '${{ steps.scope.outputs.guard }}',
 };
 const CODE_CONDITION = "needs.decide.outputs.code == 'true'";
 // Every Gate member reading a pull request keys off the payload, never the event name.
@@ -257,6 +258,7 @@ const VALIDATION_JOBS = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
+    'guard-storage-macos',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -335,6 +337,7 @@ const NIGHTLY_REPORT_NEEDS = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
+    'guard-storage-macos',
     'desktop-measure',
     'e2e',
     'e2e-report',
@@ -433,11 +436,20 @@ const PATHS_FILTER_BACKOFF_RUN = 'sleep 60';
 // crate gate first meets a real toolchain on the nightly, after merge.
 const SERVER_GATE_SCRIPT = 'scripts/health-gates-server.sh';
 const RUST_GATE_SCRIPT = 'scripts/health-gates-rust.sh';
+const GUARD_STORAGE_MACOS_JOB = 'guard-storage-macos';
+const GUARD_STORAGE_MACOS_JOB_NAME = 'Guard storage census (macOS)';
+const GUARD_STORAGE_MACOS_CONDITION = "(needs.decide.outputs.guard == 'true')";
+const GUARD_STORAGE_MACOS_RUNNER = 'macos-latest';
+const GUARD_STORAGE_MACOS_TIMEOUT_MINUTES = 20;
+const GUARD_STORAGE_MACOS_STEP = 'Run guard storage census specs';
+const GUARD_STORAGE_MACOS_SPEC = 'scripts/__tests__/resourceGuardStorage.spec.ts';
+const GUARD_STORAGE_MACOS_RUN = `pnpm test:run ${GUARD_STORAGE_MACOS_SPEC}`;
 const PATHS_FILTER_VERDICT_ENV: ReadonlyArray<readonly [string, string]> = [
     ['RUST', 'rust'],
     ['SERVER', 'server'],
     ['E2E', 'e2e'],
     ['WEB', 'web'],
+    ['GUARD', 'guard'],
     ['UNCLASSIFIED', 'unclassified'],
 ];
 const FERMENTER_CAPTURE = 'Capture the Fermenter build receipt';
@@ -677,6 +689,7 @@ function runScopeScript(
                 SERVER: 'false',
                 E2E: 'false',
                 WEB: 'false',
+                GUARD: 'false',
                 UNCLASSIFIED: 'false',
                 ...filters,
                 GITHUB_OUTPUT: outputPath,
@@ -706,12 +719,14 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
     const rust = outputs.rust === 'true';
     const server = outputs.server === 'true';
     const tooling = outputs.tooling === 'true';
+    const guard = outputs.guard === 'true';
     const selected: Record<string, boolean> = {
         [CODE_CONDITION]: code,
         [BUILD_CONDITION]: web,
         "needs.decide.outputs.tooling == 'true'": tooling,
         [RUST_CONDITION]: rust || server,
         [NATIVE_MACOS_CONDITION]: rust,
+        [GUARD_STORAGE_MACOS_CONDITION]: guard,
         [PULL_REQUEST_PAYLOAD_CONDITION]: true,
     };
     return Object.entries(recordAt(candidate, 'jobs'))
@@ -752,7 +767,7 @@ function assertScopeContract(candidate: UnknownRecord): string {
     const callerOutputs = recordAt(recordAt(recordAt(candidate, 'on'), 'workflow_call'), 'outputs');
     const exportedNames = Object.keys(callerOutputs).sort();
     if (JSON.stringify(exportedNames) !== JSON.stringify(Object.keys(SCOPE_OUTPUT_REFERENCES).sort())) {
-        throw new Error('validation.yml must export exactly the seven scope outputs to its callers');
+        throw new Error('validation.yml must export exactly the eight scope outputs to its callers');
     }
     for (const name of exportedNames) {
         if (recordAt(callerOutputs, name).value !== `\${{ jobs.decide.outputs.${name} }}`) {
@@ -823,14 +838,18 @@ function assertRepositoryIndependentScope(
     }
 }
 
-function scopeFilterPatterns(candidate: UnknownRecord, scope: string): string[] {
-    const filterStep = stepNamed(jobAt(candidate, 'decide'), 'Filter changed paths');
+function scopeFilterPatternsFromStep(candidate: UnknownRecord, stepName: string, scope: string): string[] {
+    const filterStep = stepNamed(jobAt(candidate, 'decide'), stepName);
     const options = recordAt(filterStep, 'with');
     if (options['predicate-quantifier'] !== 'some-with-excludes') {
         throw new Error('path filters must subtract negated patterns instead of matching on any one of them');
     }
     const filters = asRecord(parseDocument(stringAt(options, 'filters')).toJS(), 'path filters');
     return arrayAt(filters, scope).map(String);
+}
+
+function scopeFilterPatterns(candidate: UnknownRecord, scope: string): string[] {
+    return scopeFilterPatternsFromStep(candidate, 'Filter changed paths', scope);
 }
 
 function unclassifiedPatterns(candidate: UnknownRecord): string[] {
@@ -2636,6 +2655,137 @@ function assertValidationScopeConditions(candidate: UnknownRecord): void {
     if (jobAt(candidate, 'native-windows-crate').if !== NATIVE_WINDOWS_CRATE_CONDITION) {
         throw new Error('the native Windows crate leg must answer to the Rust scope alone');
     }
+    if (jobAt(candidate, GUARD_STORAGE_MACOS_JOB).if !== GUARD_STORAGE_MACOS_CONDITION) {
+        throw new Error('the macOS guard storage census leg must answer to the guard scope alone');
+    }
+}
+
+function resolveLocalClosureFile(rootDir: string, fromRel: string, specifier: string): string | undefined {
+    const base = resolve(rootDir, dirname(fromRel), specifier);
+    for (const candidate of [
+        base,
+        `${base}.ts`,
+        `${base}.tsx`,
+        `${base}.cjs`,
+        `${base}.mjs`,
+        `${base}.js`,
+        join(base, 'index.ts'),
+    ]) {
+        if (existsSync(candidate) && statSync(candidate).isFile()) {
+            return relative(rootDir, candidate).replaceAll('\\', '/');
+        }
+    }
+    return undefined;
+}
+
+function collectGuardStorageClosure(rootDir: string): string[] {
+    const visited = new Set<string>();
+    const queue: string[] = [GUARD_STORAGE_MACOS_SPEC];
+    const relativeImportPattern =
+        /(?:import|export)\s+(?:type\s+)?(?:[^"']*?\s+from\s+)?["'](\.[^"']+)["']|import\s*\(\s*["'](\.[^"']+)["']\s*\)|require\s*\(\s*["'](\.[^"']+)["']\s*\)/g;
+    const scriptsResolvePattern = /resolve\(\s*["'](scripts\/[A-Za-z0-9_./-]+\.(?:ts|cjs|mjs|js))["']\s*\)/g;
+
+    while (queue.length > 0) {
+        const current = queue.shift();
+        if (current === undefined || visited.has(current)) {
+            continue;
+        }
+        visited.add(current);
+        const source = readFileSync(join(rootDir, current), 'utf8');
+
+        for (const match of source.matchAll(relativeImportPattern)) {
+            const specifier = match[1] ?? match[2] ?? match[3];
+            if (specifier === undefined) {
+                continue;
+            }
+            const target = resolveLocalClosureFile(rootDir, current, specifier);
+            if (target !== undefined && !visited.has(target)) {
+                queue.push(target);
+            }
+        }
+
+        for (const match of source.matchAll(scriptsResolvePattern)) {
+            const literalPath = match[1];
+            if (literalPath !== undefined && existsSync(join(rootDir, literalPath)) && !visited.has(literalPath)) {
+                queue.push(literalPath);
+            }
+        }
+    }
+
+    return [...visited].sort();
+}
+
+function assertGuardStorageMacosContract(set: WorkflowSet, rootDir: string): void {
+    const validationJob = jobAt(set.validation, GUARD_STORAGE_MACOS_JOB);
+    const nightlyJob = jobAt(set.nightly, GUARD_STORAGE_MACOS_JOB);
+
+    if (validationJob.if !== GUARD_STORAGE_MACOS_CONDITION) {
+        throw new Error('validation.yml guard-storage-macos must gate on the guard scope alone');
+    }
+    if (nightlyJob.if !== NIGHTLY_HEAVY_CONDITION) {
+        throw new Error('nightly.yml guard-storage-macos must gate on needs.decide.outputs.heavy');
+    }
+
+    for (const [file, job] of [
+        ['validation.yml', validationJob],
+        ['nightly.yml', nightlyJob],
+    ] as const) {
+        const label = `${file} ${GUARD_STORAGE_MACOS_JOB}`;
+        if (job.name !== GUARD_STORAGE_MACOS_JOB_NAME) {
+            throw new Error(`${label} must keep its pinned job name`);
+        }
+        if (job.needs !== 'decide') {
+            throw new Error(`${label} must depend only on decide`);
+        }
+        if (job['runs-on'] !== GUARD_STORAGE_MACOS_RUNNER) {
+            throw new Error(`${label} must run on ${GUARD_STORAGE_MACOS_RUNNER}`);
+        }
+        if (job['timeout-minutes'] !== GUARD_STORAGE_MACOS_TIMEOUT_MINUTES) {
+            throw new Error(`${label} must keep its ${GUARD_STORAGE_MACOS_TIMEOUT_MINUTES}-minute timeout`);
+        }
+        if (job['continue-on-error'] !== undefined) {
+            throw new Error(`${label} must not continue on error`);
+        }
+        const steps = jobSteps(file, GUARD_STORAGE_MACOS_JOB, job);
+        const setupPnpmIndex = steps.findIndex((step) => step.name === PNPM_SETUP_STEP);
+        const setupNodeIndex = steps.findIndex((step) => step.name === NODE_SETUP_STEP);
+        if (setupPnpmIndex < 0 || setupNodeIndex !== setupPnpmIndex + 1) {
+            throw new Error(`${label} must run Set up pnpm immediately before Set up Node`);
+        }
+        if (recordAt(stepNamed(job, 'Checkout'), 'with')['persist-credentials'] !== false) {
+            throw new Error(`${label} Checkout must set persist-credentials: false`);
+        }
+        const testStep = stepNamed(job, GUARD_STORAGE_MACOS_STEP);
+        if (testStep['continue-on-error'] !== undefined) {
+            throw new Error(`${label} test step must not continue on error`);
+        }
+        if (recordAt(testStep, 'env').VITEST_MAX_WORKERS !== 1) {
+            throw new Error(`${label} test step must set VITEST_MAX_WORKERS: 1`);
+        }
+        if (testStep.run !== GUARD_STORAGE_MACOS_RUN) {
+            throw new Error(`${label} test step must run the whole resourceGuardStorage.spec.ts`);
+        }
+    }
+
+    const reportNeeds = arrayAt(jobAt(set.nightly, 'nightly-report'), 'needs');
+    const windowsCrateIndex = reportNeeds.indexOf('native-windows-crate');
+    if (windowsCrateIndex < 0 || reportNeeds[windowsCrateIndex + 1] !== GUARD_STORAGE_MACOS_JOB) {
+        throw new Error('nightly-report must need guard-storage-macos directly after native-windows-crate');
+    }
+    if (arrayAt(jobAt(set.nightly, DEPLOY_WEB_JOB), 'needs').includes(GUARD_STORAGE_MACOS_JOB)) {
+        throw new Error('deploy-web must not depend on guard-storage-macos');
+    }
+
+    const closure = collectGuardStorageClosure(rootDir);
+    for (const stepName of [PATHS_FILTER_FIRST_ATTEMPT_STEP, PATHS_FILTER_RETRY_STEP]) {
+        const patterns = scopeFilterPatternsFromStep(set.validation, stepName, 'guard');
+        const uncovered = closure.filter((filePath) => !isClaimedByPatterns(filePath, patterns));
+        if (uncovered.length > 0) {
+            throw new Error(
+                `${stepName} guard filter must claim every file in the resourceGuardStorage closure: ${uncovered.join(', ')}`
+            );
+        }
+    }
 }
 
 // The single invariant the whole split exists to hold: `Gate` is the required
@@ -2886,9 +3036,12 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     if (!(
         jobIds.indexOf('native-windows') < jobIds.indexOf('native-linux') &&
         jobIds.indexOf('native-linux') < jobIds.indexOf('native-windows-crate') &&
-        jobIds.indexOf('native-windows-crate') < jobIds.indexOf('desktop-measure')
+        jobIds.indexOf('native-windows-crate') < jobIds.indexOf(GUARD_STORAGE_MACOS_JOB) &&
+        jobIds.indexOf(GUARD_STORAGE_MACOS_JOB) < jobIds.indexOf('desktop-measure')
     )) {
-        throw new Error('nightly.yml must place the native-crate jobs after native-windows and before desktop-measure');
+        throw new Error(
+            'nightly.yml must place the native-crate and guard-storage jobs after native-windows and before desktop-measure'
+        );
     }
 
     const macos = jobAt(set.nightly, 'native-macos');
@@ -3008,13 +3161,20 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     const nativeWindows = reportNeeds.indexOf('native-windows');
     if (
         reportNeeds[nativeWindows + 1] !== 'native-linux' ||
-        reportNeeds[nativeWindows + 2] !== 'native-windows-crate'
+        reportNeeds[nativeWindows + 2] !== 'native-windows-crate' ||
+        reportNeeds[nativeWindows + 3] !== GUARD_STORAGE_MACOS_JOB
     ) {
-        throw new Error('nightly-report must need native-linux and native-windows-crate directly after native-windows');
+        throw new Error(
+            'nightly-report must need native-linux, native-windows-crate and guard-storage-macos directly after native-windows'
+        );
     }
     const deployNeeds = arrayAt(jobAt(set.nightly, 'deploy-web'), 'needs');
-    if (deployNeeds.includes('native-linux') || deployNeeds.includes('native-windows-crate')) {
-        throw new Error('deploy-web must not need the desktop native-crate legs');
+    if (
+        deployNeeds.includes('native-linux') ||
+        deployNeeds.includes('native-windows-crate') ||
+        deployNeeds.includes(GUARD_STORAGE_MACOS_JOB)
+    ) {
+        throw new Error('deploy-web must not need the desktop native-crate legs or guard-storage-macos');
     }
 }
 
@@ -4769,6 +4929,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'false',
+            guard: 'false',
         });
         expect(runScopeScript(scopeScript, 'pull_request', { PROFILE: 'docs' })).toMatchObject({ code: 'false' });
         const nightlyScope = assertNightlyScopeContract(nightly);
@@ -4794,7 +4955,7 @@ describe('health gates workflow contract', () => {
         const unexportedHeavy = asRecord(structuredClone(validationWorkflow), 'unexported heavy validationWorkflow');
         delete recordAt(recordAt(recordAt(unexportedHeavy, 'on'), 'workflow_call'), 'outputs').heavy;
         expect(() => assertScopeContract(unexportedHeavy)).toThrow(
-            'validation.yml must export exactly the seven scope outputs to its callers'
+            'validation.yml must export exactly the eight scope outputs to its callers'
         );
     });
 
@@ -4812,10 +4973,12 @@ describe('health gates workflow contract', () => {
             web: 'true',
             code: 'true',
             tooling: 'false',
+            guard: 'true',
         });
         expect(runScopeScript(scopeScript, 'pull_request', { WEB: 'true' })).toMatchObject({
             rust: 'false',
             code: 'true',
+            guard: 'false',
         });
         // The e2e verdict means only "the head touches the browser surface": it
         // selects lint and boundaries, never an end-to-end test run. A head that
@@ -4828,6 +4991,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'false',
+            guard: 'false',
         });
         expect(selectedPrValidationJobs(runScopeScript(scopeScript, 'pull_request', { E2E: 'true' }))).toEqual(
             expect.arrayContaining(['lint', 'boundaries'])
@@ -4903,6 +5067,7 @@ describe('health gates workflow contract', () => {
                     web: 'true',
                     code: 'true',
                     tooling: 'false',
+                    guard: 'false',
                 });
                 expect(selectedPrValidationJobs(scope), paths.join(' + ')).toEqual([
                     'decide',
@@ -4942,6 +5107,7 @@ describe('health gates workflow contract', () => {
                 web: 'true',
                 code: 'true',
                 tooling: 'false',
+                guard: 'false',
             });
             const jobs = selectedPrValidationJobs(scope);
             expect(jobs, asset.path).toEqual(
@@ -4972,6 +5138,7 @@ describe('health gates workflow contract', () => {
                 web: 'true',
                 code: 'true',
                 tooling: 'false',
+                guard: 'false',
             });
         }
 
@@ -5140,6 +5307,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'true',
+            guard: 'false',
         });
         expect(selectedPrValidationJobs(tooling)).toEqual([
             'decide',
@@ -5162,6 +5330,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'false',
             tooling: 'false',
+            guard: 'false',
         });
         expect(selectedPrValidationJobs(docs)).toEqual(['decide', 'static', 'dependency-review', 'pr-secrets']);
         // A narrow profile still forces every product scope off, browser surface included.
@@ -5181,6 +5350,7 @@ describe('health gates workflow contract', () => {
             web: 'true',
             code: 'true',
             tooling: 'false',
+            guard: 'true',
         });
         expect(selectedPrValidationJobs(review)).toContain('build');
         const staticSteps = jobSteps('validation.yml', 'static', jobAt(validationWorkflow, 'static'));
@@ -5234,6 +5404,7 @@ describe('health gates workflow contract', () => {
             web: 'false',
             code: 'true',
             tooling: 'false',
+            guard: 'false',
         });
         for (const [name] of PATHS_FILTER_VERDICT_ENV) {
             expect(() => runScopeScript(scopeScript, 'pull_request', { [name]: '' })).toThrow('No scope verdict');
@@ -5959,6 +6130,129 @@ describe('health gates workflow contract', () => {
         mutate(candidate);
         expect(() => assertNightlyParityGaps(candidate)).toThrow();
     });
+
+    it('runs the macOS guard storage census in validation and nightly with a closed guard filter', () => {
+        expect(() => assertGuardStorageMacosContract(workflowSet(), repositoryRoot)).not.toThrow();
+
+        const guardPatterns = scopeFilterPatterns(validationWorkflow, 'guard');
+        for (const positivePath of [
+            'scripts/resourceGuardStorage.ts',
+            'scripts/resourceGuardDarwinFileProof.ts',
+            'scripts/__tests__/resourceGuardStorage.spec.ts',
+            'package.json',
+            'pnpm-lock.yaml',
+            'tsconfig.json',
+            'vite.config.ts',
+            '.github/workflows/validation.yml',
+            '.github/workflows/nightly.yml',
+            '.github/workflows/health-gates.yml',
+        ]) {
+            expect(isClaimedByPatterns(positivePath, guardPatterns), positivePath).toBe(true);
+        }
+
+        const scopeScript = assertScopeContract(validationWorkflow);
+        for (const negativePath of ['src/app/bootstrap.ts', 'scripts/reviewToolingScope.ts', 'scripts/otherTool.ts']) {
+            const verdicts = pathFilterVerdicts([negativePath]);
+            expect(verdicts.GUARD, negativePath).toBe('false');
+            expect(runScopeScript(scopeScript, 'pull_request', verdicts), negativePath).toMatchObject({
+                guard: 'false',
+            });
+        }
+
+        const positiveVerdicts = pathFilterVerdicts(['scripts/resourceGuardDarwinFileProof.ts']);
+        expect(positiveVerdicts.GUARD).toBe('true');
+        const guardScope = runScopeScript(scopeScript, 'pull_request', positiveVerdicts);
+        expect(guardScope).toMatchObject({ guard: 'true', code: 'true' });
+        expect(selectedPrValidationJobs(guardScope)).toContain(GUARD_STORAGE_MACOS_JOB);
+
+        const mutations: ReadonlyArray<readonly [string, (candidate: WorkflowSet) => void]> = [
+            [
+                'removed from validation.yml',
+                (candidate) => {
+                    delete recordAt(candidate.validation, 'jobs')[GUARD_STORAGE_MACOS_JOB];
+                },
+            ],
+            [
+                'removed from nightly.yml',
+                (candidate) => {
+                    delete recordAt(candidate.nightly, 'jobs')[GUARD_STORAGE_MACOS_JOB];
+                },
+            ],
+            [
+                'softened validation job',
+                (candidate) => {
+                    jobAt(candidate.validation, GUARD_STORAGE_MACOS_JOB)['continue-on-error'] = true;
+                },
+            ],
+            [
+                'softened nightly test step',
+                (candidate) => {
+                    stepNamed(jobAt(candidate.nightly, GUARD_STORAGE_MACOS_JOB), GUARD_STORAGE_MACOS_STEP)[
+                        'continue-on-error'
+                    ] = true;
+                },
+            ],
+            [
+                'widened VITEST_MAX_WORKERS',
+                (candidate) => {
+                    recordAt(
+                        stepNamed(jobAt(candidate.validation, GUARD_STORAGE_MACOS_JOB), GUARD_STORAGE_MACOS_STEP),
+                        'env'
+                    ).VITEST_MAX_WORKERS = 2;
+                },
+            ],
+            [
+                'switched runner off macos-latest',
+                (candidate) => {
+                    jobAt(candidate.validation, GUARD_STORAGE_MACOS_JOB)['runs-on'] = 'ubuntu-latest';
+                },
+            ],
+            [
+                'dropped closure path from guard filter',
+                (candidate) => {
+                    const filterOptions = recordAt(
+                        stepNamed(jobAt(candidate.validation, 'decide'), PATHS_FILTER_FIRST_ATTEMPT_STEP),
+                        'with'
+                    );
+                    filterOptions.filters = stringAt(filterOptions, 'filters').replace(
+                        "  - 'scripts/guardFailureReceipt.ts'\n",
+                        ''
+                    );
+                },
+            ],
+            [
+                'dropped closure path from retry guard filter',
+                (candidate) => {
+                    const filterOptions = recordAt(
+                        stepNamed(jobAt(candidate.validation, 'decide'), PATHS_FILTER_RETRY_STEP),
+                        'with'
+                    );
+                    filterOptions.filters = stringAt(filterOptions, 'filters').replace(
+                        "  - 'scripts/guardFailureReceipt.ts'\n",
+                        ''
+                    );
+                },
+            ],
+            [
+                'added to deploy-web needs',
+                (candidate) => {
+                    arrayAt(jobAt(candidate.nightly, DEPLOY_WEB_JOB), 'needs').push(GUARD_STORAGE_MACOS_JOB);
+                },
+            ],
+            [
+                'removed from nightly-report needs',
+                (candidate) => {
+                    const needs = arrayAt(jobAt(candidate.nightly, 'nightly-report'), 'needs');
+                    needs.splice(needs.indexOf(GUARD_STORAGE_MACOS_JOB), 1);
+                },
+            ],
+        ];
+        for (const [label, mutate] of mutations) {
+            const candidate = cloneWorkflows(`guard-storage mutation: ${label}`);
+            mutate(candidate);
+            expect(() => assertGuardStorageMacosContract(candidate, repositoryRoot), label).toThrow();
+        }
+    }, 60_000);
 
     // Timeout: 52 spawns x SPAWN_CEILING_MS (44 git, 7 bash, 1 sh).
     it('keeps the origin/main merge base for dispatched branches and falls back to HEAD^1 only when it equals HEAD', () => {
@@ -6852,7 +7146,7 @@ describe('health gates workflow contract', () => {
             const candidate = loadWorkflow(file).parsed;
             callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
         }
-        expect(callers).toBe(23);
+        expect(callers).toBe(25);
 
         const oldBootstrap = structuredClone(validationWorkflow);
         stepNamed(jobAt(oldBootstrap, 'lint'), PNPM_SETUP_STEP).uses =
@@ -7755,6 +8049,7 @@ describe('health gates workflow contract', () => {
             RUST: 'true',
             SERVER: 'true',
             WEB: 'true',
+            GUARD: 'true',
         });
         const broadSelected = new Set(selectedPrValidationJobs(broadScope));
         const full: Record<string, { result: string; outputs?: UnknownRecord }> = Object.fromEntries(
@@ -7765,7 +8060,15 @@ describe('health gates workflow contract', () => {
         );
         full.decide = { result: 'success', outputs: broadScope };
         expect(run(full)).toBe(0);
-        const broadJobs = ['build', 'rust', 'native-macos', 'native-windows', 'native-linux', 'native-windows-crate'];
+        const broadJobs = [
+            'build',
+            'rust',
+            'native-macos',
+            'native-windows',
+            'native-linux',
+            'native-windows-crate',
+            GUARD_STORAGE_MACOS_JOB,
+        ];
         for (const job of broadJobs) {
             for (const outcome of ['failure', 'cancelled', 'skipped']) {
                 expect(run({ ...full, [job]: { result: outcome } })).not.toBe(0);
@@ -7800,7 +8103,7 @@ describe('health gates workflow contract', () => {
         );
         docs.decide = { result: 'success', outputs: docsScope };
         expect(run(docs)).toBe(0);
-        for (const job of ['lint', 'boundaries']) {
+        for (const job of ['lint', 'boundaries', GUARD_STORAGE_MACOS_JOB]) {
             expect(run({ ...docs, [job]: { result: 'success' } }), `${job} ran on a docs head`).not.toBe(0);
         }
         const wrongRequiredMode = cloneWorkflows('preliminary required validation');
