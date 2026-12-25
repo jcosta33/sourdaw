@@ -1186,7 +1186,7 @@
             "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -17060,11 +17060,6 @@
         }
     },
     "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/components/FloatingDevicePanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
         }
