@@ -11,7 +11,6 @@ import { clampDeviceParameterValue, findDeviceParameterDefault } from '../../mod
 import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
 import {
     isLinkedParameterReplayFor,
-    type LinkedParameterPlan,
     type LinkedParameterReplay,
     planLinkedParameterWrites,
 } from '../../models/LinkedParameterWrites';
@@ -21,6 +20,7 @@ import { setDeviceParameter } from '../../useCases/device/setDeviceParameter/set
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { planReplayLinkedValues } from './planReplayLinkedValues';
 import { validateSetDeviceParameterSessionEntry } from './validateSetDeviceParameterSessionEntry';
 
 function hasExecutionGuards(action: {
@@ -45,48 +45,65 @@ function hasExecutionGuards(action: {
     );
 }
 
+function withoutAbsentValues(values: Readonly<Record<string, number | null>>): Record<string, number> {
+    const present: Record<string, number> = {};
+    for (const [key, value] of Object.entries(values)) {
+        if (value !== null) {
+            present[key] = value;
+        }
+    }
+    return present;
+}
+
+/** The device as the batch planned so far leaves it. */
+function plannedDeviceTarget(
+    action: { payload: { deviceId: string; paramId?: string; expectedTrackId?: string } },
+    context: HandlerValidationContext
+) {
+    const { paramId } = action.payload;
+    const parameterIds = paramId ? [paramId] : [];
+    if (paramId === 'masterGain') {
+        parameterIds.push('master_gain');
+    }
+    const readPlanned = (ids: readonly string[]) =>
+        getPlannedDevicePatchState({
+            deviceId: action.payload.deviceId,
+            trackId: action.payload.expectedTrackId,
+            parameterIds: ids,
+            context,
+        });
+    let planned = readPlanned(parameterIds);
+    // A planned device's type is known only from the plan, and its type says what else to read.
+    const linkedIds = Object.keys(linkedDeviceParameterValues(planned?.deviceType ?? '', paramId ?? '', 0));
+    if (linkedIds.length > 0) {
+        planned = readPlanned([...parameterIds, ...linkedIds]);
+    }
+    if (!planned) {
+        return { owner: undefined, device: undefined };
+    }
+    const parameterValues = withoutAbsentValues(planned.state.parameterValues);
+    return {
+        owner: { id: planned.trackId, frozen: planned.frozen, devices: planned.deviceIds.map((id) => ({ id })) },
+        device: { id: planned.deviceId, type: planned.deviceType, parameterValues },
+    };
+}
+
+function liveDeviceTarget(deviceId: string) {
+    const owners = (getTrackStoreState()?.tracks ?? []).filter((track) =>
+        track.devices.some((device) => device.id === deviceId)
+    );
+    const owner = owners.length === 1 ? owners[0] : undefined;
+    return { owner, device: owner?.devices.find((device) => device.id === deviceId) };
+}
+
 function resolveDeviceTarget(
     action: { payload: { deviceId: string; paramId?: string; expectedTrackId?: string } },
     context?: HandlerValidationContext
 ) {
     if (context) {
-        const { paramId } = action.payload;
-        const parameterIds = paramId ? [paramId] : [];
-        if (paramId === 'masterGain') {
-            parameterIds.push('master_gain');
-        }
-        const readPlanned = (ids: readonly string[]) =>
-            getPlannedDevicePatchState({
-                deviceId: action.payload.deviceId,
-                trackId: action.payload.expectedTrackId,
-                parameterIds: ids,
-                context,
-            });
-        let planned = readPlanned(parameterIds);
-        // A planned device's type is known only from the plan, and its type says what else to read.
-        const linkedIds = Object.keys(linkedDeviceParameterValues(planned?.deviceType ?? '', paramId ?? '', 0));
-        if (linkedIds.length > 0) {
-            planned = readPlanned([...parameterIds, ...linkedIds]);
-        }
-        if (!planned) {
-            return { owner: undefined, device: undefined };
-        }
-        const parameterValues: Record<string, number> = {};
-        for (const [key, value] of Object.entries(planned.state.parameterValues)) {
-            if (value !== null) {
-                parameterValues[key] = value;
-            }
-        }
-        return {
-            owner: { id: planned.trackId, frozen: planned.frozen, devices: planned.deviceIds.map((id) => ({ id })) },
-            device: { id: planned.deviceId, type: planned.deviceType, parameterValues },
-        };
+        return plannedDeviceTarget(action, context);
     }
-    const owners = (getTrackStoreState()?.tracks ?? []).filter((track) =>
-        track.devices.some((device) => device.id === action.payload.deviceId)
-    );
-    const owner = owners.length === 1 ? owners[0] : undefined;
-    return { owner, device: owner?.devices.find((device) => device.id === action.payload.deviceId) };
+    return liveDeviceTarget(action.payload.deviceId);
 }
 
 function valueWhenParameterIsAbsent(
@@ -289,6 +306,37 @@ function createRuntimeParameterRollbackFailure(input: {
     );
 }
 
+/**
+ * What the engine must be given to sound as `device` does now, should the write
+ * of `paramId` be aborted: nothing when no value is known to go back to.
+ */
+function engineRestoreWrites(
+    device: Device | undefined,
+    paramId: string,
+    value: number
+): readonly Readonly<{ paramId: string; engine: number }>[] {
+    if (!device) {
+        return [];
+    }
+    const previousValue = device.parameterValues[paramId];
+    const restoredValue =
+        previousValue ??
+        derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ??
+        valueWhenParameterIsAbsent(device, paramId);
+    if (restoredValue === undefined) {
+        return [];
+    }
+    // The saved values, which after an abort must win over what the engine derives again.
+    const savedLinked = planLinkedParameterWrites({
+        device,
+        paramId,
+        value: previousValue ?? value,
+        deleteParameter: previousValue === undefined,
+        replay: {},
+    }).writes;
+    return [{ paramId, engine: restoredValue }, ...savedLinked];
+}
+
 export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined &&
@@ -308,29 +356,13 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
             track.devices.some((device) => device.id === action.payload.deviceId)
         );
         const device = owner?.devices.find((candidate) => candidate.id === action.payload.deviceId);
-        const previousValue = device?.parameterValues[action.payload.paramId];
-        const absentValue = device
-            ? (derivedDeviceParameterValue(device.type, action.payload.paramId, device.parameterValues) ??
-              valueWhenParameterIsAbsent(device, action.payload.paramId))
-            : undefined;
-        // The saved values, which after an abort must win over what the engine derives again.
-        const previousLinked = device
-            ? planLinkedParameterWrites({
-                  device,
-                  paramId: action.payload.paramId,
-                  value: previousValue ?? action.payload.value,
-                  deleteParameter: previousValue === undefined,
-                  replay: {},
-              }).writes
-            : [];
+        const restoreWrites = engineRestoreWrites(device, action.payload.paramId, action.payload.value);
         return () => {
             const effects: Array<() => void> = rollbackAutomationRecording ? [rollbackAutomationRecording] : [];
-            const runtimeRollbackValue = previousValue ?? absentValue;
-            if (owner && runtimeRollbackValue !== undefined && (!runtimeAuthority || runtimeAuthority.isCurrent())) {
+            if (owner && restoreWrites.length > 0 && (!runtimeAuthority || runtimeAuthority.isCurrent())) {
                 effects.unshift(() => {
                     try {
-                        const restored = { paramId: action.payload.paramId, engine: runtimeRollbackValue };
-                        for (const write of [restored, ...previousLinked]) {
+                        for (const write of restoreWrites) {
                             updateDeviceParam(owner.id, action.payload.deviceId, write.paramId, write.engine);
                         }
                     } catch (error) {
@@ -381,34 +413,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
                   value: alpha.payload.value,
               })
             : undefined;
-        const linked: LinkedParameterPlan | undefined =
-            prev && committedValue !== undefined
-                ? planLinkedParameterWrites({
-                      device: prev,
-                      paramId: alpha.payload.paramId,
-                      value: committedValue,
-                      deleteParameter: alpha.payload.deleteParameter,
-                      replay: alpha.payload.linkedValues,
-                  })
-                : undefined;
-        // Undo and redo restore these rather than deriving them from the parameter they replay.
-        const replayLinked = linked?.changesProject
-            ? linked.writes.map(({ paramId, saved }) => ({
-                  paramId,
-                  before: prev?.parameterValues[paramId] ?? null,
-                  after: saved,
-              }))
-            : undefined;
-        const inverseLinked = replayLinked && {
-            linkedValues: Object.fromEntries(
-                replayLinked.map(({ paramId, before, after }) => [paramId, { value: before, expectedValue: after }])
-            ),
-        };
-        const redoLinked = replayLinked && {
-            linkedValues: Object.fromEntries(
-                replayLinked.map(({ paramId, before, after }) => [paramId, { value: after, expectedValue: before }])
-            ),
-        };
+        const replayLinked = planReplayLinkedValues(prev, alpha.payload, committedValue);
         // Both replay legs inherit the forward policy: undoing or redoing a
         // static edit is still not a knob gesture.
         const automationRecordingPolicy = alpha.payload.automationRecordingPolicy;
@@ -435,7 +440,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
                               expectedValuePresent: true,
                               ...(expectedTrackFrozen === undefined ? {} : { expectedTrackFrozen }),
                               ...(expectedPreviousValuePresent ? {} : { deleteParameter: true }),
-                              ...inverseLinked,
+                              ...replayLinked?.inverse,
                               ...carriedPolicy,
                               ...carriedValueUnit,
                           },
@@ -459,7 +464,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
                               expectedValue: expectedPreviousValuePresent ? expectedPreviousValue : undefined,
                               expectedValuePresent: expectedPreviousValuePresent,
                               ...(expectedTrackFrozen === undefined ? {} : { expectedTrackFrozen }),
-                              ...redoLinked,
+                              ...replayLinked?.redo,
                               ...carriedPolicy,
                               ...carriedValueUnit,
                           },

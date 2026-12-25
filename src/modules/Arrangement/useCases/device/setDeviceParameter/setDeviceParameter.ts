@@ -7,6 +7,7 @@ import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../m
 import { derivedDeviceParameterValue } from '../../../models/LinkedParametersByDeviceType';
 import {
     applyLinkedParameterWrites,
+    type LinkedParameterPlan,
     type LinkedParameterReplay,
     planLinkedParameterWrites,
 } from '../../../models/LinkedParameterWrites';
@@ -56,6 +57,49 @@ function shouldRecordAutomationGesture({
         RECORDING_MODES.has(track.automationMode) &&
         !getDeviceAutomationUnavailableReason(`${target.deviceId}:${paramId}`, track.devices)
     );
+}
+
+/** The value the engine is given for this write of `paramId`, or for its removal. */
+function engineValueForWrite({
+    device,
+    options,
+    paramId,
+    value,
+}: {
+    device: Track['devices'][number];
+    options: SetDeviceParameterOptions;
+    paramId: string;
+    value: number;
+}): number {
+    if (!options.deleteParameter) {
+        return value;
+    }
+    // A removed value that another parameter sets goes back to what that one derives.
+    return derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ?? value;
+}
+
+function writeToEngine({
+    device,
+    linked,
+    options,
+    paramId,
+    target,
+    value,
+}: {
+    device: Track['devices'][number];
+    linked: LinkedParameterPlan;
+    options: SetDeviceParameterOptions;
+    paramId: string;
+    target: { trackId: string; deviceId: string };
+    value: number;
+}): void {
+    // Update audio engine (non-blocking)
+    const runtimeOwner: [] | [symbol] = options.runtimeOwner === undefined ? [] : [options.runtimeOwner];
+    const engine = engineValueForWrite({ device, options, paramId, value });
+    // The values set along go after the parameter, which makes the engine derive its own.
+    for (const write of [{ paramId, engine }, ...linked.writes]) {
+        updateDeviceParam(target.trackId, target.deviceId, write.paramId, write.engine, ...runtimeOwner);
+    }
 }
 
 export function setDeviceParameter(
@@ -114,16 +158,7 @@ export function setDeviceParameter(
     });
 
     if (!options.projectOnly) {
-        // Update audio engine (non-blocking)
-        const runtimeOwner: [] | [symbol] = options.runtimeOwner === undefined ? [] : [options.runtimeOwner];
-        // The values set along go after the parameter, which makes the engine derive its own.
-        // A removed value that another parameter sets goes back to what that one derives.
-        const derivedOnRemoval = options.deleteParameter
-            ? derivedDeviceParameterValue(targetDevice.type, paramId, targetDevice.parameterValues)
-            : undefined;
-        for (const write of [{ paramId, engine: derivedOnRemoval ?? clamped }, ...linked.writes]) {
-            updateDeviceParam(target.trackId, target.deviceId, write.paramId, write.engine, ...runtimeOwner);
-        }
+        writeToEngine({ device: targetDevice, linked, options, paramId, target, value: clamped });
     }
 
     if (!options.transient) {

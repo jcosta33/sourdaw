@@ -164,13 +164,19 @@ function redoAgreesWithGuardedInverse(
  * was there and expects what the forward write derived, and the redo mirrors it.
  * A pair recorded before these values existed carries none on either leg.
  */
-function linkedReplaysAgree(
-    forward: SetDeviceParameterPayload,
-    inverse: SetDeviceParameterPayload,
-    redo: SetDeviceParameterPayload | undefined,
-    deviceType: string,
-    committedValue: number
-): boolean {
+function linkedReplaysAgree({
+    forward,
+    inverse,
+    redo,
+    deviceType,
+    committedValue,
+}: {
+    forward: SetDeviceParameterPayload;
+    inverse: SetDeviceParameterPayload;
+    redo: SetDeviceParameterPayload | undefined;
+    deviceType: string;
+    committedValue: number;
+}): boolean {
     const recorded = [inverse.linkedValues, redo?.linkedValues].filter((linkedValues) => linkedValues !== undefined);
     if (!recorded.every((linkedValues) => isLinkedParameterReplayFor(deviceType, forward.paramId, linkedValues))) {
         return false;
@@ -233,7 +239,7 @@ function validateGuardedEntry(
     if (inverse.expectedValue !== committedValue) {
         return false;
     }
-    if (!linkedReplaysAgree(forward, inverse, redo, deviceType, committedValue)) {
+    if (!linkedReplaysAgree({ forward, inverse, redo, deviceType, committedValue })) {
         return false;
     }
     if (redo === undefined) {
@@ -263,6 +269,13 @@ function extractValidRedoPayload(
     return { valid: true, payload };
 }
 
+/** A forward write carries no removal and no replay values; only its replays do. */
+function isForwardPayload(payload: SetDeviceParameterPayload): boolean {
+    return (
+        payload.deleteParameter === undefined && payload.linkedValues === undefined && isSelfConsistentPayload(payload)
+    );
+}
+
 /**
  * Validates that a persisted `setDeviceParameter` undo entry's forward,
  * inverse, and redo actions form a coherent replay pair without consulting
@@ -276,11 +289,7 @@ export function validateSetDeviceParameterSessionEntry(entry: HandlerSessionActi
         return false;
     }
     const forward = entry.action.payload;
-    if (
-        forward.deleteParameter !== undefined ||
-        forward.linkedValues !== undefined ||
-        !isSelfConsistentPayload(forward)
-    ) {
+    if (!isForwardPayload(forward)) {
         return false;
     }
     if (entry.inverseAction === null) {
