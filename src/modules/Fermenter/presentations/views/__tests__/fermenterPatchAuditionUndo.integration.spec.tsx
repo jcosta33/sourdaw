@@ -338,6 +338,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch()).toEqual(edited));
         raf.mockRestore();
         expect(screen.getByText('Modified')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         return edited;
     }
@@ -350,6 +351,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(depth()).toBe(1));
         const auditioned = cloneFermenterPatch(getFermenterState(DEVICE_ID).patch);
         expect(committedPatch()).toEqual(auditioned);
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         expect(screen.queryByText('Modified')).toBeNull();
         return auditioned;
@@ -1057,6 +1059,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
         fireEvent.click(screen.getByRole('button', { name: 'Sine' }));
         await waitFor(() => expect(depth()).toBe(2));
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         expect(screen.getByText('Modified')).toBeInTheDocument();
     });
@@ -1278,9 +1281,21 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(screen.getByText('Modified')).toBeInTheDocument();
         await act(() => undo());
         await waitFor(() => expect(committedPatch()).toEqual(initialPatch));
-        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
+    });
+
+    it('keeps the focus on the A key when Undo ends the comparison', async () => {
+        await uneditedAudition();
+        const compareA = screen.getByRole('button', { name: 'Show patch A' });
+        compareA.focus();
+
+        await act(() => undo());
+
+        await waitFor(() => expect(compareA).toHaveAttribute('aria-disabled', 'true'));
+        expect(compareA).not.toBeDisabled();
+        expect(compareA).toHaveFocus();
     });
 
     it('keeps the mounted owner when a current-format partial track arrives', async () => {
@@ -1351,7 +1366,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         };
         expect(committedPatch()).toEqual(auditioned);
         expect(readFermenterPatchOwner(DEVICE_ID)).toBe(ownerToken);
+        expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Show patch B' })).not.toHaveAttribute('aria-disabled');
         expect(screen.getByRole('button', { name: 'Show patch B' })).toBeEnabled();
         const next = resolveFermenterPresetPatch('fermenter-init', []);
         if (!next) {
@@ -1399,6 +1416,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             expect(projectedTrack().id).toBe(TRACK_ID);
             expect(screen.getByRole('slider', { name: /^Brightness$/ })).toBeInTheDocument();
             expect(readFermenterPatchOwner(DEVICE_ID)).toBe(ownerToken);
+            expect(screen.getByRole('button', { name: 'Show patch A' })).not.toHaveAttribute('aria-disabled');
             expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
         }
     });
@@ -1407,8 +1425,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await modifiedAudition();
         const foreign = patchNamed('Foreign project patch', 1200);
         expect(await commit(foreign)).toBe(true);
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(foreign);
     });
@@ -1425,8 +1445,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(successor);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(edited);
     });
@@ -1440,8 +1462,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(owner);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(edited);
     });
@@ -1458,8 +1482,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(successor);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(auditioned);
     });
@@ -1473,8 +1499,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack(owner);
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
         expect(committedPatch()).toEqual(auditioned);
     });
@@ -1486,14 +1514,16 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             replaceTrack({ ...owner, devices: owner.devices.filter((device) => device.id !== DEVICE_ID) });
             flushAutomergeStorageWrites();
         });
-        await waitFor(() => expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled());
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true')
+        );
         act(() => {
             replaceTrack(owner);
             flushAutomergeStorageWrites();
         });
         await waitFor(() => expect(committedPatch()).toEqual(auditioned));
-        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
     });
 
     it('makes Reset and Randomize one undo step each', async () => {
@@ -1554,8 +1584,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await act(() => undo());
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
 
-        expect(screen.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(screen.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(screen.queryByText('Modified')).toBeNull();
     });
 
