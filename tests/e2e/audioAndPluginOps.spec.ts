@@ -66,7 +66,8 @@ test.describe('Fermenter panel controls', () => {
 
         await open_browser_instrument({ page, instrument: 'Fermenter' });
 
-        // The Macro rig combobox is always present in the mounted Fermenter panel.
-        await expect(page.getByRole('combobox', { name: 'Macro' })).toBeVisible();
+        // The macro rig is always present in the mounted Fermenter panel, with a macro chosen.
+        const rig = page.getByRole('complementary', { name: 'Macro rig', exact: true });
+        await expect(rig.getByRole('button', { name: 'Brightness', exact: true, pressed: true })).toBeVisible();
     });
 });

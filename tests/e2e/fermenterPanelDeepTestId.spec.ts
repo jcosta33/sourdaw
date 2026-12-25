@@ -365,12 +365,12 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
     test('Fermenter Macro combobox holds a value', async ({ page }) => {
         await openFermenter(page);
 
-        // The Macro rig combobox is always present in the mounted Fermenter
-        // panel; assert it holds a value rather than its mere existence.
-        const macro = page.getByRole('combobox', { name: 'Macro' });
+        // The macro rig is always present in the mounted Fermenter panel; assert
+        // that a macro is chosen rather than the mere existence of the names.
+        const macro = page
+            .getByRole('complementary', { name: 'Macro rig', exact: true })
+            .getByRole('button', { name: 'Brightness', exact: true, pressed: true });
         await expect(macro).toBeVisible({ timeout: 5000 });
-        const value = await macro.inputValue();
-        expect(value.length).toBeGreaterThan(0);
     });
 });
 
