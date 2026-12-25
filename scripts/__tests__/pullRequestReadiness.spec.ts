@@ -362,6 +362,14 @@ describe('executePullRequestReadyTransition', () => {
         expect(() =>
             runTransition(
                 makePort({
+                    adoptionRecord: () =>
+                        makeAdoption({ pullRequest: { ...makeAdoption().pullRequest, base: 'feat/other' } }),
+                }).port
+            )
+        ).toThrow(/custody does not match/);
+        expect(() =>
+            runTransition(
+                makePort({
                     adoptionRecord: () => makeAdoption(),
                     adoptionIntent: () => ({ ...intent, head: OTHER_SHA }),
                 }).port

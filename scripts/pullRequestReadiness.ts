@@ -253,6 +253,7 @@ function assertReadyAdoptionCustody(input: ReadyTransitionInput, pr: BranchPullR
             adoption.pullRequest.branch !== lane.branch ||
             adoption.pullRequest.number !== pr.number ||
             adoption.pullRequest.id !== pr.id ||
+            adoption.pullRequest.base !== pr.baseRefName ||
             (adoptionIntent !== undefined && adoptionIntent.head !== headSha))
     ) {
         fail('adopted pull request custody does not match the ready target');
