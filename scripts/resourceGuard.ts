@@ -17,7 +17,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { freemem, platform, tmpdir, totalmem } from 'node:os';
-import { basename, dirname, extname, join, parse, resolve } from 'node:path';
+import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
@@ -53,6 +53,12 @@ import {
     readDarwinProcessBirths,
 } from './resourceGuardDarwinFileProof.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
+import {
+    doesBaselineAwareLintDischargeReceipt,
+    parseLintTargetReplacement,
+    resolveRecoveryLintCommand,
+    type LintTargetReplacement,
+} from './resourceGuardLintRecovery.ts';
 import { parseLsofCensus } from './resourceGuardLsofCensus.ts';
 import { classifyLsofRefusals, type LsofRefusal } from './resourceGuardLsofRefusals.ts';
 import {
@@ -2924,42 +2930,6 @@ type CliInput = {
     args: string[];
 };
 
-type LintTargetReplacement = {
-    oldTarget: string;
-    newTarget: string;
-};
-
-function parseLintTargetReplacement(value: string | undefined): LintTargetReplacement {
-    const separator = value?.indexOf('=') ?? -1;
-    if (value === undefined || separator <= 0 || separator === value.length - 1) {
-        throw new Error('--replace-lint-target requires OLD=NEW');
-    }
-    return {
-        oldTarget: value.slice(0, separator),
-        newTarget: value.slice(separator + 1),
-    };
-}
-
-function hasTraversal(path: string): boolean {
-    return path.split(/[\\/]/).includes('..');
-}
-
-function hasGlob(path: string): boolean {
-    return /[*?[\]{}]/.test(path);
-}
-
-function assertRecoveryTargetShape(target: string, label: 'OLD' | 'NEW'): void {
-    if (target.startsWith('-')) {
-        throw new Error(`--replace-lint-target ${label} cannot be a flag`);
-    }
-    if (hasGlob(target)) {
-        throw new Error(`--replace-lint-target ${label} cannot be a glob`);
-    }
-    if (hasTraversal(target)) {
-        throw new Error(`--replace-lint-target ${label} cannot contain path traversal`);
-    }
-}
-
 function canonicalRecoveryDirectory(path: string, invocationCwd: string, laneRoot: string, label: string): string {
     const canonicalLaneRoot = realpathSync(laneRoot);
     let canonicalDirectory: string;
@@ -3007,138 +2977,6 @@ function resolveRecoveryCwd(input: {
         throw new Error('--original-cwd conflicts with recorded cwd');
     }
     return recordedCwd;
-}
-
-const PNPM_PREFIX_MARKERS = [
-    'node_modules',
-    'package.json',
-    'package.json5',
-    'package.yaml',
-    'pnpm-workspace.yaml',
-] as const;
-
-function resolvePnpmPackageDirectory(cwd: string, laneRoot: string): string {
-    const canonicalLaneRoot = realpathSync(laneRoot);
-    let currentDirectory = realpathSync(cwd);
-
-    while (basename(currentDirectory) === 'node_modules' && currentDirectory !== canonicalLaneRoot) {
-        currentDirectory = dirname(currentDirectory);
-    }
-
-    while (containsPath(canonicalLaneRoot, currentDirectory)) {
-        const directoryEntries = new Set(readdirSync(currentDirectory));
-        const prefixMarkers = PNPM_PREFIX_MARKERS.filter((marker) => directoryEntries.has(marker));
-        if (prefixMarkers.length > 0) {
-            if (!directoryEntries.has('package.json')) {
-                throw new Error(
-                    `--replace-lint-target cannot validate pnpm package owner from prefix marker: ${prefixMarkers.join(', ')}`
-                );
-            }
-            try {
-                if (statSync(join(currentDirectory, 'package.json')).isFile()) {
-                    return currentDirectory;
-                }
-            } catch {
-                throw new Error('--replace-lint-target found a pnpm package manifest that is not a regular file');
-            }
-            throw new Error('--replace-lint-target found a pnpm package manifest that is not a regular file');
-        }
-        if (currentDirectory === canonicalLaneRoot) {
-            break;
-        }
-        currentDirectory = dirname(currentDirectory);
-    }
-
-    throw new Error('--replace-lint-target cannot resolve the pnpm package directory from the recorded cwd');
-}
-
-function resolveRecoveryLintArgs(input: {
-    receipt: GuardFailureReceipt;
-    replacements: LintTargetReplacement[];
-    cwd: string;
-    laneRoot: string;
-}): string[] {
-    if (input.replacements.length === 0) {
-        return input.receipt.args;
-    }
-    if (input.receipt.command !== 'pnpm' || input.receipt.args[0] !== 'lint') {
-        throw new Error('--replace-lint-target is only valid when recovering a recorded pnpm lint command');
-    }
-
-    const laneRoot = realpathSync(input.laneRoot);
-    const targetDirectory = resolvePnpmPackageDirectory(input.cwd, laneRoot);
-    const fileTargetIndexes = input.receipt.args
-        .map((argument, index) => ({ argument, index }))
-        .filter(({ argument, index }) => index > 0 && argument !== '--' && !argument.startsWith('-'));
-    const replacementsByIndex = new Map<number, LintTargetReplacement>();
-    const seenOldTargets = new Set<string>();
-    const seenNewTargets = new Set<string>();
-
-    for (const replacement of input.replacements) {
-        assertRecoveryTargetShape(replacement.oldTarget, 'OLD');
-        assertRecoveryTargetShape(replacement.newTarget, 'NEW');
-        const oldPath = resolve(targetDirectory, replacement.oldTarget);
-        if (!containsPath(laneRoot, oldPath)) {
-            throw new Error(`--replace-lint-target OLD is outside the author lane: ${replacement.oldTarget}`);
-        }
-        if (seenOldTargets.has(oldPath)) {
-            throw new Error(`--replace-lint-target repeats OLD: ${replacement.oldTarget}`);
-        }
-        seenOldTargets.add(oldPath);
-
-        const recordedMatches = fileTargetIndexes.filter(({ argument }) => argument === replacement.oldTarget);
-        if (recordedMatches.length !== 1) {
-            throw new Error(
-                `--replace-lint-target OLD must match exactly one recorded lint file target: ${replacement.oldTarget}`
-            );
-        }
-        if (existsSync(oldPath)) {
-            throw new Error(`--replace-lint-target OLD still exists: ${replacement.oldTarget}`);
-        }
-
-        const oldExtension = extname(replacement.oldTarget);
-        const newExtension = extname(replacement.newTarget);
-        if (oldExtension === '' || oldExtension !== newExtension) {
-            throw new Error(
-                `--replace-lint-target requires the same source extension: ${replacement.oldTarget} -> ${replacement.newTarget}`
-            );
-        }
-
-        const newPath = resolve(targetDirectory, replacement.newTarget);
-        let canonicalNewPath: string;
-        try {
-            canonicalNewPath = realpathSync(newPath);
-        } catch {
-            throw new Error(`--replace-lint-target NEW must be an existing regular file: ${replacement.newTarget}`);
-        }
-        if (!containsPath(laneRoot, canonicalNewPath)) {
-            throw new Error(`--replace-lint-target NEW is outside the author lane: ${replacement.newTarget}`);
-        }
-        if (!statSync(canonicalNewPath).isFile()) {
-            throw new Error(`--replace-lint-target NEW must be an existing regular file: ${replacement.newTarget}`);
-        }
-        if (seenNewTargets.has(canonicalNewPath)) {
-            throw new Error(`--replace-lint-target NEW duplicates another replacement: ${replacement.newTarget}`);
-        }
-        const recordedMatch = recordedMatches[0];
-        if (recordedMatch === undefined) {
-            throw new Error(`--replace-lint-target OLD is not a recorded lint target: ${replacement.oldTarget}`);
-        }
-        seenNewTargets.add(canonicalNewPath);
-        replacementsByIndex.set(recordedMatch.index, replacement);
-    }
-
-    for (const { argument, index } of fileTargetIndexes) {
-        if (replacementsByIndex.has(index)) {
-            continue;
-        }
-        const retainedPath = canonicalPath(resolve(targetDirectory, argument), realpathSync);
-        if (seenNewTargets.has(retainedPath)) {
-            throw new Error(`--replace-lint-target NEW aliases retained lint target: ${argument}`);
-        }
-    }
-
-    return input.receipt.args.map((argument, index) => replacementsByIndex.get(index)?.newTarget ?? argument);
 }
 
 export function parseCliArgs(args: string[]): CliInput {
@@ -3351,20 +3189,31 @@ export async function main(
                 hasExplicitProof || observesRecordedE2eServer
                     ? createExplicitRecoveryProof(receipt, recoveryCwd, lane.worktreePath)
                     : undefined;
-            const recoveryCommand = hasExplicitProof ? input.command : receipt.command;
-            const recoveryArgs = hasExplicitProof
-                ? input.args
-                : resolveRecoveryLintArgs({
+            const recoveryTarget = hasExplicitProof
+                ? {
+                      command: input.command,
+                      args: input.args,
+                      translatedFromRawQualityOxlint: false,
+                  }
+                : resolveRecoveryLintCommand({
                       receipt,
                       replacements: input.lintTargetReplacements,
                       cwd: recoveryCwd,
                       laneRoot: lane.worktreePath,
                   });
+            const recoveryCommand = recoveryTarget.command;
+            const recoveryArgs = recoveryTarget.args;
+            const { translatedFromRawQualityOxlint } = recoveryTarget;
             const resolvedProfile: ResourceProfile = input.explicitProfile
                 ? input.profile
                 : ((receipt.profile as ResourceProfile) ?? input.profile);
             for (const replacement of input.lintTargetReplacements) {
                 log(`guard: recovery lint target '${replacement.oldTarget}' -> '${replacement.newTarget}'`);
+            }
+            if (translatedFromRawQualityOxlint) {
+                log(
+                    `guard: translating raw quality oxlint receipt to official baseline-aware '${recoveryCommand} ${recoveryArgs.join(' ')}'`
+                );
             }
             log(
                 `guard: executing recovery for lane ${lane.laneName} (${receipt.reason} at ${receipt.headSha.slice(0, 9)} during '${receipt.command} ${receipt.args.join(' ')}'${receipt.census === undefined ? '' : `; census: ${receipt.census}`})`
@@ -3398,20 +3247,25 @@ export async function main(
             // whether the run resolves or rejects.
             let result: GuardedCommandResult;
             let observationResult: RecoveryServerObservation | undefined;
+            const defaultRecoveryMaxRssBytes = resolveDefaultMaxRssBytes({
+                profile: resolvedProfile,
+                command: recoveryCommand,
+                args: recoveryArgs,
+            });
+            let recoveryMaxRssBytes = receipt.maxRssBytes;
+            if (input.maxRssBytes !== undefined) {
+                recoveryMaxRssBytes = input.maxRssBytes;
+            } else if (hasExplicitProof) {
+                recoveryMaxRssBytes = defaultRecoveryMaxRssBytes;
+            } else if (translatedFromRawQualityOxlint) {
+                recoveryMaxRssBytes = Math.max(receipt.maxRssBytes, defaultRecoveryMaxRssBytes);
+            }
             try {
                 result = await runCommand({
                     command: recoveryCommand,
                     args: recoveryArgs,
                     profile: resolvedProfile,
-                    maxRssBytes:
-                        input.maxRssBytes ??
-                        (!hasExplicitProof
-                            ? receipt.maxRssBytes
-                            : resolveDefaultMaxRssBytes({
-                                  profile: resolvedProfile,
-                                  command: recoveryCommand,
-                                  args: recoveryArgs,
-                              })),
+                    maxRssBytes: recoveryMaxRssBytes,
                     diskReserveBytes: input.diskReserveBytes,
                     showOutput: input.showOutput,
                     cwd: recoveryCwd,
@@ -3524,7 +3378,17 @@ export async function main(
                     existingReceipt.command === input.command &&
                     existingReceipt.args.length === input.args.length &&
                     existingReceipt.args.every((arg, index) => arg === input.args[index]);
-                if (matchesExisting && existingReceipt !== undefined) {
+                const dischargesExisting =
+                    matchesExisting ||
+                    (existingReceipt !== undefined &&
+                        doesBaselineAwareLintDischargeReceipt({
+                            receipt: existingReceipt,
+                            command: input.command,
+                            args: input.args,
+                            commandCwd,
+                            laneRoot: lane.worktreePath,
+                        }));
+                if (dischargesExisting && existingReceipt !== undefined) {
                     const cleared = clearGuardFailureReceiptIfUnchanged(
                         lane.primaryRoot,
                         lane.laneName,

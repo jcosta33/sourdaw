@@ -16,6 +16,7 @@ import {
     resizeHandle,
     scrollbarGutter,
     setColumnWidth,
+    setTrackListScrollbar,
 } from './helpers/trackListColumn';
 
 async function selectedTrackId(page: Page): Promise<string | null> {
@@ -76,7 +77,7 @@ async function dragRight(page: Page, from: { x: number; y: number }): Promise<vo
     await page.mouse.up();
 }
 
-// Headless Chromium hides scrollbars unless told otherwise, and the list's scrollbar is under test here.
+// The list's scrollbar is under test here, and `--hide-scrollbars` would hide the one `beforeEach` asks for.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 test.describe('the track column', () => {
@@ -84,6 +85,7 @@ test.describe('the track column', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await addTracks(page, 20);
+        await setTrackListScrollbar(page, 'shown');
     });
 
     test('leaves the list its scrollbar and still resizes from the edge', async ({ page }) => {

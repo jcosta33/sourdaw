@@ -6,7 +6,7 @@ import {
     getPluginById,
 } from '#/modules/Arrangement/useCases';
 import { isDrumDevice } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling, isLinearGainAutomationLane } from '#/modules/Automation/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { midiStore } from '#/modules/MIDI/stores';
@@ -52,6 +52,8 @@ export type {
     ProjectContextClip,
     ProjectContextDevice,
     ProjectContextDeviceParameter,
+    ProjectContextModulator,
+    ProjectContextModulatorMapping,
     ProjectContextSend,
     ProjectContextSection,
     ProjectContextSidechainRoute,
@@ -67,6 +69,7 @@ const contextCache: {
     track: unknown;
     adjustmentLayer: unknown;
     automation: unknown;
+    modulation: unknown;
     transport: unknown;
     workspace: unknown;
     selection: unknown;
@@ -80,6 +83,7 @@ const contextCache: {
     track: null,
     adjustmentLayer: null,
     automation: null,
+    modulation: null,
     transport: null,
     workspace: null,
     selection: null,
@@ -90,6 +94,28 @@ const contextCache: {
     glueEligibilitySignature: '',
     context: null,
 };
+
+type ContextCacheSnapshot = Omit<typeof contextCache, 'context'>;
+
+function matchesContextCache(snapshot: ContextCacheSnapshot): boolean {
+    if (contextCache.context === null) {
+        return false;
+    }
+    const keys = Object.keys(snapshot) as Array<keyof ContextCacheSnapshot>;
+    return keys.every((key) => contextCache[key] === snapshot[key]);
+}
+
+function projectModulators(modulationState: typeof modulationStore.value) {
+    return (modulationState?.modulators ?? []).map((modulator) => ({
+        id: modulator.id,
+        trackId: modulator.trackId,
+        mappings: modulator.mappings.map((mapping) => ({
+            targetTrackId: mapping.targetTrackId,
+            targetDeviceId: mapping.targetDeviceId,
+            targetParamId: mapping.targetParamId,
+        })),
+    }));
+}
 
 function readRecordingLeadIn(transportState: typeof transportStore.value) {
     return {
@@ -107,6 +133,7 @@ export function getProjectContext(): ProjectContext {
     const trackState = trackStore.value;
     const adjustmentLayerState = adjustmentLayerStore.value;
     const automationState = automationStore.value;
+    const modulationState = modulationStore.value;
     const transportState = transportStore.value;
     const workspaceState = workspaceStore.value;
     const selectionState = clipSelectionStore.value;
@@ -120,20 +147,22 @@ export function getProjectContext(): ProjectContext {
     const glueEligibleClipPairs = getGlueEligibleClipPairs();
     const glueEligibilitySignature = JSON.stringify(glueEligibleClipPairs);
 
-    if (
-        contextCache.context !== null &&
-        contextCache.track === trackState &&
-        contextCache.adjustmentLayer === adjustmentLayerState &&
-        contextCache.automation === automationState &&
-        contextCache.transport === transportState &&
-        contextCache.workspace === workspaceState &&
-        contextCache.selection === selectionState &&
-        contextCache.midi === midiState &&
-        contextCache.sidechain === sidechainState &&
-        contextCache.marker === markerState &&
-        contextCache.project === projectState &&
-        contextCache.glueEligibilitySignature === glueEligibilitySignature
-    ) {
+    const cacheSnapshot: ContextCacheSnapshot = {
+        track: trackState,
+        adjustmentLayer: adjustmentLayerState,
+        automation: automationState,
+        modulation: modulationState,
+        transport: transportState,
+        workspace: workspaceState,
+        selection: selectionState,
+        midi: midiState,
+        sidechain: sidechainState,
+        marker: markerState,
+        project: projectState,
+        glueEligibilitySignature,
+    };
+
+    if (contextCache.context !== null && matchesContextCache(cacheSnapshot)) {
         return contextCache.context;
     }
 
@@ -216,6 +245,7 @@ export function getProjectContext(): ProjectContext {
             targetParameterId: route.targetParameterId,
             gain: route.gain,
         })),
+        modulators: projectModulators(modulationState),
         sections: (markerState?.sections ?? []).map((section) => ({
             id: section.id,
             name: section.name,
@@ -241,6 +271,7 @@ export function getProjectContext(): ProjectContext {
             soloSafe: time.soloSafe,
             armed: time.armed,
             frozen: time.frozen,
+            followChordTrack: time.followChordTrack,
             gain: time.gain,
             gainDb: toLevelDb(time.gain),
             pan: time.pan,
@@ -317,6 +348,7 @@ export function getProjectContext(): ProjectContext {
     contextCache.track = trackState;
     contextCache.adjustmentLayer = adjustmentLayerState;
     contextCache.automation = automationState;
+    contextCache.modulation = modulationState;
     contextCache.transport = transportState;
     contextCache.workspace = workspaceState;
     contextCache.selection = selectionState;
