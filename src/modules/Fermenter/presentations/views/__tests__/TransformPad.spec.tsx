@@ -290,6 +290,34 @@ describe('TransformPad', () => {
             expect(applyMorphedPatchMock).toHaveBeenCalledTimes(1);
         });
 
+        it('adds each corner’s share to the pad’s description once a key has moved it', () => {
+            const pad = renderPad();
+            expect(pad).toHaveAccessibleDescription(
+                'From the top left, the corners are Init, Supersaw, Dark Drone, Acid Bass.'
+            );
+
+            press('X', 'End');
+
+            expect(pad).toHaveAccessibleDescription(
+                'From the top left, the corners are Init 0%, Supersaw 50%, Dark Drone 0%, Acid Bass 50%.'
+            );
+            expect(spoken(pad)).toBe('');
+        });
+
+        it('draws the corner names at 11px, over the dot’s halo and under the dot', () => {
+            const pad = renderPad();
+            press('X', 'End');
+
+            const halo = part(pad, '[data-pad-halo]');
+            const puck = part(pad, '[data-pad-puck]');
+            for (const name of NAMES) {
+                const label = corner(pad, name);
+                expect(label).toHaveClass('text-[11px]');
+                expect(halo.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+                expect(label.compareDocumentPosition(puck)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+            }
+        });
+
         it('leaves a key’s move to its slider, without a second announcement', () => {
             const pad = renderPad();
             press('X', 'ArrowRight');

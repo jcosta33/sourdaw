@@ -111,6 +111,7 @@ describe('Fermenter scene morph drag', () => {
 
     afterEach(() => {
         cleanup();
+        vi.restoreAllMocks();
         if (originalScrollIntoView) {
             Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
         } else {
@@ -171,6 +172,31 @@ describe('Fermenter scene morph drag', () => {
 
         expect(projectPatch().name).toBe('Transform');
         expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+    });
+
+    const PAGE_LEAVES = [
+        { leaving: 'the window loses focus', leave: () => fireEvent.blur(window) },
+        {
+            leaving: 'the page is hidden',
+            leave: () => {
+                vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                fireEvent(document, new Event('visibilitychange'));
+            },
+        },
+    ];
+
+    it.each(PAGE_LEAVES)('ends the drag and keeps what it reached when $leaving', async ({ leave }) => {
+        const { pad } = await dragToCorner();
+        const reached = cloneFermenterPatch(getFermenterState(DEVICE).patch);
+
+        leave();
+        expect(isDragGestureActive()).toBe(false);
+
+        fireEvent.pointerMove(pad, { clientX: 0, clientY: 200, pointerId: 1 });
+        fireEvent.pointerUp(pad, { clientX: 0, clientY: 200, pointerId: 1 });
+        fireEvent.lostPointerCapture(pad, { pointerId: 1 });
+
+        await expectPatch(reached);
     });
 
     it('puts the held patch back on Escape', async () => {

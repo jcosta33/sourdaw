@@ -1,6 +1,7 @@
 /**
  * The pointer's drag on a two-axis pad. A press on the dot takes hold of it where it stands; a press elsewhere
- * moves it there. Escape, a cancelled pointer, a lost capture and unmounting all end the drag as cancelled.
+ * moves it there. Escape, a cancelled pointer, a lost capture and unmounting all end the drag as cancelled. The
+ * window losing focus or the page being hidden ends it as released, keeping the place reached.
  */
 import { type PointerEvent, useRef } from 'react';
 
@@ -82,7 +83,7 @@ export function usePadDrag({
     onGestureEnd,
     onGestureCancel,
 }: PadDragOptions): PadDrag {
-    const drag = useHeldPadDrag(onGestureCancel);
+    const drag = useHeldPadDrag(onGestureCancel, onGestureEnd);
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
     const grabRef = useRef<Grab | null>(null);
 

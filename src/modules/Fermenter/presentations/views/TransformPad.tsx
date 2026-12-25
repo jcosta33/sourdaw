@@ -123,13 +123,15 @@ const Corner = ({ className, name, share, strongest }: CornerProps): ReactElemen
     </span>
 );
 
+/** Each corner's name with its share of the sound at a place, in the corners' order. */
+function namedShares(names: readonly string[], at: MorphPosition): string {
+    const weights = cornerWeights(at);
+    return names.map((name, index) => `${name} ${formatPercent(weights[index] ?? 0)}`).join(', ');
+}
+
 /** The shares said once a drag is released; nothing before one, or after a key, which its slider says. */
 function releasedSentence(names: readonly string[], released: MorphPosition | null): string {
-    if (released === null) {
-        return '';
-    }
-    const weights = cornerWeights(released);
-    return names.map((name, index) => `${name} ${formatPercent(weights[index] ?? 0)}`).join(', ');
+    return released === null ? '' : namedShares(names, released);
 }
 
 export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): ReactElement => {
@@ -143,6 +145,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
     const shares = position === null ? null : weights.map(formatPercent);
     const strongest = Math.max(...weights);
     const sentence = releasedSentence(names, morph.released);
+    const cornerList = position === null ? names.join(', ') : namedShares(names, position);
 
     const pointer = usePadDrag({
         xValue: at.x,
@@ -189,7 +192,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                 </PadArtwork>
                 <MorphSliders at={at} applied={position !== null} onSet={setByKey} />
                 <span id={descriptionId} hidden>
-                    {`From the top left, the corners are ${names.join(', ')}.`}
+                    {`From the top left, the corners are ${cornerList}.`}
                 </span>
                 <span className="sr-only" aria-live="polite" aria-atomic="true">
                     {pointer.heldSpoken ?? sentence}

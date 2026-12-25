@@ -102,8 +102,8 @@ describe('EffectsSection', () => {
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
-    describe('sub-tab navigation', () => {
-        it('renders the Dist tab content by default and exposes its knobs', () => {
+    describe('the effect chain', () => {
+        it('presses Distortion by default and shows its knobs', () => {
             renderSection();
             expect(chainKey('Distortion')).toHaveAttribute('aria-pressed', 'true');
             const knobs = screen.getAllByTestId('knob');
@@ -113,7 +113,7 @@ describe('EffectsSection', () => {
             expect(knobs.some((k) => k.dataset.paramid === 'distTone')).toBe(true);
         });
 
-        it('switches tabs and exposes only the active tab controls', () => {
+        it('shows only the chosen effect’s knobs after its chain key is pressed', () => {
             renderSection();
             // Dist is active → no comp knobs yet.
             expect(screen.queryAllByTestId('knob').some((k) => k.dataset.paramid === 'compRatio')).toBe(false);
@@ -230,7 +230,7 @@ describe('EffectsSection', () => {
         });
     });
 
-    describe('mod (chorus/phaser) tab', () => {
+    describe('chorus and phaser', () => {
         it('routes chorus and phaser knobs to onParam', () => {
             const onParam = vi.fn();
             renderSection({ onParam });
@@ -607,7 +607,7 @@ describe('EffectsSection', () => {
         });
     });
 
-    describe('master tab', () => {
+    describe('output', () => {
         it('formats the stereoWidth readout as Mono when below 1%', () => {
             renderSection({ stereoWidth: 0.005 });
             fireEvent.click(chainKey('Output'));
@@ -640,7 +640,7 @@ describe('EffectsSection', () => {
             expect(onParam).toHaveBeenLastCalledWith('masterGain', 0.9);
         });
 
-        it('renders the master tab without a rotaryKnob override (uses real RotaryKnob)', () => {
+        it('renders Output with the real RotaryKnob when no override is given', () => {
             // When no rotaryKnob override is given, the master tab renders two
             // knobs using the real RotaryKnob import. A typo in the tone
             // selection would still default to 'neutral' — we assert rendering
