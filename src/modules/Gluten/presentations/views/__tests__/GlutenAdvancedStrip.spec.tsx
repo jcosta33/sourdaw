@@ -354,12 +354,12 @@ describe('the Diode sentence', () => {
         const repoRoot = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
         const source = readFileSync(join(repoRoot, 'crates/daw-dsp/src/gluten/diode.rs'), 'utf8');
         const arms = /let release_ms = match self\.recovery \{([\s\S]*?)\};/u.exec(source)?.[1] ?? '';
-        const engineTimes = [...arms.matchAll(/^\s*\d+\s*=>\s*(\d+)(?:\.\d+)?,/gmu)].map((arm) => arm[1]);
+        const engineTimes = Array.from(arms.matchAll(/^\s*\d+\s*=>\s*(\d+)(?:\.\d+)?,/gmu), (arm) => arm[1]);
         expect(engineTimes).toHaveLength(5);
 
         renderAdvanced({ topology: DIODE });
 
-        const sentence = `Fixed release times: ${engineTimes.slice(0, 4).join(', ')} and ${engineTimes[4]} ms.`;
+        const sentence = `Fixed release times: ${engineTimes.slice(0, 4).join(', ')} and ${String(engineTimes[4])} ms.`;
         expect(screen.getByText(sentence)).toBeVisible();
     });
 });

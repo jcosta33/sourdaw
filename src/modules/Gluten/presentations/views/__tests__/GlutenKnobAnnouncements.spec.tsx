@@ -52,7 +52,11 @@ describe('a fine key step', () => {
         ['Even', 'xfmrK2', 0.1, 'Advanced', FET],
     ])('is heard twice running on %s', async (name, param, from, tab = 'Sidechain', topology = undefined) => {
         // The bell is raised, so that its frequency and width are live.
-        addGlutenDevice({ scEqGain: 3, [param]: from, ...(topology === undefined ? {} : { topology }) });
+        const parameterValues: Record<string, number> = { scEqGain: 3, [param]: from };
+        if (topology !== undefined) {
+            parameterValues.topology = topology;
+        }
+        addGlutenDevice(parameterValues);
         render(<GlutenPanel deviceId="a" />);
         fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: tab }));
         const knob = screen.getByRole('slider', { name });

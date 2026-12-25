@@ -32,7 +32,7 @@ const OVERSAMPLING_OPTIONS = OVERSAMPLING_FACTORS.map((factor) => ({ value: fact
 /** How finely the audio is worked, how far ahead the detector looks and each running type's own controls. */
 export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
     const stages = characterStagesFor(patch);
-    const headingIdPrefix = useId();
+    const headingBaseId = useId();
 
     return (
         <GlutenDividedRow>
@@ -81,13 +81,11 @@ export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; pat
                             // With one stage its controls need no heading.
                             const heading = stages.length > 1 ? `${role} — ${label}` : null;
 
-                            const headingId = `${headingIdPrefix}-${topology}`;
+                            const headingId = `${headingBaseId}-${topology}`;
+                            const groupName = heading === null ? { name: label } : { labelledBy: headingId };
 
                             return (
-                                <GlutenDividedGroup
-                                    key={topology}
-                                    {...(heading === null ? { name: label } : { labelledBy: headingId })}
-                                >
+                                <GlutenDividedGroup key={topology} {...groupName}>
                                     {heading === null ? null : (
                                         <div
                                             id={headingId}

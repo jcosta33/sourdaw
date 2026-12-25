@@ -85,6 +85,13 @@ function formatMilliseconds(value: number): string {
     return `${value.toFixed(0)} ms`;
 }
 
+function formatHertz(value: number): string {
+    if (value >= 1000) {
+        return `${(value / 1000).toFixed(1)} kHz`;
+    }
+    return `${value.toFixed(0)} Hz`;
+}
+
 export function formatValue(value: number, unit?: string): string {
     if (!unit) {
         return `${value.toFixed(2)}`;
@@ -124,10 +131,7 @@ export function formatValue(value: number, unit?: string): string {
     }
 
     if (unit === 'Hz') {
-        if (value >= 1000) {
-            return `${(value / 1000).toFixed(1)} kHz`;
-        }
-        return `${value.toFixed(0)} Hz`;
+        return formatHertz(value);
     }
 
     return `${value.toFixed(2)} ${unit}`;

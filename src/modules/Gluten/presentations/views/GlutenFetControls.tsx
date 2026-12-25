@@ -12,41 +12,11 @@ import { gateFor } from '../helpers/glutenPanelGates';
 
 import { GlutenKnob } from './GlutenKnob';
 
-/** The FET's drive in and out, its transformer and harmonics, and all four ratio buttons at once. */
-export const GlutenFetControls = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => (
+type FetControlsProps = { deviceId: string; patch: GlutenPatch };
+
+/** The transformer's drive and the two harmonics. */
+const FetHarmonicsKnobs = ({ deviceId, patch }: FetControlsProps): ReactElement => (
     <>
-        <GlutenKnobCell>
-            <GlutenKnob
-                deviceId={deviceId}
-                param={GLUTEN_PARAM_IDS.inputGain}
-                size="panel-sm"
-                name="Input"
-                value={patch.inputGain}
-                valueText={formatValue(patch.inputGain, 'dB')}
-                spokenText={formatSpokenStep(patch.inputGain, 0.05, 'dB')}
-                min={-12}
-                max={24}
-                step={0.5}
-                defaultValue={0}
-                gate={gateFor(patch, GLUTEN_PARAM_IDS.inputGain, 'Input')}
-            />
-        </GlutenKnobCell>
-        <GlutenKnobCell>
-            <GlutenKnob
-                deviceId={deviceId}
-                param={GLUTEN_PARAM_IDS.outputGain}
-                size="panel-sm"
-                name="Output"
-                value={patch.outputGain}
-                valueText={formatValue(patch.outputGain, 'dB')}
-                spokenText={formatSpokenStep(patch.outputGain, 0.05, 'dB')}
-                min={GAIN_TRIM_DB.min}
-                max={GAIN_TRIM_DB.max}
-                step={0.5}
-                defaultValue={0}
-                gate={gateFor(patch, GLUTEN_PARAM_IDS.outputGain, 'Output')}
-            />
-        </GlutenKnobCell>
         <GlutenKnobCell>
             <GlutenKnob
                 deviceId={deviceId}
@@ -95,6 +65,45 @@ export const GlutenFetControls = ({ deviceId, patch }: { deviceId: string; patch
                 gate={gateFor(patch, GLUTEN_PARAM_IDS.xfmrK2, 'Even')}
             />
         </GlutenKnobCell>
+    </>
+);
+
+/** The FET's drive in and out, its transformer and harmonics, and all four ratio buttons at once. */
+export const GlutenFetControls = ({ deviceId, patch }: FetControlsProps): ReactElement => (
+    <>
+        <GlutenKnobCell>
+            <GlutenKnob
+                deviceId={deviceId}
+                param={GLUTEN_PARAM_IDS.inputGain}
+                size="panel-sm"
+                name="Input"
+                value={patch.inputGain}
+                valueText={formatValue(patch.inputGain, 'dB')}
+                spokenText={formatSpokenStep(patch.inputGain, 0.05, 'dB')}
+                min={-12}
+                max={24}
+                step={0.5}
+                defaultValue={0}
+                gate={gateFor(patch, GLUTEN_PARAM_IDS.inputGain, 'Input')}
+            />
+        </GlutenKnobCell>
+        <GlutenKnobCell>
+            <GlutenKnob
+                deviceId={deviceId}
+                param={GLUTEN_PARAM_IDS.outputGain}
+                size="panel-sm"
+                name="Output"
+                value={patch.outputGain}
+                valueText={formatValue(patch.outputGain, 'dB')}
+                spokenText={formatSpokenStep(patch.outputGain, 0.05, 'dB')}
+                min={GAIN_TRIM_DB.min}
+                max={GAIN_TRIM_DB.max}
+                step={0.5}
+                defaultValue={0}
+                gate={gateFor(patch, GLUTEN_PARAM_IDS.outputGain, 'Output')}
+            />
+        </GlutenKnobCell>
+        <FetHarmonicsKnobs deviceId={deviceId} patch={patch} />
         <GlutenKeyPlace>
             <GlutenLampKey
                 label="All buttons"
