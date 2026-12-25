@@ -1,5 +1,6 @@
-import { render } from '@testing-library/react';
 import { type ReactElement, type ReactNode } from 'react';
+
+import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GlutenControlReason } from '../GlutenControlReason';
