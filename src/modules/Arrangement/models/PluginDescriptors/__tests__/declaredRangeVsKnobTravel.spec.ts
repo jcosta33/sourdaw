@@ -1546,7 +1546,7 @@ const KNOWN_RANGE_DISAGREEMENTS: readonly RangeDisagreement[] = [
         reason:
             'The **mirror** of #1474, not a repeat of it. #1474 found three ranges declared *narrower* than the knob, ' +
             'where a clamp against the declaration would truncate the sweep. This one is declared 250× *wider*: the ' +
-            'LFO Rate knob travels 0..20 Hz (`Fermenter/presentations/components/LfoSection.tsx:123`) while ' +
+            'LFO Rate knob travels 0..20 Hz (`Fermenter/presentations/components/LfoSection.tsx`) while ' +
             '`FERMENTER_DESCRIPTOR` declares 0..5000 (`FermenterDescriptor.ts`, `lfoRate`). Nothing truncates — the ' +
             'defect points the other way. An automation lane drawn on LFO Rate offers a curve up to 5000, the lane ' +
             'picker scales its editor to that span, and 99.6% of the drawable range is travel the panel never ' +
@@ -2533,10 +2533,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             'native-scoring': ['a4_hz', 'mute', 'tone'],
             // Fermenter is the largest gap by far, and the reason is a single
             // shape rather than 48 unrelated omissions: several sections drive
-            // knobs from a config array — `{ label: 'A', key: 'Attack',
-            // min: 0.001, max: 5 }` mapped over at `EnvelopeSection.tsx:101-114`
-            // — and compose the id at runtime as `${activeEnv}${key}` (`:60`), so
-            // the id `ampAttack` exists in no literal the scanner can read.
+            // knobs from a config array — the stages mapped over in
+            // `EnvelopeKnobs.tsx` — and take the id at runtime from a key table,
+            // so the id `ampAttack` exists in no literal the scanner can read.
             // Travel IS derivable there; the binding is not. Making these
             // comparable means either binding the config rows to full ids in the
             // panel, or driving the panel under jsdom and reading `aria-valuemin`

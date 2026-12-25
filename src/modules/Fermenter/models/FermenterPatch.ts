@@ -617,8 +617,26 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     // LFO
     { id: 'lfoRate', label: 'LFO Rate', min: 0, max: 5000, default: 0, unit: 'Hz', group: 'lfo' },
     { id: 'lfoShape', label: 'LFO Shape', min: 0, max: 3, default: 0, unit: '', step: 1, group: 'lfo' },
-    { id: 'lfoPitchAmount', label: 'LFO → Pitch', min: -1, max: 1, default: 0, unit: '', group: 'lfo' },
-    { id: 'lfoFilterAmount', label: 'LFO → Filter', min: -1, max: 1, default: 0, unit: '', group: 'lfo' },
+    {
+        id: 'lfoPitchAmount',
+        label: 'LFO → Pitch',
+        min: -1,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'lfo',
+        shownAs: 'percent',
+    },
+    {
+        id: 'lfoFilterAmount',
+        label: 'LFO → Filter',
+        min: -1,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'lfo',
+        shownAs: 'percent',
+    },
 
     // MSEG
     {
