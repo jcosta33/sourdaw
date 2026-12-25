@@ -1987,6 +1987,30 @@ describe('section references beside a section whose name the other contains', ()
                     prompt: 'rename the section Chorus from beat 16 to beat 32 to U.S.A.',
                     newName: 'U',
                 },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to ""',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "   "',
+                    newName: '',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as Songs For You',
+                    newName: 'Songs',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to St. Louis.',
+                    newName: 'St',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, please',
+                    newName: 'Hook',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook when ready',
+                    newName: 'Hook',
+                },
             ])('refuses "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
                 const call = rename('Chorus', newName);
                 expect(groundSectionCall(call, prompt, [CHORUS, VERSE], extraTracks)).toEqual(
@@ -2029,6 +2053,27 @@ describe('section references beside a section whose name the other contains', ()
                 {
                     prompt: 'rename the section Chorus from beat 16 to beat 32 to Chorus v2.1',
                     newName: 'Chorus v2.1',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"!',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to "Songs For You"?',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 as "Songs For You"',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to “Songs For You”',
+                    newName: 'Songs For You',
+                },
+                {
+                    prompt: 'rename the section Chorus from beat 16 to beat 32 to Hook, and then mute Drums',
+                    newName: 'Hook',
+                    extraTracks: [drums],
                 },
             ])('grounds "$prompt" as "$newName"', ({ prompt, newName, extraTracks = [] }) => {
                 const call = rename('Chorus', newName);
