@@ -2,6 +2,8 @@ import { canonicalJson } from '#/utils/canonicalDigest';
 
 import { type BranchRecord, type BranchStoreState } from '../stores/branchStore';
 
+import { type BranchSessionRecord } from './branchStateEnvelopeStorage';
+
 function indexByBranchId(branches: readonly BranchRecord[]): Map<string, BranchRecord> {
     return new Map(branches.map((branch) => [branch.branchId, branch]));
 }
@@ -10,14 +12,12 @@ function resolveExistingBackupBranch({
     backupBranch,
     prevBranch,
     nextBranch,
-    activeBranchChanged,
-    previousActiveBranchId,
+    leavingActiveBranch,
 }: {
     backupBranch: BranchRecord;
     prevBranch: BranchRecord | undefined;
     nextBranch: BranchRecord;
-    activeBranchChanged: boolean;
-    previousActiveBranchId: string;
+    leavingActiveBranch: boolean;
 }): BranchRecord {
     if (prevBranch === undefined || canonicalJson(prevBranch) !== canonicalJson(nextBranch)) {
         return nextBranch;
@@ -27,11 +27,7 @@ function resolveExistingBackupBranch({
     // `root` (for example Main already had `rootDocId: 'branch_main'` while
     // `backup` still recorded `'root'`), switching away preserves the durable
     // snapshot slot without changing `previous` -> `next`.
-    if (
-        activeBranchChanged &&
-        backupBranch.branchId === previousActiveBranchId &&
-        nextBranch.rootDocId !== backupBranch.rootDocId
-    ) {
+    if (leavingActiveBranch && nextBranch.rootDocId !== backupBranch.rootDocId) {
         return { ...backupBranch, rootDocId: nextBranch.rootDocId };
     }
 
@@ -63,13 +59,16 @@ export function applyLocalCommitToSessionBackup({
     for (const branch of backup.branches) {
         const nextBranch = nextById.get(branch.branchId);
         if (nextBranch !== undefined) {
+            const leavingActiveBranch =
+                activeBranchChanged &&
+                (branch.branchId === previous.activeBranchId || branch.branchId === backup.activeBranchId) &&
+                next.activeBranchId !== branch.branchId;
             nextBackupBranches.push(
                 resolveExistingBackupBranch({
                     backupBranch: branch,
                     prevBranch: prevById.get(branch.branchId),
                     nextBranch,
-                    activeBranchChanged,
-                    previousActiveBranchId: previous.activeBranchId,
+                    leavingActiveBranch,
                 })
             );
             continue;
@@ -106,5 +105,31 @@ export function applyLocalCommitToSessionBackup({
     return {
         branches: nextBackupBranches,
         activeBranchId,
+    };
+}
+
+/**
+ * Return the updated session record for an own-session local commit, or `null`
+ * when no session is active.
+ */
+export function reconcileSessionForLocalCommit({
+    session,
+    previous,
+    next,
+}: {
+    session: BranchSessionRecord | null;
+    previous: BranchStoreState;
+    next: BranchStoreState;
+}): BranchSessionRecord | null {
+    if (session === null) {
+        return null;
+    }
+    return {
+        ...session,
+        backup: applyLocalCommitToSessionBackup({
+            backup: session.backup,
+            previous,
+            next,
+        }),
     };
 }

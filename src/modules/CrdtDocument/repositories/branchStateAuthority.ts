@@ -8,7 +8,6 @@ import {
     type BranchStoreState,
 } from '../stores/branchStore';
 
-import { applyLocalCommitToSessionBackup } from './applyLocalCommitToSessionBackup';
 import { getResetSettlement } from './branchReset/getResetSettlement';
 import { isSameResetRecord } from './branchReset/isSameResetRecord';
 import { isSameResetSide } from './branchReset/isSameResetSide';
@@ -19,6 +18,7 @@ import {
     type BranchStateEnvelope,
 } from './branchStateEnvelopeStorage';
 import { commitDetachedBranchRegistration } from './commitDetachedBranchRegistration';
+import { decideBranchStateCommit } from './decideBranchStateCommit';
 import { loadPersistenceSnapshotFromIdb } from './crdtPersistence/loadPersistenceSnapshotFromIdb';
 import {
     EMPTY_PERSISTENCE_AUTHORITY,
@@ -259,43 +259,6 @@ async function transact<TRefusal extends BranchStateRefusal>(
 /** A live collaboration session other than this instance's own holds the list. */
 function isForeignSession(session: BranchStateEnvelope['session']): boolean {
     return session !== null && session.owner !== ownSession?.owner;
-}
-
-function decideCommit(
-    envelope: BranchStateEnvelope,
-    expectedRevision: number,
-    next: BranchStoreState
-): BranchStateDecision<'conflict' | 'session-active' | 'reset-pending'> {
-    if (envelope.reset !== null) {
-        // A reset in progress owns the envelope: the list it publishes is
-        // decided by whether its replacement bundle commits, and an ordinary
-        // write landing in between would be rolled back or finalized away
-        // without its author ever learning that it was.
-        return { kind: 'refuse', reason: 'reset-pending' };
-    }
-    if (envelope.revision !== expectedRevision) {
-        return { kind: 'refuse', reason: 'conflict' };
-    }
-
-    // Another instance's collaboration session owns the envelope. A live
-    // session keeps ownership until it ends; an abandoned session's backup is
-    // restored at boot once its lifetime lock is free, never overwritten by a
-    // local commit.
-    if (isForeignSession(envelope.session)) {
-        return { kind: 'refuse', reason: 'session-active' };
-    }
-    const nextSession =
-        envelope.session === null
-            ? null
-            : {
-                  ...envelope.session,
-                  backup: applyLocalCommitToSessionBackup({
-                      backup: envelope.session.backup,
-                      previous: envelope.current,
-                      next,
-                  }),
-              };
-    return { kind: 'write', next: advance(envelope, { current: next, session: nextSession }) };
 }
 
 /**
@@ -896,7 +859,7 @@ export const branchStateAuthority = {
     }): Promise<BranchStateCommitResult<'conflict' | 'session-active' | 'reset-pending'>> {
         await branchStateAuthority.settleBoot();
         return transact<'conflict' | 'session-active' | 'reset-pending'>(
-            (envelope) => decideCommit(envelope, expectedRevision, next),
+            (envelope) => decideBranchStateCommit({ envelope, expectedRevision, next, isForeignSession, advance }),
             projectionScope
         );
     },

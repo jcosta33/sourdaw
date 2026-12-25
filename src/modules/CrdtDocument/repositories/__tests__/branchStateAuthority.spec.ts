@@ -794,6 +794,43 @@ describe('branchStateAuthority', () => {
             expect(readStoredEnvelope()?.current).toEqual(local);
         });
 
+        it('updates Main rootDocId in backup when a peer projection had already switched activeBranchId off Main', async () => {
+            const peerBranch = forkedBranch('peer-branch', 'PeerBranch');
+            const idea = forkedBranch('idea', 'Idea');
+            const localMain = {
+                ...branchList().branches[0]!,
+                name: 'Local Main',
+                note: 'local note',
+                rootDocId: 'root',
+            };
+            const instance = await bootAt(5, { branches: [localMain], activeBranchId: 'main' });
+            const handle = await beginOwnSession(instance);
+
+            const peerMain = { ...localMain, name: 'Peer Main', note: 'peer note', rootDocId: 'branch_main' };
+            await expect(
+                instance.authority.projectSession(handle, {
+                    branches: [peerMain, peerBranch],
+                    activeBranchId: peerBranch.branchId,
+                })
+            ).resolves.toEqual({ status: 'committed', revision: 7 });
+
+            await expect(
+                instance.authority.commit({
+                    expectedRevision: 7,
+                    next: {
+                        branches: [peerMain, peerBranch, idea],
+                        activeBranchId: idea.branchId,
+                    },
+                })
+            ).resolves.toEqual({ status: 'committed', revision: 8 });
+
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual({
+                branches: [{ ...localMain, rootDocId: 'branch_main' }, idea],
+                activeBranchId: idea.branchId,
+            });
+        });
+
         it('persists a detached recovery branch into session backup so it survives endSession', async () => {
             const local = branchList(feature);
             const instance = await bootAt(5, local);
@@ -809,6 +846,29 @@ describe('branchStateAuthority', () => {
                 status: 'committed',
                 revision: 7,
             });
+
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual(branchList(feature, recovered));
+        });
+
+        it('appends a detached recovery branch to backup without duplicating it when already projected in current', async () => {
+            const local = branchList(feature);
+            const instance = await bootAt(5, local);
+            const handle = await beginOwnSession(instance);
+            const recovered = forkedBranch('recovered-in-current', 'Recovered');
+
+            await expect(instance.authority.projectSession(handle, branchList(feature, recovered))).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+
+            await expect(instance.authority.registerDetachedBranch(recovered)).resolves.toEqual({
+                status: 'committed',
+                revision: 8,
+            });
+            expect(
+                readStoredEnvelope()?.current.branches.filter((b) => b.branchId === recovered.branchId)
+            ).toHaveLength(1);
 
             await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
             expect(readStoredEnvelope()?.current).toEqual(branchList(feature, recovered));
