@@ -2769,9 +2769,23 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterPostInstallWithdraw: true });
     });
 
-    it.each(['withdrawn', 'failed'] as const)(
+    it.each<[string, (page: Page) => Promise<void>]>([
+        [
+            'withdrawn',
+            async (tabA) => {
+                await expect(tabA.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
+            },
+        ],
+        [
+            'failed',
+            async (tabA) => {
+                await tabA.failNextRead();
+                await expect(tabA.loadCrdtProject()).rejects.toThrow('Storage read failed');
+            },
+        ],
+    ])(
         'preserves detached recovery target across a %s load without duplicating recovery branches',
-        async (mode) => {
+        async (_mode, runUncommittedLoad) => {
             const manager = createControlledLockManager();
             const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
             const tabB = await reloadPage({ locks: manager.locks });
@@ -2782,12 +2796,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
             await tabA.persistCrdtProject();
             expect(tabA.isDetachedFromDurableRoot()).toBe(true);
 
-            if (mode === 'withdrawn') {
-                await expect(tabA.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
-            } else {
-                await tabA.failNextRead();
-                await expect(tabA.loadCrdtProject()).rejects.toThrow('Storage read failed');
-            }
+            await runUncommittedLoad(tabA);
 
             expect(tabA.isDetachedFromDurableRoot()).toBe(true);
             expect(tabA.heldRootLineage()).toBe(featureId);
@@ -2808,9 +2817,23 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         }
     );
 
-    it.each(['withdrawn', 'failed'] as const)(
+    it.each<[string, (page: Page) => Promise<void>]>([
+        [
+            'withdrawn',
+            async (page) => {
+                await expect(page.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
+            },
+        ],
+        [
+            'failed',
+            async (page) => {
+                await page.failNextRead();
+                await expect(page.loadCrdtProject()).rejects.toThrow('Storage read failed');
+            },
+        ],
+    ])(
         'preserves pending root lineage relabel across a %s load until storage recovers',
-        async (mode) => {
+        async (_mode, runUncommittedLoad) => {
             await crashBetweenListAndRoot();
             const page = await openPage();
             const allowWrites = await page.blockAllWrites();
@@ -2819,12 +2842,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
             expect(page.hasPendingRootLineage()).toBe(true);
             expect(page.heldRootLineage()).toBe(recoveredId);
 
-            if (mode === 'withdrawn') {
-                await expect(page.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
-            } else {
-                await page.failNextRead();
-                await expect(page.loadCrdtProject()).rejects.toThrow('Storage read failed');
-            }
+            await runUncommittedLoad(page);
 
             expect(page.hasPendingRootLineage()).toBe(true);
             expect(page.heldRootLineage()).toBe(recoveredId);

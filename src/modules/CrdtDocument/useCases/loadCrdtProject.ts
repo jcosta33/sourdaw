@@ -207,10 +207,12 @@ function readOverListInMemory(
     canCommit: () => boolean,
     adoptInstalledSnapshot: AdoptInstalledSnapshot
 ): ReadProject {
-    return (conflicted) =>
-        conflicted
-            ? installStoredProject(conflicted, canCommit, adoptInstalledSnapshot)
-            : Promise.resolve<InstalledProject>(installed);
+    return (conflicted) => {
+        if (conflicted) {
+            return installStoredProject(conflicted, canCommit, adoptInstalledSnapshot);
+        }
+        return Promise.resolve<InstalledProject>(installed);
+    };
 }
 
 /**
