@@ -290,4 +290,13 @@ describe('NotificationToast', () => {
         expect(screen.getByRole('listitem', { name: /Second message/ })).toBeInTheDocument();
         expect(screen.queryByRole('listitem', { name: /First message/ })).not.toBeInTheDocument();
     });
+
+    it('names the severity select as the control of its label', async () => {
+        await showNotice();
+        fireEvent.click(screen.getByRole('button', { name: /Notification history/ }));
+
+        const select = screen.getByRole('combobox', { name: 'Filter notifications by severity' });
+        expect(select.id).not.toBe('');
+        expect(screen.getByText('Severity')).toHaveAttribute('for', select.id);
+    });
 });

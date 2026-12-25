@@ -1733,10 +1733,13 @@ describe('bounceTrack async authority and source guards', () => {
         await execution?.afterCommit?.();
         flushAutomergeStorageWrites();
 
+        const renderedTrack = vi.mocked(renderTrackOffline).mock.calls[1]?.[0];
+        expect(renderedTrack?.gain).toBe(0.8);
+
         const after = rawTracks();
         expect(after[0]?.clips[0]?.id).not.toBe('peer-clip');
         expect(after[1]?.clips[0]?.id).not.toBe('source');
-        expect(after[1]?.gain).toBe(0.8);
+        expect(after[1]?.gain).toBe(1);
     });
 
     it('still refuses bounceInPlace at actionIndex > 0 when an external CRDT edit mutates the source during render', async () => {
@@ -1831,6 +1834,75 @@ describe('bounceTrack async authority and source guards', () => {
         expect(rawTracks()).toEqual(afterTracks);
         expect(takeLaneStore.value?.lanes).toEqual([]);
         expect(getCrdtDoc<{ takeLanes?: { lanes: unknown[] } }>('root')?.takeLanes?.lanes).toEqual([]);
+    });
+
+    it('commits mixer state on consolidateAllTracks and restores/re-applies it in stores and CRDT root via Undo/Redo (#9013)', async () => {
+        const currentTracks = trackStore.value!;
+        trackStore.set({
+            ...currentTracks,
+            tracks: updateFixtureTrack(currentTracks.tracks, 'track-1', (track) => ({
+                ...track,
+                gain: 0.6,
+                pan: -25,
+            })),
+        });
+        const gainLane = {
+            ...createAutomationLane('track-1', 'gain', 'Gain'),
+            points: [{ beat: 0, value: 0.4, curve: 'linear' as const, tension: 0 }],
+        };
+        const panLane = {
+            ...createAutomationLane('track-1', 'pan', 'Pan'),
+            points: [{ beat: 0, value: -15, curve: 'linear' as const, tension: 0 }],
+        };
+        const deviceLane = {
+            ...createAutomationLane('track-1', 'drive', 'Drive'),
+            points: [{ beat: 0, value: 0.7, curve: 'linear' as const, tension: 0 }],
+        };
+        const peerGainLane = {
+            ...createAutomationLane('peer', 'gain', 'Peer Gain'),
+            points: [{ beat: 0, value: 0.8, curve: 'linear' as const, tension: 0 }],
+        };
+        const seededLanes = [gainLane, panLane, deviceLane, peerGainLane];
+        const survivingLanes = [deviceLane, peerGainLane];
+        automationStore.set({ lanes: seededLanes });
+        flushAutomergeStorageWrites();
+
+        const beforeTracks = rawTracks();
+        const rawAutomationLanes = () =>
+            structuredClone(getCrdtDoc<{ automation?: { lanes: unknown[] } }>('root')?.automation?.lanes ?? []);
+
+        vi.mocked(renderTrackOffline).mockResolvedValueOnce(pcmBuffer());
+        await executeAppAction({ type: 'consolidateAllTracks', payload: undefined });
+        flushAutomergeStorageWrites();
+
+        const afterTracks = rawTracks();
+        expect(afterTracks[1]?.clips[0]?.id).not.toBe('source');
+        expect(afterTracks[1]?.gain).toBe(1);
+        expect(afterTracks[1]?.pan).toBe(0);
+        expect(trackStore.value?.tracks[1]?.gain).toBe(1);
+        expect(trackStore.value?.tracks[1]?.pan).toBe(0);
+        expect(automationStore.value?.lanes).toEqual(survivingLanes);
+        expect(rawAutomationLanes()).toEqual(survivingLanes);
+
+        await undo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(beforeTracks);
+        expect(trackStore.value?.tracks[1]?.gain).toBe(0.6);
+        expect(trackStore.value?.tracks[1]?.pan).toBe(-25);
+        expect(trackStore.value?.tracks[1]?.clips).toEqual(beforeTracks[1]?.clips);
+        const sortLanesById = <T extends { id: string }>(lanes: readonly T[]): T[] =>
+            [...lanes].sort((left, right) => left.id.localeCompare(right.id));
+        const expectedAllLanes = sortLanesById(seededLanes);
+        expect(sortLanesById(automationStore.value?.lanes ?? [])).toEqual(expectedAllLanes);
+        expect(sortLanesById(rawAutomationLanes() as Array<{ id: string }>)).toEqual(expectedAllLanes);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(rawTracks()).toEqual(afterTracks);
+        expect(trackStore.value?.tracks[1]?.gain).toBe(1);
+        expect(trackStore.value?.tracks[1]?.pan).toBe(0);
+        expect(automationStore.value?.lanes).toEqual(survivingLanes);
+        expect(rawAutomationLanes()).toEqual(survivingLanes);
     });
 
     it('preserves unseen orphan comp region via takeLaneCrdtEntityIdentity when consolidateAllTracks retires one take', async () => {
