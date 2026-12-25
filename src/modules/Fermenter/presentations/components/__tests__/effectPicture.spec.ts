@@ -22,25 +22,32 @@ describe('the effect pictures', () => {
 
     // The engine skips a mix of 0.001 and runs one of 0.0011.
     it.each([
-        ['distortion', 'distMix', { distDrive: 8 }, 'Distortion curve, off'],
-        ['compressor', 'compMix', { compThreshold: -20, compRatio: 4 }, 'Compressor curve, off'],
-        ['delay', 'delayMix', { delayTime: 500, delayFeedback: 0.5 }, 'Delay repeats, off'],
-        ['chorus', 'chorusMix', { chorusRate: 2, chorusDepth: 0.8 }, 'Chorus sweep, off'],
-        ['phaser', 'phaserMix', { phaserDepth: 0.8 }, 'Phaser response at mid-sweep, off'],
+        ['distortion', 'distMix', 1, { distDrive: 8 }, 'Distortion curve, off'],
+        ['compressor', 'compMix', 1, { compThreshold: -20, compRatio: 4 }, 'Compressor curve, off'],
+        ['delay', 'delayMix', 1, { delayTime: 500, delayFeedback: 0.5 }, 'Delay repeats, off'],
+        ['chorus', 'chorusMix', 1, { chorusRate: 2, chorusDepth: 0.8 }, 'Chorus sweep, off'],
+        ['phaser', 'phaserMix', 0.5, { phaserDepth: 0.8 }, 'Phaser response at mid-sweep, off'],
     ] as const)(
-        'draws %s quietly as at full mix while the engine skips it, and calls it off',
-        (effect, mixKey, knobs, offName) => {
+        'draws %s quietly while the engine skips it, as at a %s of %s, and calls it off',
+        (effect, mixKey, drawnMix, knobs, offName) => {
             const off = picture(effect, { ...knobs, [mixKey]: 0.001 });
-            const full = shapes(effect, { ...knobs, [mixKey]: 1 });
+            const on = shapes(effect, { ...knobs, [mixKey]: drawnMix });
 
-            expect(off.shapes).toEqual({ ...full, quiet: true });
+            expect(off.shapes).toEqual({ ...on, quiet: true });
             expect(off.name).toBe(offName);
             expect(off.words).toEqual([{ text: 'Off', accent: false }]);
 
-            expect(full.quiet).toBe(false);
+            expect(on.quiet).toBe(false);
             expect(shapes(effect, { ...knobs, [mixKey]: 0.0011 }).quiet).toBe(false);
         }
     );
+
+    it('shows the phaser’s notches while it is off', () => {
+        const [line] = shapes('phaser', { phaserDepth: 0.8, phaserMix: 0 }).lines;
+
+        // The picture's foot is -36 dB and its top 6 dB: a notch reaches below -20 dB.
+        expect(Math.min(...line!.points.map((point) => point.y))).toBeLessThan((-20 + 36) / 42);
+    });
 
     it('turns the voice curve quiet at the drive the engine skips', () => {
         expect(shapes('voice', { voiceDrive: 0.001 }).quiet).toBe(true);

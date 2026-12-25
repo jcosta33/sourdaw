@@ -10,6 +10,9 @@ import {
 
 function recordingContext() {
     const strokes: string[] = [];
+    /** Whether each stroke was dashed, in the order drawn. */
+    const dashes: boolean[] = [];
+    let dash: number[] = [];
     const context = {
         setTransform: vi.fn(),
         clearRect: vi.fn(),
@@ -22,13 +25,19 @@ function recordingContext() {
         lineTo: vi.fn(),
         arc: vi.fn(),
         fill: vi.fn(),
-        stroke: vi.fn(() => strokes.push(String(context.strokeStyle))),
+        stroke: vi.fn(() => {
+            strokes.push(String(context.strokeStyle));
+            dashes.push(dash.length > 0);
+        }),
         fillStyle: '',
         strokeStyle: '',
         lineWidth: 0,
         lineJoin: 'miter',
+        setLineDash: vi.fn((segments: number[]) => {
+            dash = segments;
+        }),
     } satisfies EffectPictureContext;
-    return { context, strokes };
+    return { context, strokes, dashes };
 }
 
 const FRAME: EffectFrame = {
@@ -89,6 +98,19 @@ describe('drawEffectPicture', () => {
         drawEffectPicture(context, SHAPES, FRAME);
 
         expect(context.fillStyle).toBe('accent');
+    });
+
+    // Grid, the second side, the first side, the pulses.
+    it.each([
+        [true, [false, true, false, false]],
+        [false, [false, false, false, false]],
+    ])('dashes the second side’s line only in a quiet picture (quiet %s)', (quiet, expected) => {
+        const { context, dashes } = recordingContext();
+        const [first, second] = SHAPES.lines;
+
+        drawEffectPicture(context, { ...SHAPES, quiet, lines: [{ ...first!, secondSide: true }, second!] }, FRAME);
+
+        expect(dashes).toEqual(expected);
     });
 
     it('keeps a pulse at the edge whole on the picture', () => {

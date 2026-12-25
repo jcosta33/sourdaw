@@ -1,7 +1,7 @@
 /**
  * What each effect's picture shows for the values as they are set: its shapes, its words and its axis. An effect
- * with a mix that is off is still drawn as its other knobs set it, at full mix and quietly, so that they can be
- * set by eye; its name and words go on saying it is off. Reverb, EQ and Output have no picture here.
+ * with a mix that is off is still drawn as its other knobs set it, quietly and at a mix that shows them, so that
+ * they can be set by eye; its name and words go on saying it is off. Reverb, EQ and Output have no picture here.
  */
 import {
     fermenterEffectState,
@@ -47,6 +47,24 @@ export type EffectPicture = {
 
 export function isPicturedEffect(effect: FermenterEffect): effect is PicturedEffect {
     return effect !== 'reverb' && effect !== 'eq' && effect !== 'output';
+}
+
+/**
+ * What an effect that is off is drawn at. The phaser's notches are deepest at a mix of 0.5: at 1 only its
+ * all-pass stages are heard, which leave a flat line.
+ */
+const OFF_DRAWN_MIX = {
+    voice: {},
+    distortion: { distMix: 1 },
+    compressor: { compMix: 1 },
+    delay: { delayMix: 1 },
+    chorus: { chorusMix: 1 },
+    phaser: { phaserMix: 0.5 },
+} satisfies Record<PicturedEffect, Partial<FermenterEffectValues>>;
+
+/** The values an effect's picture and its hit area are laid out from. */
+export function drawnEffectValues(effect: PicturedEffect, values: FermenterEffectValues): FermenterEffectValues {
+    return fermenterEffectState(effect, values).on ? values : { ...values, ...OFF_DRAWN_MIX[effect] };
 }
 
 /** A transfer curve's picture runs from -1 to 1 across and from -1.5 to 1.5 up. */
@@ -101,7 +119,7 @@ function voicePicture(values: FermenterEffectValues): EffectPicture {
 function distortionPicture(values: FermenterEffectValues): EffectPicture {
     const on = fermenterEffectState('distortion', values).on;
     const settings = `drive ${formatTenth(values.distDrive)}, mix ${formatPercent(values.distMix)}`;
-    const drawn = on ? values : { ...values, distMix: 1 };
+    const drawn = drawnEffectValues('distortion', values);
 
     return {
         shapes: curveShapes((input) => distortionOutput(input, drawn), !on),
@@ -115,7 +133,7 @@ const compressorShare = (db: number): number => (db + COMPRESSOR_RANGE_DB) / COM
 
 function compressorPicture(values: FermenterEffectValues): EffectPicture {
     const on = fermenterEffectState('compressor', values).on;
-    const drawn = on ? values : { ...values, compMix: 1 };
+    const drawn = drawnEffectValues('compressor', values);
     const point = (db: number): PicturePoint => ({
         x: compressorShare(db),
         y: compressorShare(compressorLevelDb(db, drawn)),
@@ -155,7 +173,7 @@ function compressorPicture(values: FermenterEffectValues): EffectPicture {
 function delayPicture(values: FermenterEffectValues): EffectPicture {
     const on = fermenterEffectState('delay', values).on;
     const settings = `time ${formatDuration(values.delayTime)}, feedback ${formatPercent(values.delayFeedback)}`;
-    const drawn = on ? values : { ...values, delayMix: 1 };
+    const drawn = drawnEffectValues('delay', values);
 
     return {
         shapes: {
@@ -177,7 +195,7 @@ function delayPicture(values: FermenterEffectValues): EffectPicture {
 
 function chorusPicture(values: FermenterEffectValues): EffectPicture {
     const on = fermenterEffectState('chorus', values).on;
-    const drawn = on ? values : { ...values, chorusMix: 1 };
+    const drawn = drawnEffectValues('chorus', values);
     const sweep = (side: 'left' | 'right'): PicturePoint[] =>
         span(200).map((share) => ({
             x: share,
@@ -194,7 +212,7 @@ function chorusPicture(values: FermenterEffectValues): EffectPicture {
             quiet: !on,
             grid: { across: [0.5], up: [5 / CHORUS_TOP_MS, 10 / CHORUS_TOP_MS, 15 / CHORUS_TOP_MS] },
             lines: [
-                { points: sweep('right'), reference: true },
+                { points: sweep('right'), reference: true, secondSide: true },
                 { points: sweep('left'), reference: false },
             ],
             pulses: [],
@@ -212,7 +230,7 @@ const phaserShare = (db: number): number => (db - PHASER_FOOT_DB) / (PHASER_TOP_
 
 function phaserPicture(values: FermenterEffectValues): EffectPicture {
     const on = fermenterEffectState('phaser', values).on;
-    const drawn = on ? values : { ...values, phaserMix: 1 };
+    const drawn = drawnEffectValues('phaser', values);
     const points = span(320).map((share) => ({
         x: share,
         y: phaserShare(phaserLevelDb(filterAxisFrequency(share), drawn)),

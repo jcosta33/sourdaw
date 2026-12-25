@@ -1,13 +1,18 @@
 /**
  * What a drag on an effect's picture sets, always counted from the value held at the press. Distortion: up and
  * down is the drive, its whole range over the plot's height. Compressor: up and down is the threshold, on the
- * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down. Every one
- * of them also has a knob, which is the keyboard's way.
+ * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down, near the
+ * height the first repeat is drawn to. Every one of them also has a knob, which is the keyboard's way.
  */
 import { type RefObject } from 'react';
 
 import { type FermenterEffectValues } from '../../models/FermenterEffectChain';
-import { COMPRESSOR_RANGE_DB, DELAY_SPAN_MS, type PicturedEffect } from '../components/effectPicture';
+import {
+    COMPRESSOR_RANGE_DB,
+    DELAY_SPAN_MS,
+    drawnEffectValues,
+    type PicturedEffect,
+} from '../components/effectPicture';
 import { effectPlot, type EffectPlot } from '../renderers/drawEffectPicture';
 
 import { type ReadPatchValue } from './readPatchValue';
@@ -38,7 +43,7 @@ function moved(held: number, by: number, { min, max, perUnit }: { min: number; m
 function delayTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): DragTarget {
     const height = plot.bottom - plot.top;
     const across = Math.abs(x - (values.delayTime / DELAY_SPAN_MS) * width);
-    const down = Math.abs(y - (plot.bottom - values.delayMix * height));
+    const down = Math.abs(y - (plot.bottom - drawnEffectValues('delay', values).delayMix * height));
     const takesTime = across <= GRAB_PIXELS || (down > GRAB_PIXELS && across < down);
 
     if (takesTime) {

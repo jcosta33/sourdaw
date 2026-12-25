@@ -1,8 +1,8 @@
 /**
  * Draws an effect's picture: a faint grid, the untouched signal or the second side as a reference line, the
  * effect's line or pulses over it, and a dot where a picture has a point to mark. A quiet picture draws the
- * effect's own line, pulses and dot in the reference colour. All positions are shares of the plot, counted up
- * from its foot.
+ * effect's own line, pulses and dot in the reference colour, and dashes a second side's line, which the colours
+ * then no longer tell apart. All positions are shares of the plot, counted up from its foot.
  */
 
 /** The band left above the plot for one line of labels, and below it for the axis. */
@@ -13,12 +13,13 @@ const LABEL_GAP = 5;
 const LINE_WIDTH = 1.4;
 const PULSE_WIDTH = 3;
 const DOT_RADIUS = 4;
+const SECOND_SIDE_DASH: readonly number[] = [4, 3];
 
 export type PicturePoint = { x: number; y: number };
 
 export type EffectPictureShapes = {
     grid: { across: readonly number[]; up: readonly number[] };
-    lines: readonly { points: readonly PicturePoint[]; reference: boolean }[];
+    lines: readonly { points: readonly PicturePoint[]; reference: boolean; secondSide?: boolean }[];
     pulses: readonly PicturePoint[];
     dot: PicturePoint | null;
     /** The effect is out of the sound, and its shape is what turning it on would do. */
@@ -56,6 +57,7 @@ export type EffectPictureContext = Pick<
     | 'strokeStyle'
     | 'lineWidth'
     | 'lineJoin'
+    | 'setLineDash'
 >;
 
 /** The band the picture is drawn in, below labels that end `headerFoot` pixels down. */
@@ -115,10 +117,11 @@ function drawGrid(
 function drawLines(
     context: EffectPictureContext,
     lines: EffectPictureShapes['lines'],
-    colors: { effect: string; reference: string },
+    { colors, quiet }: { colors: { effect: string; reference: string }; quiet: boolean },
     surface: Surface
 ): void {
     for (const line of lines) {
+        context.setLineDash(quiet && line.secondSide ? [...SECOND_SIDE_DASH] : []);
         context.beginPath();
         trace(context, line.points, surface);
         context.strokeStyle = line.reference ? colors.reference : colors.effect;
@@ -166,7 +169,9 @@ export function drawEffectPicture(
     context.rect(0, plot.top, width, plot.bottom - plot.top);
     context.clip();
     const effectColor = shapes.quiet ? frame.reference : frame.accent;
-    drawLines(context, shapes.lines, { effect: effectColor, reference: frame.reference }, surface);
+    const colors = { effect: effectColor, reference: frame.reference };
+    drawLines(context, shapes.lines, { colors, quiet: shapes.quiet }, surface);
+    context.setLineDash([]);
     drawPulses(context, shapes.pulses, effectColor, surface);
     context.restore();
 
