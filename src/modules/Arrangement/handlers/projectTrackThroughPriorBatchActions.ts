@@ -1,6 +1,7 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { projectDeviceChainAction } from '../models/DeviceChainActionProjection';
+import { asRecordedReplay } from '../models/LinkedParameterWrites';
 import { reconcileRoutingAfterRemoval } from '../services/reconcileRoutingAfterRemoval';
 import { type Track } from '../stores/trackStore';
 import { getPlatformPlugins } from '../useCases/getPlatformPlugins';
@@ -130,7 +131,7 @@ export function projectTrackThroughPriorBatchActions(
         const devices = projectDeviceChainAction(
             projected.id,
             projected.devices,
-            action,
+            asRecordedReplay(action, context.replaysRecordedHistory),
             action.type === 'addDevice' ? getPlatformPlugins() : []
         );
         if (devices !== null) {

@@ -16,7 +16,13 @@ export type { DeviceRef, GetAllTracksFn };
 // §33.2 — Shared rAF-batch primitive instead of a per-bridge mutable
 // `pendingUpdates` / `latestValues` Map pair. The batcher keeps the
 // last-write-wins semantics but the mechanics live in one place.
-export type GlutenBatchEntry = { deviceId: string; key: string; value: number };
+export type GlutenBatchEntry = {
+    deviceId: string;
+    key: string;
+    value: number;
+    /** Parameters set along with `key`, sent to the engine after it. */
+    linked?: readonly Readonly<{ paramId: string; engine: number }>[];
+};
 export const paramBatcher: RafBatcher<GlutenBatchEntry> = createRafBatcher<GlutenBatchEntry>();
 
 export type BridgeDeps = {

@@ -2,7 +2,8 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 
 import { automationStore } from '../stores/automationStore';
 
-import { automationDrawModeState } from './automationDrawMode';
+import { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
+import { abortActiveDrawSession, automationDrawModeState } from './automationDrawMode';
 import { flushPendingDrawState } from './flushPendingDrawState';
 
 /**
@@ -11,6 +12,11 @@ import { flushPendingDrawState } from './flushPendingDrawState';
 export function endDrawSession(): void {
     const activeSession = automationDrawModeState.activeSession;
     if (activeSession === null) {
+        return;
+    }
+
+    if (findFollowerLaneRefusal(activeSession.laneId) !== null) {
+        abortActiveDrawSession();
         return;
     }
 
@@ -28,6 +34,9 @@ export function endDrawSession(): void {
     pushUndoEntry(
         'Draw automation',
         () => {
+            if (findFollowerLaneRefusal(laneId) !== null) {
+                return;
+            }
             const undoState = automationStore.value;
             if (!undoState) {
                 return;
@@ -38,6 +47,9 @@ export function endDrawSession(): void {
             });
         },
         () => {
+            if (findFollowerLaneRefusal(laneId) !== null) {
+                return;
+            }
             const redoState = automationStore.value;
             if (!redoState) {
                 return;
