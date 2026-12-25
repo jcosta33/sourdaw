@@ -8,6 +8,7 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Track } from '../../../models/Track';
 import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
+import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackListView } from '../TrackListView';
 
@@ -47,6 +48,7 @@ vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () =
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));
 
 vi.mock('../../../useCases/toggleTrackState/selectTrack', () => ({ selectTrack: vi.fn() }));
+vi.mock('../../../useCases/toggleTrackState/toggleVariationLanes', () => ({ toggleVariationLanes: vi.fn() }));
 vi.mock('../../../useCases/getTrackTemplates', () => ({ getTrackTemplates: vi.fn(() => []) }));
 
 vi.mock('../../../stores/timelineViewStore', () => ({
@@ -383,5 +385,27 @@ describe('TrackListView after the keyboard opens a row menu from a row button', 
         fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 
         expect(document.activeElement).toBe(button());
+    });
+
+    it('lands on the row when the menu opened from the variation key hides the lanes', () => {
+        const { rerender } = renderList([makeTrack('a'), makeTrack('b', { showVariationLanes: true })]);
+        vi.mocked(toggleVariationLanes).mockImplementation(() => {
+            currentTracks = currentTracks.map((track) =>
+                track.id === 'b' ? { ...track, showVariationLanes: false } : track
+            );
+        });
+        const key = within(getRow('b')).getByRole('button', { name: 'Variation lanes for Track b' });
+        key.focus();
+
+        pressContextMenu(key, '');
+        // The app draws the lanes' removal and the menu's closing in one update.
+        act(() => {
+            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Variation Lanes' }));
+            rerender();
+        });
+
+        expect(screen.queryByTestId('variation-lanes-b')).not.toBeInTheDocument();
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(getRow('b'));
     });
 });

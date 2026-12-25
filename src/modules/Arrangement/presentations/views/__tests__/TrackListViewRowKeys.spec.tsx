@@ -249,3 +249,49 @@ describe('TrackListView keys inside a row, with the shortcut layer listening', (
         expectNoTransportOrClipView();
     });
 });
+
+describe('TrackListView after the variation key hides its own lanes', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it.each([
+        [
+            'Enter',
+            (button: HTMLElement) => {
+                focusByScript(button);
+                press(button, 'Enter');
+            },
+        ],
+        [
+            'a click',
+            (button: HTMLElement) => {
+                focusByMouse(button);
+                fireEvent.click(button, { detail: 1 });
+            },
+        ],
+    ])('leaves the keyboard on the row after %s', (_case, pressKey) => {
+        let tracks = [audio];
+        vi.mocked(useTracks).mockImplementation(() => ({ tracks, selectedTrackId: null }));
+        vi.mocked(toggleVariationLanes).mockImplementation(() => {
+            tracks = [{ ...audio, showVariationLanes: false }];
+        });
+        const list = (
+            <TooltipProvider>
+                <TrackListView />
+            </TooltipProvider>
+        );
+        const view = render(list);
+        expect(screen.getByTestId('variation-lanes-audio')).toBeInTheDocument();
+
+        pressKey(getButton('Variation lanes for Audio One'));
+        view.rerender(
+            <TooltipProvider>
+                <TrackListView />
+            </TooltipProvider>
+        );
+
+        expect(screen.queryByTestId('variation-lanes-audio')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(getRow());
+    });
+});
