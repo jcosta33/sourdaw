@@ -45,8 +45,8 @@ const fakeAnalyser = {
 };
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getMasterAnalyser: () => fakeAnalyser,
-    getTrackAnalyser: () => undefined,
+    getMasterSpectrumAnalyser: () => fakeAnalyser,
+    getTrackSpectrumAnalyser: () => undefined,
 }));
 
 vi.mock('../ScreenFrame', () => ({

@@ -14,6 +14,7 @@ import {
 import { getPromptClauses } from './getPromptClauses';
 import { isNegatedBefore } from './isNegatedBefore';
 import { isNegatedIntent } from './isNegatedIntent';
+import { type PlannedCallSummary } from './isOwnedByOtherCommand';
 import { maskChordPrompt } from './maskChordPrompt';
 import { maskProjectReferences } from './maskProjectReferences';
 import { maskQuotedLabels } from './maskQuotedLabels';
@@ -43,6 +44,8 @@ export type CommandScopeOverrideInput = {
     context: ProjectContext;
     /** The name of every call the batch holds, which is what another command in the prompt must be owned by. */
     plannedActionNames: readonly string[];
+    /** The planned calls themselves, used to verify consumed quoted arguments on sibling commands. */
+    plannedCalls?: readonly PlannedCallSummary[];
     prompt: string;
     sameActionAssertedArguments: readonly Readonly<Record<string, unknown>>[];
     sameActionCallCount: number;
@@ -197,6 +200,30 @@ function resolveBulkMutedEmptyTrackDeletionScope(
     return { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'delete track' };
 }
 
+function findTrackPanClause(
+    assertedArguments: Readonly<Record<string, unknown>>,
+    context: ProjectContext,
+    clauses: readonly PromptClause[]
+): { clause: PromptClause; index: number } | null {
+    if (typeof assertedArguments.trackId !== 'string' || typeof assertedArguments.pan !== 'number') {
+        return null;
+    }
+    const track = context.tracks.find((candidate) => candidate.id === assertedArguments.trackId);
+    if (!track) {
+        return null;
+    }
+    const normalizedTrackName = normalizePromptText(track.name);
+    const matches = clauses.flatMap((clause, index) => {
+        const normalizedClause = ` ${normalizePromptText(clause.text)} `;
+        return normalizedClause.includes(` ${normalizedTrackName} `) ? [{ clause, index }] : [];
+    });
+    const only = matches[0];
+    if (matches.length !== 1 || only === undefined) {
+        return null;
+    }
+    return /-?(?:\d+(?:\.\d+)?|\.\d+)%?\s*(?:left|right)\b/iu.test(only.clause.text) ? only : null;
+}
+
 function resolveRepeatedTrackPanScope({
     actionOrdinal,
     prompt,
@@ -214,22 +241,11 @@ function resolveRepeatedTrackPanScope({
     const clauses = getPromptClauses(prompt, maskQuotedLabels(maskProjectReferences(prompt, context)));
     const scopedClauses: Array<{ clause: PromptClause; index: number }> = [];
     for (const assertedArguments of sameActionAssertedArguments) {
-        if (typeof assertedArguments.trackId !== 'string' || typeof assertedArguments.pan !== 'number') {
+        const match = findTrackPanClause(assertedArguments, context, clauses);
+        if (match === null) {
             return null;
         }
-        const track = context.tracks.find((candidate) => candidate.id === assertedArguments.trackId);
-        if (!track) {
-            return null;
-        }
-        const normalizedTrackName = normalizePromptText(track.name);
-        const matches = clauses.flatMap((clause, index) => {
-            const normalizedClause = ` ${normalizePromptText(clause.text)} `;
-            return normalizedClause.includes(` ${normalizedTrackName} `) ? [{ clause, index }] : [];
-        });
-        if (matches.length !== 1 || !/-?(?:\d+(?:\.\d+)?|\.\d+)%?\s*(?:left|right)\b/iu.test(matches[0]!.clause.text)) {
-            return null;
-        }
-        scopedClauses.push(matches[0]!);
+        scopedClauses.push(match);
     }
 
     const firstClause = scopedClauses[0];
@@ -313,6 +329,7 @@ const METER_COMMAND_NAMES: readonly string[] = [
     'removeTimeSignatureChange',
 ];
 const BAR_WORD = /\bbars?\b/iu;
+const BAR_ONE = /(?<![\p{L}\p{N}])bar\s+1(?![\p{L}\p{N}.])/iu;
 
 /** A bar is read against the project's meter as it stands, which a meter change in the same batch replaces. */
 const CHORD_BARS_BESIDE_METER_REASON =
@@ -351,6 +368,13 @@ function resolveChordListScope({
     };
 }
 
+function refusesChordBarsBesideMeter(maskedClause: string, changesMeter: boolean, beat: number | null): boolean {
+    if (!changesMeter || !BAR_WORD.test(maskedClause)) {
+        return false;
+    }
+    return BAR_WORD.test(maskedClause.replace(BAR_ONE, ' ')) || beat !== 0;
+}
+
 /**
  * A chord add is read from its own chord clause: the chord phrase to the next chord or the sentence
  * end, so a trailing name or length binds to the chord before it and only that one. A request holding
@@ -360,23 +384,27 @@ function resolveChordClauseScope({
     actionOrdinal,
     context,
     plannedActionNames,
+    plannedCalls = [],
     prompt,
     sameActionCallCount,
 }: Pick<
     CommandScopeOverrideInput,
-    'actionOrdinal' | 'context' | 'plannedActionNames' | 'prompt' | 'sameActionCallCount'
+    'actionOrdinal' | 'context' | 'plannedActionNames' | 'plannedCalls' | 'prompt' | 'sameActionCallCount'
 >): CommandScopeOverride {
     const changesMeter = plannedActionNames.some((name) => METER_COMMAND_NAMES.includes(name));
-    const list = readChordList(prompt, context, plannedActionNames);
+    const list = readChordList(prompt, context, plannedActionNames, plannedCalls);
     if (list.kind === 'refused') {
         return refusedChordScope(prompt, list.reason);
     }
     if (list.kind === 'list') {
         return resolveChordListScope({ actionOrdinal, changesMeter, list, prompt, sameActionCallCount });
     }
-    const clauses = splitChordClauses(prompt, context);
+    const clauses = splitChordClauses(prompt, context, plannedActionNames);
     const clause = clauses[actionOrdinal];
-    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), prompt, clauses, plannedActionNames);
+    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), prompt, clauses, {
+        actionNames: plannedActionNames,
+        calls: plannedCalls,
+    });
     if (clause === undefined) {
         return clauses.length === 0 && outside !== null ? refusedChordScope(prompt, outside) : { status: 'none' };
     }
@@ -386,10 +414,10 @@ function resolveChordClauseScope({
     if (outside !== null) {
         return refusedChordScope(prompt, outside);
     }
-    if (changesMeter && BAR_WORD.test(clause.masked)) {
+    const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
+    if (refusesChordBarsBesideMeter(clause.masked, changesMeter, chordReading.beat)) {
         return refusedChordScope(prompt, CHORD_BARS_BESIDE_METER_REASON);
     }
-    const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
     return {
         status: 'resolved',
         scope: { ...clause, directional: false, matchedIntentPhrase: 'add chord', chordReading },
@@ -462,8 +490,15 @@ export const commandScopeOverrideStrategyDefinitions = [
     },
     {
         name: 'addChordEvent',
-        transform: ({ actionOrdinal, context, plannedActionNames, prompt, sameActionCallCount }) =>
-            resolveChordClauseScope({ actionOrdinal, context, plannedActionNames, prompt, sameActionCallCount }),
+        transform: ({ actionOrdinal, context, plannedActionNames, plannedCalls, prompt, sameActionCallCount }) =>
+            resolveChordClauseScope({
+                actionOrdinal,
+                context,
+                plannedActionNames,
+                plannedCalls,
+                prompt,
+                sameActionCallCount,
+            }),
     },
 ] satisfies readonly CommandScopeOverrideStrategyDefinition<CommandScopeOverrideActionName>[];
 
@@ -495,6 +530,7 @@ export function resolveCommandScopeOverride(input: CommandScopeOverrideInput): C
         assertedArguments: input.assertedArguments,
         context: input.context,
         plannedActionNames: input.plannedActionNames,
+        plannedCalls: input.plannedCalls,
         prompt: input.prompt,
         sameActionAssertedArguments: input.sameActionAssertedArguments,
         sameActionCallCount: input.sameActionCallCount,

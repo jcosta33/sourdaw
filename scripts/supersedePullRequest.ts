@@ -27,6 +27,7 @@ import {
 } from './githubAppIdentity.ts';
 import {
     fail,
+    parseSupersessionReceipt,
     PR_STATE,
     supersessionCommentBody,
     TRUSTED_PRIMARY_ROOT_ENV,
@@ -696,14 +697,37 @@ function proofMarker(comment: IssueComment, label: string): ProofMarker {
     };
 }
 
+function expectedReceiptBody(
+    pullRequest: SupersededPullRequest,
+    replacementNumber: number,
+    expectedHead: string
+): string {
+    const bound = supersessionCommentBody(replacementNumber, expectedHead);
+    if (pullRequest.state !== PR_STATE.CLOSED) {
+        return bound;
+    }
+    const legacy = supersessionCommentBody(replacementNumber);
+    const authorComments = pullRequest.comments.filter((comment) =>
+        isAuthorBotActor(comment.authorNodeId, comment.authorType)
+    );
+    const hasLegacy = authorComments.some((comment) => comment.body === legacy);
+    const hasBound = authorComments.some((comment) => comment.body === bound);
+    return hasLegacy && !hasBound ? legacy : bound;
+}
+
 function parentReceipt(parent: SupersededPullRequest, replacementNumber: number): ProofMarker {
+    assertFullCommit(parent.head, 'old parent head');
     const candidates = parent.comments.filter((comment) => comment.body.startsWith(SUPERSESSION_RECEIPT_PREFIX));
-    const expected = supersessionCommentBody(replacementNumber);
+    const bound = supersessionCommentBody(replacementNumber, parent.head);
+    const legacy = supersessionCommentBody(replacementNumber);
     if (candidates.length !== 1) {
         fail(`superseded parent PR #${parent.number} does not have exactly one supersession receipt`);
     }
     const [comment] = candidates;
-    if (comment === undefined || comment.body !== expected) {
+    if (comment === undefined || (comment.body !== bound && comment.body !== legacy)) {
+        if (comment !== undefined && parseSupersessionReceipt(comment.body)?.replacement === replacementNumber) {
+            fail(`superseded parent PR #${parent.number} receipt does not match head ${parent.head}`);
+        }
         fail(`superseded parent PR #${parent.number} receipt does not name replacement PR #${replacementNumber}`);
     }
     return proofMarker(comment, `superseded parent PR #${parent.number} receipt`);
@@ -1259,7 +1283,7 @@ export function supersedePullRequest(
     const replacement = port.inspect(replacementNumber);
     assertOldBinding(before, oldNumber, expectedHead);
     const markers: MarkerPair = [
-        { body: supersessionCommentBody(replacementNumber), label: RECEIPT_LABEL },
+        { body: expectedReceiptBody(before, replacementNumber, expectedHead), label: RECEIPT_LABEL },
         { body: renderFindingLineage(lineage), label: LINEAGE_LABEL },
     ];
     if (staleLineageRecovery !== undefined && before.state !== PR_STATE.OPEN) {

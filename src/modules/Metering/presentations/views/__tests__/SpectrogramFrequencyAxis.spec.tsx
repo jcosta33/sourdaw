@@ -63,15 +63,18 @@ const spectrumWithToneAt = (hz: number, db = 0) => {
 
 let writeSpectrum: (target: Float32Array) => void = spectrumWithToneAt(1000);
 
-const fakeAnalyser = {
-    frequencyBinCount: BIN_COUNT,
+const createFakeAnalyser = (binCount: number) => ({
+    frequencyBinCount: binCount,
     context: { sampleRate: SAMPLE_RATE },
     getFloatFrequencyData: (target: Float32Array) => writeSpectrum(target),
-};
+});
+
+const fakeAnalyser = createFakeAnalyser(BIN_COUNT);
+let activeAnalyser = fakeAnalyser;
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getMasterAnalyser: () => fakeAnalyser,
-    getTrackAnalyser: () => undefined,
+    getMasterSpectrumAnalyser: () => activeAnalyser,
+    getTrackSpectrumAnalyser: () => undefined,
 }));
 
 vi.mock('../ScreenFrame', () => ({
@@ -136,6 +139,7 @@ describe('Spectrogram frequency axis', () => {
         rowBrightness = Array.from({ length: HEIGHT }, () => 0);
         rowLuminance = Array.from({ length: HEIGHT }, () => 0);
         frameCallbacks = [];
+        activeAnalyser = fakeAnalyser;
         writeSpectrum = spectrumWithToneAt(1000);
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         // jsdom has no canvas backend, so the 2D context is a recording double.
@@ -236,5 +240,33 @@ describe('Spectrogram frequency axis', () => {
         for (let index = 1; index < entryCount; index++) {
             expect(peakLuminance[index]).toBeGreaterThanOrEqual(peakLuminance[index - 1]!);
         }
+    });
+
+    it('should resolve 40 Hz and 100 Hz onto distinct rows below DC at 2048 bins', () => {
+        const highResBins = 2048;
+        const hzPerBin = NYQUIST / highResBins;
+        activeAnalyser = createFakeAnalyser(highResBins);
+
+        const paintToneAt = (hz: number): number => {
+            const bin = Math.round(hz / hzPerBin);
+            writeSpectrum = (target: Float32Array): void => {
+                target.fill(-100);
+                target[0] = 0;
+                target[bin] = 0;
+            };
+            callLog = { fillRect: 0, putImageData: 0, fillStyleWrites: 0, shadowBlurWrites: 0 };
+            rowBrightness = Array.from({ length: HEIGHT }, () => 0);
+            rowLuminance = Array.from({ length: HEIGHT }, () => 0);
+            const { unmount } = render(<Spectrogram width={WIDTH} height={HEIGHT} />);
+            unmount();
+            expect(Math.max(...rowBrightness)).toBeGreaterThan(0);
+            return brightestRow();
+        };
+
+        const rowAt40 = paintToneAt(40);
+        const rowAt100 = paintToneAt(100);
+
+        expect(rowAt40).toBeGreaterThan(rowAt100);
+        expect(rowAt40).toBeLessThan(HEIGHT - 1);
     });
 });

@@ -1,5 +1,3 @@
-import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
-
 import {
     type PerceptualConstraintReading,
     type PerceptualConstraintScope,
@@ -10,20 +8,14 @@ import { unionPerceptualConstraintReadings } from '../../transformers/unionPerce
 import { maskTrackReferences } from '../maskTrackReferences';
 
 import {
-    AS,
     CLAUSE_END,
+    COMPARED_DIRECTION,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     FROM,
-    holdingKeep,
-    IN_CLAUSE_CHARACTER,
-    JOINED_CLAUSE_END,
-    KEEP,
     KEEP_VERBS,
     LEAVE_VERB,
     LEFT_STATE,
-    LINKING_VERB,
-    LIST_JOIN,
     LOW_END,
     MASK_GLYPH,
     MIX_PRONOUNS,
@@ -31,43 +23,43 @@ import {
     NO,
     NOT_PERMITTED,
     OBJECT_LIST,
-    OBJECT_MEMBER,
-    OBJECT_MEMBERS,
     OBJECT_PREPOSITION,
     ROLE_WORD,
     ROLE_WORDS,
     SAME_CLAUSE_CHARACTER,
     STOP_VERB,
-    TERM_JOIN,
     THE,
     TO,
-    WORD_CHARACTER,
 } from './constraintClauseWords';
 import {
     CHANGE_NOUN,
-    DIRECTION,
-    directionConstraintIds,
     DYNAMIC_TERM,
     FAMILY_IDS,
     LOW_END_HOLDING_VERB,
     type MeasuredConstraintId,
     QUALITY_OF,
-    WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
-import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { normalizeObjectText } from './normalizeObjectText';
-import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
-import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
-import { readUnmeasuredTerms } from './readUnmeasuredTerms';
+import {
+    KEEP_MOVE_JOIN,
+    KEEP_MOVE_NON_AND_JOIN,
+    KEPT_MOVE,
+    KEPT_MOVE_CONTINUATION,
+    KEPT_MOVE_NO_FROM_CONTINUATION,
+    KEPT_MOVE_UNREADABLE_CONTINUATION,
+    type MovePart,
+    readMovePart,
+    UNMEASURED_KEPT_MOVE,
+} from './readKeptMovePart';
+import { CONTINUATION_OBJECT_CHARACTER, type QualityPattern, readQualityPattern } from './readQualityPattern';
+import { describeUnmeasuredTerms } from './readSkippedTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
-import { trimToValidDirectionEnd } from './trimToValidDirectionEnd';
-import { HYPHEN_OR_SPACE, words } from './words';
 
 type ClauseMatch = { clause: string; object: string | null; start: number; end: number };
 
@@ -82,12 +74,6 @@ const LOW_END_PRESERVATION = new RegExp(
     String.raw`${NOT_PERMITTED}\b(?:${LEAVE_VERB}|${KEEP_VERBS})\s+${THE}\s+${LOW_END}${OBJECT_TAIL}\s+${LEFT_STATE}${CLAUSE_END}`,
     'dgiu'
 );
-/**
- * At most four words, so a quality later in the request never reads as this clause's object, and never
- * "from", after which a keep names the move it prevents ("keep the mix from getting wider").
- */
-const QUALITY_OBJECT_WORD = String.raw`(?!${FROM}\b)${WORD_CHARACTER}+`;
-const QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|(?:${QUALITY_OBJECT_WORD}\s+){0,3}?${QUALITY_OBJECT_WORD})`;
 const SCOPE_NAMED = new RegExp(String.raw`${MASK_GLYPH}|\b${ROLE_WORD}\b`, 'iu');
 /**
  * The qualities whose preservation a measured hold verifies. Keys are the catalog's descriptor ids and
@@ -100,18 +86,8 @@ const DESCRIPTOR_HOLDS: ReadonlyMap<string, MeasuredConstraintId> = new Map([
     ['bright', FAMILY_IDS.brightness.held],
     [DYNAMIC_TERM, FAMILY_IDS.dynamics.held],
 ]);
-/** A kept term may stand behind a linking verb or "as": "keep the vocal sounding bright", "as dynamic". */
-const TERM_LEAD = String.raw`(?:(?:${LINKING_VERB}|${AS})\s+)?`;
-/** A keep, stop or prevent, which names after "from" the move it prevents: "keep the mix from …". */
-const PREVENTING_VERB = String.raw`${NOT_PERMITTED}\b(?:${KEEP}|${STOP_VERB})`;
 /** Every kept quality and kept move opens on a keep, preserve, stop or prevent verb, so a request with none holds no keep. */
 const KEEP_OR_STOP_WORD = new RegExp(String.raw`${KEEP_VERBS}|${STOP_VERB}`, 'iu');
-/**
- * What a keep, stop or prevent names before "from" when the quality it prevents is no measured one: an
- * object list, or any other words of its own clause ("them", "every track", "all of it"). Such a quality
- * is quoted unsupported and never measured, so its object is never resolved.
- */
-const PREVENTED_QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|${IN_CLAUSE_CHARACTER}+?)`;
 
 function readClauses(pattern: RegExp, masked: string, prompt: string): ClauseMatch[] {
     return matchesOf(pattern, masked).map((match) => {
@@ -262,65 +238,6 @@ function readLowEndConstraints(reader: RequestReader): ConsumedSpan[] {
     return clauses;
 }
 
-type QualityPattern = {
-    /** The pattern of the terms a kept quality holds, which the net reads its keeps with too. */
-    terms: string;
-    pattern: RegExp;
-    prevented: RegExp;
-    continuation: RegExp;
-    termPattern: RegExp;
-    descriptorOf: (term: string) => string | undefined;
-};
-
-/**
- * A kept quality: a catalog term, or "dynamic", which no recipe produces but a crest factor measures.
- * Further terms joined by "and", "but" or commas share the object ("keep the vocal intimate and
- * dynamic"), and are read only when the clause ends after them, so "and warm up the drums" is not one.
- * A later object with its own term continues the keep ("keep the vocal warm and the drums bright"),
- * while one with a direction asks for a move and continues nothing ("and the mix wider").
- */
-function buildQualityPattern(): QualityPattern {
-    const catalog = getMixRecipeCatalog();
-    const entries = [
-        ...catalog.descriptors.flatMap((descriptor) =>
-            catalog.descriptorTerms[descriptor].map((term) => ({ term, descriptor }))
-        ),
-        { term: DYNAMIC_TERM, descriptor: DYNAMIC_TERM },
-    ];
-    const terms = words(
-        entries.map((entry) => entry.term),
-        HYPHEN_OR_SPACE
-    );
-    const term = String.raw`${terms}${WORD_END}`;
-    const more = String.raw`(?<more>(?:${TERM_JOIN}(?:${AS}\s+)?${term})+${JOINED_CLAUSE_END})?`;
-    const pattern = new RegExp(
-        String.raw`\b${holdingKeep(terms)}\s+${QUALITY_OBJECT}\s+${TERM_LEAD}(?<term>${term})${more}`,
-        'dgiu'
-    );
-    // The words of the move stand between "from" and the quality: "from getting muddy", "from losing the punch".
-    const prevented = new RegExp(
-        String.raw`${PREVENTING_VERB}\s+(?=\S)${PREVENTED_QUALITY_OBJECT}\s+${FROM}(?:\s+${QUALITY_OBJECT_WORD}){1,2}?\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}`,
-        'dgiu'
-    );
-    const continuation = new RegExp(
-        String.raw`${TERM_JOIN}(?<object>${OBJECT_MEMBER})\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}${CLAUSE_END}`,
-        'dyiu'
-    );
-    const descriptorOf = (candidate: string): string | undefined => {
-        const normalized = normalizePhrase(candidate.replaceAll('-', ' '));
-        return entries.find((entry) => entry.term.replaceAll('-', ' ') === normalized)?.descriptor;
-    };
-    return { terms, pattern, prevented, continuation, termPattern: new RegExp(term, 'giu'), descriptorOf };
-}
-
-let qualityPattern: QualityPattern | undefined;
-
-/** The kept-quality patterns, built from the catalog's terms the first time a request needs them. */
-function readQualityPattern(): QualityPattern {
-    qualityPattern ??= buildQualityPattern();
-    return qualityPattern;
-}
-
 function pushUnmeasuredQuality(reader: RequestReader, clause: ReadClause, term: string) {
     pushUnsupported(reader, clause, `No measurement the application takes shows that “${term}” holds.`);
 }
@@ -358,97 +275,63 @@ function readQualityPart(match: RegExpExecArray, prompt: string, termPattern: Re
     return { start: match.index, object: span === undefined ? '' : prompt.slice(span[0], span[1]), terms };
 }
 
-/** A kept move's object, read from the prompt, or the object of the part it continues. */
-type MovePart = {
-    start: number;
-    object: string | null;
-    constraintIds: MeasuredConstraintId[];
-    /** An unmeasured opening direction the move started with, or null when it started with a measured direction. */
-    unmeasured: string | null;
-    /** Why the unmeasured members its direction list ended on hold nothing, or null when it ended on none. */
-    skipped: string | null;
-};
-
 /** A kept quality, a quality a keep, stop or prevent names as the move it prevents, or a kept move. */
 type KeepPart =
     | { kind: 'quality'; part: QualityPart }
     | { kind: 'prevented-quality'; part: QualityPart }
     | { kind: 'move'; part: MovePart };
 
-const JOINED_CLAUSE_END_Y = new RegExp(JOINED_CLAUSE_END, 'dyiu');
-
-function hasJoinedClauseEnd(text: string, index: number): boolean {
-    JOINED_CLAUSE_END_Y.lastIndex = index;
-    const matched = JOINED_CLAUSE_END_Y.exec(text) !== null;
-    JOINED_CLAUSE_END_Y.lastIndex = 0;
-    return matched;
-}
-
-/** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
-const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
-    'dgiu'
-);
-/** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
-const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
-    'dyiu'
-);
-const CONTINUATION_OBJECT_CHARACTER = String.raw`(?:(?!\b(?:${KEEP_VERBS}|${STOP_VERB}|${NEGATION})${WORD_END})${IN_CLAUSE_CHARACTER})`;
-/** A later move whose object is not in the object list, so it can be recorded unsupported rather than dropped. */
-const KEPT_MOVE_UNREADABLE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?<object>${CONTINUATION_OBJECT_CHARACTER}+?)\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
-    'dyiu'
-);
-/** A kept move opening on an unmeasured direction, so any measured later part or trailing direction is still read. */
-const UNMEASURED_KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${UNMEASURED_OPENING_MOVE}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
-    'dgiu'
-);
-
-/** The move's own object, or, for "…, from getting brighter", the object of the part it continues. */
-function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart | undefined): string | null {
-    const span = match.indices?.groups?.object;
-    if (span !== undefined) {
-        return prompt.slice(span[0], span[1]);
-    }
-    return before?.part.object ?? null;
-}
-
-function isValidMoveEnd(text: string, end: number): boolean {
-    return createUnmeasuredMatcher(text)(end) !== null || hasJoinedClauseEnd(text, end);
-}
-
-function readMovePart(match: RegExpExecArray, unread: string, prompt: string, before?: KeepPart): ReadKeepPart | null {
-    const valid = trimToValidDirectionEnd(match, unread, isValidMoveEnd);
-    if (valid === null) {
-        return null;
-    }
-    const baseEnd = valid.index + valid[0].length;
-    const skippedEnd = createUnmeasuredMatcher(unread)(baseEnd);
-    const object = moveObjectOf(valid, prompt, before);
-    const unmeasured = valid.groups?.unmeasured ?? null;
-    const direction = unmeasured === null ? valid.groups?.direction : valid.groups?.trailing;
-    const constraintIds = direction === undefined ? [] : directionConstraintIds(direction);
-    let skipped: string | null = null;
-    if (skippedEnd !== null) {
-        skipped = describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
-    }
-    return {
-        part: { kind: 'move', part: { start: valid.index, object, constraintIds, unmeasured, skipped } },
-        end: skippedEnd ?? baseEnd,
-    };
-}
-
 /** A keep part and where it ends in the text. */
 type ReadKeepPart = { part: KeepPart; end: number };
 
-/** The text a keep chain is read from: the unread masked text, the prompt, and the quality continuation. */
-type KeepText = { unread: string; prompt: string } & Pick<QualityPattern, 'continuation' | 'termPattern'>;
+const CLAUSE_END_Y = new RegExp(CLAUSE_END, 'yu');
+const UNREAD_MOVE_CONTINUATION = new RegExp(
+    String.raw`(?:${KEEP_MOVE_JOIN}(?:${CONTINUATION_OBJECT_CHARACTER}+?\s+)?${FROM}\s+|${KEEP_MOVE_NON_AND_JOIN}${OBJECT_LIST}\s+)${DIRECTION_LEAD}${DIRECTION_LIST}`,
+    'dyiu'
+);
+const COMPARED_TAIL = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
+const COMPARATIVE_CONTINUATION_REASON =
+    'It compares against another track or the mix, and a measured bound holds one scope only to its own figures.';
+const UNREAD_CONTINUATION_REASON =
+    'The application reads no measured bound or hold in these words, so nothing it measures shows that they hold.';
 
-/** The part a continuation adds after `last` under the same keep: a kept quality, or a kept move. */
+function unreadContinuationEnd(text: string, start: number): number {
+    let cursor = start;
+    while (cursor < text.length) {
+        CLAUSE_END_Y.lastIndex = cursor;
+        if (CLAUSE_END_Y.exec(text) !== null) {
+            CLAUSE_END_Y.lastIndex = 0;
+            return cursor;
+        }
+        cursor += 1;
+    }
+    CLAUSE_END_Y.lastIndex = 0;
+    return cursor;
+}
+
+function readUnreadMoveContinuation(unread: string, start: number): { end: number; reason: string } | null {
+    UNREAD_MOVE_CONTINUATION.lastIndex = start;
+    const match = UNREAD_MOVE_CONTINUATION.exec(unread);
+    UNREAD_MOVE_CONTINUATION.lastIndex = 0;
+    if (match === null) {
+        return null;
+    }
+    const end = unreadContinuationEnd(unread, match.index + match[0].length);
+    const reason = COMPARED_TAIL.test(unread.slice(match.index, end))
+        ? COMPARATIVE_CONTINUATION_REASON
+        : UNREAD_CONTINUATION_REASON;
+    return { end, reason };
+}
+
+/** The text a keep chain is read from: the unread masked text, the prompt, and the quality continuation. */
+type KeepText = { unread: string; prompt: string } & Pick<
+    QualityPattern,
+    'continuation' | 'preventedContinuation' | 'termPattern'
+>;
+
+/** The part a continuation adds after `last` under the same keep: a kept quality, a prevented quality, or a kept move. */
 function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | null {
-    const { unread, prompt, continuation, termPattern } = text;
+    const { unread, prompt, continuation, preventedContinuation, termPattern } = text;
     continuation.lastIndex = last.end;
     const quality = continuation.exec(unread);
     if (quality !== null) {
@@ -458,12 +341,25 @@ function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | nu
     KEPT_MOVE_CONTINUATION.lastIndex = last.end;
     const move = KEPT_MOVE_CONTINUATION.exec(unread);
     if (move !== null) {
-        return readMovePart(move, unread, prompt, last.part);
+        return readMovePart(move, unread, prompt, last.part.part.object);
+    }
+    if (last.part.kind === 'move') {
+        KEPT_MOVE_NO_FROM_CONTINUATION.lastIndex = last.end;
+        const noFromMove = KEPT_MOVE_NO_FROM_CONTINUATION.exec(unread);
+        if (noFromMove !== null) {
+            return readMovePart(noFromMove, unread, prompt, last.part.part.object);
+        }
     }
     KEPT_MOVE_UNREADABLE_CONTINUATION.lastIndex = last.end;
     const unreadableMove = KEPT_MOVE_UNREADABLE_CONTINUATION.exec(unread);
     if (unreadableMove !== null) {
-        return readMovePart(unreadableMove, unread, prompt, last.part);
+        return readMovePart(unreadableMove, unread, prompt, last.part.part.object);
+    }
+    preventedContinuation.lastIndex = last.end;
+    const prevented = preventedContinuation.exec(unread);
+    if (prevented !== null) {
+        const part: KeepPart = { kind: 'prevented-quality', part: readQualityPart(prevented, prompt, termPattern) };
+        return { part, end: prevented.index + prevented[0].length };
     }
     return null;
 }
@@ -521,7 +417,7 @@ function readKeepOpenings(
         end: match.index + match[0].length,
     }));
     const moves = matchesOf(KEPT_MOVE, unread).flatMap((match) => {
-        const read = readMovePart(match, unread, prompt, undefined);
+        const read = readMovePart(match, unread, prompt);
         return read === null ? [] : [read];
     });
     const unmeasuredMoves = matchesOf(UNMEASURED_KEPT_MOVE, unread).flatMap((match) => {
@@ -586,11 +482,11 @@ function isStandaloneUnmeasuredMove(opening: KeepPart, partCount: number): boole
  */
 function readKeepConstraints(unread: string, reader: RequestReader, quality: QualityPattern): ConsumedSpan[] {
     const { prompt } = reader;
-    const { pattern, prevented, continuation, termPattern, descriptorOf } = quality;
+    const { pattern, prevented, continuation, preventedContinuation, termPattern, descriptorOf } = quality;
     if (!KEEP_OR_STOP_WORD.test(unread)) {
         return [];
     }
-    const text: KeepText = { unread, prompt, continuation, termPattern };
+    const text: KeepText = { unread, prompt, continuation, preventedContinuation, termPattern };
     const spans: ConsumedSpan[] = [];
     for (const opening of readKeepOpenings(text, { pattern, prevented })) {
         const start = opening.part.part.start;
@@ -598,14 +494,19 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
             continue;
         }
         const { parts, end } = readKeepParts(opening, text);
-        if (isStandaloneUnmeasuredMove(opening.part, parts.length)) {
+        const trailing = readUnreadMoveContinuation(unread, end);
+        if (trailing === null && isStandaloneUnmeasuredMove(opening.part, parts.length)) {
             continue;
         }
-        spans.push({ start, end });
+        const spanEnd = trailing === null ? end : trailing.end;
+        spans.push({ start, end: spanEnd });
         const clause = readClauseOf({ start, end }, prompt);
         const before = reader.unsupported.length;
         for (const part of parts) {
             pushKeepPart(reader, clause, part, descriptorOf);
+        }
+        if (trailing !== null) {
+            pushUnsupported(reader, readClauseOf({ start, end: trailing.end }, prompt), trailing.reason);
         }
         const unmeasured = unmeasuredOpeningOf(opening.part);
         if (reader.unsupported.length === before && unmeasured !== null) {

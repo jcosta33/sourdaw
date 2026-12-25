@@ -5500,6 +5500,63 @@ describe('recording unresolvable objects in a keep chain later part unsupported'
     ])('reads "%s"', readsAs);
 });
 
+describe('recording prevented qualities chained in a keep chain unsupported', () => {
+    it.each<ReadingRow>([
+        [
+            'keep the vocal bright and the drums from sounding thin',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from sounding thin',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal bright and the drums from sounding thin', unmeasured('thin'))],
+        ],
+        [
+            'keep the vocal bright and the drums from getting punchier or sounding thin',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from getting punchier or sounding thin',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal bright and the drums from getting punchier or sounding thin', unmeasured('thin'))],
+        ],
+        [
+            'keep the vocal bright and the drums from getting muddy',
+            [
+                measured(
+                    'brightness-held-v1',
+                    'keep the vocal bright and the drums from getting muddy',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal bright and the drums from getting muddy', unmeasured('muddy'))],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from sounding thin',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from sounding thin',
+                    onTracks('vocal')
+                ),
+            ],
+            [unread('keep the vocal from getting louder and the drums from sounding thin', unmeasured('thin'))],
+        ],
+        [
+            'keep the vocal bright and stop the drums from getting louder',
+            [
+                measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal')),
+                measured('loudness-not-raised-v1', 'stop the drums from getting louder', onTracks('drums')),
+            ],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
 describe('linear scaling on stressing adverbs and unmeasured list members', () => {
     const VOCAL_LOUDER = measured('loudness-not-raised-v1', "don't make the vocal louder", onTracks('vocal'));
     const VOCAL_BRIGHT = measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal'));
@@ -5882,4 +5939,183 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
         },
         10_000
     );
+});
+
+describe('both … and … subject lists (#8563)', () => {
+    it.each([
+        ["both the drums and the bass mustn't get louder", ['drums', 'bass']],
+        ["both the drums and the bass shouldn't get any louder", ['drums', 'bass']],
+        ["don't make both the drums and the bass louder", ['drums', 'bass']],
+        ["both Vocal and Bass mustn't get louder", ['vocal', 'bass']],
+        ["the drums and the bass mustn't get louder", ['drums', 'bass']],
+    ])('bounds every member of %s', (prompt, trackIds) => {
+        expect(readOnFixture(prompt)).toEqual({
+            constraints: [measured('loudness-not-raised-v1', prompt, onTracks(...trackIds))],
+            unsupported: [],
+        });
+    });
+
+    it.each(["both the drums and the cello mustn't get louder", "both the drums mustn't get louder"])(
+        'records %s as unsupported without narrowing it to one track',
+        (prompt) => {
+            const result = readOnFixture(prompt);
+            expect(result.constraints).toEqual([]);
+            expect(result.unsupported.length).toBeGreaterThan(0);
+        }
+    );
+
+    it('keeps a track literally named "Both Drums" instead of stripping "both "', () => {
+        expect(resolveConstraintObject('both drums and bass', grammarContext('Both Drums'))).toMatchObject({
+            kind: 'tracks',
+            trackIds: ['extra-0', 'bass'],
+        });
+    });
+});
+
+describe('keep chains with trailing phrases (#8583)', () => {
+    const COMPARATIVE_REASON =
+        'It compares against another track or the mix, and a measured bound holds one scope only to its own figures.';
+
+    it.each([
+        ['keep the mix from getting wider and the drums from getting louder because the bass is punchier', NET_REASON],
+        ['keep the mix from getting wider and the drums from getting louder than the bass', COMPARATIVE_REASON],
+        ['stop the mix from getting wider and the drums from getting louder because the bass is punchier', NET_REASON],
+        ['prevent the mix from getting wider and the drums from getting louder than the bass', COMPARATIVE_REASON],
+    ])('keeps the valid opening move and reports the trailing phrase for "%s"', (prompt, reason) => {
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toMatchObject([
+            { constraintId: 'stereo-width-not-widened-v1', scope: { kind: 'mix' } },
+        ]);
+        expect(reading.unsupported).toEqual([{ constraintId: 'unsupported', clause: prompt, reason }]);
+    });
+
+    it.each([
+        'keep the vocal from getting harsher and the drums from getting louder until the chorus ends',
+        'keep the vocal from getting harsher and the drums from getting louder before the drop',
+        'keep the vocal from getting harsher and the drums from getting louder after the verse',
+        'keep the vocal from getting harsher and the drums from getting louder in the chorus',
+        'keep the vocal from getting harsher and the drums from getting louder by 3 dB',
+        'keep the vocal from getting harsher and the drums from getting louder over time',
+        'keep the vocal from getting harsher and the drums from getting louder as the bass gets wider',
+    ])('reports "%s" unsupported once with the full clause', (prompt) => {
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toEqual([]);
+        expect(reading.unsupported).toEqual([{ constraintId: 'unsupported', clause: prompt, reason: NET_REASON }]);
+    });
+
+    it('reads both measured moves when a keep chain continues across plus', () => {
+        const prompt =
+            'keep the vocal from getting harsher and the drums from getting louder plus the bass from getting wider';
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toMatchObject([
+            { constraintId: 'loudness-not-raised-v1', scope: { kind: 'tracks', trackIds: ['drums'] } },
+            { constraintId: 'stereo-width-not-widened-v1', scope: { kind: 'tracks', trackIds: ['bass'] } },
+        ]);
+        expect(reading.unsupported).toEqual([
+            {
+                constraintId: 'unsupported',
+                clause: prompt,
+                reason: 'No measurement the application takes shows that “harsher” holds.',
+            },
+        ]);
+    });
+
+    it('stops the unread move continuation before a following clause', () => {
+        const clause =
+            'keep the vocal from getting harsher and the drums from getting louder because the bass is punchier';
+        const prompt = `${clause} and brighten the vocal`;
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toEqual([]);
+        expect(reading.unsupported).toEqual([{ constraintId: 'unsupported', clause, reason: NET_REASON }]);
+    });
+});
+
+describe('keep chain continuations without from or joined by semicolon', () => {
+    it.each([
+        [
+            'keep the vocal from getting harsher or the drums getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting harsher or the drums getting louder',
+                    onTracks('drums')
+                ),
+            ],
+            [
+                {
+                    constraintId: 'unsupported',
+                    clause: 'keep the vocal from getting harsher or the drums getting louder',
+                    reason: 'No measurement the application takes shows that “harsher” holds.',
+                },
+            ],
+        ],
+        [
+            'keep the mix from getting harsher or the vocal quieter',
+            [
+                measured(
+                    'loudness-not-lowered-v1',
+                    'keep the mix from getting harsher or the vocal quieter',
+                    onTracks('vocal')
+                ),
+            ],
+            [
+                {
+                    constraintId: 'unsupported',
+                    clause: 'keep the mix from getting harsher or the vocal quieter',
+                    reason: 'No measurement the application takes shows that “harsher” holds.',
+                },
+            ],
+        ],
+        [
+            'keep the vocal from getting harsher; the drums from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting harsher; the drums from getting louder',
+                    onTracks('drums')
+                ),
+            ],
+            [
+                {
+                    constraintId: 'unsupported',
+                    clause: 'keep the vocal from getting harsher; the drums from getting louder',
+                    reason: 'No measurement the application takes shows that “harsher” holds.',
+                },
+            ],
+        ],
+        [
+            'keep the vocal from getting louder or the drums quieter',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder or the drums quieter',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-lowered-v1',
+                    'keep the vocal from getting louder or the drums quieter',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the vocal from getting louder; the drums getting quieter',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder; the drums getting quieter',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-lowered-v1',
+                    'keep the vocal from getting louder; the drums getting quieter',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+    ])('reads "%s"', (prompt, constraints, unsupported) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
+    });
 });

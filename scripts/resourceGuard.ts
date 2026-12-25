@@ -3333,7 +3333,11 @@ export async function main(
                 );
                 return 1;
             } else {
-                if (input.lintTargetReplacements.length === 0 && isGuardFailureReason(result.reason)) {
+                if (
+                    input.lintTargetReplacements.length === 0 &&
+                    isGuardFailureReason(result.reason) &&
+                    result.refusedBeforeStart !== true
+                ) {
                     writeGuardFailureReceipt(lane.primaryRoot, {
                         ...receipt,
                         cwd: recoveryCwd,

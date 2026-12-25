@@ -89,14 +89,6 @@ vi.mock('../Goniometer', () => ({
     ),
 }));
 
-vi.mock('../Wavetable3D', () => ({
-    Wavetable3D: ({ width, height }: { width: number; height: number }) => (
-        <div data-testid="wavetable-3d" style={{ width, height }}>
-            Wavetable 3D
-        </div>
-    ),
-}));
-
 describe('AnalysisPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -130,10 +122,10 @@ describe('AnalysisPanel', () => {
         expect(screen.getByText('Spectrogram')).toBeInTheDocument();
     });
 
-    it('should render Wavetable 3D card', () => {
+    it('does not render the synthetic Wavetable 3D card', () => {
         render(<AnalysisPanel />);
-        expect(screen.getByTestId('analysis-card-wavetable-3d')).toBeInTheDocument();
-        expect(screen.getByText('Wavetable 3D')).toBeInTheDocument();
+        expect(screen.queryByTestId('analysis-card-wavetable-3d')).not.toBeInTheDocument();
+        expect(screen.queryByText('Wavetable 3D')).not.toBeInTheDocument();
     });
 
     it('should render Goniometer card', () => {
@@ -164,7 +156,6 @@ describe('AnalysisPanel', () => {
         ['spectrum-analyzer', 'wide'],
         ['oscilloscope', 'wide'],
         ['spectrogram', 'wide'],
-        ['wavetable-3d', 'wide'],
         ['goniometer', 'square'],
         ['lufs', 'wide'],
         ['phase-correlation', 'full'],
@@ -180,23 +171,18 @@ describe('AnalysisPanel', () => {
         expect(screen.getByTestId(`analysis-card-${testId}`)).toHaveAttribute('data-fixed-display', 'true');
     });
 
-    it.each([
-        ['spectrum-analyzer'],
-        ['oscilloscope'],
-        ['spectrogram'],
-        ['wavetable-3d'],
-        ['goniometer'],
-        ['phase-correlation'],
-    ])('leaves the %s card free to stretch with its row', (testId) => {
-        render(<AnalysisPanel />);
-        expect(screen.getByTestId(`analysis-card-${testId}`)).not.toHaveAttribute('data-fixed-display');
-    });
+    it.each([['spectrum-analyzer'], ['oscilloscope'], ['spectrogram'], ['goniometer'], ['phase-correlation']])(
+        'leaves the %s card free to stretch with its row',
+        (testId) => {
+            render(<AnalysisPanel />);
+            expect(screen.getByTestId(`analysis-card-${testId}`)).not.toHaveAttribute('data-fixed-display');
+        }
+    );
 
     it.each([
         ['Spectrum Analyzer', 'Level by frequency'],
         ['Oscilloscope', 'Current waveform'],
         ['Spectrogram', 'Frequency over time'],
-        ['Wavetable 3D', 'Wavetable frames'],
         ['Goniometer', 'Stereo image'],
         ['Phase Correlation', 'Mono compatibility'],
         ['LUFS', 'Momentary, short-term, and integrated loudness.'],

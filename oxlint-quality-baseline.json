@@ -3476,11 +3476,8 @@
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/commandScopeOverrideStrategy.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/findPromptNumbers.ts": {
@@ -4347,7 +4344,7 @@
     },
     "src/modules/AiRuntime/useCases/getAgentApprovalView.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/getAgentExecutionModeFailure.ts": {
@@ -7747,7 +7744,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 5
+            "count": 4
         },
         "typescript/no-non-null-assertion": {
             "count": 3
@@ -14087,11 +14084,6 @@
             "count": 6
         }
     },
-    "src/modules/Metering/presentations/views/SpectrumAnalyzer.tsx": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Metering/presentations/views/Wavetable3D.tsx": {
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -15635,9 +15627,6 @@
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/automationDrag.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 2
         }

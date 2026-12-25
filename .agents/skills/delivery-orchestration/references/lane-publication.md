@@ -90,9 +90,12 @@ or merged into another base, is kept, with one exception: the head of a pull
 request that `pr:supersede` closed is deleted as superseded when all three hold.
 First, exactly one closed pull request on `main` heads the branch at its tip, and
 that pull request carries exactly one author-bot comment that parses as the
-canonical receipt. The receipt names a replacement that differs from the pull
-request and is merged into `main`. The pull request itself, not the replacement,
-must not have been reopened at or after the receipt. A comment from any other
+canonical receipt (`Superseded by #<n> at <40-hex-head>.`, matching the pull
+request head; historical unbound `Superseded by #<n>.` receipts remain accepted).
+The receipt names a replacement that differs from the pull request and is merged
+into `main`. The pull request itself, not the replacement, must have been closed
+once at or after the receipt by the author App and must not have been reopened at
+or after the receipt. A comment from any other
 account, or an author-bot comment that does not parse exactly, is not counted.
 Second, GitHub's retained `refs/pull/<n>/head` equals the branch tip. Third, the
 delete is the same compare-and-swap below, preceded by a fresh re-read of the
@@ -117,7 +120,10 @@ any comparison that cannot be answered still refuses and deletes nothing.
 Other branches are compared with a recorded revision only when a branch the run
 could delete holds it or cannot be compared with it. Another branch holding the
 revision counts as a survivor only when no `branch:prune` run could delete it,
-and its supersession evidence is read at that point.
+and its supersession evidence is read at that point. A branch whose supersession
+evidence could not be read, or whose base-dependent pull requests were not fully
+listed (rather than carrying a proven open base-dependent pull request), does not
+count as a survivor for another branch holding the same revision.
 Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
 belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
 no run of it is queued or in progress and either its head is no open pull request's head (closed,
