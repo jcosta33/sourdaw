@@ -33,7 +33,8 @@ const SIZE_ICON_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> 
 const VARIANT_CLASS: Record<NonNullable<DawSearchInputProps['variant']>, string> = {
     // The input has no outline of its own, so a focused box shows its focus as an outline on the container.
     default: `daw-recess ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-within:outline-2 forced-colors:focus-within:-outline-offset-2 forced-colors:focus-within:outline-[CanvasText]`,
-    ghost: 'bg-transparent border-transparent',
+    // Ghost sets no outline style of its own, so it names the solid style before the focus outline.
+    ghost: 'bg-transparent border-transparent forced-colors:outline-solid forced-colors:focus-within:outline-2 forced-colors:focus-within:-outline-offset-2 forced-colors:focus-within:outline-[CanvasText]',
 };
 
 // The recessed default has no border, so it gives the pixel back as padding and keeps its size. Ghost has none.

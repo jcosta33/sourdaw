@@ -140,6 +140,20 @@ describe('DawSearchInput', () => {
         );
     });
 
+    it('shows a focused ghost box as an outline on its container under forced colours', () => {
+        const { container } = render(
+            <DawSearchInput value="" onChange={vi.fn()} variant="ghost" aria-label="Search" />
+        );
+
+        const wrapper = container.firstChild as HTMLElement;
+        expect(wrapper).toHaveClass(
+            'forced-colors:outline-solid',
+            'forced-colors:focus-within:outline-2',
+            'forced-colors:focus-within:-outline-offset-2',
+            'forced-colors:focus-within:outline-[CanvasText]'
+        );
+    });
+
     it('forwards additional HTML attributes (id, data-testid, disabled, etc.) to the input', () => {
         render(
             <DawSearchInput
