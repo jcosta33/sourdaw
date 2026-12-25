@@ -50,6 +50,7 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
         onEnvAmountChange: vi.fn(),
         onDriveChange: vi.fn(),
         onKeytrackChange: vi.fn(),
+        readPatchValue: () => 0,
         ...overrides,
     };
 }

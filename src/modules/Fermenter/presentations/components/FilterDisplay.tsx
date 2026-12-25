@@ -10,6 +10,7 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { fermenterFilterResponse } from '../../models/FermenterFilterResponse';
 import { filterModelName, filterTypeTitle, filterUsesType } from '../../models/FermenterFilterType';
+import { type ReadPatchValue } from '../hooks/readPatchValue';
 import { useElementVisible } from '../hooks/useElementVisible';
 import { useFilterDrag } from '../hooks/useFilterDrag';
 import { useFilterPicture } from '../hooks/useFilterPicture';
@@ -31,6 +32,7 @@ type FilterDisplayProps = {
     resonance: number;
     onCutoffChange: (cutoff: number) => void;
     onResonanceChange: (resonance: number) => void;
+    readPatchValue: ReadPatchValue;
 };
 
 export const FilterDisplay = ({
@@ -40,6 +42,7 @@ export const FilterDisplay = ({
     resonance,
     onCutoffChange,
     onResonanceChange,
+    readPatchValue,
 }: FilterDisplayProps): ReactElement => {
     const wellRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -50,7 +53,7 @@ export const FilterDisplay = ({
     const selfOscillating = fermenterFilterResponse(setting, []).kind !== 'response';
 
     useFilterPicture({ canvasRef, headerRef, setting, visible });
-    const drag = useFilterDrag({ cutoff, resonance, onCutoffChange, onResonanceChange });
+    const drag = useFilterDrag({ cutoff, resonance, onCutoffChange, onResonanceChange, readPatchValue });
 
     return (
         <div

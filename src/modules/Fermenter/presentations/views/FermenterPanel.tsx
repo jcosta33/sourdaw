@@ -222,6 +222,7 @@ function SectionContent({
                 onModelChange={(value) => onParam('filterModel', value)}
                 onCutoffChange={(value) => onParam('filterCutoff', value)}
                 onResonanceChange={(value) => onParam('filterResonance', value)}
+                readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 onModeChange={(value) => onParam('filterMode', value)}
                 onEnvAmountChange={(value) => onParam('filterEnvAmount', value)}
                 onDriveChange={(value) => onParam('filterDrive', value)}

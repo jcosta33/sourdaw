@@ -6,6 +6,7 @@ import { type PointerEvent, useLayoutEffect, useRef } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
+import { type ReadPatchValue } from './readPatchValue';
 import { watchDragEscape } from './watchDragEscape';
 
 const MIN_RESONANCE = 0.5;
@@ -18,6 +19,7 @@ type Values = { cutoff: number; resonance: number };
 type FilterDragOptions = Values & {
     onCutoffChange: (cutoff: number) => void;
     onResonanceChange: (resonance: number) => void;
+    readPatchValue: ReadPatchValue;
 };
 
 type Drag = {
@@ -28,8 +30,10 @@ type Drag = {
     height: number;
     held: Values;
     sent: Values;
-    /** The writers as they were at the press, so a drag stays with the device it started on. */
-    write: Pick<FilterDragOptions, 'onCutoffChange' | 'onResonanceChange'>;
+    /** What the store held right after the drag last wrote each value: a write can be bounded. */
+    stored: Values;
+    /** The writers and reader as they were at the press, so a drag stays with the device it started on. */
+    write: Pick<FilterDragOptions, 'onCutoffChange' | 'onResonanceChange' | 'readPatchValue'>;
     stopWatching: () => void;
 };
 
@@ -64,11 +68,24 @@ function draggedValues(drag: Drag, event: PointerEvent<HTMLElement>): Values {
 function send(drag: Drag, next: Values): void {
     if (next.cutoff !== drag.sent.cutoff) {
         drag.write.onCutoffChange(next.cutoff);
+        drag.stored = { ...drag.stored, cutoff: drag.write.readPatchValue('filterCutoff') };
     }
     if (next.resonance !== drag.sent.resonance) {
         drag.write.onResonanceChange(next.resonance);
+        drag.stored = { ...drag.stored, resonance: drag.write.readPatchValue('filterResonance') };
     }
     drag.sent = next;
+}
+
+/** The held value where the store still holds what the drag wrote; a value changed elsewhere since is left. */
+function restoredValues({ held, sent, stored, write }: Drag): Values {
+    const cutoffIsOurs = write.readPatchValue('filterCutoff') === stored.cutoff;
+    const resonanceIsOurs = write.readPatchValue('filterResonance') === stored.resonance;
+
+    return {
+        cutoff: cutoffIsOurs ? held.cutoff : sent.cutoff,
+        resonance: resonanceIsOurs ? held.resonance : sent.resonance,
+    };
 }
 
 type DragStart = {
@@ -98,6 +115,7 @@ function beginDrag(event: PointerEvent<HTMLElement>, { bounds, held, write, onEs
         height,
         held,
         sent: held,
+        stored: held,
         write,
         stopWatching,
     };
@@ -108,6 +126,7 @@ export function useFilterDrag({
     resonance,
     onCutoffChange,
     onResonanceChange,
+    readPatchValue,
 }: FilterDragOptions): FilterDragHandlers {
     const dragRef = useRef<Drag | null>(null);
 
@@ -123,7 +142,7 @@ export function useFilterDrag({
     function cancel(): void {
         const drag = release();
         if (drag) {
-            send(drag, drag.held);
+            send(drag, restoredValues(drag));
         }
     }
 
@@ -146,7 +165,7 @@ export function useFilterDrag({
         // Focus stays where it is, and no text is selected while the pointer moves.
         event.preventDefault();
 
-        const write = { onCutoffChange, onResonanceChange };
+        const write = { onCutoffChange, onResonanceChange, readPatchValue };
         dragRef.current = beginDrag(event, { bounds, held: { cutoff, resonance }, write, onEscape: cancel });
     }
 
