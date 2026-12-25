@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from 'react';
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, onTestFinished, vi } from 'vitest';
 
+import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { BacteriaPanel } from '#/modules/Bacteria/presentations/views';
+import { GlutenPanel } from '#/modules/Gluten/presentations/views';
+import { glutenStore } from '#/modules/Gluten/stores';
 import { beginDragGesture, isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { FloatingDevicePanel, type DevicePanelGeometry } from '../FloatingDevicePanel';
@@ -15,7 +18,7 @@ const FRAMES: { frame: string; deviceColor?: string }[] = [
 ];
 let frameColor: string | undefined;
 
-function Workspace({ children }: { children?: ReactNode }) {
+function Workspace({ children, closedElsewhere }: { children?: ReactNode; closedElsewhere?: boolean }) {
     const [open, setOpen] = useState(false);
     const [geometry, setGeometry] = useState<DevicePanelGeometry | null>(null);
     return (
@@ -24,7 +27,7 @@ function Workspace({ children }: { children?: ReactNode }) {
                 Timeline
             </main>
             <button onClick={() => setOpen(true)}>Open editor</button>
-            {open ? (
+            {open && !closedElsewhere ? (
                 <FloatingDevicePanel
                     label="Sampler"
                     labelColor="text-lit"
@@ -101,6 +104,49 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         screen.getByRole('main').focus();
 
         fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+
+        expect(panel).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+    });
+
+    it.each<[string, (rerender: (ui: ReactNode) => void) => void]>([
+        ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape', code: 'Escape' })],
+        ['the app', (rerender) => rerender(<Workspace closedElsewhere />)],
+    ])('returns focus to the opener when %s closes it on a focused second stage amount', (_closer, close) => {
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: sanitizeTrackSnapshot({
+                tracks: [
+                    {
+                        id: 'track',
+                        name: 'Compressor',
+                        kind: 'audio',
+                        devices: [
+                            {
+                                id: 'a',
+                                name: 'Gluten A',
+                                type: 'gluten',
+                                bypassed: false,
+                                parameterValues: { topology: 0, blendTopology: 2, blendAmount: 0.5 },
+                            },
+                        ],
+                    },
+                ],
+            }).tracks,
+        });
+        onTestFinished(() => {
+            trackStore.set({ ...defaultTrackState, tracks: [] });
+            glutenStore.set({});
+        });
+        const { rerender } = render(
+            <Workspace>
+                <GlutenPanel deviceId="a" />
+            </Workspace>
+        );
+        const panel = openEditor();
+        screen.getByRole('spinbutton', { name: 'Second stage amount' }).focus();
+
+        close(rerender);
 
         expect(panel).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
