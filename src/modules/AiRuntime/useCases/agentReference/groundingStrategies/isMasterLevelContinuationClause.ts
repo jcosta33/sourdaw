@@ -21,7 +21,7 @@ const MASTER_PERCENT_CONTINUATION_PATTERN = new RegExp(
 
 /**
  * Whether the clause continues a level change onto the master fader itself: "and the master to -3 dB"
- * or "and the master to 60%" after a percent lead, ignoring longer non-master names ("Master Vox").
+ * or "and the master to 60%" after a percent lead, ignoring longer non-master names ("Master Keys").
  */
 export function isMasterLevelContinuationClause(
     clause: PromptClause,
