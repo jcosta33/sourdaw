@@ -107,7 +107,7 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
         return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
     },
 });
-const css = compiler.build(['daw-recess', 'daw-flush']);
+const css = compiler.build(['daw-recess', 'daw-flush', 'daw-screen']);
 
 function bodyOf(utility: string): string {
     const body = new RegExp(`\\.${utility} \\{([^}]*)\\}`, 'u').exec(css)?.[1];
@@ -126,6 +126,18 @@ describe('recess and seam', () => {
 
         expect(body).toContain(`--tw-shadow: var(${token});`);
         expect(body).toMatch(/box-shadow:[^;]*var\(--tw-ring-shadow, 0 0 #0000\), var\(--tw-shadow\);/u);
+    });
+
+    it('edges a device screen with a dark line on all four sides in dark, and leaves it the recess in light', () => {
+        const shadows = Array.from(bodyOf('daw-screen').matchAll(/--tw-shadow: ([^;]+);/gu), (match) => match[1]);
+        expect(shadows.at(-1)).toBe('var(--shadow-screen)');
+
+        // The only light line is then the one the shared recess draws below.
+        expect(readThemeToken('dark', '--shadow-screen')).toBe(
+            'inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess)'
+        );
+        expect(readThemeToken('dark', '--color-shadow-edge')).toMatch(/^rgba\(0, 0, 0, /u);
+        expect(readThemeToken('light', '--shadow-screen')).toBe(readThemeToken('light', '--shadow-recess'));
     });
 
     it('gives the recess its floor and the seam no fill', () => {

@@ -33,9 +33,11 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
+import { readFermenterPatchFromProjectDevice } from '../../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
+import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
 import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { FermenterPanel } from '../FermenterPanel';
@@ -199,6 +201,102 @@ describe('Fermenter filter picture drag', () => {
         expect(isDragGestureActive()).toBe(false);
     });
 
+    /** Presses the Cutoff knob and leaves it held. */
+    function holdCutoffKnob(): HTMLElement {
+        const knob = screen.getByRole('slider', { name: 'Cutoff' });
+        fireEvent.pointerDown(knob, { button: 0, clientY: 100, pointerId: 2 });
+        return knob;
+    }
+
+    /** Moves the held knob up to `clientY`, and waits for the cutoff it writes, which is higher than `from`. */
+    async function turnUp(knob: HTMLElement, clientY: number, from: number): Promise<number> {
+        fireEvent.pointerMove(knob, { clientY, pointerId: 2 });
+        const { filterCutoff } = getFermenterState(DEVICE).patch;
+        expect(filterCutoff).toBeGreaterThan(from);
+        await waitFor(() => expect(projectValues()?.filterCutoff).toBe(filterCutoff));
+        return filterCutoff;
+    }
+
+    it('writes every value of a held Cutoff knob while the project stays', async () => {
+        startDrag();
+        await expectValues(1995, 3);
+        fireEvent.keyDown(window, { key: 'Escape' });
+        await expectValues(1000, 1);
+        const knob = holdCutoffKnob();
+
+        const first = await turnUp(knob, 85, 1000);
+        const second = await turnUp(knob, 70, first);
+        const third = await turnUp(knob, 55, second);
+        fireEvent.pointerUp(knob, { clientY: 55, pointerId: 2 });
+
+        await expectValues(third, 1);
+    });
+
+    it('keeps the last value of a Cutoff knob held while the tab is changed', async () => {
+        startDrag();
+        await expectValues(1995, 3);
+        const knob = holdCutoffKnob();
+        const held = await turnUp(knob, 70, 1995);
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Envelopes' }));
+
+        // The knob settles as it goes away.
+        expect(queued.mock.lastCall?.[1].patch.filterCutoff).toBe(held);
+        await expectValues(held, 3);
+    });
+
+    /** Loads another project that has a device under the same id, holding its own values. */
+    async function loadOtherProject(parameterValues: Record<string, number>): Promise<() => void> {
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+
+        return () => {
+            expect(transition.activate()).toBe(true);
+            const tracks = trackStore.value;
+            const track = tracks?.tracks[0];
+            const device = track?.devices[0];
+            if (!tracks || !track || !device) {
+                throw new Error('Expected the device in the project');
+            }
+            resetCrdtProjectAuthority('Another Fermenter project');
+            removeCrdtDoc('root');
+            createCrdtDoc('root');
+            registerCrdtStorageRuntime();
+            trackStore.set({ ...tracks, tracks: [{ ...track, devices: [{ ...device, parameterValues }] }] });
+            flushAutomergeStorageWrites();
+        };
+    }
+
+    it('writes nothing into another project while the Cutoff knob is held', async () => {
+        startDrag();
+        await expectValues(1995, 3);
+        act(() => setFermenterParamWithAudio(DEVICE, 'reverbMix', 0.9));
+        const knob = holdCutoffKnob();
+        await turnUp(knob, 70, 1995);
+        const install = await loadOtherProject({ filterCutoff: 300, filterResonance: 2 });
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+
+        // The panel renders the new project only when this returns, so this is the device before the knob goes.
+        let before: Track['devices'][number] | undefined;
+        act(() => {
+            install();
+            before = structuredClone(trackStore.value?.tracks[0]?.devices[0]);
+        });
+        await act(async () => {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+        });
+
+        if (!before) {
+            throw new Error('Expected the other project’s device');
+        }
+        expect.soft(queued).not.toHaveBeenCalled();
+        expect.soft(trackStore.value?.tracks[0]?.devices[0]).toEqual(before);
+        expect.soft(getFermenterState(DEVICE).patch).toEqual(readFermenterPatchFromProjectDevice(before));
+    });
+
     it('leaves what a drag sent when the tab is left, and stops watching Escape', async () => {
         startDrag();
         await expectValues(1995, 3);
@@ -208,6 +306,32 @@ describe('Fermenter filter picture drag', () => {
 
         expect(isDragGestureActive()).toBe(false);
         expect(getFermenterState(DEVICE).patch).toMatchObject({ filterCutoff: 1995, filterResonance: 3 });
+    });
+
+    it.each([
+        ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
+        ['a cancelled pointer', (picture: HTMLElement) => fireEvent.pointerCancel(picture, { pointerId: 1 })],
+    ])('leaves a value changed elsewhere since the drag wrote it, on %s', async (_how, end) => {
+        const picture = startDrag();
+        await expectValues(1995, 3);
+        act(() => setFermenterParamWithAudio(DEVICE, 'filterResonance', 7));
+        await expectValues(1995, 7);
+
+        end(picture);
+
+        await expectValues(1000, 7);
+    });
+
+    it('puts both back on an Escape that comes before the last move is rendered', async () => {
+        const picture = startDrag();
+        await expectValues(1995, 3);
+
+        act(() => {
+            fireEvent.pointerMove(picture, { clientX: 350, clientY: 60, pointerId: 1 });
+            fireEvent.keyDown(window, { key: 'Escape' });
+        });
+
+        await expectValues(1000, 1);
     });
 
     it('puts both back on Escape, still without an undo entry', async () => {

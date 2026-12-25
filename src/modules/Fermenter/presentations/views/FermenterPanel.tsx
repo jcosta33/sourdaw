@@ -214,6 +214,7 @@ function SectionContent({
                 onModelChange={(value) => onParam('filterModel', value)}
                 onCutoffChange={(value) => onParam('filterCutoff', value)}
                 onResonanceChange={(value) => onParam('filterResonance', value)}
+                readPatchValue={(key) => getFermenterState(deviceId).patch[key]}
                 onModeChange={(value) => onParam('filterMode', value)}
                 onEnvAmountChange={(value) => onParam('filterEnvAmount', value)}
                 onDriveChange={(value) => onParam('filterDrive', value)}
@@ -499,6 +500,10 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function onParam(key: string, value: number): void {
+        // A held knob that goes away settles its last value after another project has taken the device's place.
+        if (readFermenterPatchOwner(deviceId) !== patchOwner) {
+            return;
+        }
         if (key === 'oscEngine') {
             void selectFermenterOscillatorEngine(deviceId, value);
             return;
