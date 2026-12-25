@@ -37,6 +37,7 @@ function draw(
         pixelsPerBeat?: number;
         midiOffsetBeats?: number;
         origin?: number;
+        start?: number;
     } = {}
 ): Shape[] {
     const {
@@ -48,11 +49,12 @@ function draw(
         pixelsPerBeat = PIXELS_PER_BEAT,
         midiOffsetBeats,
         origin,
+        start = 0,
     } = options;
     const clip: ClipRenderModel = {
         id: 'clip',
-        startBeat: 0,
-        endBeat: beats,
+        startBeat: start,
+        endBeat: start + beats,
         name: '',
         type: 'midi',
         color: '#000',
@@ -523,6 +525,29 @@ describe('closed-clip note preview', () => {
 
             expect(bars.map(([x]) => x)).toEqual([...new Set(rects.map(([x]) => x))]);
         });
+    });
+
+    it.each([
+        ['a looped clip on its anchor', { loopLength: 4, origin: -1, midiOffsetBeats: 1 }],
+        ['a clip without a loop', {}],
+    ])('keeps the sorted notes of %s while it is moved', (_case, clip: { origin?: number }) => {
+        let startReads = 0;
+        const notes = every(12, 8).map((hit) => ({
+            ...hit,
+            get startBeat() {
+                startReads += 1;
+                return hit.startBeat;
+            },
+        }));
+        const before = draw(notes, clip);
+        expect(startReads).toBeGreaterThan(0);
+        startReads = 0;
+
+        const origin = clip.origin === undefined ? undefined : clip.origin + 16;
+        const after = draw(notes, { ...clip, start: 16, origin });
+
+        expect(after).toEqual(before);
+        expect(startReads).toBe(0);
     });
 
     it.each([

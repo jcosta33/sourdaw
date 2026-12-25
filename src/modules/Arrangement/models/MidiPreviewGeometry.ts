@@ -70,14 +70,19 @@ type Note = PreviewClip['midiNotes'][number];
  */
 type Onset = { note: Note; start: number; phase: number; length: number; reach: number };
 
-/** Everything the onsets are placed from, besides the notes themselves. */
+/**
+ * Everything the onsets are placed from, besides the notes themselves. All of it is measured from
+ * the clip, so a clip that only moves keeps its onsets.
+ */
 type OnsetSource = {
-    startBeat: number;
-    endBeat: number;
-    loopOriginBeat: number | undefined;
+    duration: number;
+    shift: number;
+    /** 0 with the loop off. */
+    loopLength: number;
+    lastPass: number;
+    /** How far the clip start is past its loop anchor; undefined with no anchor, or the loop off. */
+    anchorAdvance: number | undefined;
     midiOffsetBeats: number;
-    loopEnabled: boolean;
-    loopLength: number | undefined;
     drum: boolean;
 };
 
@@ -224,23 +229,24 @@ function placeOnsets(clip: PreviewClip, grid: Grid, drum: boolean): Onset[] {
 }
 
 const isSameSource = (first: OnsetSource, second: OnsetSource): boolean =>
-    first.startBeat === second.startBeat &&
-    first.endBeat === second.endBeat &&
-    first.loopOriginBeat === second.loopOriginBeat &&
-    first.midiOffsetBeats === second.midiOffsetBeats &&
-    first.loopEnabled === second.loopEnabled &&
+    first.duration === second.duration &&
+    first.shift === second.shift &&
     first.loopLength === second.loopLength &&
+    first.lastPass === second.lastPass &&
+    first.anchorAdvance === second.anchorAdvance &&
+    first.midiOffsetBeats === second.midiOffsetBeats &&
     first.drum === second.drum;
 
 /** The clip's onsets in the order their rows are walked, kept while nothing they come from changes. */
 function sortOnsets(clip: PreviewClip, grid: Grid, drum: boolean): readonly Onset[] {
+    const anchor = grid.loop ? clip.loopOriginBeat : undefined;
     const source: OnsetSource = {
-        startBeat: clip.startBeat,
-        endBeat: clip.endBeat,
-        loopOriginBeat: clip.loopOriginBeat,
+        duration: grid.duration,
+        shift: grid.shift,
+        loopLength: grid.loop?.loopLen ?? 0,
+        lastPass: grid.lastPass,
+        anchorAdvance: anchor === undefined ? undefined : clip.startBeat - anchor,
         midiOffsetBeats: clip.midiOffsetBeats ?? 0,
-        loopEnabled: clip.loopEnabled === true,
-        loopLength: clip.loopLength,
         drum,
     };
     const cached = sortedByNotes.get(clip.midiNotes);
