@@ -12,6 +12,8 @@ const READOUT_FLOORS = { latency: 900, rate: 830 } as const;
 /** From this footer width up, everything in the bar fits one line. */
 const ONE_LINE_WIDTH = 683;
 const LINE_HEIGHT = 20;
+/** The output meter's drawn width. */
+const METER_WIDTH = 64;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 type StatusGeometry = {
@@ -20,6 +22,18 @@ type StatusGeometry = {
     controls: Array<{ name: string; rect: Rect }>;
     /** Elements holding more than their box shows, spoken-only text aside. */
     cutOff: string[];
+    /** The drawn width of the meter after "Out", or 0 where it is not drawn. */
+    meterWidth: number;
+    /** Where words start and end, against the insets the bar keeps for them. */
+    placement: {
+        insetLeft: number;
+        insetRight: number;
+        /** The start of the first item's words, one for each line. */
+        lineStarts: number[];
+        collaborationEnd: number;
+        /** The spacer's margin plus the gap before it, which cancel; `null` without a spacer. */
+        spacerBeyondGap: number | null;
+    };
 };
 
 function requireValue<Value>(value: Value | null | undefined, label: string): Value {
@@ -114,8 +128,40 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
             .filter((element) => !element.closest('.sr-only') && element.clientWidth > 0)
             .filter((element) => element.scrollWidth > element.clientWidth)
             .map((element) => element.getAttribute('aria-label') ?? element.textContent.trim());
+        const meter = meterLabel?.nextElementSibling;
+        const row = footer?.firstElementChild;
+        const collaboration = footer?.querySelector('[data-testid="toggle-collaboration"]');
+        if (!row || !collaboration) {
+            throw new Error('The status bar row or its collaboration key is unavailable');
+        }
+        const pixels = (element: Element, property: string): number =>
+            Number.parseFloat(window.getComputedStyle(element).getPropertyValue(property));
+        // A key pads its words and reaches out by as much, so words are compared and not boxes.
+        const wordsStart = (element: Element): number =>
+            element.getBoundingClientRect().left + pixels(element, 'padding-left');
+        const rowRect = row.getBoundingClientRect();
+        const lines = new Map<number, number>();
+        for (const item of Array.from(row.children)) {
+            if (!visible(item) || item.classList.contains('sr-only')) {
+                continue;
+            }
+            const rect = item.getBoundingClientRect();
+            const line = Math.floor((rect.top + rect.height / 2 - rowRect.top) / 20);
+            lines.set(line, Math.min(lines.get(line) ?? Number.POSITIVE_INFINITY, wordsStart(item)));
+        }
+        const spacer = Array.from(row.children).find(
+            (child) => child.childElementCount === 0 && child.textContent === '' && pixels(child, 'flex-grow') === 1
+        );
         return {
             cutOff,
+            meterWidth: meter && visible(meter) ? meter.getBoundingClientRect().width : 0,
+            placement: {
+                insetLeft: rowRect.left + pixels(row, 'padding-left'),
+                insetRight: rowRect.right - pixels(row, 'padding-right'),
+                lineStarts: Array.from(lines.values()),
+                collaborationEnd: collaboration.getBoundingClientRect().right - pixels(collaboration, 'padding-right'),
+                spacerBeyondGap: spacer ? pixels(spacer, 'margin-left') + pixels(row, 'column-gap') : null,
+            },
             footer: footer ? copy(footer.getBoundingClientRect()) : null,
             shown: {
                 latency: shown('[data-testid="status-latency"]'),
@@ -128,49 +174,42 @@ async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
     });
 }
 
-/** How wide the widest level the meter can write is, against the box kept for it. */
-async function widestLevelFit(frame: Frame): Promise<{ text: number; box: number }> {
-    return frame.evaluate(() => {
-        const level = document.querySelector('footer[aria-label="Application status"] [data-testid="status-level"]');
-        const written = level?.firstChild;
-        if (!level || !written) {
-            throw new Error('The output level readout is unavailable');
-        }
-        // Written and put back in one task, so that no frame of the meter comes between.
-        const before = written.nodeValue;
-        written.nodeValue = '-897.1 dB';
-        const range = document.createRange();
-        range.selectNodeContents(level);
-        const fit = { text: range.getBoundingClientRect().width, box: level.getBoundingClientRect().width };
-        written.nodeValue = before;
-        return fit;
-    });
-}
-
-/** How wide the fullest CPU warning is, against the width kept for it. */
-async function fullestCpuAlertFit(frame: Frame): Promise<{ text: number; box: number }> {
-    return frame.evaluate(() => {
-        const alert = document.querySelector<HTMLElement>(
-            'footer[aria-label="Application status"] [data-testid="status-cpu-alert"]'
-        );
-        if (!alert) {
-            throw new Error('The CPU warning is unavailable');
-        }
-        // Shown, written and put back in one task, so that no frame of the meter comes between.
-        const { hidden, textContent } = alert;
-        alert.hidden = false;
-        alert.textContent = 'UI CPU 100%';
-        const range = document.createRange();
-        range.selectNodeContents(alert);
-        // The kept width is the least one: the element itself would grow to hold longer words.
-        const fit = {
-            text: range.getBoundingClientRect().width,
-            box: Number.parseFloat(window.getComputedStyle(alert).minWidth),
-        };
-        alert.textContent = textContent;
-        alert.hidden = hidden;
-        return fit;
-    });
+/**
+ * How wide `words` are when a readout says them, against its box and against the least width kept for it. A
+ * readout that only has a least width grows with longer words, so its box cannot show that they did not fit.
+ */
+async function readoutFit(
+    frame: Frame,
+    testId: string,
+    words: string
+): Promise<{ text: number; box: number; keptWidth: number }> {
+    return frame.evaluate(
+        ({ testId, words }) => {
+            const readout = document.querySelector<HTMLElement>(
+                `footer[aria-label="Application status"] [data-testid="${testId}"]`
+            );
+            if (!readout) {
+                throw new Error(`The "${testId}" readout is unavailable`);
+            }
+            // Shown, written and put back in one task, so that no frame of the meter comes between.
+            const written = readout.firstChild ?? readout.appendChild(document.createTextNode(''));
+            const before = written.nodeValue;
+            const { hidden } = readout;
+            readout.hidden = false;
+            written.nodeValue = words;
+            const range = document.createRange();
+            range.selectNodeContents(readout);
+            const fit = {
+                text: range.getBoundingClientRect().width,
+                box: readout.getBoundingClientRect().width,
+                keptWidth: Number.parseFloat(window.getComputedStyle(readout).minWidth),
+            };
+            written.nodeValue = before;
+            readout.hidden = hidden;
+            return fit;
+        },
+        { testId, words }
+    );
 }
 
 function intersects(first: Rect, second: Rect): boolean {
@@ -183,6 +222,23 @@ function isContained(inner: Rect, outer: Rect): boolean {
     return (
         inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom
     );
+}
+
+/** The meter is drawn whole, and each line starts at the left inset while one line ends at the right one. */
+function expectPlacement(geometry: StatusGeometry): void {
+    const footer = requireValue(geometry.footer, 'status footer');
+    const { insetLeft, insetRight, lineStarts, collaborationEnd, spacerBeyondGap } = geometry.placement;
+
+    expect(geometry.meterWidth, 'drawn meter').toBeCloseTo(METER_WIDTH, 0);
+    // The spacer would otherwise start a line by itself and push that line's words off the left inset.
+    expect(spacerBeyondGap, 'spacer cancels the gap before it').toBe(0);
+    expect(lineStarts).toHaveLength(Math.round(footer.height / LINE_HEIGHT));
+    for (const start of lineStarts) {
+        expect(start, 'line starts at the left inset').toBeCloseTo(insetLeft, 0);
+    }
+    if (Math.round(footer.height) === LINE_HEIGHT) {
+        expect(collaborationEnd, 'last words end at the right inset').toBeCloseTo(insetRight, 0);
+    }
 }
 
 function expectStatusLayout(geometry: StatusGeometry): void {
@@ -199,6 +255,7 @@ function expectStatusLayout(geometry: StatusGeometry): void {
         level: true,
     });
     expect(geometry.cutOff, 'status cut off').toEqual([]);
+    expectPlacement(geometry);
 
     const names = geometry.controls.map((control) => control.name);
     for (const essential of [/^Audio /, /MIDI/, /Toggle collaboration panel$/]) {
@@ -262,13 +319,21 @@ for (const scale of [0.5, 1, 1.25, 2]) {
             evidence.geometry = geometry;
             expectStatusLayout(geometry);
 
-            const levelFit = await widestLevelFit(frame);
+            const levelFit = await readoutFit(frame, 'status-level', '-897.1 dB');
             evidence.levelFit = levelFit;
             expect(levelFit.text, 'widest level fits its box').toBeLessThanOrEqual(levelFit.box);
 
-            const cpuAlertFit = await fullestCpuAlertFit(frame);
+            const cpuAlertFit = await readoutFit(frame, 'status-cpu-alert', 'UI CPU 100%');
             evidence.cpuAlertFit = cpuAlertFit;
-            expect(cpuAlertFit.text, 'fullest CPU warning fits its box').toBeLessThanOrEqual(cpuAlertFit.box);
+            expect(cpuAlertFit.text, 'fullest CPU warning fits').toBeLessThanOrEqual(cpuAlertFit.keptWidth);
+
+            if (geometry.shown.latency) {
+                for (const words of ['21.3 ms', '99.9 ms']) {
+                    const latencyFit = await readoutFit(frame, 'status-latency', words);
+                    evidence[`latencyFit ${words}`] = latencyFit;
+                    expect(latencyFit.text, `${words} fits`).toBeLessThanOrEqual(latencyFit.keptWidth);
+                }
+            }
 
             const key = app.getByRole('button', { name: /^Audio / });
             await key.click();
@@ -356,6 +421,7 @@ test('keeps an idle footer on one line from the width that holds it', async ({ p
         const geometry = await statusGeometry(frame);
         expect(requireValue(geometry.footer, 'status footer').height).toBeCloseTo(LINE_HEIGHT, 0);
         expect(geometry.cutOff, 'status cut off').toEqual([]);
+        expectPlacement(geometry);
     }
     await expect(app.getByRole('contentinfo')).toBeVisible();
 });
