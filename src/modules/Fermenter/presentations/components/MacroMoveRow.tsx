@@ -96,7 +96,8 @@ const CurveCell = ({ target, chosen, onChange, onKeyDown }: CurveCellProps): Rea
     }
 
     return (
-        <span className="flex h-full min-w-0 text-[11px] text-screen-label">
+        // On the chosen row's fill the label colour is too faint in light, so it takes the target name's there.
+        <span className="flex h-full min-w-0 text-[11px] text-screen-label [:root.light_&]:text-text-primary">
             <FlatSelect arrow="left-0">
                 <select
                     aria-label="Curve"

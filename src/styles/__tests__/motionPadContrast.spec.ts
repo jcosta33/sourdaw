@@ -137,3 +137,64 @@ describe("Fermenter's motion pad on a device screen", () => {
         }
     });
 });
+
+/** A part's compiled rule for the one class that holds every fragment. */
+function ruleWith(classes: readonly string[], ...fragments: readonly string[]): { rule: string; at: number } {
+    const name = classes.find((candidate) => fragments.every((fragment) => candidate.includes(fragment)));
+    if (name === undefined) {
+        throw new Error(`No class holds ${fragments.join(' and ')} among ${classes.join(' ')}`);
+    }
+    const css = compiler.build([...classes]);
+    // A group variant writes the class last inside `:is(…)`, under its media query when it has one.
+    const at = css.indexOf(`.${name.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}) {`);
+    const rule = at === -1 ? '' : css.slice(css.lastIndexOf('\n', at), css.indexOf('}', at));
+    return { rule: `${enclosingQuery(css, at)}${rule}`, at };
+}
+
+/** The media query still open at a place in the stylesheet, or nothing. */
+function enclosingQuery(css: string, at: number): string {
+    const start = css.lastIndexOf('@media', at);
+    if (at === -1 || start === -1) {
+        return '';
+    }
+    const since = css.slice(start, at);
+    const open = since.split('{').length - since.split('}').length;
+    return open > 0 ? since.slice(0, since.indexOf('{')) : '';
+}
+
+const slider = readFileSync(
+    resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/PadAxisSlider.tsx'),
+    'utf8'
+);
+
+describe("the crosshair of a pad whose slider has the keyboard's focus", () => {
+    // X moves the upright line and Y the level one.
+    const lines = [
+        ['X', crosshairClasses[0] ?? [], 'horizontal', 'vertical'],
+        ['Y', crosshairClasses[1] ?? [], 'vertical', 'horizontal'],
+    ] as const;
+
+    it('finds the pad and each slider by what the rules name', () => {
+        expect(displayClasses).toContain('group/pad');
+        expect(slider).toContain('aria-orientation={orientation}');
+    });
+
+    it.each(lines)('draws the %s line at the full accent colour', (_axis, classes, own, other) => {
+        const { rule } = ruleWith(classes, 'group-has-', ':bg-accent-lavender');
+
+        expect(rule).toContain(':where(.group\\/pad):has(');
+        expect(rule).toContain(`[aria-orientation=${own}]:focus-visible`);
+        expect(rule).not.toContain(other);
+        expect(rule).toContain('background-color: var(--color-accent-lavender);');
+    });
+
+    it.each(lines)('paints the %s line in Highlight under forced colours', (_axis, classes, own) => {
+        const forced = ruleWith(classes, 'forced-colors:group-has-');
+
+        expect(forced.rule).toContain('@media (forced-colors: active)');
+        expect(forced.rule).toContain(`[aria-orientation=${own}]:focus-visible`);
+        expect(forced.rule).toContain('background-color: Highlight;');
+        // Of two rules of equal weight the later one paints, so this one has to follow the accent's.
+        expect(forced.at).toBeGreaterThan(ruleWith(classes, 'group-has-', ':bg-accent-lavender').at);
+    });
+});
