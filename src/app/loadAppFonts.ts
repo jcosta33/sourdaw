@@ -21,7 +21,7 @@ const firstFamilyOf = (token: string): string | undefined => {
 // Italics and other weights load on demand.
 const firstScreenFamilies = (): string[] => {
     const families = [firstFamilyOf('--font-sans'), firstFamilyOf('--font-mono')];
-    return [...new Set(families)].filter((family): family is string => family !== undefined);
+    return Array.from(new Set(families)).filter((family): family is string => family !== undefined);
 };
 
 const firstScreenFontLoads = (): string[] =>
@@ -68,10 +68,11 @@ export async function loadAppFonts(): Promise<void> {
     const timeout = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, FONT_LOAD_TIMEOUT_MS);
     });
-    const loads = Promise.all(firstScreenFontLoads().map((font) => settleFontLoad(font))).then(() => {
+    const loadFirstScreen = async (): Promise<void> => {
+        await Promise.all(firstScreenFontLoads().map((font) => settleFontLoad(font)));
         clearTimeout(timer);
-    });
+    };
 
-    await Promise.race([loads, timeout]);
+    await Promise.race([loadFirstScreen(), timeout]);
     startFontWarmUp();
 }

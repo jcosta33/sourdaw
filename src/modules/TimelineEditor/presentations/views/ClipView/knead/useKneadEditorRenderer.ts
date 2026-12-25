@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
 import { playheadPositionRef, type TempoMapStoreState, type TransportState } from '#/modules/Transport/stores';
 import { secondsBetweenBeats } from '#/modules/Transport/useCases';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { drawKneadCanvas, type KneadCanvasFrame } from '../../../renderers/knead/kneadCanvasRenderer';
 import {

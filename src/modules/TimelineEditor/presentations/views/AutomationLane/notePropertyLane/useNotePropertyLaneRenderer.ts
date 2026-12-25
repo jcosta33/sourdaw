@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
-import { useFontRevision } from '#/utils/UI/useFontRevision';
+import { useFontRevision } from '#/components/useFontRevision';
 
 import { drawNotePropertyLane } from '../../../renderers/notePropertyLane/notePropertyLaneRenderer';
 

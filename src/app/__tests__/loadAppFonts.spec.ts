@@ -75,9 +75,11 @@ describe('loadAppFonts', () => {
         stubFontsLoad(load);
         let settled = false;
 
-        const pending = loadAppFonts().then(() => {
+        const loadAndMark = async (): Promise<void> => {
+            await loadAppFonts();
             settled = true;
-        });
+        };
+        const pending = loadAndMark();
         await Promise.resolve();
 
         expect(load.mock.calls.map(([font]) => font)).toEqual(FIRST_SCREEN_LOADS);
@@ -99,9 +101,11 @@ describe('loadAppFonts', () => {
         stubFontsLoad(() => new Promise<unknown[]>(() => undefined));
         let settled = false;
 
-        const pending = loadAppFonts().then(() => {
+        const loadAndMark = async (): Promise<void> => {
+            await loadAppFonts();
             settled = true;
-        });
+        };
+        const pending = loadAndMark();
         await vi.advanceTimersByTimeAsync(999);
         expect(settled).toBe(false);
 
@@ -145,9 +149,11 @@ describe('loadAppFonts', () => {
         stubFontsLoad(load);
         let settled = false;
 
-        const pending = loadAppFonts().then(() => {
+        const loadAndMark = async (): Promise<void> => {
+            await loadAppFonts();
             settled = true;
-        });
+        };
+        const pending = loadAndMark();
         await vi.advanceTimersByTimeAsync(0);
         expect(load.mock.calls.filter(([, sample]) => sample !== undefined)).toHaveLength(WARM_UP_LOADS.length);
         await pending;

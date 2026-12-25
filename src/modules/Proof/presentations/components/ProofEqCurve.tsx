@@ -10,9 +10,9 @@
 import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
 import { type GestureAuthority } from '#/components/daw/RotaryKnob';
+import { useFontRevision } from '#/components/useFontRevision';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { canvasFont } from '#/utils/UI/canvasFont';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { type ProofPatch, type ProofPatchEdit } from '../../models/ProofPatch';
 

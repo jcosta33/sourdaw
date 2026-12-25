@@ -63,9 +63,9 @@ const DIGITS = '0123456789';
  * places the whole run, and is restored afterwards.
  */
 export function fillTabularText(ctx: TabularTextContext, text: string, x: number, y: number): void {
-    const digitWidths = new Map([...DIGITS].map((digit) => [digit, ctx.measureText(digit).width]));
+    const digitWidths = new Map(Array.from(DIGITS).map((digit) => [digit, ctx.measureText(digit).width]));
     const digitAdvance = Math.max(...digitWidths.values());
-    const cells = [...text].map((character) => {
+    const cells = Array.from(text).map((character) => {
         const glyphWidth = digitWidths.get(character);
         if (glyphWidth !== undefined) {
             return { character, glyphWidth, advance: digitAdvance };

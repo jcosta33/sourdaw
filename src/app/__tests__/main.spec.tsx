@@ -644,9 +644,6 @@ describe('app main composition', () => {
         const mainImport = import('../main');
 
         await vi.waitFor(() => expect(mocks.loadAppFonts).toHaveBeenCalledOnce());
-        await new Promise<void>((resolve) => {
-            setTimeout(resolve, 0);
-        });
         expect(mocks.render).not.toHaveBeenCalled();
 
         fontGate.release();

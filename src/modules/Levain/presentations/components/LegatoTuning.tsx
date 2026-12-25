@@ -10,8 +10,8 @@ import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader'
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Row, Stack } from '#/components/layout';
+import { useFontRevision } from '#/components/useFontRevision';
 import { canvasFont } from '#/utils/UI/canvasFont';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { type LegatoConfig } from '../../models/LevainPatch';
 

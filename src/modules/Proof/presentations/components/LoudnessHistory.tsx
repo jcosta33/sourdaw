@@ -6,8 +6,8 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { canvasFont } from '#/utils/UI/canvasFont';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 type LoudnessHistoryProps = {
     /** Retained momentary-LUFS samples, oldest first. */

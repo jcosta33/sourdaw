@@ -8,8 +8,8 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { freqToLogX } from '#/components/daw/spectrumMath';
+import { useFontRevision } from '#/components/useFontRevision';
 import { canvasFont } from '#/utils/UI/canvasFont';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 type SpectrumAnalyzerProps = {
     width: number;

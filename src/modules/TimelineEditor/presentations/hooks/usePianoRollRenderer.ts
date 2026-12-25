@@ -55,7 +55,7 @@
  */
 import { useRef, useEffect, useLayoutEffect } from 'react';
 
-import { useFontRevision } from '#/utils/UI/useFontRevision';
+import { useFontRevision } from '#/components/useFontRevision';
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 import { type PianoRollLassoPath } from '../helpers/pianoRollConstants';

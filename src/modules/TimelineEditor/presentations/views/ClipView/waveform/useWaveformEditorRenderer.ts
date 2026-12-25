@@ -1,8 +1,8 @@
 import { useEffect, type RefObject } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
 import { resolveWarpMap, warpedBeatAtSource } from '#/utils/audioWarpMap';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { drawWaveform } from '../../../renderers/waveform/waveformRenderer';
 

@@ -7,9 +7,9 @@
  */
 import { type ReactElement, useRef, useEffect, type PointerEvent } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 const BAND_FREQS = [100, 400, 1200, 3500, 8000, 12000];
 export const DECAY_EQ_BAND_LABELS = ['LF', 'LM', 'Mid', 'UM', 'HF', 'Air'] as const;

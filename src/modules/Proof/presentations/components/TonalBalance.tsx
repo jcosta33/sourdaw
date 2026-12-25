@@ -9,9 +9,9 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { Row } from '#/components/layout';
+import { useFontRevision } from '#/components/useFontRevision';
 import { MAX_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { canvasFont } from '#/utils/UI/canvasFont';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { type ProofAnalyserStatus } from '../hooks/useProofAnalyser';
 

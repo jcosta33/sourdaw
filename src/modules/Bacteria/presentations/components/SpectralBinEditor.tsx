@@ -6,9 +6,9 @@
  */
 import { type ReactElement, useRef, useEffect, useState } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { canvasFont } from '#/utils/UI/canvasFont';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 type SpectralBinEditorProps = {
     width: number;
