@@ -19,6 +19,7 @@ const SENTENCE_BOUNDARY = /[.;!?\n—–]+/u;
 const CHUNK_BOUNDARY = /,|\b(?:and|or|but|however|instead(?!\s+of\b))\b/giu;
 const CONTRAST_SEPARATOR = /^(?:but|however|instead)$/iu;
 
+const MODIFIER_NEGATION_HEAD = /^(?:not|without|instead\s+of|rather\s+than)(?![\p{L}\p{N}])/iu;
 const NEGATION_OR_KEEP_HEAD =
     /^(?:don't|do\s+not|didn't|doesn't|won't|shouldn't|wouldn't|never|avoid|without|no\s+more|neither|nor|not|keep|keeping|leave|leaving|preserve|preserving|retain|retaining|instead\s+of|rather\s+than)(?![\p{L}\p{N}])/iu;
 const INLINE_NEGATION_OR_KEEP =
@@ -34,6 +35,7 @@ const DEGREE_PHRASE =
 const MORE_PLACEHOLDER = /^more\s+\uE000/iu;
 const SLOT_SEPARATOR = /^(?:\s*,\s*(?:(?:and|or|also|plus)\s+)?|\s+(?:and|or|also|plus)\s+|\s*&\s*)/iu;
 const MORE_WORD = /^more\s+(\p{L}{2,}(?:-\p{L}{2,})*)(?![\p{L}\p{N}-])/iu;
+const LEADING_WORD = /^(\p{L}+)(?![\p{L}\p{N}-])/u;
 const COMPARATIVE_WORD = /^(\p{L}{2,}er)(?![\p{L}\p{N}])/iu;
 const WORD_TOKEN = /\p{L}+/gu;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
@@ -252,13 +254,15 @@ const NON_QUALITY_COMPARATIVES = new Set([
 
 type FoundQuality = { readonly word: string; readonly offset: number };
 
-function blankRange(text: string, start: number, end: number): string {
+function blankPreservingPolarity(text: string, start: number, end: number): string {
     const safeStart = Math.max(0, start);
     const safeEnd = Math.min(text.length, end);
     if (safeEnd <= safeStart) {
         return text;
     }
-    return text.slice(0, safeStart) + ' '.repeat(safeEnd - safeStart) + text.slice(safeEnd);
+    const slice = text.slice(safeStart, safeEnd).replaceAll('\u2019', "'");
+    const head = NEGATION_OR_KEEP_HEAD.exec(slice)?.[0] ?? '';
+    return text.slice(0, safeStart) + head + ' '.repeat(safeEnd - safeStart - head.length) + text.slice(safeEnd);
 }
 
 function blankConstraintClauses(masked: string, prompt: string, context: ProjectContext): string {
@@ -270,7 +274,7 @@ function blankConstraintClauses(masked: string, prompt: string, context: Project
         }
         const start = prompt.indexOf(clause);
         if (start >= 0) {
-            next = blankRange(next, start, start + clause.length);
+            next = blankPreservingPolarity(next, start, start + clause.length);
         }
     }
     return next;
@@ -279,7 +283,7 @@ function blankConstraintClauses(masked: string, prompt: string, context: Project
 function blankProtectionClauses(masked: string, prompt: string, context: ProjectContext): string {
     let next = masked;
     for (const range of readExplicitProtections(prompt, context).resolvedTrackClauses) {
-        next = blankRange(next, range.start, range.end);
+        next = blankPreservingPolarity(next, range.start, range.end);
     }
     return next;
 }
@@ -322,57 +326,95 @@ function formatLeadingSeparator(rawSeparator: string, trimmedSeparator: string):
     return trimmedSeparator === ',' ? ', ' : ` ${trimmedSeparator} `;
 }
 
-function collectSentenceSegments(sentence: string, segments: string[]): void {
-    let polarity: 'positive' | 'negative' = 'positive';
-    let current = '';
-    function flush(): void {
-        if (current.trim().length > 0) {
-            segments.push(current);
+type Polarity = 'positive' | 'modifier-negative' | 'negative';
+
+function canResumeAfterCommaAnd(polarity: Polarity, sep: string, hasCommaBeforeSep: boolean): boolean {
+    return polarity === 'modifier-negative' && sep.toLowerCase() === 'and' && hasCommaBeforeSep;
+}
+
+function appendSegmentChunk(current: string, chunkText: string, joiner: string): string {
+    return current.length === 0 ? chunkText : joiner + chunkText;
+}
+
+function advancePolarityForChunk(input: {
+    state: { polarity: Polarity; current: string };
+    trimmed: string;
+    sep: string;
+    isContrast: boolean;
+    hasCommaBeforeSep: boolean;
+}): { proceed: boolean; resumedFromModifier: boolean; flushFirst: boolean } {
+    const { state, trimmed, sep, isContrast, hasCommaBeforeSep } = input;
+    if (NEGATION_OR_KEEP_HEAD.test(trimmed)) {
+        state.polarity = MODIFIER_NEGATION_HEAD.test(trimmed) ? 'modifier-negative' : 'negative';
+        return { proceed: false, resumedFromModifier: false, flushFirst: false };
+    }
+    const resumedFromModifier = canResumeAfterCommaAnd(state.polarity, sep, hasCommaBeforeSep);
+    if (state.polarity !== 'positive' && !resumedFromModifier) {
+        if (sep.toLowerCase() === 'or' || !FRESH_IMPERATIVE_HEAD.test(trimmed)) {
+            return { proceed: false, resumedFromModifier: false, flushFirst: false };
         }
-        current = '';
+        state.polarity = 'positive';
+        return { proceed: true, resumedFromModifier: false, flushFirst: true };
+    }
+    return { proceed: true, resumedFromModifier, flushFirst: isContrast && FRESH_IMPERATIVE_HEAD.test(trimmed) };
+}
+
+function applyChunkText(state: { polarity: Polarity; current: string }, trimmed: string, joiner: string): void {
+    const inlineMatch = findFirstInlineSplit(trimmed);
+    if (inlineMatch === null) {
+        state.current += appendSegmentChunk(state.current, trimmed, joiner);
+        return;
+    }
+    const before = trimmed.slice(0, inlineMatch.index);
+    if (before.trim().length > 0) {
+        state.current += appendSegmentChunk(state.current, before, joiner);
+    }
+    state.polarity = inlineMatch.isModifier ? 'modifier-negative' : 'negative';
+}
+
+function collectSentenceSegments(sentence: string, segments: string[]): void {
+    const state: { polarity: Polarity; current: string } = { polarity: 'positive', current: '' };
+    let sawCommaBeforeSep = false;
+    function flush(): void {
+        if (state.current.trim().length > 0) {
+            segments.push(state.current);
+        }
+        state.current = '';
     }
     for (const chunk of splitSentenceChunks(sentence)) {
         const trimmed = chunk.text.trimStart();
         const sep = chunk.separator.trim();
-        const leadingSpace = formatLeadingSeparator(chunk.separator, sep);
-        if (CONTRAST_SEPARATOR.test(sep)) {
-            flush();
-            polarity = 'positive';
+        const isContrast = CONTRAST_SEPARATOR.test(sep);
+        if (isContrast) {
+            state.polarity = 'positive';
         }
         if (trimmed.length === 0) {
+            sawCommaBeforeSep = sep === ',';
             continue;
         }
-        if (NEGATION_OR_KEEP_HEAD.test(trimmed)) {
+        const hasCommaBeforeSep = sawCommaBeforeSep;
+        sawCommaBeforeSep = false;
+        const transition = advancePolarityForChunk({ state, trimmed, sep, isContrast, hasCommaBeforeSep });
+        if (!transition.proceed) {
+            continue;
+        }
+        if (transition.flushFirst) {
             flush();
-            polarity = 'negative';
-            continue;
         }
-        if (polarity === 'negative') {
-            if (sep.toLowerCase() !== 'or' && FRESH_IMPERATIVE_HEAD.test(trimmed)) {
-                polarity = 'positive';
-            } else {
-                continue;
-            }
-        }
-        const inlineMatch = findFirstInlineSplit(trimmed);
-        if (inlineMatch !== null) {
-            const before = trimmed.slice(0, inlineMatch);
-            if (before.trim().length > 0) {
-                current += current.length === 0 ? before : leadingSpace + before;
-            }
-            flush();
-            polarity = 'negative';
-            continue;
-        }
-        current += current.length === 0 ? trimmed : leadingSpace + trimmed;
+        const joiner =
+            isContrast || transition.resumedFromModifier ? ', ' : formatLeadingSeparator(chunk.separator, sep);
+        applyChunkText(state, trimmed, joiner);
     }
     flush();
 }
 
-function findFirstInlineSplit(text: string): number | null {
+function findFirstInlineSplit(text: string): { index: number; isModifier: boolean } | null {
     INLINE_NEGATION_OR_KEEP.lastIndex = 0;
     const match = INLINE_NEGATION_OR_KEEP.exec(text);
-    return match === null ? null : match.index;
+    if (match === null) {
+        return null;
+    }
+    return { index: match.index, isModifier: MODIFIER_NEGATION_HEAD.test(match[0]) };
 }
 
 function buildCatalogTermPattern(catalog: MixRecipeCatalog): RegExp | null {
@@ -427,22 +469,28 @@ function skipDegreePhrases(segment: string, start: number): number {
     return cursor;
 }
 
-function parseMakeSlot(rest: string, cursor: number, baseOffset: number, found: FoundQuality[]): number | null {
-    if (rest.startsWith(CATALOG_PLACEHOLDER)) {
-        return cursor + CATALOG_PLACEHOLDER.length;
-    }
+function parseMoreSlot(rest: string, cursor: number, baseOffset: number, found: FoundQuality[]): number | null {
     const morePlaceholder = MORE_PLACEHOLDER.exec(rest);
     if (morePlaceholder !== null) {
         return cursor + morePlaceholder[0].length;
     }
     const moreMatch = MORE_WORD.exec(rest);
-    if (moreMatch !== null) {
-        const candidate = moreMatch[1] ?? '';
-        const lower = candidate.toLowerCase();
-        if (!NON_QUALITY_MORE_WORDS.has(lower) && !CONTROL_WORDS.has(lower)) {
-            found.push({ word: lower, offset: baseOffset + cursor + moreMatch[0].length - candidate.length });
-        }
-        return cursor + moreMatch[0].length;
+    if (moreMatch === null) {
+        return null;
+    }
+    const candidate = moreMatch[1] ?? '';
+    const lower = candidate.toLowerCase();
+    if (!NON_QUALITY_MORE_WORDS.has(lower) && !CONTROL_WORDS.has(lower)) {
+        found.push({ word: lower, offset: baseOffset + cursor + moreMatch[0].length - candidate.length });
+    }
+    return cursor + moreMatch[0].length;
+}
+
+function parseWordSlot(rest: string, cursor: number, baseOffset: number, found: FoundQuality[]): number | null {
+    const leadingWord = LEADING_WORD.exec(rest);
+    const leadingLower = leadingWord?.[1]?.toLowerCase();
+    if (leadingLower !== undefined && WATCHED_COMPARED_WORDS.has(leadingLower)) {
+        return cursor + (leadingWord?.[0].length ?? 0);
     }
     const compMatch = COMPARATIVE_WORD.exec(rest);
     if (compMatch === null) {
@@ -454,6 +502,13 @@ function parseMakeSlot(rest: string, cursor: number, baseOffset: number, found: 
         found.push({ word: lower, offset: baseOffset + cursor });
     }
     return cursor + compMatch[0].length;
+}
+
+function parseMakeSlot(rest: string, cursor: number, baseOffset: number, found: FoundQuality[]): number | null {
+    if (rest.startsWith(CATALOG_PLACEHOLDER)) {
+        return cursor + CATALOG_PLACEHOLDER.length;
+    }
+    return parseMoreSlot(rest, cursor, baseOffset, found) ?? parseWordSlot(rest, cursor, baseOffset, found);
 }
 
 function collectMakeSlotQualities(segment: string, baseOffset: number, found: FoundQuality[]): void {
@@ -485,10 +540,9 @@ export function readUnmatchedMixQualities(input: {
     prompt: string;
     context: ProjectContext;
     brief?: ProjectContextProductionBrief;
-    catalog?: MixRecipeCatalog;
 }): string[] {
     const roleContext = input.brief === undefined ? input.context : withBriefRoleContext(input.context, input.brief);
-    const catalog = input.catalog ?? getMixRecipeCatalog();
+    const catalog = getMixRecipeCatalog();
     const catalogPattern = buildCatalogTermPattern(catalog);
     const masked = maskPrompt(input.prompt, roleContext);
     const found: FoundQuality[] = [];

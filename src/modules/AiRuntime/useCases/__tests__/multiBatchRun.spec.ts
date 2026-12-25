@@ -1341,7 +1341,15 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
                 readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: ['louder', 'louder'] }))
             ).toBeNull();
             expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: [123] }))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: [''] }))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: null }))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: 'louder' }))).toBeNull();
             expect(readScheduledVibeRunPlan(JSON.stringify({ ...stored, unmatchedQualities: ['quieter'] }))).toBeNull();
+            const { unmatchedQualities: _omitted, ...withoutUnmatched } = stored;
+            expect(withoutUnmatched.planDigest).toBe(stored.planDigest);
+            // Stripping unmatchedQualities without resealing planDigest must fail validation.
+            expect(readScheduledVibeRunPlan(JSON.stringify(withoutUnmatched))).toBeNull();
+            expect(readScheduledVibeRunPlan(JSON.stringify(stored))).not.toBeNull();
 
             await expect(confirmPendingChatActions({ confirmationId: brief.id })).resolves.toEqual({
                 status: 'executed',
@@ -1402,6 +1410,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
                 throw new TypeError('Expected a measured scheduled plan');
             }
             expect(stored.unmatchedQualities).toBeUndefined();
+            expect(readScheduledVibeRunPlan(JSON.stringify(stored))).not.toBeNull();
 
             await expect(confirmPendingChatActions({ confirmationId: brief.id })).resolves.toEqual({
                 status: 'executed',

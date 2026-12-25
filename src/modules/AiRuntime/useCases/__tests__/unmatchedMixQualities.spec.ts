@@ -190,6 +190,57 @@ describe('readUnmatchedMixQualities', () => {
         ).toEqual(['louder']);
         expect(readUnmatchedMixQualities({ prompt: 'make it less loud and less punchy', context })).toEqual([]);
         expect(readUnmatchedMixQualities({ prompt: 'make it less harsh and cleaner', context })).toEqual(['cleaner']);
+        expect(readUnmatchedMixQualities({ prompt: 'make it louder, without clipping, and cleaner', context })).toEqual(
+            ['louder', 'cleaner']
+        );
+        expect(readUnmatchedMixQualities({ prompt: 'make it louder, not wider, and cleaner', context })).toEqual([
+            'louder',
+            'cleaner',
+        ]);
+        expect(readUnmatchedMixQualities({ prompt: 'make it louder, never harsher, but cleaner', context })).toEqual([
+            'louder',
+            'cleaner',
+        ]);
+        expect(readUnmatchedMixQualities({ prompt: 'make it louder without clipping, and cleaner', context })).toEqual([
+            'louder',
+            'cleaner',
+        ]);
+        expect(
+            readUnmatchedMixQualities({ prompt: 'make it louder, instead of brighter, and cleaner', context })
+        ).toEqual(['louder', 'cleaner']);
+        expect(readUnmatchedMixQualities({ prompt: 'make it louder and not brighter and harsher', context })).toEqual([
+            'louder',
+        ]);
+        expect(
+            readUnmatchedMixQualities({ prompt: "make it louder, don't make it wider, and harsher", context })
+        ).toEqual(['louder']);
+        expect(readUnmatchedMixQualities({ prompt: 'make it warmer, not louder but punchier', context })).toEqual([]);
+        expect(
+            readUnmatchedMixQualities({ prompt: 'make it louder, never harsher, but not brighter', context })
+        ).toEqual(['louder']);
+        expect(readUnmatchedMixQualities({ prompt: 'make it louder, not wider, and not brighter', context })).toEqual([
+            'louder',
+        ]);
+        expect(
+            readUnmatchedMixQualities({
+                prompt: "don't make it louder, keep the bass tight, and make it cleaner",
+                context,
+            })
+        ).toEqual(['cleaner']);
+        expect(readUnmatchedMixQualities({ prompt: 'make it punchier, not louder or harsher', context })).toEqual([]);
+        expect(readUnmatchedMixQualities({ prompt: 'make it punchier instead of louder', context })).toEqual([]);
+        expect(readUnmatchedMixQualities({ prompt: 'make it louder, instead of brighter', context })).toEqual([
+            'louder',
+        ]);
+        expect(readUnmatchedMixQualities({ prompt: 'make it dynamic and cleaner', context })).toEqual([
+            'dynamic',
+            'cleaner',
+        ]);
+        expect(readUnmatchedMixQualities({ prompt: 'make it quiet and cleaner', context })).toEqual([
+            'quiet',
+            'cleaner',
+        ]);
+        expect(readUnmatchedMixQualities({ prompt: 'make it loud and cleaner', context })).toEqual(['loud', 'cleaner']);
     });
 
     it('masks track names, quoted text, constraint clauses, and keeps words when quotes are unclosed', () => {
@@ -240,6 +291,9 @@ describe('digestScheduledVibeRunPlan', () => {
         expect(digestScheduledVibeRunPlan({ ...base, unmatchedQualities: ['louder'] })).not.toBe(digest(base));
         expect(digestScheduledVibeRunPlan({ ...base, valueChoiceTier: 'hosted', unmatchedQualities: ['louder'] })).toBe(
             digest({ ...base, valueChoiceTier: 'hosted', unmatchedQualities: ['louder'] })
+        );
+        expect(digestScheduledVibeRunPlan({ ...base, unmatchedQualities: ['louder', 'cleaner'] })).not.toBe(
+            digestScheduledVibeRunPlan({ ...base, unmatchedQualities: ['cleaner', 'louder'] })
         );
     });
 });
