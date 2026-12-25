@@ -32,6 +32,43 @@ export type SaveAllToIdbResult =
           unreadableDocuments?: readonly UnreadableStoredDocument[];
       };
 
+function writePreservedRecords(
+    store: IDBObjectStore,
+    preservedRecords: ReadonlyMap<string, unknown> | undefined,
+    writtenBaseDocIds: ReadonlySet<string>
+): void {
+    if (!preservedRecords) {
+        return;
+    }
+    for (const [key, value] of preservedRecords) {
+        if (key === PERSISTENCE_AUTHORITY_KEY) {
+            continue;
+        }
+        const baseDocId = getPersistedBaseDocId(key);
+        if (baseDocId === DOC_PREFIX_ROOT || writtenBaseDocIds.has(baseDocId)) {
+            continue;
+        }
+        store.put(toPersistenceBytes(value) ?? value, key);
+    }
+}
+
+function decodeConflictResult(
+    result: Extract<SaveAllToIdbResult, { status: 'conflict' }>,
+    keys: readonly IDBValidKey[],
+    values: readonly unknown[]
+): SaveAllToIdbResult {
+    const decoded = decodePersistenceRecords(keys, values);
+    if (decoded.unreadableRecords.size > 0) {
+        return {
+            ...result,
+            bundle: decoded.bundle,
+            unreadableRecords: decoded.unreadableRecords,
+            unreadableDocuments: decoded.unreadableDocuments,
+        };
+    }
+    return { ...result, bundle: decoded.bundle };
+}
+
 /**
  * Replace all persisted documents with a compare-and-swap guarded snapshot.
  * The authority read, stale check, clear, puts, and revision advance share one
@@ -71,7 +108,6 @@ export async function saveAllToIdb(
             }
 
             const nextEpoch = options.nextEpoch ?? current.epoch;
-            const isProjectReplacement = nextEpoch !== current.epoch;
             const nextAuthority = advancePersistenceAuthority(
                 current,
                 nextEpoch,
@@ -83,17 +119,8 @@ export async function saveAllToIdb(
                 store.put(new Uint8Array(bytes), id);
                 writtenBaseDocIds.add(getPersistedBaseDocId(id));
             }
-            if (!isProjectReplacement && options.preservedRecords) {
-                for (const [key, value] of options.preservedRecords) {
-                    if (key === PERSISTENCE_AUTHORITY_KEY) {
-                        continue;
-                    }
-                    const baseDocId = getPersistedBaseDocId(key);
-                    if (baseDocId === DOC_PREFIX_ROOT || writtenBaseDocIds.has(baseDocId)) {
-                        continue;
-                    }
-                    store.put(toPersistenceBytes(value) ?? value, key);
-                }
+            if (nextEpoch === current.epoch) {
+                writePreservedRecords(store, options.preservedRecords, writtenBaseDocIds);
             }
             store.put(encodePersistenceAuthority(nextAuthority), PERSISTENCE_AUTHORITY_KEY);
             transactionResult = {
@@ -106,19 +133,11 @@ export async function saveAllToIdb(
             detachAbortSignal?.();
             try {
                 if (transactionResult?.status === 'conflict' && conflictKeysRequest && conflictValuesRequest) {
-                    const decoded = decodePersistenceRecords(conflictKeysRequest.result, conflictValuesRequest.result);
-                    transactionResult =
-                        decoded.unreadableRecords.size > 0
-                            ? {
-                                  ...transactionResult,
-                                  bundle: decoded.bundle,
-                                  unreadableRecords: decoded.unreadableRecords,
-                                  unreadableDocuments: decoded.unreadableDocuments,
-                              }
-                            : {
-                                  ...transactionResult,
-                                  bundle: decoded.bundle,
-                              };
+                    transactionResult = decodeConflictResult(
+                        transactionResult,
+                        conflictKeysRequest.result,
+                        conflictValuesRequest.result
+                    );
                 }
                 if (!transactionResult) {
                     reject(new Error('IDB transaction completed without a persistence result'));

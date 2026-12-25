@@ -204,7 +204,7 @@ function fallbackRollbackToDetachedMemory({
     };
 }
 
-export function getEffectiveRollbackRootOwnerId(
+function getEffectiveRollbackRootOwnerId(
     installedLineage: string,
     rollbackRootOwnerId: string | undefined,
     rollbackLocalRoot: RollbackLocalRoot | undefined
@@ -225,7 +225,7 @@ export function getEffectiveRollbackRootOwnerId(
     return rollbackLocalRoot.branchId;
 }
 
-export function toStoredProjectFromSnapshot(snapshot: CrdtPersistenceSnapshot | null): StoredProject | null {
+function toStoredProjectFromSnapshot(snapshot: CrdtPersistenceSnapshot | null): StoredProject | null {
     if (!snapshot || (snapshot.bundle === null && !snapshot.unreadableRecords?.size)) {
         return null;
     }
@@ -235,7 +235,7 @@ export function toStoredProjectFromSnapshot(snapshot: CrdtPersistenceSnapshot | 
     return storedProjectSnapshot.fromSnapshot({ ...snapshot, bundle: snapshot.bundle ?? new Map() });
 }
 
-export async function reconcileRollbackLocalRoot(
+async function reconcileRollbackLocalRoot(
     owned: OwnedProject,
     rollbackLocalRoot: RollbackLocalRoot,
     canCommit: () => boolean,
@@ -289,3 +289,9 @@ export async function reconcileRollbackLocalRoot(
 
     return fallbackRollbackToDetachedMemory({ owned, rollbackLocalRoot, resolvedTarget, fallbackError });
 }
+
+export const rollbackLocalRootReconciler = Object.freeze({
+    getEffectiveOwnerId: getEffectiveRollbackRootOwnerId,
+    toStoredProject: toStoredProjectFromSnapshot,
+    reconcile: reconcileRollbackLocalRoot,
+});

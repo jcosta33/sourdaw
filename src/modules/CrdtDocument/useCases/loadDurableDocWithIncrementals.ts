@@ -17,7 +17,7 @@ const INCREMENTAL_KEY_MARKER = ':incremental:';
 
 export type LoadedDurableDoc = { doc: Doc<unknown>; bytes: Uint8Array; incrementalKeys: string[] };
 
-export function loadDurableDocWithIncrementals(bundle: DocumentBundle, docId: DocId): LoadedDurableDoc | null {
+function loadDurableDocWithIncrementals(bundle: DocumentBundle, docId: DocId): LoadedDurableDoc | null {
     const baseBytes = bundle.get(docId);
     if (!baseBytes) {
         return null;
@@ -37,7 +37,7 @@ export function loadDurableDocWithIncrementals(bundle: DocumentBundle, docId: Do
     return { doc: loadDoc(compactedBytes), bytes: compactedBytes, incrementalKeys };
 }
 
-export function mergeWithDurableDoc(
+function mergeWithDurableDoc(
     localRoot: Doc<unknown>,
     durable: LoadedDurableDoc | null
 ): {
@@ -72,3 +72,8 @@ export function mergeWithDurableDoc(
         incrementalKeys: durable.incrementalKeys,
     };
 }
+
+export const durableBranchDoc = Object.freeze({
+    load: loadDurableDocWithIncrementals,
+    merge: mergeWithDurableDoc,
+});

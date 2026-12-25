@@ -13,7 +13,7 @@ import { saveAllToIdb } from '../repositories/crdtPersistence/saveAllToIdb';
 import { branchStore } from '../stores/branchStore';
 
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
-import { loadDurableDocWithIncrementals, mergeWithDurableDoc } from './loadDurableDocWithIncrementals';
+import { durableBranchDoc } from './loadDurableDocWithIncrementals';
 import { storedProjectSnapshot } from './storedProjectSnapshot';
 
 export type DetachedRootTarget = {
@@ -240,9 +240,9 @@ async function saveReunitedRootStep({
     signal?: AbortSignal;
     shouldCommit: () => boolean;
 }): Promise<StepOutcome> {
-    const durableRoot = loadDurableDocWithIncrementals(currentBundle, DOC_PREFIX_ROOT);
+    const durableRoot = durableBranchDoc.load(currentBundle, DOC_PREFIX_ROOT);
     const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
-        mergeWithDurableDoc(localRoot, durableRoot);
+        durableBranchDoc.merge(localRoot, durableRoot);
     const remoteBytesToMerge = localChanged ? durableBytes : undefined;
     if (durableUnchanged) {
         return {
@@ -346,11 +346,11 @@ async function saveDetachedTargetStep({
     onTargetResolved?: (target: DetachedRootTarget) => void;
 }): Promise<StepOutcome> {
     let activeTarget = target;
-    let durableTarget: ReturnType<typeof loadDurableDocWithIncrementals> = null;
+    let durableTarget: ReturnType<typeof durableBranchDoc.load> = null;
     let targetUnreadable = hasUnreadableRecordForDoc(snapshot, activeTarget.docId);
     if (!targetUnreadable) {
         try {
-            durableTarget = loadDurableDocWithIncrementals(currentBundle, activeTarget.docId);
+            durableTarget = durableBranchDoc.load(currentBundle, activeTarget.docId);
         } catch {
             targetUnreadable = true;
         }
@@ -365,7 +365,7 @@ async function saveDetachedTargetStep({
     }
 
     const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
-        mergeWithDurableDoc(localRoot, durableTarget);
+        durableBranchDoc.merge(localRoot, durableTarget);
     const remoteBytesToMerge = localChanged ? durableBytes : undefined;
 
     let committedAuthority = snapshot.authority;

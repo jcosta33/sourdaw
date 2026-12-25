@@ -15,13 +15,7 @@ import { applyLoadedRootOwner } from './reconcileLoadedRootBranch/applyLoadedRoo
 import { decideLoadedRootOwner } from './reconcileLoadedRootBranch/decideLoadedRootOwner';
 import { isRootOwnerDisputed } from './reconcileLoadedRootBranch/isRootOwnerDisputed';
 import { storeLoadedRootList } from './reconcileLoadedRootBranch/storeLoadedRootList';
-import {
-    getEffectiveRollbackRootOwnerId,
-    reconcileRollbackLocalRoot,
-    toStoredProjectFromSnapshot,
-    type OwnedProject,
-    type RollbackLocalRoot,
-} from './reconcileRollbackLocalRoot';
+import { rollbackLocalRootReconciler, type OwnedProject, type RollbackLocalRoot } from './reconcileRollbackLocalRoot';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
 import { storedProjectSnapshot, type StoredProject } from './storedProjectSnapshot';
 import { trackProjectLoad } from './trackProjectLoad';
@@ -200,7 +194,7 @@ function readSettledProject(canCommit: () => boolean, adoptInstalledSnapshot: Ad
         if (!canCommit()) {
             return null;
         }
-        const stored = toStoredProjectFromSnapshot(snapshot);
+        const stored = rollbackLocalRootReconciler.toStoredProject(snapshot);
         if (!stored) {
             return null;
         }
@@ -290,7 +284,7 @@ export function loadCrdtProject({
         if (!canCommit()) {
             return superseded;
         }
-        const stored = toStoredProjectFromSnapshot(snapshot);
+        const stored = rollbackLocalRootReconciler.toStoredProject(snapshot);
         if (!stored) {
             return { loaded: false, snapshot };
         }
@@ -300,7 +294,7 @@ export function loadCrdtProject({
             return superseded;
         }
 
-        const effectiveRollbackRootOwnerId = getEffectiveRollbackRootOwnerId(
+        const effectiveRollbackRootOwnerId = rollbackLocalRootReconciler.getEffectiveOwnerId(
             installed.authority.rootLineage,
             rollbackRootOwnerId,
             rollbackLocalRoot
@@ -316,7 +310,7 @@ export function loadCrdtProject({
         }
 
         if (rollbackLocalRoot) {
-            const reconciled = await reconcileRollbackLocalRoot(
+            const reconciled = await rollbackLocalRootReconciler.reconcile(
                 owned,
                 rollbackLocalRoot,
                 canCommit,
