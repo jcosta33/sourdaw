@@ -112,7 +112,16 @@ describe('getRouteDelay', () => {
                 makeTrack({ id: 'room', outputId: 'hw_out', devices: [makeDevice('room-fx')] }),
                 makeTrack({ id: 'bass', outputId: 'hw_out', devices: [makeDevice('bass-comp')] }),
             ],
-            routes: [{ sourceTrackId: 'kick', targetTrackId: 'bass' }],
+            routes: [
+                {
+                    id: 'sc-kick-bass',
+                    sourceTrackId: 'kick',
+                    targetTrackId: 'bass',
+                    targetDeviceId: 'bass-comp',
+                    targetParameterId: 'sidechain-in',
+                    gain: 1,
+                },
+            ],
             deviceLatencyMs: new Map([
                 ['room-fx', 5],
                 ['bass-comp', 15],
