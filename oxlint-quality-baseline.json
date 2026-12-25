@@ -7460,11 +7460,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/toggleTrackState/applySoloLogic.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/toggleTrackState/reorderTrack.ts": {
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -7766,7 +7761,7 @@
             "count": 5
         },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/AudioEngine/engine/TransientShaperNode.ts": {
