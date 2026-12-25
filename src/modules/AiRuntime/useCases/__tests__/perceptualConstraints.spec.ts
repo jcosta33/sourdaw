@@ -6340,3 +6340,94 @@ describe('avoid lists ending in a measured move', () => {
         expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
     });
 });
+
+describe('kept moves with manner and trailing adverbs', () => {
+    it.each([
+        [
+            'keep the drums from gradually getting louder',
+            [measured('loudness-not-raised-v1', 'keep the drums from gradually getting louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            'keep the drums from slowly getting louder',
+            [measured('loudness-not-raised-v1', 'keep the drums from slowly getting louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            'keep the drums from just getting louder',
+            [measured('loudness-not-raised-v1', 'keep the drums from just getting louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            'keep the drums from getting louder again',
+            [measured('loudness-not-raised-v1', 'keep the drums from getting louder again', onTracks('drums'))],
+            [],
+        ],
+        [
+            'keep the drums from ever getting louder',
+            [measured('loudness-not-raised-v1', 'keep the drums from ever getting louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            'keep the drums from really getting louder',
+            [measured('loudness-not-raised-v1', 'keep the drums from really getting louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from gradually getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from gradually getting louder',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from gradually getting louder',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the vocal from getting louder, from slowly getting brighter',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder, from slowly getting brighter',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'brightness-not-raised-v1',
+                    'keep the vocal from getting louder, from slowly getting brighter',
+                    onTracks('vocal')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the vocal from getting louder and the drums from getting louder again',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting louder again',
+                    onTracks('vocal')
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting louder again',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the drums from gradually getting louder, and the vocal quieter',
+            [measured('loudness-not-raised-v1', 'keep the drums from gradually getting louder', onTracks('drums'))],
+            [unread('keep the drums from gradually getting louder, and the vocal quieter', NET_REASON)],
+        ],
+        ['keep the drums from gradually getting harsh', [], []],
+    ])('reads "%s"', (prompt, constraints, unsupported) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
+    });
+});

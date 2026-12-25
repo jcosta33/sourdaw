@@ -6,9 +6,11 @@ import {
     FROM,
     JOINED_CLAUSE_END,
     LIST_JOIN,
+    MOVE_LEAD_ADVERB,
     MOVE_LEAD_VERB,
     OBJECT_LIST,
     OBJECT_MEMBERS,
+    TRAILING_MOVE_TAIL,
 } from './constraintClauseWords';
 import { DIRECTION, directionConstraintIds, type MeasuredConstraintId, WORD_END } from './constraintDirections';
 import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
@@ -37,9 +39,11 @@ function hasJoinedClauseEnd(text: string, index: number): boolean {
     return matched;
 }
 
+const KEPT_MOVE_LEAD = String.raw`${MOVE_LEAD_ADVERB}${DIRECTION_LEAD}`;
+
 /** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
 export const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${KEPT_MOVE_LEAD}${DIRECTION_LIST}${TRAILING_MOVE_TAIL}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** What joins a later kept move to the one before it: any list joiner, or a semicolon. */
@@ -48,30 +52,30 @@ export const KEEP_MOVE_JOIN = String.raw`(?:${LIST_JOIN}|\s*;\s*)`;
 export const KEEP_MOVE_NON_AND_JOIN = String.raw`${KEEP_MOVE_JOIN}(?:${AFTER_NON_AND_JOINER}|(?<=;\s*))`;
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 export const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${KEEP_MOVE_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    String.raw`${KEEP_MOVE_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${KEPT_MOVE_LEAD}${DIRECTION_LIST}${TRAILING_MOVE_TAIL}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 export const KEPT_MOVE_NO_FROM_CONTINUATION = new RegExp(
-    String.raw`${KEEP_MOVE_NON_AND_JOIN}${OBJECT_LIST}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    String.raw`${KEEP_MOVE_NON_AND_JOIN}${OBJECT_LIST}\s+${KEPT_MOVE_LEAD}${DIRECTION_LIST}${TRAILING_MOVE_TAIL}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 export const KEPT_MOVE_UNREADABLE_CONTINUATION = new RegExp(
-    String.raw`${KEEP_MOVE_JOIN}(?<object>${CONTINUATION_OBJECT_CHARACTER}+?)\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    String.raw`${KEEP_MOVE_JOIN}(?<object>${CONTINUATION_OBJECT_CHARACTER}+?)\s+${FROM}\s+${KEPT_MOVE_LEAD}${DIRECTION_LIST}${TRAILING_MOVE_TAIL}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 /** A kept move opening on an unmeasured direction, so any measured later part or trailing direction is still read. */
 export const UNMEASURED_KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${UNMEASURED_OPENING_MOVE}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${KEPT_MOVE_LEAD}${UNMEASURED_OPENING_MOVE}${TRAILING_MOVE_TAIL}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A kept move opening on an uncatalogued non-comparative quality behind a move verb ("from getting harsh", "from sounding boxy"), skipped if standalone. */
 export const UNMEASURED_KEPT_QUALITY_OPENING = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${MOVE_LEAD_VERB}\s+(?:${ANY}\s+)?(?<unmeasured>(?!${DIRECTION})\p{L}+${WORD_END})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${MOVE_LEAD_ADVERB}${MOVE_LEAD_VERB}\s+(?:${ANY}\s+)?(?<unmeasured>(?!${DIRECTION})\p{L}+${WORD_END})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?${TRAILING_MOVE_TAIL}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A later prevented uncatalogued quality behind a move verb ("and the drums from getting harsh"), so the chain records it unsupported and keeps reading. */
 export const UNMEASURED_KEPT_QUALITY_CONTINUATION = new RegExp(
-    String.raw`${KEEP_MOVE_JOIN}(?:(?<object>${OBJECT_MEMBERS}|${CONTINUATION_OBJECT_CHARACTER}+?)\s+)?${FROM}\s+${MOVE_LEAD_VERB}\s+(?:${ANY}\s+)?(?<unmeasured>(?!${DIRECTION})\p{L}+${WORD_END})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?${JOINED_CLAUSE_END}`,
+    String.raw`${KEEP_MOVE_JOIN}(?:(?<object>${OBJECT_MEMBERS}|${CONTINUATION_OBJECT_CHARACTER}+?)\s+)?${FROM}\s+${MOVE_LEAD_ADVERB}${MOVE_LEAD_VERB}\s+(?:${ANY}\s+)?(?<unmeasured>(?!${DIRECTION})\p{L}+${WORD_END})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?${TRAILING_MOVE_TAIL}${JOINED_CLAUSE_END}`,
     'dyiu'
 );
 
@@ -85,7 +89,7 @@ function moveObjectOf(match: RegExpExecArray, prompt: string, fallbackObject: st
 }
 
 const MOVE_CONTINUATION_HEAD = new RegExp(
-    String.raw`(?:${KEEP_MOVE_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+|${KEEP_MOVE_NON_AND_JOIN}${OBJECT_LIST}\s+)${DIRECTION_LEAD}`,
+    String.raw`(?:${KEEP_MOVE_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+|${KEEP_MOVE_NON_AND_JOIN}${OBJECT_LIST}\s+)${KEPT_MOVE_LEAD}`,
     'dyiu'
 );
 

@@ -19,6 +19,7 @@ import {
     LOW_END,
     MASK_GLYPH,
     MIX_PRONOUNS,
+    MOVE_LEAD_ADVERB,
     NEGATION,
     NO,
     NOT_PERMITTED,
@@ -288,7 +289,7 @@ type ReadKeepPart = { part: KeepPart; end: number };
 
 const CLAUSE_END_Y = new RegExp(CLAUSE_END, 'yu');
 const UNREAD_MOVE_CONTINUATION = new RegExp(
-    String.raw`(?:${KEEP_MOVE_JOIN}(?:${CONTINUATION_OBJECT_CHARACTER}+?\s+)?${FROM}\s+|${KEEP_MOVE_NON_AND_JOIN}${OBJECT_LIST}\s+)${DIRECTION_LEAD}${DIRECTION_LIST}`,
+    String.raw`(?:${KEEP_MOVE_JOIN}(?:${CONTINUATION_OBJECT_CHARACTER}+?\s+)?${FROM}\s+|${KEEP_MOVE_NON_AND_JOIN}${OBJECT_LIST}\s+)${MOVE_LEAD_ADVERB}${DIRECTION_LEAD}${DIRECTION_LIST}`,
     'dyiu'
 );
 const COMPARED_TAIL = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
