@@ -357,7 +357,8 @@ until recovered. When the manifest is marked recoverable (`HEAD` unchanged, no `
 unmerged paths, only verified regular untracked files), resolve the underlying fault first, then run
 `pnpm lane:sync-parent --lane <absolute-child-lane> --recover-failure <failure-id>` (offline, no
 GitHub auth required) to move only the verified accounted files by same-volume rename into the
-manifest's quarantine directory, archive the manifest, and write `recovery-receipt.json`. Foreign
+manifest's quarantine directory, write `recovery-receipt.json`, and archive the manifest to
+`manifest.json`. Foreign
 untracked files and gitignored files remain untouched. Never run `git clean`, `git reset`, or retry
 synchronization before resolving the underlying fault.
 

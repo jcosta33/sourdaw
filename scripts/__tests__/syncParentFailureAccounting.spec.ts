@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
     chmodSync,
@@ -26,17 +26,28 @@ import {
     spawnCapture,
     spawnRun,
 } from '../githubAppIdentity.ts';
+import {
+    TRUSTED_COMMON_DIR_ENV,
+    TRUSTED_GH_PATH_ENV,
+    TRUSTED_GIT_PATH_ENV,
+    TRUSTED_ORIGIN_COMMIT_ENV,
+    TRUSTED_PRIMARY_ROOT_ENV,
+} from '../prContract.ts';
 import { writeLaneStack, type LaneStack, type StackParent } from '../stackedLanes.ts';
 import {
+    handleSyncFailureCliGate,
+    probePathWithoutSymlinks,
     readActiveSyncFailureManifest,
     recordNonConflictSyncFailure,
     recoverNonConflictSyncFailure,
 } from '../syncParentFailureAccounting.ts';
 import {
     createSyncFailureInspectionPort,
+    MAX_SYNC_FAILURE_FILES,
     parsePorcelainStatusZ,
     parseSyncFailureManifest,
     syncFailureManifestPath,
+    validateRelativeSegments,
     type SyncFailureFileRecord,
 } from '../syncParentFailureManifest.ts';
 import { parseSyncParentArgs, syncParentLane, syncParentShellPort } from '../syncParentLane.ts';
@@ -224,7 +235,17 @@ function makeInspectionPort(childLane: string) {
     return createSyncFailureInspectionPort({
         local: (args) => spawnCapture(GIT_PATH, args, { cwd: childLane, env }),
         localRaw: (args) => spawnCapture(GIT_PATH, args, { cwd: childLane, env, trim: false }),
-        exists: existsSync,
+        exists: (path) => {
+            try {
+                lstatSync(path);
+                return true;
+            } catch (error) {
+                if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+                    return false;
+                }
+                throw error;
+            }
+        },
     });
 }
 
@@ -542,7 +563,7 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         expect(existsSync(join(active.manifest.quarantineRoot, 'manifest.json'))).toBe(true);
     });
 
-    it('canonicalizes primaryRoot so recording via symlink alias and recovering via realpath succeeds', () => {
+    it('canonicalizes primaryRoot so recording and recovering via symlink alias succeeds', () => {
         const f = createCorruptableStackFixture();
         const primaryAlias = join(f.outside, 'primary-alias');
         symlinkSync(f.primary, primaryAlias);
@@ -550,11 +571,12 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         corruptLooseObject(f.corruptBlobPath, f.originalBlobBytes);
         expect(() => syncParentLane(f.descriptor, port, f.childLane)).toThrow(/non-conflict stack synchronization/);
 
-        const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
+        const active = readActiveSyncFailureManifest(primaryAlias, CHILD_BRANCH)!;
         expect(active.manifest.quarantineRoot.startsWith(realpathSync(f.primary))).toBe(true);
+        expect(active.manifestPath.startsWith(realpathSync(f.primary))).toBe(true);
 
         const receipt = recoverNonConflictSyncFailure({
-            primaryRoot: f.primary,
+            primaryRoot: primaryAlias,
             lanePath: f.childLane,
             branch: CHILD_BRANCH,
             descriptor: active.manifest.descriptor,
@@ -564,6 +586,373 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         expect(receipt.childCleanAfterRecovery).toBe(true);
         expect(existsSync(active.manifestPath)).toBe(false);
         expect(existsSync(join(active.manifest.quarantineRoot, 'manifest.json'))).toBe(true);
+    });
+
+    it('refuses recovery before moving any file when manifest.json archive or corrupt/symlinked receipt already exists', () => {
+        const f = createCorruptableStackFixture();
+        const port = makeShellPort(f);
+        corruptLooseObject(f.corruptBlobPath, f.originalBlobBytes);
+        expect(() => syncParentLane(f.descriptor, port, f.childLane)).toThrow(/non-conflict stack synchronization/);
+        const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
+        const first = active.manifest.files[0]!;
+        mkdirSync(active.manifest.quarantineRoot, { recursive: true, mode: 0o700 });
+
+        const archivePath = join(active.manifest.quarantineRoot, 'manifest.json');
+        writeFileSync(archivePath, '{}');
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow(/archive path already exists/);
+        expect(snapshotFile(f.childLane, first.path)).toEqual(first);
+        unlinkSync(archivePath);
+
+        const receiptPath = join(active.manifest.quarantineRoot, 'recovery-receipt.json');
+        writeFileSync(receiptPath, '{not valid json');
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow();
+        expect(snapshotFile(f.childLane, first.path)).toEqual(first);
+        unlinkSync(receiptPath);
+
+        const decoy = join(f.outside, 'receipt-decoy.json');
+        writeFileSync(decoy, '{}');
+        symlinkSync(decoy, receiptPath);
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow(/symlink/);
+        expect(snapshotFile(f.childLane, first.path)).toEqual(first);
+    });
+
+    it('handles CLI gate directly and runs offline runSyncParentCli --recover-failure without gh auth', () => {
+        const f = createCorruptableStackFixture();
+        const port = makeShellPort(f);
+        const env = gitEnv();
+
+        expect(
+            handleSyncFailureCliGate(
+                {},
+                f.primary,
+                { path: f.childLane, branch: CHILD_BRANCH },
+                f.descriptor,
+                GIT_PATH,
+                env,
+                spawnCapture
+            )
+        ).toBe(false);
+
+        corruptLooseObject(f.corruptBlobPath, f.originalBlobBytes);
+        expect(() => syncParentLane(f.descriptor, port, f.childLane)).toThrow(/non-conflict stack synchronization/);
+        const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
+
+        expect(() =>
+            handleSyncFailureCliGate(
+                {},
+                f.primary,
+                { path: f.childLane, branch: CHILD_BRANCH },
+                active.manifest.descriptor,
+                GIT_PATH,
+                env,
+                spawnCapture
+            )
+        ).toThrow(/active non-conflict stack synchronization failure/);
+
+        const scriptSource = readFileSync(join(import.meta.dirname, '..', 'syncParentLane.ts'), 'utf8');
+        runGit(f.childLane, ['config', `branch.${CHILD_BRANCH}.sourdaw-stack-fork`, f.forkHead]);
+        runGit(f.primary, ['checkout', '-q', 'main']);
+        mkdirSync(join(f.primary, 'scripts'), { recursive: true });
+        writeFileSync(join(f.primary, 'scripts', 'syncParentLane.ts'), scriptSource);
+        runGit(f.primary, ['add', 'scripts/syncParentLane.ts']);
+        runGit(f.primary, ['commit', '-q', '-m', 'chore: pin syncParentLane']);
+        const originCommit = runGit(f.primary, ['rev-parse', 'HEAD']);
+
+        const cliResult = spawnSync(
+            process.execPath,
+            [
+                '--input-type=module',
+                '--eval',
+                `import { runSyncParentCli } from ${JSON.stringify(join(import.meta.dirname, '..', 'syncParentLane.ts'))};
+                runSyncParentCli(['--lane', process.argv[1], '--recover-failure', process.argv[2]]).then(
+                    (code) => process.exit(code),
+                    (error) => { console.error(error instanceof Error ? error.message : error); process.exit(1); }
+                );`,
+                f.childLane,
+                active.manifest.failureId,
+            ],
+            {
+                cwd: f.primary,
+                encoding: 'utf8',
+                env: {
+                    PATH: process.env.PATH,
+                    [TRUSTED_PRIMARY_ROOT_ENV]: f.primary,
+                    [TRUSTED_COMMON_DIR_ENV]: join(f.primary, '.git'),
+                    [TRUSTED_GIT_PATH_ENV]: GIT_PATH,
+                    [TRUSTED_GH_PATH_ENV]: '/usr/bin/false',
+                    [TRUSTED_ORIGIN_COMMIT_ENV]: originCommit,
+                },
+            }
+        );
+
+        expect(cliResult.stderr).toBe('');
+        expect(cliResult.status).toBe(0);
+        expect(cliResult.stdout).toContain(
+            `recovered ${active.manifest.files.length} file(s) from ${active.manifest.failureId}`
+        );
+        expect(cliResult.stdout).toContain('childClean=true');
+        expect(existsSync(active.manifestPath)).toBe(false);
+        expect(existsSync(join(active.manifest.quarantineRoot, 'manifest.json'))).toBe(true);
+        expect(existsSync(join(active.manifest.quarantineRoot, 'recovery-receipt.json'))).toBe(true);
+
+        const f2 = createCorruptableStackFixture();
+        const port2 = makeShellPort(f2);
+        corruptLooseObject(f2.corruptBlobPath, f2.originalBlobBytes);
+        expect(() => syncParentLane(f2.descriptor, port2, f2.childLane)).toThrow(/non-conflict stack synchronization/);
+        const active2 = readActiveSyncFailureManifest(f2.primary, CHILD_BRANCH)!;
+        expect(
+            handleSyncFailureCliGate(
+                { recoverFailureId: active2.manifest.failureId },
+                f2.primary,
+                { path: f2.childLane, branch: CHILD_BRANCH },
+                active2.manifest.descriptor,
+                GIT_PATH,
+                env,
+                spawnCapture
+            )
+        ).toBe(true);
+        expect(existsSync(active2.manifestPath)).toBe(false);
+    });
+
+    it('recovers cleanly from a multi-target landed-parent sync failing on mergeCommit after parent head merges', () => {
+        const container = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-5684-landed-')));
+        roots.push(container);
+        const outside = join(container, 'outside');
+        const primary = join(container, 'primary');
+        const childLane = join(primary, '.agents', 'worktrees', 'fix-5684-child');
+        mkdirSync(outside, { recursive: true });
+        mkdirSync(primary, { recursive: true });
+        runGit(primary, ['init', '-q', '-b', 'main']);
+        writeFileSync(join(primary, 'base.txt'), 'base\n');
+        runGit(primary, ['add', 'base.txt']);
+        runGit(primary, ['commit', '-q', '-m', 'chore: base']);
+        const forkHead = runGit(primary, ['rev-parse', 'HEAD']);
+
+        runGit(primary, ['checkout', '-q', '-b', PARENT_BRANCH, forkHead]);
+        writeFileSync(join(primary, 'p1.txt'), 'parent commit 1\n');
+        runGit(primary, ['add', 'p1.txt']);
+        runGit(primary, ['commit', '-q', '-m', 'feat: parent 1']);
+        const parentHead = runGit(primary, ['rev-parse', 'HEAD']);
+
+        runGit(primary, ['checkout', '-q', 'main']);
+        writeFileSync(join(primary, 'p1.txt'), 'parent commit 1\n');
+        writeFileSync(join(primary, 'a-incoming.ts'), 'export const alpha = 1;\n');
+        mkdirSync(join(primary, 'nested'), { recursive: true });
+        writeFileSync(join(primary, 'nested', 'b-incoming.ts'), 'export const beta = 2;\n');
+        writeFileSync(join(primary, 'z-corrupt.ts'), 'export const gamma = 3;\n');
+        runGit(primary, ['add', 'p1.txt', 'a-incoming.ts', 'nested/b-incoming.ts', 'z-corrupt.ts']);
+        runGit(primary, ['commit', '-q', '-m', 'feat: squash landed parent']);
+        const mergeCommit = runGit(primary, ['rev-parse', 'HEAD']);
+        const blobOid = runGit(primary, ['rev-parse', `${mergeCommit}:z-corrupt.ts`]);
+        const blobPath = looseObjectPath(primary, blobOid);
+        const origBlob = readFileSync(blobPath);
+
+        mkdirSync(dirname(childLane), { recursive: true });
+        runGit(primary, [
+            'worktree',
+            'add',
+            '--lock',
+            '--reason',
+            AUTHOR_LOCK_REASON,
+            '-q',
+            '-b',
+            CHILD_BRANCH,
+            childLane,
+            forkHead,
+        ]);
+        const descriptor: LaneStack = {
+            version: 1,
+            childBranch: CHILD_BRANCH,
+            parentBranch: PARENT_BRANCH,
+            forkHead,
+            parentHead: forkHead,
+        };
+        writeLaneStack(primary, descriptor);
+
+        const parent: StackParent = {
+            number: 77,
+            branch: PARENT_BRANCH,
+            headSha: parentHead,
+            state: 'MERGED',
+            mergeCommit,
+            authorId: AUTHOR_BOT_NODE_ID,
+            repository: REQUIRED_REPOSITORY,
+        };
+        const env = gitEnv();
+        const sessionDir = join(outside, 'gh');
+        mkdirSync(sessionDir, { recursive: true });
+        const port = {
+            ...syncParentShellPort({
+                lane: childLane,
+                branch: CHILD_BRANCH,
+                primaryRoot: primary,
+                gitPath: GIT_PATH,
+                ghPath: '/usr/bin/false',
+                session: { configDir: sessionDir, env: { GH_TOKEN: 'fixture-unused' }, dispose: () => undefined },
+                localEnv: env,
+                capture: spawnCapture,
+                run: spawnRun,
+            }),
+            parents: () => [parent],
+            fetchParent: () => undefined,
+            main: () => mergeCommit,
+        };
+
+        corruptLooseObject(blobPath, origBlob);
+        expect(() => syncParentLane(descriptor, port, childLane)).toThrow(/non-conflict stack synchronization/);
+        const target1MergeHead = runGit(childLane, ['rev-parse', 'HEAD']);
+        expect(target1MergeHead).not.toBe(forkHead);
+
+        const active = readActiveSyncFailureManifest(primary, CHILD_BRANCH)!;
+        expect(active.manifest.recoverable).toBe(true);
+        expect(active.manifest.headBefore).toBe(target1MergeHead);
+        expect(active.manifest.headAfter).toBe(target1MergeHead);
+        expect(active.manifest.targetCommit).toBe(mergeCommit);
+        expect(active.manifest.descriptor.parentPullRequest).toBe(77);
+        expect(active.manifest.descriptor.parentHead).toBe(forkHead);
+
+        const receipt = recoverNonConflictSyncFailure({
+            primaryRoot: primary,
+            lanePath: childLane,
+            branch: CHILD_BRANCH,
+            descriptor: active.manifest.descriptor,
+            failureId: active.manifest.failureId,
+            git: makeInspectionPort(childLane),
+        });
+        expect(receipt.childCleanAfterRecovery).toBe(true);
+        expect(runGit(childLane, ['rev-parse', 'HEAD'])).toBe(target1MergeHead);
+
+        restoreLooseObject(blobPath, origBlob);
+        const finalHead = syncParentLane(active.manifest.descriptor, port, childLane);
+        expect(port.isAncestor(parentHead, finalHead)).toBe(true);
+        expect(port.isAncestor(mergeCommit, finalHead)).toBe(true);
+        expect(runGit(childLane, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], false)).toBe('');
+    });
+
+    it('rejects cross-volume dev mismatch, post-recording drift (including dangling MERGE_HEAD), zero-file short-circuit, and file bounds', () => {
+        const f = createCorruptableStackFixture();
+        const zeroRecorded = recordNonConflictSyncFailure({
+            primaryRoot: f.primary,
+            lanePath: f.childLane,
+            branch: CHILD_BRANCH,
+            descriptor: f.descriptor,
+            targetCommit: f.parentHead,
+            headBefore: f.forkHead,
+            error: new Error('no files materialized'),
+            git: makeInspectionPort(f.childLane),
+            failureId: FIXED_UUID,
+        });
+        expect(zeroRecorded).toBeUndefined();
+        expect(readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)).toBeUndefined();
+
+        const hugeStatus = Array.from({ length: MAX_SYNC_FAILURE_FILES + 1 }, (_, i) => `?? f-${i}.txt\0`).join('');
+        expect(() =>
+            recordNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: f.descriptor,
+                targetCommit: f.parentHead,
+                headBefore: f.forkHead,
+                error: new Error('too many files'),
+                git: {
+                    head: () => f.forkHead,
+                    mergeHeadPresent: () => false,
+                    unmergedPaths: () => [],
+                    statusZ: () => hugeStatus,
+                },
+                failureId: FIXED_UUID,
+            })
+        ).toThrow(/exceeding bound/);
+
+        const port = makeShellPort(f);
+        corruptLooseObject(f.corruptBlobPath, f.originalBlobBytes);
+        expect(() => syncParentLane(f.descriptor, port, f.childLane)).toThrow(/non-conflict stack synchronization/);
+        const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
+        const first = active.manifest.files[0]!;
+
+        const wrongDevManifest = {
+            ...active.manifest,
+            files: active.manifest.files.map((record, i) => (i === 0 ? { ...record, dev: record.dev + 1 } : record)),
+        };
+        writeFileSync(active.manifestPath, `${JSON.stringify(wrongDevManifest, null, 2)}\n`);
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow(/identity or content changed|volume/);
+        expect(snapshotFile(f.childLane, first.path)).toEqual(first);
+        writeFileSync(active.manifestPath, `${JSON.stringify(active.manifest, null, 2)}\n`);
+
+        const mergeHeadPath = runGit(f.childLane, ['rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD']);
+        symlinkSync(join(f.outside, 'missing-target'), mergeHeadPath);
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow(/MERGE_HEAD present/);
+        unlinkSync(mergeHeadPath);
+
+        writeFileSync(join(f.childLane, 'base.txt'), 'drifted tracked edit\n');
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow(/tracked or staged changes/);
+        runGit(f.childLane, ['checkout', '-q', '--', 'base.txt']);
+
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: { ...makeInspectionPort(f.childLane), head: () => '0'.repeat(40) },
+            })
+        ).toThrow(/HEAD changed/);
     });
 
     it('records symlinks and symlinked ancestors as non-recoverable and refuses symlink swaps during recovery', () => {
@@ -708,6 +1097,16 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         ]);
         expect(() => parsePorcelainStatusZ('?? missing-nul')).toThrow(/truncated/);
         expect(() => parsePorcelainStatusZ('R  only-new.ts\0')).toThrow(/missing original path/);
+        expect(() => parsePorcelainStatusZ('R  new.ts\0\0')).toThrow(/missing original path/);
+        expect(validateRelativeSegments('.git/config')).toBeUndefined();
+        expect(validateRelativeSegments('.GIT/config')).toBeUndefined();
+        expect(validateRelativeSegments('nested/..')).toBeUndefined();
+        expect(validateRelativeSegments('nested\\file.ts')).toBeUndefined();
+        const fProbe = createCorruptableStackFixture();
+        expect(probePathWithoutSymlinks(fProbe.childLane, '.GIT/HEAD')).toEqual({
+            kind: 'non-recoverable',
+            reason: 'unsafe-path',
+        });
 
         expect(parseSyncParentArgs(['--lane', '/abs/child', '--recover-failure', FIXED_UUID])).toEqual({
             lane: '/abs/child',

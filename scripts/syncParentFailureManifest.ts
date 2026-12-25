@@ -1,4 +1,4 @@
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 
 import { fail, isLaneBranch } from './prContract.ts';
 import { laneStackPath, parseLaneStack, type LaneStack } from './stackedLanes.ts';
@@ -22,45 +22,18 @@ const NON_REC_REASONS = new Set([
     'unsafe-path',
     'stat-mismatch',
 ]);
-const MANIFEST_KEYS = [
-    'branch',
-    'descriptor',
-    'errorMessage',
-    'failureId',
-    'files',
-    'headAfter',
-    'headBefore',
-    'headUnchanged',
-    'laneRealPath',
-    'mergeHeadPresent',
-    'nonRecoverableEntries',
-    'quarantineRoot',
-    'recordedAt',
-    'recoverable',
-    'targetCommit',
-    'unmergedPaths',
-    'version',
-]
-    .sort()
-    .join(',');
+const MANIFEST_KEYS =
+    'branch,descriptor,errorMessage,failureId,files,headAfter,headBefore,headUnchanged,laneRealPath,mergeHeadPresent,nonRecoverableEntries,quarantineRoot,recordedAt,recoverable,targetCommit,unmergedPaths,version'
+        .split(',')
+        .sort()
+        .join(',');
 const FILE_KEYS = 'dev,ino,mode,path,sha256,size';
 const NON_REC_KEYS = 'path,reason,status';
-const RECEIPT_KEYS = [
-    'branch',
-    'childCleanAfterRecovery',
-    'failureId',
-    'files',
-    'headAfter',
-    'headBefore',
-    'laneRealPath',
-    'quarantineRoot',
-    'quarantinedCount',
-    'recoveredAt',
-    'untouchedForeignPaths',
-    'version',
-]
-    .sort()
-    .join(',');
+const RECEIPT_KEYS =
+    'branch,childCleanAfterRecovery,failureId,files,headAfter,headBefore,laneRealPath,quarantineRoot,quarantinedCount,recoveredAt,untouchedForeignPaths,version'
+        .split(',')
+        .sort()
+        .join(',');
 
 export type SyncFailureNonRecoverableReason =
     'tracked-or-staged-change' | 'symlink' | 'symlink-ancestor' | 'non-regular-file' | 'unsafe-path' | 'stat-mismatch';
@@ -188,12 +161,23 @@ export function assertFailureId(failureId: string): void {
     }
 }
 
+export function isUnsafeSegment(segment: string): boolean {
+    return UNSAFE_SEGMENTS.has(segment.toLowerCase());
+}
+
 export function validateRelativeSegments(relPath: string): string[] | undefined {
-    if (relPath === '' || relPath.startsWith('/') || relPath.endsWith('/') || relPath.includes('\0')) {
+    if (
+        relPath === '' ||
+        relPath.startsWith('/') ||
+        relPath.endsWith('/') ||
+        relPath.includes('\0') ||
+        relPath.includes('\\') ||
+        (sep !== '/' && relPath.includes(sep))
+    ) {
         return undefined;
     }
     const segments = relPath.split('/');
-    return segments.some((segment) => UNSAFE_SEGMENTS.has(segment)) ? undefined : segments;
+    return segments.some((segment) => isUnsafeSegment(segment)) ? undefined : segments;
 }
 
 export function sameFileIdentity(left: SyncFailureFileRecord, right: SyncFailureFileRecord): boolean {
@@ -280,7 +264,8 @@ export function parsePorcelainStatusZ(raw: string): PorcelainStatusEntry[] {
         const path = entry.slice(3);
         if (status.includes('R') || status.includes('C')) {
             index += 1;
-            if (tokens[index] === undefined) {
+            const origPath = tokens[index];
+            if (origPath === undefined || origPath === '') {
                 fail('git status rename/copy entry is missing original path');
             }
         }
@@ -369,7 +354,7 @@ function parseManifestHeader(row: Record<string, unknown>) {
     if (row.version !== 1) {
         fail('invalid sync failure manifest version');
     }
-    return {
+    const header = {
         failureId: readStringIf(row, 'failureId', (v) => UUID_RE.test(v)),
         recordedAt: readStringIf(row, 'recordedAt', (v) => ISO_RE.test(v) && !Number.isNaN(Date.parse(v))),
         branch: readStringIf(row, 'branch', (v) => isLaneBranch(v)),
@@ -387,6 +372,7 @@ function parseManifestHeader(row: Record<string, unknown>) {
         quarantineRoot: readStringIf(row, 'quarantineRoot', (v) => isAbsolute(v)),
         recoverable: readBoolean(row, 'recoverable'),
     };
+    return header;
 }
 
 export function parseSyncFailureManifest(value: unknown): SyncFailureManifest {
@@ -511,12 +497,55 @@ export function createSyncFailureInspectionPort(input: {
 }): SyncFailureInspectionPort {
     return {
         head: () => input.local(['rev-parse', '--verify', 'HEAD^{commit}']),
-        mergeHeadPresent: () =>
-            input.exists(input.local(['rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD'])),
+        mergeHeadPresent: () => input.exists(join(input.local(['rev-parse', '--absolute-git-dir']), 'MERGE_HEAD')),
         unmergedPaths: () =>
             input.localRaw(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean),
         statusZ: () => input.localRaw(['status', '--porcelain=v1', '-z', '--untracked-files=all']),
     };
+}
+
+export function buildSyncFailureManifest(input: {
+    failureId: string;
+    recordedAt: string;
+    branch: string;
+    laneRealPath: string;
+    descriptor: LaneStack;
+    targetCommit: string;
+    headBefore: string;
+    headAfter: string;
+    mergeHeadPresent: boolean;
+    unmergedPaths: string[];
+    error: unknown;
+    quarantineRoot: string;
+    files: SyncFailureFileRecord[];
+    nonRecoverableEntries: SyncFailureNonRecoverableEntry[];
+}): SyncFailureManifest {
+    const headUnchanged = input.headAfter === input.headBefore;
+    const rawMessage = input.error instanceof Error ? input.error.message : String(input.error);
+    return parseSyncFailureManifest({
+        version: 1,
+        failureId: input.failureId,
+        recordedAt: input.recordedAt,
+        branch: input.branch,
+        laneRealPath: input.laneRealPath,
+        descriptor: input.descriptor,
+        targetCommit: input.targetCommit,
+        headBefore: input.headBefore,
+        headAfter: input.headAfter,
+        headUnchanged,
+        mergeHeadPresent: input.mergeHeadPresent,
+        unmergedPaths: input.unmergedPaths,
+        errorMessage: boundUtf8Bytes(rawMessage, MAX_SYNC_FAILURE_ERROR_BYTES),
+        quarantineRoot: input.quarantineRoot,
+        recoverable:
+            headUnchanged &&
+            !input.mergeHeadPresent &&
+            input.unmergedPaths.length === 0 &&
+            input.nonRecoverableEntries.length === 0 &&
+            input.files.length > 0,
+        files: input.files,
+        nonRecoverableEntries: input.nonRecoverableEntries,
+    });
 }
 
 export function buildRecoveryReceipt(
