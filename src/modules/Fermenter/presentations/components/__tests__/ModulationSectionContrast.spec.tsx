@@ -136,10 +136,16 @@ describe.each(THEMES)('Modulation tab contrast in the %s theme', (theme) => {
         expect(contrastRatio(color(theme, token), color(theme, 'screen'))).toBeGreaterThanOrEqual(3);
     });
 
-    it('draws the line at zero at 3:1 on the screen', () => {
+    it('draws the line at zero as a grid line, quieter than either curve', () => {
         renderSection(LIVE);
+        const screenGround = color(theme, 'screen');
+        const gridLine = tintOver(theme, '--color-screen-grid', screenGround);
 
-        expect(document.querySelector('[data-zero]')).toHaveClass('stroke-screen-reference');
-        expect(contrastRatio(color(theme, 'screen-reference'), color(theme, 'screen'))).toBeGreaterThanOrEqual(3);
+        expect(document.querySelector('[data-zero]')).toHaveClass('stroke-screen-grid');
+        for (const curve of ['device-fermenter', 'screen-reference']) {
+            expect(contrastRatio(gridLine, screenGround), curve).toBeLessThan(
+                contrastRatio(color(theme, curve), screenGround)
+            );
+        }
     });
 });

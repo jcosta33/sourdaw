@@ -41,6 +41,7 @@ import { hydrateFermenterFromProject } from '../../useCases/hydrateFermenterFrom
 import { isLocalFermenterPatchWrite } from '../../useCases/isLocalFermenterPatchWrite';
 import { randomizeFermenterPatch } from '../../useCases/randomizeFermenterPatch';
 import { readFermenterPatchOwner } from '../../useCases/readFermenterPatchOwner';
+import { readFermenterRemountKey } from '../../useCases/readFermenterRemountKey';
 import { selectFermenterFilterChoice } from '../../useCases/selectFermenterFilterChoice';
 import { selectFermenterOscillatorEngine } from '../../useCases/selectFermenterOscillatorEngine';
 import { subscribeToFermenterPatchOwner } from '../../useCases/subscribeToFermenterPatchOwner';
@@ -132,14 +133,14 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
 function SectionContent({
     section,
     deviceId,
-    patchOwner,
+    remountKey,
     patch,
     onParam,
     onSelectFlowSection,
 }: {
     section: FermenterSection;
     deviceId: string;
-    patchOwner: string | null;
+    remountKey: string;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
     onSelectFlowSection: (section: Extract<FermenterSection, 'osc' | 'filter' | 'fx'>) => void;
@@ -202,7 +203,7 @@ function SectionContent({
     if (section === 'filter') {
         return (
             <FilterSection
-                key={`${deviceId}:${patchOwner}`}
+                key={remountKey}
                 rotaryKnob={MacroReachKnob}
                 model={patch.filterModel}
                 cutoff={patch.filterCutoff}
@@ -225,7 +226,7 @@ function SectionContent({
 
     if (section === 'env') {
         return (
-            <div key={`${deviceId}:${patchOwner}`} className="flex min-w-0 flex-1 flex-col gap-3.5">
+            <div key={remountKey} className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <EnvelopeSection
                     rotaryKnob={MacroReachKnob}
                     ampA={patch.ampAttack}
@@ -306,6 +307,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
     const patchOwner = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterPatchOwner(deviceId));
+    const remountKey = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterRemountKey(deviceId));
 
     useEffect(() => {
         hydrateFermenterFromProject(deviceId);
@@ -693,7 +695,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                         <SectionContent
                                             section={section}
                                             deviceId={deviceId}
-                                            patchOwner={patchOwner}
+                                            remountKey={remountKey}
                                             patch={patch}
                                             onParam={onParam}
                                             onSelectFlowSection={(nextSection) => {
