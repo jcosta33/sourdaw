@@ -29,7 +29,8 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
                 preserveAspectRatio="none"
                 role="img"
                 aria-label="Level before and after, with reduction below"
-                className="absolute inset-0 block size-full"
+                // The box's edge is an inset shadow, which anything drawn over it hides.
+                className="absolute top-px left-px block size-[calc(100%-2px)]"
             >
                 <path
                     ref={beforeRef}
@@ -88,7 +89,12 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
                     After
                 </span>
             </span>
-            <span className={cn(LABEL_CLASS_NAME, 'bottom-1.5')}>Reduction</span>
+            {/* The ground keeps the label readable over the reduction's fill. */}
+            <span
+                className={cn(LABEL_CLASS_NAME, 'right-2 bottom-1.5 bg-screen/70 px-0.5 forced-colors:bg-transparent')}
+            >
+                Reduction
+            </span>
         </div>
     );
 };

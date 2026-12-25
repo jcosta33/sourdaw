@@ -100,6 +100,24 @@ describe('GlutenLevelHistory', () => {
         }
     });
 
+    it('keeps the drawing off all four edges of the box', () => {
+        render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
+
+        // jsdom lays nothing out: the classes that place and size the drawing are what can be read.
+        expect(screen.getByRole('img', { name: NAME })).toHaveClass('top-px', 'left-px', 'size-[calc(100%-2px)]');
+    });
+
+    it('gives the "Reduction" label a ground of its own, except under forced colours', () => {
+        render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
+
+        expect(screen.getByText('Reduction')).toHaveClass(
+            'bg-screen/70',
+            'px-0.5',
+            'right-2',
+            'forced-colors:bg-transparent'
+        );
+    });
+
     it('keeps the fill of the "Before" square under forced colours', () => {
         render(<GlutenLevelHistory deviceId={DEVICE_ID} />);
 
