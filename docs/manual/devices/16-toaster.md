@@ -40,7 +40,7 @@ view of the first.
 ## Kits
 
 The kit's name is at the top of the panel. **Previous kit** and **Next kit**, the arrows on either
-side, load the neighbouring kit and wrap round at the ends.
+side, step through all kits in a fixed order of their own and wrap round at the ends.
 
 **Kits** opens the list of kits in place of the step grid or mixer. The kits stand in five trays:
 **Machines**, **Club**, **Beats**, **Played**, and **Texture**. Click a name to load that kit. The

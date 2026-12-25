@@ -88,6 +88,8 @@ describe('Toaster kit list layout and search', () => {
         for (const { element } of trays()) {
             expect(element.querySelectorAll('svg')).toHaveLength(1);
             expect(element.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+            // Its colour, and the heading's: `toasterKitContrast` measures what this class draws.
+            expect(element.querySelector('svg')?.parentElement).toHaveClass('toaster-kit-tint', 'text-(--kit-tint)');
         }
         expect(rows().map((kit) => kit.textContent)).toEqual(NAMES);
     });
@@ -128,7 +130,7 @@ describe('Toaster kit list layout and search', () => {
         expect(chosen[0]).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
         for (const kit of rows().filter((candidate) => candidate !== chosen[0])) {
             expect(kit).not.toHaveClass('bg-choice-fill');
-            expect(kit).toHaveClass('hover:bg-choice-fill');
+            expect(kit).toHaveClass('hover:bg-choice-fill', 'hover:text-text-secondary');
         }
     });
 

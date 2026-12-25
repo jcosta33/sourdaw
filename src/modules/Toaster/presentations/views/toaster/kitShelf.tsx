@@ -60,14 +60,14 @@ function KitTray({
             aria-labelledby={headingId}
             className="flex min-w-0 gap-3 rounded-sm bg-(--color-recess-floor) px-[5px] pt-[9px] pb-[5px] shadow-(--shadow-screen) @min-[434px]:flex-col @min-[434px]:gap-[18px]"
         >
-            <div className="toaster-kit-tint shrink-0 px-[7px] text-(--kit-tint)" style={padColorStyle(group.color)}>
+            <div className="toaster-kit-tint shrink-0 pl-[7px]text-(--kit-tint)" style={padColorStyle(group.color)}>
                 <h3
                     id={headingId}
                     className={cn('mb-3 text-xs leading-4 font-normal', isEmpty && 'text-text-tertiary')}
                 >
                     {group.name}
                 </h3>
-                <KitDrawing family={group.id} className={cn('block', isEmpty && 'opacity-40')} />
+                <KitDrawing family={group.id} className={cn('block h-auto max-w-full', isEmpty && 'opacity-40')} />
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
                 {message === '' ? null : (
