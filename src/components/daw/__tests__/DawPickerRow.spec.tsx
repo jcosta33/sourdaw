@@ -40,7 +40,7 @@ describe('DawPickerRow', () => {
     });
 
     describe('active vs inactive styling', () => {
-        it('applies the active recessed selection class when active is true', () => {
+        it('applies the chosen row classes when active is true', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
