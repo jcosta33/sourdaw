@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it, type TestContext, vi } from 'vitest';
@@ -2987,44 +2987,150 @@ describe('resource enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         expect(result.output).toContain('"processGroup":{"status":"unavailable"}');
     });
 
-    it(
-        'kills detached descendants after a deadline',
-        async ({ onTestFailed }) => {
-            const root = fixtureRoot('descendant');
-            const pidPath = join(root, 'pid');
-            let descendantPid: number | undefined;
-            const diagnostics = captureGuardedFailure(onTestFailed, 'detached deadline');
-            try {
-                const result = await runIsolatedGuardedCommand({
-                    command: process.execPath,
-                    args: [
-                        '-e',
-                        `const { spawn } = require('node:child_process'); const { writeFileSync } = require('node:fs'); const child = spawn(process.execPath, ['-e', "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { detached: true, stdio: 'ignore' }); writeFileSync(process.argv[1], String(child.pid)); setInterval(() => {}, 1000);`,
-                        pidPath,
-                    ],
-                    profile: 'focused',
-                    timeoutMs: 100,
-                    maxRssBytes: 2 * 1024 ** 3,
-                    availableMemoryBytes: abundantMemoryBytes,
-                    sampleIntervalMs: 20,
-                });
-                diagnostics.recordResult(result);
-                const recordedPid = Number(readFileSync(pidPath, 'utf8'));
-                descendantPid = recordedPid;
+    it('kills detached descendants after a deadline', async ({ onTestFailed }) => {
+        const root = fixtureRoot('descendant');
+        const readyPath = join(root, 'descendant-ready.json');
+        const readinessWriter = resolve('scripts/__tests__/fixtures/guardReadinessMarkers.cjs');
+        const heldDeadlineMs = 45_000;
+        const readinessTimeoutMs = 15_000;
+        const originalSetTimeout = globalThis.setTimeout;
+        const originalClearTimeout = globalThis.clearTimeout;
+        let timeoutCallback: (() => void) | undefined;
+        let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+        let timersRestored = false;
+        let descendantPid: number | undefined;
+        let runSettled = false;
+        let settledOutcome = '';
+        let observedRun: Promise<void> | undefined;
+        const diagnostics = captureGuardedFailure(onTestFailed, 'detached deadline');
 
-                expect(result.reason, result.output).toBe('timeout');
-                expect(() => process.kill(recordedPid, 0)).toThrow();
-            } finally {
-                try {
-                    await killAndWait(descendantPid);
-                    rmSync(root, { recursive: true, force: true });
-                } finally {
-                    diagnostics.finish();
-                }
+        const restoreTimers = (): void => {
+            if (timersRestored) {
+                return;
             }
-        },
-        GUARDED_CASE_TIMEOUT_MS
-    );
+            timersRestored = true;
+            globalThis.setTimeout = originalSetTimeout;
+            globalThis.clearTimeout = originalClearTimeout;
+        };
+        const cancelHeldTimer = (): void => {
+            if (timeoutHandle !== undefined) {
+                originalClearTimeout(timeoutHandle);
+                timeoutHandle = undefined;
+            }
+        };
+        const controlledSetTimeout = (...parameters: Parameters<typeof setTimeout>): ReturnType<typeof setTimeout> => {
+            const [callback, delay, ...args] = parameters;
+            if (delay === heldDeadlineMs) {
+                if (timeoutCallback !== undefined || timeoutHandle !== undefined) {
+                    throw new Error('ambiguous deadline timer for detached-descendant test');
+                }
+                timeoutCallback = () => {
+                    callback(...args);
+                };
+                timeoutHandle = originalSetTimeout(() => {}, heldDeadlineMs);
+                return timeoutHandle;
+            }
+            return originalSetTimeout(callback, delay, ...args);
+        };
+        const controlledClearTimeout: typeof globalThis.clearTimeout = (handle) => {
+            if (timeoutHandle !== undefined && handle === timeoutHandle) {
+                timeoutCallback = undefined;
+                timeoutHandle = undefined;
+            }
+            originalClearTimeout(handle);
+        };
+
+        const descendantScript = [
+            "process.on('SIGTERM', () => {});",
+            'require(process.argv[2]).publishDescendantReady(process.argv[1], { pid: process.pid });',
+            'setInterval(() => {}, 1000);',
+        ].join(' ');
+        const launcherScript = [
+            "const { spawn } = require('node:child_process');",
+            "spawn(process.execPath, ['-e', process.argv[1], process.argv[2], process.argv[3]], { detached: true, stdio: 'ignore' });",
+            'setInterval(() => {}, 1000);',
+        ].join(' ');
+
+        try {
+            globalThis.setTimeout = Object.assign(controlledSetTimeout, originalSetTimeout);
+            globalThis.clearTimeout = controlledClearTimeout;
+
+            const runPromise = runIsolatedGuardedCommand({
+                command: process.execPath,
+                args: ['-e', launcherScript, descendantScript, readyPath, readinessWriter],
+                profile: 'focused',
+                timeoutMs: heldDeadlineMs,
+                maxRssBytes: 2 * 1024 ** 3,
+                availableMemoryBytes: abundantMemoryBytes,
+                sampleIntervalMs: 20,
+            });
+            observedRun = runPromise.then(
+                (res) => {
+                    runSettled = true;
+                    settledOutcome = `resolved:${JSON.stringify({ code: res.code, signal: res.signal, reason: res.reason })}`;
+                },
+                (err: unknown) => {
+                    runSettled = true;
+                    settledOutcome = `rejected:${err instanceof Error ? err.message : String(err)}`;
+                }
+            );
+
+            await waitUntil(
+                () => runSettled || (existsSync(readyPath) && timeoutCallback !== undefined),
+                readinessTimeoutMs
+            );
+
+            if (!existsSync(readyPath)) {
+                throw new Error(`descendant readiness marker missing (${settledOutcome || 'run still pending'})`);
+            }
+            if (timeoutCallback === undefined) {
+                throw new Error(`deadline timer was not scheduled (${settledOutcome || 'run still pending'})`);
+            }
+
+            const parsedReady: unknown = JSON.parse(readFileSync(readyPath, 'utf8'));
+            if (
+                typeof parsedReady !== 'object' ||
+                parsedReady === null ||
+                !('pid' in parsedReady) ||
+                typeof parsedReady.pid !== 'number' ||
+                !Number.isSafeInteger(parsedReady.pid) ||
+                parsedReady.pid <= 0
+            ) {
+                throw new Error(`invalid descendant readiness record: ${JSON.stringify(parsedReady)}`);
+            }
+            const recordedPid = parsedReady.pid;
+            descendantPid = recordedPid;
+
+            expect(isAlive(recordedPid)).toBe(true);
+
+            restoreTimers();
+            cancelHeldTimer();
+            const triggerTimeout = timeoutCallback;
+            timeoutCallback = undefined;
+            triggerTimeout();
+
+            const result = await runPromise;
+            diagnostics.recordResult(result);
+
+            expect(result.reason, result.output).toBe('timeout');
+            expect(() => process.kill(recordedPid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }));
+        } finally {
+            try {
+                restoreTimers();
+                cancelHeldTimer();
+                if (!runSettled && timeoutCallback !== undefined) {
+                    const triggerTimeout = timeoutCallback;
+                    timeoutCallback = undefined;
+                    triggerTimeout();
+                    await observedRun;
+                }
+                await killAndWait(descendantPid);
+                rmSync(root, { recursive: true, force: true });
+            } finally {
+                diagnostics.finish();
+            }
+        }
+    }, 45_000);
 
     it(
         'cleans a detached child that outlives its launcher',
