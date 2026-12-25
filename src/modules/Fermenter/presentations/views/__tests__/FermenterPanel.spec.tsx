@@ -328,7 +328,7 @@ describe('FermenterPanel', () => {
                 }
 
                 expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
-                expect(openTask('Signal Flow').getByText(/Signal flow/i)).toBeInTheDocument();
+                expect(openTask('Signal Flow').getByRole('group', { name: 'Signal flow' })).toBeInTheDocument();
                 expect(openTask('Scene Morph').getByText('Scene morph')).toBeInTheDocument();
                 expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum analyzer' })).toBeInTheDocument();
 
@@ -647,7 +647,9 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByText(/Signal flow/i)
+                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByRole('group', {
+                    name: 'Signal flow',
+                })
             ).toBeInTheDocument();
         });
 
@@ -656,15 +658,50 @@ describe('FermenterPanel', () => {
             fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
 
             const flowPanel = screen.getByRole('tabpanel', { name: 'Signal Flow' });
-            const canvas = flowPanel.querySelector('canvas');
-            if (!canvas) {
-                throw new Error('Signal Flow canvas did not mount');
-            }
-            fireEvent.click(canvas, { clientX: 55, clientY: 24 });
+            fireEvent.click(within(flowPanel).getByRole('button', { name: /^Oscillator,/ }));
 
             const oscillator = screen.getByRole('tab', { name: 'Oscillator' });
             expect(oscillator).toHaveFocus();
             expect(screen.getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
+        });
+
+        function openFromFlow(stage: RegExp): void {
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+            fireEvent.click(
+                within(screen.getByRole('tabpanel', { name: 'Signal Flow' })).getByRole('button', { name: stage })
+            );
+        }
+
+        const chainKey = (name: RegExp) =>
+            within(screen.getByRole('group', { name: 'Effect chain' })).getByRole('button', { name });
+
+        it('focuses the Filter tab after its stage is opened', () => {
+            renderPanel();
+            openFromFlow(/^Filter,/);
+
+            expect(screen.getByRole('tab', { name: 'Filter' })).toHaveFocus();
+        });
+
+        it.each([
+            ['Voice', /^Voice,/],
+            ['Reverb', /^Reverb,/],
+            ['Output', /^Output,/],
+        ])('opens Effects with %s chosen and focused from its stage', (_name, stage) => {
+            renderPanel();
+            openFromFlow(stage);
+
+            expect(screen.getByRole('tab', { name: 'Effects' })).toHaveAttribute('aria-selected', 'true');
+            expect(chainKey(stage)).toHaveAttribute('aria-pressed', 'true');
+            expect(chainKey(stage)).toHaveFocus();
+        });
+
+        it('opens Effects on Distortion again from its own tab after a stage opened another effect', () => {
+            renderPanel();
+            openFromFlow(/^Reverb,/);
+            fireEvent.click(screen.getByRole('tab', { name: 'Signal Flow' }));
+            fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+
+            expect(chainKey(/^Distortion,/)).toHaveAttribute('aria-pressed', 'true');
         });
     });
 

@@ -1,0 +1,65 @@
+/**
+ * The Signal Flow tab's text and lines, measured from the classes it renders and the shipped tokens, on both ends
+ * of the faceplate's gradient and on a stage under the pointer.
+ */
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { contrastRatio, readThemeToken, type Theme, THEMES } from '#/styles/testing/themeTokens';
+
+import { tintOver } from '../../../__tests__/tintOver';
+import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { SignalFlowView } from '../SignalFlowView';
+
+const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
+
+const color = (theme: Theme, token: string) => readThemeToken(theme, `--color-${token}`);
+const plates = (theme: Theme): string[] => PLATE_ENDS.map((end) => readThemeToken(theme, end));
+const grounds = (theme: Theme): string[] => [
+    ...plates(theme),
+    ...plates(theme).map((plate) => tintOver(theme, '--color-choice-fill-hover', plate)),
+];
+
+function expectReadable(element: Element, theme: Theme, token: string, on: readonly string[]): void {
+    expect(element).toHaveClass(`text-${token}`);
+    for (let node: Element | null = element; node; node = node.parentElement) {
+        expect(Array.from(node.classList).filter((name) => name.startsWith('opacity-'))).toEqual([]);
+    }
+    for (const ground of on) {
+        expect(contrastRatio(color(theme, token), ground), `${token} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+    }
+}
+
+/** Two layers, so that a line that says only its name and the sentence under the lines both show. */
+function renderFlow() {
+    return render(
+        <SignalFlowView patch={{ ...DEFAULT_PATCH, numLayers: 2, distMix: 0, delayMix: 0.5 }} onOpen={vi.fn()} />
+    );
+}
+
+describe.each(THEMES)('Signal Flow contrast in the %s theme', (theme) => {
+    it.each([
+        ['on', /^Delay,/u, 'text-primary'],
+        ['off', /^Distortion,/u, 'text-tertiary'],
+    ])('keeps a stage that is %s at 4.5:1, at rest and under the pointer', (_case, name, token) => {
+        renderFlow();
+        expectReadable(screen.getByRole('button', { name }), theme, token, grounds(theme));
+    });
+
+    it.each([
+        ['Layer 1', 'text-primary'],
+        ['Layer 2', 'text-tertiary'],
+        ['Patch settings may differ from individual layers', 'text-tertiary'],
+    ])('keeps “%s” at 4.5:1', (text, token) => {
+        renderFlow();
+        expectReadable(screen.getByText(text), theme, token, plates(theme));
+    });
+
+    it('keeps the lines between stages at 3:1', () => {
+        const { container } = renderFlow();
+        expect(container.querySelector('[data-flow-line]')).toHaveClass('bg-control-rail-edge');
+        for (const plate of plates(theme)) {
+            expect(contrastRatio(color(theme, 'control-rail-edge'), plate)).toBeGreaterThanOrEqual(3);
+        }
+    });
+});

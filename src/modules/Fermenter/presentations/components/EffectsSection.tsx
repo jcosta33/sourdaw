@@ -30,10 +30,17 @@ type EffectsSectionProps = Omit<FermenterEffectValues, keyof EqProps> &
     EqProps & {
         rotaryKnob?: RotaryKnobComponent;
         onParam: (key: string, value: number) => void;
+        /** The effect chosen when the tab is drawn. */
+        initialEffect?: FermenterEffect;
     };
 
-export const EffectsSection = ({ rotaryKnob, onParam, ...props }: EffectsSectionProps): ReactElement => {
-    const [chosen, setChosen] = useState<FermenterEffect>('distortion');
+export const EffectsSection = ({
+    rotaryKnob,
+    onParam,
+    initialEffect = 'distortion',
+    ...props
+}: EffectsSectionProps): ReactElement => {
+    const [chosen, setChosen] = useState<FermenterEffect>(initialEffect);
     const values: FermenterEffectValues = {
         ...props,
         eqLowGain: props.eqLowGain ?? 0,

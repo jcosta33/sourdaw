@@ -72,6 +72,7 @@ import { XYPad } from '../components/XYPad';
 import { useDeviceWindowBands } from '../hooks/useDeviceWindowBands';
 import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
 import { usePresetFilter } from '../hooks/usePresetFilter';
+import { useSignalFlowJump } from '../hooks/useSignalFlowJump';
 
 import { MacroReachKnob } from './MacroReachKnob';
 import { TransformPad } from './TransformPad';
@@ -136,14 +137,14 @@ function SectionContent({
     patchOwner,
     patch,
     onParam,
-    onSelectFlowSection,
+    flow,
 }: {
     section: FermenterSection;
     deviceId: string;
     patchOwner: string | null;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
-    onSelectFlowSection: (section: Extract<FermenterSection, 'osc' | 'filter' | 'fx'>) => void;
+    flow: ReturnType<typeof useSignalFlowJump>;
 }): ReactElement | null {
     if (section === 'layers') {
         return (
@@ -162,14 +163,7 @@ function SectionContent({
     }
 
     if (section === 'flow') {
-        return (
-            <SignalFlowView
-                patch={patch}
-                numLayers={patch.numLayers}
-                activeLayer={patch.activeLayer}
-                onSelectSection={onSelectFlowSection}
-            />
-        );
+        return <SignalFlowView patch={patch} onOpen={flow.openDestination} />;
     }
 
     if (section === 'spectrum') {
@@ -292,7 +286,15 @@ function SectionContent({
         );
     }
 
-    return <EffectsSection key={`${deviceId}:${patchOwner}`} rotaryKnob={MacroReachKnob} {...patch} onParam={onParam} />;
+    return (
+        <EffectsSection
+            key={`${deviceId}:${patchOwner}`}
+            initialEffect={flow.initialEffect}
+            rotaryKnob={MacroReachKnob}
+            {...patch}
+            onParam={onParam}
+        />
+    );
 }
 
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -329,6 +331,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const sectionId = useId();
     const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
     const sectionPanelId = `fermenter-${sectionId}-panel`;
+    const flow = useSignalFlowJump(`${deviceId}:${patchOwner}`, setSection, sectionTabIdPrefix, sectionPanelId);
     const presetsId = useId();
     const presetsRef = useRef<HTMLElement>(null);
     const editorRef = useRef<HTMLElement>(null);
@@ -458,6 +461,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     function showSection(next: FermenterSection): void {
+        flow.forgetEffect();
         setSection(next);
         setLeftView('section');
     }
@@ -688,12 +692,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                             patchOwner={patchOwner}
                                             patch={patch}
                                             onParam={onParam}
-                                            onSelectFlowSection={(nextSection) => {
-                                                setSection(nextSection);
-                                                document
-                                                    .getElementById(getDawTabId(sectionTabIdPrefix, nextSection))
-                                                    ?.focus();
-                                            }}
+                                            flow={flow}
                                         />
                                     </MacroReachContext>
                                     <div hidden={section !== 'scene'}>
