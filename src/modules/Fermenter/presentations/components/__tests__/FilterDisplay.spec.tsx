@@ -175,6 +175,12 @@ describe('FilterDisplay in the three states', () => {
         expect(lastPicture().dot.share).toBeCloseTo(Math.log(50) / Math.log(1000), 6);
     });
 
+    it('keeps the drawing 1px free of the display’s edge', () => {
+        renderDisplay();
+
+        expect(screen.getByRole('img')).toHaveClass('[clip-path:inset(1px)]');
+    });
+
     it('names the type where the model has one', () => {
         renderDisplay({ model: 5, mode: 1 });
 

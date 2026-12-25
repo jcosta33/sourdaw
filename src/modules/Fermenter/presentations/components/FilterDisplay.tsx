@@ -69,7 +69,7 @@ export const FilterDisplay = ({
                 ref={canvasRef}
                 role="img"
                 aria-label={filterPictureName({ model, mode, cutoff, resonance, selfOscillating })}
-                className="absolute inset-0 size-full cursor-grab touch-none active:cursor-grabbing [@container_editor_(height<400px)]:touch-auto"
+                className="absolute inset-0 size-full cursor-grab touch-none [clip-path:inset(1px)] active:cursor-grabbing [@container_editor_(height<400px)]:touch-auto"
                 {...drag}
             />
             <div
