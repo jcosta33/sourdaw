@@ -169,7 +169,8 @@ function chorusPicture(values: FermenterEffectValues): EffectPicture {
             dot: null,
         },
         name: on ? `Chorus sweep, ${settings}, mix ${formatPercent(values.chorusMix)}` : 'Chorus sweep, off',
-        summary: on ? 'Delay, left and right' : 'Off',
+        // The two sides differ by colour, so the words say which is which.
+        summary: on ? 'Delay, right side in grey' : 'Off',
         labels: [{ text: '1 s', share: 0.5 }],
     };
 }

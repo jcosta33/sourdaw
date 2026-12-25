@@ -40,7 +40,6 @@ export const EffectChain = ({ chosen, values, onChoose }: EffectChainProps): Rea
                 >
                     <span className="text-[11px] leading-[14px] whitespace-nowrap">{name}</span>
                     <span
-                        data-effect-state
                         className={cn(
                             'font-mono text-[11px] leading-[13px] tabular-nums',
                             state.on ? 'text-text-primary' : 'text-text-tertiary'
