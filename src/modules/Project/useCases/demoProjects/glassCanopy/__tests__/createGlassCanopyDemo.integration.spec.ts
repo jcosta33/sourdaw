@@ -931,12 +931,7 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         ['Afterglow', 272, 336],
     ]);
     expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-        ['First Light', 0],
-        ['Woven Branches', 32],
-        ['Open Sky', 96],
-        ['Sunlit Canopy', 160],
         ['Full Orchestra', 224],
-        ['Afterglow', 272],
         ['Final Theme', 320],
     ]);
     const expectedChordCycle = [

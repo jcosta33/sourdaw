@@ -14,6 +14,8 @@ import { DeviceParameterControl } from '../DeviceParameterControl';
 import { ParamCardGrid } from '../ParamCardGrid';
 import { SectionHeader } from '../SectionHeader';
 
+import { SidechainKeySection } from './SidechainKeySection';
+
 type P = DeviceLayoutProps['parameters'][number];
 type ParameterProps = Pick<DeviceLayoutProps, 'device' | 'trackId'> & { param: P };
 
@@ -80,6 +82,7 @@ const CompressorLayout = ({ device, trackId, parameters }: DeviceLayoutProps): R
 
     return (
         <Stack gap={3}>
+            {sidechain ? <SidechainKeySection trackId={trackId} deviceId={device.id} /> : null}
             <div>
                 <SectionHeader title="Transfer Curve" />
                 <Row align="stretch" justify="center">

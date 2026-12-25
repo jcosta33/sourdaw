@@ -858,6 +858,76 @@ describe('buildTimelineRenderModel — audible audio programme', () => {
     });
 });
 
+describe('buildTimelineRenderModel — clip arrays the renderers cache by', () => {
+    const tracksWith = (clips: TestClip[]) => [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }];
+
+    it('hands out a new clip array each time a recording clip grows', () => {
+        seedStores({ tracks: tracksWith([clip({ id: 'rec', endBeat: 0 })]), transport: { isRecording: true } });
+        activeRecordingRef.current = ['rec'];
+        playheadPositionRef.current = 2;
+        const first = buildTimelineRenderModel().tracks[0]!.clips;
+
+        playheadPositionRef.current = 3;
+        const second = buildTimelineRenderModel().tracks[0]!.clips;
+
+        expect(second).not.toBe(first);
+        expect(second[0]!.endBeat).toBe(3);
+        expect(buildTimelineRenderModel().tracks[0]!.clips).toBe(second);
+        activeRecordingRef.current = [];
+    });
+
+    it('keeps the array of a track the drag preview does not touch', () => {
+        const other = { ...createTrack({ id: 'o', name: 'O', kind: 'midi' }), clips: [clip({ id: 'still' })] };
+        seedStores({ tracks: [...tracksWith([clip({ id: 'dragged' })]), other] });
+        const committed = buildTimelineRenderModel().tracks[1]!.clips;
+        clipDragPreviewRef.current = {
+            positions: new Map([['dragged', { trackId: 't', startBeat: 2, endBeat: 6 }]]),
+            originals: new Map(),
+        };
+
+        expect(buildTimelineRenderModel().tracks[1]!.clips).toBe(committed);
+        clipDragPreviewRef.current = null;
+    });
+});
+
+describe('buildTimelineRenderModel — drawing order during a drag', () => {
+    const seedRow = () => {
+        const clips = [
+            clip({ id: 'dragged', startBeat: 0, endBeat: 4 }),
+            clip({ id: 'still', startBeat: 4, endBeat: 8 }),
+            clip({ id: 'last', startBeat: 8, endBeat: 12 }),
+        ];
+        seedStores({ tracks: [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }] });
+    };
+    const drag = (...ids: string[]) => {
+        clipDragPreviewRef.current = {
+            positions: new Map(ids.map((id) => [id, { trackId: 't', startBeat: 5, endBeat: 9 }])),
+            originals: new Map(),
+        };
+        const track = buildTimelineRenderModel().tracks[0]!;
+        clipDragPreviewRef.current = null;
+        return track;
+    };
+    const idsOf = (clips: readonly { id: string }[] | undefined) => clips?.map((item) => item.id);
+
+    it('draws a moved clip last and leaves the clips of the row in their order', () => {
+        seedRow();
+
+        const track = drag('dragged');
+
+        expect(idsOf(track.clips)).toEqual(['dragged', 'still', 'last']);
+        expect(idsOf(track.drawnClips)).toEqual(['still', 'last', 'dragged']);
+        expect(track.drawnClips![2]).toBe(track.clips[0]);
+        expect(track.drawnClips![2]!.startBeat).toBe(5);
+    });
+
+    it('gives no drawing order when the moved clips are the whole row', () => {
+        seedRow();
+
+        expect(drag('dragged', 'still', 'last').drawnClips).toBeUndefined();
+    });
+});
+
 describe('buildTimelineRenderModel — clip-start tempo', () => {
     it('projects normal, ghost, and variation clips and invalidates a cached model on a map-only edit', () => {
         const audioClip = clip({ id: 'audio', type: 'audio', startBeat: 4, audioOffsetBeats: 1 });
@@ -948,7 +1018,7 @@ describe('buildTimelineRenderModel — track visibility', () => {
         expect(ids).not.toContain('child');
     });
 
-    it('uses the folder height (26) for folder tracks and the track height otherwise', () => {
+    it('uses the folder height (27) for folder tracks and the track height otherwise', () => {
         seedStores({
             tracks: [
                 {
@@ -970,7 +1040,7 @@ describe('buildTimelineRenderModel — track visibility', () => {
             ],
         });
         const model = buildTimelineRenderModel();
-        expect(model.tracks.find((t) => t.id === 'f')?.height).toBe(26);
+        expect(model.tracks.find((t) => t.id === 'f')?.height).toBe(27);
         expect(model.tracks.find((t) => t.id === 'm')?.height).toBe(48);
     });
 });
@@ -1024,7 +1094,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         try {
             const hidden = buildTimelineRenderModel();
             expect(hidden.tracks[0]?.automationLanes).toBeUndefined();
-            expect(getRenderedTrackTops(hidden.tracks)).toEqual([0, 112, 138]);
+            expect(getRenderedTrackTops(hidden.tracks)).toEqual([0, 112, 139]);
 
             toggleInlineAutomation();
             const shown = buildTimelineRenderModel();
@@ -1032,7 +1102,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
             expect(shown.tracks[0]?.variationLanes).toEqual(hidden.tracks[0]?.variationLanes);
             expect(shown.tracks[0]?.automationLanes?.map((lane) => lane.id)).toEqual(['pan']);
             expect(shown.tracks[1]?.automationLanes).toBeUndefined();
-            expect(getRenderedTrackTops(shown.tracks)).toEqual([0, 152, 178]);
+            expect(getRenderedTrackTops(shown.tracks)).toEqual([0, 152, 179]);
             const readPan = shown.tracks[0]?.automationLanes?.[0]?.valueAtBeat;
             expect(readPan?.(3)).toBe(-0.75);
 
@@ -1072,7 +1142,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         const { tracks } = buildTimelineRenderModel();
 
         expect(tracks[0]!.variationLanes).toBeUndefined();
-        expect(getRenderedTrackTops(tracks)).toEqual([0, 26]);
+        expect(getRenderedTrackTops(tracks)).toEqual([0, 27]);
     });
 
     it('reprojects stored row heights and clip hit targets when only the display mode changes', () => {
@@ -1094,27 +1164,27 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         seedStores({ tracks: fixture });
 
         const { tracks: normal } = buildTimelineRenderModel();
-        expect(normal.map(({ height }) => height)).toEqual([26, 80, 48]);
+        expect(normal.map(({ height }) => height)).toEqual([27, 80, 48]);
 
         preferencesStoreMock.value = { trackHeight: 'compact' };
         const { tracks: compact } = buildTimelineRenderModel();
-        expect(compact.map(({ height }) => height)).toEqual([26, 50, 30]);
-        expect(getRenderedTrackTops(compact)).toEqual([0, 26, 100]);
+        expect(compact.map(({ height }) => height)).toEqual([27, 50, 30]);
+        expect(getRenderedTrackTops(compact)).toEqual([0, 27, 101]);
         expect(hitTestClip(4 * 12, 86)).toEqual({ trackId: 'upper', clipId: 'alt-clip' });
         expect(hitTestClip(10 * 12, 110)).toEqual({ trackId: 'lower', clipId: 'main-clip' });
 
         preferencesStoreMock.value = { trackHeight: 'large' };
         const { tracks: large } = buildTimelineRenderModel();
-        expect(large.map(({ height }) => height)).toEqual([26, 120, 72]);
-        expect(getRenderedTrackTops(large)).toEqual([0, 26, 170]);
+        expect(large.map(({ height }) => height)).toEqual([27, 120, 72]);
+        expect(getRenderedTrackTops(large)).toEqual([0, 27, 171]);
         expect(hitTestClip(4 * 12, 156)).toEqual({ trackId: 'upper', clipId: 'alt-clip' });
         expect(hitTestClip(10 * 12, 180)).toEqual({ trackId: 'lower', clipId: 'main-clip' });
         expect(trackStoreMock.value?.tracks).toBe(fixture);
         expect(fixture.map(({ height }) => height)).toEqual([64, 80, 48]);
 
         const { tracks: forcedNormal } = buildTimelineRenderModel(undefined, 'normal');
-        expect(forcedNormal.map(({ height }) => height)).toEqual([26, 80, 48]);
-        expect(buildTimelineRenderModel().tracks.map(({ height }) => height)).toEqual([26, 120, 72]);
+        expect(forcedNormal.map(({ height }) => height)).toEqual([27, 80, 48]);
+        expect(buildTimelineRenderModel().tracks.map(({ height }) => height)).toEqual([27, 120, 72]);
     });
 });
 
@@ -1151,6 +1221,71 @@ describe('buildTimelineRenderModel — clip mapping', () => {
         const notes = buildTimelineRenderModel().tracks[0]!.clips[0]!.midiNotes;
         expect(notes.map((n) => n.pitch)).toEqual([60, 64]);
     });
+
+    it.each([
+        ['builtin-drum-kit', true],
+        ['toaster', true],
+        ['builtin-synth', false],
+    ])('carries note velocities and marks every clip of a track on %s as drum notes: %s', (type, drum) => {
+        seedStores({
+            tracks: [
+                {
+                    ...createTrack({ id: 't', name: 'T', kind: 'midi' }),
+                    devices: [{ id: 'd1', name: 'Instrument', type, bypassed: false, parameterValues: {} }],
+                    clips: [clip({ id: 'c1' })],
+                    alternatives: [{ id: 'alt', name: 'Alternative 1', clips: [] }],
+                    activeAlternativeId: 'alt',
+                    showVariationLanes: true,
+                },
+            ],
+            midiByClip: { c1: [note({ velocity: 37 })] },
+        });
+
+        const track = buildTimelineRenderModel().tracks[0]!;
+
+        expect(track.clips[0]!.midiNotes.map((n) => n.velocity)).toEqual([37]);
+        expect(track.clips[0]!.drumNotes).toBe(drum);
+        expect(track.variationLanes![0]!.clips[0]!.drumNotes).toBe(drum);
+    });
+
+    // Playback, audition and live input send a pad child's notes to the parent's Toaster, whatever
+    // instrument the child holds itself.
+    it.each([
+        { parentDevice: 'toaster', childDevices: [], drum: true },
+        { parentDevice: 'toaster', childDevices: ['builtin-synth'], drum: true },
+        { parentDevice: 'builtin-synth', childDevices: [], drum: false },
+        { parentDevice: null, childDevices: [], drum: false },
+    ])(
+        'marks a child of a folder on $parentDevice holding $childDevices as drum notes: $drum',
+        ({ parentDevice, childDevices, drum }) => {
+            const device = (id: string, type: string) => ({
+                id,
+                name: type,
+                type,
+                bypassed: false,
+                parameterValues: {},
+            });
+            seedStores({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'kit', name: 'Kit', kind: 'folder' }),
+                        devices: parentDevice ? [device('p1', parentDevice)] : [],
+                    },
+                    {
+                        ...createTrack({ id: 'pad', name: 'Closed HH', kind: 'midi' }),
+                        parentId: 'kit',
+                        devices: childDevices.map((type, index) => device(`c${index}`, type)),
+                        clips: [clip({ id: 'c1' })],
+                    },
+                ],
+                midiByClip: { c1: [note()] },
+            });
+
+            const pad = buildTimelineRenderModel().tracks.find((track) => track.id === 'pad');
+
+            expect(pad!.clips[0]!.drumNotes).toBe(drum);
+        }
+    );
 
     it('marks a clip linked when it is a linked instance or has a parentClipId', () => {
         seedStores({

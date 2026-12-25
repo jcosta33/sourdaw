@@ -3199,6 +3199,7 @@ async fn load_plugin_under_runtime_gate(
                     parameters: &params,
                     has_gui,
                     chain_kind: entry.chain_kind,
+                    latency_frames: latency_samples as usize,
                     load_resolution: &vetted,
                     reload_receipt: reload_receipt.as_ref(),
                     loading_document: scope.map(|(document, _)| document),
@@ -3903,6 +3904,9 @@ struct RegisteredPlugin<'a> {
     parameters: &'a [PluginParameter],
     has_gui: bool,
     chain_kind: DeviceKind,
+    /// Declared plugin latency read before taking `state.engine`, while the
+    /// caller still owned the runtime alone.
+    latency_frames: usize,
     load_resolution: &'a VettedRegistryEntry,
     reload_receipt: Option<&'a Arc<Mutex<HostedReloadReceipt>>>,
     loading_document: Option<&'a HostedPluginDocument>,
@@ -3925,8 +3929,9 @@ struct RegisteredPlugin<'a> {
 ///
 /// Called with the engine lock held, and takes `engine_plugins` under it, which
 /// is the load path's order and the only order any engine-then-map path here
-/// uses. Everything that has to wait on the instance itself is therefore the
-/// caller's, once that lock is gone: see [`install_host_request_wake`].
+/// uses. Everything that touches the plugin itself — including reading
+/// `latency_samples` — or has to wait on the instance is therefore the caller's
+/// responsibility with that lock free: see [`install_host_request_wake`].
 fn register_runtime_with_engine(
     engine: &mut daw_engine::EngineHandle,
     state: &AppState,
@@ -3939,6 +3944,7 @@ fn register_runtime_with_engine(
         parameters,
         has_gui,
         chain_kind,
+        latency_frames,
         load_resolution,
         reload_receipt,
         loading_document,
@@ -3990,12 +3996,6 @@ fn register_runtime_with_engine(
     // thread. Held on the record so the drain reaches it without the control
     // seam — see `EnginePluginInstanceData`.
     let parameter_events = AudioPlugin::parameter_event_queue(&runtime);
-
-    // Read while the runtime is still exclusively ours. Both formats define the
-    // figure only for an activated plugin, and the guard above proved that; once
-    // the runtime is shared, reaching it again waits on the control gate an open
-    // editor can hold.
-    let latency_frames = <HostedRuntime as HostedPluginRuntime>::latency_samples(&runtime) as usize;
 
     let shared_plugin = Arc::new(wrap_hosted_runtime(runtime, reload_receipt.cloned()));
     let current_document = match guard_loading_document(loading_document, state) {
@@ -4059,12 +4059,12 @@ fn register_runtime_with_engine(
     }
 
     drop(current_document);
-    // Past the registration, on the same control-thread visit that read the
-    // figure, and never before it: the command names an effect id, and the
-    // graph refuses one its table does not hold yet. A push that fails leaves
-    // the instance registered and sounding — uncompensated until the next
-    // latency change, which is a worse mix rather than a broken one, so it is
-    // reported and not unwound.
+    // Past the registration, using the figure the caller read before taking
+    // `state.engine`, and never before registration: the command names an
+    // effect id, and the graph refuses one its table does not hold yet. A push
+    // that fails leaves the instance registered and sounding — uncompensated
+    // until the next latency change, which is a worse mix rather than a broken
+    // one, so it is reported and not unwound.
     if let Err(error) = engine.set_effect_latency(id, latency_frames) {
         eprintln!("[Plugin] failed to publish latency for instance {instance_id}: {error}");
     }
@@ -4401,12 +4401,13 @@ impl DormantRecord {
         }
     }
 
-    fn registered(&self) -> RegisteredPlugin<'_> {
+    fn registered(&self, latency_frames: usize) -> RegisteredPlugin<'_> {
         RegisteredPlugin {
             name: &self.name,
             parameters: &self.parameters,
             has_gui: self.has_gui,
             chain_kind: self.chain_kind,
+            latency_frames,
             load_resolution: &self.load_resolution,
             reload_receipt: self.reload_receipt.as_ref(),
             loading_document: None,
@@ -4420,6 +4421,7 @@ struct TakenDormant {
     instance_id: String,
     lease: PluginLifecycleLease,
     runtime: HostedRuntime,
+    latency_frames: usize,
     record: DormantRecord,
 }
 
@@ -4474,8 +4476,9 @@ fn take_dormant_chunk(
 /// lifecycle gate (every lease was taken before it), and no wait on the
 /// instance (the host-request wake is installed in [`AttachPass::settle`]).
 /// Its only work is the registration of runtimes already built and activated
-/// (`register_runtime_with_engine`: a latency read on a runtime this pass
-/// owns alone, the record insert under `engine_plugins`, two pushes).
+/// (`register_runtime_with_engine`: the record insert under `engine_plugins`
+/// and two pushes), with latency already read in [`take_dormant_for_attach`]
+/// before taking `state.engine`, leaving this hold free of plugin vendor calls.
 ///
 /// Everything else that takes this lock is control-side and pushes or reads
 /// through the handle: the graph batch (`apply_live_batch`), this pass and
@@ -4519,11 +4522,17 @@ fn attach_under_one_hold(state: &AppState, taken: Vec<TakenDormant>) -> Vec<Atta
         instance_id,
         lease,
         runtime,
+        latency_frames,
         record,
     } in taken
     {
-        let outcome =
-            register_runtime_with_engine(engine, state, &instance_id, runtime, record.registered());
+        let outcome = register_runtime_with_engine(
+            engine,
+            state,
+            &instance_id,
+            runtime,
+            record.registered(latency_frames),
+        );
         attempts.push(AttachAttempt {
             instance_id,
             lease,
@@ -4579,12 +4588,18 @@ fn take_dormant_for_attach(
     // audio thread or an engine-side control call into the plugin beside it.
     // The instance stays dormant for the next batch instead.
     match Arc::try_unwrap(plugin) {
-        Ok(owner) => Ok(Some(TakenDormant {
-            instance_id: instance_id.to_string(),
-            lease,
-            runtime: owner.into_inner(),
-            record,
-        })),
+        Ok(owner) => {
+            let runtime = owner.into_inner();
+            let latency_frames =
+                <HostedRuntime as HostedPluginRuntime>::latency_samples(&runtime) as usize;
+            Ok(Some(TakenDormant {
+                instance_id: instance_id.to_string(),
+                lease,
+                runtime,
+                latency_frames,
+                record,
+            }))
+        }
         Err(plugin) => {
             let refused = Arc::downgrade(&plugin);
             park_dormant_plugin(state, instance_id, record.parked_as(plugin));
@@ -6030,6 +6045,7 @@ mod tests {
                 parameters: &[],
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
+                latency_frames: 0,
                 load_resolution: &VettedRegistryEntry::fixture(),
                 reload_receipt: None,
                 loading_document: None,
@@ -8149,6 +8165,7 @@ mod tests {
                 parameters: &[],
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
+                latency_frames: 0,
                 load_resolution: &VettedRegistryEntry::fixture(),
                 reload_receipt: None,
                 loading_document: None,
@@ -8205,6 +8222,7 @@ mod tests {
         let mut wrapper =
             ClapWrapper::new_engine_owned_command_fixture("Latent Fixture", Vec::new(), false);
         wrapper.set_engine_owned_command_fixture_latency_samples(512);
+        let latency_frames = wrapper.latency_samples() as usize;
         let runtime: HostedRuntime = wrapper.into();
 
         let registration = register_runtime_with_engine(
@@ -8217,6 +8235,7 @@ mod tests {
                 parameters: &[],
                 has_gui: false,
                 chain_kind: DeviceKind::Effect,
+                latency_frames,
                 load_resolution: &VettedRegistryEntry::fixture(),
                 reload_receipt: None,
                 loading_document: None,
@@ -8243,6 +8262,222 @@ mod tests {
             vec![(registration.engine_plugin_id, 512, true)],
             "the registration publishes the plugin's own declared latency, \
              and the dry line that holds a bypassed pass at it"
+        );
+    }
+
+    /// Attaching a dormant plugin whose latency getter blocks must leave the
+    /// engine lock free while the getter runs, yet still publish the declared
+    /// latency and dry delay once the getter returns.
+    #[test]
+    fn an_attach_reads_plugin_latency_before_taking_the_engine_lock() {
+        let _gate_serial = serialize_against_exclusive_gate_holds();
+        let state = Arc::new(AppState::default());
+        let (engine, mut command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let block_once = Arc::new(Mutex::new(Some((entered_tx, release_rx))));
+        let engine_held_during_read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Latent Attach", Vec::new(), false);
+        wrapper.set_engine_owned_command_fixture_latency_samples(512);
+        {
+            let observed_state = Arc::clone(&state);
+            let engine_held = Arc::clone(&engine_held_during_read);
+            let block_once = Arc::clone(&block_once);
+            wrapper.observe_engine_owned_command_fixture_latency_read(Box::new(move || {
+                if observed_state.engine.try_lock().is_err() {
+                    engine_held.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
+                if let Some((entered_tx, release_rx)) =
+                    block_once.lock().expect("block_once lock is free").take()
+                {
+                    let _ = entered_tx.send(());
+                    let _ = release_rx.recv_timeout(std::time::Duration::from_secs(5));
+                }
+            }));
+        }
+
+        state
+            .plugins
+            .lock()
+            .expect("plugins lock should be available")
+            .insert(
+                "latent-attach".to_string(),
+                PluginInstanceData {
+                    plugin: Arc::new(SharedHostedPlugin::new(HostedRuntime::from(wrapper))),
+                    name: "Latent Attach".to_string(),
+                    parameters: Vec::new(),
+                    has_gui: false,
+                    chain_kind: DeviceKind::Effect,
+                    load_resolution: VettedRegistryEntry::fixture(),
+                },
+            );
+
+        let attach_state = Arc::clone(&state);
+        let attach_thread = std::thread::spawn(move || attach_dormant_plugins(&attach_state, 1));
+
+        entered_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("attach must enter latency_samples()");
+
+        {
+            let engine_guard = state
+                .engine
+                .try_lock()
+                .expect("state.engine must remain free while latency_samples() blocks");
+            let engine = engine_guard.as_ref().expect("the engine is running");
+            assert_eq!(f64::from(engine.sample_rate()), TEST_ENGINE_SAMPLE_RATE);
+        }
+
+        let _ = release_tx.send(());
+        let attached = attach_thread
+            .join()
+            .expect("attach thread must not panic")
+            .expect("the dormant instance must reach the engine");
+
+        let taken: Vec<&str> = attached
+            .iter()
+            .map(|plugin| plugin.instance_id.as_str())
+            .collect();
+        assert_eq!(taken, ["latent-attach"]);
+        assert!(
+            !engine_held_during_read.load(std::sync::atomic::Ordering::SeqCst),
+            "latency_samples() must never run while state.engine is held"
+        );
+
+        let mut published = Vec::new();
+        while let Ok(command) = command_rx.pop() {
+            if let daw_engine::scheduler::GraphCommand::SetEffectLatency {
+                effect_id,
+                latency_frames,
+                dry_delay,
+            } = command
+            {
+                published.push((effect_id, latency_frames, dry_delay.is_some()));
+            }
+        }
+        assert_eq!(
+            published.len(),
+            1,
+            "the attach must publish the plugin's declared latency once"
+        );
+        assert_eq!(published[0].1, 512);
+        assert!(
+            published[0].2,
+            "the published latency must carry a dry delay"
+        );
+    }
+
+    /// Loading a plugin into a running engine must read latency before taking
+    /// the engine lock so no latency getter call ever runs under `state.engine`.
+    #[test]
+    fn a_load_into_a_running_engine_reads_plugin_latency_before_taking_the_engine_lock() {
+        let plugins = LoadFixtureRoot::create(
+            "a-load-into-a-running-engine-reads-plugin-latency-before-taking-the-engine-lock",
+        );
+        let state = Arc::new(AppState::default());
+        let (engine, mut command_rx, _retired_adoption_rx) =
+            daw_engine::engine_handle_for_command_capture(64).unwrap();
+        *state.engine.lock().expect("the engine slot is free") = Some(engine);
+        plugins.publish(&state, &[scanned("aaaa2222", "com.vendor.latent", "clap")]);
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let block_once = Arc::new(Mutex::new(Some((entered_tx, release_rx))));
+        let engine_held_during_read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        let load_state = Arc::clone(&state);
+        let observed_state = Arc::clone(&state);
+        let observed_held = Arc::clone(&engine_held_during_read);
+        let observed_block = Arc::clone(&block_once);
+        let scan_policy = plugins.scan_policy();
+
+        let load_thread = std::thread::spawn(move || {
+            crate::block_on_test(load_plugin_with_backend(
+                PluginId("aaaa2222".to_string()),
+                PluginInstanceId("latent-load".to_string()),
+                &NoWindowHost,
+                &load_state,
+                scan_policy,
+                unexpected_rescan,
+                move |_backend, _path, _descriptor_id, sample_rate, _mode| {
+                    let mut wrapper = ClapWrapper::new_engine_owned_command_fixture(
+                        "Latent Load",
+                        Vec::new(),
+                        false,
+                    );
+                    wrapper.set_engine_owned_command_fixture_sample_rate(sample_rate);
+                    wrapper.set_engine_owned_command_fixture_latency_samples(384);
+                    let observed_state = Arc::clone(&observed_state);
+                    let engine_held = Arc::clone(&observed_held);
+                    let block_once = Arc::clone(&observed_block);
+                    wrapper.observe_engine_owned_command_fixture_latency_read(Box::new(
+                        move || {
+                            if observed_state.engine.try_lock().is_err() {
+                                engine_held.store(true, std::sync::atomic::Ordering::SeqCst);
+                            }
+                            if let Some((entered_tx, release_rx)) =
+                                block_once.lock().expect("block_once lock is free").take()
+                            {
+                                let _ = entered_tx.send(());
+                                let _ = release_rx.recv_timeout(std::time::Duration::from_secs(5));
+                            }
+                        },
+                    ));
+                    Ok(HostedRuntime::from(wrapper))
+                },
+            ))
+        });
+
+        entered_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("load must enter latency_samples()");
+
+        {
+            let engine_guard = state
+                .engine
+                .try_lock()
+                .expect("state.engine must remain free while latency_samples() blocks");
+            let engine = engine_guard.as_ref().expect("the engine is running");
+            assert_eq!(f64::from(engine.sample_rate()), TEST_ENGINE_SAMPLE_RATE);
+        }
+
+        let _ = release_tx.send(());
+        let reply = load_thread
+            .join()
+            .expect("load thread must not panic")
+            .expect("the latent plugin must load into the running engine");
+
+        assert_eq!(reply.latency_samples, 384);
+        assert!(
+            !engine_held_during_read.load(std::sync::atomic::Ordering::SeqCst),
+            "latency_samples() must never run while state.engine is held"
+        );
+
+        let mut published = Vec::new();
+        while let Ok(command) = command_rx.pop() {
+            if let daw_engine::scheduler::GraphCommand::SetEffectLatency {
+                effect_id,
+                latency_frames,
+                dry_delay,
+            } = command
+            {
+                published.push((effect_id, latency_frames, dry_delay.is_some()));
+            }
+        }
+        assert_eq!(
+            published.len(),
+            1,
+            "the load must publish the plugin's declared latency once"
+        );
+        assert_eq!(published[0].1, 384);
+        assert!(
+            published[0].2,
+            "the published latency must carry a dry delay"
         );
     }
 

@@ -13,7 +13,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { getAutomationDeviceDescriptor, getDeviceAutomationUnavailableReason } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { toggleAutomationVisibility, removeAutomationLane } from '#/modules/Automation/useCases';
-import { executeUserAppAction } from '#/modules/Command/useCases';
+import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { externalPluginParameterStore, defaultExternalPluginParameterState } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -21,6 +21,7 @@ import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } fr
 
 import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
+import { buildMissingBuiltinBaseValueAction } from '../../helpers/addBuiltinAutomationLane';
 import { findEquivalentAutomationLane } from '../../helpers/automationViewHelpers';
 
 type TrackAutomationSectionProps = {
@@ -122,10 +123,27 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
             );
         };
         try {
-            await executeUserAppAction(
-                { type: 'addAutomationLane', payload: { trackId: track.id, parameterId, parameterName, laneId } },
-                { shouldExecute: canAdd, shouldCommit: canAdd }
-            );
+            const currentTrack = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+            let baseAction: ReturnType<typeof buildMissingBuiltinBaseValueAction> = null;
+            if (currentTrack) {
+                baseAction = buildMissingBuiltinBaseValueAction({
+                    trackId: track.id,
+                    parameterId,
+                    track: currentTrack,
+                });
+            }
+            const addLaneAction = {
+                type: 'addAutomationLane' as const,
+                payload: { trackId: track.id, parameterId, parameterName, laneId },
+            };
+            if (baseAction) {
+                await executeUserAppActionBatch([baseAction, addLaneAction], {
+                    shouldExecute: canAdd,
+                    groupLabel: `Add ${parameterName} automation lane`,
+                });
+            } else {
+                await executeUserAppAction(addLaneAction, { shouldExecute: canAdd, shouldCommit: canAdd });
+            }
             const settled = menuAuthority.isCurrent() && existingLane(parameterId, currentLanes(), track);
             if (settled) {
                 setAddedLaneId(settled.id);

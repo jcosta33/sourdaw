@@ -83,6 +83,7 @@ vi.mock('../../engine/TrackNode', () => {
             preFaderTap: ReturnType<typeof makeStripNode>;
             analyserNode: ReturnType<typeof makeStripNode>;
             carrierGate: ReturnType<typeof makeStripNode>;
+            postFaderSendGate: ReturnType<typeof makeStripNode>;
             preFaderSendGate: ReturnType<typeof makeStripNode>;
             meterNode: ReturnType<typeof makeStripNode> | null;
             deviceNodes: unknown[];
@@ -305,6 +306,7 @@ vi.mock('../../engine/TrackNode', () => {
                 preFaderTap: makeStripNode(),
                 analyserNode: makeStripNode(),
                 carrierGate: makeStripNode(),
+                postFaderSendGate: makeStripNode(),
                 preFaderSendGate: makeStripNode(),
                 meterNode: makeStripNode(),
                 deviceNodes: [],
@@ -794,7 +796,7 @@ describe('AudioEngine', () => {
         engine.setSend('source', 'ordinary-bus', 0.4, false);
         const ordinarySendGain = mockCtx.createGain.mock.results.at(-1)!.value as { connect: Mock };
 
-        expect(source.carrierGate.connect).toHaveBeenCalledWith(deviceSendGain);
+        expect(source.postFaderSendGate.connect).toHaveBeenCalledWith(deviceSendGain);
         expect(deviceSendGain.connect).toHaveBeenCalledWith(deviceBus.gainNode);
         expect(ordinarySendGain.connect).toHaveBeenCalledWith(ordinaryBus.gainNode);
     });
@@ -1520,7 +1522,7 @@ describe('AudioEngine', () => {
             firstControls.setPadDryRouted.mock.invocationCallOrder[0]!
         );
         expect(child.preFaderSendGate.connect).toHaveBeenCalledWith(preSendGain);
-        expect(child.carrierGate.connect).toHaveBeenCalledWith(postSendGain);
+        expect(child.postFaderSendGate.connect).toHaveBeenCalledWith(postSendGain);
         expect(child.analyserNode.connect).toHaveBeenCalledWith(sidechainKeyDelay);
         expect(sidechainKeyDelay.connect).toHaveBeenCalledWith(sidechainGain);
 
@@ -1530,11 +1532,11 @@ describe('AudioEngine', () => {
         expect(child.outputId).toBe('post-bus');
 
         vi.mocked(child.preFaderSendGate.connect).mockClear();
-        vi.mocked(child.carrierGate.connect).mockClear();
+        vi.mocked(child.postFaderSendGate.connect).mockClear();
         vi.mocked(child.analyserNode.connect).mockClear();
         getMockTrackNode(engine, 'pad-track').rebuildChain();
         expect(child.preFaderSendGate.connect).toHaveBeenCalledWith(preSendGain);
-        expect(child.carrierGate.connect).toHaveBeenCalledWith(postSendGain);
+        expect(child.postFaderSendGate.connect).toHaveBeenCalledWith(postSendGain);
         expect(child.analyserNode.connect).toHaveBeenCalledWith(sidechainKeyDelay);
 
         const replacementControls = {

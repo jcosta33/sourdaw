@@ -135,8 +135,10 @@ describe('GeneralSection', () => {
         const findCountIn = (label: string): HTMLElement | undefined =>
             countInButtons.find((button) => button.textContent === label);
 
-        expect(findCountIn('1')).toHaveAttribute('data-variant', 'default');
-        expect(findCountIn('Off')).toHaveAttribute('data-variant', 'ghost');
+        expect(findCountIn('1')).toHaveAttribute('aria-pressed', 'true');
+        expect(findCountIn('Off')).toHaveAttribute('aria-pressed', 'false');
+        expect(findCountIn('2')).toHaveAttribute('aria-pressed', 'false');
+        expect(findCountIn('4')).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(findCountIn('4') as HTMLElement);
 
@@ -181,8 +183,9 @@ describe('GeneralSection', () => {
         const findBar = (label: string): HTMLElement | undefined =>
             barButtons.find((button) => button.textContent === label);
 
-        expect(findBar('2')).toHaveAttribute('data-variant', 'default');
-        expect(findBar('4')).toHaveAttribute('data-variant', 'ghost');
+        expect(findBar('2')).toHaveAttribute('aria-pressed', 'true');
+        expect(findBar('1')).toHaveAttribute('aria-pressed', 'false');
+        expect(findBar('4')).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(findBar('4') as HTMLElement);
 
@@ -193,9 +196,9 @@ describe('GeneralSection', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, soloMode: 'sip' }} update={update} />);
 
-        expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('data-variant', 'default');
+        expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.queryByRole('button', { name: 'AFL' })).toBeNull();
-        expect(screen.getByRole('button', { name: 'PFL' })).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.getByRole('button', { name: 'PFL' })).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(screen.getByRole('button', { name: 'PFL' }));
 

@@ -100,7 +100,7 @@ describe('createTrackStrips', () => {
 
         strips.removeTrackStrip('ghost');
 
-        expect(order).toEqual(['forget-pending:ghost', 'pads-of:ghost']);
+        expect(order).toEqual(['forget-pending:ghost', 'pads-of:ghost', 'sends-from:ghost']);
         expect(runtimeGraph.current()).toBe(0);
     });
 
@@ -215,10 +215,13 @@ describe('createTrackStrips', () => {
         strips.setTrackMute('t1', true);
         strips.setTrackMute('t1', false);
         strips.setTrackSoloGate('t1', true);
-        strips.setTrackSoloGate('t1', false);
+        strips.setTrackSoloGate('t1', false, true);
 
         expect(node('t1').setMute.mock.calls).toEqual([[true], [false]]);
-        expect(node('t1').setSoloGate.mock.calls).toEqual([[true], [false]]);
+        expect(node('t1').setSoloGate.mock.calls).toEqual([
+            [true, { directOutputMuted: false }],
+            [false, { directOutputMuted: true }],
+        ]);
     });
 
     it('does not materialize bare strips for mute, unmute, or solo-gate updates on an absent strip', () => {

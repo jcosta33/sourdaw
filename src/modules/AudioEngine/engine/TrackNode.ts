@@ -6,8 +6,10 @@ import { runAllEffects } from '#/utils/runEffects';
 import { SIDECHAIN_COMPRESSOR_WORKLET_OPTIONS } from '../models/BuiltinDeviceRuntime';
 import { projectPersistentRuntimeDevices } from '../services/matchesRuntimeDeviceChainTopology';
 
+import { channelPeak, createAnalyserFallbackMeter, type AnalyserFallbackMeter } from './analyserFallbackMeter';
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
 import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
+import { rampAudioGate, transitionSoloCarrierGate } from './rampAudioGate';
 import {
     createPlaceholderController,
     drainPendingPromotionReceipts,
@@ -46,15 +48,6 @@ const AUTOMATION_RAMP_MIN_SEC = 0.01;
  */
 const MAX_NATIVE_PLUGIN_PARAMETER_ID = 0xffff_ffff;
 
-/** Time constant of the carrier gate's glide — short enough to be a gate, long enough not to click. */
-const CARRIER_GATE_RAMP_SEC = 0.005;
-
-/** Ten time constants, where an exponential approach is closer than any sample can represent. */
-const CARRIER_GATE_LANDING_SEC = 0.05;
-
-/** Window of the no-SAB fallback meter, in samples (~5.3 ms at 48 kHz), matching the strip analyser. */
-const FALLBACK_METER_FFT_SIZE = 256;
-
 /**
  * The native parameter a device-parameter name addresses, or `null` when it
  * addresses none.
@@ -82,46 +75,6 @@ function toNativePluginParameterId(name: string): number | null {
     }
     const parameterId = Number(name);
     return parameterId <= MAX_NATIVE_PLUGIN_PARAMETER_ID ? parameterId : null;
-}
-
-/**
- * Per-channel fallback meter for a strip without SharedArrayBuffer: a stereo
- * splitter taps the pan output the meter worklet would scan, and each channel
- * feeds its own analyser, so each analyser's time-domain data is exactly that
- * channel's samples. An AnalyserNode fed the stereo bus directly down-mixes its
- * input to mono before analysis — its peak would be peak((L+R)/2), reading any
- * panned signal low against the worklet meter and the native engine's
- * `pair_peak` (#5035).
- */
-type AnalyserFallbackMeter = {
-    splitter: ChannelSplitterNode;
-    analysers: readonly [AnalyserNode, AnalyserNode];
-    buffers: readonly [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
-};
-
-function createAnalyserFallbackMeter(context: AudioContext, panNode: StereoPannerNode): AnalyserFallbackMeter {
-    const splitter = context.createChannelSplitter(2);
-    const leftAnalyser = context.createAnalyser();
-    const rightAnalyser = context.createAnalyser();
-    leftAnalyser.fftSize = FALLBACK_METER_FFT_SIZE;
-    rightAnalyser.fftSize = FALLBACK_METER_FFT_SIZE;
-    panNode.connect(splitter);
-    splitter.connect(leftAnalyser, 0, 0);
-    splitter.connect(rightAnalyser, 1, 0);
-    return {
-        splitter,
-        analysers: [leftAnalyser, rightAnalyser],
-        buffers: [new Float32Array(FALLBACK_METER_FFT_SIZE), new Float32Array(FALLBACK_METER_FFT_SIZE)],
-    };
-}
-
-/** Loudest absolute sample one channel's time-domain data holds. */
-function channelPeak(buffer: Float32Array): number {
-    let peak = 0;
-    for (let i = 0; i < buffer.length; i++) {
-        peak = Math.max(peak, Math.abs(buffer[i]!));
-    }
-    return peak;
 }
 
 export type TrackNodeDeps = {
@@ -244,6 +197,9 @@ export class TrackNode {
         const carrierGate = context.createGain();
         carrierGate.gain.value = 1;
 
+        const postFaderSendGate = context.createGain();
+        postFaderSendGate.gain.value = 1;
+
         const preFaderSendGate = context.createGain();
         preFaderSendGate.gain.value = 1;
 
@@ -277,6 +233,7 @@ export class TrackNode {
             panNode.connect(analyserNode);
         }
         analyserNode.connect(carrierGate);
+        analyserNode.connect(postFaderSendGate);
 
         this.strip = {
             trackId,
@@ -289,9 +246,11 @@ export class TrackNode {
             meterNode,
             analyserNode,
             carrierGate,
+            postFaderSendGate,
             preFaderSendGate,
             muted: false,
             nativeCarried: false,
+            directOutputMuted: false,
             soloGated: false,
             soloed: false,
             deviceNodes: [],
@@ -381,7 +340,11 @@ export class TrackNode {
         if (!send) {
             return;
         }
-        this.rampAutomationParam(send.gainNode.gain, Math.max(0, Math.min(1, level)), time);
+        const clamped = Math.max(0, Math.min(1, level));
+        send.level = clamped;
+        if (!send.soloGated) {
+            this.rampAutomationParam(send.gainNode.gain, clamped, time);
+        }
     }
 
     private rampAutomationParam(param: AudioParam, value: number, time: number): void {
@@ -408,11 +371,15 @@ export class TrackNode {
      */
     public cancelAutomationRamps(): void {
         const now = this.deps.context.currentTime;
-        const sendParams = this.deps.getSendsForTrack(this.trackId).map((send) => send.gainNode.gain);
-        const params = [this.strip.faderNode.gain, this.strip.vcaGainNode.gain, this.strip.panNode.pan, ...sendParams];
-        for (const param of params) {
+        const trackParams = [this.strip.faderNode.gain, this.strip.vcaGainNode.gain, this.strip.panNode.pan];
+        for (const param of trackParams) {
             param.cancelScheduledValues(now);
             param.setValueAtTime(param.value, now);
+        }
+        for (const send of this.deps.getSendsForTrack(this.trackId)) {
+            const param = send.gainNode.gain;
+            param.cancelScheduledValues(now);
+            param.setValueAtTime(send.soloGated ? 0 : param.value, now);
         }
     }
 
@@ -442,9 +409,25 @@ export class TrackNode {
      * releasing solo restores the tap without touching a mute the user actually
      * pressed.
      */
-    public setSoloGate(gated: boolean): void {
+    public setSoloGate(gated: boolean, options?: { directOutputMuted?: boolean }): void {
+        const wasSoloGated = this.strip.soloGated;
+        const directOutputMuted = options?.directOutputMuted ?? false;
         this.strip.soloGated = gated;
         this.strip.preFaderTap.gain.setTargetAtTime(gated ? 0 : 1, this.deps.context.currentTime, 0.005);
+        if (this.strip.directOutputMuted === directOutputMuted) {
+            return;
+        }
+        const wasDirectOutputMuted = this.strip.directOutputMuted;
+        this.strip.directOutputMuted = directOutputMuted;
+        transitionSoloCarrierGate({
+            gate: this.strip.carrierGate.gain,
+            now: this.deps.context.currentTime,
+            wasSoloGated,
+            gated,
+            wasDirectOutputMuted,
+            directOutputMuted,
+            nativeCarried: this.strip.nativeCarried,
+        });
     }
 
     /**
@@ -483,13 +466,11 @@ export class TrackNode {
     public setNativeCarried(carried: boolean): void {
         this.strip.nativeCarried = carried;
         const now = this.deps.context.currentTime;
-        const target = carried ? 0 : 1;
-        for (const gate of [this.strip.carrierGate.gain, this.strip.preFaderSendGate.gain]) {
-            gate.cancelScheduledValues(now);
-            gate.setValueAtTime(gate.value, now);
-            gate.setTargetAtTime(target, now, CARRIER_GATE_RAMP_SEC);
-            gate.setValueAtTime(target, now + CARRIER_GATE_LANDING_SEC);
-        }
+        const carrierTarget = carried || this.strip.directOutputMuted ? 0 : 1;
+        const sendTarget = carried ? 0 : 1;
+        rampAudioGate(this.strip.carrierGate.gain, carrierTarget, now);
+        rampAudioGate(this.strip.preFaderSendGate.gain, sendTarget, now);
+        rampAudioGate(this.strip.postFaderSendGate.gain, sendTarget, now);
     }
 
     public getPeakLevel(): number {
@@ -608,7 +589,7 @@ export class TrackNode {
     private reconnectSends(): void {
         const sends = this.deps.getSendsForTrack(this.trackId);
         for (const send of sends) {
-            const tap = send.preFader ? this.strip.preFaderSendGate : this.strip.carrierGate;
+            const tap = send.preFader ? this.strip.preFaderSendGate : this.strip.postFaderSendGate;
             try {
                 send.sourceNode.disconnect(send.gainNode);
             } catch {
@@ -1698,6 +1679,7 @@ export class TrackNode {
             () => this.strip.panNode.disconnect(),
             () => this.strip.analyserNode.disconnect(),
             () => this.strip.carrierGate.disconnect(),
+            () => this.strip.postFaderSendGate.disconnect(),
             () => this.strip.preFaderSendGate.disconnect(),
         ];
         if (meter) {

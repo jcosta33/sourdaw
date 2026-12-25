@@ -51,7 +51,7 @@ export const ResizeHandle = ({
                 pendingHeightRef.current = null;
                 setTimelineTrackHeightPreview(trackId, null);
             }}
-            className="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize opacity-0 hover:opacity-100 hover:bg-ring/40 focus-visible:opacity-100 focus-visible:bg-ring/40 transition-opacity"
+            className="absolute bottom-0 left-0 right-0 h-1 cursor-ns-resize opacity-0 hover:opacity-100 hover:bg-ring/40 focus-visible:opacity-100 focus-visible:bg-ring transition-opacity"
             aria-label={`Resize ${trackName} height`}
             aria-valuenow={displayHeight}
             aria-valuemin={MIN_TRACK_HEIGHT * heightScale}

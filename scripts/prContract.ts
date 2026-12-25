@@ -208,20 +208,18 @@ export const REQUIRED_BODY_HEADINGS = [
     '### 📌 Related issues & additional notes',
 ] as const;
 
-/**
- * The Screenshots heading every body carried before the template dropped it. Agents never attached
- * one, so it only ever held `None.`; it is no longer composed, but bodies published before the drop
- * still carry it and a later `lane:publish` reads their sections back.
- */
+/** Retired Screenshots heading kept only to read and bound legacy bodies during recomposition. */
 const RETIRED_SCREENSHOTS_HEADING = '### 🖼️ Screenshots';
 
-/**
- * Every heading that ends the section above it: the template's own plus the retired Screenshots
- * one. Without the retired heading, an older body's How-to-test span would run on into
- * `### 🖼️ Screenshots\nNone.`, so an empty How-to-test section would read as full and pass the
- * emptiness check, and the section read back for re-composition would carry the retired block.
- */
-const SECTION_BOUNDARY_HEADINGS = [...REQUIRED_BODY_HEADINGS, RETIRED_SCREENSHOTS_HEADING] as const;
+/** Pre-rename Related heading accepted once when reading legacy bodies; writes stay canonical. */
+const LEGACY_RELATED_HEADING = '### 📌 Related tickets & additional notes';
+
+/** Every heading that ends the section above it, including retired and pre-rename headings. */
+const SECTION_BOUNDARY_HEADINGS = [
+    ...REQUIRED_BODY_HEADINGS,
+    RETIRED_SCREENSHOTS_HEADING,
+    LEGACY_RELATED_HEADING,
+] as const;
 
 export const PULL_REQUEST_BODY_BYTE_LIMIT = 4_000;
 
@@ -437,41 +435,142 @@ function assertIssueClosingReferences(
     }
 }
 
-/**
- * The heading's pre-rename spelling. Bodies published before the Related-issues rename still carry
- * it, and `lane:publish` must read their sections to recompose them under the canonical heading —
- * reading accepts the legacy spelling exactly once, while everything written stays canonical.
- */
-const LEGACY_RELATED_HEADING = '### 📌 Related tickets & additional notes';
-
-function relatedTicketLines(body: string): string[] {
+function relatedSectionContent(body: string): string {
     const heading = REQUIRED_BODY_HEADINGS.at(-1);
     if (heading === undefined) {
         fail('pull-request body must contain exactly one Related issues section');
     }
     const legacyCount = body.split(LEGACY_RELATED_HEADING).length - 1;
     const headingIndex = body.indexOf(heading);
+    let contentStart: number;
     if (headingIndex >= 0) {
         if (headingIndex !== body.lastIndexOf(heading) || legacyCount > 0) {
             fail('pull-request body must contain exactly one Related issues section');
         }
+        contentStart = headingIndex + heading.length;
     } else {
         const legacyIndex = body.indexOf(LEGACY_RELATED_HEADING);
         if (legacyIndex < 0 || legacyIndex !== body.lastIndexOf(LEGACY_RELATED_HEADING)) {
             fail('pull-request body must contain exactly one Related issues section');
         }
-        return sectionLinesAfter(body, legacyIndex, LEGACY_RELATED_HEADING);
+        contentStart = legacyIndex + LEGACY_RELATED_HEADING.length;
     }
-    return sectionLinesAfter(body, headingIndex, heading);
+    if (sectionContentEnd(body, contentStart) < body.length) {
+        fail('pull-request body contains unsupported content after Related issues section');
+    }
+    return body.slice(contentStart);
 }
 
-function sectionLinesAfter(body: string, headingIndex: number, heading: string): string[] {
-    return body
-        .slice(headingIndex + heading.length)
+function relatedTicketLines(body: string): string[] {
+    return relatedSectionContent(body)
         .trim()
         .split(/\r?\n/)
         .map((line) => line.trim())
         .filter((line) => line !== '');
+}
+
+function trimBlankEdgeLines(lines: string[]): string[] {
+    let start = 0;
+    while (start < lines.length && (lines[start]?.trim() ?? '') === '') {
+        start += 1;
+    }
+    let end = lines.length;
+    while (end > start && (lines[end - 1]?.trim() ?? '') === '') {
+        end -= 1;
+    }
+    return lines.slice(start, end);
+}
+
+function nextCodeFence(trimmed: string, active: string | undefined): string | undefined {
+    if (active === undefined) {
+        const open = /^(?:(`{3,})(?!.*`)|(~{3,}))/.exec(trimmed);
+        return open?.[1] ?? open?.[2];
+    }
+    const close = /^(`{3,}|~{3,})$/.exec(trimmed)?.[1];
+    if (close !== undefined && close[0] === active[0] && close.length >= active.length) {
+        return undefined;
+    }
+    return active;
+}
+
+function isStrippedRelationshipLine(trimmedLine: string, issue: number, repository: string | undefined): boolean {
+    if (RELATED_RELATIONSHIP_PATTERN.test(trimmedLine)) {
+        return true;
+    }
+    const closing = CLOSING_RELATIONSHIP_PATTERN.exec(trimmedLine);
+    if (closing === null) {
+        return false;
+    }
+    return referencesIssue({ repository: closing[2], issue: closing[1] ?? closing[3] ?? '' }, issue, repository);
+}
+
+function assertSupportedLegacyStructure(body: string): void {
+    const present = SECTION_BOUNDARY_HEADINGS.map((heading) => ({ heading, index: body.indexOf(heading) })).filter(
+        (entry) => entry.index >= 0
+    );
+    const earliest = present.sort((a, b) => a.index - b.index)[0];
+    if (earliest !== undefined && earliest.index > 0 && body.slice(0, earliest.index).trim() !== '') {
+        fail(
+            `existing pull-request body contains unsupported preamble before ${earliest.heading}; ` +
+                'move it into a section or PR comment before retrying'
+        );
+    }
+    const screenshotsIndex = body.indexOf(RETIRED_SCREENSHOTS_HEADING);
+    if (screenshotsIndex < 0) {
+        return;
+    }
+    const contentStart = screenshotsIndex + RETIRED_SCREENSHOTS_HEADING.length;
+    if (body.includes(RETIRED_SCREENSHOTS_HEADING, contentStart)) {
+        fail(`existing pull-request body duplicates: ${RETIRED_SCREENSHOTS_HEADING}`);
+    }
+    const content = body.slice(contentStart, sectionContentEnd(body, contentStart)).trim();
+    if (content !== '' && content.toLowerCase() !== NO_RELATED_TICKETS.toLowerCase()) {
+        fail(
+            `existing pull-request body has content under retired ${RETIRED_SCREENSHOTS_HEADING}; ` +
+                'move it into --test or a PR comment before retrying'
+        );
+    }
+}
+
+export function additionalNotesFromBody(
+    body: string,
+    issue: number | undefined,
+    repository?: string
+): string | undefined {
+    assertSupportedLegacyStructure(body);
+    const kept: string[] = [];
+    let afterStripped = false;
+    let seenNonEmptyLine = false;
+    let codeFence: string | undefined;
+    for (const line of relatedSectionContent(body).split(/\r?\n/)) {
+        const trimmed = line.trim();
+        const updatedFence = nextCodeFence(trimmed, codeFence);
+        const insideFence = updatedFence !== codeFence || codeFence !== undefined;
+        codeFence = updatedFence;
+        let shouldStrip = false;
+        if (!insideFence) {
+            if (issue === undefined) {
+                shouldStrip = !seenNonEmptyLine && trimmed === NO_RELATED_TICKETS;
+            } else {
+                shouldStrip = isStrippedRelationshipLine(trimmed, issue, repository);
+            }
+        }
+        if (trimmed !== '') {
+            seenNonEmptyLine = true;
+        }
+        if (shouldStrip) {
+            afterStripped = true;
+            continue;
+        }
+        if (trimmed === '' && afterStripped && (kept.at(-1)?.trim() ?? '') === '') {
+            afterStripped = false;
+            continue;
+        }
+        kept.push(line);
+        afterStripped = false;
+    }
+    const notes = trimBlankEdgeLines(kept);
+    return notes.length === 0 ? undefined : notes.join('\n');
 }
 
 export function canonicalIssueReferenceFromBody(body: string, repository: string): CanonicalIssueReference | undefined {
@@ -568,18 +667,24 @@ export function composePublishBody(
     title: string,
     summary: string,
     testInstructions: string,
-    relationship: IssueRelationship = 'closes'
+    relationship: IssueRelationship = 'closes',
+    additionalNotes?: string
 ): string {
-    const what = summary.trim();
+    const what = summary.replaceAll('\r\n', '\n').trim();
     if (what === '') {
         fail('pull-request What section is empty');
     }
-    const howToTest = testInstructions.trim();
+    const howToTest = testInstructions.replaceAll('\r\n', '\n').trim();
     if (howToTest === '') {
         fail('pull-request How to test instructions are empty');
     }
     const relatedTickets =
         issue === undefined ? NO_RELATED_TICKETS : `${relationship === 'closes' ? 'Closes' : 'Related'} #${issue}`;
+    let notes = '';
+    if (additionalNotes !== undefined) {
+        notes = trimBlankEdgeLines(additionalNotes.split(/\r?\n/)).join('\n');
+    }
+    const relatedSection = notes === '' ? relatedTickets : `${relatedTickets}\n\n${notes}`;
     const body = `### 🎯 What does this PR do?
 ${what}
 
@@ -587,13 +692,22 @@ ${what}
 ${howToTest}
 
 ### 📌 Related issues & additional notes
-${relatedTickets}
+${relatedSection}
 `;
+    const byteLength = Buffer.byteLength(body, 'utf8');
+    if (notes !== '' && byteLength > PULL_REQUEST_BODY_BYTE_LIMIT) {
+        fail(
+            `pull-request body exceeds ${PULL_REQUEST_BODY_BYTE_LIMIT} bytes (${byteLength} bytes) while preserving ` +
+                'existing Related issues & additional notes; shorten --summary/--test or move lengthy notes into ' +
+                'a PR comment and trim the PR body before retrying'
+        );
+    }
     assertPullRequestBody(body, 'pull-request body', title);
     assertIssueClosingReferences(body, issue, issue === undefined ? undefined : relationship);
     if (issue !== undefined && !body.includes(`${relationship === 'closes' ? 'Closes' : 'Related'} #${issue}`)) {
         fail(`pull-request body is missing ${relationship === 'closes' ? 'Closes' : 'Related'} #<issue-number>`);
     }
+    canonicalIssueReferenceFromBody(body, '');
     return body;
 }
 

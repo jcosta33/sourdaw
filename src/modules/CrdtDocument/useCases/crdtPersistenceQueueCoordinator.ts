@@ -41,9 +41,15 @@ import { getSortedDocumentIds } from './getSortedDocumentIds';
 import { inFlightProjectLoads } from './inFlightProjectLoads';
 import { crdtFullSnapshotPersistence } from './persistCrdtFullSnapshot';
 import { persistDetachedCrdtRoot } from './persistDetachedCrdtRoot';
-import { type DetachedRootTarget } from './saveDetachedBranchRoot';
+import {
+    crdtPersistenceLoadStateReconciler,
+    type LoadCrdtPersistenceOperationResult,
+    type RollbackPersistenceContext,
+} from './reconcileCrdtPersistenceLoadState';
 import { sessionUndoWitnessStampPort } from './sessionUndoWitnessStampPort';
 import { whenProjectLoadsSettled } from './whenProjectLoadsSettled';
+
+export type { RollbackPersistenceContext };
 
 const CRDT_PERSISTENCE_QUEUE_STATE_KEY = 'crdtDocument.persistenceQueue';
 const CRDT_PERSISTENCE_QUEUE_STATE_VERSION = 7;
@@ -144,19 +150,14 @@ type RootLineageTransitionOperation = {
 
 export type CrdtPersistenceOperation = 'incremental' | 'compact' | RootLineageTransitionOperation;
 
-type LoadCrdtPersistenceOperationResult = {
-    loaded: boolean;
-    snapshot: CrdtPersistenceSnapshot | null;
-    /** Only heads captured while installing this exact durable bundle, before observers run. */
+export type AdoptInstalledSnapshotInput = {
+    snapshot: CrdtPersistenceSnapshot;
     durableHeadsByDoc?: Map<DocId, string[]>;
-    /** The branch the installed root belongs to, which can differ from the stored lineage. */
-    rootLineage?: string;
-    /** Set when a rollback could not persist unsaved edits on a moved durable root and kept them detached in memory. */
-    detachedRecovery?: DetachedRootTarget;
 };
 
 export type LoadCrdtPersistenceOperation = (input: {
     shouldCommit: () => boolean;
+    adoptInstalledSnapshot: (input: AdoptInstalledSnapshotInput) => void;
 }) => Promise<LoadCrdtPersistenceOperationResult>;
 
 export type CrdtPersistenceBarrierResult =
@@ -397,9 +398,18 @@ function assertExpectedRootHeads(expectedRootHeads?: readonly string[]): void {
 /** Revoke old writes, then load and adopt one persistence snapshot behind their settled tail. */
 function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promise<boolean> {
     const previousOperationTail = persistenceState.operationTail;
-    const generation = beginLoadQueueState();
+    const generation = revokePersistenceGeneration();
     function shouldCommit(): boolean {
         return generation === persistenceState.persistenceGeneration;
+    }
+    function adoptInstalledSnapshot({ snapshot, durableHeadsByDoc }: AdoptInstalledSnapshotInput): void {
+        if (!shouldCommit()) {
+            return;
+        }
+        adoptPersistenceSnapshot(snapshot);
+        if (durableHeadsByDoc) {
+            persistenceState.exportFrontiers = new Map(durableHeadsByDoc);
+        }
     }
     const run = previousOperationTail.then(async () => {
         if (!shouldCommit()) {
@@ -408,7 +418,7 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
 
         let result: LoadCrdtPersistenceOperationResult;
         try {
-            result = await operation({ shouldCommit });
+            result = await operation({ shouldCommit, adoptInstalledSnapshot });
         } catch (error) {
             if (!shouldCommit()) {
                 return false;
@@ -419,19 +429,22 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
             return false;
         }
         if (result.snapshot) {
-            adoptPersistenceSnapshot(result.snapshot);
-            if (result.loaded && result.durableHeadsByDoc) {
-                persistenceState.exportFrontiers = new Map(result.durableHeadsByDoc);
-            }
-            if (result.loaded && result.detachedRecovery) {
-                persistenceState.activeRootLineage = result.detachedRecovery.branchId;
-                persistenceState.detachedTarget = result.detachedRecovery;
-                persistenceState.nextRootLineage = null;
-                persistenceState.rootLineageTransitionFrom = null;
-                persistenceState.pendingRelabelFrom = null;
-                persistenceState.exportFrontiers.delete(DOC_PREFIX_ROOT);
-            } else if (result.loaded && result.rootLineage !== undefined) {
-                relabelLoadedRoot(result.rootLineage);
+            if (!result.loaded && result.snapshot.bundle === null) {
+                crdtPersistenceLoadStateReconciler.adoptEmptyPersistenceSnapshot(
+                    persistenceState,
+                    result.snapshot,
+                    setCrdtPersistenceAuthority
+                );
+            } else {
+                crdtPersistenceLoadStateReconciler.adoptLoadedPersistenceSnapshot(
+                    persistenceState,
+                    result,
+                    result.snapshot,
+                    {
+                        adoptSnapshot: adoptPersistenceSnapshot,
+                        relabelLoadedRoot,
+                    }
+                );
             }
         }
         return result.loaded;
@@ -507,14 +520,12 @@ function committedPersistenceAuthority(): CrdtPersistenceAuthority | null {
     return record?.generation === persistenceState.persistenceGeneration ? record.authority : null;
 }
 
-function currentPersistenceReplacement(): number {
-    return persistenceState.replacementCount;
+function currentPersistenceGeneration(): number {
+    return persistenceState.persistenceGeneration;
 }
 
-function beginLoadQueueState(): number {
-    const generation = beginPersistenceGeneration();
-    persistenceState.replacementEpoch = null;
-    return generation;
+function currentPersistenceReplacement(): number {
+    return persistenceState.replacementCount;
 }
 
 function beginPersistenceGeneration(): number {
@@ -607,12 +618,6 @@ function hasPendingRootLineage(): boolean {
     );
 }
 
-export type RollbackPersistenceContext = {
-    rootOwnerId: string;
-    pendingRelabelFrom: string | null;
-    detachedTarget: DetachedRootTarget | null;
-};
-
 /** Capture the queue's lineage context before a branch transition mutates it. */
 function captureRollbackPersistenceContext(): RollbackPersistenceContext {
     return {
@@ -620,6 +625,16 @@ function captureRollbackPersistenceContext(): RollbackPersistenceContext {
         pendingRelabelFrom: persistenceState.pendingRelabelFrom,
         detachedTarget: persistenceState.detachedTarget,
     };
+}
+
+/** Restore the pre-transition lineage context when a rollback reload fails or returns false. */
+function restoreRollbackPersistenceContext(context: RollbackPersistenceContext, expectedGeneration?: number): void {
+    crdtPersistenceLoadStateReconciler.restoreRollbackPersistenceContextState(
+        persistenceState,
+        context,
+        expectedGeneration,
+        revokePersistenceGeneration
+    );
 }
 
 /** Whether this tab is saving its root to a detached branch instead of durable `root`. */
@@ -1102,21 +1117,7 @@ function flushPendingChunks(
 }
 
 function observeSupersededPersistenceCommit(result: SaveIncrementalsToIdbResult | SaveAllToIdbResult): void {
-    if (result.status !== 'committed' || persistenceState.rootLineageTransitionFrom === null) {
-        return;
-    }
-
-    const currentAuthority = persistenceState.authority;
-    const committedCurrentTransitionSource =
-        result.authority.rootLineage === persistenceState.rootLineageTransitionFrom;
-    const advancesKnownAuthority =
-        currentAuthority !== null &&
-        currentAuthority.epoch === result.authority.epoch &&
-        currentAuthority.rootLineage === result.authority.rootLineage &&
-        currentAuthority.revision < result.authority.revision;
-    if (committedCurrentTransitionSource || advancesKnownAuthority) {
-        persistenceState.authority = result.authority;
-    }
+    crdtPersistenceLoadStateReconciler.observeSupersededPersistenceCommitState(persistenceState, result);
 }
 
 function getActiveDocIds(): DocId[] {
@@ -1138,9 +1139,11 @@ export const crdtPersistenceQueueCoordinator = Object.freeze({
     readDurableAuthority: readDurablePersistenceAuthority,
     beginReplacement: beginPersistenceReplacement,
     committedAuthority: committedPersistenceAuthority,
+    currentGeneration: currentPersistenceGeneration,
     currentReplacement: currentPersistenceReplacement,
     heldRootLineage,
     captureRollbackPersistenceContext,
+    restoreRollbackPersistenceContext,
     hasPendingRootLineage,
     isDetachedFromDurableRoot,
 });
