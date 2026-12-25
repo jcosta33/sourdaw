@@ -24,13 +24,11 @@ type FormatInput = {
 
 type OutcomeText = { detail: string; nextStep: string };
 
-const GENERIC_NEXT_STEP =
-    'Nothing in the project was changed. Cancel and ask for a stronger change or a different fix.';
+const GENERIC_NEXT_STEP = 'Nothing in the project was changed. Ask for a stronger change or a different fix instead.';
 const COMPARISON_NEXT_STEP =
-    'Nothing in the project was changed. Use Re-preview to measure again, or cancel and ask for a stronger change or a different fix.';
-const TARGET_NEXT_STEP = 'Nothing in the project was changed. Cancel and ask for a different adjustment or value.';
-const TOLERANCE_NEXT_STEP =
-    'Nothing in the project was changed. Cancel and ask for a gentler change or a different fix.';
+    'Nothing in the project was changed. Use Re-preview to measure again, or ask for a different adjustment or fix instead.';
+const TARGET_NEXT_STEP = 'Nothing in the project was changed. Ask for a different adjustment or value instead.';
+const TOLERANCE_NEXT_STEP = 'Nothing in the project was changed. Ask for a gentler change or a different fix instead.';
 const MOST_DECIMALS = 17;
 
 function formatMetricName(criterion: Criterion): string {
@@ -143,11 +141,29 @@ function readRemovingRecipeDescriptor(criterion: Criterion): string | null {
         return null;
     }
 
+    if (criterion.relation !== 'decrease' && criterion.relation !== 'increase') {
+        return null;
+    }
+
+    if (criterion.source.expectationIndex !== 0) {
+        return null;
+    }
+
     const recipeId = criterion.source.recipeId;
     const catalog = getMixRecipeCatalog();
     const recipe = catalog.recipes.find((entry) => entry.id === recipeId);
 
     if (recipe === undefined || recipe.descriptor === null || recipe.metrics.length !== 1) {
+        return null;
+    }
+
+    const expected = recipe.metrics[0];
+
+    if (
+        expected === undefined ||
+        criterion.metricId !== expected.metric ||
+        criterion.band !== (expected.band ?? null)
+    ) {
         return null;
     }
 
