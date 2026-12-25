@@ -2999,8 +2999,7 @@ describe('resource enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
         let timersRestored = false;
         let descendantPid: number | undefined;
-        let runSettled = false;
-        let settledOutcome = '';
+        const runState = { settled: false, outcome: '' };
         let observedRun: Promise<void> | undefined;
         const diagnostics = captureGuardedFailure(onTestFailed, 'detached deadline');
 
@@ -3066,25 +3065,27 @@ describe('resource enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             });
             observedRun = runPromise.then(
                 (res) => {
-                    runSettled = true;
-                    settledOutcome = `resolved:${JSON.stringify({ code: res.code, signal: res.signal, reason: res.reason })}`;
+                    runState.settled = true;
+                    runState.outcome = `resolved:${JSON.stringify({ code: res.code, signal: res.signal, reason: res.reason })}`;
+                    return undefined;
                 },
-                (err: unknown) => {
-                    runSettled = true;
-                    settledOutcome = `rejected:${err instanceof Error ? err.message : String(err)}`;
+                (error: unknown) => {
+                    runState.settled = true;
+                    runState.outcome = `rejected:${error instanceof Error ? error.message : String(error)}`;
+                    return undefined;
                 }
             );
 
             await waitUntil(
-                () => runSettled || (existsSync(readyPath) && timeoutCallback !== undefined),
+                () => runState.settled || (existsSync(readyPath) && timeoutCallback !== undefined),
                 readinessTimeoutMs
             );
 
             if (!existsSync(readyPath)) {
-                throw new Error(`descendant readiness marker missing (${settledOutcome || 'run still pending'})`);
+                throw new Error(`descendant readiness marker missing (${runState.outcome || 'run still pending'})`);
             }
             if (timeoutCallback === undefined) {
-                throw new Error(`deadline timer was not scheduled (${settledOutcome || 'run still pending'})`);
+                throw new Error(`deadline timer was not scheduled (${runState.outcome || 'run still pending'})`);
             }
 
             const parsedReady: unknown = JSON.parse(readFileSync(readyPath, 'utf8'));
@@ -3118,7 +3119,7 @@ describe('resource enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             try {
                 restoreTimers();
                 cancelHeldTimer();
-                if (!runSettled && timeoutCallback !== undefined) {
+                if (!runState.settled && timeoutCallback !== undefined) {
                     const triggerTimeout = timeoutCallback;
                     timeoutCallback = undefined;
                     triggerTimeout();
