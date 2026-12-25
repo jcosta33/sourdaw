@@ -3,20 +3,13 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipAutomationLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 
-import { isTrackMixerAutomationLane } from './readTrackMixerAutomationLanes';
+import { isTrackMixerAutomationLane } from './isTrackMixerAutomationLane';
 
 function sortById(lanes: readonly ClipAutomationLaneSnapshot[]): ClipAutomationLaneSnapshot[] {
     return [...lanes].sort((left, right) => left.id.localeCompare(right.id));
 }
 
-/**
- * Pure freshness check for `applyTrackMixerAutomationLaneTransition`:
- * - Live track-level `gain`/`pan` lanes for `trackId` (sorted by `id`) must
- *   equal `expectedLanes` (sorted by `id`).
- * - No `replacementLanes` entry absent from `expectedLanes` may collide with any
- *   live lane id in the automation store.
- */
-export function trackMixerAutomationLaneTransitionMatchesStore(
+function trackMixerAutomationLaneTransitionMatchesStore(
     trackId: string,
     expectedLanes: readonly ClipAutomationLaneSnapshot[],
     replacementLanes: readonly ClipAutomationLaneSnapshot[],

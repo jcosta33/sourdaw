@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isTrackMixerAutomationLane } from '../readTrackMixerAutomationLanes';
+import { isTrackMixerAutomationLane } from '../isTrackMixerAutomationLane';
 
 describe('isTrackMixerAutomationLane', () => {
     it.each([
