@@ -291,12 +291,12 @@ function callbackPollsNegated(callback: ts.Expression | undefined): boolean {
     let returned: ts.Expression | undefined;
     if (ts.isArrowFunction(callback) && !ts.isBlock(callback.body)) {
         returned = callback.body;
-    } else if (
-        ts.isBlock(callback.body) &&
-        callback.body.statements.length === 1 &&
-        ts.isReturnStatement(callback.body.statements[0])
-    ) {
-        returned = callback.body.statements[0].expression;
+    } else if (ts.isBlock(callback.body) && callback.body.statements.length === 1) {
+        const statement = callback.body.statements[0];
+        if (statement === undefined || !ts.isReturnStatement(statement)) {
+            return false;
+        }
+        returned = statement.expression;
     } else {
         return false;
     }
@@ -396,12 +396,9 @@ function pollAssertsDisappearance(poll: ts.CallExpression, checker: ts.TypeCheck
         if (symbol === undefined) {
             return false;
         }
-        let scope: ts.Node | undefined = wrapped.parent.parent;
-        while (scope !== undefined && !ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope)) {
+        let scope: ts.Node = wrapped.parent.parent;
+        while (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isModuleBlock(scope)) {
             scope = scope.parent;
-        }
-        if (scope === undefined) {
-            return false;
         }
         const usages: ts.Identifier[] = [];
         collectIdentifierUsages(scope, symbol, declarationName, checker, usages);
