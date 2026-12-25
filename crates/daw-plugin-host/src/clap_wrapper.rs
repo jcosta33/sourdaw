@@ -4831,7 +4831,7 @@ impl HostedPluginRuntime for ClapWrapper {
         let current = refused_now.then(|| {
             // The refused-start path always hands the engine's input back
             // (`copy_inputs_to_outputs`), instrument or not.
-            "it refused to start processing; its blocks pass through unprocessed".to_string()
+            crate::traits::PROCESSING_START_REFUSED_REASON.to_string()
         });
         let change = ServiceChange::between(&self.published_out_of_service, &current)?;
         self.published_out_of_service = current;
@@ -7054,9 +7054,48 @@ mod tests {
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
     }
 
-    /// Each refusal episode is published once: a refusal, its recovery, a stop
-    /// and a second refused start raise the hint and publish out of service
-    /// again, and the blocks inside either episode add nothing.
+    /// Repeated refused blocks within one episode raise the service hint only
+    /// once, even after the first block's hint and change have been consumed.
+    #[test]
+    fn repeated_refused_blocks_within_one_episode_raise_the_service_hint_once() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the first refused block raises the service hint"
+        );
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+
+        process_one_block(&mut wrapper);
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "a repeated refused block in the same episode does not raise the service hint again"
+        );
+        assert_eq!(wrapper.take_service_change(), None);
+    }
+
+    /// A refusal after a recovery without a host stop (via latency reactivation,
+    /// which requests a fresh start without clearing `start_refusal_signalled`)
+    /// raises the service hint and publishes out of service again. The
+    /// repeated-block hint check lives in
+    /// `repeated_refused_blocks_within_one_episode_raise_the_service_hint_once`.
     #[test]
     fn a_second_refusal_after_a_recovery_is_published_once_more() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
@@ -7082,32 +7121,31 @@ mod tests {
 
         STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
         process_one_block(&mut wrapper);
+        assert!(crate::traits::take_pending_service_change_signal());
         assert_eq!(
             wrapper.take_service_change(),
             Some(ServiceChange::BackInService)
         );
-        crate::traits::take_pending_service_change_signal();
 
-        wrapper.processing_gate().request_stop();
-        process_one_block(&mut wrapper);
+        wrapper
+            .reactivate_for_latency()
+            .expect("reactivation should succeed");
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "reactivation without a host stop block does not raise the service hint"
+        );
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
-        wrapper.processing_gate().request_start();
-        process_one_block(&mut wrapper);
         process_one_block(&mut wrapper);
 
         assert!(
             crate::traits::take_pending_service_change_signal(),
-            "a refusal after a recovery raises the service hint again"
+            "a refusal after a no-stop recovery raises the service hint again"
         );
         assert!(matches!(
             wrapper.take_service_change(),
             Some(ServiceChange::OutOfService { .. })
         ));
         assert_eq!(wrapper.take_service_change(), None);
-        assert!(
-            !crate::traits::take_pending_service_change_signal(),
-            "the blocks inside one episode raise the hint once"
-        );
     }
 
     /// A stop the host requests after a refusal retracts the out-of-service

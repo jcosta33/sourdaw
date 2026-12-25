@@ -99,6 +99,9 @@ const MAX_PROCESSING_START_REFUSALS: u32 = 8;
 /// above any real plugin state and still far below what refusing would cost a
 /// legitimate one.
 const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
+/// Maximum byte length of a formatted layout-refusal line, keeping the
+/// trailing block-handling suffix intact even for oversized plugin names.
+pub const MAX_LAYOUT_REFUSAL_LINE_BYTES: usize = 300;
 
 /// Magic and version of the container that carries a VST3 instance's two state
 /// chunks as the one opaque blob the seam persists.
@@ -2603,7 +2606,12 @@ impl Vst3Wrapper {
     /// slot's blocks, while a refusal stands.
     fn layout_refusal_line(&self) -> Option<String> {
         let reason = self.layout_refusal.as_ref()?;
-        Some(format!("{reason}; {}", self.unserved_block_handling()))
+        let suffix = format!("; {}", self.unserved_block_handling());
+        let reason_budget = MAX_LAYOUT_REFUSAL_LINE_BYTES.saturating_sub(suffix.len());
+        Some(format!(
+            "{}{suffix}",
+            truncate_utf8_with_ellipsis(reason, reason_budget)
+        ))
     }
 
     /// What a slot out of service does with its blocks.
@@ -2629,9 +2637,7 @@ impl Vst3Wrapper {
             && !self.processing.is_processing();
         // The refused-start path hands the engine's input back for every
         // plugin, instrument or not (`pass_through`).
-        refused_now.then(|| {
-            "it refused to start processing; its blocks pass through unprocessed".to_string()
-        })
+        refused_now.then(|| crate::traits::PROCESSING_START_REFUSED_REASON.to_string())
     }
 
     /// Hand the plugin the parameter writes waiting for it, with no audio, while
@@ -4002,6 +4008,30 @@ fn fill_process_context(target: &mut ProcessContext, source: HostTransport, samp
     target.barPositionMusic = 0.0;
     target.cycleStartMusic = 0.0;
     target.cycleEndMusic = 0.0;
+}
+
+/// Truncates `text` to at most `max_bytes` UTF-8 bytes, appending `"..."` when
+/// shortened so the caller stays within its byte budget without splitting a
+/// character.
+fn truncate_utf8_with_ellipsis(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    if max_bytes < 3 {
+        let mut end = max_bytes;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        return text[..end].to_string();
+    }
+    let mut end = max_bytes - 3;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut truncated = String::with_capacity(end + 3);
+    truncated.push_str(&text[..end]);
+    truncated.push_str("...");
+    truncated
 }
 
 #[cfg(test)]
