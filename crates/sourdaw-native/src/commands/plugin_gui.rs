@@ -4561,7 +4561,7 @@ mod tests {
 
     #[test]
     fn close_all_plugin_guis_on_ui_thread_does_not_wait_on_held_lease_and_keeps_window() {
-        let state = Arc::new(AppState::default());
+        let state = AppState::default();
         state
             .plugin_windows
             .lock()
@@ -4572,23 +4572,19 @@ mod tests {
             );
         let attach_lease = super::super::plugins::try_lock_plugin_lifecycle("ui-async-held")
             .expect("nothing else holds the lifecycle lease");
-        let host = Arc::new(DestroyTrackingUiHost::default());
+        let host = DestroyTrackingUiHost::default();
 
-        let (answer, answered) = std::sync::mpsc::channel();
-        let worker = {
-            let state = Arc::clone(&state);
-            let host = Arc::clone(&host);
-            std::thread::spawn(move || {
-                let _ = answer.send(crate::block_on_test(close_all_plugin_guis(
-                    host.as_ref(),
-                    &state,
-                )));
-            })
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime should build");
+        let _entered = runtime.enter();
+        let mut closing = std::pin::pin!(close_all_plugin_guis(&host, &state));
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let std::task::Poll::Ready(result) = closing.as_mut().poll(&mut context) else {
+            panic!("close_all_plugin_guis on the UI thread must resolve immediately without waiting on a held lease");
         };
-        let report = answered
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("close_all_plugin_guis on the UI thread must not wait on a held lease")
-            .expect("close_all_plugin_guis should return a report");
+        let report = result.expect("close_all_plugin_guis should return a report");
 
         assert!(report.closed_instance_ids.is_empty());
         assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
@@ -4609,9 +4605,113 @@ mod tests {
         );
 
         drop(attach_lease);
-        worker
-            .join()
-            .expect("the close-all worker should not panic");
+    }
+
+    #[test]
+    fn close_all_spares_an_unreached_instance_whose_window_was_replaced_during_transit() {
+        let state = AppState::default();
+        let gui_threads =
+            insert_engine_owned_fixture_watching_gui_threads(&state, "replaced-in-transit", true);
+        let runtime = engine_fixture_runtime(&state, "replaced-in-transit");
+        let windows = DedicatedUiWindowHost::start();
+        crate::block_on_test(open_plugin_gui(
+            "replaced-in-transit".to_string(),
+            &windows,
+            &state,
+        ))
+        .expect("initial editor should open");
+        let label1 = state
+            .plugin_windows
+            .lock()
+            .expect("plugin_windows lock")
+            .get("replaced-in-transit")
+            .cloned()
+            .expect("label1 recorded");
+
+        let attach_lease = super::super::plugins::try_lock_plugin_lifecycle("replaced-in-transit")
+            .expect("nothing else holds the lifecycle lease");
+        let in_transit = state
+            .engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .remove("replaced-in-transit")
+            .expect("fixture should be engine-owned");
+        let gate = super::super::plugins::plugin_lifecycle_gate("replaced-in-transit");
+        let idle_holders = Arc::strong_count(&gate);
+
+        let (label2, report) = std::thread::scope(|scope| {
+            let closing =
+                scope.spawn(|| crate::block_on_test(close_all_plugin_guis(&windows, &state)));
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while Arc::strong_count(&gate) < idle_holders + 2 {
+                assert!(
+                    !closing.is_finished(),
+                    "close_all_plugin_guis finished inside the transit move instead of waiting"
+                );
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "close_all_plugin_guis never reached the lifecycle lease"
+                );
+                std::thread::yield_now();
+            }
+
+            state
+                .engine_plugins
+                .lock()
+                .expect("engine_plugins lock")
+                .insert("replaced-in-transit".to_string(), in_transit);
+            runtime
+                .with_control_on_ui_thread(EDITOR_CONTROL_TIMEOUT, &windows, |plugin| {
+                    plugin.close_gui()
+                })
+                .expect("ending the first editor should succeed");
+            windows.os_closed(&label1);
+            state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .remove("replaced-in-transit");
+
+            crate::block_on_test(open_plugin_gui(
+                "replaced-in-transit".to_string(),
+                &windows,
+                &state,
+            ))
+            .expect("replacement editor should open during transit wait");
+            let label2 = state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .get("replaced-in-transit")
+                .cloned()
+                .expect("label2 recorded");
+            assert_ne!(label2, label1);
+
+            drop(attach_lease);
+            let report = closing
+                .join()
+                .expect("close-all thread should not panic")
+                .expect("close_all_plugin_guis should succeed");
+            (label2, report)
+        });
+
+        assert!(report.closed_instance_ids.is_empty());
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert_eq!(
+            recorded_threads(&gui_threads).len(),
+            3,
+            "open, first close, and reopen — no close of the replacement editor"
+        );
+        assert_eq!(
+            state
+                .plugin_windows
+                .lock()
+                .expect("plugin_windows lock")
+                .get("replaced-in-transit")
+                .map(String::as_str),
+            Some(label2.as_str())
+        );
+        assert!(windows.window_exists(&label2));
     }
 
     #[test]
