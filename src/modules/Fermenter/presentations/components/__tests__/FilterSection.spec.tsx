@@ -243,7 +243,11 @@ describe('FilterSection', () => {
             render(<FilterSection {...defaultProps({ model: 1, cutoff: 845.6, resonance: 2.5 })} />);
 
             const pictureLabel = screen.getByText('846 Hz, resonance 2.5');
-            expect(pictureLabel.closest('[class*="text-["]')).toHaveClass('text-[11px]');
+            // On the label itself, so that no size set on it can pass under its container's.
+            const sizes = [...pictureLabel.classList].filter((name) =>
+                /(?:^|:)text-(?:\[|(?:xs|sm|base|lg|[2-9]?xl)(?:\/|$))/u.test(name)
+            );
+            expect(sizes).toEqual(['text-[11px]']);
             expect(screen.getByText('Cutoff')).toHaveClass('text-[11px]');
             expect(screen.getByText('846 Hz')).toHaveClass('text-[11px]');
             expect(screen.getByText('Resonance')).toHaveClass('text-[11px]');

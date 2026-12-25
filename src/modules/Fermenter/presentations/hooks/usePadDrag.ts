@@ -16,8 +16,6 @@ type Grab = { x: number; y: number; pointerX: number; pointerY: number };
 type PadDragOptions = {
     xValue: number;
     yValue: number;
-    /** What the pad's live region says now. */
-    spoken: string;
     /** Starts a drag; `false` refuses it. */
     onGestureStart: () => boolean;
     /** Takes one pointer sample; `false` ends the drag. */
@@ -35,8 +33,6 @@ type PadDragHandlers = {
 };
 
 type PadDrag = {
-    /** What the live region said at the press, while a drag is live, so that a drag is spoken once. */
-    heldSpoken: string | null;
     isDragging: () => boolean;
     handlers: PadDragHandlers;
 };
@@ -77,7 +73,6 @@ function pointerPair(event: PointerEvent<HTMLDivElement>, grab: Grab | null): { 
 export function usePadDrag({
     xValue,
     yValue,
-    spoken,
     onGestureStart,
     onPointerChange,
     onGestureEnd,
@@ -110,7 +105,7 @@ export function usePadDrag({
         event.preventDefault();
         lastPairRef.current = null;
         grabRef.current = grabDot(event, xValue, yValue);
-        drag.begin(event.currentTarget, event.pointerId, spoken);
+        drag.begin(event.currentTarget, event.pointerId);
         updateFromPointer(event);
     }
 
@@ -139,7 +134,6 @@ export function usePadDrag({
     }
 
     return {
-        heldSpoken: drag.heldSpoken,
         isDragging: drag.isDragging,
         handlers: {
             onPointerDown,

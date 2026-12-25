@@ -60,7 +60,7 @@ export const EffectDisplay = ({ effect, values, onParam, readPatchValue }: Effec
                 ref={canvasRef}
                 role="img"
                 aria-label={name}
-                className={cn('absolute inset-0 size-full', CURSOR_CLASS_NAMES[effect])}
+                className={cn('absolute inset-0 size-full [clip-path:inset(1px)]', CURSOR_CLASS_NAMES[effect])}
                 {...drag}
             />
             <div

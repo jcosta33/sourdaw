@@ -34,6 +34,25 @@ describe('the effect pictures', () => {
         expect(lines[1]!.points).toContainEqual(dot);
     });
 
+    // The engine's makeup is half the reduction a 0 dB signal gets: (1 - 1 / ratio) × -threshold / 2.
+    it.each([
+        // 28.5 dB of makeup: -60 dB in comes out at -31.5 dB, and 0 dB in at -28.5 dB.
+        { compThreshold: -60, compRatio: 20, corner: [0, 28.5 / 60], full: [1, 31.5 / 60] },
+        // At 1:1 the makeup is 0 dB and nothing bends.
+        { compThreshold: -20, compRatio: 1, corner: [40 / 60, 40 / 60], full: [1, 1] },
+    ])(
+        'draws the compressor’s makeup at $compThreshold dB and $compRatio:1',
+        ({ compThreshold, compRatio, corner, full }) => {
+            const { dot, lines } = shapes('compressor', { compThreshold, compRatio, compMix: 1 });
+            const end = lines[1]!.points.at(-1)!;
+
+            expect(dot!.x).toBeCloseTo(corner[0]!, 10);
+            expect(dot!.y).toBeCloseTo(corner[1]!, 10);
+            expect(end.x).toBeCloseTo(full[0]!, 10);
+            expect(end.y).toBeCloseTo(full[1]!, 10);
+        }
+    );
+
     it('shows only the dry pulse, at full height, while the delay is off', () => {
         expect(shapes('delay', {}).pulses).toEqual([{ x: 0, y: 1 }]);
     });

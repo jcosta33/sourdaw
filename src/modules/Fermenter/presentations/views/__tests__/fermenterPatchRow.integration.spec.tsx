@@ -143,8 +143,8 @@ describe('the Fermenter patch row', () => {
         }
         expect(patch.getByText(DEFAULT_PATCH.name)).toHaveAttribute('title', DEFAULT_PATCH.name);
         const compare = within(within(hosts.actions).getByRole('group', { name: 'Compare patches' }));
-        expect(compare.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(compare.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(compare.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(compare.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(within(hosts.tabs).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
         expect(screen.getAllByRole('button', { name: 'Next preset' })).toHaveLength(1);
     });
@@ -231,6 +231,15 @@ describe('the Fermenter patch row', () => {
 
         expect(button('Show patch A')).toHaveAttribute('aria-pressed', 'true');
         expect(button('Show patch B')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it.each(['Reset patch to default', 'Randomize patch'])('runs "%s" once however long Enter is held', (name) => {
+        renderInWindow();
+        button(name).focus();
+
+        holdEnter();
+
+        expect(commitFermenterPatchMock).toHaveBeenCalledOnce();
     });
 
     describe('saving', () => {

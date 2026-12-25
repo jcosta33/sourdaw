@@ -349,6 +349,12 @@ describe('EffectsSection', () => {
             fireEvent.pointerUp(canvas, { pointerId: 1, clientX: to[0], clientY: to[1] });
         }
 
+        it('keeps the drawing 1px free of the display’s edge', () => {
+            renderSection();
+
+            expect(picture()).toHaveClass('[clip-path:inset(1px)]');
+        });
+
         it('drags the distortion drive up and down from the value held at the press', () => {
             const onParam = vi.fn();
             renderSection({ onParam, distDrive: 2 });
