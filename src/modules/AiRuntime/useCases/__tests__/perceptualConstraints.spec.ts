@@ -6290,3 +6290,53 @@ describe('keep chains past prevented or uncatalogued qualities', () => {
         expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
     });
 });
+
+describe('avoid lists ending in a measured move', () => {
+    it.each([
+        [
+            'avoid making the drums punchier, harsher or louder',
+            [],
+            [unread('avoid making the drums punchier, harsher or louder', NET_REASON)],
+        ],
+        [
+            'avoid making the drums punchier, harsher, or louder',
+            [],
+            [unread('avoid making the drums punchier, harsher, or louder', NET_REASON)],
+        ],
+        [
+            'avoid making the drums punchier or louder',
+            [],
+            [unread('avoid making the drums punchier or louder', NET_REASON)],
+        ],
+        [
+            'avoid making the drums punchier, louder',
+            [],
+            [unread('avoid making the drums punchier, louder', NET_REASON)],
+        ],
+        [
+            'avoiding making the drums punchier, harsher or wider',
+            [],
+            [unread('avoiding making the drums punchier, harsher or wider', NET_REASON)],
+        ],
+        [
+            'avoid making the drums punchier, harsher or brighter, raise the vocal',
+            [],
+            [unread('avoid making the drums punchier, harsher or brighter', NET_REASON)],
+        ],
+        [
+            'avoid making the drums punchier, harsher or louder - brighten the vocal',
+            [],
+            [unread('avoid making the drums punchier, harsher or louder', NET_REASON)],
+        ],
+        ['avoid making the drums punchier or harsher', [], []],
+        ['avoid making the drums punchier, raise the vocal', [], []],
+        ['avoid making the drums punchier, harsher, raise the vocal', [], []],
+        [
+            'avoid making the drums punchier, harsher or louder in the chorus',
+            [],
+            [unread('avoid making the drums punchier, harsher or louder in the chorus', NET_REASON)],
+        ],
+    ])('reads "%s"', (prompt, constraints, unsupported) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
+    });
+});
