@@ -208,7 +208,7 @@ function layOutClip(
     // The box is drawn between whole device pixels; what is in it keeps its musical place.
     const left = drawnClipLeft(clip.startBeat, view);
     const right = drawnClipRight(clip, view, stacking?.endCovered ?? false);
-    const body = clipBodySpan(trackY, trackHeight, 1, clip.isInlineEditing ?? false);
+    const body = clipBodySpan(trackY, trackHeight, 1, clip.isInlineEditing);
     const selected = isClipSelected(clip, model);
     const muted = clip.muted || trackMuted;
     state.muted = muted;
