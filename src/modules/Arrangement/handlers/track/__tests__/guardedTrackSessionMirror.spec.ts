@@ -727,32 +727,27 @@ describe('guarded track session mirror hydration and undo', () => {
             expect(testCase.readValue()).toBe(testCase.expectedAfterDiverged ?? testCase.expectedAfterNewer);
         });
 
-        const unguardedEntries = [
-            ...(testCase.unguardedInverse
-                ? [
-                      {
-                          label: 'drops an unguarded legacy inverse on hydrate so newer edits survive undo',
-                          entry: {
-                              action: testCase.forward,
-                              inverseAction: testCase.unguardedInverse,
-                              redoAction: testCase.redo,
-                          },
-                      },
-                  ]
-                : []),
-            ...(testCase.unguardedRedo
-                ? [
-                      {
-                          label: 'drops an unguarded legacy redo on hydrate so newer edits survive undo',
-                          entry: {
-                              action: testCase.forward,
-                              inverseAction: testCase.inverse,
-                              redoAction: testCase.unguardedRedo,
-                          },
-                      },
-                  ]
-                : []),
-        ];
+        const unguardedEntries: { label: string; entry: Record<string, unknown> }[] = [];
+        if (testCase.unguardedInverse) {
+            unguardedEntries.push({
+                label: 'drops an unguarded legacy inverse on hydrate so newer edits survive undo',
+                entry: {
+                    action: testCase.forward,
+                    inverseAction: testCase.unguardedInverse,
+                    redoAction: testCase.redo,
+                },
+            });
+        }
+        if (testCase.unguardedRedo) {
+            unguardedEntries.push({
+                label: 'drops an unguarded legacy redo on hydrate so newer edits survive undo',
+                entry: {
+                    action: testCase.forward,
+                    inverseAction: testCase.inverse,
+                    redoAction: testCase.unguardedRedo,
+                },
+            });
+        }
 
         for (const { label, entry } of unguardedEntries) {
             it(label, async () => {
