@@ -1937,6 +1937,162 @@ describe('section references beside a section whose name the other contains', ()
             ).toEqual({ actions: [renameOf('section-chorus', 'Hook')], rejections: [] });
         });
 
+        describe('intent-first section labels containing rationale words (#8082)', () => {
+            it('refuses a shorter prefix when the request names a longer section containing a rationale word', () => {
+                const call = removal('Chorus');
+
+                expect(
+                    groundSectionCall(call, 'remove the section named Chorus for Kids from beat 16 to beat 32', [
+                        CHORUS,
+                        CHORUS_FOR_KIDS,
+                    ])
+                ).toEqual(refusal(call, IN_FULL('Chorus for Kids')));
+            });
+
+            it('refuses the full label at a mismatched range for not resolving to one local section', () => {
+                const call = removal('Chorus for Kids');
+
+                expect(
+                    groundSectionCall(call, 'remove the section named Chorus for Kids from beat 16 to beat 32', [
+                        CHORUS,
+                        CHORUS_FOR_KIDS,
+                    ])
+                ).toEqual(refusal(call, 'Requested section does not resolve to exactly one local section'));
+            });
+
+            it('grounds the full-named section when the range matches', () => {
+                expect(
+                    groundSectionCall(
+                        removal('Chorus for Kids', 48, 64),
+                        'remove the section named Chorus for Kids from beat 48 to beat 64',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual({ actions: [removalOf('section-chorus-for-kids')], rejections: [] });
+            });
+
+            it('keeps grounding a shorter section before a real rationale clause and refuses the rationale as a name', () => {
+                const prompt = 'remove the section called Chorus because it is too long from beat 16 to beat 32';
+                const withRationale = removal('Chorus because it is too long');
+
+                expect(groundSectionCall(removal('Chorus'), prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual({
+                    actions: [removalOf('section-chorus')],
+                    rejections: [],
+                });
+                expect(groundSectionCall(withRationale, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual(
+                    refusal(withRationale, NAME_MISMATCH)
+                );
+            });
+
+            it('keeps the full name containing a rationale word when a real rationale clause follows', () => {
+                const prefixCall = removal('Chorus');
+
+                expect(
+                    groundSectionCall(
+                        prefixCall,
+                        'remove the section named Chorus for Kids because it is too long from beat 16 to beat 32',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual(refusal(prefixCall, IN_FULL('Chorus for Kids')));
+                expect(
+                    groundSectionCall(
+                        removal('Chorus for Kids', 48, 64),
+                        'remove the section named Chorus for Kids because it is too long from beat 48 to beat 64',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual({ actions: [removalOf('section-chorus-for-kids')], rejections: [] });
+            });
+
+            it('refuses both prefix and full name quoting the full label when duplicate full-name sections exist', () => {
+                const sections = [
+                    CHORUS,
+                    CHORUS_FOR_KIDS,
+                    { ...CHORUS_FOR_KIDS, id: 'section-chorus-for-kids-dup', startBeat: 80, endBeat: 96 },
+                ];
+                const prompt = 'remove the section named Chorus for Kids from beat 16 to beat 32';
+                const prefixCall = removal('Chorus');
+                const fullCall = removal('Chorus for Kids');
+
+                expect(groundSectionCall(prefixCall, prompt, sections)).toEqual(
+                    refusal(prefixCall, IN_FULL('Chorus for Kids'))
+                );
+                expect(groundSectionCall(fullCall, prompt, sections)).toEqual(
+                    refusal(fullCall, IN_FULL('Chorus for Kids'))
+                );
+            });
+
+            it('refuses on startBeat when a comma before "from beat" ends the clause', () => {
+                const call = removal('Chorus');
+
+                expect(
+                    groundSectionCall(call, 'remove the section named Chorus for Kids, from beat 16 to beat 32', [
+                        CHORUS,
+                        CHORUS_FOR_KIDS,
+                    ])
+                ).toEqual(refusal(call, 'Provider value startBeat does not match the user request'));
+            });
+
+            it('keeps an unquoted section name containing both "or" and a rationale word', () => {
+                const short = { id: 'section-call-or-response', name: 'Call or Response', startBeat: 16, endBeat: 32 };
+                const long = {
+                    id: 'section-call-or-response-for-kids',
+                    name: 'Call or Response for Kids',
+                    startBeat: 48,
+                    endBeat: 64,
+                };
+                const prefixCall = removal('Call or Response');
+
+                expect(
+                    groundSectionCall(
+                        prefixCall,
+                        'remove the section named Call or Response for Kids from beat 16 to beat 32',
+                        [short, long]
+                    )
+                ).toEqual(refusal(prefixCall, IN_FULL('Call or Response for Kids')));
+                expect(
+                    groundSectionCall(
+                        removal('Call or Response for Kids', 48, 64),
+                        'remove the section named Call or Response for Kids from beat 48 to beat 64',
+                        [short, long]
+                    )
+                ).toEqual({ actions: [removalOf('section-call-or-response-for-kids')], rejections: [] });
+            });
+
+            it('refuses the shorter prefix and grounds the full name for an intent-first rename', () => {
+                const prefixCall = rename('Chorus', 'Hook');
+
+                expect(
+                    groundSectionCall(
+                        prefixCall,
+                        'rename the section named Chorus for Kids from beat 16 to beat 32 to Hook',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual(refusal(prefixCall, IN_FULL('Chorus for Kids')));
+                expect(
+                    groundSectionCall(
+                        rename('Chorus for Kids', 'Hook', 48, 64),
+                        'rename the section named Chorus for Kids from beat 48 to beat 64 to Hook',
+                        [CHORUS, CHORUS_FOR_KIDS]
+                    )
+                ).toEqual({ actions: [renameOf('section-chorus-for-kids', 'Hook')], rejections: [] });
+            });
+            it('does not match existing sections for an addSection label containing a rationale word', () => {
+                const addShort = { name: 'addSection', arguments: { startBeat: 80, endBeat: 96, name: 'Chorus' } };
+                const addLong = {
+                    name: 'addSection',
+                    arguments: { startBeat: 80, endBeat: 96, name: 'Chorus for Kids' },
+                };
+                const prompt = 'add a section named Chorus for Kids from beat 80 to beat 96';
+
+                expect(groundSectionCall(addShort, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual({
+                    actions: [{ type: 'addSection', payload: { startBeat: 80, endBeat: 96, name: 'Chorus' } }],
+                    rejections: [],
+                });
+                expect(groundSectionCall(addLong, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual(
+                    refusal(addLong, NAME_MISMATCH)
+                );
+            });
+        });
+
         describe('renameSection newName rationale and period boundaries', () => {
             const drums = createTrack({ id: 'track-drums', name: 'Drums' });
             const songsForYou = { id: 'section-songs', name: 'Songs For You', startBeat: 16, endBeat: 32 };
