@@ -91,8 +91,8 @@ describe('XYPad', () => {
 
         it('draws custom x/y labels when provided', () => {
             render(<XYPad xValue={0.5} yValue={0.5} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} />);
-            expect(screen.getByText('Cutoff')).toBeInTheDocument();
-            expect(screen.getByText('Reso')).toBeInTheDocument();
+            expect(screen.getByText('Cutoff')).toHaveClass('text-[11px]');
+            expect(screen.getByText('Reso')).toHaveClass('text-[11px]');
             expect(screen.queryByText('X')).toBeNull();
             expect(screen.queryByText('Y')).toBeNull();
         });
