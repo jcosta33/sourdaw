@@ -113,7 +113,9 @@ describe('Goniometer — per-frame drawing', () => {
         trail = makeFakeContext();
         // The first 2d context is the visible canvas; the second is the offscreen trail.
         const contexts = [visible.ctx, trail.ctx];
-        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => contexts.shift() ?? null);
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+            (() => contexts.shift() ?? null) as unknown as typeof HTMLCanvasElement.prototype.getContext
+        );
         vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
         vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
         getMasterStereoAnalysers.mockReturnValue({

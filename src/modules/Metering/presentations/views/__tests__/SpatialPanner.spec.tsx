@@ -30,7 +30,7 @@ describe('SpatialPanner', () => {
             }
         );
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-            () => fakeContext as unknown as CanvasRenderingContext2D
+            (() => fakeContext) as unknown as typeof HTMLCanvasElement.prototype.getContext
         );
 
         render(<SpatialPanner size={120} />);
@@ -62,7 +62,7 @@ describe('SpatialPanner', () => {
             },
         };
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-            () => ctx as unknown as CanvasRenderingContext2D
+            (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext
         );
 
         render(<SpatialPanner size={120} azimuth={0} distance={0.5} />);
@@ -100,7 +100,7 @@ describe('SpatialPanner', () => {
             }
         );
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-            () => fakeContext as unknown as CanvasRenderingContext2D
+            (() => fakeContext) as unknown as typeof HTMLCanvasElement.prototype.getContext
         );
         try {
             const { container, rerender } = render(<SpatialPanner size={120} azimuth={0} distance={0.5} />);

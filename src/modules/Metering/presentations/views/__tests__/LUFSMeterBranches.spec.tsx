@@ -410,7 +410,7 @@ describe('LUFSMeter — readout switch', () => {
                 fillRectCounts.set(this, (fillRectCounts.get(this) ?? 0) + 1);
             };
             return recordingContext(onFillRect) as unknown as CanvasRenderingContext2D;
-        } as typeof HTMLCanvasElement.prototype.getContext;
+        } as unknown as typeof HTMLCanvasElement.prototype.getContext;
         try {
             const { rerender } = render(<LUFSMeter />);
             rerender(<LUFSMeter readout="beside" />);

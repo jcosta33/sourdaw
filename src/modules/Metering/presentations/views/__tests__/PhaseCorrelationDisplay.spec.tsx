@@ -113,6 +113,10 @@ describe('PhaseCorrelationDisplay', () => {
             globalAlpha: number;
             fillRect: (x: number, y: number, w: number, h: number) => void;
             fillText: () => void;
+            setTransform: () => void;
+            beginPath: () => void;
+            rect: () => void;
+            fill: () => void;
         };
 
         /**
