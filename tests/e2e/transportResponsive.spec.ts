@@ -159,7 +159,12 @@ test.describe('Responsive transport bar', () => {
         await expect(page.getByRole('button', { name: /Solo mode:/ })).toHaveCount(1);
         await expect(page.locator('button[aria-label="Undo"]:visible')).toHaveCount(1);
 
+        const moreTrigger = page.getByRole('button', { name: 'More transport controls' });
+        await expect(page.getByRole('tooltip')).toHaveCount(0);
         await page.keyboard.press('Escape');
+        await expect(page.getByRole('dialog', { name: 'More transport controls' })).toHaveCount(0);
+        await expect(moreTrigger).toBeFocused();
+        await moreTrigger.click();
         await page.getByRole('button', { name: /Editing tools:/ }).click();
         const tools = page.getByRole('radiogroup', { name: 'Editing tools' });
         await expect(tools).toHaveCount(1);
