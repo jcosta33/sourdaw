@@ -11,6 +11,7 @@ const changeDocument = async (change: () => void): Promise<void> => {
 };
 
 afterEach(() => {
+    vi.restoreAllMocks();
     document.documentElement.className = '';
     document.documentElement.removeAttribute('style');
 });
@@ -47,7 +48,8 @@ describe('useThemeRevision', () => {
         });
     });
 
-    it('stops updating after unmount', async () => {
+    it('stops watching the document after unmount', async () => {
+        const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect');
         const rendered = vi.fn();
         const { unmount } = renderHook(() => rendered(useThemeRevision()));
 
@@ -58,7 +60,10 @@ describe('useThemeRevision', () => {
             expect(rendered.mock.calls.length).toBeGreaterThan(1);
         });
 
+        // React ignores state updates after unmount, so the render count alone cannot show the observer left.
+        disconnect.mockClear();
         unmount();
+        expect(disconnect).toHaveBeenCalledOnce();
         const callsAtUnmount = rendered.mock.calls.length;
         await changeDocument(() => {
             document.documentElement.classList.add('dark');
