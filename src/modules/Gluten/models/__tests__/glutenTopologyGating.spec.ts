@@ -523,7 +523,7 @@ describe('Gluten topology gap census', () => {
             for (const param of gap.params) {
                 if (param.kind === 'structural') {
                     const note = param.note(String(param.paramKey));
-                    expect(note.length, `${gap.topology}/${String(param.paramKey)}`).toBeGreaterThan(30);
+                    expect(note.length, `${gap.topology}/${String(param.paramKey)}`).toBeGreaterThan(40);
                 }
             }
         }
@@ -538,7 +538,9 @@ describe('glutenControlGate', () => {
 
         expect(gate.isInert).toBe(true);
         expect(gate.kind).toBe('structural');
-        expect(gate.explanation).toBe('Release comes from Recovery on Diode. Choose VCA or FET to use it.');
+        expect(gate.explanation).toBe(
+            'Release comes from Recovery on Diode, in five fixed steps. Choose VCA or FET to use it.'
+        );
     });
 
     it('leaves Release live on VCA', () => {
