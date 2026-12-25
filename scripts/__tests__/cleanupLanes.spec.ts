@@ -100,7 +100,15 @@ function fixture() {
             fetch: () => {},
             pullRequests: () => [pr],
             commitPullRequests: () => [pr],
-            reopenedAt: () => [],
+            stateEvents: () => [
+                {
+                    event: 'closed',
+                    createdAt: '2026-08-15T00:00:00Z',
+                    actorNodeId: AUTHOR_BOT_NODE_ID,
+                    actorLogin: 'fixture',
+                    actorType: 'Bot',
+                },
+            ],
             currentDirectory: () => root,
             active: () => false,
             remoteHead: () => undefined,

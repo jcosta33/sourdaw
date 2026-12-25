@@ -745,25 +745,28 @@ export function laneBranchName(type: LaneChangeType, issue: number | undefined, 
     return branch;
 }
 
-/**
- * The supersession receipt. `pr:supersede` writes exactly this comment as the author bot before it
- * closes the old pull request, and `lane:remove` reads it back to tell a superseded lane from an
- * abandoned one. Both sides go through this pair, so the receipt is one contract rather than two
- * string literals that drift apart.
- */
-export function supersessionCommentBody(replacement: number): string {
-    return `Superseded by #${replacement}.`;
+/** Shared supersession receipt contract written by `pr:supersede` and read by removal and pruning. */
+export type ParsedSupersessionReceipt = { replacement: number; head?: string };
+export function supersessionCommentBody(replacement: number, head?: string): string {
+    if (head === undefined) {
+        return `Superseded by #${replacement}.`;
+    }
+    if (!/^[0-9a-f]{40}$/.test(head)) {
+        fail(`supersession receipt head ${head} must be a 40-hex commit SHA`);
+    }
+    return `Superseded by #${replacement} at ${head}.`;
 }
-
-const SUPERSESSION_COMMENT_PATTERN = /^Superseded by #([1-9][0-9]*)\.$/;
-
-export function supersessionReplacement(body: string): number | undefined {
-    const captured = SUPERSESSION_COMMENT_PATTERN.exec(body)?.[1];
-    if (captured === undefined) {
+const SUPERSESSION_COMMENT_PATTERN = /^Superseded by #([1-9][0-9]*)(?: at ([0-9a-f]{40}))?\.$/;
+export function parseSupersessionReceipt(body: string): ParsedSupersessionReceipt | undefined {
+    const match = SUPERSESSION_COMMENT_PATTERN.exec(body);
+    const replacement = match?.[1] === undefined ? Number.NaN : Number(match[1]);
+    if (!Number.isSafeInteger(replacement) || replacement <= 0) {
         return undefined;
     }
-    const replacement = Number(captured);
-    return Number.isSafeInteger(replacement) && replacement > 0 ? replacement : undefined;
+    return match?.[2] === undefined ? { replacement } : { replacement, head: match[2] };
+}
+export function supersessionReplacement(body: string): number | undefined {
+    return parseSupersessionReceipt(body)?.replacement;
 }
 
 export type ReviewCommentContent = {

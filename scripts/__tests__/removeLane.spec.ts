@@ -40,6 +40,7 @@ import {
     type LaneRemovalPort,
     type LaneStrandPort,
     type PullRequest,
+    type PullRequestStateEvent,
     type ReplacementPullRequest,
     type ShellRunner,
     type Worktree,
@@ -82,9 +83,23 @@ function pullRequest(overrides: Partial<PullRequest> = {}): PullRequest {
     };
 }
 
-function supersessionReceipt(replacement = 99, overrides: Partial<IssueComment> = {}): IssueComment {
+function stateEvent(
+    event: 'closed' | 'reopened',
+    overrides: Partial<PullRequestStateEvent> = {}
+): PullRequestStateEvent {
     return {
-        body: supersessionCommentBody(replacement),
+        event,
+        createdAt: '2026-08-15T00:00:00Z',
+        actorNodeId: AUTHOR_BOT_NODE_ID,
+        actorLogin: 'renamed-author[bot]',
+        actorType: 'Bot',
+        ...overrides,
+    };
+}
+
+function supersessionReceipt(replacement = 99, overrides: Partial<IssueComment> = {}, head?: string): IssueComment {
+    return {
+        body: supersessionCommentBody(replacement, head),
         authorNodeId: AUTHOR_BOT_NODE_ID,
         authorLogin: 'renamed-author[bot]',
         authorType: 'Bot',
@@ -110,7 +125,7 @@ type FakeInput = {
     pullRequests?: PullRequest[];
     commitPullRequests?: PullRequest[];
     comments?: IssueComment[];
-    reopenedAt?: string[];
+    stateEvents?: PullRequestStateEvent[];
     replacement?: Partial<ReplacementPullRequest>;
 };
 
@@ -135,9 +150,9 @@ function fakePort(input: FakeInput = {}) {
             calls.push(`comments:${number}`);
             return input.comments ?? [];
         },
-        reopenedAt: (number) => {
-            calls.push(`reopenedAt:${number}`);
-            return input.reopenedAt ?? [];
+        stateEvents: (number) => {
+            calls.push(`stateEvents:${number}`);
+            return input.stateEvents ?? [stateEvent('closed')];
         },
         replacement: (number) => {
             calls.push(`replacement:${number}`);
@@ -1135,16 +1150,35 @@ describe('lane removal', () => {
         expect(calls).toContain(`remove:${target}`);
     });
 
-    it('removes a superseded lane reopened only before its receipt was posted', () => {
+    it('removes a superseded lane carrying a head-bound receipt matching the pull request head', () => {
+        const boundHead = 'a'.repeat(40);
         const { port, calls } = fakePort({
-            pullRequests: [supersededPullRequest()],
-            comments: [supersessionReceipt(99)],
-            reopenedAt: ['2026-08-14T23:59:59Z'],
+            lane: worktree({ head: boundHead }),
+            remoteHead: boundHead,
+            pullRequests: [supersededPullRequest({ headRefOid: boundHead })],
+            comments: [supersessionReceipt(99, {}, boundHead)],
+            stateEvents: [stateEvent('closed', { createdAt: '2026-08-15T00:00:00Z' })],
         });
 
         removeLane(target, port);
 
-        expect(calls).toContain('reopenedAt:42');
+        expect(calls).toContain('stateEvents:42');
+        expect(calls).toContain(`remove:${target}`);
+    });
+
+    it('removes a superseded lane reopened only before its receipt was posted', () => {
+        const { port, calls } = fakePort({
+            pullRequests: [supersededPullRequest()],
+            comments: [supersessionReceipt(99)],
+            stateEvents: [
+                stateEvent('reopened', { createdAt: '2026-08-14T23:59:59Z' }),
+                stateEvent('closed', { createdAt: '2026-08-15T00:00:00Z' }),
+            ],
+        });
+
+        removeLane(target, port);
+
+        expect(calls).toContain('stateEvents:42');
         expect(calls).toContain(`remove:${target}`);
     });
 
@@ -1288,11 +1322,73 @@ describe('lane removal', () => {
             /names itself as its replacement/,
         ],
         [
+            'carrying a head-bound receipt for a different head',
+            {
+                lane: worktree({ head: 'a'.repeat(40) }),
+                remoteHead: 'a'.repeat(40),
+                pullRequests: [supersededPullRequest({ headRefOid: 'a'.repeat(40) })],
+                comments: [supersessionReceipt(99, {}, 'b'.repeat(40))],
+            },
+            new RegExp(`supersession receipt is bound to head ${'b'.repeat(40)}, not ${'a'.repeat(40)}$`),
+        ],
+        [
+            'closed by a human after its receipt',
+            {
+                pullRequests: [supersededPullRequest()],
+                comments: [supersessionReceipt(99)],
+                stateEvents: [stateEvent('closed', { actorType: 'User', actorNodeId: 'U_human', actorLogin: 'human' })],
+            },
+            /: PR #42 was not closed by the author App after its supersession receipt$/,
+        ],
+        [
+            'closed by a foreign bot after its receipt',
+            {
+                pullRequests: [supersededPullRequest()],
+                comments: [supersessionReceipt(99)],
+                stateEvents: [stateEvent('closed', { actorNodeId: 'BOT_other', actorLogin: 'other[bot]' })],
+            },
+            /: PR #42 was not closed by the author App after its supersession receipt$/,
+        ],
+        [
+            'with no close event at or after its receipt',
+            {
+                pullRequests: [supersededPullRequest()],
+                comments: [supersessionReceipt(99)],
+                stateEvents: [stateEvent('closed', { createdAt: '2026-08-14T23:59:59Z' })],
+            },
+            /: PR #42 was not closed after its supersession receipt$/,
+        ],
+        [
+            'with duplicate close events at or after its receipt',
+            {
+                pullRequests: [supersededPullRequest()],
+                comments: [supersessionReceipt(99)],
+                stateEvents: [
+                    stateEvent('closed', { createdAt: '2026-08-15T00:00:00Z' }),
+                    stateEvent('closed', { createdAt: '2026-08-15T00:00:01Z' }),
+                ],
+            },
+            /: PR #42 was not closed by the author App after its supersession receipt$/,
+        ],
+        [
+            'with an unreadable close timestamp',
+            {
+                pullRequests: [supersededPullRequest()],
+                comments: [supersessionReceipt(99)],
+                stateEvents: [stateEvent('closed', { createdAt: null })],
+            },
+            /: PR #42 close history has an unreadable timestamp$/,
+        ],
+        [
             'reopened, pushed to and closed again after its receipt',
             {
                 pullRequests: [supersededPullRequest()],
                 comments: [supersessionReceipt(99)],
-                reopenedAt: ['2026-08-10T00:00:00Z', '2026-08-16T09:30:00Z'],
+                stateEvents: [
+                    stateEvent('reopened', { createdAt: '2026-08-10T00:00:00Z' }),
+                    stateEvent('reopened', { createdAt: '2026-08-16T09:30:00Z' }),
+                    stateEvent('closed', { createdAt: '2026-08-16T09:31:00Z' }),
+                ],
             },
             /: PR #42 was reopened after its supersession receipt$/,
         ],
@@ -1301,7 +1397,10 @@ describe('lane removal', () => {
             {
                 pullRequests: [supersededPullRequest()],
                 comments: [supersessionReceipt(99)],
-                reopenedAt: ['2026-08-15T00:00:00Z'],
+                stateEvents: [
+                    stateEvent('reopened', { createdAt: '2026-08-15T00:00:00Z' }),
+                    stateEvent('closed', { createdAt: '2026-08-15T00:00:01Z' }),
+                ],
             },
             /: PR #42 was reopened after its supersession receipt$/,
         ],
@@ -1326,7 +1425,7 @@ describe('lane removal', () => {
             {
                 pullRequests: [supersededPullRequest()],
                 comments: [supersessionReceipt(99)],
-                reopenedAt: [''],
+                stateEvents: [stateEvent('reopened', { createdAt: '' }), stateEvent('closed')],
             },
             /: PR #42 reopen history has an unreadable timestamp$/,
         ],
@@ -1481,7 +1580,7 @@ describe('lane removal', () => {
                     }),
                 ],
                 comments: () => [],
-                reopenedAt: () => [],
+                stateEvents: () => [],
                 replacement: (number) => ({
                     number,
                     state: 'MERGED',
@@ -1835,7 +1934,7 @@ describe('lane stranding', () => {
                 remoteHead: () => undefined,
                 pullRequests: () => [pullRequest({ headRefOid: head, state: 'CLOSED', mergedAt: null })],
                 comments: () => [],
-                reopenedAt: () => [],
+                stateEvents: () => [],
                 replacement: (number) => ({
                     number,
                     state: 'MERGED',
@@ -2249,8 +2348,12 @@ describe('lane-removal shell boundary', () => {
                 if (args.includes('repos/jcosta33/sourdaw/issues/42/events?per_page=100')) {
                     return JSON.stringify([
                         [
-                            { event: 'closed', created_at: '2026-08-14T00:00:00Z' },
-                            { event: 'reopened', created_at: '2026-08-16T00:00:00Z' },
+                            {
+                                event: 'closed',
+                                created_at: '2026-08-14T00:00:00Z',
+                                actor: { node_id: AUTHOR_BOT_NODE_ID, login: 'renamed-author[bot]', type: 'Bot' },
+                            },
+                            { event: 'reopened', created_at: '2026-08-16T00:00:00Z', actor: null },
                         ],
                         [{ event: 'reopened', created_at: 7 }, { event: 'head_ref_force_pushed' }],
                     ]);
@@ -2279,8 +2382,30 @@ describe('lane-removal shell boundary', () => {
             },
             { body: 'drive by', authorNodeId: null, authorLogin: null, authorType: null, createdAt: null },
         ]);
-        // Every page counts, and a reopen whose time is not a string surfaces as unreadable.
-        expect(port.reopenedAt(42)).toEqual(['2026-08-16T00:00:00Z', '']);
+        // Every page counts, and a state event whose time is not a string surfaces as null.
+        expect(port.stateEvents(42)).toEqual([
+            {
+                event: 'closed',
+                createdAt: '2026-08-14T00:00:00Z',
+                actorNodeId: AUTHOR_BOT_NODE_ID,
+                actorLogin: 'renamed-author[bot]',
+                actorType: 'Bot',
+            },
+            {
+                event: 'reopened',
+                createdAt: '2026-08-16T00:00:00Z',
+                actorNodeId: null,
+                actorLogin: null,
+                actorType: null,
+            },
+            {
+                event: 'reopened',
+                createdAt: null,
+                actorNodeId: null,
+                actorLogin: null,
+                actorType: null,
+            },
+        ]);
         expect(
             captures.find((entry) => entry.args.includes('repos/jcosta33/sourdaw/issues/42/events?per_page=100'))?.args
         ).toEqual(['api', '--paginate', '--slurp', 'repos/jcosta33/sourdaw/issues/42/events?per_page=100']);
@@ -2496,7 +2621,7 @@ describe('lane-removal shell boundary', () => {
                 remoteHead: () => undefined,
                 pullRequests: () => [pullRequest({ headRefOid: head })],
                 comments: () => [],
-                reopenedAt: () => [],
+                stateEvents: () => [],
                 replacement: (number) => ({
                     number,
                     state: 'MERGED',
@@ -2679,7 +2804,7 @@ describe('a registered lane whose folder is gone', () => {
                 pullRequests: () => input.pullRequests ?? [pullRequest({ headRefOid: head })],
                 commitPullRequests: () => input.pullRequests ?? [pullRequest({ headRefOid: head })],
                 comments: () => input.comments ?? [],
-                reopenedAt: () => [],
+                stateEvents: () => [stateEvent('closed')],
                 replacement: (number) => ({
                     number,
                     state: 'MERGED',
