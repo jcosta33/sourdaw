@@ -5151,15 +5151,14 @@ function groundToolCall({
         }
         if (targetRule.cardinality === 'many') {
             if (call.name === 'moveClips' && targetRule.argument === 'moves') {
-                const res = groundMoveClipsPlacements({
-                    actionScope,
-                    assertedMoves: assertedValue,
-                    context,
+                const res = groundMoveClipsPlacements(actionScope, assertedValue, context, {
                     risk: getAppActionExecutionPolicy(call.name).risk,
                     resolveClipIds: resolveAgentReferenceArray,
                     resolveDestinationTrack: resolveAgentReference,
                 });
-                if (res.status === 'rejected') return rejection(index, call.name, res.reason);
+                if (res.status === 'rejected') {
+                    return rejection(index, call.name, res.reason);
+                }
                 groundedArguments[targetRule.argument] = res.moves;
                 continue;
             }

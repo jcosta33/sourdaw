@@ -4,7 +4,7 @@ import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { type ProjectContext } from '../../../../models/ProjectContext';
 import { getPromptClauses } from '../getPromptClauses';
-import { groundMoveClipsPlacements } from '../groundMoveClipsPlacements';
+import { groundMoveClipsPlacements as groundPlacements } from '../groundMoveClipsPlacements';
 import { maskMoveClipsListSeparators } from '../maskMoveClipsListSeparators';
 import { maskProjectReferences } from '../maskProjectReferences';
 import { maskQuotedLabels } from '../maskQuotedLabels';
@@ -73,6 +73,21 @@ function createResolvers(overrides?: {
         resolveDestinationTrack: ({ assertedId }: { assertedId: string }) =>
             overrides?.trackResult ?? { status: 'resolved', id: assertedId },
     };
+}
+
+function groundMoveClipsPlacements(input: {
+    actionScope: ActionPromptScope;
+    assertedMoves: unknown;
+    context: ProjectContext;
+    risk: 'low' | 'medium' | 'high';
+    resolveClipIds: ReturnType<typeof createResolvers>['resolveClipIds'];
+    resolveDestinationTrack: ReturnType<typeof createResolvers>['resolveDestinationTrack'];
+}) {
+    return groundPlacements(input.actionScope, input.assertedMoves, input.context, {
+        risk: input.risk,
+        resolveClipIds: input.resolveClipIds,
+        resolveDestinationTrack: input.resolveDestinationTrack,
+    });
 }
 
 describe('maskMoveClipsListSeparators', () => {

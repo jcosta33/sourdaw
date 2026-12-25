@@ -35,10 +35,7 @@ type ResolveTrackInput = {
     risk: 'low' | 'medium' | 'high';
 };
 
-export type GroundMoveClipsPlacementsInput = {
-    actionScope: ActionPromptScope;
-    assertedMoves: unknown;
-    context: ProjectContext;
+export type GroundMoveClipsResolvers = {
     risk: 'low' | 'medium' | 'high';
     resolveClipIds: (input: ResolveClipsInput) => { status: 'resolved'; ids: string[] } | TargetResolutionRejection;
     resolveDestinationTrack: (
@@ -214,24 +211,29 @@ function parseAnchorBeat(remainderMasked: string): number | null {
  * Grounds a `moveClips` placement array against the request's source clip list, single direct destination track,
  * and one explicit absolute anchor beat. Each placement must preserve its clip's offset from the earliest moved clip.
  */
-export function groundMoveClipsPlacements(input: GroundMoveClipsPlacementsInput): GroundMoveClipsPlacementsResult {
-    const placements = parseClipMovePlacements(input.assertedMoves);
+export function groundMoveClipsPlacements(
+    actionScope: ActionPromptScope,
+    assertedMoves: unknown,
+    context: ProjectContext,
+    resolvers: GroundMoveClipsResolvers
+): GroundMoveClipsPlacementsResult {
+    const placements = parseClipMovePlacements(assertedMoves);
     if (!placements) {
         return { status: 'rejected', reason: invalidTargetReason };
     }
 
-    const scope = splitDirectMoveScope(input.actionScope);
+    const scope = splitDirectMoveScope(actionScope);
     if (!scope) {
         return { status: 'rejected', reason: invalidTargetReason };
     }
 
     const clipIds = placements.map((placement) => placement.clipId);
-    const resolvedClips = input.resolveClipIds({
+    const resolvedClips = resolvers.resolveClipIds({
         assertedIds: clipIds,
         capability: 'editable-clip',
-        context: input.context,
+        context,
         prompt: scope.sourceText,
-        risk: input.risk,
+        risk: resolvers.risk,
     });
     if (resolvedClips.status === 'rejected') {
         return { status: 'rejected', reason: mapClipResolutionFailure(resolvedClips.reason) };
@@ -247,18 +249,18 @@ export function groundMoveClipsPlacements(input: GroundMoveClipsPlacementsInput)
     }
     const destinationTrackId = firstPlacement.trackId;
 
-    const resolvedTrack = input.resolveDestinationTrack({
+    const resolvedTrack = resolvers.resolveDestinationTrack({
         assertedId: destinationTrackId,
         capability: 'track',
-        context: input.context,
+        context,
         prompt: `to ${scope.destText}`,
-        risk: input.risk,
+        risk: resolvers.risk,
     });
     if (resolvedTrack.status === 'rejected') {
         return { status: 'rejected', reason: mapTrackResolutionFailure(resolvedTrack.reason) };
     }
 
-    const destinationTrack = input.context.tracks.find((track) => track.id === resolvedTrack.id);
+    const destinationTrack = context.tracks.find((track) => track.id === resolvedTrack.id);
     if (!destinationTrack) {
         return { status: 'rejected', reason: invalidTargetReason };
     }
@@ -274,9 +276,7 @@ export function groundMoveClipsPlacements(input: GroundMoveClipsPlacementsInput)
         return { status: 'rejected', reason: invalidBeatReason };
     }
 
-    const clipById = new Map(
-        input.context.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const))
-    );
+    const clipById = new Map(context.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
     const sourceClips = placements.map((placement) => clipById.get(placement.clipId));
     if (sourceClips.some((clip) => !clip || !Number.isFinite(clip.startBeat))) {
         return { status: 'rejected', reason: invalidTargetReason };
