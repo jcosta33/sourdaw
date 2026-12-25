@@ -229,6 +229,67 @@ describe('the Fermenter patch row', () => {
         expect(button('Show patch B')).toHaveAttribute('aria-pressed', 'false');
     });
 
+    describe('Escape with the preset list open', () => {
+        function openList(): void {
+            fireEvent.click(button('Presets'));
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'true');
+        }
+
+        /** Presses Escape on the element; false means the panel claimed it from the window round it. */
+        function pressEscape(element: HTMLElement): boolean {
+            element.focus();
+            return fireEvent.keyDown(element, { key: 'Escape' });
+        }
+
+        it.each([
+            ['the Presets key', () => button('Presets')],
+            ['a tab', () => screen.getByRole('tab', { name: 'Oscillator' })],
+            ['a macro knob', () => screen.getByRole('slider', { name: /^Brightness$/ })],
+        ])('closes the list from %s and puts the focus on the Presets key', (_from, element) => {
+            renderInWindow();
+            openList();
+
+            const unclaimed = pressEscape(element());
+
+            expect(unclaimed).toBe(false);
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'false');
+            expect(button('Presets')).toHaveFocus();
+        });
+
+        it('closes only the name field from the name field', () => {
+            renderInWindow();
+            openList();
+            fireEvent.click(button('Open save preset dialog'));
+
+            const unclaimed = pressEscape(screen.getByRole('textbox', { name: 'Preset name' }));
+
+            expect(unclaimed).toBe(false);
+            expect(screen.queryByRole('textbox', { name: 'Preset name' })).toBeNull();
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'true');
+        });
+
+        it('leaves the list open for an Escape something in the panel has already claimed', () => {
+            renderInWindow();
+            openList();
+            const claim = (event: KeyboardEvent): void => event.preventDefault();
+            window.addEventListener('keydown', claim, true);
+
+            pressEscape(button('Presets'));
+            window.removeEventListener('keydown', claim, true);
+
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'true');
+        });
+
+        it('leaves it to the window once the list is closed', () => {
+            renderInWindow();
+
+            const unclaimed = pressEscape(button('Presets'));
+
+            expect(unclaimed).toBe(true);
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'false');
+        });
+    });
+
     describe('saving', () => {
         function openNameField(): HTMLElement {
             fireEvent.click(button('Open save preset dialog'));

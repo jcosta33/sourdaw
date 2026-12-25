@@ -420,8 +420,10 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         setLeftView('presets');
     }
 
+    /** The whole panel's: while the list is open, an Escape that nothing inside has claimed closes it. */
     function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
-        if (event.nativeEvent.isComposing || !isPlainEscapePress(event.nativeEvent)) {
+        const unclaimed = !event.defaultPrevented && !event.nativeEvent.isComposing;
+        if (!presetsOpen || !unclaimed || !isPlainEscapePress(event.nativeEvent)) {
             return;
         }
         // The floating device window closes on any Escape that nothing inside it has claimed.
@@ -602,7 +604,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     });
 
     return (
-        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
+        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0" onKeyDown={handlePresetsKeyDown}>
             <PatchHeader
                 patchName={patch.name}
                 modified={modified}
@@ -680,7 +682,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 aria-label="Preset bench"
                                 tabIndex={-1}
                                 hidden={!presetsOpen}
-                                onKeyDown={handlePresetsKeyDown}
                                 className={cn('relative min-w-0 scroll-my-2', presetsOpen && 'flex flex-1 flex-col')}
                             >
                                 <h3 className="sr-only">Preset bench</h3>
