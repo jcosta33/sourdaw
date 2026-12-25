@@ -46,13 +46,13 @@ function hasExecutionGuards(action: {
 }
 
 function withoutAbsentValues(values: Readonly<Record<string, number | null>>): Record<string, number> {
-    const present: Record<string, number> = {};
+    const parameterValues: Record<string, number> = {};
     for (const [key, value] of Object.entries(values)) {
         if (value !== null) {
-            present[key] = value;
+            parameterValues[key] = value;
         }
     }
-    return present;
+    return parameterValues;
 }
 
 /** The device as the batch planned so far leaves it. */
