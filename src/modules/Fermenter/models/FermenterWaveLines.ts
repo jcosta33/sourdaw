@@ -11,7 +11,34 @@ export type FermenterWaveLinesPatch = FermenterOscillatorPatch & Pick<FermenterP
  */
 export type FermenterWaveLines = { kind: 'calculated'; lines: readonly Float32Array[] } | { kind: 'realOutput' };
 
-const LINE_COUNT = 15;
+export const LINE_COUNT = 15;
+
+/** The fields the lines follow and no others, so that a change elsewhere in the patch redraws nothing. */
+export function waveLinesPatch(patch: FermenterWaveLinesPatch): FermenterWaveLinesPatch {
+    return {
+        oscEngine: patch.oscEngine,
+        oscWaveform: patch.oscWaveform,
+        pulseWidth: patch.pulseWidth,
+        unisonVoices: patch.unisonVoices,
+        fmAlgorithm: patch.fmAlgorithm,
+        fmRatio1: patch.fmRatio1,
+        fmRatio2: patch.fmRatio2,
+        fmRatio3: patch.fmRatio3,
+        fmRatio4: patch.fmRatio4,
+        fmLevel1: patch.fmLevel1,
+        fmLevel2: patch.fmLevel2,
+        fmLevel3: patch.fmLevel3,
+        fmLevel4: patch.fmLevel4,
+        fmFeedback: patch.fmFeedback,
+        fmModAmount: patch.fmModAmount,
+        additivePartials: patch.additivePartials,
+        additiveTilt: patch.additiveTilt,
+        additiveOdd: patch.additiveOdd,
+        additiveInharm: patch.additiveInharm,
+        warpMode: patch.warpMode,
+        warpAmount: patch.warpAmount,
+    };
+}
 
 /** A line without its own mean, as a scope without DC shows it; Squeeze adds an offset nobody hears. */
 function centred(samples: Float32Array): Float32Array {
@@ -20,7 +47,7 @@ function centred(samples: Float32Array): Float32Array {
 }
 
 /** One scale for all lines: the tallest reaches 1, and lines that are all quieter than that stay small. */
-function scaledTogether(lines: readonly Float32Array[]): Float32Array[] {
+export function scaledTogether(lines: readonly Float32Array[]): Float32Array[] {
     let tallest = 1;
     for (const line of lines) {
         for (const sample of line) {

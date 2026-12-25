@@ -19,6 +19,7 @@ import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { MidiLearnRotaryKnob } from '#/modules/ControlSurface/presentations/views';
+import { cn } from '#/utils/Styles/cn';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
 import { DEFAULT_PATCH, type FermenterPatch } from '../../models/FermenterPatch';
@@ -57,7 +58,7 @@ import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
 import { MacroRig } from '../components/MacroRig';
 import { ModulationSection } from '../components/ModulationSection';
-import { OscillatorSection } from '../components/OscillatorSection';
+import { OscillatorDisplay } from '../components/OscillatorDisplay';
 import { OutputReadouts } from '../components/OutputReadouts';
 import { PatchHeader } from '../components/PatchHeader';
 import { PresetBrowser } from '../components/PresetBrowser';
@@ -92,27 +93,29 @@ type AuditionSession = {
     active: 'a' | 'b';
 };
 
-/** The engine row, the waveform, Source to Noise, the engine's own controls, then warp and audio-rate modulation. */
+/**
+ * The engine row, the picture of the sound, Source to Noise, the engine's own controls, then warp and
+ * audio-rate modulation. The picture takes the height the others leave.
+ */
 type OscillatorTabProps = {
+    deviceId: string;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
 };
 
-function OscillatorTab({ patch, onParam }: OscillatorTabProps): ReactElement {
+function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactElement {
     return (
-        <div className="flex min-w-0 flex-col gap-3.5">
-            <EngineRow
-                activeLayer={patch.activeLayer}
-                numLayers={patch.numLayers}
-                engine={patch.oscEngine}
-                onLayerChange={(value) => onParam('activeLayer', value)}
-                onEngineChange={(value) => onParam('oscEngine', value)}
-            />
-            <OscillatorSection
-                engine={patch.oscEngine}
-                waveform={patch.oscWaveform}
-                onWaveformChange={(value) => onParam('oscWaveform', value)}
-            />
+        <div className="flex min-w-0 flex-1 flex-col gap-3.5">
+            <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+                <EngineRow
+                    activeLayer={patch.activeLayer}
+                    numLayers={patch.numLayers}
+                    engine={patch.oscEngine}
+                    onLayerChange={(value) => onParam('activeLayer', value)}
+                    onEngineChange={(value) => onParam('oscEngine', value)}
+                />
+                <OscillatorDisplay key={deviceId} deviceId={deviceId} patch={patch} onParam={onParam} />
+            </div>
             <SourceRow rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
             {engineHasOwnControls(patch.oscEngine) ? (
                 <>
@@ -197,7 +200,7 @@ function SectionContent({
     }
 
     if (section === 'osc') {
-        return <OscillatorTab patch={patch} onParam={onParam} />;
+        return <OscillatorTab deviceId={deviceId} patch={patch} onParam={onParam} />;
     }
 
     if (section === 'filter') {
@@ -466,6 +469,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }, [leftView]);
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
+    // The Oscillator tab fills the editor's height, so each box down to it hands the height on.
+    const tabFillsHeight = section === 'osc' && !presetsOpen;
 
     function closePresets(): void {
         setLeftView('section');
@@ -701,13 +706,14 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
                     {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
                     <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
-                        <div className="min-w-0">
+                        <div className={cn('min-w-0', tabFillsHeight && 'flex flex-col')}>
                             <section
                                 aria-label="Fermenter inspector"
                                 hidden={presetsOpen}
-                                className="@container/inspector min-w-0"
+                                className={cn('@container/inspector min-w-0', tabFillsHeight && 'flex flex-1 flex-col')}
                             >
                                 <div
+                                    className={cn(tabFillsHeight && 'flex flex-1 flex-col')}
                                     role="tabpanel"
                                     id={sectionPanelId}
                                     aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}

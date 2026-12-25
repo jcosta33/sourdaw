@@ -24,7 +24,9 @@ export type FermenterOscillatorShape =
 const WAVETABLE_ENGINE = 0;
 const ANALOG_ENGINE = 1;
 const FM_ENGINE = 2;
-const ADDITIVE_ENGINE = 5;
+const STRING_ENGINE = 3;
+const GRANULAR_ENGINE = 4;
+const SAMPLER_ENGINE = 6;
 
 /**
  * The phase the warp gets from an engine whose own oscillator it never reads: `Voice::render` asks the idle
@@ -33,7 +35,26 @@ const ADDITIVE_ENGINE = 5;
  */
 const STANDING_PHASES: Readonly<Float32Array> = new Float32Array(REFERENCE_SAMPLE_COUNT);
 
+/**
+ * Only the wavetable and analog oscillators, and the unison bank, are told the wave shape. Granular reads its
+ * grains from the saw table whatever the patch says.
+ */
+export function usesWaveShape(oscEngine: number): boolean {
+    const engine = engineSelector(oscEngine, 6);
+    return engine === WAVETABLE_ENGINE || engine === ANALOG_ENGINE;
+}
+
+/** String, Granular and Sampler have no shape to calculate, so their picture is what they put out. */
+export function playsRealOutput(oscEngine: number): boolean {
+    const engine = engineSelector(oscEngine, 6);
+    return engine === STRING_ENGINE || engine === GRANULAR_ENGINE || engine === SAMPLER_ENGINE;
+}
+
 export function fermenterOscillatorShape(patch: FermenterOscillatorPatch): FermenterOscillatorShape {
+    if (playsRealOutput(patch.oscEngine)) {
+        return { kind: 'realOutput' };
+    }
+
     const engine = engineSelector(patch.oscEngine, 6);
     const waveform = engineSelector(patch.oscWaveform, 3);
     const hasUnison = effectiveUnisonVoices(patch.unisonVoices) > 1;
@@ -51,8 +72,5 @@ export function fermenterOscillatorShape(patch: FermenterOscillatorPatch): Ferme
     if (engine === FM_ENGINE) {
         return { kind: 'calculated', samples: fmShape(patch), warpPhases: STANDING_PHASES };
     }
-    if (engine === ADDITIVE_ENGINE) {
-        return { kind: 'calculated', samples: additiveShape(patch), warpPhases: STANDING_PHASES };
-    }
-    return { kind: 'realOutput' };
+    return { kind: 'calculated', samples: additiveShape(patch), warpPhases: STANDING_PHASES };
 }
