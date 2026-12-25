@@ -76,16 +76,25 @@ describe('GlutenControlReason', () => {
         fireEvent.click(target);
     }
 
+    /**
+     * Taps the control, then resolves once the layer that closes the tooltip on a press elsewhere is
+     * listening, which it starts to do a task after it opens.
+     */
+    async function tapAndAwaitOutsidePressListener(target: Element): Promise<void> {
+        const listen = vi.spyOn(document, 'addEventListener');
+        tap(target);
+        await vi.waitFor(() => expect(listen).toHaveBeenCalledWith('pointerdown', expect.any(Function)));
+        listen.mockRestore();
+    }
+
     it('opens on a tap and closes on a tap elsewhere, leaving the description as it was', async () => {
         renderKnob(REASON);
         const knee = screen.getByRole('slider', { name: 'Knee' });
 
-        tap(knee);
+        await tapAndAwaitOutsidePressListener(knee);
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
         expect(knee).toHaveAccessibleDescription(REASON);
-        // The layer that closes it starts listening a task after it opens.
-        await new Promise((resolve) => setTimeout(resolve, 0));
         tap(document.body);
 
         await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
@@ -113,10 +122,8 @@ describe('GlutenControlReason', () => {
     it('is open after a second tap on the knob that already has the focus', async () => {
         renderKnob(REASON);
         const knee = screen.getByRole('slider', { name: 'Knee' });
-        tap(knee);
+        await tapAndAwaitOutsidePressListener(knee);
         await screen.findByRole('tooltip');
-        // The layer that closes it on a press starts listening a task after it opens.
-        await new Promise((resolve) => setTimeout(resolve, 0));
 
         tapWithoutFocus(knee);
 

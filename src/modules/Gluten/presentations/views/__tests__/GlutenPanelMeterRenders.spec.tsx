@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { glutenMeterStore, glutenStore, updateGlutenMeters } from '../../../stores/glutenStore';
 import { GlutenPanel } from '../GlutenPanel';
 
-const renders = vi.hoisted(() => ({ panel: 0, curve: 0 }));
+const renders = vi.hoisted(() => ({ panel: vi.fn(), curve: vi.fn() }));
 
 // A hook runs on every render of its component, so counting its calls counts those renders. The panel is
 // the one reader of the track list here, and the curve the one user of the threshold drag.
@@ -13,7 +13,7 @@ vi.mock('#/infra/store/useStore', async (importOriginal) => {
     const { trackStore } = await import('#/modules/Arrangement/stores');
     const useStore: typeof original.useStore = (store, defaultValue) => {
         if (Object.is(store, trackStore)) {
-            renders.panel += 1;
+            renders.panel();
         }
         return original.useStore(store, defaultValue);
     };
@@ -22,7 +22,7 @@ vi.mock('#/infra/store/useStore', async (importOriginal) => {
 vi.mock('../../hooks/useThresholdDrag', async (importOriginal) => {
     const original = await importOriginal<typeof import('../../hooks/useThresholdDrag')>();
     const useThresholdDrag: typeof original.useThresholdDrag = (threshold, onThresholdChange) => {
-        renders.curve += 1;
+        renders.curve();
         return original.useThresholdDrag(threshold, onThresholdChange);
     };
     return { useThresholdDrag };
@@ -48,9 +48,10 @@ describe('GlutenPanel meter ticks', () => {
 
     it('redraws the readings and the dot, and neither the panel nor the curve', () => {
         const { container } = render(<GlutenPanel deviceId={DEVICE_ID} />);
-        const before = { ...renders };
-        expect(before.panel).toBeGreaterThan(0);
-        expect(before.curve).toBeGreaterThan(0);
+        const panelRenders = renders.panel.mock.calls.length;
+        const curveRenders = renders.curve.mock.calls.length;
+        expect(panelRenders).toBeGreaterThan(0);
+        expect(curveRenders).toBeGreaterThan(0);
 
         for (const tick of TICKS) {
             act(() => updateGlutenMeters(DEVICE_ID, tick));
@@ -76,6 +77,7 @@ describe('GlutenPanel meter ticks', () => {
             );
         }
 
-        expect(renders).toEqual(before);
+        expect(renders.panel).toHaveBeenCalledTimes(panelRenders);
+        expect(renders.curve).toHaveBeenCalledTimes(curveRenders);
     });
 });

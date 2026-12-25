@@ -37,7 +37,7 @@ describe('GlutenCurve', () => {
 
         expect(curve.tagName).toBe('svg');
         expect(curve.querySelector('svg')).toHaveAttribute('viewBox', '0 0 362 362');
-        expect([...container.querySelectorAll('text')].map((text) => text.textContent)).toEqual([
+        expect(Array.from(container.querySelectorAll('text'), (text) => text.textContent)).toEqual([
             'Out',
             'In, dB',
             '−48',
@@ -69,7 +69,7 @@ describe('GlutenCurve', () => {
         const { container } = renderCurve();
 
         expect(
-            [...container.querySelectorAll('text')].map((text) =>
+            Array.from(container.querySelectorAll('text'), (text) =>
                 ['x', 'dx', 'y', 'dy'].map((name) => text.getAttribute(name))
             )
         ).toEqual([

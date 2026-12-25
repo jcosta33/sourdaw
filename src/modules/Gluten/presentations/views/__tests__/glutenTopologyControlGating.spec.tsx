@@ -215,6 +215,16 @@ const CONTROL_LOCATORS: Record<string, () => HTMLElement[]> = {
 /** The controls whose reason is their description and tooltip, where the others carry a `title`. */
 const DESCRIBED_CONTROLS = new Set(['ratio', 'knee']);
 
+function expectDescribedReason(element: Element): void {
+    // A title as well would say the reason twice.
+    expect(element).not.toHaveAttribute('title');
+    expect(element).toHaveAccessibleDescription(/.{41,}/);
+}
+
+function expectTitledReason(element: Element): void {
+    expect((element.getAttribute('title') ?? '').length).toBeGreaterThan(40);
+}
+
 /**
  * A patch that has no *patch-state* gap active, so this sweep measures only the
  * topology census.
@@ -280,13 +290,8 @@ describe('every censused control is actually refused on the screen', () => {
                 // same node — a greyed control that cannot say why is the
                 // half-fix `RotaryKnob`'s `disabled` pairing exists to
                 // prevent.
-                if (DESCRIBED_CONTROLS.has(paramKey)) {
-                    // A title as well would say the reason twice.
-                    expect(element).not.toHaveAttribute('title');
-                    expect(element).toHaveAccessibleDescription(/.{41,}/);
-                } else {
-                    expect((element.getAttribute('title') ?? '').length).toBeGreaterThan(40);
-                }
+                const expectReason = DESCRIBED_CONTROLS.has(paramKey) ? expectDescribedReason : expectTitledReason;
+                expectReason(element);
             }
         }
     });
