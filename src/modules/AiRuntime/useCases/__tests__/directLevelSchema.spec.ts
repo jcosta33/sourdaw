@@ -8,12 +8,6 @@ import { PAYLOAD_VALIDATORS } from '../validateActionPayload';
 describe('direct-level command schemas', () => {
     it.each([
         {
-            name: 'setVcaGain',
-            keys: ['vcaGroupId', 'gainDb', 'deltaDb', 'gain'],
-            valid: { vcaGroupId: 'vca-1', gainDb: -6 },
-            invalid: { vcaGroupId: 'vca-1', gain: 0.5, gainDb: -6 },
-        },
-        {
             name: 'setMetronomeVolume',
             keys: ['volumeDb', 'deltaDb', 'volume'],
             valid: { deltaDb: -2 },

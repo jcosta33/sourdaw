@@ -70,6 +70,19 @@ describe('SectionNav', () => {
         }
     });
 
+    it('sizes every section tab to the metadata text and tight padding', () => {
+        renderSectionNav('osc');
+
+        for (const [, label] of SECTION_LABELS) {
+            expect(screen.getByRole('tab', { name: label })).toHaveClass(
+                'h-6',
+                'px-1',
+                'py-0.5',
+                'text-[length:var(--text-metadata)]'
+            );
+        }
+    });
+
     it('keeps the selected label its lit colour on hover while unselected tabs use foreground hover text', () => {
         for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);

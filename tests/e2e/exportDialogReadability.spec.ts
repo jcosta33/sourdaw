@@ -162,7 +162,7 @@ async function readFormatGeometry(dialog: Locator, formats: readonly Format[]): 
             height: rectangle.height,
         });
         const toTextGeometry = (child: HTMLElement): TileTextGeometry => ({
-            text: child.textContent ?? '',
+            text: child.textContent,
             rectangle: toRectangle(child.getBoundingClientRect()),
             scrollWidth: child.scrollWidth,
             clientWidth: child.clientWidth,
@@ -307,6 +307,16 @@ for (const theme of THEMES) {
                     'a narrow viewport narrows the export dialog below its desktop width'
                 ).toBeLessThan(480);
             }
+
+            // Read every format tile on the page, so an extra or renamed tile fails rather than being skipped.
+            const renderedTileIds = await dialog
+                .page()
+                .evaluate(() =>
+                    Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
+                        (tile) => tile.dataset.testid ?? ''
+                    )
+                );
+            expect(renderedTileIds).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
 
             const tiles = await readFormatGeometry(dialog, FORMATS);
             expect(tiles.map((tile) => tile.id)).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
