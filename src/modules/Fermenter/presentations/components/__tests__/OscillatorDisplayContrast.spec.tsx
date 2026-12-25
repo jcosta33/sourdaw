@@ -24,7 +24,9 @@ function isColor(token: string): boolean {
 }
 
 function renderDisplay() {
-    render(<OscillatorDisplay deviceId="fermenter-contrast" patch={DEFAULT_PATCH} onParam={() => {}} />);
+    // Two unison voices, so that the right label prints too.
+    const patch = { ...DEFAULT_PATCH, unisonVoices: 2 };
+    render(<OscillatorDisplay deviceId="fermenter-contrast" patch={patch} onParam={() => {}} />);
     const well = screen.getByRole('img').parentElement;
     return { well, layer: screen.getByText('Layer 1'), engine: screen.getByText('Wavetable') };
 }
@@ -41,7 +43,7 @@ describe('Oscillator picture colours', () => {
 
     it.each(THEMES)('keeps its words readable in the %s theme', (theme) => {
         const { layer, engine } = renderDisplay();
-        const voices = screen.getByText('1 voice');
+        const voices = screen.getByText(/^2 voices,/u);
 
         for (const word of [layer, engine, voices]) {
             expect(onGround(theme, tokenOf(word, 'text'))).toBeGreaterThanOrEqual(4.5);
