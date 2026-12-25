@@ -77,6 +77,37 @@ describe('mapToProjectData — top-level structure', () => {
     });
 });
 
+describe('mapToProjectData — imported row height', () => {
+    it('gives an imported track and the synthesized master the new-track height', () => {
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'T1',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+
+        expect(data.arrangement.tracks.map((track) => [track.id, track.height])).toEqual([
+            ['master', 40],
+            ['t1', 40],
+        ]);
+    });
+});
+
 describe('mapToProjectData — master track injection', () => {
     it('injects a master track when none exists in the parsed input', () => {
         const data = mapToProjectData({

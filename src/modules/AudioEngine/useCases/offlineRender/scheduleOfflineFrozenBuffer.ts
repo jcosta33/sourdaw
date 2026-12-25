@@ -36,6 +36,7 @@ export function scheduleOfflineFrozenBuffer(input: {
     defaultTempo: number;
     changes: TempoMapStoreState['changes'];
     projectPpqEndpoints: OfflinePpqEndpointProjector;
+    warmupDelaySeconds?: number;
     tally?: OfflineScheduleTally;
     tallyStartSeconds: number;
 }): void {
@@ -48,6 +49,7 @@ export function scheduleOfflineFrozenBuffer(input: {
         defaultTempo,
         changes,
         projectPpqEndpoints,
+        warmupDelaySeconds = 0,
         tally,
         tallyStartSeconds,
     } = input;
@@ -59,7 +61,7 @@ export function scheduleOfflineFrozenBuffer(input: {
         sampleRate: offlineCtx.sampleRate,
         changes,
     }).startSeconds;
-    const when = Math.max(0, trackStartSec - regionStartSec);
+    const when = Math.max(0, trackStartSec - regionStartSec) + warmupDelaySeconds;
     const bufferOffset = Math.max(0, regionStartSec - trackStartSec);
     const remaining = frozenBuffer.duration - bufferOffset;
     if (remaining <= 0) {

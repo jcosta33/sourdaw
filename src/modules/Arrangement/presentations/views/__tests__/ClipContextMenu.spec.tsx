@@ -985,6 +985,14 @@ describe('ClipContextMenu', () => {
         expect(mockOnClose).toHaveBeenCalled();
     });
 
+    it('leaves 6px under the colour swatches for the chosen ring', () => {
+        render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
+
+        const swatchRow = screen.getByRole('button', { name: 'Default color' }).parentElement;
+
+        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+    });
+
     it('dispatches setClipColor through executeUserAppAction and closes menu', () => {
         render(<ClipContextMenu x={0} y={0} clipId="clip1" splitBeat={4} onClose={mockOnClose} />);
 

@@ -520,7 +520,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                     <DawMenuSeparator className="border-border/50" />
 
                     <DawMenuMutedRow>Color</DawMenuMutedRow>
-                    <div className="px-3 py-1">
+                    <div className="px-3 pt-1 pb-1.5">
                         <DawSwatchRow colors={CLIP_SWATCHES} value={readClipColor(clip)} onChange={setClipColor} />
                     </div>
 

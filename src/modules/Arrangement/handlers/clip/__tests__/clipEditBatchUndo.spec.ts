@@ -307,11 +307,6 @@ const LIVE_CAPTURE_REFUSED_ROWS: LiveCaptureRow[] = [
         batch: [trimStartTo(5), splitAt(8)],
     },
     {
-        name: 'a looped slip whose wrap raises the phase lifts the stored rows before a split',
-        seed: seedLoopedMidiClip,
-        batch: [midiSlipTo(-1), splitAt(8)],
-    },
-    {
         name: 'a nudge of a MIDI clip shifts its clip-scoped lane before a split',
         seed: seedMidiClipWithLane,
         batch: [nudgeBy(1), splitAt(5)],
@@ -344,11 +339,6 @@ const SPLIT_THEN_LIVE_CAPTURE_MOVE_ROWS: LiveCaptureRow[] = [
         name: 'a looped start trim past one loop length of the left fragment of a split',
         seed: seedLoopedMidiClip,
         batch: [splitAt(8), trimStartTo(5)],
-    },
-    {
-        name: 'a looped slip whose wrap raises the phase of the left fragment of a split',
-        seed: seedLoopedMidiClip,
-        batch: [splitAt(8), midiSlipTo(-1)],
     },
 ];
 
@@ -383,6 +373,16 @@ const LIVE_CAPTURE_EXACT_ROWS: LiveCaptureRow[] = [
         name: 'a looped start trim within one loop length before a split',
         seed: seedLoopedMidiClip,
         batch: [trimStartTo(2), splitAt(8)],
+    },
+    {
+        name: 'a looped negative slip rotates via loopOriginBeat with no row shift before a split',
+        seed: seedLoopedMidiClip,
+        batch: [midiSlipTo(-1), splitAt(8)],
+    },
+    {
+        name: 'a looped negative slip rotates the left fragment of a split with no row shift',
+        seed: seedLoopedMidiClip,
+        batch: [splitAt(8), midiSlipTo(-1)],
     },
     {
         name: 'a looped slip that does not raise the phase before a split',
@@ -559,7 +559,7 @@ const EVERY_KIND_REFUSES_EVERY_EDIT: Record<ClipKind, readonly EditName[]> = {
 const BESIDE_A_SPLIT: Record<ClipKind, readonly EditName[]> = {
     MIDI: MIDI_FADE,
     audio: AUDIO_CAPTURED_EDITS,
-    'looped MIDI': [...MIDI_FADE, 'trimClipStart', 'slipClipContent'],
+    'looped MIDI': [...MIDI_FADE, 'trimClipStart'],
     'MIDI owning a clip-scoped lane': [...MIDI_FADE, 'nudgeClip'],
 };
 /** Beside an edit the plan projects: only what the clip kind itself refuses. */
