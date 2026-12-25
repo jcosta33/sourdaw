@@ -334,8 +334,13 @@ describe('GlutenCurve threshold drag', () => {
         expect(change).toHaveBeenLastCalledWith(limit, false);
     });
 
-    it.each([1, 0.625])('moves the held line at the curve scale %s and restores a cancelled preview', (scale) => {
-        const { curve, change } = renderCurve({ threshold: -24, makeup: 6 }, scale);
+    it.each([
+        [0, 1],
+        [0, 0.625],
+        [8, 1],
+        [8, 0.625],
+    ])('moves the held line with knee %i at the curve scale %s and restores a cancelled preview', (knee, scale) => {
+        const { curve, change } = renderCurve({ threshold: -24, knee, makeup: 6 }, scale);
         const start = { pointerId: 2, clientX: 217.2 * scale, clientY: 60 * scale };
         const sixDb = SIX_DB * scale;
 
