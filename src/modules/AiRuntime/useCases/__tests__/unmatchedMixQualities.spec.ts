@@ -220,6 +220,15 @@ describe('readUnmatchedMixQualities', () => {
         expect(
             readUnmatchedMixQualities({ prompt: "make it louder, don't make it wider, and harsher", context })
         ).toEqual(['louder']);
+        expect(
+            readUnmatchedMixQualities({
+                prompt: "make it louder, don't make it wider, not brighter, and harsher",
+                context,
+            })
+        ).toEqual(['louder']);
+        expect(readUnmatchedMixQualities({ prompt: "don't make it wider, not brighter, and louder", context })).toEqual(
+            []
+        );
         expect(readUnmatchedMixQualities({ prompt: 'make it warmer, not louder but punchier', context })).toEqual([]);
         expect(
             readUnmatchedMixQualities({ prompt: 'make it louder, never harsher, but not brighter', context })
