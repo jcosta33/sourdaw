@@ -75,7 +75,7 @@ vi.mock('../undoRecordingSettlementPort', () => ({
 
 function makeActionEntry(id: string, groupId?: string): ActionUndoEntry {
     const action: AppAction = { type: 'togglePlayback' };
-    return {
+    const entry: ActionUndoEntry = {
         kind: 'action',
         id,
         label: id,
@@ -83,8 +83,11 @@ function makeActionEntry(id: string, groupId?: string): ActionUndoEntry {
         source: 'manual',
         action,
         inverseAction: { type: 'toggleRecording' },
-        ...(groupId ? { groupId } : {}),
     };
+    if (groupId) {
+        entry.groupId = groupId;
+    }
+    return entry;
 }
 
 function makeObserverCallback(id: string, prepareSiblingReplay: () => () => void): CallbackUndoEntry {

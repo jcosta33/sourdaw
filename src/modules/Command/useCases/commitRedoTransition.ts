@@ -5,7 +5,7 @@ import { undoStore } from '../stores/undoStore';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
 
 function currentEntryId(past: readonly UndoEntry[]): string | null {
-    return past.length > 0 ? past[past.length - 1]!.id : null;
+    return past.at(-1)?.id ?? null;
 }
 
 export type RedoTransitionInput = {
@@ -35,7 +35,8 @@ export function commitRedoTransition({
     const initialPastIds = new Set(initialPast.map((entry) => entry.id));
     let insertIndex = 0;
     for (let index = 0; index < live.past.length; index++) {
-        if (initialPastIds.has(live.past[index]!.id)) {
+        const entry = live.past[index];
+        if (entry && initialPastIds.has(entry.id)) {
             insertIndex = index + 1;
         }
     }

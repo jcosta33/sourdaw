@@ -5,7 +5,7 @@ import { undoStore } from '../stores/undoStore';
 import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
 
 function currentEntryId(past: readonly UndoEntry[]): string | null {
-    return past.length > 0 ? past[past.length - 1]!.id : null;
+    return past.at(-1)?.id ?? null;
 }
 
 export type UndoTransitionInput = {

@@ -128,6 +128,31 @@ function executeActionGroupRedo(entries: readonly UndoEntry[], startEpoch: numbe
     return runPreparedRedo(entries, startEpoch, () => replayActionGroupRedo(entries, startEpoch));
 }
 
+function settleGroupBatchResult(
+    result: Awaited<ReturnType<typeof executeAppActionBatch>>,
+    committed: boolean,
+    reconciliationError: AppActionCommittedError | null
+): RedoOutcome {
+    if (result.status === 'ambiguous') {
+        return {
+            status: 'committed',
+            committed: true,
+            error: reconciliationError ?? new AppActionCommittedError('appActionBatch', new Error(result.reason)),
+        };
+    }
+    if (result.status === 'committed-with-warning') {
+        return {
+            status: 'committed',
+            committed: true,
+            error: reconciliationError ?? new AppActionCommittedError('appActionBatch', new Error(result.warning)),
+        };
+    }
+    if (reconciliationError) {
+        return { status: 'committed', committed, error: reconciliationError };
+    }
+    return { status: 'applied', committed };
+}
+
 async function replayActionGroupRedo(entries: readonly UndoEntry[], startEpoch: number): Promise<RedoOutcome> {
     if (!entries.every(isActionEntry)) {
         return { status: 'not-applied' };
@@ -155,44 +180,12 @@ async function replayActionGroupRedo(entries: readonly UndoEntry[], startEpoch: 
         throw new Error(`Grouped redo failed: ${result.reason}`);
     }
     if (getUndoHistoryEpoch() !== startEpoch) {
-        if (result.status === 'ambiguous') {
-            return {
-                status: 'committed',
-                committed: true,
-                error: new AppActionCommittedError('appActionBatch', new Error(result.reason)),
-            };
-        }
-        if (result.status === 'committed-with-warning') {
-            return {
-                status: 'committed',
-                committed: true,
-                error: new AppActionCommittedError('appActionBatch', new Error(result.warning)),
-            };
-        }
-        return { status: 'not-applied' };
+        const staleOutcome = settleGroupBatchResult(result, committed, null);
+        return staleOutcome.status === 'committed' ? staleOutcome : { status: 'not-applied' };
     }
 
-    // Every write the batch made is live, whatever its bookkeeping outcome, so the
-    // entries' inverses reconcile against it before either outcome is reported.
     const reconciliationError = reconcileAfterRedoGroup(entries);
-    if (result.status === 'ambiguous') {
-        return {
-            status: 'committed',
-            committed: true,
-            error: reconciliationError ?? new AppActionCommittedError('appActionBatch', new Error(result.reason)),
-        };
-    }
-    if (result.status === 'committed-with-warning') {
-        return {
-            status: 'committed',
-            committed: true,
-            error: reconciliationError ?? new AppActionCommittedError('appActionBatch', new Error(result.warning)),
-        };
-    }
-    if (reconciliationError) {
-        return { status: 'committed', committed, error: reconciliationError };
-    }
-    return { status: 'applied', committed };
+    return settleGroupBatchResult(result, committed, reconciliationError);
 }
 
 function executeRedo(entry: UndoEntry, startEpoch: number): Promise<RedoOutcome> {
@@ -386,9 +379,12 @@ async function stepOverConflictedRedoOrSettle({
         return { headConsumed: false };
     }
 
-    const outcome = next.head.groupId
-        ? await executeActionGroupRedo(next.entries, startEpoch)
-        : await executeRedo(next.head, startEpoch);
+    let outcome: RedoOutcome;
+    if (next.head.groupId) {
+        outcome = await executeActionGroupRedo(next.entries, startEpoch);
+    } else {
+        outcome = await executeRedo(next.head, startEpoch);
+    }
     if (getUndoHistoryEpoch() !== startEpoch) {
         return handleStaleRedoOutcome(outcome);
     }
@@ -451,6 +447,75 @@ function settleConflictedRedo({
     return stepOverConflictedRedoOrSettle(input);
 }
 
+function takeLeadingActionGroup(future: readonly UndoEntry[], entry: UndoEntry): UndoEntry[] | null {
+    if (!entry.groupId) {
+        return null;
+    }
+    const groupEntries: UndoEntry[] = [];
+    for (const candidate of future) {
+        if (candidate.groupId !== entry.groupId) {
+            break;
+        }
+        groupEntries.push(candidate);
+    }
+    return groupEntries.every(isActionEntry) ? groupEntries : null;
+}
+
+type RedoLoopContext = {
+    readonly startEpoch: number;
+    readonly initialPast: readonly UndoEntry[];
+    readonly initialFuture: readonly UndoEntry[];
+    readonly stepOverConflicts: boolean;
+    readonly onCommitted?: (() => void) | undefined;
+};
+
+async function attemptLeadingRedoUnit(
+    future: readonly UndoEntry[],
+    context: RedoLoopContext
+): Promise<
+    | { readonly done: true; readonly result: RedoResult }
+    | { readonly done: false; readonly nextFuture: readonly UndoEntry[] }
+> {
+    const entry = future[0]!;
+    const groupEntries = takeLeadingActionGroup(future, entry);
+    const unitEntries = groupEntries ?? [entry];
+    let outcome: RedoOutcome;
+    if (groupEntries) {
+        outcome = await executeActionGroupRedo(groupEntries, context.startEpoch);
+    } else {
+        outcome = await executeRedo(entry, context.startEpoch);
+    }
+    if (getUndoHistoryEpoch() !== context.startEpoch) {
+        return { done: true, result: handleStaleRedoOutcome(outcome) };
+    }
+    if (outcome.status === 'conflict') {
+        const result = await settleConflictedRedo({
+            startEpoch: context.startEpoch,
+            initialPast: context.initialPast,
+            initialFuture: context.initialFuture,
+            futureAtConflict: future,
+            conflictedEntries: unitEntries,
+            label: undoEntryLabel(entry),
+            blocked: outcome.blocked === true,
+            stepOverConflicts: context.stepOverConflicts,
+            onCommitted: context.onCommitted,
+        });
+        return { done: true, result };
+    }
+    const nextFuture = future.slice(unitEntries.length);
+    if (groupEntries || outcome.status === 'applied' || outcome.status === 'committed') {
+        commitRedoTransition({
+            startEpoch: context.startEpoch,
+            initialPast: context.initialPast,
+            initialFuture: context.initialFuture,
+            retainedFuture: nextFuture,
+            pastEntries: unitEntries,
+        });
+        return { done: true, result: completeRedo(outcome, context.onCommitted) };
+    }
+    return { done: false, nextFuture };
+}
+
 async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): Promise<RedoResult> {
     const stored = undoStore.value;
     if (!stored || stored.future.length === 0) {
@@ -462,95 +527,26 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
         undoStore.set(state);
     }
 
-    const initialPast = state.past;
-    let future = state.future;
-
-    // Scan forwards until something is actually re-applied. Callback entries that
-    // report REDO_NOT_APPLIED can never re-apply (their forward path is gone), so
-    // they are dropped without reaching past — mirroring undo()'s inert-drop.
-    // Pinning such an entry at future[0] would deadlock every redoable entry
-    // behind it.
+    const context: RedoLoopContext = {
+        startEpoch,
+        initialPast: state.past,
+        initialFuture: state.future,
+        stepOverConflicts,
+        onCommitted,
+    };
+    let future: readonly UndoEntry[] = state.future;
     while (future.length > 0) {
-        const entry = future[0]!;
-        const remainingFuture = future.slice(1);
-
-        if (entry.groupId) {
-            const groupEntries: UndoEntry[] = [];
-            for (const candidate of future) {
-                if (candidate.groupId !== entry.groupId) {
-                    break;
-                }
-                groupEntries.push(candidate);
-            }
-            if (groupEntries.every(isActionEntry)) {
-                const outcome = await executeActionGroupRedo(groupEntries, startEpoch);
-                if (getUndoHistoryEpoch() !== startEpoch) {
-                    return handleStaleRedoOutcome(outcome);
-                }
-                if (outcome.status === 'conflict') {
-                    return settleConflictedRedo({
-                        startEpoch,
-                        initialPast,
-                        initialFuture: state.future,
-                        futureAtConflict: future,
-                        conflictedEntries: groupEntries,
-                        label: undoEntryLabel(entry),
-                        blocked: outcome.blocked === true,
-                        stepOverConflicts,
-                        onCommitted,
-                    });
-                }
-
-                future = future.slice(groupEntries.length);
-                commitRedoTransition({
-                    startEpoch,
-                    initialPast,
-                    initialFuture: state.future,
-                    retainedFuture: future,
-                    pastEntries: groupEntries,
-                });
-                return completeRedo(outcome, onCommitted);
-            }
+        const step = await attemptLeadingRedoUnit(future, context);
+        if (step.done) {
+            return step.result;
         }
-
-        const outcome = await executeRedo(entry, startEpoch);
-        if (getUndoHistoryEpoch() !== startEpoch) {
-            return handleStaleRedoOutcome(outcome);
-        }
-
-        if (outcome.status === 'conflict') {
-            return settleConflictedRedo({
-                startEpoch,
-                initialPast,
-                initialFuture: state.future,
-                futureAtConflict: future,
-                conflictedEntries: [entry],
-                label: undoEntryLabel(entry),
-                blocked: outcome.blocked === true,
-                stepOverConflicts,
-                onCommitted,
-            });
-        }
-
-        future = remainingFuture;
-        if (outcome.status === 'applied' || outcome.status === 'committed') {
-            commitRedoTransition({
-                startEpoch,
-                initialPast,
-                initialFuture: state.future,
-                retainedFuture: future,
-                pastEntries: [entry],
-            });
-            return completeRedo(outcome, onCommitted);
-        }
-        // Not-applied entry: dropped; keep scanning.
+        future = step.nextFuture;
     }
 
-    // The whole future stack was not-applied: persist the purge so the wedge is gone.
     if (future.length !== state.future.length) {
         commitRedoTransition({
             startEpoch,
-            initialPast,
+            initialPast: state.past,
             initialFuture: state.future,
             retainedFuture: future,
             pastEntries: [],

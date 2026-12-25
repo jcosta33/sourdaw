@@ -158,6 +158,45 @@ async function undoEntriesNewestFirst(entries: readonly UndoEntry[], startEpoch:
     }
 }
 
+function staleReplayOutcome(
+    outcome: Awaited<ReturnType<typeof applyUndo>>,
+    entry: UndoEntry,
+    undone: readonly UndoEntry[],
+    retained: readonly UndoEntry[]
+): CandidateOutcome {
+    if (outcome.status === 'committed') {
+        return {
+            status: 'undone',
+            applied: true,
+            undone: [entry, ...undone],
+            retained,
+            partialConflict: false,
+            committedError: outcome.error,
+        };
+    }
+    return { status: 'inert' };
+}
+
+function conflictReplayOutcome({
+    retained,
+    undone,
+    applied,
+    blocked,
+}: {
+    readonly retained: readonly UndoEntry[];
+    readonly undone: readonly UndoEntry[];
+    readonly applied: boolean;
+    readonly blocked: boolean;
+}): CandidateOutcome {
+    if (undone.length > 0) {
+        return { status: 'undone', undone, retained, partialConflict: true, applied };
+    }
+    if (blocked) {
+        return { status: 'conflict', retained, blocked: true };
+    }
+    return { status: 'conflict', retained };
+}
+
 async function replayEntriesNewestFirst(
     entries: readonly UndoEntry[],
     authorizerAt: LegacyTrimUndoAuthorizer['authorizerAt'],
@@ -174,31 +213,19 @@ async function replayEntriesNewestFirst(
         const authorizeFirstHandler = authorizerAt(index);
         const outcome = await applyUndo({ entry, runExecuteAppAction: executeAppAction, authorizeFirstHandler });
         if (getUndoHistoryEpoch() !== startEpoch) {
-            return outcome.status === 'committed'
-                ? {
-                      status: 'undone',
-                      applied: true,
-                      undone: [entry, ...undone],
-                      retained: entries.slice(0, index),
-                      partialConflict: false,
-                      committedError: outcome.error,
-                  }
-                : { status: 'inert' };
+            return staleReplayOutcome(outcome, entry, undone, entries.slice(0, index));
         }
 
         if (outcome.status === 'inert') {
             continue;
         }
         if (outcome.status === 'conflict') {
-            // Nothing was written for this entry, so it and every older member of
-            // its unit stay on `past` and stay retryable.
-            const retained = entries.slice(0, index + 1);
-            if (undone.length === 0) {
-                return outcome.blocked === true
-                    ? { status: 'conflict', retained, blocked: true }
-                    : { status: 'conflict', retained };
-            }
-            return { status: 'undone', undone, retained, partialConflict: true, applied };
+            return conflictReplayOutcome({
+                retained: entries.slice(0, index + 1),
+                undone,
+                applied,
+                blocked: outcome.blocked === true,
+            });
         }
 
         applied ||= outcome.status === 'committed' || outcome.applied === true;
@@ -215,9 +242,10 @@ async function replayEntriesNewestFirst(
         }
     }
 
-    return undone.length === 0
-        ? { status: 'inert' }
-        : { status: 'undone', undone, retained: [], partialConflict: false, applied };
+    if (undone.length === 0) {
+        return { status: 'inert' };
+    }
+    return { status: 'undone', undone, retained: [], partialConflict: false, applied };
 }
 
 function conflictOutcome(retained: readonly UndoEntry[], blocked: boolean): CandidateOutcome {
@@ -438,6 +466,45 @@ function settleConflictedHead({
     return stepOverConflictedHeadOrSettle(input);
 }
 
+function finalizeCommittedUndo(
+    context: UndoLoopContext,
+    candidate: UndoCandidate,
+    beneath: readonly UndoEntry[],
+    outcome: Extract<CandidateOutcome, { status: 'undone' }>
+): UndoResult {
+    if (outcome.partialConflict) {
+        notifyPartialGroupUndo(undoEntryLabel(candidate.head));
+    }
+    const result = commitUndo({
+        startEpoch: context.startEpoch,
+        startEditEpoch: context.startEditEpoch,
+        initialPast: context.initialPast,
+        headId: context.headId,
+        retainedPast: [...beneath, ...outcome.retained],
+        undoneEntries: outcome.undone,
+    });
+    try {
+        if (outcome.applied) {
+            context.onCommitted?.();
+        }
+    } catch (error) {
+        throw outcome.committedError ?? error;
+    }
+    if (outcome.committedError) {
+        throw outcome.committedError;
+    }
+    return result;
+}
+
+type UndoLoopContext = {
+    readonly startEpoch: number;
+    readonly startEditEpoch: number;
+    readonly initialPast: readonly UndoEntry[];
+    readonly headId: string;
+    readonly stepOverConflicts: boolean;
+    readonly onCommitted?: (() => void) | undefined;
+};
+
 async function undoImpl(stepOverConflicts: boolean, onCommitted?: () => void): Promise<UndoResult> {
     const stored = undoStore.value;
     if (!stored || stored.past.length === 0) {
@@ -452,16 +519,16 @@ async function undoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
 
     const initialPast: readonly UndoEntry[] = initial.past;
     const headId = initialPast[initialPast.length - 1]!.id;
-
-    // Drop fully inert head units before anything can refuse (#2881): undoing
-    // one writes nothing, and a dead row left above a blocked undo would hide
-    // the real head's label from the notification that reports it.
+    const context: UndoLoopContext = {
+        startEpoch,
+        startEditEpoch,
+        initialPast,
+        headId,
+        stepOverConflicts,
+        onCommitted,
+    };
     let past = dropInertTopUnits(initialPast);
 
-    // While project mutation admission fails, every inverse would refuse on
-    // admission alone before any handler runs, so attempting one — or stepping
-    // past one — is pointless churn. Report the blocked undo once, named after
-    // the first real head, and stop.
     if (getProjectMutationAdmissionFailure() !== null) {
         if (past.length > 0) {
             notifyUndoConflict(undoEntryLabel(past[past.length - 1]!));
@@ -469,28 +536,6 @@ async function undoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
         return settleWithoutUndo({ startEpoch, startEditEpoch, initialPast, headId, retainedPast: past });
     }
 
-    // Scan downwards until something is actually undone. Fully inert units were
-    // already purged above, so every candidate left here has at least one
-    // member that writes, runs, or refuses; the inert arm below stays only as a
-    // defensive stop for a mixed unit whose writable members all turn out
-    // no-write.
-    //
-    // A conflict no longer wedges everything beneath it (#2881) — for the
-    // keystroke entry point. The conflicted unit stays retained at the head of
-    // `past` — retryable, with `headConsumed: false` — and undo attempts
-    // exactly one unit beneath it, passing and dropping any fully inert units
-    // in between, and only when every member's inverse
-    // resolves to a handler that declares `canReportConflict`: a handler whose
-    // `execute` can genuinely refuse to write against a diverged document.
-    // Handlers routed through `toHandlerExecutionResult` and callback entries
-    // can never refuse, so stepping onto them could silently overwrite the very
-    // edit that caused the conflict; the wedge above those runs is deliberate —
-    // #2881's own limit, and between a blocked history and a clobbered edit,
-    // blocked is recoverable. Anchor-targeted history sweeps
-    // (`moveHistoryToStep`, via `stepOverConflicts: false`) never step: their
-    // target names the entry the user clicked to KEEP, so a step there would undo
-    // the row the sweep was pointed at. #2878 mirrors this for redo; see #3641
-    // for the callback arc.
     for (;;) {
         const candidate = takeCandidate(past);
         if (!candidate) {
@@ -519,29 +564,7 @@ async function undoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
                 onCommitted,
             });
         }
-
-        if (outcome.partialConflict) {
-            notifyPartialGroupUndo(undoEntryLabel(candidate.head));
-        }
-        const result = commitUndo({
-            startEpoch,
-            startEditEpoch,
-            initialPast,
-            headId,
-            retainedPast: [...past, ...outcome.retained],
-            undoneEntries: outcome.undone,
-        });
-        try {
-            if (outcome.applied) {
-                onCommitted?.();
-            }
-        } catch (error) {
-            throw outcome.committedError ?? error;
-        }
-        if (outcome.committedError) {
-            throw outcome.committedError;
-        }
-        return result;
+        return finalizeCommittedUndo(context, candidate, past, outcome);
     }
 }
 

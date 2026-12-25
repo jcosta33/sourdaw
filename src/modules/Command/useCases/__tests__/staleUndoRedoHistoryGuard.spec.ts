@@ -83,7 +83,7 @@ function makeActionEntry(
     const action: AppAction = overrides.action ?? { type: 'togglePlayback' };
     const inverseAction: AppAction | null =
         'inverseAction' in overrides ? (overrides.inverseAction ?? null) : { type: 'toggleRecording' };
-    return {
+    const entry: ActionUndoEntry = {
         kind: 'action',
         id,
         label: overrides.label ?? id,
@@ -91,13 +91,18 @@ function makeActionEntry(
         source: 'manual',
         action,
         inverseAction,
-        ...(overrides.groupId ? { groupId: overrides.groupId } : {}),
-        ...(overrides.groupLabel ? { groupLabel: overrides.groupLabel } : {}),
     };
+    if (overrides.groupId) {
+        entry.groupId = overrides.groupId;
+    }
+    if (overrides.groupLabel) {
+        entry.groupLabel = overrides.groupLabel;
+    }
+    return entry;
 }
 
 function makeCallbackEntry(id: string, groupId?: string): CallbackUndoEntry {
-    return {
+    const entry: CallbackUndoEntry = {
         kind: 'callback',
         id,
         label: id,
@@ -105,8 +110,11 @@ function makeCallbackEntry(id: string, groupId?: string): CallbackUndoEntry {
         source: 'manual',
         undo: () => undefined,
         redo: () => undefined,
-        ...(groupId ? { groupId } : {}),
     };
+    if (groupId) {
+        entry.groupId = groupId;
+    }
+    return entry;
 }
 
 function seedTree(past: readonly UndoEntry[], future: readonly UndoEntry[] = []): void {
