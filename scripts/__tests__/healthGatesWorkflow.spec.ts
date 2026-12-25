@@ -1579,7 +1579,7 @@ type GitFetchShim = {
     cleanup: () => void;
 };
 
-function createGitFetchShim(failMode: 'none' | 'first' | 'all'): GitFetchShim {
+function createGitFetchShim(failMode: 'none' | 'first' | 'all' | 'unshallow-then-fail-first'): GitFetchShim {
     const resolved = spawnSync('which', ['git'], { encoding: 'utf8', env: process.env });
     const realGit = resolved.stdout.trim();
     if (resolved.error || resolved.status !== 0 || realGit.length === 0) {
@@ -1601,7 +1601,7 @@ function createGitFetchShim(failMode: 'none' | 'first' | 'all'): GitFetchShim {
             '        continue',
             '    fi',
             '    case "$arg" in',
-            '        -c|-C|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env)',
+            '        -c|-C|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env|--attr-source)',
             '            skip_next=true',
             '            ;;',
             '        -*)',
@@ -1625,6 +1625,14 @@ function createGitFetchShim(failMode: 'none' | 'first' | 'all'): GitFetchShim {
             '    if [ "${SHIM_FAIL_FETCH:-none}" = "first" ] && [ "$count" -eq 1 ]; then',
             '        printf "fatal: simulated transient fetch failure\\n" >&2',
             '        exit 128',
+            '    fi',
+            '    if [ "${SHIM_FAIL_FETCH:-none}" = "unshallow-then-fail-first" ] && [ "$count" -eq 1 ]; then',
+            '        if "$REAL_GIT" "$@"; then',
+            '            printf "fatal: simulated failure after unshallow\\n" >&2',
+            '            exit 128',
+            '        else',
+            '            exit $?',
+            '        fi',
             '    fi',
             'fi',
             'exec "$REAL_GIT" "$@"',
@@ -5971,6 +5979,29 @@ describe('health gates workflow contract', () => {
     }, 510_000);
 
     // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('recomputes shallow state on retry after an earlier attempt unshallowed before failing', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('unshallow-then-fail-first');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(shim.readFetchCalls()).toEqual([
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`,
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin ${fixture.base} ${fixture.head}`,
+                ]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it.each(['base', 'head'] as const)(
         'refuses a missing pinned %s before the scan',
         (endpoint) => {
@@ -5978,6 +6009,7 @@ describe('health gates workflow contract', () => {
                 const { result } = acquirePrSecretHistory(fixture, validationWorkflow, { [endpoint]: 'f'.repeat(40) });
                 expect(result.error).toBeUndefined();
                 expect(result.status).not.toBe(0);
+                expect(result.stderr).toContain('PR secret scan failed to fetch pinned histories after 2 attempts');
             });
         },
         510_000

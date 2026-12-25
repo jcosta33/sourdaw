@@ -820,12 +820,20 @@ expect(
         prSecretsTargetCheckout?.with?.['persist-credentials'] === false,
     'diff secret scan target must bootstrap only the pinned head without persisting credentials'
 );
+const prSecretsRetryStart = prSecretsFetchRun.indexOf('for attempt in 1 2; do');
+const prSecretsRetryEnd = prSecretsRetryStart === -1 ? -1 : prSecretsFetchRun.indexOf('\n  done', prSecretsRetryStart);
+const prSecretsRetryBody =
+    prSecretsRetryStart !== -1 && prSecretsRetryEnd !== -1
+        ? prSecretsFetchRun.slice(prSecretsRetryStart, prSecretsRetryEnd)
+        : '';
 expect(
     prSecretsFetchStep?.['timeout-minutes'] === 4 &&
         prSecretsFetchRun.includes('is_shallow=$(git rev-parse --is-shallow-repository)') &&
         prSecretsFetchRun.includes(
             'if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then'
         ) &&
+        prSecretsRetryBody.includes('is_shallow=$(git rev-parse --is-shallow-repository)') &&
+        prSecretsRetryBody.includes('sleep 5') &&
         prSecretsFetchRun.includes('for attempt in 1 2; do') &&
         prSecretsFetchRun.includes('fetch_args=(--no-tags --no-recurse-submodules)') &&
         prSecretsFetchRun.includes('if [ "$is_shallow" = true ]; then') &&
