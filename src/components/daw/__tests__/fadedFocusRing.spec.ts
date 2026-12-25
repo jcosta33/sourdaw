@@ -1,0 +1,75 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+// The focus colour reaches 3:1 on the dark surfaces only at full strength (docs/design-system.md), so a ring or
+// outline drawn in it takes no opacity. A variant such as focus-visible: sits before the match and hides nothing.
+const FADED_FOCUS_PATTERN = /(?<![\w-])(?:ring|outline)-(?:border-focus|ring)\/\d+/u;
+
+const SRC_ROOT = join(import.meta.dirname, '..', '..', '..');
+const REPO_ROOT = join(SRC_ROOT, '..');
+
+const isProductSourceFile = (path: string): boolean =>
+    /\.(?:tsx?|css)$/u.test(path) && !/\.(?:spec|test)\.tsx?$/u.test(path) && !path.split('/').includes('__tests__');
+
+/** The product files that mention a ring or an outline: one git grep over the tree instead of a walk that reads every file. */
+const ringOrOutlineFiles = (): string[] => {
+    const listing = execFileSync(
+        'git',
+        ['grep', '-l', '-F', '--untracked', '-e', 'ring-', '-e', 'outline-', '--', 'src'],
+        {
+            cwd: REPO_ROOT,
+            encoding: 'utf8',
+        }
+    );
+    return listing
+        .split('\n')
+        .filter((path) => path !== '' && isProductSourceFile(path))
+        .map((path) => join(REPO_ROOT, path));
+};
+
+/** Each line of a file that draws a faded focus ring or outline, named by file and line number. */
+const fadedFocusLinesIn = (file: string): string[] => {
+    const violations: string[] = [];
+    const lines = readFileSync(file, 'utf8').split('\n');
+
+    for (const [index, line] of lines.entries()) {
+        const match = FADED_FOCUS_PATTERN.exec(line);
+        if (match) {
+            violations.push(`${relative(SRC_ROOT, file)}:${index + 1}: ${match[0]}`);
+        }
+    }
+
+    return violations;
+};
+
+describe('focus rings and outlines', () => {
+    it.each([
+        'ring-ring/50',
+        'ring-border-focus/70',
+        'outline-ring/50',
+        'outline-border-focus/70',
+        'focus-visible:ring-border-focus/70',
+        'focus:ring-ring/50',
+        'peer-focus-visible:ring-ring/50',
+        'group-focus-within/row:outline-border-focus/70',
+    ])('detects %s as faded', (className) => {
+        expect(FADED_FOCUS_PATTERN.test(`className="${className}"`)).toBe(true);
+    });
+
+    it.each(['bg-ring/40', 'ring-border-focus', 'focus-visible:ring-ring', 'border-border-focus/70'])(
+        'lets %s pass',
+        (className) => {
+            expect(FADED_FOCUS_PATTERN.test(`className="${className}"`)).toBe(false);
+        }
+    );
+
+    it('finds no product line that draws a faded focus ring or outline', () => {
+        const files = ringOrOutlineFiles();
+
+        expect(files.length).toBeGreaterThan(0);
+        expect(files.flatMap(fadedFocusLinesIn)).toEqual([]);
+    });
+});
