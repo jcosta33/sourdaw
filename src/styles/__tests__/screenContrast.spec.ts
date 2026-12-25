@@ -57,6 +57,16 @@ describe('a device screen', () => {
         expect(contrastOnScreen(theme, '--color-screen-before-key')).toBeGreaterThanOrEqual(3);
     });
 
+    it.each(THEMES)("keeps a level history's label readable over the reduction fill in the %s theme", (theme) => {
+        const bed = readThemeToken(theme, '--color-screen');
+        const reductionFill = mix(readThemeToken(theme, '--color-screen-reduction'), bed, 0.13);
+
+        // The label stands on the screen's colour at 70%, over that fill.
+        const ground = mix(bed, reductionFill, 0.7);
+
+        expect(contrastRatio(readThemeToken(theme, '--color-screen-label'), ground)).toBeGreaterThanOrEqual(4.5);
+    });
+
     it.each(THEMES)('tells the level before from the level after in the %s theme', (theme) => {
         const before = readThemeToken(theme, '--color-screen-before');
         const device = readThemeToken(theme, '--color-device-gluten');
