@@ -14,6 +14,7 @@ import { branchStore, type BranchStoreState } from '../../stores/branchStore';
 import { captureRollbackPersistenceContext } from '../captureRollbackPersistenceContext';
 import { compactProject } from '../compactProject';
 import { type RollbackPersistenceContext } from '../crdtPersistenceQueueCoordinator';
+import { currentPersistenceGeneration } from '../currentPersistenceGeneration';
 import { currentPersistenceReplacement } from '../currentPersistenceReplacement';
 import { hasPendingRootLineage } from '../hasPendingRootLineage';
 import { isDetachedFromDurableRoot } from '../isDetachedFromDurableRoot';
@@ -119,21 +120,28 @@ async function reloadRecoveredBranch({
         };
     }
 
+    const preReloadDocIdentity = automergeRepository.getDocumentIdentityEpoch();
+    let rollbackGeneration = currentPersistenceGeneration();
     try {
         // A refused commit left the stored list in memory, so that load settles
         // ownership as any other does.
-        const loaded = await loadCrdtProject({
+        const loading = loadCrdtProject({
             rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
             rollbackLocalRoot,
         });
+        rollbackGeneration = currentPersistenceGeneration();
+        const loaded = await loading;
         if (loaded) {
             return branchStore.value ?? previousState;
         }
     } catch (recoveryError) {
         logger.warn('[CrdtDocument] Failed to reload persistence after branch rollback:', recoveryError);
     }
-    if (!wasProjectReplaced(capturedReplacement)) {
-        restoreRollbackPersistenceContext(capturedPersistenceContext);
+    if (
+        !wasProjectReplaced(capturedReplacement) &&
+        automergeRepository.getDocumentIdentityEpoch() === preReloadDocIdentity
+    ) {
+        restoreRollbackPersistenceContext(capturedPersistenceContext, rollbackGeneration);
     }
     return previousState;
 }

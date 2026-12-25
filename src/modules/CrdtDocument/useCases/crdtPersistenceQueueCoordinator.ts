@@ -503,17 +503,36 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
     return run;
 }
 
+function canAdoptEmptyPersistenceSnapshot(authority: CrdtPersistenceAuthority): boolean {
+    if (
+        persistenceState.detachedTarget !== null ||
+        persistenceState.replacementEpoch !== null ||
+        persistenceState.rootLineageConflict !== null ||
+        persistenceState.migrationReconciliationRequired ||
+        persistenceState.migrationMembershipConflict !== null ||
+        persistenceState.rootLineageTransitionFrom !== null
+    ) {
+        return false;
+    }
+    if (
+        authority.epoch === EMPTY_PERSISTENCE_AUTHORITY.epoch &&
+        authority.revision === EMPTY_PERSISTENCE_AUTHORITY.revision
+    ) {
+        return true;
+    }
+    return persistenceState.authority === null && authority.rootLineage === persistenceState.activeRootLineage;
+}
+
 function adoptEmptyPersistenceSnapshot(snapshot: CrdtPersistenceSnapshot): void {
+    if (!canAdoptEmptyPersistenceSnapshot(snapshot.authority)) {
+        return;
+    }
     const preservedLineage = persistenceState.activeRootLineage;
-    const preservedReplacementEpoch = persistenceState.replacementEpoch;
     setCrdtPersistenceAuthority(snapshot.authority);
     persistenceState.persistedBaseDocIds.clear();
-    persistenceState.replacementEpoch = preservedReplacementEpoch;
     if (preservedLineage !== snapshot.authority.rootLineage) {
         persistenceState.pendingRelabelFrom = snapshot.authority.rootLineage;
         persistenceState.activeRootLineage = preservedLineage;
-        persistenceState.nextRootLineage = preservedLineage;
-    } else if (preservedReplacementEpoch !== null) {
         persistenceState.nextRootLineage = preservedLineage;
     }
 }
@@ -600,6 +619,10 @@ function readDurablePersistenceAuthority(): Promise<CrdtPersistenceAuthority> {
 function committedPersistenceAuthority(): CrdtPersistenceAuthority | null {
     const record = persistenceState.lastCommittedSave;
     return record?.generation === persistenceState.persistenceGeneration ? record.authority : null;
+}
+
+function currentPersistenceGeneration(): number {
+    return persistenceState.persistenceGeneration;
 }
 
 function currentPersistenceReplacement(): number {
@@ -711,23 +734,53 @@ function captureRollbackPersistenceContext(): RollbackPersistenceContext {
     };
 }
 
-function nextRootLineageForRollback(context: RollbackPersistenceContext): string | null {
+function isEmptyDurableAuthority(authority: CrdtPersistenceAuthority | null): boolean {
+    return (
+        authority !== null &&
+        authority.epoch === EMPTY_PERSISTENCE_AUTHORITY.epoch &&
+        authority.revision === EMPTY_PERSISTENCE_AUTHORITY.revision &&
+        persistenceState.persistedBaseDocIds.size === 0
+    );
+}
+
+function resolveRestoredPendingRelabelFrom(context: RollbackPersistenceContext): string | null {
     if (context.pendingRelabelFrom !== null) {
-        return context.rootOwnerId;
+        return context.pendingRelabelFrom;
     }
-    if (persistenceState.replacementEpoch !== null) {
-        return DEFAULT_CRDT_ROOT_LINEAGE;
+    if (
+        context.detachedTarget === null &&
+        persistenceState.replacementEpoch === null &&
+        isEmptyDurableAuthority(persistenceState.authority) &&
+        persistenceState.authority !== null &&
+        persistenceState.authority.rootLineage !== context.rootOwnerId
+    ) {
+        return persistenceState.authority.rootLineage;
+    }
+    return null;
+}
+
+function nextRootLineageForRollback(
+    context: RollbackPersistenceContext,
+    pendingRelabelFrom: string | null
+): string | null {
+    if (pendingRelabelFrom !== null || persistenceState.replacementEpoch !== null) {
+        return context.rootOwnerId;
     }
     return null;
 }
 
 /** Restore the pre-transition lineage context when a rollback reload fails or returns false. */
-function restoreRollbackPersistenceContext(context: RollbackPersistenceContext): void {
+function restoreRollbackPersistenceContext(context: RollbackPersistenceContext, expectedGeneration?: number): void {
+    if (expectedGeneration !== undefined && persistenceState.persistenceGeneration !== expectedGeneration) {
+        return;
+    }
+    const pendingRelabelFrom = resolveRestoredPendingRelabelFrom(context);
+    const nextRootLineage = nextRootLineageForRollback(context, pendingRelabelFrom);
     revokePersistenceGeneration();
     persistenceState.activeRootLineage = context.rootOwnerId;
-    persistenceState.pendingRelabelFrom = context.pendingRelabelFrom;
+    persistenceState.pendingRelabelFrom = pendingRelabelFrom;
     persistenceState.detachedTarget = context.detachedTarget;
-    persistenceState.nextRootLineage = nextRootLineageForRollback(context);
+    persistenceState.nextRootLineage = nextRootLineage;
     persistenceState.rootLineageTransitionFrom = null;
     persistenceState.rootLineageConflict = null;
 }
@@ -1623,24 +1676,50 @@ async function flushPendingChunks(
     return { kind: 'done' };
 }
 
+function observeSupersededTransitionCommit(authority: CrdtPersistenceAuthority): void {
+    const currentAuthority = persistenceState.authority;
+    const committedCurrentTransitionSource = authority.rootLineage === persistenceState.rootLineageTransitionFrom;
+    const advancesKnownAuthority =
+        currentAuthority !== null &&
+        currentAuthority.epoch === authority.epoch &&
+        currentAuthority.rootLineage === authority.rootLineage &&
+        currentAuthority.revision < authority.revision;
+    if (committedCurrentTransitionSource || advancesKnownAuthority) {
+        persistenceState.authority = authority;
+    }
+}
+
+function observeSupersededPendingCommit(authority: CrdtPersistenceAuthority): void {
+    if (
+        persistenceState.replacementEpoch !== null &&
+        authority.epoch === persistenceState.replacementEpoch &&
+        authority.rootLineage === persistenceState.activeRootLineage
+    ) {
+        setCrdtPersistenceAuthority(authority);
+        return;
+    }
+    if (
+        persistenceState.pendingRelabelFrom !== null &&
+        persistenceState.authority !== null &&
+        authority.epoch === persistenceState.authority.epoch &&
+        persistenceState.authority.rootLineage === persistenceState.pendingRelabelFrom &&
+        authority.rootLineage === persistenceState.activeRootLineage
+    ) {
+        setCrdtPersistenceAuthority(authority);
+    }
+}
+
 function observeSupersededPersistenceCommit(
     result: SaveIncrementalsToIdbResult | Awaited<ReturnType<typeof saveAllToIdb>>
 ): void {
-    if (result.status !== 'committed' || persistenceState.rootLineageTransitionFrom === null) {
+    if (result.status !== 'committed') {
         return;
     }
-
-    const currentAuthority = persistenceState.authority;
-    const committedCurrentTransitionSource =
-        result.authority.rootLineage === persistenceState.rootLineageTransitionFrom;
-    const advancesKnownAuthority =
-        currentAuthority !== null &&
-        currentAuthority.epoch === result.authority.epoch &&
-        currentAuthority.rootLineage === result.authority.rootLineage &&
-        currentAuthority.revision < result.authority.revision;
-    if (committedCurrentTransitionSource || advancesKnownAuthority) {
-        persistenceState.authority = result.authority;
+    if (persistenceState.rootLineageTransitionFrom !== null) {
+        observeSupersededTransitionCommit(result.authority);
+        return;
     }
+    observeSupersededPendingCommit(result.authority);
 }
 
 function prunePendingChunks(generation: number): void {
@@ -1688,6 +1767,7 @@ export const crdtPersistenceQueueCoordinator = Object.freeze({
     readDurableAuthority: readDurablePersistenceAuthority,
     beginReplacement: beginPersistenceReplacement,
     committedAuthority: committedPersistenceAuthority,
+    currentGeneration: currentPersistenceGeneration,
     currentReplacement: currentPersistenceReplacement,
     heldRootLineage,
     captureRollbackPersistenceContext,

@@ -29,6 +29,7 @@ const {
     ),
     mockAutomergeRepo: {
         getDoc: vi.fn(() => null),
+        getDocumentIdentityEpoch: vi.fn(() => 1),
         getRootId: vi.fn(() => 'root'),
         getRootIdentityEpoch: vi.fn(() => 1),
         hasDoc: vi.fn(() => false),
@@ -120,6 +121,7 @@ describe('runBranchLineageTransition', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockLoadCrdtProject.mockResolvedValue(true);
+        mockAutomergeRepo.getDocumentIdentityEpoch.mockReturnValue(1);
         mockCompactProject.mockResolvedValue(undefined);
         mockRunPersistenceOp.mockResolvedValue(undefined);
         mockBranchStateAuthority.captureRevision.mockReturnValue(4);
@@ -427,11 +429,14 @@ describe('runBranchLineageTransition', () => {
             })
         ).rejects.toThrow('apply failed');
 
-        expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith({
-            rootOwnerId: 'branch-a',
-            pendingRelabelFrom: null,
-            detachedTarget: null,
-        });
+        expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith(
+            {
+                rootOwnerId: 'branch-a',
+                pendingRelabelFrom: null,
+                detachedTarget: null,
+            },
+            persistenceQueue.generation
+        );
     });
 
     it('restores the captured persistence context when rollback loadCrdtProject returns false', async () => {
@@ -449,11 +454,14 @@ describe('runBranchLineageTransition', () => {
             })
         ).rejects.toThrow('apply failed');
 
-        expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith({
-            rootOwnerId: 'branch-a',
-            pendingRelabelFrom: null,
-            detachedTarget: null,
-        });
+        expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith(
+            {
+                rootOwnerId: 'branch-a',
+                pendingRelabelFrom: null,
+                detachedTarget: null,
+            },
+            persistenceQueue.generation
+        );
     });
 
     it('does not restore rollback persistence context when rollback loadCrdtProject succeeds', async () => {
@@ -489,6 +497,50 @@ describe('runBranchLineageTransition', () => {
             })
         ).rejects.toThrow('apply failed');
 
+        expect(mockRestoreRollbackPersistenceContext).not.toHaveBeenCalled();
+    });
+
+    it('does not restore rollback persistence context when the project is replaced during reloadRecoveredBranch', async () => {
+        mockLoadCrdtProject.mockImplementationOnce(async () => {
+            persistenceQueue.replacement += 1;
+            return false;
+        });
+
+        await expect(
+            runBranchLineageTransition({
+                affectedDocIds: ['doc-1'],
+                apply: () => {
+                    throw new Error('apply failed');
+                },
+                from: 'branch-a',
+                previousState,
+                to: 'branch-b',
+            })
+        ).rejects.toThrow('apply failed');
+
+        expect(mockLoadCrdtProject).toHaveBeenCalledTimes(1);
+        expect(mockRestoreRollbackPersistenceContext).not.toHaveBeenCalled();
+    });
+
+    it('does not restore rollback persistence context when document identity changes during reloadRecoveredBranch', async () => {
+        mockLoadCrdtProject.mockImplementationOnce(async () => {
+            mockAutomergeRepo.getDocumentIdentityEpoch.mockReturnValue(2);
+            return false;
+        });
+
+        await expect(
+            runBranchLineageTransition({
+                affectedDocIds: ['doc-1'],
+                apply: () => {
+                    throw new Error('apply failed');
+                },
+                from: 'branch-a',
+                previousState,
+                to: 'branch-b',
+            })
+        ).rejects.toThrow('apply failed');
+
+        expect(mockLoadCrdtProject).toHaveBeenCalledTimes(1);
         expect(mockRestoreRollbackPersistenceContext).not.toHaveBeenCalled();
     });
 });

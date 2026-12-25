@@ -2891,4 +2891,64 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         expect(reloaded.branchState().activeBranchId).toBe(featureId);
         expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterDoubleFailureRollback: true });
     });
+
+    it('restores fork lineage when switchBranch fails after IDB records are cleared', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.clearRecords();
+        await page.loadCrdtProject();
+        await page.failNextWrite();
+
+        await expect(page.switchBranch('main')).rejects.toThrow();
+
+        expect(page.heldRootLineage()).toBe(featureId);
+        page.edit('afterEmptyRollback');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        await expect(page.storedLineage()).resolves.toBe(featureId);
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterEmptyRollback: true });
+    });
+
+    it('keeps detached state and fork lineage across an empty-IDB load', async () => {
+        const manager = createControlledLockManager();
+        const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const tabB = await reloadPage({ locks: manager.locks });
+        await tabB.switchBranch('main');
+        await tabB.deleteBranch(featureId);
+
+        tabA.edit('detachedBeforeEmpty');
+        await tabA.persistCrdtProject();
+        expect(tabA.isDetachedFromDurableRoot()).toBe(true);
+
+        await tabA.clearRecords();
+        await expect(tabA.loadCrdtProject()).resolves.toBe(false);
+
+        expect(tabA.isDetachedFromDurableRoot()).toBe(true);
+        expect(tabA.heldRootLineage()).toBe(featureId);
+    });
+
+    it('keeps the committed owner lineage when shouldCommit flips false during storeLoadedRootList', async () => {
+        await crashBetweenListAndRoot();
+        const page = await openPage();
+        let allowCommit = true;
+        const originalCommit = page.branchStateAuthority.commit.bind(page.branchStateAuthority);
+        const commitSpy = vi.spyOn(page.branchStateAuthority, 'commit').mockImplementation(async (input) => {
+            commitSpy.mockRestore();
+            allowCommit = false;
+            return originalCommit(input);
+        });
+
+        await expect(page.loadCrdtProject({ shouldCommit: () => allowCommit })).resolves.toBe(false);
+
+        const recoveredId = soleRecoveredBranch(page);
+        expect(page.heldRootLineage()).toBe(recoveredId);
+        page.edit('afterStoreRootOwnerWithdraw');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        await expect(page.storedLineage()).resolves.toBe(recoveredId);
+        const reloaded = await reloadPage();
+        expect(soleRecoveredBranch(reloaded)).toBe(recoveredId);
+        expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true, afterStoreRootOwnerWithdraw: true });
+    });
 });
