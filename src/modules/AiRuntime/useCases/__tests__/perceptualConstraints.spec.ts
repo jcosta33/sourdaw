@@ -5572,6 +5572,47 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
             [unread("don't make vocal wider", NET_REASON)],
         ],
         [
+            "don't make the drums get warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't make the drums get warmer or the bass punchier or louder",
+                    '“the drums get warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "don't make the drums any warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't make the drums any warmer or the bass punchier or louder",
+                    '“the drums any warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "I don't want the drums really warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't want the drums really warmer or the bass punchier or louder",
+                    '“the drums really warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        ['without the drums getting warmer or the bass punchier or louder', [], []],
+        [
+            'without the drums getting warmer or the bass getting punchier or louder',
+            [],
+            [
+                unread(
+                    'without the drums getting warmer or the bass getting punchier or louder',
+                    '“the drums getting warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
             "don't make the drums warmer or the bass punchier or louder",
             [],
             [
@@ -5635,6 +5676,26 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
                 start: 16,
                 end: 55,
                 parts: [{ constraintIds: ['loudness-not-raised-v1'], object: 'master or the vocal' }],
+            },
+        ]);
+
+        const withoutPrompt = 'without the a&b\r\ngo warmer as well as everything\nget any clearer\n';
+        expect(readHoldClauses(withoutPrompt, withoutPrompt)).toMatchObject([
+            {
+                clause: 'without the a&b\r\ngo warmer as well as everything\nget any clearer',
+                start: 0,
+                end: 64,
+                parts: [{ object: 'the a&b\r\ngo warmer as well as everything', unmeasured: 'clearer' }],
+            },
+        ]);
+
+        const wantMasterPrompt = "I don't want master\r\ndarker or the b\r\ncrisper or duller";
+        expect(readHoldClauses(wantMasterPrompt, wantMasterPrompt)).toMatchObject([
+            {
+                clause: "don't want master",
+                start: 2,
+                end: 19,
+                parts: [{ object: null, unmeasured: 'master' }],
             },
         ]);
     });

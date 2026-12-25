@@ -257,18 +257,6 @@ export function trimToValidDirectionEnd(
     return null;
 }
 
-function isOnlyWhitespace(text: string, start: number, end: number): boolean {
-    if (end <= start) {
-        return false;
-    }
-    try {
-        SPACE_Y.lastIndex = start;
-        return execAt(SPACE_Y, text, start) === end;
-    } finally {
-        SPACE_Y.lastIndex = 0;
-    }
-}
-
 function applyExtendedDirection(
     match: RegExpExecArray,
     dirMatch: RegExpExecArray,
@@ -291,6 +279,43 @@ function applyExtendedDirection(
     return match;
 }
 
+function tryOptionalObject(
+    match: RegExpExecArray,
+    text: string,
+    objectStart: number,
+    directionCoreY: RegExp,
+    isValidEnd: (text: string, end: number) => boolean
+): RegExpExecArray | null {
+    let wsStart = objectStart;
+    while (wsStart > match.index && /\s/u.test(text[wsStart - 1]!)) {
+        wsStart--;
+    }
+    if (wsStart >= objectStart) {
+        return null;
+    }
+    directionCoreY.lastIndex = wsStart;
+    const dirMatch = directionCoreY.exec(text);
+    if (dirMatch === null) {
+        return null;
+    }
+    const trimmed = trimToValidDirectionEnd(dirMatch, text, isValidEnd);
+    if (trimmed === null) {
+        return null;
+    }
+    const newEnd = trimmed.index + trimmed[0].length;
+    match[0] = text.slice(match.index, newEnd);
+    const nextGroups = { ...match.groups, ...trimmed.groups };
+    delete nextGroups.object;
+    match.groups = nextGroups;
+    if (match.indices !== undefined) {
+        match.indices[0] = [match.index, newEnd];
+        const nextIndices = { ...match.indices.groups, ...trimmed.indices?.groups };
+        delete nextIndices.object;
+        match.indices.groups = nextIndices;
+    }
+    return match;
+}
+
 /**
  * When an `UNMEASURED_OPENING_MOVE` right after `object` fails boundary trimming because `UNMEASURED_START`
  * stopped `OBJECT_LIST` early (e.g. `"the drums warmer or the bass punchier or louder"`), extends
@@ -303,12 +328,8 @@ function extendObjectForOpeningMove(
     isValidEnd: (text: string, end: number) => boolean,
     optionalObject: boolean
 ): RegExpExecArray | null {
-    if (match.groups?.unmeasured === undefined || match.groups?.direction !== undefined) {
-        return null;
-    }
     const objSpan = match.indices?.groups?.object;
-    const unmSpan = match.indices?.groups?.unmeasured;
-    if (objSpan === undefined || unmSpan === undefined || !isOnlyWhitespace(text, objSpan[1], unmSpan[0])) {
+    if (objSpan === undefined) {
         return null;
     }
     const objectStart = objSpan[0];
@@ -316,67 +337,49 @@ function extendObjectForOpeningMove(
     const stack: number[] = [];
 
     try {
-        const initialEnds = objectMemberEnds(text, objectStart);
-        for (let index = initialEnds.length - 1; index >= 0; index--) {
-            stack.push(initialEnds[index]!);
-        }
-        while (stack.length > 0) {
-            const objEnd = stack.pop()!;
-            if (visited[objEnd] !== 0) {
-                continue;
+        if (
+            match.groups?.unmeasured !== undefined &&
+            match.groups?.direction === undefined &&
+            match.indices?.groups?.unmeasured !== undefined
+        ) {
+            const initialEnds = objectMemberEnds(text, objectStart);
+            for (let index = initialEnds.length - 1; index >= 0; index--) {
+                stack.push(initialEnds[index]!);
             }
-            visited[objEnd] = 1;
-
-            if (objEnd > objSpan[1]) {
-                directionCoreY.lastIndex = objEnd;
-                const dirMatch = directionCoreY.exec(text);
-                if (dirMatch !== null) {
-                    const trimmed = trimToValidDirectionEnd(dirMatch, text, isValidEnd);
-                    if (trimmed !== null) {
-                        return applyExtendedDirection(match, trimmed, text, objectStart, objEnd);
-                    }
+            while (stack.length > 0) {
+                const objEnd = stack.pop()!;
+                if (visited[objEnd] !== 0) {
+                    continue;
                 }
-            }
+                visited[objEnd] = 1;
 
-            const joinEnd = execAt(MEMBER_JOIN_Y, text, objEnd);
-            if (joinEnd !== null) {
-                const nextEnds = objectMemberEnds(text, joinEnd);
-                for (let index = nextEnds.length - 1; index >= 0; index--) {
-                    const nextEnd = nextEnds[index]!;
-                    if (visited[nextEnd] === 0) {
-                        stack.push(nextEnd);
-                    }
-                }
-            }
-        }
-
-        // On patterns with an optional object (e.g. `don't make master\r\nharsher ...`), retry omitting `object`.
-        if (optionalObject) {
-            let wsStart = objectStart;
-            while (wsStart > match.index && /\s/u.test(text[wsStart - 1]!)) {
-                wsStart--;
-            }
-            if (wsStart < objectStart) {
-                directionCoreY.lastIndex = wsStart;
-                const dirMatch = directionCoreY.exec(text);
-                if (dirMatch !== null) {
-                    const trimmed = trimToValidDirectionEnd(dirMatch, text, isValidEnd);
-                    if (trimmed !== null) {
-                        const newEnd = trimmed.index + trimmed[0].length;
-                        match[0] = text.slice(match.index, newEnd);
-                        const nextGroups = { ...match.groups, ...trimmed.groups };
-                        delete nextGroups.object;
-                        match.groups = nextGroups;
-                        if (match.indices !== undefined) {
-                            match.indices[0] = [match.index, newEnd];
-                            const nextIndices = { ...match.indices.groups, ...trimmed.indices?.groups };
-                            delete nextIndices.object;
-                            match.indices.groups = nextIndices;
+                if (objEnd > objSpan[1]) {
+                    directionCoreY.lastIndex = objEnd;
+                    const dirMatch = directionCoreY.exec(text);
+                    if (dirMatch !== null) {
+                        const trimmed = trimToValidDirectionEnd(dirMatch, text, isValidEnd);
+                        if (trimmed !== null) {
+                            return applyExtendedDirection(match, trimmed, text, objectStart, objEnd);
                         }
-                        return match;
+                    }
+                }
+
+                const joinEnd = execAt(MEMBER_JOIN_Y, text, objEnd);
+                if (joinEnd !== null) {
+                    const nextEnds = objectMemberEnds(text, joinEnd);
+                    for (let index = nextEnds.length - 1; index >= 0; index--) {
+                        const nextEnd = nextEnds[index]!;
+                        if (visited[nextEnd] === 0) {
+                            stack.push(nextEnd);
+                        }
                     }
                 }
             }
+        }
+
+        // On patterns with an optional object (e.g. `don't make master\r\nharsher`, `I don't want master\r\ndarker`), retry omitting `object`.
+        if (optionalObject) {
+            return tryOptionalObject(match, text, objectStart, directionCoreY, isValidEnd);
         }
     } finally {
         resetPatterns();
@@ -501,12 +504,16 @@ function createEndCheck(
     };
 }
 
+type DirectionBoundaryMode = 'req' | 'opt' | 'want' | 'without';
+
 /**
  * Groups direction-clause end validation, trailing-list backtracking, and `OBJECT_LIST` extension
- * over the caller's direction-core pattern using memoized linear checks.
+ * over the caller's direction-core pattern (and optional `want`/`without` core tails) using memoized linear checks.
  */
-export function createDirectionBoundary(directionCore?: string) {
+export function createDirectionBoundary(directionCore?: string, tails: { want?: string; without?: string } = {}) {
     const extDirY = directionCore === undefined ? null : new RegExp(String.raw`\s+${directionCore}`, 'dyiu');
+    const extWantY = tails.want === undefined ? null : new RegExp(tails.want, 'dyiu');
+    const extWithoutY = tails.without === undefined ? null : new RegExp(tails.without, 'dyiu');
 
     const makeEndCheck = (text: string) =>
         createEndCheck(createConsequenceChecker(text), createNextDirectionChecker(text), createUnmeasuredMatcher(text));
@@ -515,23 +522,28 @@ export function createDirectionBoundary(directionCore?: string) {
         match: RegExpExecArray,
         text: string,
         isEnd: (masked: string, end: number) => boolean,
-        optionalObject: boolean
+        mode: DirectionBoundaryMode
     ): RegExpExecArray | null => {
         const direct = trimToValidDirectionEnd(match, text, isEnd);
-        if (direct !== null || extDirY === null) {
+        const coreY = mode === 'without' ? extWithoutY : mode === 'want' ? extWantY : extDirY;
+        if (direct !== null || coreY === null) {
             return direct;
         }
-        return extendObjectForOpeningMove(match, text, extDirY, isEnd, optionalObject);
+        return extendObjectForOpeningMove(match, text, coreY, isEnd, mode === 'opt' || mode === 'want');
     };
 
     return {
-        trim: (match: RegExpExecArray, text: string, optionalObject = false) =>
-            trimWith(match, text, makeEndCheck(text), optionalObject),
-        trimAll: (matches: readonly RegExpExecArray[], text: string, optionalObject = false): RegExpExecArray[] => {
+        trim: (match: RegExpExecArray, text: string, mode: DirectionBoundaryMode = 'req') =>
+            trimWith(match, text, makeEndCheck(text), mode),
+        trimAll: (
+            matches: readonly RegExpExecArray[],
+            text: string,
+            mode: DirectionBoundaryMode = 'req'
+        ): RegExpExecArray[] => {
             const isEnd = makeEndCheck(text);
             const valid: RegExpExecArray[] = [];
             for (const match of matches) {
-                const trimmed = trimWith(match, text, isEnd, optionalObject);
+                const trimmed = trimWith(match, text, isEnd, mode);
                 if (trimmed !== null) {
                     valid.push(trimmed);
                 }

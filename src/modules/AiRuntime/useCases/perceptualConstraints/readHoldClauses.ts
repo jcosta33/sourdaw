@@ -147,7 +147,9 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
  */
 const DIRECTION_CORE = String.raw`${DIRECTION_LEAD}(?:${DIRECTION_LIST}|${UNMEASURED_OPENING_MOVE})`;
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_CORE}${DIRECTION_CLAUSE_END}`;
-const directionBoundary = createDirectionBoundary(DIRECTION_CORE);
+const WANT_TAIL = String.raw`(?:\s+${TO})?${STRESSED}\s+${DIRECTION_CORE}`;
+const WITHOUT_TAIL = String.raw`${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CORE}`;
+const directionBoundary = createDirectionBoundary(DIRECTION_CORE, { want: WANT_TAIL, without: WITHOUT_TAIL });
 const matchModalHoldClauses = createModalHoldMatcher(DIRECTION_CLAUSE, directionBoundary.trim);
 /**
  * A later object under the same negation, joined as every list is: "don't make the mix louder, and the
@@ -198,17 +200,20 @@ const NOUN_CONTINUATION = new RegExp(
     'dyiu'
 );
 
+type DirMode = 'req' | 'opt' | 'want' | 'without';
 type HoldPattern = ({ pattern: RegExp } | { match: (masked: string) => RegExpExecArray[] }) & {
     continuations: readonly RegExp[];
-    directionEnd?: 'req' | 'opt';
+    directionEnd?: DirMode;
 };
-const holdPattern = (source: string, continuations: readonly RegExp[], directionEnd?: 'req' | 'opt'): HoldPattern => ({
-    pattern: new RegExp(source, 'dgiu'),
-    continuations,
+const holdPattern = (s: string, c: readonly RegExp[], directionEnd?: DirMode): HoldPattern => ({
+    pattern: new RegExp(s, 'dgiu'),
+    continuations: c,
     directionEnd,
 });
 const optDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'opt');
 const reqDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'req');
+const wantDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'want');
+const withoutDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'without');
 
 /** What may follow a move named through a comparative or a causing verb: an object with its own move, or one that takes this move. */
 const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
@@ -232,8 +237,8 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         DIRECTION_CONTINUATIONS
     ),
     // "I don't want it louder", "I don't want the drums to get louder", "I wouldn't want the drums to ever get louder"
-    optDir(
-        String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?(?:\s+${TO})?${STRESSED}\s+${DIRECTION_CLAUSE}`,
+    wantDir(
+        String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?${WANT_TAIL}${DIRECTION_CLAUSE_END}`,
         DIRECTION_CONTINUATIONS
     ),
     // "I don't want to make the drums wider", "I don't want you to make it louder", "I don't wanna make it louder"
@@ -265,8 +270,8 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
     // subject of the move it rules out
-    reqDir(
-        String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`,
+    withoutDir(
+        String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${WITHOUT_TAIL}${DIRECTION_CLAUSE_END}`,
         DIRECTION_CONTINUATIONS
     ),
     // "add some warmth so it doesn't sound louder": a purpose's "doesn't" or "don't" bounds, even through a linking verb
@@ -538,12 +543,7 @@ function readHoldMatch(matches: readonly RegExpExecArray[], masked: string, prom
     const start = first?.index ?? 0;
     const end = last === undefined ? start : last.index + last[0].length;
     const clause = prompt.slice(start, end).trim();
-    const lead: PartLead = {
-        verb: first === undefined ? undefined : verbOf(first),
-        head: first?.groups?.verb,
-        prompt,
-        clause,
-    };
+    const lead = { verb: first === undefined ? undefined : verbOf(first), head: first?.groups?.verb, prompt, clause };
     const parts: HoldPart[] = [];
     for (const match of matches) {
         const inherited = parts.at(-1);
@@ -580,15 +580,16 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     if (!HOLD_WORD.test(masked)) {
         return [];
     }
-    const readable = HOLD_PATTERNS.flatMap((entry) => {
-        const found = 'match' in entry ? entry.match(masked) : matchesOf(entry.pattern, masked);
-        return (
-            entry.directionEnd ? directionBoundary.trimAll(found, masked, entry.directionEnd === 'opt') : found
-        ).map((match) => readHoldMatch(withContinuations(match, entry.continuations, masked), masked, prompt));
-    });
+    const read = (found: RegExpExecArray[], entry: HoldPattern) =>
+        (entry.directionEnd ? directionBoundary.trimAll(found, masked, entry.directionEnd) : found).map((match) =>
+            readHoldMatch(withContinuations(match, entry.continuations, masked), masked, prompt)
+        );
+    const readable = HOLD_PATTERNS.flatMap((entry) =>
+        read('match' in entry ? entry.match(masked) : matchesOf(entry.pattern, masked), entry)
+    );
     const unreadable = directionBoundary
         .trimAll(matchesOf(UNREADABLE_DIRECTION, masked), masked)
-        .map((match) => readUnreadableDirection(match, masked, prompt));
+        .map((m) => readUnreadableDirection(m, masked, prompt));
     // No readable clause opens or ends inside a fallback object, so the two overlap only by sharing a
     // start, where the stable sort keeps the readable clause, which comes first.
     const clauses = readable.concat(unreadable).toSorted((left, right) => left.start - right.start);
