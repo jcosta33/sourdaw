@@ -339,7 +339,6 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
             throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
         },
         undefined,
-        undefined,
         captureBytes
     );
     return { ...port, primaryRoot: () => root, liveReviewMergeBase: () => base, generalReviewPolicy: () => false };

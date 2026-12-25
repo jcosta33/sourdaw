@@ -69,7 +69,11 @@ import {
     publishedFindings,
     publishedReviewId,
 } from '../reviewDossierViews.ts';
-import { assembleGeneralReviewDossier, parseNativeReviewDossier } from '../reviewGeneralDossier.ts';
+import {
+    assembleGeneralReviewDossier,
+    parseNativeReviewDossier,
+    serializeGeneralReviewDossier,
+} from '../reviewGeneralDossier.ts';
 import {
     PLANLESS_REVIEW_BUNDLE_CUTOVER,
     recordedPublicationReplay,
@@ -380,7 +384,7 @@ async function runFailingReviewPublication(root: string, number: number, head: s
         serializeMutation: withPullRequestReviewPublicationMutationLock,
         authenticateReviewer: async () => ({ minted: { actorNodeId: REVIEWER_BOT_NODE_ID }, session }),
         repositoryName: () => 'jcosta33/sourdaw',
-        reviewPort: (portSession, primaryRoot, markRemoteMutationAttempt, markDefinitiveNoMutationHttpStatus) => ({
+        reviewPort: (portSession, primaryRoot, markRemoteMutationAttempt) => ({
             ...shellPort(
                 portSession,
                 primaryRoot,
@@ -441,8 +445,7 @@ async function runFailingReviewPublication(root: string, number: number, head: s
                     }
                     throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
                 },
-                markRemoteMutationAttempt,
-                markDefinitiveNoMutationHttpStatus
+                markRemoteMutationAttempt
             ),
             generalReviewPolicy: () => false,
         }),
@@ -641,7 +644,6 @@ describe('review publish', () => {
                 ownerOid: 'owner',
                 journalReviewPublication: journal,
                 markRemoteMutationAttempt: vi.fn(),
-                markDefinitiveNoMutationHttpStatus: vi.fn(),
                 registerSuccessfulCompletion: vi.fn(),
             })
         ).toThrow(/has 2 unresolved review thread\(s\); an approval cannot authorize delivery/u);
@@ -671,7 +673,6 @@ describe('review publish', () => {
                 ownerOid: 'owner',
                 journalReviewPublication: journal,
                 markRemoteMutationAttempt: vi.fn(),
-                markDefinitiveNoMutationHttpStatus: vi.fn(),
                 registerSuccessfulCompletion: vi.fn(),
             })
         ).toThrow(`${field} contains a GitHub token; refusing to publish it`);
@@ -706,7 +707,6 @@ describe('review publish', () => {
                         ownerOid: 'owner',
                         journalReviewPublication: journal,
                         markRemoteMutationAttempt: vi.fn(),
-                        markDefinitiveNoMutationHttpStatus: vi.fn(),
                         registerSuccessfulCompletion: vi.fn(),
                     }
                 )
@@ -791,7 +791,6 @@ describe('review publish', () => {
                 ownerOid: 'owner',
                 journalReviewPublication: journal,
                 markRemoteMutationAttempt: vi.fn(),
-                markDefinitiveNoMutationHttpStatus: vi.fn(),
                 registerSuccessfulCompletion: vi.fn(),
             };
             expect(() => publishReview(42, fixture.port, boundary)).toThrow(/format/);
@@ -828,7 +827,6 @@ describe('review publish', () => {
                     ownerOid: 'owner',
                     journalReviewPublication: journal,
                     markRemoteMutationAttempt: vi.fn(),
-                    markDefinitiveNoMutationHttpStatus: vi.fn(),
                     registerSuccessfulCompletion: vi.fn(),
                 };
                 const body = approvalBody(document.body);
@@ -912,7 +910,6 @@ describe('review publish', () => {
             ownerOid: 'owner',
             journalReviewPublication: journal,
             markRemoteMutationAttempt: vi.fn(),
-            markDefinitiveNoMutationHttpStatus: vi.fn(),
             registerSuccessfulCompletion: vi.fn(),
         };
         expect(() => publishReview(42, port, boundary)).toThrow(/evidence/);
@@ -940,7 +937,6 @@ describe('review publish', () => {
             ownerOid: 'owner',
             journalReviewPublication: journal,
             markRemoteMutationAttempt: vi.fn(),
-            markDefinitiveNoMutationHttpStatus: vi.fn(),
             registerSuccessfulCompletion: vi.fn(),
         });
         expect(posted.review?.body).toBe(approvalBody());
@@ -986,7 +982,6 @@ describe('review publish', () => {
                     ownerOid: 'owner',
                     journalReviewPublication: journal,
                     markRemoteMutationAttempt: vi.fn(),
-                    markDefinitiveNoMutationHttpStatus: vi.fn(),
                     registerSuccessfulCompletion: vi.fn(),
                 }
             )
@@ -1120,7 +1115,6 @@ describe('review publish', () => {
                     return await operation({
                         ownerOid: 'f'.repeat(40),
                         markRemoteMutationAttempt: () => calls.push('attempt'),
-                        markDefinitiveNoMutationHttpStatus: () => undefined,
                         journalReviewPublication: () => calls.push('journal'),
                         registerSuccessfulCompletion: () => undefined,
                     });
@@ -1245,7 +1239,6 @@ describe('review publish', () => {
                         ownerOid: 'f'.repeat(40),
                         journalReviewPublication: () => calls.push('journal'),
                         markRemoteMutationAttempt: () => calls.push('attempt'),
-                        markDefinitiveNoMutationHttpStatus: () => undefined,
                         registerSuccessfulCompletion: () => undefined,
                     }),
                 authenticateReviewer: async () => ({
@@ -1466,7 +1459,6 @@ describe('review publish', () => {
                 operation({
                     ownerOid: 'f'.repeat(40),
                     markRemoteMutationAttempt: () => undefined,
-                    markDefinitiveNoMutationHttpStatus: () => undefined,
                     journalReviewPublication: () => undefined,
                     registerSuccessfulCompletion: () => undefined,
                 }),
@@ -2699,7 +2691,12 @@ describe('shellPort postReview state verification', () => {
         }
     });
 
-    it('journals the definitive no-mutation status when the review POST fails with HTTP 422', () => {
+    it.each([
+        'gh: Validation Failed (HTTP 422): review could not be created',
+        'gh: Conflict (HTTP 409)',
+        'gh: Internal Server Error (HTTP 500)',
+        'socket hang up',
+    ])('marks remote-mutation-attempted and rethrows when the review POST fails with %s', (failure) => {
         const capture = (command: string, args: string[]): string => {
             if (command === 'git' && args.includes('--show-object-format')) {
                 return 'sha1';
@@ -2711,58 +2708,18 @@ describe('shellPort postReview state verification', () => {
                 return `${process.cwd()}/.git`;
             }
             if (command === 'gh' && args[0] === 'api') {
-                throw new Error('gh: Validation Failed (HTTP 422): review could not be created');
+                throw new Error(failure);
             }
             throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
         };
-        const attestations: number[] = [];
-        const port = shellPort(
-            session,
-            process.cwd(),
-            capture,
-            () => undefined,
-            (status) => attestations.push(status)
-        );
+        const events: string[] = [];
+        const port = shellPort(session, process.cwd(), capture, () => events.push('attempt'));
 
         expect(() =>
             port.postReview({ number: 42, commitId: 'sha', event: 'APPROVE', body: 'no', comments: [] })
-        ).toThrow('gh: Validation Failed (HTTP 422)');
-        expect(attestations).toEqual([422]);
+        ).toThrow(failure);
+        expect(events).toEqual(['attempt']);
     });
-
-    it.each(['gh: Conflict (HTTP 409)', 'gh: Internal Server Error (HTTP 500)', 'socket hang up'])(
-        'does not journal a no-mutation status when the review POST fails with %s',
-        (failure) => {
-            const capture = (command: string, args: string[]): string => {
-                if (command === 'git' && args.includes('--show-object-format')) {
-                    return 'sha1';
-                }
-                if (command === 'git' && args.includes('for-each-ref')) {
-                    return '';
-                }
-                if (command === 'git' && args[0] === 'rev-parse') {
-                    return `${process.cwd()}/.git`;
-                }
-                if (command === 'gh' && args[0] === 'api') {
-                    throw new Error(failure);
-                }
-                throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
-            };
-            const attestations: number[] = [];
-            const port = shellPort(
-                session,
-                process.cwd(),
-                capture,
-                () => undefined,
-                (status) => attestations.push(status)
-            );
-
-            expect(() =>
-                port.postReview({ number: 42, commitId: 'sha', event: 'APPROVE', body: 'no', comments: [] })
-            ).toThrow(failure);
-            expect(attestations).toEqual([]);
-        }
-    );
 
     it('posts successfully when APPROVE is recorded as APPROVED', () => {
         const capture = fakeCapture({
@@ -2970,7 +2927,7 @@ describe('shellPort postReview state verification', () => {
         }
     });
 
-    it('releases a journaled HTTP 422 owner after two definitive empty remote reads, then replays its receipt', async () => {
+    it('treats HTTP 422 from the review POST as indeterminate and requires --attest-absent for absent release', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-publication-422-recovery-'));
         const number = 3344;
         const head = 'a'.repeat(40);
@@ -2980,34 +2937,58 @@ describe('shellPort postReview state verification', () => {
             await runFailingReviewPublication(root, number, head, 'gh: Validation Failed (HTTP 422)');
             const retainedOid = readPullRequestMutationLockOid(root, pullRequestMutationLockRef(number), number);
             expect(retainedOid).toMatch(/^[0-9a-f]{40}$/);
-            expect(readPullRequestMutationLockOwner(root, retainedOid!, number)).toMatchObject({
-                mutation: { phase: 'remote-mutation-attempted', epoch: 2, definitiveNoMutationHttpStatus: 422 },
-            });
+            const retained = readPullRequestMutationLockOwner(root, retainedOid!, number);
+            if (retained.version !== 3) {
+                throw new Error('retained owner is not a journaled publication owner');
+            }
+            expect(retained.mutation).toEqual({ phase: 'remote-mutation-attempted', epoch: 1 });
+            expect(retained.mutation).not.toHaveProperty('definitiveNoMutationHttpStatus');
 
-            let inspections = 0;
+            let refusedInspections = 0;
             await expect(
                 runRecoverPublishReviewLockCli(
                     [String(number), '--owner', retainedOid!],
                     recoveryDependencies(root, (expectedHead) => {
-                        inspections += 1;
+                        refusedInspections += 1;
+                        return { state: 'OPEN', head: expectedHead, reviews: [] };
+                    })
+                )
+            ).rejects.toThrow(/attempted a remote mutation without landed evidence/);
+            expect(refusedInspections).toBe(2);
+            const adoptedOid = readPullRequestMutationLockOid(root, pullRequestMutationLockRef(number), number);
+            expect(adoptedOid).toMatch(/^[0-9a-f]{40}$/);
+            expect(adoptedOid).not.toBe(retainedOid);
+            const adopted = readPullRequestMutationLockOwner(root, adoptedOid!, number);
+            if (adopted.version !== 3) {
+                throw new Error('adopted owner is not a journaled publication owner');
+            }
+            expect(adopted.mutation).toEqual({ phase: 'remote-mutation-attempted', epoch: 2 });
+
+            let attestedInspections = 0;
+            await expect(
+                runRecoverPublishReviewLockCli(
+                    [String(number), '--owner', adoptedOid!, '--attest-absent'],
+                    recoveryDependencies(root, (expectedHead) => {
+                        attestedInspections += 1;
                         return { state: 'OPEN', head: expectedHead, reviews: [] };
                     })
                 )
             ).resolves.toBe(0);
-            expect(inspections).toBe(2);
+            expect(attestedInspections).toBe(2);
             expect(readPullRequestMutationLockOid(root, pullRequestMutationLockRef(number), number)).toBeUndefined();
-            expect(readPullRequestMutationLockReceipt(root, number, retainedOid!)).toMatchObject({
-                version: 2,
+            expect(readPullRequestMutationLockReceipt(root, number, adoptedOid!)).toMatchObject({
+                version: 3,
                 operation: 'review-publication-recovery',
                 number,
-                ownerOid: retainedOid,
+                ownerOid: adoptedOid,
                 head,
                 outcome: 'absent',
+                absentAttestation: OPERATOR_ABSENT_ATTESTATION,
             });
 
             let authenticated = false;
             await expect(
-                runRecoverPublishReviewLockCli([String(number), '--owner', retainedOid!], {
+                runRecoverPublishReviewLockCli([String(number), '--owner', adoptedOid!], {
                     ...recoveryDependencies(root, () => {
                         throw new Error('replay must not inspect');
                     }),
@@ -3023,6 +3004,370 @@ describe('shellPort postReview state verification', () => {
             removeTemporaryDirectory(root);
         }
     });
+
+    it.each(['general-v1 APPROVE', 'general-v1 REQUEST_CHANGES with comments', 'legacy risk-plan-v1 APPROVE'] as const)(
+        'binds an exact landed review after HTTP 422 and replays it without a duplicate POST (%s)',
+        async (scenario) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-review-publication-422-landed-'));
+            const number = 4728;
+            const head = 'a'.repeat(40);
+            const base = 'b'.repeat(40);
+            const reviewId = 777;
+            const commentId = 888;
+            const restorePs = writeTrustedPsFixture(root);
+            const isGeneral = scenario !== 'legacy risk-plan-v1 APPROVE';
+            const isChanges = scenario === 'general-v1 REQUEST_CHANGES with comments';
+            const targetDiff = [
+                'diff --git a/scripts/target.ts b/scripts/target.ts',
+                'index 1111111..2222222 100644',
+                '--- a/scripts/target.ts',
+                '+++ b/scripts/target.ts',
+                '@@ -2,3 +2,4 @@',
+                ' context2',
+                ' context3',
+                ' context4',
+                '+added',
+                '',
+            ].join('\n');
+            const comment = {
+                path: 'scripts/target.ts',
+                line: 5,
+                side: 'RIGHT' as const,
+                defect: 'wrong base',
+                consequence: 'review misses a change',
+                done: 'bind the base',
+            };
+            let reviewDocumentJson: Record<string, unknown>;
+            if (isChanges) {
+                reviewDocumentJson = {
+                    event: 'REQUEST_CHANGES',
+                    body: 'One blocking finding.',
+                    comments: [comment],
+                };
+            } else {
+                reviewDocumentJson = {
+                    format: 'compact-v1',
+                    event: 'APPROVE',
+                    body: 'Attacked; held.',
+                    comments: [],
+                    evidence: approvalEvidence(head),
+                };
+                if (!isGeneral) {
+                    reviewDocumentJson.reviewerModel = 'claude-sonnet-4.5';
+                    reviewDocumentJson.draws = [
+                        {
+                            stance: 'correctness',
+                            reviewerModel: 'gpt-6-luna',
+                            tier: 'standard',
+                            outcome: 'clean',
+                        },
+                        {
+                            stance: 'module-boundaries',
+                            reviewerModel: 'gpt-6-luna',
+                            tier: 'standard',
+                            outcome: 'clean',
+                        },
+                        {
+                            stance: 'test-validity',
+                            reviewerModel: 'gpt-6-luna',
+                            tier: 'standard',
+                            outcome: 'clean',
+                        },
+                    ];
+                }
+            }
+            const parsedDocument = parseReviewDocument(reviewDocumentJson);
+            const renderedBody = renderReviewDocumentBody(parsedDocument);
+            const remoteReviews: Array<Record<string, unknown>> = [];
+            const remoteComments: Array<Record<string, unknown>> = [];
+            let postAttempts = 0;
+            const logged: string[] = [];
+
+            const gh = (args: string[], input?: string): string => {
+                if (args[0] === 'pr' && args[1] === 'view') {
+                    return JSON.stringify({
+                        number,
+                        state: 'OPEN',
+                        createdAt: PRE_RISK_PLAN_CREATED_AT,
+                        headRefOid: head,
+                        headRefName: 'agent/fix-4728',
+                        baseRefName: 'main',
+                        baseRefOid: base,
+                        labels: [],
+                    });
+                }
+                if (args[0] === 'api' && args[1] === 'graphql') {
+                    return JSON.stringify({
+                        data: {
+                            repository: {
+                                pullRequest: {
+                                    id: 'PR_kwDOfixture',
+                                    headRefOid: head,
+                                    reviews: {
+                                        nodes: remoteReviews.map((review) => ({
+                                            id: `PRR_${String(review.id)}`,
+                                            databaseId: review.id,
+                                            state: review.state,
+                                            submittedAt: '2026-10-06T19:46:57Z',
+                                            author: {
+                                                login: 'reviewer[bot]',
+                                                __typename: 'Bot',
+                                                id: REVIEWER_BOT_NODE_ID,
+                                            },
+                                            commit: { oid: review.commit_id },
+                                        })),
+                                        pageInfo: { hasPreviousPage: false, startCursor: null },
+                                    },
+                                    reviewThreads: {
+                                        nodes: [],
+                                        pageInfo: { hasNextPage: false, endCursor: null },
+                                    },
+                                },
+                            },
+                        },
+                    });
+                }
+                if (args[0] === 'api' && args.includes('--method') && args.includes('POST')) {
+                    postAttempts += 1;
+                    const parsedPayload: unknown = JSON.parse(input ?? '{}');
+                    if (
+                        typeof parsedPayload !== 'object' ||
+                        parsedPayload === null ||
+                        typeof (parsedPayload as { commit_id?: unknown }).commit_id !== 'string' ||
+                        ((parsedPayload as { event?: unknown }).event !== 'APPROVE' &&
+                            (parsedPayload as { event?: unknown }).event !== 'REQUEST_CHANGES') ||
+                        typeof (parsedPayload as { body?: unknown }).body !== 'string' ||
+                        !Array.isArray((parsedPayload as { comments?: unknown }).comments)
+                    ) {
+                        throw new Error('unexpected POST review payload in test');
+                    }
+                    const payload = parsedPayload as {
+                        commit_id: string;
+                        event: 'APPROVE' | 'REQUEST_CHANGES';
+                        body: string;
+                        comments: Array<{ path: string; line: number; side: 'LEFT' | 'RIGHT'; body: string }>;
+                    };
+                    remoteReviews.push({
+                        id: reviewId,
+                        state: payload.event === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED',
+                        body: payload.body,
+                        commit_id: payload.commit_id,
+                        user: { node_id: REVIEWER_BOT_NODE_ID, login: 'reviewer[bot]', type: 'Bot' },
+                    });
+                    for (const [index, entry] of payload.comments.entries()) {
+                        remoteComments.push({
+                            id: commentId + index,
+                            pull_request_review_id: reviewId,
+                            path: entry.path,
+                            line: entry.line,
+                            side: entry.side,
+                            original_line: entry.line,
+                            original_side: entry.side,
+                            commit_id: payload.commit_id,
+                            original_commit_id: payload.commit_id,
+                            in_reply_to_id: null,
+                            user: { node_id: REVIEWER_BOT_NODE_ID },
+                            body: entry.body,
+                        });
+                    }
+                    throw new Error('gh: Validation Failed (HTTP 422): review persisted after validation error');
+                }
+                const endpoint = args.at(-1) ?? '';
+                if (endpoint.endsWith(`/pulls/${number}/reviews?per_page=100`)) {
+                    return JSON.stringify([remoteReviews]);
+                }
+                if (endpoint.endsWith(`/pulls/${number}/comments?per_page=100`)) {
+                    return JSON.stringify([remoteComments]);
+                }
+                if (endpoint.endsWith(`/pulls/${number}/reviews/${reviewId}/comments?per_page=100`)) {
+                    return JSON.stringify(remoteComments.filter((entry) => entry.pull_request_review_id === reviewId));
+                }
+                if (endpoint.endsWith(`/pulls/${number}/reviews/${reviewId}`)) {
+                    const found = remoteReviews.find((entry) => entry.id === reviewId);
+                    if (found === undefined) {
+                        throw new Error('gh: Not Found (HTTP 404)');
+                    }
+                    return JSON.stringify(found);
+                }
+                throw new Error(`unexpected gh call in test: ${args.join(' ')}`);
+            };
+
+            const makePort = (
+                portSession: GhSession,
+                primaryRoot: string,
+                markRemoteMutationAttempt: () => void = () => undefined
+            ): PublishReviewPort => ({
+                ...shellPort(
+                    portSession,
+                    primaryRoot,
+                    (command, args, options) => {
+                        if (command === 'git' && args.includes('--show-object-format')) {
+                            return 'sha1';
+                        }
+                        if (command === 'git' && args.includes('for-each-ref')) {
+                            return '';
+                        }
+                        if (command === 'git' && args[0] === 'rev-parse') {
+                            return join(root, '.git');
+                        }
+                        if (command === 'git' && args.includes('fetch')) {
+                            return '';
+                        }
+                        if (command === 'git' && args[0] === 'merge-base') {
+                            return base;
+                        }
+                        if (command === 'gh') {
+                            return gh(args, options?.input);
+                        }
+                        throw new Error(`unexpected command in test: ${command} ${args.join(' ')}`);
+                    },
+                    markRemoteMutationAttempt
+                ),
+                primaryRoot: () => root,
+                assertApprovalContext: () => ({ pr: number, baseRefName: 'main', baseSha: base, headSha: head }),
+                liveReviewMergeBase: () => base,
+                liveReviewBaseRefName: () => 'main',
+                generalReviewPolicy: () => isGeneral,
+                liveReviewComparison: () => ({
+                    mergeBase: base,
+                    patch: targetDiff,
+                    numstat: numstatFromPatch(targetDiff),
+                }),
+                log: (message) => logged.push(message),
+            });
+
+            const bundle = join(root, '.agents', 'review-bundles', `${number}-${head}`);
+            const publishSession: GhSession = {
+                configDir: mkdtempSync(join(tmpdir(), 'sourdaw-reviewer-')),
+                env: { GH_TOKEN: FIXTURE_TOKEN },
+                dispose: () => undefined,
+            };
+            const publishDeps: PublishReviewCoordinatorDependencies = {
+                primaryRoot: () => root,
+                serializeMutation: withPullRequestReviewPublicationMutationLock,
+                authenticateReviewer: async () => ({
+                    minted: { actorNodeId: REVIEWER_BOT_NODE_ID },
+                    session: publishSession,
+                }),
+                repositoryName: () => 'jcosta33/sourdaw',
+                reviewPort: makePort,
+                publish: publishPreparedReview,
+            };
+
+            try {
+                runGit(root, ['init']);
+                mkdirSync(bundle, { recursive: true });
+                writeFileSync(join(bundle, 'diff.patch'), targetDiff);
+                let manifest: Record<string, unknown>;
+                if (isGeneral) {
+                    manifest = {
+                        pr: number,
+                        baseRefName: 'main',
+                        baseSha: base,
+                        headSha: head,
+                        reviewPolicy: 'general-v1',
+                        generated: ['manifest.json', 'diff.patch', 'review-size.json', 'pr.md', 'contracts/AGENTS.md'],
+                    };
+                } else {
+                    manifest = {
+                        pr: number,
+                        baseRefName: 'main',
+                        baseSha: base,
+                        headSha: head,
+                        generated: ['manifest.json', 'diff.patch', 'risk-plan.json'],
+                    };
+                }
+                writeFileSync(join(bundle, 'manifest.json'), JSON.stringify(manifest));
+                if (!isGeneral) {
+                    writeFileSync(
+                        join(bundle, 'risk-plan.json'),
+                        JSON.stringify({
+                            format: 'risk-plan-v1',
+                            pr: number,
+                            headSha: head,
+                            baseSha: base,
+                            riskClasses: ['small-tooling'],
+                            requiredStances: ['correctness', 'module-boundaries', 'test-validity'],
+                            triggers: ['small-tooling:handwritten-lines<=200:outside-src'],
+                        })
+                    );
+                }
+                writeFileSync(join(bundle, 'review.json'), JSON.stringify(reviewDocumentJson));
+
+                await expect(coordinatePublishReview(number, publishDeps)).rejects.toThrow(
+                    new RegExp(
+                        `HTTP 422.*retained exact review-publication owner: pnpm review:publish:recover ${number} --owner [0-9a-f]{40}`
+                    )
+                );
+                expect(postAttempts).toBe(1);
+                const retainedOid = readPullRequestMutationLockOid(root, pullRequestMutationLockRef(number), number);
+                expect(retainedOid).toMatch(/^[0-9a-f]{40}$/);
+                const retainedOwner = readPullRequestMutationLockOwner(root, retainedOid!, number);
+                if (retainedOwner.version !== 3) {
+                    throw new Error('retained owner is not a journaled publication owner');
+                }
+                expect(retainedOwner.mutation).toEqual({ phase: 'remote-mutation-attempted', epoch: 1 });
+                expect(retainedOwner.mutation).not.toHaveProperty('definitiveNoMutationHttpStatus');
+
+                await expect(
+                    runRecoverPublishReviewLockCli([String(number), '--owner', retainedOid!], {
+                        primaryRoot: () => root,
+                        authenticateReviewer: async () => ({
+                            minted: { actorNodeId: REVIEWER_BOT_NODE_ID },
+                            session: publishSession,
+                        }),
+                        repositoryName: () => 'jcosta33/sourdaw',
+                        inspect: (inspectedNumber, expectedActorNodeId, expectedHead) =>
+                            inspectReviewPublicationRemote(inspectedNumber, expectedActorNodeId, expectedHead, gh),
+                        publicationPort: (portSession, primaryRoot) => makePort(portSession, primaryRoot),
+                        isOwnerLive: () => false,
+                    })
+                ).resolves.toBe(0);
+
+                expect(
+                    readPullRequestMutationLockOid(root, pullRequestMutationLockRef(number), number)
+                ).toBeUndefined();
+                expect(readPullRequestMutationLockReceipt(root, number, retainedOid!)).toMatchObject({
+                    version: 2,
+                    operation: 'review-publication-recovery',
+                    number,
+                    ownerOid: retainedOid,
+                    head,
+                    outcome: 'landed',
+                });
+
+                const dossier = parseNativeReviewDossier(
+                    JSON.parse(readFileSync(join(bundle, 'dossier.json'), 'utf8'))
+                );
+                expect(dossier.format).toBe(isGeneral ? 'dossier-v2' : 'dossier-v1');
+                expect(dossier.events).toContainEqual(expect.objectContaining({ kind: 'review-published', reviewId }));
+                let expectedOutcomeEvent: Record<string, unknown>;
+                if (isChanges) {
+                    expectedOutcomeEvent = {
+                        kind: 'finding-published',
+                        findingId: 'comment-0',
+                        reviewId,
+                        commentId,
+                    };
+                } else {
+                    expectedOutcomeEvent = {
+                        kind: 'delivery-authorized',
+                        reviewId,
+                        approvalReviewId: reviewId,
+                    };
+                }
+                expect(dossier.events).toContainEqual(expect.objectContaining(expectedOutcomeEvent));
+                expect(renderedBody.length).toBeGreaterThan(0);
+
+                await expect(coordinatePublishReview(number, publishDeps)).resolves.toBeUndefined();
+                expect(postAttempts).toBe(1);
+                expect(logged).toEqual([String(reviewId)]);
+            } finally {
+                restorePs();
+                removeTemporaryDirectory(root);
+            }
+        }
+    );
 
     it.each(['gh: Conflict (HTTP 409)', 'gh: Internal Server Error (HTTP 500)', 'socket hang up'])(
         'retains a journaled owner whose review POST failed with %s',
@@ -3363,10 +3708,7 @@ describe('shellPort postReview state verification', () => {
         }
     });
 
-    it.each([
-        ['a prepared owner', 'prepared' as const, undefined],
-        ['a journaled HTTP 422 owner', 'remote-mutation-attempted' as const, 422 as const],
-    ])(
+    it.each([['a prepared owner', 'prepared' as const, undefined]])(
         'releases %s with --attest-absent under the journal authorization without recording the attestation',
         async (_label, phase, definitiveNoMutationHttpStatus) => {
             const fixture = createJournaledRecoveryFixture(phase, definitiveNoMutationHttpStatus);
@@ -3414,7 +3756,78 @@ describe('shellPort postReview state verification', () => {
         }
     );
 
-    it('keeps the no-mutation attestation on the adopted owner when recovery is interrupted before the receipt', async () => {
+    it('treats a historical v3 HTTP 422 owner blob as indeterminate and requires --attest-absent for absent release', async () => {
+        const fixture = createJournaledRecoveryFixture('remote-mutation-attempted', 422);
+        try {
+            const parsed = readPullRequestMutationLockOwner(fixture.root, fixture.ownerOid, fixture.number);
+            expect(parsed).toMatchObject({
+                version: 3,
+                mutation: { phase: 'remote-mutation-attempted', epoch: 1, definitiveNoMutationHttpStatus: 422 },
+            });
+
+            let inspections = 0;
+            await expect(
+                runRecoverPublishReviewLockCli(
+                    [String(fixture.number), '--owner', fixture.ownerOid],
+                    recoveryDependencies(fixture.root, (expectedHead) => {
+                        inspections += 1;
+                        return { state: 'OPEN', head: expectedHead, reviews: [] };
+                    })
+                )
+            ).rejects.toThrow(/attempted a remote mutation without landed evidence/);
+            expect(inspections).toBe(2);
+            const adoptedOid = readPullRequestMutationLockOid(
+                fixture.root,
+                pullRequestMutationLockRef(fixture.number),
+                fixture.number
+            );
+            expect(adoptedOid).toMatch(/^[0-9a-f]{40}$/);
+            expect(adoptedOid).not.toBe(fixture.ownerOid);
+            const adopted = readPullRequestMutationLockOwner(fixture.root, adoptedOid!, fixture.number);
+            if (adopted.version !== 3) {
+                throw new Error('adopted owner is not a journaled publication owner');
+            }
+            expect(adopted.mutation).toEqual({ phase: 'remote-mutation-attempted', epoch: 2 });
+            expect(adopted.mutation).not.toHaveProperty('definitiveNoMutationHttpStatus');
+
+            let attestedInspections = 0;
+            await expect(
+                runRecoverPublishReviewLockCli(
+                    [String(fixture.number), '--owner', adoptedOid!, '--attest-absent'],
+                    recoveryDependencies(fixture.root, (expectedHead) => {
+                        attestedInspections += 1;
+                        return { state: 'OPEN', head: expectedHead, reviews: [] };
+                    })
+                )
+            ).resolves.toBe(0);
+            expect(attestedInspections).toBe(2);
+            expect(
+                readPullRequestMutationLockOid(fixture.root, pullRequestMutationLockRef(fixture.number), fixture.number)
+            ).toBeUndefined();
+            expect(readPullRequestMutationLockReceipt(fixture.root, fixture.number, adoptedOid!)).toEqual({
+                version: 3,
+                operation: 'review-publication-recovery',
+                number: fixture.number,
+                ownerOid: adoptedOid,
+                adoptedOwnerOid: expect.stringMatching(/^[0-9a-f]{40}$/),
+                head: fixture.head,
+                payloadDigest: reviewPublicationPayloadDigest(
+                    reviewPublicationPayload({
+                        commitId: fixture.head,
+                        event: 'APPROVE',
+                        body: 'Attacked; held.',
+                        comments: [],
+                    })
+                ),
+                outcome: 'absent',
+                absentAttestation: OPERATOR_ABSENT_ATTESTATION,
+            });
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('drops the historical HTTP 422 marker when adopting an owner during interrupted recovery', async () => {
         const fixture = createJournaledRecoveryFixture('remote-mutation-attempted', 422);
         let inspections = 0;
         try {
@@ -3439,9 +3852,12 @@ describe('shellPort postReview state verification', () => {
             );
             expect(adoptedOid).toMatch(/^[0-9a-f]{40}$/);
             expect(adoptedOid).not.toBe(fixture.ownerOid);
-            expect(readPullRequestMutationLockOwner(fixture.root, adoptedOid!, fixture.number)).toMatchObject({
-                mutation: { phase: 'remote-mutation-attempted', epoch: 2, definitiveNoMutationHttpStatus: 422 },
-            });
+            const adopted = readPullRequestMutationLockOwner(fixture.root, adoptedOid!, fixture.number);
+            if (adopted.version !== 3) {
+                throw new Error('adopted owner is not a journaled publication owner');
+            }
+            expect(adopted.mutation).toEqual({ phase: 'remote-mutation-attempted', epoch: 2 });
+            expect(adopted.mutation).not.toHaveProperty('definitiveNoMutationHttpStatus');
 
             let retries = 0;
             await expect(
@@ -3452,11 +3868,142 @@ describe('shellPort postReview state verification', () => {
                         return { state: 'OPEN', head: expectedHead, reviews: [] };
                     })
                 )
-            ).resolves.toBe(0);
+            ).rejects.toThrow(/attempted a remote mutation without landed evidence/);
             expect(retries).toBe(2);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('binds an exact landed review for a historical v3 HTTP 422 owner blob', async () => {
+        const fixture = createJournaledRecoveryFixture('remote-mutation-attempted', 422);
+        const reviewId = 901;
+        const landedReview: RemotePublishedReview = {
+            id: reviewId,
+            state: 'APPROVED',
+            body: 'Attacked; held.',
+            commitId: fixture.head,
+            actorNodeId: REVIEWER_BOT_NODE_ID,
+            comments: [],
+        };
+        const bundle = join(fixture.root, '.agents', 'review-bundles', `${fixture.number}-${fixture.head}`);
+        const base = 'b'.repeat(40);
+        try {
+            writeFileSync(
+                join(bundle, 'manifest.json'),
+                JSON.stringify({
+                    pr: fixture.number,
+                    baseRefName: 'main',
+                    baseSha: base,
+                    headSha: fixture.head,
+                    reviewPolicy: 'general-v1',
+                    generated: ['manifest.json', 'diff.patch'],
+                })
+            );
+            const evidence = approvalEvidence(fixture.head);
+            writeFileSync(
+                join(bundle, 'review.json'),
+                JSON.stringify({
+                    format: 'compact-v1',
+                    event: 'APPROVE',
+                    body: 'Attacked; held.',
+                    comments: [],
+                    evidence,
+                })
+            );
+            const dossier = assembleGeneralReviewDossier({
+                pr: fixture.number,
+                baseSha: base,
+                headSha: fixture.head,
+                recommendation: 'approve',
+                evidence: evidence.claims,
+                events: [],
+            });
+            writeFileSync(join(bundle, 'dossier.json'), serializeGeneralReviewDossier(dossier));
+            const digest = reviewPublicationPayloadDigest(
+                reviewPublicationPayload({
+                    commitId: fixture.head,
+                    event: 'APPROVE',
+                    body: 'Attacked; held.',
+                    comments: [],
+                }),
+                base
+            );
+            const historicalOid = writePullRequestMutationLockOwner(
+                fixture.root,
+                {
+                    version: 3,
+                    pid: 999_999,
+                    token: '33333333-3333-4333-8333-333333333333',
+                    operation: 'review-publication',
+                    number: fixture.number,
+                    expectedHead: fixture.head,
+                    payloadDigest: digest,
+                    reviewerActorNodeId: REVIEWER_BOT_NODE_ID,
+                    ownerFence: { kind: 'pid', pid: 999_999, startedAt: 'Thu Jan 01 00:00:00 1970' },
+                    mutation: {
+                        phase: 'remote-mutation-attempted',
+                        epoch: 2,
+                        definitiveNoMutationHttpStatus: 422,
+                    },
+                },
+                fixture.number
+            );
+            runGit(fixture.root, ['update-ref', pullRequestMutationLockRef(fixture.number), historicalOid]);
+            const port: PublishReviewPort = {
+                primaryRoot: () => fixture.root,
+                pullRequest: () => ({ state: 'OPEN', head: fixture.head, createdAt: PRE_RISK_PLAN_CREATED_AT }),
+                readReviewJson: (path) => JSON.parse(readFileSync(path, 'utf8')) as unknown,
+                bundleFileExists: (path) => existsSync(path),
+                readBundleDiff: () => '',
+                writeBundleText: (path, contents) => writeFileSync(path, contents),
+                liveReviewMergeBase: () => base,
+                liveReviewBaseRefName: () => 'main',
+                generalReviewPolicy: () => true,
+                postReview: () => {
+                    throw new Error('recovery must not POST');
+                },
+                reviewComments: () => [],
+                remoteReview: (_number, id) => (id === reviewId ? landedReview : undefined),
+                reviewState: () => ({
+                    latestReviewerStateOnHead: 'APPROVED',
+                    latestReviewerReviewDatabaseId: reviewId,
+                    latestReviewerCommitOid: fixture.head,
+                    unresolvedThreads: 0,
+                }),
+                log: () => undefined,
+            };
+
+            await expect(
+                runRecoverPublishReviewLockCli([String(fixture.number), '--owner', historicalOid], {
+                    ...recoveryDependencies(fixture.root, (expectedHead) => ({
+                        state: 'OPEN',
+                        head: expectedHead,
+                        reviews: [landedReview],
+                    })),
+                    publicationPort: () => port,
+                })
+            ).resolves.toBe(0);
             expect(
                 readPullRequestMutationLockOid(fixture.root, pullRequestMutationLockRef(fixture.number), fixture.number)
             ).toBeUndefined();
+            expect(readPullRequestMutationLockReceipt(fixture.root, fixture.number, historicalOid)).toMatchObject({
+                version: 2,
+                operation: 'review-publication-recovery',
+                number: fixture.number,
+                ownerOid: historicalOid,
+                head: fixture.head,
+                outcome: 'landed',
+            });
+            expect(
+                parseNativeReviewDossier(JSON.parse(readFileSync(join(bundle, 'dossier.json'), 'utf8')))
+            ).toMatchObject({
+                format: 'dossier-v2',
+                events: [
+                    { kind: 'review-published', reviewId },
+                    { kind: 'delivery-authorized', reviewId, approvalReviewId: reviewId },
+                ],
+            });
         } finally {
             removeTemporaryDirectory(fixture.root);
         }
@@ -5209,7 +5756,6 @@ describe('orchestrator acceptance', () => {
                     ownerOid: 'f'.repeat(40),
                     journalReviewPublication: journal,
                     markRemoteMutationAttempt: () => undefined,
-                    markDefinitiveNoMutationHttpStatus: () => undefined,
                     registerSuccessfulCompletion: () => undefined,
                 });
             },
@@ -5509,7 +6055,6 @@ describe('fresh reviewer dossier publication', () => {
                 ownerOid: 'f'.repeat(40),
                 journalReviewPublication: journal,
                 markRemoteMutationAttempt: () => undefined,
-                markDefinitiveNoMutationHttpStatus: () => undefined,
                 registerSuccessfulCompletion: () => undefined,
             })
         );
@@ -6067,7 +6612,6 @@ describe('fresh reviewer dossier publication', () => {
                     ownerOid: 'f'.repeat(40),
                     journalReviewPublication: () => undefined,
                     markRemoteMutationAttempt: () => undefined,
-                    markDefinitiveNoMutationHttpStatus: () => undefined,
                     registerSuccessfulCompletion: () => undefined,
                 }),
             publish: publishPreparedAcceptance,
@@ -6284,7 +6828,6 @@ describe('fresh reviewer dossier publication', () => {
                         ownerOid: 'f'.repeat(40),
                         journalReviewPublication: journal,
                         markRemoteMutationAttempt: () => undefined,
-                        markDefinitiveNoMutationHttpStatus: () => undefined,
                         registerSuccessfulCompletion: () => undefined,
                     });
                 },
@@ -7196,7 +7739,6 @@ describe('fresh reviewer dossier publication', () => {
                         ownerOid: 'f'.repeat(40),
                         journalReviewPublication: () => undefined,
                         markRemoteMutationAttempt: () => undefined,
-                        markDefinitiveNoMutationHttpStatus: () => undefined,
                         registerSuccessfulCompletion: () => undefined,
                     }),
             };
@@ -7355,7 +7897,6 @@ describe('fresh reviewer dossier publication', () => {
                             ownerOid: 'f'.repeat(40),
                             journalReviewPublication: () => undefined,
                             markRemoteMutationAttempt: () => undefined,
-                            markDefinitiveNoMutationHttpStatus: () => undefined,
                             registerSuccessfulCompletion: () => undefined,
                         });
                     } finally {
@@ -7632,7 +8173,6 @@ describe('fresh reviewer dossier publication', () => {
                     ownerOid: 'f'.repeat(40),
                     journalReviewPublication: () => undefined,
                     markRemoteMutationAttempt: () => undefined,
-                    markDefinitiveNoMutationHttpStatus: () => undefined,
                     registerSuccessfulCompletion: () => undefined,
                 }),
             authenticateReviewer: async () => ({
