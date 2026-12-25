@@ -243,6 +243,9 @@ function minDistancePointToPath(point: Point, pathPoints: Point[]): number {
 function minDistanceInXRange(pathA: Point[], pathB: Point[], minX: number, maxX: number): number {
     const aInRange = pathA.filter((pt) => pt.x >= minX && pt.x <= maxX);
     const bInRange = pathB.filter((pt) => pt.x >= minX && pt.x <= maxX);
+    if (aInRange.length === 0 || bInRange.length === 0) {
+        throw new Error(`No sampled path points in x range [${minX}, ${maxX}]`);
+    }
     let minDist = Infinity;
     for (const pt of aInRange) {
         const dist = minDistancePointToPath(pt, bInRange);
@@ -621,5 +624,51 @@ describe('RoutingGraph', () => {
         for (const path of allPaths) {
             expectPointsInsideViewBox(samplePathPoints(path.getAttribute('d') ?? ''), viewBox);
         }
+    });
+
+    it('scales bypass exit riser spacing and scopes send label shift by side in a dense graph', () => {
+        mocks.trackState = {
+            tracks: [
+                track({
+                    id: 's0',
+                    name: 'S0',
+                    outputId: 'master',
+                    sends: [send({ busId: 'bus-1', level: 1, preFader: true })],
+                }),
+                track({ id: 's1', name: 'S1', outputId: 'master' }),
+                track({ id: 's2', name: 'S2', outputId: 'master' }),
+                track({ id: 's3', name: 'S3', outputId: 'master' }),
+                track({ id: 's4', name: 'S4', outputId: 'master' }),
+                track({ id: 's5', name: 'S5', outputId: 'master' }),
+                track({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' }),
+                track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+            ],
+            selectedTrackId: null,
+        };
+
+        const { container } = render(<RoutingGraph />);
+        const bus1Rect = getNodeRect('Select Bus 1');
+        const masterRect = getNodeRect('Select Master');
+        const exitMinX = bus1Rect.x + bus1Rect.width;
+        const exitMaxX = masterRect.x - 1;
+
+        const belowExitXs = new Set<string>();
+        for (const name of ['S1', 'S2', 'S3', 'S4', 'S5']) {
+            const sourceRect = getNodeRect(`Select ${name}`);
+            const points = findEdgePoints(container, 'output', sourceRect, masterRect);
+            const riserPoint = points.find((pt, idx) => {
+                if (idx === 0 || pt.x <= exitMinX || pt.x >= exitMaxX) {
+                    return false;
+                }
+                const prev = points[idx - 1];
+                return Math.abs(pt.x - prev.x) < 0.01 && Math.abs(pt.y - prev.y) > 0.1;
+            });
+            expect(riserPoint).toBeDefined();
+            belowExitXs.add(riserPoint?.x.toFixed(2) ?? '');
+        }
+        expect(belowExitXs.size).toBe(5);
+
+        const sendLabel = screen.getByText('100% pre');
+        expect(readNumericAttr(sendLabel, 'x')).toBeLessThanOrEqual(165);
     });
 });

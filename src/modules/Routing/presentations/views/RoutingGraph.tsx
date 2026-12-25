@@ -57,8 +57,6 @@ type RawEdge = {
 type RoutedEdge = {
     key: string;
     variant: EdgeVariant;
-    fromId: string;
-    toId: string;
     from: Point;
     to: Point;
     label?: string;
@@ -226,16 +224,20 @@ function assignBypassLanes(params: {
 
     let prevY =
         side === 'above' ? -BYPASS_BUS_CLEARANCE + BYPASS_LANE_GAP : busBottom + BYPASS_BUS_CLEARANCE - BYPASS_LANE_GAP;
+    const entrySpan = COL_GAP * 0.4 - BYPASS_ENTRY_START;
+    const exitSpan = COL_GAP * 0.4 - BYPASS_EXIT_END;
+    const entryStep = group.length > 1 ? Math.min(BYPASS_X_STEP, entrySpan / (group.length - 1)) : 0;
+    const exitStep = group.length > 1 ? Math.min(BYPASS_X_STEP, exitSpan / (group.length - 1)) : 0;
     for (const [idx, edge] of group.entries()) {
         const fromY = sourceYByKey.get(edge.key) ?? 0;
         const laneY =
             side === 'above' ? Math.min(prevY - BYPASS_LANE_GAP, fromY) : Math.max(prevY + BYPASS_LANE_GAP, fromY);
         prevY = laneY;
         const sourceRight = edge.fromPos.x + NODE_W;
-        const step = (group.length - 1 - idx) * BYPASS_X_STEP;
+        const offsetIndex = group.length - 1 - idx;
         routes.set(edge.key, {
-            xEntry: Math.min(sourceRight + BYPASS_ENTRY_START + step, sourceRight + COL_GAP * 0.4),
-            xExit: Math.max(edge.toPos.x - BYPASS_EXIT_END - step, edge.toPos.x - COL_GAP * 0.4),
+            xEntry: sourceRight + BYPASS_ENTRY_START + offsetIndex * entryStep,
+            xExit: edge.toPos.x - BYPASS_EXIT_END - offsetIndex * exitStep,
             laneY,
         });
     }
@@ -263,15 +265,16 @@ function indexEdgeRelationships(rawEdges: RawEdge[]) {
     return { nodesWithSends, outputBypassSides, outputTargets, sendTargets };
 }
 
-function buildMaxEntryBySourceRight(rawEdges: RawEdge[], bypassByKey: Map<string, BypassRoute>): Map<number, number> {
-    const result = new Map<number, number>();
+function buildMaxEntryBySourceSide(rawEdges: RawEdge[], bypassByKey: Map<string, BypassRoute>): Map<string, number> {
+    const result = new Map<string, number>();
     for (const edge of rawEdges) {
         const route = bypassByKey.get(edge.key);
         if (!route) {
             continue;
         }
         const sr = edge.fromPos.x + NODE_W;
-        result.set(sr, Math.max(result.get(sr) ?? sr, route.xEntry));
+        const key = `${sr}:${edge.side}`;
+        result.set(key, Math.max(result.get(key) ?? sr, route.xEntry));
     }
     return result;
 }
@@ -313,7 +316,7 @@ function routeGraph(params: {
     const allPositions = basePositions.map((pos) => ({ ...pos, y: pos.y + topOffset }));
     const maxNodeBottom = allPositions.reduce((max, pos) => Math.max(max, pos.y + NODE_H), PAD);
     const height = Math.max(maxNodeBottom, belowLanes.length > 0 ? Math.max(...belowLanes) + topOffset : 0) + PAD;
-    const maxEntryBySourceRight = buildMaxEntryBySourceRight(rawEdges, bypassByKey);
+    const maxEntryBySourceSide = buildMaxEntryBySourceSide(rawEdges, bypassByKey);
 
     const edges: RoutedEdge[] = rawEdges.map((edge) => {
         const fromId = edge.fromPos.track.id;
@@ -326,12 +329,10 @@ function routeGraph(params: {
             baseToY += edge.variant === 'output' ? PARALLEL_EDGE_OFFSET : -PARALLEL_EDGE_OFFSET;
         }
         const route = bypassByKey.get(edge.key);
-        const maxEntryX = maxEntryBySourceRight.get(fromX) ?? fromX;
+        const maxEntryX = maxEntryBySourceSide.get(`${fromX}:${edge.side}`) ?? fromX;
         return {
             key: edge.key,
             variant: edge.variant,
-            fromId,
-            toId,
             from: { x: fromX, y: fromY },
             to: { x: edge.toPos.x, y: baseToY + topOffset },
             label: edge.label,
@@ -472,9 +473,6 @@ const ConnectionLine = ({ edge }: { edge: RoutedEdge }): ReactElement => {
                 strokeWidth={edge.highlighted ? 1.5 : 1}
                 strokeDasharray={dashArray}
                 opacity={edge.highlighted ? 1 : 0.5}
-                data-edge-variant={edge.variant}
-                data-edge-from={edge.fromId}
-                data-edge-to={edge.toId}
             />
             {edge.label ? (
                 <text
