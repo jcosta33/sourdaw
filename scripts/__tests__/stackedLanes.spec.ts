@@ -1333,6 +1333,56 @@ describe('ordinary merge stack synchronization', () => {
         expect(() => port.fetchParent('agent/parent', tagSha)).toThrow(/stack parent moved during fetch/);
     });
 
+    it('fetches parent and main without auto-following annotated tags into the shared object store', () => {
+        const f = fixture();
+        const remote = mkdtempSync(join(tmpdir(), 'sourdaw-stack-no-tags-'));
+        roots.push(remote);
+        git(remote, 'clone', '--no-hardlinks', f.root, '.');
+        git(remote, 'checkout', '-b', 'agent/parent', 'origin/agent/parent');
+        writeFileSync(join(remote, 'remote-parent'), 'parent\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote parent');
+        const remoteHead = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'tag', '-a', 'v-parent', '-m', 'annotated parent', remoteHead);
+        const parentTagSha = git(remote, 'rev-parse', 'refs/tags/v-parent');
+
+        git(remote, 'checkout', '-B', 'main', 'origin/main');
+        writeFileSync(join(remote, 'remote-main'), 'main\n');
+        git(remote, 'add', '.');
+        git(remote, 'commit', '-m', 'feat: remote main');
+        const remoteMain = git(remote, 'rev-parse', 'HEAD');
+        git(remote, 'tag', '-a', 'v-main', '-m', 'annotated main', remoteMain);
+        const mainTagSha = git(remote, 'rev-parse', 'refs/tags/v-main');
+
+        expect(spawnSync('git', ['cat-file', '-e', parentTagSha], { cwd: f.root }).status).not.toBe(0);
+        expect(spawnSync('git', ['cat-file', '-e', mainTagSha], { cwd: f.root }).status).not.toBe(0);
+        git(f.root, 'checkout', 'main');
+        const childLane = mkdtempSync(join(tmpdir(), 'sourdaw-stack-child-'));
+        roots.push(childLane);
+        git(f.root, 'worktree', 'add', childLane, 'agent/child');
+        git(f.root, 'worktree', 'lock', '--reason', 'active:sourdaw-author', childLane);
+        const port = syncParentShellPort({
+            lane: childLane,
+            branch: 'agent/child',
+            primaryRoot: f.root,
+            gitPath: 'git',
+            ghPath: 'fixture-gh',
+            localEnv: process.env,
+            session: { configDir: join(f.root, 'session'), env: { GH_TOKEN: 'ghs_fixture' }, dispose: () => undefined },
+            capture: (_command, args, options) => git(options?.cwd ?? f.root, ...args),
+            run: (_command, args, options) => {
+                const local = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                git(options?.cwd ?? childLane, ...local);
+            },
+        });
+
+        port.fetchParent('agent/parent', remoteHead);
+        expect(port.main()).toBe(remoteMain);
+        expect(git(f.root, 'for-each-ref', 'refs/tags')).toBe('');
+        expect(spawnSync('git', ['cat-file', '-e', parentTagSha], { cwd: f.root }).status).not.toBe(0);
+        expect(spawnSync('git', ['cat-file', '-e', mainTagSha], { cwd: f.root }).status).not.toBe(0);
+    });
+
     it('removes inherited squash changes from the final diff and preserves the old child tip', () => {
         const f = fixture();
         git(f.root, 'checkout', 'main');

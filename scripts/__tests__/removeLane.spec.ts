@@ -1955,7 +1955,7 @@ describe('lane-removal fetch race', () => {
                 throw new Error(`unexpected capture: ${args.join(' ')}`);
             },
             run: (_command, args) => {
-                if (args.join(' ') !== 'fetch --prune origin') {
+                if (args.join(' ') !== 'fetch --prune --no-tags origin') {
                     throw new Error(`unexpected run: ${args.join(' ')}`);
                 }
                 if (input.fetchFails) {
@@ -2002,6 +2002,52 @@ describe('lane-removal fetch race', () => {
             local: `${a} refs/remotes/origin/main\n${b} refs/remotes/origin/feature\n${c} refs/remotes/origin/gone`,
         });
         expect(() => port.fetch()).toThrow(failure);
+    });
+
+    it('fetches origin without auto-following an annotated tag on the remote commit', () => {
+        const fixtureRoot = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-remove-no-tags-')));
+        const remote = join(fixtureRoot, 'remote.git');
+        const writer = join(fixtureRoot, 'writer');
+        const local = join(fixtureRoot, 'local');
+        const gitAt = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+        try {
+            gitAt(fixtureRoot, ['init', '--bare', remote]);
+            gitAt(fixtureRoot, ['clone', remote, writer]);
+            gitAt(writer, ['config', 'user.name', 'Fixture']);
+            gitAt(writer, ['config', 'user.email', 'fixture@example.com']);
+            gitAt(writer, ['checkout', '-b', 'main']);
+            writeFileSync(join(writer, 'base.txt'), 'base\n');
+            gitAt(writer, ['add', 'base.txt']);
+            gitAt(writer, ['commit', '-m', 'chore: base']);
+            gitAt(writer, ['push', '-u', 'origin', 'main']);
+            gitAt(fixtureRoot, ['clone', remote, local]);
+
+            writeFileSync(join(writer, 'next.txt'), 'next\n');
+            gitAt(writer, ['add', 'next.txt']);
+            gitAt(writer, ['commit', '-m', 'chore: next']);
+            const nextMain = gitAt(writer, ['rev-parse', 'HEAD']);
+            gitAt(writer, ['tag', '-a', 'v-next', '-m', 'annotated next']);
+            const tagSha = gitAt(writer, ['rev-parse', 'refs/tags/v-next']);
+            gitAt(writer, ['push', 'origin', 'main', 'refs/tags/v-next']);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+
+            const port = shellPort(
+                {
+                    capture: (command, args) => execFileSync(command, args, { cwd: local, encoding: 'utf8' }).trim(),
+                    run: (command, args) => {
+                        execFileSync(command, args, { cwd: local, encoding: 'utf8' });
+                    },
+                },
+                local
+            );
+            port.fetch();
+
+            expect(gitAt(local, ['rev-parse', 'refs/remotes/origin/main'])).toBe(nextMain);
+            expect(gitAt(local, ['for-each-ref', 'refs/tags'])).toBe('');
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        }
     });
 
     it('rethrows when a remote head has no tracking ref', () => {
