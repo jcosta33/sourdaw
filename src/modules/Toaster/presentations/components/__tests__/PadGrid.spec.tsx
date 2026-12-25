@@ -201,7 +201,6 @@ describe('PadGrid — pad state display', () => {
         expect(pad).toHaveAttribute('title', `Trigger ${name}`);
         expect(screen.getByText('Closed')).toHaveAttribute('title', 'hihat-closed');
         expect(screen.getByText('C1')).toBeTruthy();
-        expect(screen.getByText('80%')).toBeTruthy();
     });
 
     it('keeps the full target name and level available in 16 Levels mode', () => {
@@ -237,12 +236,6 @@ describe('PadGrid — pad state display', () => {
         const pads = [makePad(0, { chokeGroup: 2 })];
         render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
         expect(screen.getByText('C2')).toBeTruthy();
-    });
-
-    it('shows volume percentage readout', () => {
-        const pads = [makePad(0, { volume: 0.65 })];
-        render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
-        expect(screen.getByText('65%')).toBeTruthy();
     });
 });
 

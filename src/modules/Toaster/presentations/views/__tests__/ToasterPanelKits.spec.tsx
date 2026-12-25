@@ -132,7 +132,7 @@ describe('Toaster kit list', () => {
         }
         act(() => updateKit(DEVICE_ID, { patterns: [first, { ...first, id: 'B1', name: 'Pattern B1' }] }));
         fireEvent.click(kitsKey());
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Choose pattern' }), { key: 'Enter' });
+        fireEvent.keyDown(screen.getByRole('button', { name: /, choose pattern$/ }), { key: 'Enter' });
 
         pressEscape(screen.getByRole('menuitemradio', { name: 'Pattern B1' }));
 
