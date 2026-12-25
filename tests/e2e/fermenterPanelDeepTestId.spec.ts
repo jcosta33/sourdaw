@@ -362,7 +362,7 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(close).toHaveCount(0);
     });
 
-    test('Fermenter Macro combobox holds a value', async ({ page }) => {
+    test('Fermenter opens with a macro chosen', async ({ page }) => {
         await openFermenter(page);
 
         // The macro rig is always present in the mounted Fermenter panel; assert

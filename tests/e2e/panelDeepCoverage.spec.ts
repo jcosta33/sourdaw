@@ -21,7 +21,7 @@ test.describe('Instrument panels via Browser', () => {
         await launch_new_project(page);
     });
 
-    test('Fermenter card creates a track and opens the panel with the Macro combobox', async ({ page }) => {
+    test('Fermenter card creates a track and opens the panel with a macro chosen', async ({ page }) => {
         await open_browser_instrument({ page, instrument: 'Fermenter' });
 
         // The macro rig is always visible in the Fermenter panel, with a macro chosen.
