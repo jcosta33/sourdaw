@@ -14,6 +14,7 @@ import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePe
 import { branchStore } from '../stores/branchStore';
 
 import { runInBranchTransitionLock } from './crdtBranching/runInBranchTransitionLock';
+import { type AdoptInstalledSnapshotInput } from './crdtPersistenceQueueCoordinator';
 import { haveSameHeads } from './haveSameHeads';
 import { applyLoadedRootOwner } from './reconcileLoadedRootBranch/applyLoadedRootOwner';
 import { decideLoadedRootOwner } from './reconcileLoadedRootBranch/decideLoadedRootOwner';
@@ -45,6 +46,8 @@ type RollbackLocalRoot = {
 /** What to install next: the first read, or the one after another writer won. `null` ends the load. */
 type ReadProject = (conflicted: StoredProject | null) => Promise<InstalledProject | null>;
 
+type AdoptInstalledSnapshot = (input: AdoptInstalledSnapshotInput) => void;
+
 /** `null` when the load lost the right to commit. */
 async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boolean): Promise<StoredProject | null> {
     let { bundle, authority } = stored;
@@ -73,7 +76,11 @@ async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boo
 }
 
 /** `null` when the load lost the right to commit. */
-async function installStoredProject(stored: StoredProject, canCommit: () => boolean): Promise<InstalledProject | null> {
+async function installStoredProject(
+    stored: StoredProject,
+    canCommit: () => boolean,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot
+): Promise<InstalledProject | null> {
     const active = await sanitizeStoredProject(stored, canCommit);
     if (!active || !canCommit()) {
         return null;
@@ -85,6 +92,10 @@ async function installStoredProject(stored: StoredProject, canCommit: () => bool
         shouldCommit: canCommit,
         onInstalled: (headsByDoc) => {
             installed.headsByDoc = headsByDoc;
+            adoptInstalledSnapshot({
+                snapshot: { authority: active.authority, bundle: active.bundle },
+                durableHeadsByDoc: headsByDoc,
+            });
             resetActionReplayAuthority();
         },
     });
@@ -102,12 +113,20 @@ async function installStoredProject(stored: StoredProject, canCommit: () => bool
  * Store the root's owner as its lineage. `null` when storage rejected the write:
  * the project still opens, and the queue keeps the lineage pending.
  */
-async function storeRootOwner(stored: StoredProject, ownerId: string): Promise<SaveAllToIdbResult | null> {
+async function storeRootOwner(
+    stored: StoredProject,
+    ownerId: string,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot
+): Promise<SaveAllToIdbResult | null> {
     try {
-        return await saveAllToIdb(stored.bundle, {
+        const saved = await saveAllToIdb(stored.bundle, {
             expectedAuthority: stored.authority,
             nextRootLineage: ownerId,
         });
+        if (saved.status === 'committed') {
+            adoptInstalledSnapshot({ snapshot: { authority: saved.authority, bundle: stored.bundle } });
+        }
+        return saved;
     } catch (error) {
         logger.warn('[loadCrdtProject] Could not store the loaded root branch; the next save will:', error);
         return null;
@@ -118,7 +137,8 @@ async function storeRootOwner(stored: StoredProject, ownerId: string): Promise<S
 async function resolveRootOwner(
     read: ReadProject,
     canCommit: () => boolean,
-    rollbackRootOwnerId: string | undefined
+    rollbackRootOwnerId: string | undefined,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot
 ): Promise<OwnedProject | null> {
     let conflicted: StoredProject | null = null;
     for (let attempt = 0; attempt < MAX_ROOT_OWNER_ATTEMPTS; attempt++) {
@@ -134,7 +154,7 @@ async function resolveRootOwner(
             if (!canCommit()) {
                 return null;
             }
-            const saved = await storeRootOwner(installed, ownerId);
+            const saved = await storeRootOwner(installed, ownerId, adoptInstalledSnapshot);
             if (!canCommit()) {
                 return null;
             }
@@ -171,21 +191,33 @@ async function resolveRootOwner(
  * The read that disputed the owner may be half of another tab's switch, so under
  * the transition lock both the stored project and the branch list are read again.
  */
-function readSettledProject(canCommit: () => boolean): ReadProject {
+function readSettledProject(canCommit: () => boolean, adoptInstalledSnapshot: AdoptInstalledSnapshot): ReadProject {
     return async () => {
         const snapshot = await loadPersistenceSnapshotFromIdb();
         if (!snapshot?.bundle || !canCommit()) {
             return null;
         }
         branchStateAuthority.hydrateFromDurableState();
-        return installStoredProject({ bundle: snapshot.bundle, authority: snapshot.authority }, canCommit);
+        return installStoredProject(
+            { bundle: snapshot.bundle, authority: snapshot.authority },
+            canCommit,
+            adoptInstalledSnapshot
+        );
     };
 }
 
 /** Keep the branch list in memory: only the stored project is read again. */
-function readOverListInMemory(installed: InstalledProject, canCommit: () => boolean): ReadProject {
-    return (conflicted) =>
-        conflicted ? installStoredProject(conflicted, canCommit) : Promise.resolve<InstalledProject>(installed);
+function readOverListInMemory(
+    installed: InstalledProject,
+    canCommit: () => boolean,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot
+): ReadProject {
+    return (conflicted) => {
+        if (conflicted) {
+            return installStoredProject(conflicted, canCommit, adoptInstalledSnapshot);
+        }
+        return Promise.resolve<InstalledProject>(installed);
+    };
 }
 
 /**
@@ -195,14 +227,25 @@ function readOverListInMemory(installed: InstalledProject, canCommit: () => bool
 function resolveInstalledOwner(
     installed: InstalledProject,
     canCommit: () => boolean,
-    rollbackRootOwnerId: string | undefined
+    rollbackRootOwnerId: string | undefined,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot
 ): Promise<OwnedProject | null> {
     if (rollbackRootOwnerId === undefined && isRootOwnerDisputed(installed.authority.rootLineage)) {
         return runInBranchTransitionLock(() =>
-            resolveRootOwner(readSettledProject(canCommit), canCommit, rollbackRootOwnerId)
+            resolveRootOwner(
+                readSettledProject(canCommit, adoptInstalledSnapshot),
+                canCommit,
+                rollbackRootOwnerId,
+                adoptInstalledSnapshot
+            )
         );
     }
-    return resolveRootOwner(readOverListInMemory(installed, canCommit), canCommit, rollbackRootOwnerId);
+    return resolveRootOwner(
+        readOverListInMemory(installed, canCommit, adoptInstalledSnapshot),
+        canCommit,
+        rollbackRootOwnerId,
+        adoptInstalledSnapshot
+    );
 }
 
 function hasChangesMissingFromDoc(localDoc: Doc<unknown>, durableDoc: Doc<unknown> | undefined): boolean {
@@ -315,11 +358,13 @@ async function applySavedRollbackResult({
     rollbackLocalRoot,
     saved,
     canCommit,
+    adoptInstalledSnapshot,
 }: {
     owned: OwnedProject;
     rollbackLocalRoot: RollbackLocalRoot;
     saved: Extract<Awaited<ReturnType<typeof saveDetachedBranchRoot>>, { status: 'reunited' | 'saved' }>;
     canCommit: () => boolean;
+    adoptInstalledSnapshot: AdoptInstalledSnapshot;
 }): Promise<RollbackReconcileOutcome> {
     let updatedHeads: Map<string, string[]> | undefined;
     const reloaded = await automergeRepository.loadAll({
@@ -327,6 +372,10 @@ async function applySavedRollbackResult({
         shouldCommit: canCommit,
         onInstalled: (heads) => {
             updatedHeads = heads;
+            adoptInstalledSnapshot({
+                snapshot: { authority: saved.authority, bundle: saved.bundle },
+                durableHeadsByDoc: heads,
+            });
         },
     });
     if (!reloaded || !canCommit()) {
@@ -400,7 +449,8 @@ function fallbackRollbackToDetachedMemory({
 async function reconcileRollbackLocalRoot(
     owned: OwnedProject,
     rollbackLocalRoot: RollbackLocalRoot,
-    canCommit: () => boolean
+    canCommit: () => boolean,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot
 ): Promise<RollbackReconcileOutcome> {
     if (
         owned.ownerId === rollbackLocalRoot.branchId ||
@@ -432,7 +482,13 @@ async function reconcileRollbackLocalRoot(
             return null;
         }
         if (saved.status === 'reunited' || saved.status === 'saved') {
-            return await applySavedRollbackResult({ owned, rollbackLocalRoot, saved, canCommit });
+            return await applySavedRollbackResult({
+                owned,
+                rollbackLocalRoot,
+                saved,
+                canCommit,
+                adoptInstalledSnapshot,
+            });
         }
     } catch (error) {
         if (!canCommit()) {
@@ -471,7 +527,7 @@ export function loadCrdtProject({
     rollbackLocalRoot,
 }: LoadCrdtProjectInput = {}): Promise<boolean> {
     const isRollback = rollbackRootOwnerId !== undefined || rollbackLocalRoot !== undefined;
-    const load = runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue }) => {
+    const load = runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue, adoptInstalledSnapshot }) => {
         function canCommit(): boolean {
             return shouldCommitQueue() && shouldCommit?.() !== false;
         }
@@ -490,7 +546,8 @@ export function loadCrdtProject({
 
         const installed = await installStoredProject(
             { bundle: snapshot.bundle, authority: snapshot.authority },
-            canCommit
+            canCommit,
+            adoptInstalledSnapshot
         );
         if (!installed) {
             return superseded;
@@ -501,13 +558,23 @@ export function loadCrdtProject({
             rollbackRootOwnerId,
             rollbackLocalRoot
         );
-        const owned = await resolveInstalledOwner(installed, canCommit, effectiveRollbackRootOwnerId);
+        const owned = await resolveInstalledOwner(
+            installed,
+            canCommit,
+            effectiveRollbackRootOwnerId,
+            adoptInstalledSnapshot
+        );
         if (!owned) {
             return superseded;
         }
 
         if (rollbackLocalRoot) {
-            const reconciled = await reconcileRollbackLocalRoot(owned, rollbackLocalRoot, canCommit);
+            const reconciled = await reconcileRollbackLocalRoot(
+                owned,
+                rollbackLocalRoot,
+                canCommit,
+                adoptInstalledSnapshot
+            );
             if (!reconciled) {
                 return superseded;
             }
