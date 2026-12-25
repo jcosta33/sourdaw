@@ -1407,28 +1407,34 @@ describe('submitAdmittedPromptRequest', () => {
         });
     });
 
-    it('passes unplannedChordNotice to executePromptActionGroup only when a non-empty batch omits a chord token', async () => {
-        await submitAdmittedPromptRequest({
-            prompt: 'Add G7 at bar 2 and set tempo to 100',
-            source: 'prompt-bar',
-            actions: [{ type: 'setTempo', payload: { bpm: 100 } }],
-        });
-        expect(mocks.executePromptActionGroup).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                unplannedChordNotice:
-                    'Note: the request mentions a chord-like term, and this batch did not add a chord.',
-            })
-        );
+    it.each([
+        {
+            prompt: 'Add G7 at bar 2 and toggle playback',
+            expectedNotice: 'Note: the request mentions a chord-like term, and this batch did not add a chord.',
+        },
+        {
+            prompt: 'Play',
+            expectedNotice: null,
+        },
+    ])(
+        'passes unplannedChordNotice ($expectedNotice) to executePromptActionGroup for "$prompt"',
+        async ({ prompt, expectedNotice }) => {
+            mocks.compileAgentActionExecution.mockReturnValue({
+                ...compiled,
+                agentApproval: null,
+                requiresConfirmation: false,
+            });
+            mocks.executePromptActionGroup.mockResolvedValue({ status: 'committed' });
 
-        await submitAdmittedPromptRequest({
-            prompt: 'Set tempo to 100',
-            source: 'prompt-bar',
-            actions: [{ type: 'setTempo', payload: { bpm: 100 } }],
-        });
-        expect(mocks.executePromptActionGroup).toHaveBeenLastCalledWith(
-            expect.objectContaining({ unplannedChordNotice: null })
-        );
-    });
+            await expect(
+                submitAdmittedPromptRequest({ prompt, source: 'prompt-bar', actions: [action] })
+            ).resolves.toEqual({ status: 'committed', runId: RUN_ID });
+
+            expect(mocks.executePromptActionGroup).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({ unplannedChordNotice: expectedNotice })
+            );
+        }
+    );
 
     it('refuses a batch whose plan would hold more command ids than the run persists, before any card', async () => {
         mocks.parseVersionedCommandBatchEnvelope.mockReturnValue({
