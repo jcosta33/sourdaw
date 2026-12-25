@@ -80,6 +80,10 @@ function assignStoredGroove(name: string): void {
     );
 }
 
+function copyButton(): HTMLElement {
+    return screen.getByRole('button', { name: 'Copy as B' });
+}
+
 function amountBox(): HTMLElement {
     return screen.getByRole('spinbutton', { name: 'Pattern groove amount' });
 }
@@ -116,6 +120,23 @@ describe('Toaster footer tools', () => {
         expect(within(pad).getByRole('heading', { level: 2 })).toHaveTextContent('Kick');
         expect(knobNames('Selected pad')).toEqual(['Hit', 'Tone', 'Crunch', 'Level', 'Pan', 'Bright']);
         expect(knobNames('Kit')).toEqual(['Swing', 'Space', 'Spray', 'Bits', 'Dust', 'Master']);
+    });
+
+    // The pads print no level, so the chosen pad's knob is where one pad's level is read.
+    it("writes the chosen pad's level as a percentage on its knob, and follows it", () => {
+        renderPanel();
+        const kit = createDefaultKit();
+
+        act(() =>
+            updateKit(DEVICE_ID, {
+                pads: kit.pads.map((pad, index) => (index === 0 ? { ...pad, volume: 0.65 } : pad)),
+            })
+        );
+
+        const level = screen.getByRole('slider', { name: 'Level' });
+        expect(level).toHaveAttribute('aria-valuenow', '0.65');
+        expect(level).toHaveAttribute('aria-valuetext', '65%');
+        expect(screen.getByRole('region', { name: 'Selected pad' })).toHaveTextContent('65%');
     });
 
     it('gives the reason on a knob the pad sound cannot use, on focus too', () => {
@@ -334,11 +355,8 @@ describe('Toaster footer tools', () => {
         renderPanel();
         const readout = screen.getByTestId('toaster-step-readout');
         expect(readout).not.toHaveClass('@max-[600px]:ml-auto');
-        const target = screen.getByRole('combobox', { name: 'Morph B target' });
-        const copy = within(target).getByRole('option', { name: 'Copy this pattern as B' });
-
         await act(async () => {
-            fireEvent.change(target, { target: { value: copy.getAttribute('value') } });
+            fireEvent.click(copyButton());
         });
 
         expect(screen.getByRole('alert').parentElement).toHaveClass(
@@ -455,11 +473,9 @@ describe('Toaster footer tools', () => {
         mocks.assignToasterPatternGroove.mockRejectedValue(new Error('assignment failed'));
         mocks.exportPatternToTimeline.mockResolvedValue({ ok: false, message: 'Nothing to write.' });
         renderPanel();
-        const target = screen.getByRole('combobox', { name: 'Morph B target' });
-        const copy = within(target).getByRole('option', { name: 'Copy this pattern as B' });
 
         await act(async () => {
-            fireEvent.change(target, { target: { value: copy.getAttribute('value') } });
+            fireEvent.click(copyButton());
         });
         await act(async () => {
             fireEvent.change(screen.getByRole('combobox', { name: 'Pattern groove template' }), {
@@ -479,15 +495,115 @@ describe('Toaster footer tools', () => {
         expect(alert).not.toHaveAttribute('title');
     });
 
-    it('offers the B copy from the morph target list with a single pattern', () => {
+    it('offers the B copy from a button with a single pattern', () => {
         renderPanel();
-        const target = screen.getByRole('combobox', { name: 'Morph B target' });
-        const copy = within(target).getByRole('option', { name: 'Copy this pattern as B' });
         expect(screen.queryByRole('spinbutton', { name: 'Morph position' })).not.toBeInTheDocument();
 
-        fireEvent.change(target, { target: { value: copy.getAttribute('value') } });
+        fireEvent.click(copyButton());
 
         expect(mocks.copyMorphTargetPattern).toHaveBeenCalledOnce();
         expect(mocks.copyMorphTargetPattern).toHaveBeenCalledWith(DEVICE_ID);
+    });
+
+    it('says on the copy button what it does', () => {
+        renderPanel();
+
+        expect(copyButton()).toHaveTextContent('Copy as B');
+        expect(copyButton()).toHaveAttribute('title', 'Make a copy of the chosen pattern and set it as B');
+    });
+
+    it('never copies from the morph target list, however it is stepped through', () => {
+        renderPanel();
+        const target = screen.getByRole('combobox', { name: 'Morph B target' });
+        const options = within(target).getAllByRole('option');
+
+        fireEvent.keyDown(target, { key: 'ArrowDown' });
+        for (const option of options) {
+            fireEvent.change(target, { target: { value: option.getAttribute('value') } });
+        }
+
+        expect(options.map((option) => option.textContent)).toEqual([
+            'Choose a pattern',
+            'Pattern A1 (selected for editing)',
+        ]);
+        expect(mocks.copyMorphTargetPattern).not.toHaveBeenCalled();
+    });
+
+    it('takes the copy button away while B is chosen, and gives it back when B is not', async () => {
+        mocks.setMorphTarget.mockImplementation(async (deviceId, targetPatternId) => {
+            updateKit(deviceId, { morph: { enabled: false, targetPatternId, position: 0 } });
+            return true;
+        });
+        renderPanel();
+        addMorphTarget();
+        expect(screen.queryByRole('button', { name: 'Copy as B' })).not.toBeInTheDocument();
+
+        await act(async () => {
+            fireEvent.change(screen.getByRole('combobox', { name: 'Morph B target' }), { target: { value: '' } });
+        });
+
+        expect(copyButton()).toBeInTheDocument();
+    });
+
+    it('moves focus from the copy button to the B list once the copy is B', async () => {
+        mocks.copyMorphTargetPattern.mockImplementation(async () => {
+            addMorphTarget();
+            return true;
+        });
+        renderPanel();
+        copyButton().focus();
+
+        await act(async () => {
+            fireEvent.click(copyButton());
+        });
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).toHaveFocus();
+    });
+
+    it('keeps focus on the copy button when the copy fails, and says so', async () => {
+        mocks.copyMorphTargetPattern.mockResolvedValue(false);
+        renderPanel();
+        copyButton().focus();
+
+        await act(async () => {
+            fireEvent.click(copyButton());
+        });
+
+        expect(copyButton()).toHaveFocus();
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not create the B copy.');
+    });
+
+    it('leaves focus where the musician moved it while the copy was being made', async () => {
+        const copy = Promise.withResolvers<boolean>();
+        mocks.copyMorphTargetPattern.mockReturnValue(copy.promise);
+        renderPanel();
+        copyButton().focus();
+        fireEvent.click(copyButton());
+        amountBox().focus();
+
+        await act(async () => {
+            addMorphTarget();
+            copy.resolve(true);
+        });
+
+        expect(amountBox()).toHaveFocus();
+    });
+
+    it('asks for one copy however often the button is pressed before it lands', async () => {
+        const copy = Promise.withResolvers<boolean>();
+        mocks.copyMorphTargetPattern.mockReturnValueOnce(copy.promise);
+        renderPanel();
+
+        fireEvent.click(copyButton());
+        fireEvent.click(copyButton());
+        fireEvent.click(copyButton());
+        expect(mocks.copyMorphTargetPattern).toHaveBeenCalledOnce();
+
+        await act(async () => copy.resolve(false));
+        await act(async () => {
+            fireEvent.click(copyButton());
+        });
+
+        expect(mocks.copyMorphTargetPattern).toHaveBeenCalledTimes(2);
     });
 });

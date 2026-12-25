@@ -265,7 +265,7 @@ describe('Toaster real controls', () => {
         const originalKit = isRecord(chunk?.data.kit) ? chunk.data.kit : {};
         expect(rawKit).toEqual({ ...originalKit, masterGain: 1.01 });
 
-        fireEvent.click(screen.getByRole('button', { name: /^Pattern$/ }));
+        fireEvent.click(screen.getByRole('tab', { name: /^Pattern$/ }));
         fireEvent.contextMenu(screen.getByRole('checkbox', { name: /^Kick step 1, off$/ }));
         expect(screen.getByRole('menuitem', { name: 'kick-808' })).toBeInTheDocument();
         const modalChoices = screen.queryAllByRole('menuitem', { name: /^modal-/ }).map((item) => item.textContent);
@@ -386,8 +386,6 @@ describe('Toaster real controls', () => {
         if (label === 'Crunch') {
             await loadBlankFlour();
         }
-        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
-        expect(screen.getByRole('button', { name: 'Pad' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Trigger Kick' })).toHaveAttribute('aria-pressed', 'true');
         const previous = state().kit;
         const other = toasterStore.value?.[OTHER];

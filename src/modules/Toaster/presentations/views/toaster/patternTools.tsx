@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
@@ -14,8 +14,7 @@ type PanelSectionProps = { panel: ToasterPanelModel };
 
 const ROW_LABEL_CLASS_NAME = 'w-[46px] shrink-0 text-[11px] text-text-tertiary';
 const COUNT_CLASS_NAME = 'w-[38px] shrink-0 px-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none';
-/** A value no pattern can have, so the morph target list can also make the B copy. */
-const COPY_AS_B = ' copy-as-b';
+const COPY_AS_B_HINT = 'Make a copy of the chosen pattern and set it as B';
 const MORPH_EDIT_HINT =
     'The selected pattern is A; choose a different B target. To edit B, step to it with the pattern picker. ' +
     'Morph turns off while B is selected; select A again and turn morph back on to hear A → B.';
@@ -102,23 +101,54 @@ function GrooveRow({ panel }: PanelSectionProps): ReactElement {
     );
 }
 
+const getMorphTargetId = (deviceId: string): string => `toaster-morph-target-${deviceId}`;
+
+/** Copies the chosen pattern as B. It leaves once B is chosen, so it hands its focus on to the B list. */
+function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
+    // Writes queue, so a press made before the copy lands would make another.
+    const isCopyingRef = useRef(false);
+
+    async function copyAsB(button: HTMLButtonElement): Promise<void> {
+        if (isCopyingRef.current) {
+            return;
+        }
+        isCopyingRef.current = true;
+        const hadFocus = document.activeElement === button;
+        try {
+            const committed = await panel.onCopyMorphTarget();
+            // Gone or going, the button leaves focus on the page; anywhere else is the musician's own move.
+            const isFocusStranded = document.activeElement === button || document.activeElement === document.body;
+            if (committed && hadFocus && isFocusStranded) {
+                document.getElementById(getMorphTargetId(panel.deviceId))?.focus();
+            }
+        } finally {
+            isCopyingRef.current = false;
+        }
+    }
+
+    return (
+        <Button
+            type="button"
+            size="panel-sm"
+            title={COPY_AS_B_HINT}
+            onClick={(event) => void copyAsB(event.currentTarget)}
+        >
+            Copy as B
+        </Button>
+    );
+}
+
 function MorphTargetSelect({ panel }: PanelSectionProps): ReactElement {
     const kit = panel.state.kit;
     return (
         <DawCompactSelect
-            id={`toaster-morph-target-${panel.deviceId}`}
+            id={getMorphTargetId(panel.deviceId)}
             size="panel"
             className="min-w-0 flex-1"
             aria-label="Morph B target"
             title={MORPH_EDIT_HINT}
             value={panel.morph.targetPatternId ?? ''}
-            onChange={(event) => {
-                if (event.target.value === COPY_AS_B) {
-                    void panel.onCopyMorphTarget();
-                    return;
-                }
-                void panel.onSelectMorphTarget(event.target.value || null);
-            }}
+            onChange={(event) => void panel.onSelectMorphTarget(event.target.value || null)}
         >
             <option value="">Choose a pattern</option>
             {kit.patterns.map((pattern) => (
@@ -127,7 +157,6 @@ function MorphTargetSelect({ panel }: PanelSectionProps): ReactElement {
                     {pattern.id === kit.activePatternId ? ' (selected for editing)' : ''}
                 </option>
             ))}
-            <option value={COPY_AS_B}>Copy this pattern as B</option>
         </DawCompactSelect>
     );
 }
@@ -171,6 +200,7 @@ export const PatternToolsGroup = ({ panel }: PanelSectionProps): ReactElement =>
             <GrooveRow panel={panel} />
             <Row align="center" className="gap-[7px]">
                 <span className={ROW_LABEL_CLASS_NAME}>Morph</span>
+                {panel.morph.targetPatternId === null ? <CopyAsBButton panel={panel} /> : null}
                 <MorphTargetSelect panel={panel} />
                 {panel.morph.targetPatternId === null ? null : <MorphControls panel={panel} />}
             </Row>

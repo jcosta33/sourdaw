@@ -92,6 +92,17 @@ describe('Toaster panel while a pattern plays', () => {
         expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent(/^Step4$/);
     });
 
+    it.each([20, -1])('reads a dash for the step, and marks none, when the playhead is at %i', (currentStep) => {
+        registerToasterDevice(DEVICE_ID);
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+
+        act(() => writeRecord({ isPlaying: true, currentStep }));
+
+        expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent(/^Step—$/);
+        expect(document.querySelectorAll('[data-current="true"]')).toHaveLength(0);
+        expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(0);
+    });
+
     it('renders the readout and the grid again on a playing step, and not the tools beside them', () => {
         registerToasterDevice(DEVICE_ID);
         render(<ToasterPanel deviceId={DEVICE_ID} />);

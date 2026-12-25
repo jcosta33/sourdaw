@@ -7,7 +7,8 @@ test.describe('Toaster Groove template', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
     });
 
     test('MPC 60 Feel assignment enables amount and ArrowDown steps it to 0.99', async ({ page }) => {
