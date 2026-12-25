@@ -10,6 +10,7 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { clipSelectionStore } from '../../../stores/clipSelectionStore';
+import { defaultSoloModeState, soloModeStore } from '../../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
 import { setAutoScroll, setScrollX, setTimelineViewportSize } from '../../../stores/timelineViewStore';
 import { toggleInlineAutomation } from '../../../useCases/timelineEditing/toggleInlineAutomation';
@@ -584,6 +585,37 @@ describe('TimelineSurface', () => {
         } finally {
             renderModelRef.tracks = [];
             zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
+        }
+    });
+
+    it('redraws when the solo mode changes while transport is stopped and unsubscribes on unmount', async () => {
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            const { unmount } = renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                soloModeStore.set({ soloMode: 'pfl' });
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).toHaveBeenCalledOnce();
+
+            vi.mocked(renderer.render).mockClear();
+            unmount();
+            act(() => {
+                soloModeStore.set(defaultSoloModeState);
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+        } finally {
+            soloModeStore.set(defaultSoloModeState);
         }
     });
 });
