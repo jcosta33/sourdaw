@@ -1,21 +1,27 @@
+import { type getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { groundMoveClipsPlacements, type GroundMoveClipsResolvers } from './groundMoveClipsPlacements';
 import { type ActionPromptScope } from './promptScope';
 
-type ResolveManyTargetRuleInput<Capability extends string> = {
+type TargetCapability = NonNullable<
+    ReturnType<typeof getExecutableAppActionGroundingRules>
+>['targetRules'][number]['capability'];
+
+type ResolveManyTargetRuleInput = {
     actionName: string;
     actionScope: ActionPromptScope;
     argument: string;
     assertedValue: unknown;
-    capability: Capability;
+    capability: TargetCapability;
     context: ProjectContext;
     dependencyId: unknown;
     prompt: string;
     risk: GroundMoveClipsResolvers['risk'];
     resolveReferenceArray: (input: {
         assertedIds: unknown;
-        capability: Capability | 'editable-clip';
+        capability: TargetCapability;
         context: ProjectContext;
         dependencyId?: unknown;
         prompt: string;
@@ -31,9 +37,7 @@ type ResolveManyTargetRuleResult = { status: 'resolved'; value: unknown } | { st
  * destination track, and anchor beat with preserved offsets); every other array target delegates to reference array
  * resolution.
  */
-export function resolveManyTargetRule<Capability extends string>(
-    input: ResolveManyTargetRuleInput<Capability>
-): ResolveManyTargetRuleResult {
+export function resolveManyTargetRule(input: ResolveManyTargetRuleInput): ResolveManyTargetRuleResult {
     if (input.actionName === 'moveClips' && input.argument === 'moves') {
         const result = groundMoveClipsPlacements(input.actionScope, input.assertedValue, input.context, {
             risk: input.risk,

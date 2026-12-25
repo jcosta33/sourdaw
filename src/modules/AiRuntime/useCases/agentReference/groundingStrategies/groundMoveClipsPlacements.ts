@@ -77,7 +77,7 @@ function readPlacementRecord(candidate: unknown): ClipMovePlacement | null {
         return null;
     }
 
-    const entries = new Map(Object.entries(candidate));
+    const entries = new Map<string, unknown>(Object.entries(candidate));
     const clipId = entries.get('clipId');
     const trackId = entries.get('trackId');
     const startBeat = entries.get('startBeat');
@@ -110,7 +110,7 @@ function parseClipMovePlacements(assertedMoves: unknown): ClipMovePlacement[] | 
 
 const indirectMovePrepositionPattern =
     /\b(?:through|(?:according|next|close|near|adjacent|relative|similar|compared|parallel|opposite|prior)\s+to)\b/iu;
-const sourceEndsWithClipTargetPattern = /(?:clip□*|□+|\bclips?)["'”’]?$/iu;
+const sourceEndsWithClipTargetPattern = /(?:\bclip□*|□+|\bclips?)["'”’]?$/iu;
 
 function splitDirectMoveScope(
     actionScope: ActionPromptScope

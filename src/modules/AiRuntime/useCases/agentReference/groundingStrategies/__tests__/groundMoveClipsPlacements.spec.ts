@@ -308,6 +308,7 @@ describe('groundMoveClipsPlacements', () => {
             'move the clips Verse and Hook to Keys at beat 32 or 48',
             'move the clips Verse and Hook at beat 16 to Keys at beat 32',
             'move the clips Verse and Hook to Keys at beat -0',
+            'move the paperclip to Keys at beat 32',
         ];
 
         for (const prompt of badPrompts) {
