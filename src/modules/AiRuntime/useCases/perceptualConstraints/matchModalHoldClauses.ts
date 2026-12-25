@@ -38,7 +38,7 @@ function joinModalHoldMatch(
  * and scanning only the prefix since the previous boundary for a maximal object list ending at it.
  */
 export function createModalHoldMatcher(directionClause: string): (masked: string) => RegExpExecArray[] {
-    const modalHoldHead = new RegExp(String.raw`\s+${MODAL_NEGATION}\s+${directionClause}`, 'dgiu');
+    const modalHoldHead = new RegExp(String.raw`(?<!\s)\s+${MODAL_NEGATION}\s+${directionClause}`, 'dgiu');
 
     return (masked: string): RegExpExecArray[] => {
         const matches: RegExpExecArray[] = [];

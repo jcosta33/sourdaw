@@ -354,8 +354,9 @@ const STRESSING_ADVERB = words([
  * Any number of stressing adverbs after a negation, modal or wish, each set off by commas or not: "never
  * really", "should absolutely", "to ever", "never, ever", "should, absolutely, never".
  */
-const STRESSED_GAP = String.raw`(?:\s+(?:,\s+)?|,\s+)`;
-export const STRESSED = String.raw`(?:${STRESSED_GAP}${STRESSING_ADVERB}(?:${STRESSED_GAP}${STRESSING_ADVERB})*(?:\s*,)?)?`;
+const STRESSED_LEAD = String.raw`(?:\s+(?:,\s+)?|,\s+)`;
+const STRESSED_BETWEEN = String.raw`(?:\s+(?:,(?:\s*,)?\s+)?|,(?:\s*,)?\s+)`;
+export const STRESSED = String.raw`(?:${STRESSED_LEAD}${STRESSING_ADVERB}(?:${STRESSED_BETWEEN}${STRESSING_ADVERB})*(?:\s*,)?)?`;
 const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';

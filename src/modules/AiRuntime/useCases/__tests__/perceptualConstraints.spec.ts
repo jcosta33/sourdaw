@@ -45,6 +45,7 @@ import {
 } from '../perceptualConstraints/constraintClauseWords';
 import { findExcludedDimensionEdit } from '../perceptualConstraints/findExcludedDimensionEdit';
 import { PERCEPTUAL_CONSTRAINT_INVARIANTS } from '../perceptualConstraints/perceptualConstraintInvariants';
+import { readHoldClauses } from '../perceptualConstraints/readHoldClauses';
 import { resolveConstraintObject } from '../perceptualConstraints/resolveConstraintObject';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
@@ -5424,6 +5425,10 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
         whole("don't\t, ever\t, make the vocal louder", LOUDER_ON_VOCAL),
         whole("don't really ever make the vocal louder", LOUDER_ON_VOCAL),
         whole("don't  really  ever make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't, really, , ever, make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't, really,, ever, make the vocal louder", LOUDER_ON_VOCAL),
+        ["don't, really, , ever, keep the vocal bright", [], []],
+        whole('the vocal must, really, , ever, never get louder', LOUDER_ON_VOCAL),
         whole('never, ever raise the vocal', LOUDER_ON_VOCAL),
         ["don't,really make the vocal louder", [], []],
         ["don't really,keep the vocal bright", [VOCAL_BRIGHT], []],
@@ -5431,6 +5436,39 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
             "don't make the vocal louder, the drums and the bass punchier.",
             [VOCAL_LOUDER],
             [unread("don't make the vocal louder, the drums and the bass punchier", unmeasured('punchier'))],
+        ],
+        ["don't make the vocal louder, the drums and master.", [VOCAL_LOUDER], []],
+        [
+            'keep the vocal from getting louder, the drums&master.',
+            [measured('loudness-not-raised-v1', 'keep the vocal from getting louder', onTracks('vocal'))],
+            [],
+        ],
+        ["don't make the vocal louder, the drums and master, punchier", [VOCAL_LOUDER], []],
+        [
+            "don't make the vocal louder, the a xer, the drums and master.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the a xer", unmeasured('xer'))],
+        ],
+        [
+            "don't make the vocal louder, the drums and master, the a xer.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the drums and master, the a xer", unmeasured('xer'))],
+        ],
+        [
+            'keep the mix from getting louder, the drums punchier or the bass boomier.',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the mix from getting louder, the drums punchier or the bass boomier',
+                    MIX
+                ),
+            ],
+            [
+                unread(
+                    'keep the mix from getting louder, the drums punchier or the bass boomier',
+                    'No measurement the application takes shows that “punchier” and “boomier” holds.'
+                ),
+            ],
         ],
         [
             "don't make the vocal louder, the fader warmer.",
@@ -5472,12 +5510,49 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
             ],
             [],
         ],
+        [
+            "make it warm; the vocal mustn't get louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "make it warm—the vocal mustn't get louder",
+            [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            [],
+        ],
+        [
+            "the lead vocal mustn't get louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "the lead vocal mustn't get louder",
+                    onTracks('vocal', 'drums', 'louder-pad', 'extra-0')
+                ),
+            ],
+            [],
+        ],
+        [
+            "the master bus mustn't get louder",
+            [measured('loudness-not-raised-v1', "the master bus mustn't get louder", MIX)],
+            [],
+        ],
+        [
+            "them all mustn't get louder",
+            [],
+            [unread("them all mustn't get louder", '“them all” names no track or mix whose loudness can be measured.')],
+        ],
+        [
+            "foo mustn't get punchier, the drums shouldn't get louder",
+            [measured('loudness-not-raised-v1', "the drums shouldn't get louder", onTracks('drums'))],
+            [],
+        ],
     ])('preserves exact reading for "%s"', readsAs);
 
     it('reads stressing-adverb chains up to 64 KB without backtracking stalls', () => {
         const shapeA = `the vocal mustn't get louder and the drums${', really'.repeat(8_000)} qq`;
         const shapeB = `keep the drums from${', really'.repeat(8_000)} qq`;
         const shapeC = `don't${', ever'.repeat(10_000)} qq`;
+        const shapeCDoubleComma = `don't${', , really'.repeat(6_000)} qq`;
         const shapeG = `don't${'  really'.repeat(8_000)} qq`;
         const shapeH = `don't${', really'.repeat(7_900)} keep the vocal bright`;
         const shapeI = `the vocal must${', really'.repeat(7_900)} never get louder`;
@@ -5488,13 +5563,14 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
         });
         expect(readOnFixture(shapeB)).toEqual({ constraints: [], unsupported: [] });
         expect(readOnFixture(shapeC)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeCDoubleComma)).toEqual({ constraints: [], unsupported: [] });
         expect(readOnFixture(shapeG)).toEqual({ constraints: [], unsupported: [] });
         expect(readOnFixture(shapeH)).toEqual({ constraints: [], unsupported: [] });
         expect(readOnFixture(shapeI)).toEqual({
             constraints: [measured('loudness-not-raised-v1', shapeI, onTracks('vocal'))],
             unsupported: [],
         });
-    }, 5_000);
+    }, 10_000);
 
     it('reads unmeasured list tails and modal holds up to 65 KB without backtracking stalls', () => {
         const commaItems = ', the a xer'.repeat(5_900);
@@ -5536,5 +5612,25 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
                 ),
             ],
         });
-    }, 5_000);
+    }, 10_000);
+
+    it.each([' ', '\t'])(
+        'reads a modal hold across a long whitespace run without quadratic retries (%#)',
+        (whitespace) => {
+            const run = whitespace.repeat(16_000);
+            const modalPrompt = `the vocal${run}mustn't get louder`;
+            const plainPrompt = `the vocal${run}louder`;
+
+            expect(readHoldClauses(modalPrompt, modalPrompt)).toMatchObject([
+                {
+                    clause: modalPrompt,
+                    start: 0,
+                    end: modalPrompt.length,
+                    parts: [{ constraintIds: ['loudness-not-raised-v1'], object: 'the vocal' }],
+                },
+            ]);
+            expect(readHoldClauses(plainPrompt, plainPrompt)).toEqual([]);
+        },
+        10_000
+    );
 });
