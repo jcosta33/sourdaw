@@ -21,7 +21,7 @@ export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSect
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard>
                     <DawCompactSelect
-                        className="w-full border-border"
+                        className="w-full"
                         value={track.midiOutputTrackId ?? ''}
                         onChange={(event) => {
                             const val = event.target.value;

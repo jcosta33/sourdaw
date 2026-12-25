@@ -459,7 +459,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
                             id="follow-action-select"
                             size="micro"
                             align="right"
-                            className="border-border-hairline py-0.5 text-[10px]"
+                            className="text-[10px]"
                             value={clip.followAction ?? 'none'}
                             onChange={(event) => {
                                 const val =
@@ -543,7 +543,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
                                     id="stretch-mode-select"
                                     size="micro"
                                     align="right"
-                                    className="border-border-hairline py-0.5 text-[10px]"
+                                    className="text-[10px]"
                                     value={clip.stretchMode ?? 'off'}
                                     onChange={(event) => {
                                         void executeUserAppAction({

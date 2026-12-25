@@ -309,11 +309,13 @@ for (const theme of THEMES) {
             }
 
             // Read every format tile on the page, so an extra or renamed tile fails rather than being skipped.
-            const renderedTileIds = await dialog.page().evaluate(() =>
-                Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
-                    (tile) => tile.dataset.testid ?? ''
-                )
-            );
+            const renderedTileIds = await dialog
+                .page()
+                .evaluate(() =>
+                    Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
+                        (tile) => tile.dataset.testid ?? ''
+                    )
+                );
             expect(renderedTileIds).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
 
             const tiles = await readFormatGeometry(dialog, FORMATS);
