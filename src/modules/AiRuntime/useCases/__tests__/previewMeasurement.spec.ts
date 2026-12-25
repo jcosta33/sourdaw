@@ -336,10 +336,11 @@ function scriptMeasureThenAdoptTurns(
     metrics?: readonly string[],
     plan?: Record<string, unknown>
 ): void {
-    scriptTurns(revision, [
-        [measureCallFor('measure-1', proposal, metrics)],
-        [proposeCall({ commands: [], compiledCallIds: ['measure-1'], ...(plan === undefined ? {} : { plan }) })],
-    ]);
+    const proposalArgs: Record<string, unknown> = { commands: [], compiledCallIds: ['measure-1'] };
+    if (plan !== undefined) {
+        proposalArgs.plan = plan;
+    }
+    scriptTurns(revision, [[measureCallFor('measure-1', proposal, metrics)], [proposeCall(proposalArgs)]]);
 }
 
 function previewPlanFor(targetIds: readonly string[]) {

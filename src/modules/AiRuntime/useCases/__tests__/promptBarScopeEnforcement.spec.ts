@@ -482,16 +482,15 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         const result = await submitAdmittedPromptRequest({ prompt, source: 'prompt-bar' });
 
         expect(['committed', 'executed', 'awaiting-approval'], JSON.stringify(notifications)).toContain(result.status);
-        if (result.status === 'awaiting-approval') {
-            expect(pendingActionConfirmationStore.value?.confirmations).toContainEqual(
-                expect.objectContaining({
-                    id: result.confirmationId,
-                    actions: [expect.objectContaining({ type: 'createBus' })],
-                })
-            );
-        } else {
-            expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(true);
-        }
+        const drumBusObserved =
+            result.status === 'awaiting-approval'
+                ? (pendingActionConfirmationStore.value?.confirmations ?? []).some(
+                      (confirmation) =>
+                          confirmation.id === result.confirmationId &&
+                          confirmation.actions.some((action) => action.type === 'createBus')
+                  )
+                : (trackStore.value?.tracks.some((track) => track.name === 'Drum Bus') ?? false);
+        expect(drumBusObserved).toBe(true);
     });
 
     it('keeps valid primitive commands createBus proposals with application-assigned ids working', async () => {
@@ -528,16 +527,15 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         const result = await submitAdmittedPromptRequest({ prompt, source: 'prompt-bar' });
 
         expect(['committed', 'executed', 'awaiting-approval'], JSON.stringify(notifications)).toContain(result.status);
-        if (result.status === 'awaiting-approval') {
-            expect(pendingActionConfirmationStore.value?.confirmations).toContainEqual(
-                expect.objectContaining({
-                    id: result.confirmationId,
-                    actions: [expect.objectContaining({ type: 'createBus' })],
-                })
-            );
-        } else {
-            expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(true);
-        }
+        const drumBusObserved =
+            result.status === 'awaiting-approval'
+                ? (pendingActionConfirmationStore.value?.confirmations ?? []).some(
+                      (confirmation) =>
+                          confirmation.id === result.confirmationId &&
+                          confirmation.actions.some((action) => action.type === 'createBus')
+                  )
+                : (trackStore.value?.tracks.some((track) => track.name === 'Drum Bus') ?? false);
+        expect(drumBusObserved).toBe(true);
     });
 
     it('refuses a Prompt Bar plan that requests a deferred capability', async () => {

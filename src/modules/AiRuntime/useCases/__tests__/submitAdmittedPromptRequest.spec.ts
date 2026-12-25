@@ -193,7 +193,7 @@ function compiledForPrefixes(
 ) {
     const nextAuthority = {
         ...authority,
-        ...(overrides.scope === undefined ? {} : { scope: overrides.scope }),
+        scope: overrides.scope ?? authority.scope,
         grants: { ...authority.grants, allowedOperationPrefixes: [...prefixes] },
     };
     return {

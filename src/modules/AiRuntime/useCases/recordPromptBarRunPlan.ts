@@ -43,7 +43,7 @@ export function recordPromptBarRunPlan(input: {
         throw new Error('Admitted prompt run disappeared before command planning.');
     }
     const { authority } = input;
-    const record = {
+    const record: Parameters<typeof agentRunLifecycle.recordPlan>[0] = {
         runId: input.runId,
         summary: input.actionLabels.join('\n'),
         metricGoalState: input.metricGoalState,
@@ -62,8 +62,10 @@ export function recordPromptBarRunPlan(input: {
             allowedOperationPrefixes: [...authority.grants.allowedOperationPrefixes],
         },
         budgets: run.budgets,
-        ...(input.plan === undefined ? {} : { plan: input.plan }),
     };
+    if (input.plan !== undefined) {
+        record.plan = input.plan;
+    }
     const refusal = agentRunLifecycle.admitPlan(record);
     if (refusal === null) {
         agentRunLifecycle.recordPlan(record);
