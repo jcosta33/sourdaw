@@ -3,7 +3,7 @@ import { resolveToken } from '#/utils/UI/resolveToken';
 
 const FONT_LOAD_TIMEOUT_MS = 1000;
 
-const FIRST_SCREEN_WEIGHTS = [500, 400] as const;
+const FIRST_SCREEN_WEIGHTS = [500, 400, 300] as const;
 
 // Weights that other alphabets and the musical signs are set in. The sample holds one character from each
 // face in appFonts.css that is not Latin, so every such face is fetched and cached before the browser goes offline.
@@ -17,7 +17,8 @@ const firstFamilyOf = (token: string): string | undefined => {
     return family === '' ? undefined : family;
 };
 
-// Upright 500 and 400 at a text size are what the first screen draws; italics and other weights load on demand.
+// Upright 500, 400 and 300 at a text size are what the first screen draws; 300 is the weight of text 18px and up.
+// Italics and other weights load on demand.
 const firstScreenFamilies = (): string[] => {
     const families = [firstFamilyOf('--font-sans'), firstFamilyOf('--font-mono')];
     return [...new Set(families)].filter((family): family is string => family !== undefined);

@@ -17,8 +17,10 @@ const MONO_VALUE = "'Made Up Mono Variable', ui-monospace, monospace";
 const FIRST_SCREEN_LOADS = [
     "500 13px 'Made Up Sans Variable'",
     "400 13px 'Made Up Sans Variable'",
+    "300 13px 'Made Up Sans Variable'",
     "500 13px 'Made Up Mono Variable'",
     "400 13px 'Made Up Mono Variable'",
+    "300 13px 'Made Up Mono Variable'",
 ];
 
 const setToken = (name: string, value: string): void => {
@@ -113,7 +115,8 @@ describe('loadAppFonts', () => {
         stubFontsLoad((font) => (font.includes('Made Up Mono') ? Promise.reject(failure) : Promise.resolve([])));
 
         await expect(loadAppFonts()).resolves.toBeUndefined();
-        expect(loggerError).toHaveBeenCalledTimes(2);
+        const monoLoads = FIRST_SCREEN_LOADS.filter((font) => font.includes('Made Up Mono'));
+        expect(loggerError).toHaveBeenCalledTimes(monoLoads.length);
         for (const [logged] of loggerError.mock.calls) {
             expect(logged).toBeInstanceOf(Error);
             expect((logged as Error).cause).toBe(failure);
@@ -163,7 +166,7 @@ describe('loadAppFonts', () => {
 
         await loadAppFonts();
 
-        expect(load.mock.calls.map(([font]) => font)).toEqual(FIRST_SCREEN_LOADS.slice(0, 2));
+        expect(load.mock.calls.map(([font]) => font)).toEqual(FIRST_SCREEN_LOADS.slice(0, 3));
     });
 
     it('loads the mono family once when it names the same family as sans', async () => {
@@ -173,6 +176,6 @@ describe('loadAppFonts', () => {
 
         await loadAppFonts();
 
-        expect(load.mock.calls.map(([font]) => font)).toEqual(FIRST_SCREEN_LOADS.slice(0, 2));
+        expect(load.mock.calls.map(([font]) => font)).toEqual(FIRST_SCREEN_LOADS.slice(0, 3));
     });
 });
