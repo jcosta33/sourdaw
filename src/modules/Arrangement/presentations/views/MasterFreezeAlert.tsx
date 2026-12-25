@@ -5,7 +5,6 @@ import { AlertCircle } from 'lucide-react';
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../hooks/useTracks';
 
-import { claimPressKeys } from './claimPressKeys';
 import { TrackListBandKey } from './TrackListBandKey';
 
 /** Stands in the band only while the master's freeze has failed; it says why and selects the master. */
@@ -24,7 +23,6 @@ export const MasterFreezeAlert = (): ReactElement | null => {
             data-testid="master-freeze-error-marker"
             tooltip={message}
             onClick={() => selectTrack(masterTrack.id)}
-            onKeyDown={claimPressKeys}
         >
             <AlertCircle className="size-4" aria-hidden="true" />
         </TrackListBandKey>

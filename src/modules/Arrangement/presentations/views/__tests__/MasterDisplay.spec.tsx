@@ -264,7 +264,7 @@ describe('the master key', () => {
         }
     );
 
-    it('lies under the keys and the failed freeze warning, none of which it holds', () => {
+    it('comes first in the band and holds none of the keys, whose row lets other presses through', () => {
         showTracks([{ ...master, freezeState: { status: 'error', errorMessage: 'Disk full' } }]);
         render(header(62));
         const band = key().parentElement;
@@ -359,17 +359,14 @@ describe('the master key', () => {
 
     it('keeps the failed freeze warning reachable beside the name, with its reason', async () => {
         showTracks([{ ...master, freezeState: { status: 'error', errorMessage: 'Disk full' } }]);
-        render(header(62));
+        renderWithShortcuts();
         const alert = screen.getByRole('button', { name: 'Master track freeze failed' });
-        const reached = vi.fn();
-        window.addEventListener('keydown', reached);
 
-        fireEvent.focus(alert);
-        fireEvent.keyDown(alert, { key: 'Enter' });
-        window.removeEventListener('keydown', reached);
+        act(() => alert.focus());
+        expect(fireEvent.keyDown(alert, { key: 'Enter' })).toBe(true);
 
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Disk full');
-        expect(reached).not.toHaveBeenCalled();
+        expect(stopPlayback).not.toHaveBeenCalled();
         expect(screen.getByText('Master').parentElement).toContainElement(alert);
     });
 
@@ -530,6 +527,32 @@ describe('the master spectrum', () => {
         expect(scheduled.size).toBe(0);
     });
 
+    it('makes the canvas and its bars follow the height of the band', () => {
+        const canvas = (): HTMLCanvasElement | null => key().querySelector('canvas');
+        const { rerender } = render(header(62));
+        sound();
+        frames(1);
+        expect(canvas()).toMatchObject({ height: 34 });
+        expect(canvas()?.style.height).toBe('34px');
+
+        rerender(header(43));
+        frames(1);
+        expect(canvas()).toMatchObject({ height: 15 });
+        expect(canvas()?.style.height).toBe('15px');
+        expect(bars()).toHaveLength(47);
+        expect(bars().every((bar) => bar.height === 15)).toBe(true);
+
+        rerender(header(33));
+        expect(canvas()).toBeNull();
+        expect(scheduled.size).toBe(0);
+
+        rerender(header(62));
+        frames(1);
+        expect(canvas()).toMatchObject({ height: 34 });
+        expect(bars()).toHaveLength(47);
+        expect(bars().every((bar) => bar.height === 34)).toBe(true);
+    });
+
     it.each([
         { name: 'quiet', selectedTrackId: null, drawn: 30 },
         { name: 'selected', selectedTrackId: 'master-1', drawn: 60 },
@@ -588,13 +611,15 @@ describe('the master spectrum', () => {
         sound();
         frames(1);
         rendered.mockClear();
+        const before = drawings();
 
         frames(30);
 
+        expect(drawings()).toBeGreaterThan(before);
         expect(rendered).not.toHaveBeenCalled();
     });
 
-    it('reads the level with the time of the frame, so that one reading serves the whole frame', () => {
+    it('reads the level once a frame, with the time of that frame', () => {
         render(header(62));
 
         frames(2);
@@ -610,6 +635,7 @@ describe('the master spectrum', () => {
         silence();
         frames(2);
         const settled = { drawn: drawings(), reads: readBins.mock.calls.length, layout: layoutReads };
+        expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
         frames(60);
 
@@ -625,11 +651,18 @@ describe('the master spectrum', () => {
         const before = drawings();
 
         output.level = 0;
-        frames(100);
+        output.bin = 120;
+        frames(10);
+
+        // A bin of 120 out of 255 in the 34 px of room this band leaves the bars is 16 px.
+        expect(bars()).toHaveLength(47);
+        expect(bars().every((bar) => bar.height === 16)).toBe(true);
+        frames(90);
 
         // 39 frames of the falling spectrum, then the fortieth read draws the rest.
         expect(drawings() - before).toBe(40);
         expect(readBins).toHaveBeenCalledTimes(41);
+        expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
     });
 
@@ -651,6 +684,9 @@ describe('the master spectrum', () => {
         frames(1);
         silence();
         frames(10);
+        const asleep = { drawn: drawings(), reads: readBins.mock.calls.length };
+        frames(5);
+        expect({ drawn: drawings(), reads: readBins.mock.calls.length }).toEqual(asleep);
 
         sound();
         frames(1);
@@ -666,6 +702,7 @@ describe('the master spectrum', () => {
         output.level = null;
         frames(1);
         const settled = drawings();
+        expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
         frames(10);
 
@@ -701,6 +738,7 @@ describe('the master spectrum', () => {
 
         frames(10);
         expect(getMasterAnalyser).toHaveBeenCalledTimes(1);
+        expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
 
         vi.mocked(getMasterAnalyser).mockReturnValue(analyser);
@@ -767,6 +805,7 @@ describe('the master spectrum', () => {
         frames(10);
 
         expect(readBins).toHaveBeenCalledTimes(10);
+        expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
     });
 
@@ -777,6 +816,7 @@ describe('the master spectrum', () => {
 
         act(() => mediaFor('(prefers-reduced-motion: reduce)').set(true));
         frames(10);
+        expect(bars()).toHaveLength(47);
         expect(bars().every((bar) => bar.height === 2)).toBe(true);
         expect(readBins).toHaveBeenCalledTimes(1);
 

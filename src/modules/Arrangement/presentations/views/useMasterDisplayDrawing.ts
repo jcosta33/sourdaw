@@ -78,7 +78,6 @@ export function useMasterDisplayDrawing({ boxRef, canvasRef, keyRef, room, isSel
         const observer = new ResizeObserver(shape);
         observer.observe(box);
         forcedColors.addEventListener('change', look);
-        reducedMotion.addEventListener('change', frames.redraw);
         followDensity();
         look();
         shape();
@@ -96,7 +95,6 @@ export function useMasterDisplayDrawing({ boxRef, canvasRef, keyRef, room, isSel
             animationScheduler.unregister(id);
             observer.disconnect();
             forcedColors.removeEventListener('change', look);
-            reducedMotion.removeEventListener('change', frames.redraw);
             density?.removeEventListener('change', handleDensityChange);
             runningRef.current = null;
         };
