@@ -7054,6 +7054,18 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    it('bounds Module boundaries checkout fetches with a step cap and low-speed stall limits', () => {
+        const boundaries = jobAt(validationWorkflow, 'boundaries');
+        const checkout = stepNamed(boundaries, 'Checkout');
+        expect(boundaries['timeout-minutes']).toBe(20);
+        expect(checkout['timeout-minutes']).toBe(5);
+        expect(checkout.uses).toBe('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+        expect(recordAt(checkout, 'env')).toEqual({
+            GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+            GIT_HTTP_LOW_SPEED_TIME: '60',
+        });
+    });
+
     // Timeout: 11 spawns x SPAWN_CEILING_MS.
     it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
         const git = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });

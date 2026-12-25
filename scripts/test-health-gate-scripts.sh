@@ -403,6 +403,13 @@ expect(
 );
 expect(stepNamed(lint, 'Checkout')?.with === undefined, 'lint checkout must preserve the full input tree');
 const boundaries = validationWorkflow.jobs?.boundaries;
+const boundariesCheckout = stepNamed(boundaries, 'Checkout');
+expect(
+    boundariesCheckout?.['timeout-minutes'] === 5 &&
+        boundariesCheckout?.env?.GIT_HTTP_LOW_SPEED_LIMIT === '1000' &&
+        boundariesCheckout?.env?.GIT_HTTP_LOW_SPEED_TIME === '60',
+    'boundaries checkout must cap step time and configure low-speed HTTP stall limits'
+);
 const prSecrets = validationWorkflow.jobs?.['pr-secrets'];
 const prSecretsTrustedCheckout = stepNamed(prSecrets, 'Checkout trusted scanner');
 const prSecretsTargetCheckout = stepNamed(prSecrets, 'Checkout scan target');
