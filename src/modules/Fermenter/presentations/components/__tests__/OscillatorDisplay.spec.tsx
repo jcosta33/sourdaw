@@ -76,6 +76,14 @@ function nextFrame(): void {
     });
 }
 
+function reportResize(): void {
+    act(() => {
+        for (const resized of surroundings.resizeObservers) {
+            resized();
+        }
+    });
+}
+
 const pictures = (): OscillatorPicture[] => vi.mocked(drawOscillatorLines).mock.calls.map(([, picture]) => picture);
 
 function lastPicture(): OscillatorPicture {
@@ -198,7 +206,7 @@ describe('OscillatorDisplay calculated lines', () => {
         view.rerender(display({ filterCutoff: 300 }));
         expect(frames).not.toHaveBeenCalled();
         nextFrame();
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         nextFrame();
 
         expect(fermenterWaveLines).not.toHaveBeenCalled();
@@ -211,7 +219,7 @@ describe('OscillatorDisplay calculated lines', () => {
         vi.stubGlobal('devicePixelRatio', 2);
         surroundings.width = 300;
 
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         nextFrame();
 
         expect(lastPicture()).toMatchObject({ width: 300, height: 260, pixelRatio: 2 });
@@ -409,7 +417,11 @@ describe('OscillatorDisplay real output', () => {
 describe('OscillatorDisplay while it cannot be seen', () => {
     function scroll(onScreen: boolean): void {
         surroundings.onScreen = onScreen;
-        act(() => surroundings.visibilityObservers.forEach((report) => report(onScreen)));
+        act(() => {
+            for (const report of surroundings.visibilityObservers) {
+                report(onScreen);
+            }
+        });
         nextFrame();
     }
 
@@ -460,7 +472,7 @@ describe('OscillatorDisplay while it cannot be seen', () => {
         const view = renderDisplay({ oscEngine: STRING });
         instrument.send(piece(0.4));
         // A frame still to be drawn, and the timer of the last piece.
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         expect(vi.getTimerCount()).toBeGreaterThan(1);
         expect(surroundings.resizeObservers.size).toBe(1);
 

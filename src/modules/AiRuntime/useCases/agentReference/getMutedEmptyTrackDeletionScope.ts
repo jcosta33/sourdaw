@@ -2,7 +2,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 
-const trackKinds = new Set(['audio', 'midi', 'bus', 'master', 'folder']);
+const trackKinds = new Set(['audio', 'midi', 'bus', 'master', 'folder', 'vca']);
 
 export function getMutedEmptyTrackDeletionScope(prompt: string, context: ProjectContext) {
     const normalized = normalizePromptText(prompt);
@@ -41,10 +41,7 @@ export function getMutedEmptyTrackDeletionScope(prompt: string, context: Project
     const structurallyDependentTarget = targets.some(
         (track) => track.vcaGroupId !== null && track.vcaGroupId !== undefined
     );
-    const inconsistentVcaMembership = targets.some((track) =>
-        (context.vcaGroups ?? []).some((group) => group.trackIds.includes(track.id))
-    );
-    if (structurallyDependentTarget || inconsistentVcaMembership) {
+    if (structurallyDependentTarget) {
         return null;
     }
 

@@ -23,6 +23,18 @@ describe('Dialog', () => {
         expect(screen.getByText('Actions')).toBeInTheDocument();
     });
 
+    it('carries the closing animation and drops the browser outline on its content', () => {
+        render(
+            <Dialog open>
+                <DialogContent showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Closing</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        expect(screen.getByRole('dialog')).toHaveClass('data-[state=closed]:animate-out', 'outline-none');
+    });
+
     it('provides a viewport-bounded workspace size for complex settings surfaces', () => {
         render(
             <Dialog open>

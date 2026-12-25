@@ -220,6 +220,48 @@ describe('AutomationBottomPanel', () => {
         expect(screen.getByTestId('blocked-state')).toBeInTheDocument();
     });
 
+    it('puts the name of a collapsed lane on an opaque ground above its curve', () => {
+        mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+        mocks.automationStore.value.lanes = [
+            {
+                id: 'gain-lane',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                // A curve, and so a name, is drawn from two points up.
+                points: [
+                    { beat: 0, value: 1, curve: 'linear', tension: 0 },
+                    { beat: 4, value: 1.5, curve: 'linear', tension: 0 },
+                ],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: true,
+                minValue: 0,
+                maxValue: 2,
+            },
+        ];
+
+        // The curve is drawn once the lane viewport has a width.
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(readonly receive: (entries: { contentRect: { width: number } }[]) => void) {}
+
+                observe(): void {
+                    this.receive([{ contentRect: { width: 480 } }]);
+                }
+
+                disconnect(): void {}
+            }
+        );
+
+        render(<AutomationBottomPanel />);
+
+        const curve = screen.getByRole('button', { name: 'Expand Gain lane' });
+        expect(within(curve).getByText('Gain').parentElement).toHaveClass('z-10', 'rounded-micro', 'bg-surface-base');
+    });
+
     it('should show blocked state when no track is selected', () => {
         render(<AutomationBottomPanel />);
         expect(screen.getByTestId('blocked-state')).toBeInTheDocument();

@@ -38,10 +38,7 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
                 variant={warpState.enabled ? 'default' : 'ghost'}
                 size="xs"
                 onClick={handleToggleWarp}
-                className={cn(
-                    'text-[10px] px-2',
-                    warpState.enabled && 'text-[var(--color-accent-peach)] border-[var(--color-accent-peach)]/30'
-                )}
+                className={cn('text-[10px] px-2', warpState.enabled && 'text-[var(--color-accent-peach)]')}
                 aria-pressed={warpState.enabled}
                 aria-label="Toggle warp mode"
             >

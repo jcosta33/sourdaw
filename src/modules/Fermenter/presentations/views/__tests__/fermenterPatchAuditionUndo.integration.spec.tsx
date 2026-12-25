@@ -439,6 +439,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     function holdFrames() {
         const held = new Map<number, FrameRequestCallback>();
         let lastId = 0;
+        const realFrame = globalThis.requestAnimationFrame.bind(globalThis);
         vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
             lastId += 1;
             held.set(lastId, callback);
@@ -456,7 +457,8 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                 for (const callback of due) {
                     callback(0);
                 }
-                await new Promise<void>((resolve) => setTimeout(resolve, 20));
+                // Several callers prove that nothing more is written, so there is no one outcome to wait for.
+                await new Promise<void>((resolve) => realFrame(() => setTimeout(resolve, 20)));
             });
         }
         return Object.assign(() => run([...held.keys()]), {
@@ -658,7 +660,11 @@ describe('Fermenter whole-patch auditioning through Command', () => {
 
         expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0');
         expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.22');
-        act(() => callbacks.forEach((callback) => callback(0)));
+        act(() => {
+            for (const callback of callbacks) {
+                callback(0);
+            }
+        });
         raf.mockRestore();
         await act(async () => {
             fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 1 });
@@ -679,7 +685,11 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         });
         fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
         fireEvent.pointerMove(pad, { clientX: 80, clientY: 10, pointerId: 1 });
-        act(() => callbacks.forEach((callback) => callback(0)));
+        act(() => {
+            for (const callback of callbacks) {
+                callback(0);
+            }
+        });
         raf.mockRestore();
         expect(audio.updateDevicePatch).toHaveBeenCalled();
 
@@ -801,11 +811,12 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         const track = projectedTrack();
         replaceTrack({
             ...track,
-            devices: track.devices.map((device) =>
-                device.id === DEVICE_ID
-                    ? { ...device, deviceState: toFermenterDeviceState(replacement) }
-                    : { ...device }
-            ),
+            devices: track.devices.map((device) => {
+                if (device.id !== DEVICE_ID) {
+                    return device;
+                }
+                return { ...device, deviceState: toFermenterDeviceState(replacement) };
+            }),
         });
         flushAutomergeStorageWrites();
         await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));

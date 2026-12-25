@@ -332,7 +332,7 @@ export const TransportControls = ({
                         aria-pressed={isRecording}
                         onClick={toggleRecording}
                         data-testid="transport-record"
-                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger focus-visible:ring-2')}
+                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger focus-visible:ring-1')}
                     >
                         <RecordGlyph recording={isRecording} />
                     </LatchButton>

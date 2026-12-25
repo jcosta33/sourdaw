@@ -2,7 +2,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { setTrackHeight } from '#/modules/Preferences/useCases';
@@ -158,8 +158,25 @@ describe('TrackHeader', () => {
         const mute = on ? 'Unmute Test Track' : 'Mute Test Track';
         const solo = on ? 'Unsolo Test Track' : 'Solo Test Track';
 
-        expectLatchKey(screen.getByRole('button', { name: mute }), { light: 'mute', on });
-        expectLatchKey(screen.getByRole('button', { name: solo }), { light: 'solo', on });
+        expect(latchKeyPaint(screen.getByRole('button', { name: mute }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: solo }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
+    });
+
+    it.each([true, false])('draws Arm and Monitor as latch keys lit by their meaning (on: %s)', (on) => {
+        const inputMonitoring = on ? 'on' : 'off';
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, armed: on, inputMonitoring }} isSelected={false} />);
+        const arm = on ? 'Disarm Test Track' : 'Arm Test Track';
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: arm }))).toEqual(
+            expectedLatchKey({ light: 'record', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: /^Input monitoring for Test Track:/ }))).toEqual(
+            expectedLatchKey({ light: 'play', on })
+        );
     });
 
     it('should render Mute button', () => {

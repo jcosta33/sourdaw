@@ -4,7 +4,7 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
@@ -179,6 +179,10 @@ describe('Fermenter filter picture drag', () => {
         const owner = readFermenterPatchOwner(DEVICE);
         expect(owner).not.toBeNull();
 
+        // Every write the panel accepts is queued here, whatever it writes and whenever it lands.
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+
         act(() => replaceDevice({ filterCutoff: 300, filterResonance: 2 }));
         expect(readFermenterPatchOwner(DEVICE)).not.toBe(owner);
         await expectValues(300, 2);
@@ -190,7 +194,7 @@ describe('Fermenter filter picture drag', () => {
         }
         fireEvent.keyDown(window, { key: 'Escape' });
 
-        // A write reaches the panel's store at once, ahead of the frame that commits it.
+        expect(queued).not.toHaveBeenCalled();
         expect(getFermenterState(DEVICE).patch).toMatchObject({ filterCutoff: 300, filterResonance: 2 });
         expect(isDragGestureActive()).toBe(false);
     });

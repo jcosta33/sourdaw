@@ -69,12 +69,15 @@ describe('canonical VCA track runtime sync', () => {
         });
     });
 
-    it('resolves canonical VCA tracks ahead of legacy vcaGroupStore and does not fall through when disabled', () => {
+    it('ignores retired vcaGroupStore when a canonical VCA track is disabled or missing', () => {
         const disabledVca = normalizeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca', gain: 0.5, disabled: true });
-        const groups = [{ id: 'vca-1', name: 'Legacy', gain: 0.25, muted: false, trackIds: ['t1'] }];
+        vcaGroupStore.set({
+            groups: [{ id: 'vca-1', name: 'Legacy', gain: 0.25, muted: false, trackIds: ['t1'] }],
+        });
 
         expect(findActiveVcaTrack('vca-1', [disabledVca])).toBeUndefined();
-        expect(deriveVcaMultiplier({ vcaGroupId: 'vca-1', groups, tracks: [disabledVca] })).toBe(1);
+        expect(deriveVcaMultiplier({ vcaGroupId: 'vca-1', tracks: [disabledVca] })).toBe(1);
+        expect(deriveVcaMultiplier({ vcaGroupId: 'vca-1', tracks: [] })).toBe(1);
     });
 
     it('drives setTrackVcaMultiplier on all members when adjusting a VCA track gain (transient and committed)', () => {
