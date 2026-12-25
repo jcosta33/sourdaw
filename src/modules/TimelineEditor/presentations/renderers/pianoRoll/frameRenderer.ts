@@ -91,6 +91,7 @@ export type PianoRollRendererMirrorRefs = {
     clipIdRef: PianoRollRef<string>;
     trackIdRef: PianoRollRef<string>;
     openedClipIdsRef: PianoRollRef<string[]>;
+    themeRevisionRef: PianoRollRef<number>;
 };
 
 export type PianoRollRendererCacheRefs = {
@@ -134,6 +135,7 @@ type MirroredProps = {
     showGhostNotes: boolean;
     clipId: string;
     trackId: string;
+    themeRevision: number;
 };
 
 function readMirroredProps(mirror: PianoRollRendererMirrorRefs): MirroredProps {
@@ -151,6 +153,7 @@ function readMirroredProps(mirror: PianoRollRendererMirrorRefs): MirroredProps {
         showGhostNotes: mirror.showGhostNotesRef.current,
         clipId: mirror.clipIdRef.current,
         trackId: mirror.trackIdRef.current,
+        themeRevision: mirror.themeRevisionRef.current,
     };
 }
 
@@ -254,7 +257,7 @@ function resolveGridDirty(
 ): GridDirtyState {
     const marginDevicePx = Math.round(snapshot.targetW * GRID_CACHE_MARGIN_RATIO);
     const cacheDeviceWidth = snapshot.targetW + marginDevicePx * 2;
-    const gridKey = `${snapshot.props.rowHeight}|${snapshot.props.beatWidth}|${snapshot.props.gridSnap}|${snapshot.props.scaleType}|${snapshot.props.scaleRoot}|${snapshot.props.isFolded}|${snapshot.targetW}|${snapshot.targetH}|${snapshot.dpr}`;
+    const gridKey = `${snapshot.props.rowHeight}|${snapshot.props.beatWidth}|${snapshot.props.gridSnap}|${snapshot.props.scaleType}|${snapshot.props.scaleRoot}|${snapshot.props.isFolded}|${snapshot.targetW}|${snapshot.targetH}|${snapshot.dpr}|${snapshot.props.themeRevision}`;
     const cachedWindowStart = cache.gridWindowStartRef.current;
     const gridDirty =
         gridKey !== cache.gridCacheKeyRef.current ||

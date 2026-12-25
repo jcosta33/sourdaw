@@ -113,6 +113,14 @@ function cloneGrants(grants: CompiledCommandBatchAuthority['grants']): AgentRunD
     };
 }
 
+export const promptCommandPlanHelpers = {
+    getApplicationAssignedTargetIds,
+    getProviderKnownScope,
+    getApplicationReadyAssetIdsForPlan,
+    cloneScope,
+    cloneGrants,
+} as const;
+
 /**
  * Binds a planned schedule to the mode and ceiling this run was admitted under, so every later batch
  * is proposed the way the first one was. Only apply and macro runs commit batches; the dispatcher

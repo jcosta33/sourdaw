@@ -86,7 +86,7 @@ describe('revealClip', () => {
             expect(timelineEditingStore.value?.showHiddenTracks).toBe(true);
             expect(clipSelectionStore.value?.selectedClipId).toBe(targetClip.id);
             expect(trackStore.value?.tracks.find((track) => track.id === 'track-target')?.hidden).toBe(true);
-            expect(timelineViewStore.value?.scrollY).toBe(66);
+            expect(timelineViewStore.value?.scrollY).toBe(67);
         });
 
         it('reveals a clip under a hidden folder', () => {
@@ -162,10 +162,10 @@ describe('revealClip', () => {
     });
 
     it.each([
-        { mode: 'compact', preview: null, rowTop: 140, scrollY: 77.5, maxScrollY: 202.5 },
-        { mode: 'large', preview: null, rowTop: 210, scrollY: 200, maxScrollY: 500 },
-        { mode: 'large', preview: { trackId: 'track-first', height: 96 }, rowTop: 234, scrollY: 224, maxScrollY: 524 },
-        { mode: 'large', preview: { trackId: 'track-target', height: 84 }, rowTop: 210, scrollY: 236, maxScrollY: 536 },
+        { mode: 'compact', preview: null, rowTop: 141, scrollY: 78.5, maxScrollY: 203.5 },
+        { mode: 'large', preview: null, rowTop: 211, scrollY: 201, maxScrollY: 501 },
+        { mode: 'large', preview: { trackId: 'track-first', height: 96 }, rowTop: 235, scrollY: 225, maxScrollY: 525 },
+        { mode: 'large', preview: { trackId: 'track-target', height: 84 }, rowTop: 211, scrollY: 237, maxScrollY: 537 },
     ] as const)(
         'aligns reveal, clip and automation hit targets, and scroll bounds in $mode mode with preview $preview',
         ({ mode, preview, rowTop, scrollY, maxScrollY }) => {

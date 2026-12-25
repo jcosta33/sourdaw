@@ -133,8 +133,8 @@ export const CRUMBS_THEME: InstrumentCardTheme = {
 export const GRAND_BOULE_THEME: InstrumentCardTheme = {
     button: 'bg-gradient-to-br from-neutral-300/10 via-surface-raised to-neutral-400/5 not-focus-visible:hover:from-neutral-300/15',
     iconBox: 'bg-neutral-300/15 border-neutral-400/20 shadow-[0_0_12px_rgba(200,200,200,0.10)]',
-    iconColor: 'text-neutral-300',
-    badgeColor: 'bg-neutral-400/20 text-neutral-300',
+    iconColor: 'text-text-secondary',
+    badgeColor: 'bg-neutral-400/20 text-text-secondary',
     glow: 'bg-neutral-400/8',
 };
 
