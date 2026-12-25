@@ -586,7 +586,8 @@ describe('FermenterPanel', () => {
                 expectRouted(paramId, value);
             }
             fireEvent.click(screen.getByRole('button', { name: 'Legato' }));
-            expectRouted('portamentoMode', 1);
+            const legato = setFermenterParamWithAudioMock.mock.calls.find(([, key]) => key === 'portamentoMode');
+            expect(legato?.slice(0, 3)).toEqual(['fermenter-1', 'portamentoMode', 1]);
         });
 
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {
