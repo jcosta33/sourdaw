@@ -130,6 +130,14 @@ function namedShares(names: readonly string[], at: MorphPosition): string {
     return names.map((name, index) => `${name} ${formatPercent(weights[index] ?? 0)}`).join(', ');
 }
 
+/** The corners as they stand in the sound, for a screen reader that reads through the pad. */
+function describedCorners(names: readonly string[], at: MorphPosition, applied: boolean): string {
+    if (applied) {
+        return `From the top left, the corners are ${namedShares(names, at)}.`;
+    }
+    return `From the top left, the corners are ${names.join(', ')}. The pad’s place is not applied to the sound.`;
+}
+
 /** The shares said once a drag is released; nothing before one, or after a key, which its slider says. */
 function releasedSentence(names: readonly string[], released: MorphPosition | null): string {
     return released === null ? '' : namedShares(names, released);
@@ -146,12 +154,12 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
     const shares = applied ? weights.map(formatPercent) : null;
     const strongest = Math.max(...weights);
     const sentence = releasedSentence(names, morph.released);
-    const cornerList = applied ? namedShares(names, at) : names.join(', ');
 
     const pointer = usePadDrag({
         xValue: at.x,
         yValue: at.y,
-        spoken: sentence,
+        // Held for the whole drag, and empty: only the release is spoken.
+        spoken: '',
         onGestureStart: morph.start,
         onPointerChange: morph.move,
         onGestureEnd: morph.end,
@@ -192,8 +200,8 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                     ))}
                 </PadArtwork>
                 <MorphSliders at={at} applied={applied} onSet={setByKey} />
-                <span id={descriptionId} hidden>
-                    {`From the top left, the corners are ${cornerList}.`}
+                <span id={descriptionId} className="sr-only">
+                    {describedCorners(names, at, applied)}
                 </span>
                 <span className="sr-only" aria-live="polite" aria-atomic="true">
                     {pointer.heldSpoken ?? sentence}

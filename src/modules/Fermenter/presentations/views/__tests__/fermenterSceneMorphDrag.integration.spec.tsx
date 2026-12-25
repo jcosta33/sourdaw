@@ -345,7 +345,10 @@ describe('Fermenter scene morph drag', () => {
         expect(claim()).toEqual(NOT_APPLIED);
         expect(spokenByPad()).toBe('');
         expect(pad.getAttribute('aria-describedby')).not.toBeNull();
-        expect(document.getElementById(pad.getAttribute('aria-describedby') ?? '')?.textContent).not.toContain('%');
+        const readable = document.getElementById(pad.getAttribute('aria-describedby') ?? '');
+        expect(readable?.textContent).not.toContain('%');
+        expect(readable?.textContent).toContain('not applied');
+        expect(readable).toHaveClass('sr-only');
         expect([dot()?.left, dot()?.top]).toEqual(['100%', '0%']);
     });
 

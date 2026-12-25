@@ -12,6 +12,7 @@ import { fermenterStore, getFermenterState } from '../../stores/fermenterStore';
 import { beginFermenterMorphGesture } from '../../useCases/beginFermenterMorphGesture';
 import { fermenterPatchesSoundAlike } from '../../useCases/fermenterPatchesSoundAlike';
 import { bilinearPatch } from '../../useCases/presetMorph/bilinearPatch';
+import { useReleaseSpeech } from './useReleaseSpeech';
 
 /** A place on the pad, each axis 0 to 1, `y` counted upwards. */
 export type MorphPosition = { x: number; y: number };
@@ -42,7 +43,7 @@ type SceneMorph = {
     applied: boolean;
     /** Where the dot is drawn. */
     at: MorphPosition;
-    /** Where the last drag was released, until a key moves the dot again. */
+    /** Where the last drag was released, while that is still to be said: until a press, a key or a second later. */
     released: MorphPosition | null;
     start: () => boolean;
     move: (x: number, y: number) => boolean;
@@ -54,7 +55,7 @@ type SceneMorph = {
 
 export function useSceneMorph(deviceId: string, corners: MorphCorners): SceneMorph {
     const [written, setWritten] = useState<Written | null>(null);
-    const [released, setReleased] = useState<MorphPosition | null>(null);
+    const [released, setReleased] = useReleaseSpeech<MorphPosition>();
     const dragRef = useRef<Drag | null>(null);
     const at = written?.position ?? MIDDLE;
 
@@ -83,6 +84,8 @@ export function useSceneMorph(deviceId: string, corners: MorphCorners): SceneMor
     }
 
     function start(): boolean {
+        // Nothing is said while a drag is live, so that a drag is spoken once.
+        setReleased(null);
         dragRef.current = begin();
         return true;
     }
