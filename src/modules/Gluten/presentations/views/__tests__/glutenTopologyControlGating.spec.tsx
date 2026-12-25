@@ -269,17 +269,15 @@ function expectTitledReason(element: Element): void {
  * A patch that has no *patch-state* gap active, so this sweep measures only the
  * topology census.
  *
- * The sidechain filters are on because a filter's knobs are inert while it is
- * off. `scEqGain` leaves 0 dB because a flat bell makes SC EQ and EQ Q inert for
- * a reason that has nothing to do with the topology, and `blendTopology` is
- * moved off Opto because it defaults there and would make Stage 2 inert the
- * moment this sweep reached the Opto row.
+ * `scEqGain` leaves 0 dB because a flat bell makes SC EQ and EQ Q inert for a
+ * reason that has nothing to do with the topology, and `blendTopology` is moved
+ * off Opto because it defaults there and would make Stage 2 inert the moment
+ * this sweep reached the Opto row. Both of those are asserted on their own,
+ * below.
  */
 function patchWithNoOverrides(topology: GlutenTopology): Partial<GlutenPatch> {
     return {
         topology,
-        scLpfEnabled: true,
-        scEqEnabled: true,
         scEqGain: 6,
         blendAmount: 0,
         blendTopology: topology === 'vca' ? 'opto' : 'vca',
@@ -343,7 +341,7 @@ describe('every censused control is actually refused on the screen', () => {
     });
 
     it.each(['vca', 'opto', 'fet', 'diode'] as const)('keeps every detector control live on %s', (topology) => {
-        renderPanel({ topology, scLpfEnabled: true, scEqEnabled: true, scEqGain: 6 });
+        renderPanel({ topology, scEqGain: 6 });
 
         for (const paramKey of DETECTOR_CONTROLS) {
             openSection(controlSection(paramKey));
@@ -417,7 +415,7 @@ describe('a control switched off by another control says so too', () => {
     });
 
     it('refuses the SC EQ frequency and width while the bell is flat', () => {
-        renderPanel({ topology: 'diode', scEqEnabled: true, scEqGain: 0 });
+        renderPanel({ topology: 'diode', scEqGain: 0 });
 
         openSection('Sidechain');
         for (const label of ['SC EQ', 'EQ Q']) {

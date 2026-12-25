@@ -137,18 +137,15 @@ The Detector section shapes what the compressor listens to, without changing wha
 | **Stereo · Mid · Side · Dual mono**       | —               | Stereo     | Which part of the stereo image is compressed. Dual mono also forces Link to 0.                                                             |
 | **OS**                                    | 1× · 2× · 4×    | 2×         | Oversamples the nonlinear stages. FET and Diode only — the VCA's stage is not oversampled yet, and Opto has no nonlinearity to oversample. |
 
-A filter that is switched off does nothing, so its knobs go grey until you switch it on: **SC HPF**
-with **HPF**, **SC LPF** with **LPF**, and **SC EQ**, **EQ Gain** and **EQ Q** with the **SC EQ**
-toggle. With the sidechain EQ on, the bell is still a no-op until **EQ Gain** leaves 0 dB, so
-**SC EQ** and **EQ Q** stay grey until you move it — set the gain first, then centre and narrow.
+The bell is a no-op until **EQ Gain** leaves 0 dB, so **SC EQ** and **EQ Q** go grey until you move
+it — set the gain first, then centre and narrow.
 
 > [!NOTE]
 > **Detector filtering is live on every topology.** SC HPF, SC LPF, SC EQ, EQ Gain, EQ Q, the HPF,
 > LPF and SC EQ toggles, Thrust, **Ext SC**, detection mode (RMS · PEAK), and Link all act on the
 > selected topology — including the default VCA. External sidechain reaches that topology's
 > detector once **Ext SC** is on. Two limits stay: **OS** is FET and Diode only, and **Dual mono**
-> forces Link to 0. A filter's knobs stay grey while its toggle is off, and SC EQ frequency and Q
-> stay grey while EQ Gain is 0 dB.
+> forces Link to 0. SC EQ frequency and Q stay grey while EQ Gain is 0 dB.
 
 RMS is the default and the usual choice for glue: it ignores single transients and follows how loud
 the material actually is. Switch to PEAK when you need the compressor to catch the transient itself

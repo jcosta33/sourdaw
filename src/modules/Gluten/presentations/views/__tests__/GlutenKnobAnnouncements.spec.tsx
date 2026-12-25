@@ -40,8 +40,8 @@ describe('a fine key step', () => {
         ['EQ Gain', 'scEqGain', 3],
         ['EQ Q', 'scEqQ', 2],
     ])('is heard twice running on %s', async (name, param, from) => {
-        // Every filter is on and the bell raised, so that the sidechain knobs are live.
-        addGlutenDevice({ scLpfEnabled: 1, scEqEnabled: 1, scEqGain: 3, [param]: from });
+        // The bell is raised, so that its frequency and width are live.
+        addGlutenDevice({ scEqGain: 3, [param]: from });
         render(<GlutenPanel deviceId="a" />);
         fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: 'Sidechain' }));
         const knob = screen.getByRole('slider', { name });
