@@ -122,8 +122,10 @@ const MARK_CONTRAST = 3.05;
 /** What a ring keeps against a clip's top line, where it parts from it at all. */
 const EDGE_CONTRAST = 3;
 const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS];
-/** A muted name is faded to this on the bare body: over 4.5:1 with thinned content behind it. */
+/** A muted name is faded to this on a bare stock body: over 4.5:1 with thinned content behind it. */
 const MUTED_NAME_CONTRAST = 4.85;
+/** The colours whose muted bodies, under a light name, are the lightest a clip of any colour can have. */
+const LIGHTEST_CLIP_COLOURS = ['#ffffff', '#ffff00', '#00ff00'];
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
 const WHITE: Rgba = [1, 1, 1, 1];
@@ -257,16 +259,24 @@ function mutedContent(content: Rgba, bodies: readonly Rgba[], towards: Rgba): Rg
 }
 
 /**
- * The name of a muted clip: the name ink as see-through as it can be and still read on every stock
- * colour's muted body. One ink for all colours, as the label pictures are kept by it.
+ * The name of a muted clip: the name ink as see-through as it can be and still read well on every
+ * stock colour's muted body, and at 4.5:1 on the lightest any colour can give. One ink for all
+ * colours, as the label pictures are kept by it. It mixes rather than looks up those colours' inks,
+ * so that none it needs only here can push the ink of a drawn clip out of the cache.
  */
-function mutedNameInk(tokens: Record<TokenName, TimelineInk>, clipInk: TimelinePalette['clipInk']): TimelineInk {
-    const bodies = STOCK_COLOURS.flatMap((color) =>
-        (['muted', 'mutedSelected'] as const).flatMap((variant) => mutedBodies(clipInk(color, variant), tokens))
-    );
+function mutedNameInk(tokens: Record<TokenName, TimelineInk>, mixClipInk: TimelinePalette['clipInk']): TimelineInk {
+    const bodiesOf = (colors: readonly string[]): Rgba[] =>
+        colors.flatMap((color) =>
+            (['muted', 'mutedSelected'] as const).flatMap((variant) => mutedBodies(mixClipInk(color, variant), tokens))
+        );
+    const stock = bodiesOf(STOCK_COLOURS);
+    const lightest = bodiesOf(LIGHTEST_CLIP_COLOURS);
     const [red, green, blue] = tokens.clipName.rgba;
-    const reads = (alpha: number): boolean =>
-        bodies.every((body) => contrast(over(tokens.clipName.rgba, alpha, body), body) >= MUTED_NAME_CONTRAST);
+    const reads = (alpha: number): boolean => {
+        const readsAt = (least: number) => (body: Rgba) =>
+            contrast(over(tokens.clipName.rgba, alpha, body), body) >= least;
+        return stock.every(readsAt(MUTED_NAME_CONTRAST)) && lightest.every(readsAt(NAME_CONTRAST));
+    };
     const thinned = largestThatHolds((amount) => reads(1 - amount));
     return inkOf([red, green, blue, 1 - thinned]);
 }
@@ -291,7 +301,8 @@ function mixedColour(color: string, { liftsColour, maxChroma }: ThemeSettings): 
     return limitChroma(parseCssColor(color) ?? UNPARSABLE_CLIP_COLOUR, maxChroma);
 }
 
-function createClipInkCache(
+/** Mixes a clip's inks. Every call mixes anew; `createClipInkCache` keeps what the timeline draws. */
+function createClipInkMixer(
     tokens: Record<TokenName, TimelineInk>,
     settings: ThemeSettings
 ): TimelinePalette['clipInk'] {
@@ -306,18 +317,7 @@ function createClipInkCache(
         muted: { ...bodyShares, chroma: MUTED_CHROMA },
         mutedSelected: { ...selectedShares, chroma: MUTED_CHROMA },
     };
-    const caches: Record<ClipInkVariant, Map<string, ClipInk>> = {
-        rest: new Map(),
-        selected: new Map(),
-        muted: new Map(),
-        mutedSelected: new Map(),
-    };
     return (color, variant) => {
-        const cache = caches[variant];
-        const cached = cache.get(color);
-        if (cached) {
-            return cached;
-        }
         const weights = bodyWeights[variant];
         const source = scaleChroma(mixedColour(color, settings), weights.chroma);
         const body = bodySource(source, weights, tokens);
@@ -333,7 +333,7 @@ function createClipInkCache(
             content = mutedContent(content, mutedBodies({ bodyTop, bodyBottom }, tokens), towards);
         }
         const edge = inkOf(mixOklab(source, edgeWeight, tokens.clipEdge.rgba));
-        const ink: ClipInk = {
+        return {
             bodyTop,
             bodyBottom,
             edge,
@@ -341,6 +341,23 @@ function createClipInkCache(
             content: inkOf(content),
             ring: ringInk({ bodyTop, bodyBottom, edge }, VARIANT_FADES[variant], tokens),
         };
+    };
+}
+
+function createClipInkCache(mixClipInk: TimelinePalette['clipInk']): TimelinePalette['clipInk'] {
+    const caches: Record<ClipInkVariant, Map<string, ClipInk>> = {
+        rest: new Map(),
+        selected: new Map(),
+        muted: new Map(),
+        mutedSelected: new Map(),
+    };
+    return (color, variant) => {
+        const cache = caches[variant];
+        const cached = cache.get(color);
+        if (cached) {
+            return cached;
+        }
+        const ink = mixClipInk(color, variant);
         if (cache.size >= MAX_CACHED_CLIP_COLOURS) {
             cache.clear();
         }
@@ -550,7 +567,8 @@ function createPalette(values: readonly TokenValue[], settings: ThemeSettings): 
         TokenName,
         TimelineInk
     >;
-    const clipInk = createClipInkCache(tokens, settings);
+    const mixClipInk = createClipInkMixer(tokens, settings);
+    const clipInk = createClipInkCache(mixClipInk);
     let mutedName: TimelineInk | null = null;
     return {
         ...tokens,
@@ -565,7 +583,7 @@ function createPalette(values: readonly TokenValue[], settings: ThemeSettings): 
             if (!muted) {
                 return tokens.clipName;
             }
-            mutedName ??= mutedNameInk(tokens, clipInk);
+            mutedName ??= mutedNameInk(tokens, mixClipInk);
             return mutedName;
         },
     };

@@ -639,20 +639,49 @@ function dimmedBodies(palette: TimelinePalette, color: string, variant: (typeof 
 describe.each(['dark', 'light'] as const)('muted clips in the %s theme', (theme) => {
     beforeEach(() => applyTheme(theme));
 
-    it('dims the name as far as 4.5:1 on the stock body it is hardest to read on', () => {
-        const palette = readTimelinePalette();
+    /** The contrast of the muted name on every bare muted body of `colors`. */
+    function nameRatios(palette: TimelinePalette, colors: readonly string[]): number[] {
         const [red, green, blue, alpha] = palette.clipNameInk(true).rgba;
-        const ratios = DIMMED_VARIANTS.flatMap((variant) =>
-            OFFERED_COLOURS.flatMap((color) =>
+        return DIMMED_VARIANTS.flatMap((variant) =>
+            colors.flatMap((color) =>
                 dimmedBodies(palette, color, variant).map((body) =>
                     contrast(over([red, green, blue, 1], alpha, body), body)
                 )
             )
         );
+    }
 
-        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
-        expect(Math.min(...ratios)).toBeLessThanOrEqual(5);
+    // In the dark theme the ink is held up by the lightest clips any colour can give, which leaves the
+    // stock bodies over the 4.85 they alone would ask for; the light theme is held by the stock ones.
+    it('dims the name about as far as stock and lightest bodies allow', () => {
+        const palette = readTimelinePalette();
+        const lowest = Math.min(...nameRatios(palette, OFFERED_COLOURS));
+
+        expect(lowest).toBeGreaterThanOrEqual(4.5);
+        expect(lowest).toBeLessThanOrEqual({ dark: 5.2, light: 4.9 }[theme]);
         expect(palette.clipNameInk(false)).toBe(palette.clipName);
+    });
+
+    it.each(['#ffffff', '#000000', '#ffff00', '#00ff00', '#eab308', '#22c55e', '#06b6d4'])(
+        'keeps the name at 4.5:1 on a muted %s clip',
+        (color) => {
+            const palette = readTimelinePalette();
+
+            expect(Math.min(...nameRatios(palette, [color]))).toBeGreaterThanOrEqual(4.5);
+        }
+    );
+
+    it('keeps the clip inks in use when it derives the muted name', () => {
+        // A token no ink is mixed from, changed for a palette whose caches are still empty.
+        document.documentElement.style.setProperty('--color-playhead-glow', 'rgba(1, 2, 3, 0.4)');
+        resetResolvedTokenCache();
+        const palette = readTimelinePalette();
+        const drawn = Array.from({ length: 250 }, (_unused, index) => `#0040${index.toString(16).padStart(2, '0')}`);
+        const inks = drawn.map((color) => palette.clipInk(color, 'muted'));
+
+        palette.clipNameInk(true);
+
+        expect(palette.clipInk(drawn[0]!, 'muted')).toBe(inks[0]);
     });
 
     it.each(OFFERED_COLOURS)('draws the notes and waveform of a %s clip just over 3:1, under the name', (color) => {
