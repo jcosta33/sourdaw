@@ -1,6 +1,6 @@
 import { Fragment, type ReactElement } from 'react';
 
-import { Shield, Waves as WavesIcon, Gauge, Sparkles, AudioLines, Layers, Guitar, Bug, GitBranch } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
 import { logger } from '#/infra/logger/appLogger';
 import { compileLoadPresetActions, getFactoryPresets } from '#/modules/Arrangement/useCases';
@@ -12,17 +12,7 @@ import { type SoundPresetView as SoundPreset } from '../../../models/SoundPreset
 import { executePresetLoad } from '../../../useCases/executePresetLoad';
 import { BrowserRouteBody, BrowserRouteFooter, BrowserRouteSection } from '../../components/Sidebar/BrowserRouteBody';
 import { EmptyState } from '../../components/Sidebar/EmptyState';
-import {
-    InstrumentCard,
-    PROOF_THEME,
-    SCORING_THEME,
-    DUTCH_OVEN_THEME,
-    GLUTEN_THEME,
-    CRUST_THEME,
-    GRINDER_THEME,
-    BACTERIA_THEME,
-    YEAST_THEME,
-} from '../../components/Sidebar/InstrumentCard';
+import { InstrumentCard } from '../../components/Sidebar/InstrumentCard';
 import { PresetItem } from '../../components/Sidebar/PresetItem';
 import { SearchSummary } from '../../components/Sidebar/SearchSummary';
 import { type PreviewHandle } from '../../hooks/usePreviewAudio';
@@ -125,102 +115,95 @@ export const EffectsTab = ({
             case 'proof':
                 return (
                     <InstrumentCard
-                        icon={Shield}
+                        deviceId="proof"
                         label="Proof"
-                        badge="Mastering"
+                        kind="Mastering"
                         description="EQ · Multiband Dynamics · Imager"
                         onClick={() => {
                             addSelectedTrackDevice('proof', (deviceId) => panelActions?.showProof(deviceId));
                         }}
-                        theme={PROOF_THEME}
                     />
                 );
             case 'gluten':
                 return (
                     <InstrumentCard
-                        icon={Gauge}
+                        deviceId="gluten"
                         label="Gluten"
-                        badge="Dynamics"
+                        kind="Compressor"
                         description="Bus compressor · SSL-style"
                         onClick={() => {
                             addSelectedTrackDevice('gluten', (deviceId) => panelActions?.showGluten(deviceId));
                         }}
-                        theme={GLUTEN_THEME}
                     />
                 );
             case 'crust':
                 return (
                     <InstrumentCard
-                        icon={Layers}
+                        deviceId="crust"
                         label="Crust"
-                        badge="Limiter"
+                        kind="Limiter"
                         description="Mastering-grade limiter"
                         onClick={() => {
                             addSelectedTrackDevice('crust', (deviceId) => panelActions?.showCrust(deviceId));
                         }}
-                        theme={CRUST_THEME}
                     />
                 );
             case 'dutch-oven':
                 return (
                     <InstrumentCard
-                        icon={WavesIcon}
+                        deviceId="dutch-oven"
                         label="Dutch Oven"
-                        badge="Reverb"
+                        kind="Reverb"
                         description="Dattorro plate · FDN · Convolution"
                         onClick={() => {
                             addSelectedTrackDevice('dutch-oven', (deviceId) => panelActions?.showDutchOven(deviceId));
                         }}
-                        theme={DUTCH_OVEN_THEME}
                     />
                 );
             case 'native-scoring':
                 return (
                     <InstrumentCard
-                        icon={AudioLines}
+                        deviceId="scoring"
                         label="Scoring"
-                        badge="Tuner"
+                        kind="Tuner"
                         description="Peterson-grade strobe · Polyphonic"
                         onClick={() => {
                             addSelectedTrackDevice('native-scoring', (deviceId) => panelActions?.showScoring(deviceId));
                         }}
-                        theme={SCORING_THEME}
                     />
                 );
             case 'grinder':
                 return (
                     <InstrumentCard
-                        icon={Guitar}
+                        deviceId="grinder"
                         label="Grinder"
-                        badge="Amp Sim"
+                        kind="Guitar amp"
                         description="Tube amp · Cabinet · Pedalboard · Neural capture"
                         onClick={() => {
                             addSelectedTrackDevice('grinder', (deviceId) =>
                                 panelActions?.showDevice('grinder', deviceId)
                             );
                         }}
-                        theme={GRINDER_THEME}
                     />
                 );
             case 'bacteria':
                 return (
                     <InstrumentCard
-                        icon={Bug}
+                        deviceId="bacteria"
                         label="Bacteria"
-                        badge="Creative FX"
+                        kind="Multi-effect"
                         description="Multi-band mangler · Distortion · Granular · Spectral"
                         onClick={() => {
                             addSelectedTrackDevice('bacteria', (deviceId) => panelActions?.showBacteria(deviceId));
                         }}
-                        theme={BACTERIA_THEME}
                     />
                 );
             case 'yeast':
                 return (
                     <InstrumentCard
-                        icon={GitBranch}
+                        deviceId="yeast"
                         label="Yeast"
-                        badge="MIDI FX"
+                        kind="MIDI FX"
                         description={YEAST_DESCRIPTION}
                         onClick={() => {
                             // The new device's own id, not `null`: Yeast rack
@@ -235,7 +218,6 @@ export const EffectsTab = ({
                                 }
                             });
                         }}
-                        theme={YEAST_THEME}
                     />
                 );
             default:

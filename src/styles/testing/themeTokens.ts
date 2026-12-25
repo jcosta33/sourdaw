@@ -103,8 +103,21 @@ export function withLightnessAndChroma(hex: string, lightness?: number, chroma?:
     const hue = Math.atan2(b, a);
     const level = lightness ?? ownLightness;
     const strength = chroma ?? Math.hypot(a, b);
-    const green = strength * Math.cos(hue);
-    const blue = strength * Math.sin(hue);
+    return hexFromOklab(level, strength * Math.cos(hue), strength * Math.sin(hue));
+}
+
+/** `top` at `alpha` mixed into `under` in OKLab, as CSS `color-mix(in oklab, …)` does for opaque colours. */
+export function mixInOklab(top: string, under: string, alpha: number): string {
+    const [topLightness, topA, topB] = oklab(top);
+    const [underLightness, underA, underB] = oklab(under);
+    return hexFromOklab(
+        topLightness * alpha + underLightness * (1 - alpha),
+        topA * alpha + underA * (1 - alpha),
+        topB * alpha + underB * (1 - alpha)
+    );
+}
+
+function hexFromOklab(level: number, green: number, blue: number): string {
     const long = (level + 0.3963377774 * green + 0.2158037573 * blue) ** 3;
     const medium = (level - 0.1055613458 * green - 0.0638541728 * blue) ** 3;
     const short = (level - 0.0894841775 * green - 1.291485548 * blue) ** 3;

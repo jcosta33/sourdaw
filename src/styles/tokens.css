@@ -159,6 +159,29 @@
     --color-accent-rose: #c06070;
     --color-accent-indigo: #4a60a0;
 
+    /* A device's own colour, as its window marks it. */
+    --color-device-gluten: #b5a9cf;
+    --color-device-fermenter: #9dbb9d;
+    --color-device-toaster: #d1a87f;
+    --color-device-levain: #e58a7f;
+    --color-device-crumbs: #cfb568;
+    --color-device-grand-boule: #cfc4b6;
+    --color-device-dutch-oven: #cfb568;
+    --color-device-grinder: #eda654;
+    --color-device-bacteria: #88c4ab;
+    --color-device-crust: #cf9c9c;
+    --color-device-proof: #8ac2ce;
+    --color-device-yeast: #e09aa6;
+    --color-device-scoring: #a9b8ec;
+
+    /* Browser device cards: floor and how far the device colour tints it. */
+    --color-card-floor: #070606;
+    --color-card-floor-hover: #090808;
+    --card-tint: 22%;
+    --card-tint-hover: 34%;
+    /* A kind word's share of its device colour, the rest being black: all of it in dark. */
+    --card-kind-share: 100%;
+
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
     --color-border-soft: rgba(255, 238, 214, 0.055);
@@ -599,6 +622,27 @@
     --color-accent-yellow-green: #5c641f;
     --color-accent-rose: #72303f;
     --color-accent-indigo: #36437b;
+
+    /* A device's own colour, as its window marks it. */
+    --color-device-gluten: #55486e;
+    --color-device-fermenter: #355436;
+    --color-device-toaster: #6e4514;
+    --color-device-levain: #8c2d27;
+    --color-device-crumbs: #604c00;
+    --color-device-grand-boule: #574d3f;
+    --color-device-dutch-oven: #6d4529;
+    --color-device-grinder: #813a02;
+    --color-device-bacteria: #085a42;
+    --color-device-crust: #713f41;
+    --color-device-proof: #1e546c;
+    --color-device-yeast: #72303f;
+    --color-device-scoring: #36437b;
+
+    --color-card-floor: #c9c4bd;
+    --color-card-floor-hover: #cdc8c2;
+    --card-tint: 11%;
+    --card-tint-hover: 18%;
+    --card-kind-share: 90%;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

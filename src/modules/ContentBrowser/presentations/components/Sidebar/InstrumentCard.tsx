@@ -1,176 +1,79 @@
-import { type ReactElement } from 'react';
+import { type CSSProperties, type ReactElement, useId } from 'react';
 
-import { type LucideIcon } from 'lucide-react';
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
+import { type DeviceArtId, deviceArt } from './deviceArt';
 
 type InstrumentCardProps = {
-    icon: LucideIcon;
+    deviceId: DeviceArtId;
     label: string;
-    badge: string;
+    kind: string;
+    /** The long description: the card's title and its accessible description. */
     description: string;
     onClick: () => void;
-    /** Pre-composed Tailwind classes for accent theming. */
-    theme: InstrumentCardTheme;
 };
 
-type InstrumentCardTheme = {
-    button: string;
-    iconBox: string;
-    iconColor: string;
-    badgeColor: string;
-    glow: string;
-};
+/** The card's device colour is one custom property, read by the artwork, the kind word and the gradient. */
+type DeviceColourStyle = CSSProperties & Record<`--${string}`, string>;
 
-export const FERMENTER_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-sage)]/10 via-surface-raised to-[var(--color-accent-sage)]/5 not-focus-visible:hover:from-[var(--color-accent-sage)]/15',
-    iconBox:
-        'bg-[var(--color-accent-sage)]/20 border-[var(--color-accent-sage)]/20 shadow-[0_0_12px_rgba(138,168,138,0.15)]',
-    iconColor: 'text-[var(--color-accent-sage)]',
-    badgeColor: 'bg-[var(--color-accent-sage)]/20 text-[var(--color-accent-sage)]',
-    glow: 'bg-[var(--color-accent-sage)]/8',
-};
+// The kind word is the device colour, darkened toward black in light so it reaches 4.5:1 on the card.
+const KIND_COLOUR_CLASS_NAME = 'text-[color-mix(in_oklab,var(--d)_var(--card-kind-share),black)]';
 
-export const TOASTER_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-peach)]/10 via-surface-raised to-[var(--color-accent-peach)]/5 not-focus-visible:hover:from-[var(--color-accent-peach)]/15',
-    iconBox:
-        'bg-[var(--color-accent-peach)]/20 border-[var(--color-accent-peach)]/20 shadow-[0_0_12px_rgba(201,160,122,0.15)]',
-    iconColor: 'text-[var(--color-accent-peach)]',
-    badgeColor: 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]',
-    glow: 'bg-[var(--color-accent-peach)]/8',
-};
+// The focus ring sits 2px inside the card, so a 3px band of the card floor under it keeps the ring on a dark ground.
+export const CARD_FOCUS_BAND_CLASS_NAME =
+    'focus-visible:shadow-[inset_0_0_0_3px_var(--color-card-floor),var(--shadow-recess)]';
 
-export const LEVAIN_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-coral)]/10 via-surface-raised to-[var(--color-accent-coral)]/5 not-focus-visible:hover:from-[var(--color-accent-coral)]/15',
-    iconBox:
-        'bg-[var(--color-accent-coral)]/20 border-[var(--color-accent-coral)]/20 shadow-[0_0_12px_rgba(224,122,110,0.15)]',
-    iconColor: 'text-[var(--color-accent-coral)]',
-    badgeColor: 'bg-[var(--color-accent-coral)]/20 text-[var(--color-accent-coral)]',
-    glow: 'bg-[var(--color-accent-coral)]/8',
-};
-
-export const PROOF_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-cyan)]/10 via-surface-raised to-[var(--color-accent-cyan)]/5 not-focus-visible:hover:from-[var(--color-accent-cyan)]/15',
-    iconBox:
-        'bg-[var(--color-accent-cyan)]/20 border-[var(--color-accent-cyan)]/20 shadow-[0_0_12px_rgba(127,184,196,0.15)]',
-    iconColor: 'text-[var(--color-accent-cyan)]',
-    badgeColor: 'bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]',
-    glow: 'bg-[var(--color-accent-cyan)]/8',
-};
-
-export const KNEAD_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-pink)]/10 via-surface-raised to-[var(--color-accent-pink)]/5 not-focus-visible:hover:from-[var(--color-accent-pink)]/15',
-    iconBox:
-        'bg-[var(--color-accent-pink)]/20 border-[var(--color-accent-pink)]/20 shadow-[0_0_12px_rgba(193,143,163,0.15)]',
-    iconColor: 'text-[var(--color-accent-pink)]',
-    badgeColor: 'bg-[var(--color-accent-pink)]/20 text-[var(--color-accent-pink)]',
-    glow: 'bg-[var(--color-accent-pink)]/8',
-};
-
-export const SCORING_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-indigo)]/10 via-surface-raised to-[var(--color-accent-indigo)]/5 not-focus-visible:hover:from-[var(--color-accent-indigo)]/15',
-    iconBox:
-        'bg-[var(--color-accent-indigo)]/20 border-[var(--color-accent-indigo)]/20 shadow-[0_0_12px_rgba(74,96,160,0.15)]',
-    iconColor: 'text-[var(--color-accent-indigo)]',
-    badgeColor: 'bg-[var(--color-accent-indigo)]/20 text-[var(--color-accent-indigo)]',
-    glow: 'bg-[var(--color-accent-indigo)]/8',
-};
-
-export const DUTCH_OVEN_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-amber)]/10 via-surface-raised to-[var(--color-accent-amber)]/5 not-focus-visible:hover:from-[var(--color-accent-amber)]/15',
-    iconBox:
-        'bg-[var(--color-accent-amber)]/20 border-[var(--color-accent-amber)]/20 shadow-[0_0_12px_rgba(196,170,95,0.15)]',
-    iconColor: 'text-[var(--color-accent-amber)]',
-    badgeColor: 'bg-[var(--color-accent-amber)]/20 text-[var(--color-accent-amber)]',
-    glow: 'bg-[var(--color-accent-amber)]/8',
-};
-
-export const GLUTEN_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-lavender)]/10 via-surface-raised to-[var(--color-accent-lavender)]/5 not-focus-visible:hover:from-[var(--color-accent-lavender)]/15',
-    iconBox:
-        'bg-[var(--color-accent-lavender)]/20 border-[var(--color-accent-lavender)]/20 shadow-[0_0_12px_rgba(168,155,196,0.15)]',
-    iconColor: 'text-[var(--color-accent-lavender)]',
-    badgeColor: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
-    glow: 'bg-[var(--color-accent-lavender)]/8',
-};
-
-export const BACTERIA_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-mint-bright)]/10 via-surface-raised to-[var(--color-accent-mint-bright)]/5 not-focus-visible:hover:from-[var(--color-accent-mint-bright)]/15',
-    iconBox:
-        'bg-[var(--color-accent-mint-bright)]/20 border-[var(--color-accent-mint-bright)]/20 shadow-[0_0_12px_rgba(102,210,165,0.15)]',
-    iconColor: 'text-[var(--color-accent-mint-bright)]',
-    badgeColor: 'bg-[var(--color-accent-mint-bright)]/20 text-[var(--color-accent-mint-bright)]',
-    glow: 'bg-[var(--color-accent-mint-bright)]/8',
-};
-
-export const GRINDER_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-orange)]/10 via-surface-raised to-[var(--color-accent-orange)]/5 not-focus-visible:hover:from-[var(--color-accent-orange)]/15',
-    iconBox:
-        'bg-[var(--color-accent-orange)]/20 border-[var(--color-accent-orange)]/20 shadow-[0_0_12px_rgba(241,165,75,0.15)]',
-    iconColor: 'text-[var(--color-accent-orange)]',
-    badgeColor: 'bg-[var(--color-accent-orange)]/20 text-[var(--color-accent-orange)]',
-    glow: 'bg-[var(--color-accent-orange)]/8',
-};
-
-export const YEAST_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-rose)]/10 via-surface-raised to-[var(--color-accent-rose)]/5 not-focus-visible:hover:from-[var(--color-accent-rose)]/15',
-    iconBox:
-        'bg-[var(--color-accent-rose)]/20 border-[var(--color-accent-rose)]/20 shadow-[0_0_12px_rgba(192,96,112,0.15)]',
-    iconColor: 'text-[var(--color-accent-rose)]',
-    badgeColor: 'bg-[var(--color-accent-rose)]/20 text-[var(--color-accent-rose)]',
-    glow: 'bg-[var(--color-accent-rose)]/8',
-};
-
-export const CRUMBS_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-lavender)]/10 via-surface-raised to-[var(--color-accent-lavender)]/5 not-focus-visible:hover:from-[var(--color-accent-lavender)]/15',
-    iconBox:
-        'bg-[var(--color-accent-lavender)]/20 border-[var(--color-accent-lavender)]/20 shadow-[0_0_12px_rgba(168,155,196,0.15)]',
-    iconColor: 'text-[var(--color-accent-lavender)]',
-    badgeColor: 'bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]',
-    glow: 'bg-[var(--color-accent-lavender)]/8',
-};
-
-export const GRAND_BOULE_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-neutral-300/10 via-surface-raised to-neutral-400/5 not-focus-visible:hover:from-neutral-300/15',
-    iconBox: 'bg-neutral-300/15 border-neutral-400/20 shadow-[0_0_12px_rgba(200,200,200,0.10)]',
-    iconColor: 'text-text-secondary',
-    badgeColor: 'bg-neutral-400/20 text-text-secondary',
-    glow: 'bg-neutral-400/8',
-};
-
-export const CRUST_THEME: InstrumentCardTheme = {
-    button: 'bg-gradient-to-br from-[var(--color-accent-copper)]/10 via-surface-raised to-[var(--color-accent-copper)]/5 not-focus-visible:hover:from-[var(--color-accent-copper)]/15',
-    iconBox:
-        'bg-[var(--color-accent-copper)]/20 border-[var(--color-accent-copper)]/20 shadow-[0_0_12px_rgba(184,136,104,0.15)]',
-    iconColor: 'text-[var(--color-accent-copper)]',
-    badgeColor: 'bg-[var(--color-accent-copper)]/20 text-[var(--color-accent-copper)]',
-    glow: 'bg-[var(--color-accent-copper)]/8',
-};
-
-export const InstrumentCard = ({
-    icon: Icon,
-    label,
-    badge,
-    description,
-    onClick,
-    theme,
-}: InstrumentCardProps): ReactElement => (
-    <DawChooserCard
-        className={`group relative overflow-hidden cursor-pointer ${theme.button}`}
-        title={label}
-        description={description}
-        badge={
-            <span className={`rounded px-1 py-px text-[8px] font-bold uppercase tracking-wider ${theme.badgeColor}`}>
-                {badge}
-            </span>
-        }
-        startSlot={
-            <div className={`flex h-9 w-9 items-center justify-center rounded-lg border ${theme.iconBox}`}>
-                <Icon className={`size-4.5 ${theme.iconColor}`} />
-            </div>
-        }
-        onClick={onClick}
-    >
-        <div className={`absolute -top-6 -right-6 w-16 h-16 rounded-full blur-xl pointer-events-none ${theme.glow}`} />
-    </DawChooserCard>
+// The gradient is drawn in the device colour mixed into the card floor, in oklab, as the drawing does.
+const CARD_GRADIENT_CLASS_NAME = cn(
+    'bg-[radial-gradient(ellipse_62%_130%_at_82%_50%,color-mix(in_oklab,var(--d)_var(--card-tint),var(--color-card-floor)),var(--color-card-floor))]',
+    'hover:bg-[radial-gradient(ellipse_75%_150%_at_80%_50%,color-mix(in_oklab,var(--d)_var(--card-tint-hover),var(--color-card-floor-hover)),var(--color-card-floor-hover))]'
 );
+
+export const InstrumentCard = ({ deviceId, label, kind, description, onClick }: InstrumentCardProps): ReactElement => {
+    const nameId = useId();
+    const kindId = useId();
+    const descriptionId = useId();
+    const style: DeviceColourStyle = { '--d': `var(--color-device-${deviceId})` };
+
+    return (
+        <button
+            type="button"
+            className={cn(
+                'relative flex h-[58px] w-full shrink-0 cursor-pointer items-center justify-between overflow-hidden rounded-[4px] py-0 pr-2 pl-3 text-left shadow-[var(--shadow-recess)]',
+                CARD_GRADIENT_CLASS_NAME,
+                CARD_FOCUS_BAND_CLASS_NAME,
+                FOCUS_ROW_CLASS_NAME,
+                FORCED_EDGE_CLASS_NAME
+            )}
+            style={style}
+            title={description}
+            aria-labelledby={`${nameId} ${kindId}`}
+            aria-describedby={descriptionId}
+            onClick={onClick}
+        >
+            <span className="grid gap-[2px]">
+                <span id={nameId} className="text-[14px] tracking-[-0.01em] text-text-primary">
+                    {label}
+                </span>
+                <span id={kindId} className={cn('text-[11px] tracking-[0.01em]', KIND_COLOUR_CLASS_NAME)}>
+                    {kind}
+                </span>
+            </span>
+            <span id={descriptionId} className="sr-only">
+                {description}
+            </span>
+            <svg
+                viewBox="0 0 160 96"
+                aria-hidden="true"
+                focusable="false"
+                className="block h-auto w-[84px] shrink-0 fill-none stroke-(--d) stroke-[1.5px] [stroke-linecap:round] [stroke-linejoin:round] text-(--d)"
+            >
+                {deviceArt(deviceId).map((mark, index) => (
+                    <path key={index} d={mark.d} style={mark.style} />
+                ))}
+            </svg>
+        </button>
+    );
+};
