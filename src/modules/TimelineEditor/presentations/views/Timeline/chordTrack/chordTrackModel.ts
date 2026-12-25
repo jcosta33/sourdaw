@@ -38,6 +38,10 @@ export const defaultChordTrackState: ChordTrackViewState = { enabled: false, eve
 
 export const CHORD_TRACK_LANE_HEIGHT = 20;
 
+/** The timeline has a chord row while there are chords, or while clips follow them. */
+export const showsChordRow = ({ events, enabled }: { events: readonly unknown[]; enabled: boolean }): boolean =>
+    events.length > 0 || enabled;
+
 /** Where the chord picker's next chord goes: after the last one, else at the start. */
 export function getNextChordBeat(events: readonly ChordTrackEvent[]): number {
     const lastEvent = events.at(-1);

@@ -35,6 +35,7 @@ import {
     PAGE_CONTROL_SELECTOR,
     findChordEventAtLocalX,
     getNextChordBeat,
+    showsChordRow,
 } from './chordTrackModel';
 import { useChordOutsidePress } from './useChordOutsidePress';
 
@@ -73,7 +74,7 @@ type ChordTrackControllerOptions = {
     pixelsPerBeat: number;
     scrollX: number;
     viewportWidth: number;
-    /** Told of the removal that left the track without chords, which takes the lane with it. */
+    /** Told of the removal that takes the chord row away, and the lane with it. */
     onLastRemoved?: (text: string, byKey: boolean) => void;
 };
 
@@ -442,6 +443,12 @@ const openChordMenuFromKeyboard = (
     context.setContextMenu({ kind: 'chord', x: rect.left + rect.width / 2, y: rect.bottom, event });
 };
 
+/** Whether what was just written takes the chord row, and with it the lane, off the timeline. */
+const isChordRowGone = (): boolean => {
+    const stored = chordTrackStore.value;
+    return stored !== null && !showsChordRow(stored);
+};
+
 /** A removal asked by key goes on to the add key; one asked by pointer takes focus nowhere new. */
 const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): void => {
     const byKey = !context.menuByPointerRef.current;
@@ -450,7 +457,7 @@ const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): 
         { type: 'removeChordEvent', payload: { eventId: event.id } },
         {
             onCommitted: () => {
-                if (chordTrackStore.value?.events.length === 0) {
+                if (isChordRowGone()) {
                     context.onLastRemoved?.(text, byKey);
                 }
             },
@@ -552,17 +559,29 @@ const toggleFollowing = (context: ChordTrackActionContext, effects?: ActionEffec
     void context.dispatchAction({ type: 'toggleChordTrack', payload: { enabled: !context.state.enabled } }, effects);
 };
 
-/** Clearing takes the lane too, so it is told like the removal of the last chord. */
+/** A clear that takes the row is told like the removal of the last chord; else the lane says it. */
 const clearChords = (context: ChordTrackActionContext, byKey: boolean, effects?: ActionEffects): void => {
+    const text = 'Removed all chords.';
     void context.dispatchAction(
         { type: 'clearChordTrack' },
-        { ...effects, onCommitted: () => context.onLastRemoved?.('Removed all chords.', byKey) }
+        {
+            onCommitted: () => {
+                if (isChordRowGone()) {
+                    context.onLastRemoved?.(text, byKey);
+                }
+            },
+            onApplied: () => {
+                context.setActionStatus(text);
+                effects?.onApplied?.();
+            },
+        }
     );
 };
 
 const closeClearedMenu = (context: ChordTrackActionContext, byKey: boolean): void => {
-    // A key has gone on to the ruler; giving the menu's opener the focus back would take it away again.
-    if (byKey) {
+    // Where the row goes, a key has gone on to the ruler; giving the menu's opener the focus back would
+    // take it away again.
+    if (byKey && isChordRowGone()) {
         context.setContextMenu({ kind: 'none' });
         return;
     }

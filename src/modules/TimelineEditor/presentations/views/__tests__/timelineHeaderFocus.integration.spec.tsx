@@ -326,6 +326,132 @@ describe('the timeline header items against the real shortcut listener and actio
         expect(screen.getByLabelText('Beat ruler')).toHaveFocus();
     });
 
+    const optionsKey = () => screen.getByRole('button', { name: /^Chord track options/ });
+    const lane = () => screen.queryByRole('region', { name: 'Chord track' });
+    const saidTimes = (text: string): number =>
+        screen.getAllByRole('status').filter((status) => status.textContent.includes(text)).length;
+
+    /** Asked on the empty lane, from whatever holds the focus, as a context-menu key or a right press does. */
+    const openLaneMenu = async (): Promise<void> => {
+        await act(async () => {
+            fireEvent.contextMenu(lane()!, { clientX: 300, clientY: 10 });
+        });
+        expect(screen.getByRole('menu', { name: 'Add chord' })).toBeInTheDocument();
+    };
+
+    type Removal = {
+        removal: string;
+        text: string;
+        /** Where a key leaves the focus while the row stays. */
+        byKeyKeeps: () => HTMLElement;
+        byKey: () => Promise<void>;
+        byPointer: () => Promise<void>;
+    };
+    const removals: Removal[] = [
+        {
+            removal: 'its last chord is deleted',
+            text: 'Removed C chord at beat 4.',
+            byKeyKeeps: optionsKey,
+            byKey: async () => {
+                act(() => chord().focus());
+                await pressKey('Delete');
+            },
+            byPointer: async () => {
+                pressWithMouse(chord(), { button: 2, clientX: 50 });
+                await act(async () => {
+                    fireEvent.contextMenu(chord(), { clientX: 50, clientY: 10 });
+                });
+                await act(async () => {
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Chord' }), { detail: 1 });
+                });
+            },
+        },
+        {
+            removal: 'all chords are cleared from the lane menu',
+            text: 'Removed all chords.',
+            byKeyKeeps: optionsKey,
+            byKey: async () => {
+                act(() => optionsKey().focus());
+                await openLaneMenu();
+                await act(async () => {
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 0 });
+                });
+            },
+            byPointer: async () => {
+                await openLaneMenu();
+                await act(async () => {
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 1 });
+                });
+            },
+        },
+        {
+            removal: 'all chords are cleared from the options menu',
+            text: 'Removed all chords.',
+            byKeyKeeps: optionsKey,
+            byKey: async () => {
+                act(() => optionsKey().focus());
+                await pressKey('Enter');
+                act(() => screen.getByRole('menuitem', { name: 'Clear all chords' }).focus());
+                await pressKey('Enter');
+            },
+            byPointer: async () => {
+                fireEvent.pointerDown(optionsKey(), { pointerId: 1, button: 0 });
+                await act(async () => {
+                    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all chords' }), { detail: 1 });
+                });
+            },
+        },
+    ];
+
+    const renderChordRow = (enabled: boolean): void => {
+        chordTrackStore.set({ ...chordTrackStore.value!, enabled });
+        flushAutomergeStorageWrites();
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        render(<ColumnHost />, { wrapper: TooltipProvider });
+    };
+
+    it.each(removals)('keeps the row and the focus on it when, following on, $removal by key', async (removal) => {
+        renderChordRow(true);
+
+        await removal.byKey();
+
+        await expect.poll(() => chordTrackStore.value?.events).toEqual([]);
+        await expect.poll(() => saidTimes(removal.text)).toBe(1);
+        expect(lane()).toBeInTheDocument();
+        await expect.poll(() => document.activeElement).toBe(removal.byKeyKeeps());
+    });
+
+    it.each(removals)('takes the focus nowhere new when, following on, $removal by pointer', async (removal) => {
+        renderChordRow(true);
+
+        await removal.byPointer();
+
+        await expect.poll(() => chordTrackStore.value?.events).toEqual([]);
+        await expect.poll(() => saidTimes(removal.text)).toBe(1);
+        expect(lane()).toBeInTheDocument();
+        expect(screen.getByLabelText('Beat ruler')).not.toHaveFocus();
+    });
+
+    it.each(removals)('lets the row go and puts the focus on the ruler when $removal by key', async (removal) => {
+        renderChordRow(false);
+
+        await removal.byKey();
+
+        await expect.poll(lane).toBeNull();
+        expect(saidTimes(removal.text)).toBe(1);
+        await expect.poll(() => document.activeElement).toBe(screen.getByLabelText('Beat ruler'));
+    });
+
+    it.each(removals)('lets the row go and moves no focus to the ruler when $removal by pointer', async (removal) => {
+        renderChordRow(false);
+
+        await removal.byPointer();
+
+        await expect.poll(lane).toBeNull();
+        expect(saidTimes(removal.text)).toBe(1);
+        expect(screen.getByLabelText('Beat ruler')).not.toHaveFocus();
+    });
+
     const chordMenu = () => screen.queryByRole('menu', { name: 'Chord actions for C' });
     const pickerChord = () => screen.queryByRole('button', { name: 'Cm' });
 

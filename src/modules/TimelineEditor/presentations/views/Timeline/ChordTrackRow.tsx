@@ -1,6 +1,6 @@
 /**
- * The chord row of the timeline header: the lane while the track has chords, and what has to outlive
- * the lane, which leaves with its last chord.
+ * The chord row of the timeline header: the lane while the row shows, and what has to outlive the lane,
+ * which leaves when its last chord goes with no clips following.
  */
 
 import { type ReactElement } from 'react';
@@ -15,7 +15,7 @@ type ChordTrackRowProps = {
     pixelsPerBeat: number;
     scrollX: number;
     viewportWidth: number;
-    /** A key removed the last chord, and the lane that held the focus is going. */
+    /** A key removed what kept the row, and the lane that held the focus is going. */
     onRemovedByKey: () => void;
 };
 

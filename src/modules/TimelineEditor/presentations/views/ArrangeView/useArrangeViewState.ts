@@ -11,6 +11,8 @@ import {
     normalizeTimelineMinimapHeight,
 } from '#/utils/TimelineMinimap/timelineMinimapHeight';
 
+import { showsChordRow } from '../Timeline/chordTrack/chordTrackModel';
+
 type MinimapResizeState = {
     persistedHeight: number;
     visible: boolean;
@@ -31,8 +33,6 @@ const readActiveMinimapHeight = (state: MinimapResizeState, persistedHeight: num
     }
     return state.previewHeight ?? persistedHeight;
 };
-
-const readHasChords = (chordState: ChordSnapshot): boolean => chordState.events.length > 0 || chordState.enabled;
 
 const readAdjustmentLayerCount = (adjustmentState: AdjustmentSnapshot): number => adjustmentState.layers.length;
 
@@ -115,7 +115,7 @@ export const useArrangeViewState = () => {
     const preferences = useStore(preferencesStore);
     const sectionCount = useStore(markerStore, { markers: [], sections: [] }).sections.length;
     const minimap = useArrangeMinimapState(preferences);
-    const hasChords = readHasChords(chordState);
+    const hasChords = showsChordRow(chordState);
     const adjustmentLayerCount = readAdjustmentLayerCount(adjustmentState);
     const pixelsPerBeat = readPixelsPerBeat(viewState);
     const scrollX = readScrollX(viewState);
