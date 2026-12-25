@@ -8,6 +8,23 @@ import { setNoteVelocity } from '#/modules/MIDI/useCases';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { registerCrdtStorageRuntime } from '../registerCrdtStorageRuntime';
 
+function createRequiredAdapter<TData>(key: string) {
+    const adapter = createAutomergeStorage<TData>('root', key);
+    const { hydrate, setProjected } = adapter;
+    if (!hydrate || !setProjected) {
+        throw new Error(`Expected Automerge storage adapter for ${key} to support hydrate and setProjected`);
+    }
+    return {
+        get: () => adapter.get(),
+        set: (value: TData | null) => adapter.set(value),
+        hydrate: () => hydrate.call(adapter),
+        setProjected: (value: TData | null) => setProjected.call(adapter, value),
+        registerInboundProjector: (
+            projector: NonNullable<Parameters<NonNullable<typeof adapter.registerInboundProjector>>[0]>
+        ) => adapter.registerInboundProjector?.(projector),
+    };
+}
+
 describe('createAutomergeStorage same-heads integration with midiStore', () => {
     beforeAll(() => {
         registerProjectSlotProjections();
@@ -85,7 +102,7 @@ describe('createAutomergeStorage same-heads integration with midiStore', () => {
         automergeRepository.changeDoc<{ projSlot?: { a: number; b: number } }>('root', (doc) => {
             doc.projSlot = { a: 999, b: 1 };
         });
-        const adapter = createAutomergeStorage<{ a: number; b: number }>('root', 'projSlot');
+        const adapter = createRequiredAdapter<{ a: number; b: number }>('projSlot');
         adapter.hydrate();
 
         adapter.setProjected({ a: 0, b: 1 });
@@ -114,11 +131,11 @@ describe('createAutomergeStorage same-heads integration with midiStore', () => {
         automergeRepository.changeDoc<{ guardSlot?: { a: number; b: number } }>('root', (doc) => {
             doc.guardSlot = { a: 10, b: 1 };
         });
-        const adapter = createAutomergeStorage<{ a: number; b: number }>('root', 'guardSlot');
+        const adapter = createRequiredAdapter<{ a: number; b: number }>('guardSlot');
         adapter.hydrate();
 
         adapter.set({ a: 10, b: 2 });
-        adapter.registerInboundProjector?.(({ value, purpose }) =>
+        adapter.registerInboundProjector(({ value, purpose }) =>
             purpose === 'baseline' && value ? { ...value, a: 42 } : value
         );
         flushAutomergeStorageWrites();
@@ -135,7 +152,7 @@ describe('createAutomergeStorage same-heads integration with midiStore', () => {
         automergeRepository.changeDoc<{ claimSlot?: { a: number; b: number } }>('root', (doc) => {
             doc.claimSlot = { a: 1, b: 1 };
         });
-        const adapter = createAutomergeStorage<{ a: number; b: number }>('root', 'claimSlot');
+        const adapter = createRequiredAdapter<{ a: number; b: number }>('claimSlot');
         adapter.hydrate();
 
         adapter.set({ a: 1, b: 2 });
