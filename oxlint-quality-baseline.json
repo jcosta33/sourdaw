@@ -1133,15 +1133,7 @@
             "count": 1
         }
     },
-    "src/components/daw/DawChooserCard.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/components/daw/DawContextMenuSurface.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
@@ -1198,11 +1190,6 @@
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
-        }
-    },
-    "src/components/daw/__tests__/ControlGallery.spec.tsx": {
-        "vitest/no-conditional-expect": {
-            "count": 2
         }
     },
     "src/components/daw/__tests__/Fader.spec.tsx": {
@@ -9483,9 +9470,6 @@
         "sourdaw-craft/no-silent-catch": {
             "count": 6
         },
-        "vitest/expect-expect": {
-            "count": 3
-        },
         "vitest/no-conditional-expect": {
             "count": 14
         }
@@ -14579,9 +14563,6 @@
     "src/modules/Project/presentations/views/__tests__/RecentProjectsMenu.spec.tsx": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 4
-        },
-        "vitest/expect-expect": {
-            "count": 2
         }
     },
     "src/modules/Project/presentations/views/__tests__/TemplateChooser.spec.tsx": {

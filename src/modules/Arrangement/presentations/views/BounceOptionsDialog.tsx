@@ -71,6 +71,7 @@ export const BounceOptionsDialog = ({
                         <Grid cols={2} gap={2}>
                             <DawChooserCard
                                 compact
+                                selection="pick-one"
                                 title="New Track"
                                 description="Create a fresh audio track"
                                 active={options.destination === 'new-track'}
@@ -78,6 +79,7 @@ export const BounceOptionsDialog = ({
                             />
                             <DawChooserCard
                                 compact
+                                selection="pick-one"
                                 title="Replace"
                                 description="In-place replacement"
                                 active={options.destination === 'replace'}
@@ -142,7 +144,7 @@ export const BounceOptionsDialog = ({
                     <Grid cols={2} gap={4}>
                         <DawDialogSection title="Normalization">
                             <DawCompactSelect
-                                className="w-full bg-surface-inset border border-border/30 rounded px-2 py-1 text-[11px] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                                className="w-full text-[11px] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
                                 value={options.normalization}
                                 onChange={(event) => {
                                     if (isNormalization(event.target.value)) {
@@ -158,7 +160,7 @@ export const BounceOptionsDialog = ({
 
                         <DawDialogSection title="Tail Handling">
                             <DawCompactSelect
-                                className="w-full bg-surface-inset border border-border/30 rounded px-2 py-1 text-[11px] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                                className="w-full text-[11px] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
                                 value={options.tailHandling}
                                 onChange={(event) => {
                                     if (isTailHandling(event.target.value)) {
@@ -174,7 +176,7 @@ export const BounceOptionsDialog = ({
                     </Grid>
                 </DawDialogBody>
 
-                <DawDialogFooter align="end" className="bg-surface-base/80">
+                <DawDialogFooter align="end">
                     <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>

@@ -28,7 +28,7 @@ export const DawGridHeaderCell = ({
             align="center"
             justify="center"
             className={cn(
-                'daw-grid-header-cell border-b border-border-hairline px-2 text-[10px] font-medium text-foreground',
+                'daw-grid-header-cell border-b border-border-hairline px-2 text-caption font-medium text-foreground',
                 className
             )}
             style={mergedStyle}

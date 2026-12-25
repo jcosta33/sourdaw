@@ -3,6 +3,7 @@ import { type ComponentProps, type KeyboardEvent, type ReactElement } from 'reac
 import { Search, X } from 'lucide-react';
 
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 export type DawSearchInputProps = Omit<ComponentProps<'input'>, 'size' | 'value' | 'onChange'> & {
     value: string;
@@ -30,8 +31,16 @@ const SIZE_ICON_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> 
 };
 
 const VARIANT_CLASS: Record<NonNullable<DawSearchInputProps['variant']>, string> = {
-    default: 'rounded border border-border/40 bg-surface-inset shadow-none focus-within:border-ring',
-    ghost: 'bg-transparent border-transparent',
+    // The input has no outline of its own, so a focused box shows its focus as an outline on the container.
+    default: `daw-recess ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-within:outline-2 forced-colors:focus-within:-outline-offset-2 forced-colors:focus-within:outline-[CanvasText]`,
+    // Ghost sets no outline style of its own, so it names the solid style before the focus outline.
+    ghost: 'bg-transparent border-transparent forced-colors:focus-within:outline-solid forced-colors:focus-within:outline-2 forced-colors:focus-within:-outline-offset-2 forced-colors:focus-within:outline-[CanvasText]',
+};
+
+// The recessed default has no border, so it gives the pixel back as padding and keeps its size. Ghost has none.
+const RECESS_PADDING_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> = {
+    sm: 'px-[9px] py-px',
+    micro: 'px-[7px] py-px',
 };
 
 export const DawSearchInput = ({
@@ -64,21 +73,22 @@ export const DawSearchInput = ({
     return (
         <div
             className={cn(
-                'relative flex min-w-0 items-center w-full transition-colors focus-within:ring-1 focus-within:ring-ring',
+                'relative flex min-w-0 items-center w-full rounded-sm transition-colors focus-within:ring-1 focus-within:ring-ring',
                 VARIANT_CLASS[variant],
                 SIZE_CONTAINER_CLASS[size],
+                variant === 'default' ? RECESS_PADDING_CLASS[size] : '',
                 containerClassName,
                 className
             )}
         >
-            <Search className={cn('shrink-0 text-muted-foreground/55', SIZE_ICON_CLASS[size])} aria-hidden="true" />
+            <Search className={cn('shrink-0 text-text-tertiary', SIZE_ICON_CLASS[size])} aria-hidden="true" />
             <input
                 type={type}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 onKeyDown={handleKeyDown}
                 className={cn(
-                    'min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden',
+                    'min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden',
                     SIZE_TEXT_CLASS[size],
                     inputClassName
                 )}
@@ -89,7 +99,7 @@ export const DawSearchInput = ({
                     type="button"
                     onClick={handleClear}
                     aria-label="Clear search"
-                    className="shrink-0 rounded p-0.5 text-muted-foreground/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    className="shrink-0 rounded-sm p-0.5 text-text-tertiary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                     <X className="size-3" aria-hidden="true" />
                 </button>

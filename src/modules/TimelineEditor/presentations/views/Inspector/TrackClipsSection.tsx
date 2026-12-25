@@ -26,7 +26,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title={`Clips (${track.clips.length})`} />
+            <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
             {track.clips.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {track.clips.map((clip) => (

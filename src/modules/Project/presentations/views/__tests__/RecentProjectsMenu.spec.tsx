@@ -86,10 +86,6 @@ vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
 }));
 
 // Mock UI components
-vi.mock('#/components/daw/DawKeycap', () => ({
-    DawKeycap: ({ children }: { children: React.ReactNode }) => <kbd data-testid="keycap">{children}</kbd>,
-}));
-
 vi.mock('#/components/ui/button', () => ({
     Button: ({
         children,
@@ -257,12 +253,15 @@ describe('RecentProjectsMenu', () => {
         expect(screen.getByText('Project Two')).toBeInTheDocument();
     });
 
-    it('should show keyboard shortcut for Save', () => {
+    it('shows the Save and Export Audio shortcut hints in the tertiary text colour', () => {
         render(<RecentProjectsMenu />);
         const button = screen.getByLabelText(/Project menu/i);
         fireEvent.pointerDown(button, { pointerId: 1, button: 0 });
-        const keycaps = screen.getAllByTestId('keycap');
-        expect(keycaps.length).toBeGreaterThan(0);
+        for (const hint of ['⌘S', '⌘⇧E']) {
+            const keycap = screen.getByText(hint);
+            expect(keycap).toHaveClass('text-text-tertiary');
+            expect(keycap).not.toHaveClass('text-muted-foreground/60');
+        }
     });
 
     it('awaits the pre-switch save before starting a new project', async () => {
@@ -658,6 +657,7 @@ describe('RecentProjectsMenu', () => {
             await pressAndExpectFocus('ArrowUp', items[0]);
             await pressAndExpectFocus('ArrowUp', last);
             await pressAndExpectFocus('ArrowDown', items[0]);
+            expect(document.activeElement).toBe(items[0]);
         });
 
         it('jumps to the last and first item with End and Home', async () => {
@@ -665,6 +665,7 @@ describe('RecentProjectsMenu', () => {
 
             await pressAndExpectFocus('End', items[items.length - 1]);
             await pressAndExpectFocus('Home', items[0]);
+            expect(document.activeElement).toBe(items[0]);
         });
 
         it('removes a recent project with Backspace without opening it', async () => {

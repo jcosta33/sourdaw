@@ -21,12 +21,12 @@ export const DawAnalysisCard = ({
 }: DawAnalysisCardProps): ReactElement => (
     <Stack className={cn('daw-analysis-card min-w-0 overflow-hidden rounded-lg', className)} {...props}>
         <div className="daw-analysis-card-header shrink-0 px-2.5 py-1">
-            <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
-            {detail ? <div className="mt-0.5 text-[9px] text-muted-foreground/65">{detail}</div> : null}
+            <h3 className="text-caption leading-tight font-medium text-text-tertiary">{title}</h3>
+            {detail ? <div className="mt-0.5 text-caption leading-tight text-text-tertiary">{detail}</div> : null}
         </div>
         <Row grow align="center" justify="center" className={cn('min-h-0 overflow-hidden', bodyClassName)}>
             {children}
         </Row>
-        {footer ? <div className="border-t border-white/6 px-2.5 py-1">{footer}</div> : null}
+        {footer ? <div className="border-t border-border-soft px-2.5 py-1">{footer}</div> : null}
     </Stack>
 );

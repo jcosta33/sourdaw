@@ -3,6 +3,7 @@ import { createElement, type ReactElement } from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawTabStrip } from '#/components/daw/DawTabStrip';
@@ -147,14 +148,26 @@ describe('the lamp and the line', () => {
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
                 idPrefix: 'letters-tab',
-                items: [{ id: 'a', label: 'Alpha' }],
+                items: [
+                    { id: 'a', label: 'Alpha' },
+                    { id: 'b', label: 'Beta' },
+                ],
                 activeId: 'a',
                 onChange: () => undefined,
             })
         );
         const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const unselectedTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
-        expect(tab).toHaveClass('aria-selected:daw-key-on', 'text-choice');
+        expect(tab).toHaveClass('daw-recess', 'text-choice');
+        expect(tab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab).not.toHaveClass('daw-lamp');
+        expect(tab).not.toHaveClass('daw-key-on');
+        expect(tab).not.toHaveClass('daw-key-on-line');
+        expect(tab).not.toHaveClass('aria-selected:daw-key-on');
+        expect(unselectedTab).not.toHaveClass('daw-recess');
+        expect(unselectedTab).not.toHaveClass('text-choice');
+        expect(unselectedTab).toHaveClass('text-choice-idle');
     });
 
     it.each([
@@ -232,6 +245,73 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme)], 4.5),
             ...shortfalls(theme, labelColor(theme, button, 'aria-selected:'), [litKeySurface(theme)], 4.5),
         ]).toEqual([]);
+    });
+
+    it('keeps the selected tab label at 4.5:1 on the pressed floor and the idle label at 4.5:1 on the sheet', () => {
+        render(
+            createElement(DawTabStrip<string>, {
+                label: 'Letters',
+                idPrefix: 'letters-tab',
+                items: [
+                    { id: 'a', label: 'Alpha' },
+                    { id: 'b', label: 'Beta' },
+                ],
+                activeId: 'a',
+                onChange: () => undefined,
+            })
+        );
+        const selectedTab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const idleTab = screen.getByRole('tab', { name: 'Beta', selected: false });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleTab),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+        expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
+    });
+
+    it('keeps the chosen picker row label at 4.5:1 on the pressed floor and the idle row label at 4.5:1 on the sheet', () => {
+        render(
+            createElement(DawPickerRow, {
+                selection: 'pick-one',
+                heading: 'Alpha',
+                active: true,
+                onClick: () => undefined,
+            })
+        );
+        render(
+            createElement(DawPickerRow, {
+                selection: 'pick-one',
+                heading: 'Beta',
+                onClick: () => undefined,
+            })
+        );
+        const chosenRow = screen.getByRole('button', { name: 'Alpha' });
+        const idleRow = screen.getByRole('button', { name: 'Beta' });
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, chosenRow), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleRow),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
+        ]).toEqual([]);
+        expect(labelColor(theme, chosenRow)).not.toEqual(labelColor(theme, idleRow));
     });
 
     it.each(IDLE_RADIOS)('keeps the idle label of a radio $name at 4.5:1 or better at rest and hovered', (radio) => {

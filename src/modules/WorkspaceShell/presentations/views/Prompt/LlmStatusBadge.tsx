@@ -553,10 +553,11 @@ type ModelOptionProps = {
 const ModelOption = ({ model, isSelected, onSelect }: ModelOptionProps): ReactElement => (
     <DawChooserCard
         compact
+        selection="pick-one"
         active={isSelected}
         title={model.displayName}
         description={model.description}
-        className={isSelected ? 'border-lit/30 bg-lit/10' : 'hover:bg-muted/30'}
+        className={isSelected ? undefined : 'hover:bg-muted/30'}
         endSlot={
             <Row gap={1.5}>
                 <span className="text-[9px] text-muted-foreground">{model.parameterCount}</span>
