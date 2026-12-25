@@ -635,30 +635,31 @@ describe('handleReorderSection', () => {
             ],
         });
 
-        expect(
-            handleReorderSection.validate?.({
-                type: 'reorderSection',
-                payload: { sectionId: 'intro', direction: 'left' },
-            })
-        ).toBe(false);
-        expect(
-            handleReorderSection.validate?.({
-                type: 'reorderSection',
-                payload: { sectionId: 'verse', direction: 'right' },
-            })
-        ).toBe(false);
-        expect(
-            handleReorderSection.validate?.({
-                type: 'reorderSection',
-                payload: { sectionId: 'intro', direction: 'right', expectedNeighborId: 'verse' },
-            })
-        ).toBe(true);
-        expect(
-            handleReorderSection.validate?.({
-                type: 'reorderSection',
-                payload: { sectionId: 'verse', direction: 'left', expectedNeighborId: 'intro' },
-            })
-        ).toBe(true);
+        const introLeft = {
+            type: 'reorderSection' as const,
+            payload: { sectionId: 'intro', direction: 'left' as const },
+        };
+        const verseRight = {
+            type: 'reorderSection' as const,
+            payload: { sectionId: 'verse', direction: 'right' as const },
+        };
+        const introRightVerse = {
+            type: 'reorderSection' as const,
+            payload: { sectionId: 'intro', direction: 'right' as const, expectedNeighborId: 'verse' },
+        };
+        const verseLeftIntro = {
+            type: 'reorderSection' as const,
+            payload: { sectionId: 'verse', direction: 'left' as const, expectedNeighborId: 'intro' },
+        };
+
+        expect(handleReorderSection.validate?.(introLeft, { actions: [introLeft], actionIndex: 0 })).toBe(false);
+        expect(handleReorderSection.validate?.(verseRight, { actions: [verseRight], actionIndex: 0 })).toBe(false);
+        expect(handleReorderSection.validate?.(introRightVerse, { actions: [introRightVerse], actionIndex: 0 })).toBe(
+            true
+        );
+        expect(handleReorderSection.validate?.(verseLeftIntro, { actions: [verseLeftIntro], actionIndex: 0 })).toBe(
+            true
+        );
 
         const conflict = await handleReorderSection.execute({
             type: 'reorderSection',
@@ -685,18 +686,16 @@ describe('handleReorderSection', () => {
         });
 
         // List-order neighbor C must be rejected; song-order neighbor B must be accepted.
-        expect(
-            handleReorderSection.validate?.({
-                type: 'reorderSection',
-                payload: { sectionId: 'a', direction: 'right', expectedNeighborId: 'c' },
-            })
-        ).toBe(false);
-        expect(
-            handleReorderSection.validate?.({
-                type: 'reorderSection',
-                payload: { sectionId: 'a', direction: 'right', expectedNeighborId: 'b' },
-            })
-        ).toBe(true);
+        const aRightC = {
+            type: 'reorderSection' as const,
+            payload: { sectionId: 'a', direction: 'right' as const, expectedNeighborId: 'c' },
+        };
+        const aRightB = {
+            type: 'reorderSection' as const,
+            payload: { sectionId: 'a', direction: 'right' as const, expectedNeighborId: 'b' },
+        };
+        expect(handleReorderSection.validate?.(aRightC, { actions: [aRightC], actionIndex: 0 })).toBe(false);
+        expect(handleReorderSection.validate?.(aRightB, { actions: [aRightB], actionIndex: 0 })).toBe(true);
 
         const conflict = await handleReorderSection.execute({
             type: 'reorderSection',
