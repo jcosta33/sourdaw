@@ -288,12 +288,12 @@ describe('Toaster kit list', () => {
         }
     });
 
-    it('labels a kit row with the category as a person writes it', () => {
+    it('describes a kit with the category as a person writes it', () => {
         renderPanel();
         fireEvent.click(kitsKey());
 
-        expect(screen.getByRole('button', { name: 'Load kit Blank Flour' })).toHaveTextContent('Starter');
-        expect(screen.getByRole('button', { name: 'Load kit Crusty Lo-Fi' })).toHaveTextContent('Lo-fi');
+        expect(screen.getByRole('button', { name: 'Load kit Blank Flour' })).toHaveAccessibleDescription(/^Starter: /);
+        expect(screen.getByRole('button', { name: 'Load kit Crusty Lo-Fi' })).toHaveAccessibleDescription(/^Lo-fi: /);
     });
 
     it('gives the groove amount box an edge in forced colours', () => {

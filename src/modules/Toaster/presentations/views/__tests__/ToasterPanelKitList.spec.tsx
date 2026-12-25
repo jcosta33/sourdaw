@@ -19,13 +19,24 @@ vi.mock('../../../useCases/startSequencer', () => ({ startSequencer: mocks.start
 
 const DEVICE_ID = 'toaster-kit-list-1';
 const PRESETS = getToasterPresetSummaries();
-const NAMES = PRESETS.map((preset) => preset.name);
+const TRAYS: Array<[string, string[]]> = [
+    ['Machines', ['Blank Flour', 'Sourdough 808', 'Rye 909', 'SP-Twelve Crust', 'Metallic Grain']],
+    ['Club', ['House Bread', 'Minimal Rye', 'Garage Crouton', 'DnB Roller', 'Festival Loaf']],
+    ['Beats', ['Crusty Lo-Fi', 'Trap Dough', 'Dembow Dough']],
+    ['Played', ['Sourdough Acoustic', 'Jazz Crouton', 'World Grain', 'Afro Flour', 'Latin Loaf']],
+    ['Texture', ['Ambient Crumb', 'Cinematic Crumb', 'Iron Loaf', 'Glitch Crumb']],
+];
+const NAMES = TRAYS.flatMap(([, names]) => names);
 
 const kitsKey = (): HTMLElement => screen.getByRole('button', { name: 'Kits' });
 const search = (): HTMLElement => screen.getByRole('textbox', { name: 'Search Toaster kits' });
 const results = (): HTMLElement => screen.getByRole('region', { name: 'Kit results' });
-const rows = (): HTMLElement[] => screen.queryAllByRole('button', { name: /^Load kit / });
-const listed = (): string[] => rows().map((row) => row.getAttribute('aria-label')?.replace('Load kit ', '') ?? '');
+const rows = (within_: HTMLElement = results()): HTMLElement[] =>
+    within(within_).queryAllByRole('button', { name: /^Load kit / });
+const listed = (within_?: HTMLElement): string[] =>
+    rows(within_).map((row) => row.getAttribute('aria-label')?.replace('Load kit ', '') ?? '');
+const trays = (): Array<{ name: string; element: HTMLElement }> =>
+    TRAYS.map(([name]) => ({ name, element: within(results()).getByRole('group', { name }) }));
 const row = (name: string): HTMLElement => screen.getByRole('button', { name: `Load kit ${name}` });
 const count = (): HTMLElement => {
     const box = document.getElementById(kitsKey().getAttribute('aria-controls') ?? '');
@@ -57,15 +68,28 @@ describe('Toaster kit list layout and search', () => {
         resetToasterDeviceLifecycleState();
     });
 
-    it('lists every factory kit in order, as two columns of eleven that a wide list sets side by side', () => {
+    it('lists every factory kit once, in five named trays that a wide list sets side by side', () => {
         openList();
 
-        expect(listed()).toEqual(NAMES);
+        expect(trays().map((tray) => [tray.name, listed(tray.element)])).toEqual(TRAYS);
+        expect([...NAMES].sort()).toEqual(PRESETS.map((preset) => preset.name).sort());
         expect(NAMES).toHaveLength(22);
-        const columns = [...new Set(rows().map((kit) => kit.parentElement))];
-        expect(columns.map((column) => column?.childElementCount)).toEqual([11, 11]);
-        expect(columns[0]?.parentElement).toHaveClass('@min-[440px]:grid-cols-2');
+        expect(trays()[0]?.element.parentElement).toHaveClass(
+            'grid-cols-1',
+            '@min-[434px]:grid-cols-3',
+            '@min-[728px]:grid-cols-5'
+        );
         expect(count()).toHaveTextContent(/^22 kits$/);
+    });
+
+    it('shows only the names, under a drawing that screen readers skip', () => {
+        openList();
+
+        for (const { element } of trays()) {
+            expect(element.querySelectorAll('svg')).toHaveLength(1);
+            expect(element.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+        }
+        expect(rows().map((kit) => kit.textContent)).toEqual(NAMES);
     });
 
     it('keeps Play and the pattern picker above the open list, and Play still starts the pattern', () => {
@@ -81,14 +105,17 @@ describe('Toaster kit list layout and search', () => {
         expect(search()).toBeInTheDocument();
     });
 
-    it('describes a kit row by its description and category, and keeps the whole description on hover', () => {
+    it('describes a kit by its category and whole description, on hover and to a screen reader', () => {
         openList();
 
-        expect(row('Blank Flour')).toHaveAccessibleDescription('Playable 16-pad starter kit Starter');
-        expect(row('Rye 909')).toHaveAccessibleDescription('Punchy TR-909 kit — house/techno staple 909');
-        expect(screen.getByTitle('Punchy TR-909 kit — house/techno staple')).toHaveTextContent(
-            'Punchy TR-909 kit — house/techno staple'
-        );
+        for (const [name, description] of [
+            ['Blank Flour', 'Starter: Playable 16-pad starter kit'],
+            ['Rye 909', '909: Punchy TR-909 kit — house/techno staple'],
+            ['Crusty Lo-Fi', 'Lo-fi: Hip-hop kit with blended lo-fi FX'],
+        ] as const) {
+            expect(row(name)).toHaveAccessibleDescription(description);
+            expect(row(name)).toHaveAttribute('title', description);
+        }
     });
 
     it('marks the chosen kit with a flat fill and a pressed state, and no other kit', () => {
@@ -101,7 +128,7 @@ describe('Toaster kit list layout and search', () => {
         expect(chosen[0]).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
         for (const kit of rows().filter((candidate) => candidate !== chosen[0])) {
             expect(kit).not.toHaveClass('bg-choice-fill');
-            expect(kit).toHaveClass('hover:bg-choice-fill-hover');
+            expect(kit).toHaveClass('hover:bg-choice-fill');
         }
     });
 
@@ -116,7 +143,7 @@ describe('Toaster kit list layout and search', () => {
 
     it.each([
         { part: 'a name', query: 'rye', found: ['Rye 909', 'Minimal Rye'], says: '2 kits' },
-        { part: 'a category', query: 'lofi', found: ['Crusty Lo-Fi', 'SP-Twelve Crust'], says: '2 kits' },
+        { part: 'a category', query: 'lofi', found: ['SP-Twelve Crust', 'Crusty Lo-Fi'], says: '2 kits' },
         { part: 'a word of the description', query: 'skippy', found: ['Garage Crouton'], says: '1 kit' },
     ])('finds kits by $part and says how many', ({ query, found, says }) => {
         openList();
@@ -154,11 +181,36 @@ describe('Toaster kit list layout and search', () => {
 
     it('stands the no-match message where the first name would, with the side padding of a row', () => {
         openList();
-        expect(row('Blank Flour')).toHaveClass('px-2');
+        expect(row('Blank Flour')).toHaveClass('px-[7px]', 'h-9', 'leading-4');
+        const names = row('Blank Flour').parentElement;
 
         type('zzzz');
 
-        expect(screen.getByText('No kits match your search.')).toHaveClass('px-2', 'leading-[15px]', 'pt-[2.5px]');
+        const message = screen.getByText('No kits match your search.');
+        // A row is 36px high with its 16px line in the middle, so the line starts 10px down.
+        expect(message).toHaveClass('px-[7px]', 'leading-4', 'pt-2.5');
+        expect(message.parentElement).toBe(names);
+    });
+
+    it('keeps every tray in its place during a search, and dims the ones without a hit', () => {
+        openList();
+        const places = trays().map(({ element }) => element);
+
+        type('rye');
+
+        expect(trays().map(({ element }) => element)).toEqual(places);
+        expect(trays().map(({ element }) => listed(element))).toEqual([['Rye 909'], ['Minimal Rye'], [], [], []]);
+        const isDimmed = ({ element }: { element: HTMLElement }): boolean => {
+            const heading = within(element).getByRole('heading');
+            const isDrawingDim = element.querySelector('svg')?.classList.contains('opacity-40');
+            expect(heading.classList.contains('text-text-tertiary')).toBe(isDrawingDim);
+            return isDrawingDim === true;
+        };
+        expect(trays().map(isDimmed)).toEqual([false, false, true, true, true]);
+
+        type('');
+
+        expect(trays().map(isDimmed)).toEqual([false, false, false, false, false]);
     });
 
     it('clears a search on the first Escape and closes the list on the second', () => {

@@ -1,18 +1,19 @@
-import { type CSSProperties, type ReactElement, useId, useRef } from 'react';
+import { type ReactElement, useId, useRef } from 'react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { getKitCategoryLabel } from './kitCategory';
+import { KitDrawing } from './kitDrawing';
+import { getKitCategory, groupKitsByFamily, type KitFamilyGroup } from './kitFamily';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type PanelSectionProps = { panel: ToasterPanelModel };
 
 type PresetSummary = ToasterPanelModel['visiblePresets'][number];
-
-type KitRowsStyle = CSSProperties & { '--kit-rows': number };
 
 function KitPresetButton({
     preset,
@@ -23,8 +24,6 @@ function KitPresetButton({
     active: boolean;
     onSelect: () => void;
 }): ReactElement {
-    const descriptionId = useId();
-    const categoryId = useId();
     return (
         <Button
             variant="row"
@@ -32,69 +31,71 @@ function KitPresetButton({
             type="button"
             aria-pressed={active}
             aria-label={`Load kit ${preset.name}`}
-            aria-describedby={`${descriptionId} ${categoryId}`}
+            // Beside the label it is also what a screen reader says as the description.
+            title={`${getKitCategoryLabel(getKitCategory(preset))}: ${preset.description}`}
             className={cn(
-                'flex-col items-stretch justify-center gap-0 rounded-micro py-0 font-normal',
+                'h-9 rounded-[3px] px-[7px] py-0 text-xs leading-4 font-normal',
                 'focus-visible:outline-1 focus-visible:-outline-offset-1',
                 // A kit's name reads as a label; only the chosen one takes the brighter choice colour.
-                !active && 'text-text-secondary hover:bg-choice-fill-hover'
+                !active && 'text-text-secondary hover:bg-choice-fill hover:text-text-secondary'
             )}
             onClick={onSelect}
         >
-            <Row justify="between" align="baseline" gap={2}>
-                <span className="truncate text-xs leading-[15px] font-[450]">{preset.name}</span>
-                <span id={categoryId} className="shrink-0 text-[11px] leading-[15px] text-text-tertiary">
-                    {getKitCategoryLabel(preset.tags[1] ?? 'kit')}
-                </span>
-            </Row>
-            <span
-                id={descriptionId}
-                // Drawn up into the name's line box, so the pair reads as one kit and stands off the next.
-                className="-mt-0.5 truncate text-[11px] leading-[14px] text-text-tertiary"
-                title={preset.description}
-            >
-                {preset.description}
-            </span>
+            <span className="truncate">{preset.name}</span>
         </Button>
     );
 }
 
-function KitColumn({ panel, presets }: PanelSectionProps & { presets: PresetSummary[] }): ReactElement {
+/** One family of kits. While a search finds none of them it keeps its place, dimmed. */
+function KitTray({
+    panel,
+    group,
+    message,
+}: PanelSectionProps & { group: KitFamilyGroup<PresetSummary>; message: string }): ReactElement {
+    const headingId = useId();
+    const isEmpty = group.kits.length === 0;
     return (
-        // Side by side the rows share the list's height; stacked, they keep the least one.
-        <div className="grid auto-rows-[32px] grid-cols-1 gap-y-px @min-[440px]:grid-rows-[repeat(var(--kit-rows),minmax(32px,1fr))]">
-            {presets.map((preset) => (
-                <KitPresetButton
-                    key={preset.id}
-                    preset={preset}
-                    active={preset.name === panel.state.kit.name}
-                    onSelect={() => panel.onLoadPreset(preset.id)}
-                />
-            ))}
+        <div
+            role="group"
+            aria-labelledby={headingId}
+            className="flex min-w-0 gap-3 rounded-sm bg-(--color-recess-floor) px-[5px] pt-[9px] pb-[5px] shadow-(--shadow-screen) @min-[434px]:flex-col @min-[434px]:gap-[18px]"
+        >
+            <div className="toaster-kit-tint shrink-0 px-[7px] text-(--kit-tint)" style={padColorStyle(group.color)}>
+                <h3
+                    id={headingId}
+                    className={cn('mb-3 text-xs leading-4 font-normal', isEmpty && 'text-text-tertiary')}
+                >
+                    {group.name}
+                </h3>
+                <KitDrawing family={group.id} className={cn('block', isEmpty && 'opacity-40')} />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+                {message === '' ? null : (
+                    <p className="px-[7px] pt-2.5 text-[11px] leading-4 text-text-tertiary">{message}</p>
+                )}
+                {group.kits.map((preset) => (
+                    <KitPresetButton
+                        key={preset.id}
+                        preset={preset}
+                        active={preset.name === panel.state.kit.name}
+                        onSelect={() => panel.onLoadPreset(preset.id)}
+                    />
+                ))}
+            </div>
         </div>
     );
 }
 
-/** Read down the first column, then down the second; a narrow list stacks the two into one. */
-function KitColumns({ panel }: PanelSectionProps): ReactElement {
+/** Five trays side by side, three where the names would no longer fit, or one below the other. */
+function KitTrays({ panel }: PanelSectionProps): ReactElement {
     const presets = panel.visiblePresets;
-    if (presets.length === 0) {
-        // Where the first name would stand: a row's side padding, and its first line in a row of the least height.
-        return (
-            <p className="px-2 pt-[2.5px] text-[11px] leading-[15px] text-text-tertiary">No kits match your search.</p>
-        );
-    }
-    // From every kit, not only those found, so a search leaves the rows their height.
-    const rowsPerColumn = Math.ceil(panel.kitCount / 2);
-    const rowsStyle: KitRowsStyle = { '--kit-rows': rowsPerColumn };
-    const second = presets.slice(rowsPerColumn);
+    // The first name's place in the first tray stands for all five.
+    const firstTrayMessage = presets.length === 0 ? 'No kits match your search.' : '';
     return (
-        <div
-            className="grid grid-cols-1 gap-px @min-[440px]:h-full @min-[440px]:grid-cols-2 @min-[440px]:gap-x-2.5"
-            style={rowsStyle}
-        >
-            <KitColumn panel={panel} presets={presets.slice(0, rowsPerColumn)} />
-            {second.length === 0 ? null : <KitColumn panel={panel} presets={second} />}
+        <div className="grid min-h-full grid-cols-1 gap-[7px] @min-[434px]:grid-cols-3 @min-[728px]:grid-cols-5">
+            {groupKitsByFamily(presets).map((group, index) => (
+                <KitTray key={group.id} panel={panel} group={group} message={index === 0 ? firstTrayMessage : ''} />
+            ))}
         </div>
     );
 }
@@ -130,11 +131,12 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
                 </span>
             </Row>
             <div
-                className="@container min-h-0 flex-1 overflow-auto focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
+                // One pixel wider all round, so scrolling does not clip the quiet line round the trays.
+                className="@container -m-px min-h-0 flex-1 overflow-auto p-px focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
                 role="region"
                 aria-label="Kit results"
             >
-                <KitColumns panel={panel} />
+                <KitTrays panel={panel} />
             </div>
         </div>
     );

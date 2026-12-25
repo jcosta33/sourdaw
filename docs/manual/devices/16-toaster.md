@@ -42,9 +42,11 @@ view of the first.
 The kit's name is at the top of the panel. **Previous kit** and **Next kit**, the arrows on either
 side, load the neighbouring kit and wrap round at the ends.
 
-**Kits** opens the list of kits in place of the step grid or mixer. Each row shows a name, a
-category, and a description. Click a row to load it. The loaded kit stays highlighted and the list
-stays open. **Find a loaf** searches names, descriptions, and tags.
+**Kits** opens the list of kits in place of the step grid or mixer. The kits stand in five trays:
+**Machines**, **Club**, **Beats**, **Played**, and **Texture**. Click a name to load that kit. The
+loaded kit stays highlighted and the list stays open. Point at a name to read the kit's category and
+description. **Find a loaf** searches names, descriptions, and tags. A tray without a match is
+dimmed.
 
 Close the list with **Kits** again, by clicking **Pattern** or **Mixer**, or with Escape while the
 focus is anywhere in Toaster's panel. With text in **Find a loaf**, the first Escape there clears it

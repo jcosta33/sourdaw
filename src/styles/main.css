@@ -291,6 +291,14 @@
     --pad-light: oklch(from var(--pad) var(--pad-light-lightness) var(--pad-light-chroma) h);
 }
 
+/* The colour of a family of kits: its `--pad`, as strong as the pattern draws that pad's hardest hit. */
+@utility toaster-kit-tint {
+    --kit-tint: oklch(
+        from var(--pad) calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise))
+            calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise)) h
+    );
+}
+
 /* A pad's element: lines 1px high every 7px over a soft glow, in the colours of the layer that draws it. */
 @utility toaster-pad-element {
     background:
