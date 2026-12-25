@@ -505,11 +505,15 @@ function remedyFor(gap: GlutenTopologyGapParam): string | null {
     return chooseSentence(types, (gap.kind === 'structural' ? gap.ending : undefined) ?? 'to use it');
 }
 
+function describeCause(gap: GlutenTopologyGapParam, controlLabel: string, primary: GlutenTopology): string {
+    if (gap.kind === 'structural') {
+        return gap.note(controlLabel);
+    }
+    return `${controlLabel} isn't built for ${GLUTEN_TOPOLOGY_LABELS[primary]} yet.`;
+}
+
 function explain(gap: GlutenTopologyGapParam, controlLabel: string, primary: GlutenTopology): string {
-    const whatIsGoingOn =
-        gap.kind === 'structural'
-            ? gap.note(controlLabel)
-            : `${controlLabel} isn't built for ${GLUTEN_TOPOLOGY_LABELS[primary]} yet.`;
+    const whatIsGoingOn = describeCause(gap, controlLabel, primary);
     const remedy = remedyFor(gap);
 
     return remedy === null ? whatIsGoingOn : `${whatIsGoingOn} ${remedy}`;
