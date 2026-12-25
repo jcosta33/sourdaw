@@ -1,3 +1,5 @@
+import { logger } from '#/infra/logger/appLogger';
+
 /**
  * Equal-time linear crossfade duration (seconds) for live route-delay changes.
  * Short enough to feel immediate yet long enough to span a render quantum
@@ -33,17 +35,11 @@ type FadingBranch = {
     timer: ReturnType<typeof setTimeout>;
 };
 
-function isAlreadyDisconnectedError(error: unknown): boolean {
-    return error instanceof Error && (error.name === 'InvalidAccessError' || error.name === 'InvalidStateError');
-}
-
 function safeDisconnectEdge(source: AudioNode, target: AudioNode): void {
     try {
         source.disconnect(target);
     } catch (error) {
-        if (!isAlreadyDisconnectedError(error)) {
-            throw error;
-        }
+        logger.debug('[RouteDelaySlot] Ignored disconnect edge error during teardown', error);
     }
 }
 
@@ -51,9 +47,7 @@ function safeDisconnectNode(node: AudioNode): void {
     try {
         node.disconnect();
     } catch (error) {
-        if (!isAlreadyDisconnectedError(error)) {
-            throw error;
-        }
+        logger.debug('[RouteDelaySlot] Ignored disconnect node error during teardown', error);
     }
 }
 
@@ -154,7 +148,18 @@ export class RouteDelaySlot {
 
     private detachDestination(previousDestination: AudioNode | null): void {
         this.cancelTimersAndFadingBranches();
-        if (previousDestination) {
+        const activeDelay = this._activeDelay;
+        const activeGain = this._activeGain;
+        const entry = activeDelay ?? activeGain;
+        if (entry) {
+            for (const source of this.allSources()) {
+                safeDisconnectEdge(source, entry);
+            }
+            this.teardownBranchNodes(activeDelay, activeGain, previousDestination);
+            this._activeDelay = null;
+            this._activeDelayMaxSeconds = 0;
+            this._activeGain = null;
+        } else if (previousDestination) {
             this.disconnectTailNodes(previousDestination, true);
         }
         this._destination = null;
@@ -163,16 +168,24 @@ export class RouteDelaySlot {
     private materializePendingDelay(nextDestination: AudioNode): void {
         const { delayNode, maxDelaySeconds } = this.createDelayNode(this._delaySeconds);
         const gainNode = this.createUnityGainNode();
+        const connectedSources: AudioNode[] = [];
         try {
             gainNode.connect(nextDestination);
+            for (const source of this.allSources()) {
+                source.connect(delayNode);
+                connectedSources.push(source);
+            }
+            delayNode.connect(gainNode);
         } catch (error) {
+            for (const source of connectedSources) {
+                safeDisconnectEdge(source, delayNode);
+            }
+            safeDisconnectEdge(delayNode, gainNode);
+            safeDisconnectEdge(gainNode, nextDestination);
+            safeDisconnectNode(delayNode);
             safeDisconnectNode(gainNode);
             throw new RouteDelayDestinationError('before-change', error);
         }
-        for (const source of this.allSources()) {
-            source.connect(delayNode);
-        }
-        delayNode.connect(gainNode);
         this._activeDelay = delayNode;
         this._activeDelayMaxSeconds = maxDelaySeconds;
         this._activeGain = gainNode;
@@ -353,7 +366,11 @@ export class RouteDelaySlot {
 
     private cancelTimersAndFadingBranches(): void {
         this.clearSettleTimer();
-        for (const branch of [...this._fadingBranches]) {
+        const branches = [...this._fadingBranches];
+        for (const branch of branches) {
+            clearTimeout(branch.timer);
+        }
+        for (const branch of branches) {
             this.teardownFadingBranch(branch);
         }
     }

@@ -1,6 +1,8 @@
 import { MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
+import { getOutputRouteDelayMs } from '../latencyCompensation/compensation/getOutputRouteDelayMs';
 import { getPrintedLatencyShift } from '../latencyCompensation/compensation/getPrintedLatencyShift';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { roundRouteDelayToWholeFrames } from '../latencyCompensation/compensation/roundRouteDelayToWholeFrames';
 
 type PlanPrintedLatencyFramesInput = {
     /** The strip whose output the render prints. */
@@ -35,8 +37,15 @@ export function planPrintedLatencyFrames({
     baseFrameCount,
     onWarning,
 }: PlanPrintedLatencyFramesInput): number {
-    const shiftSeconds = getPrintedLatencyShift(trackId, latency, unprintedDeviceTypes, { includeOutputRouteDelay });
-    const wantedFrames = Math.max(0, Math.round(shiftSeconds * sampleRate));
+    const baseShiftSeconds = getPrintedLatencyShift(trackId, latency, unprintedDeviceTypes, {
+        includeOutputRouteDelay: false,
+    });
+    const baseFrames = Math.max(0, Math.round(baseShiftSeconds * sampleRate));
+    let routeFrames = 0;
+    if (includeOutputRouteDelay !== false) {
+        routeFrames = roundRouteDelayToWholeFrames(getOutputRouteDelayMs(trackId, latency), sampleRate).frames;
+    }
+    const wantedFrames = baseFrames + routeFrames;
     const roomFrames = Math.max(0, MAX_OFFLINE_FRAMES - baseFrameCount);
     if (wantedFrames <= roomFrames) {
         return wantedFrames;

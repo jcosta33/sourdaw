@@ -16,6 +16,7 @@ vi.mock('../../../repositories/audioRecorder/readInputMonitoringTrackIds', () =>
     readInputMonitoringTrackIds: vi.fn(() => []),
 }));
 
+import { Container } from '#/infra/di/Container';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { transportStore } from '#/modules/Transport/stores';
@@ -23,6 +24,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { readInputMonitoringTrackIds } from '../../../repositories/audioRecorder/readInputMonitoringTrackIds';
 import { isTrackInputMonitoringActive } from '../isTrackInputMonitoringActive';
 import { refreshRouteDelays } from '../refreshRouteDelays';
+import { tryRefreshRouteDelays } from '../tryRefreshRouteDelays';
 
 import type { AudioEngine } from '../../../models/AudioEngineState';
 
@@ -165,5 +167,49 @@ describe('refreshRouteDelays', () => {
 
         expect(captured?.crossfade).toBe(false);
         expect(captured?.outputDelaySeconds('track-mon', false)).toBe(288 / 48_000);
+    });
+
+    it('computes non-zero sendDelaySeconds for a shallower send beside a latent bus send', () => {
+        mockTrackStore.value = {
+            tracks: [
+                makeTrack({
+                    id: 'track-r',
+                    outputId: 'hw_out',
+                    sends: [{ busId: 'fast-bus' }, { busId: 'slow-bus' }],
+                }),
+                makeTrack({ id: 'fast-bus', kind: 'bus', outputId: 'hw_out' }),
+                makeTrack({
+                    id: 'slow-bus',
+                    kind: 'bus',
+                    outputId: 'hw_out',
+                    devices: [{ id: 'bus-comp', type: 'builtin-compressor' }],
+                }),
+            ],
+        };
+
+        let captured:
+            | {
+                  outputDelaySeconds: (trackId: string, nativeCarried: boolean) => number;
+                  sendDelaySeconds: (sourceTrackId: string, busId: string, nativeCarried: boolean) => number;
+              }
+            | undefined;
+        const engine = {
+            refreshRouteDelays: (
+                resolve: NonNullable<AudioEngine['refreshRouteDelays']> extends (arg: infer T) => void ? T : never
+            ) => {
+                captured = resolve({ sampleRate: 48_000 });
+            },
+        } as unknown as AudioEngine;
+
+        refreshRouteDelays(engine);
+
+        expect(captured?.outputDelaySeconds('track-r', false)).toBe(288 / 48_000);
+        expect(captured?.sendDelaySeconds('track-r', 'fast-bus', false)).toBe(288 / 48_000);
+        expect(captured?.sendDelaySeconds('track-r', 'slow-bus', false)).toBe(0);
+    });
+
+    it('tryRefreshRouteDelays is a no-op when AudioEngineToken is unregistered', () => {
+        Container.clear();
+        expect(() => tryRefreshRouteDelays()).not.toThrow();
     });
 });

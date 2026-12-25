@@ -298,4 +298,51 @@ describe('connectOfflineSubgraphRoutes', () => {
         expect(rOut.connect).not.toHaveBeenCalledWith(destination);
         expect(rOut.connect).not.toHaveBeenCalledWith(delays[0]);
     });
+
+    it('skips output route delay on target track when includeSends is false and printTrackIds is empty', () => {
+        const trackR = makeTrack({ id: 'track-r', outputId: 'hw_out', sends: [{ busId: 'fx-bus' }] });
+        const fxBus = makeTrack({
+            id: 'fx-bus',
+            outputId: 'hw_out',
+            devices: [{ id: 'bus-comp', type: 'builtin-compressor' }],
+        });
+        const latency = {
+            tracks: [trackR, fxBus],
+            routes: [],
+            deviceLatencyMs: new Map([['bus-comp', 6]]),
+        };
+        const { context, delays } = fakeOfflineCtx(48_000);
+        const strips = new Map<string, OfflineTrackStrip>([
+            [
+                'track-r',
+                {
+                    inputNode: fakeNode('r-in'),
+                    preFaderTap: fakeNode('r-pre'),
+                    outputNode: fakeNode('r-out'),
+                } as unknown as OfflineTrackStrip,
+            ],
+            [
+                'fx-bus',
+                {
+                    inputNode: fakeNode('b-in'),
+                    preFaderTap: fakeNode('b-pre'),
+                    outputNode: fakeNode('b-out'),
+                } as unknown as OfflineTrackStrip,
+            ],
+        ]);
+
+        connectOfflineSubgraphRoutes({
+            offlineCtx: context as unknown as OfflineAudioContext,
+            renderTracks: [trackR, fxBus],
+            trackStripsById: strips,
+            adjustmentBusesByTrackId: new Map(),
+            targetTrackId: 'track-r',
+            printTrackIds: [],
+            includeSends: false,
+            keepLiveTargetMixer: false,
+            latency,
+        });
+
+        expect(delays).toHaveLength(0);
+    });
 });

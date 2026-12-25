@@ -259,4 +259,136 @@ describe('RouteDelaySlot', () => {
         expect(gains[1]!.disconnect).toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
     });
+
+    it('rebuilds cleanly when delay changes while detached (never reconnecting a stale DelayNode)', () => {
+        const { context, delays } = createFakeContext();
+        const source = createFakeNode('source');
+        const destA = createFakeNode('dest-a');
+        const destB = createFakeNode('dest-b');
+
+        const slot = new RouteDelaySlot({
+            context: context as unknown as AudioContext,
+            source: source as unknown as AudioNode,
+            destination: destA as unknown as AudioNode,
+        });
+        slot.setDelay(0.006, { crossfade: false });
+        const staleDelay = delays[0]!;
+        slot.setDestination(null);
+        expect(staleDelay.disconnect).toHaveBeenCalled();
+
+        slot.setDelay(0.012, { crossfade: false });
+        slot.setDestination(destB as unknown as AudioNode);
+        expect(delays).toHaveLength(2);
+        expect(delays[1]!.delayTime!.value).toBe(0.012);
+        expect(source.connect).toHaveBeenLastCalledWith(delays[1]);
+
+        slot.setDestination(null);
+        slot.setDelay(0, { crossfade: false });
+        source.connect.mockClear();
+        slot.setDestination(destA as unknown as AudioNode);
+        expect(delays).toHaveLength(2);
+        expect(source.connect).toHaveBeenCalledExactlyOnceWith(destA);
+    });
+
+    it('rolls back materializePendingDelay on source or delay connect failure with RouteDelayDestinationError', () => {
+        for (const failStep of ['source', 'delay'] as const) {
+            const { context, delays, gains } = createFakeContext();
+            const source = createFakeNode('source');
+            const destination = createFakeNode('dest');
+            const slot = new RouteDelaySlot({
+                context: context as unknown as AudioContext,
+                source: source as unknown as AudioNode,
+            });
+            slot.setDelay(0.006, { crossfade: false });
+
+            if (failStep === 'source') {
+                source.connect.mockImplementation(() => {
+                    throw new Error('source connect failed');
+                });
+            } else {
+                context.createDelay.mockImplementationOnce(() => {
+                    const delay = createFakeNode('delay');
+                    delay.connect.mockImplementation(() => {
+                        throw new Error('delay connect failed');
+                    });
+                    delays.push(delay);
+                    return delay;
+                });
+            }
+
+            let caught: unknown;
+            try {
+                slot.setDestination(destination as unknown as AudioNode);
+            } catch (error) {
+                caught = error;
+            }
+            expect(caught).toBeInstanceOf(RouteDelayDestinationError);
+            expect((caught as RouteDelayDestinationError).phase).toBe('before-change');
+            expect(delays[0]!.disconnect).toHaveBeenCalled();
+            expect(gains[0]!.disconnect).toHaveBeenCalled();
+            expect(slot.getDestination()).toBeNull();
+        }
+    });
+
+    it('cleans up all fading branches and leaves zero timers across rapid crossfades and mid-crossfade destination switches', () => {
+        vi.useFakeTimers();
+        const { context, delays } = createFakeContext();
+        const source = createFakeNode('source');
+        const destA = createFakeNode('dest-a');
+        const destB = createFakeNode('dest-b');
+
+        const slot = new RouteDelaySlot({
+            context: context as unknown as AudioContext,
+            source: source as unknown as AudioNode,
+            destination: destA as unknown as AudioNode,
+        });
+        slot.setDelay(0.005, { crossfade: true });
+        slot.setDelay(0.01, { crossfade: true });
+        slot.setDelay(0.015, { crossfade: true });
+        expect(delays).toHaveLength(3);
+
+        // Switching destination mid-crossfade settles cleanly and cancels pending timers.
+        slot.setDestination(destB as unknown as AudioNode);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(delays[0]!.disconnect).toHaveBeenCalled();
+        expect(delays[1]!.disconnect).toHaveBeenCalled();
+        expect(slot.getDestination()).toBe(destB);
+
+        // Rapid fade to zero followed by teardown leaves zero timers.
+        slot.setDelay(0, { crossfade: true });
+        const teardownMs = (ROUTE_DELAY_CROSSFADE_SECONDS + ROUTE_DELAY_CROSSFADE_TEARDOWN_MARGIN_SECONDS) * 1000;
+        vi.advanceTimersByTime(teardownMs);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('tolerates generic disconnect errors during timer teardown and routeOutput destination changes', () => {
+        vi.useFakeTimers();
+        const { context, delays } = createFakeContext();
+        const source = createFakeNode('source');
+        const destA = createFakeNode('dest-a');
+        const destB = createFakeNode('dest-b');
+
+        const slot = new RouteDelaySlot({
+            context: context as unknown as AudioContext,
+            source: source as unknown as AudioNode,
+            destination: destA as unknown as AudioNode,
+        });
+        source.disconnect.mockImplementation(() => {
+            throw new Error('already detached by host');
+        });
+
+        slot.setDelay(0.006, { crossfade: true });
+        delays[0]!.disconnect.mockImplementation(() => {
+            throw new Error('already detached');
+        });
+        const teardownMs = (ROUTE_DELAY_CROSSFADE_SECONDS + ROUTE_DELAY_CROSSFADE_TEARDOWN_MARGIN_SECONDS) * 1000;
+        expect(() => vi.advanceTimersByTime(teardownMs)).not.toThrow();
+
+        // Tolerant destination swap succeeds even when previous disconnect throws a generic Error.
+        expect(() =>
+            slot.setDestination(destB as unknown as AudioNode, { tolerateDisconnectError: true })
+        ).not.toThrow();
+        expect(slot.getDestination()).toBe(destB);
+        expect(vi.getTimerCount()).toBe(0);
+    });
 });

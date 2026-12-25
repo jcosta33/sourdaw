@@ -38,7 +38,10 @@ function connectTrackOutput(
         return;
     }
     let delaySeconds = 0;
-    if (!(track.id === targetTrackId && keepLiveTargetMixer)) {
+    const isTargetToDestination = track.id === targetTrackId && destination === offlineCtx.destination;
+    const skipTargetDelay =
+        isTargetToDestination && (keepLiveTargetMixer || (!params.includeSends && printTrackIds.length === 0));
+    if (!skipTargetDelay) {
         delaySeconds = getOutputRouteDelaySeconds(track.id, offlineCtx.sampleRate, { input: params.latency });
     }
     const buses = adjustmentBusesByTrackId.get(track.id);

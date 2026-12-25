@@ -212,7 +212,7 @@ export async function renderTrackSubgraphOffline({
         targetTrackId,
         renderTracks,
         includeInserts,
-        includeOutputRouteDelay: targetMixer !== 'keepLive',
+        includeOutputRouteDelay: targetMixer !== 'keepLive' && (includeSends || printTrackIds.length > 0),
         latency,
         sampleRate,
         baseFrameCount,

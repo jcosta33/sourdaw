@@ -1677,11 +1677,11 @@ pub struct TimelineTrack {
     output_delay: CompensationDelay,
     /// This strip's own peak hold, for [`TimelineGraph::publish_strip_peaks`].
     meter: PeakHold,
-    /// The loudest sample this strip has handed its route so far this
-    /// callback, across every chunk [`TimelineGraph::render`] has rendered.
-    /// Reset to zero once [`TimelineGraph::publish_strip_peaks`] has read it,
-    /// exactly as the master's own callback peak spans chunks in
-    /// `audio_thread.rs`.
+    /// The loudest sample this strip has metered after fader, mute, pan and
+    /// sends and before `output_delay` so far this callback, across every chunk
+    /// [`TimelineGraph::render`] has rendered. Reset to zero once
+    /// [`TimelineGraph::publish_strip_peaks`] has read it, exactly as the
+    /// master's own callback peak spans chunks in `audio_thread.rs`.
     callback_peak: f32,
 }
 
