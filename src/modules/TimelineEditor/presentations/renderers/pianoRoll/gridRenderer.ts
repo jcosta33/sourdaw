@@ -1,3 +1,4 @@
+import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { RULER_HEIGHT, getScaleIntervals } from '../../helpers/pianoRollConstants';
@@ -42,7 +43,7 @@ export function drawBeatRuler(input: DrawBeatRulerInput): void {
         if (isBar) {
             const barNum = Math.floor(beat / 4) + 1;
             ctx.fillStyle = 'rgba(255,255,255,0.55)';
-            ctx.font = 'bold 9px system-ui';
+            ctx.font = canvasFont({ family: 'sans', sizePx: 9 });
             ctx.fillText(String(barNum), x + 3, 12);
             ctx.strokeStyle = 'rgba(255,255,255,0.2)';
             ctx.beginPath();

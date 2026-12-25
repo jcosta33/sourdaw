@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from 'react';
 
 import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
 import { resolveWarpMap, warpedBeatAtSource } from '#/utils/audioWarpMap';
+import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { drawWaveform } from '../../../renderers/waveform/waveformRenderer';
 
@@ -54,9 +55,10 @@ const drawCurrentWaveform = (options: DrawWaveformOptions): void => {
 
 export const useWaveformEditorRenderer = (options: UseWaveformEditorRendererOptions): void => {
     const { canvasRef, containerRef, bufferId, zoom, bufferVersion, warpState, beatWidth, projectBaseTempo } = options;
+    const fontRevision = useFontRevision();
     useEffect(() => {
         drawCurrentWaveform({ canvasRef, containerRef, bufferId, zoom, warpState, beatWidth, projectBaseTempo });
-    }, [bufferId, zoom, bufferVersion, warpState, beatWidth, projectBaseTempo, canvasRef, containerRef]);
+    }, [bufferId, zoom, bufferVersion, warpState, beatWidth, projectBaseTempo, canvasRef, containerRef, fontRevision]);
     useEffect(() => {
         const drawCurrent = (): void => {
             drawCurrentWaveform({ canvasRef, containerRef, bufferId, zoom, warpState, beatWidth, projectBaseTempo });

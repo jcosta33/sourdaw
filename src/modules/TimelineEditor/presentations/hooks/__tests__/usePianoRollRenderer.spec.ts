@@ -636,6 +636,29 @@ describe('usePianoRollRenderer', () => {
         expect(drawImage).toHaveBeenCalledTimes(1);
     });
 
+    it('repaints the cached grid bar labels in the app sans font once fonts finish loading', () => {
+        let sansFamily = "'First Sans', sans-serif";
+        vi.mocked(resolveToken).mockImplementation((token, fallback) =>
+            token === '--font-sans' ? sansFamily : fallback
+        );
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const deps = buildDeps();
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        expect(ctx.font).toContain('First Sans');
+
+        sansFamily = "'Later Sans', sans-serif";
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+        runTick();
+
+        expect(ctx.font).toContain('Later Sans');
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
     it('the returned draw() invalidates the sentinels so the next tick repaints', () => {
         const drawImage = vi.spyOn(ctx, 'drawImage');
         const deps = buildDeps();

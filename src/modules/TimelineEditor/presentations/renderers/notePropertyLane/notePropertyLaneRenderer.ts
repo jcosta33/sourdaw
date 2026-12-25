@@ -1,3 +1,4 @@
+import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { brightenColor, colorWithAlpha } from '../../helpers/oklchColor';
@@ -83,7 +84,7 @@ const drawLaneNote = ({
 
     if (barW > 14) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
-        ctx.font = '7px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 7 });
         ctx.textAlign = 'center';
         ctx.fillText(String(val), x + 1 + barW / 2, barY - 2);
     }
@@ -161,7 +162,7 @@ export const drawNotePropertyLane = ({
 
     if (laneNotes.length === 0) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-        ctx.font = '10px system-ui';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 10 });
         ctx.textAlign = 'center';
         ctx.fillText(`No notes — add MIDI to edit ${label.toLowerCase()}`, viewportWidth / 2, h / 2 + 4);
         return;

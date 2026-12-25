@@ -1,6 +1,8 @@
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
 import { ModulationLFO } from '../ModulationLFO';
 
 type GetContext2d = (contextId: '2d', options?: CanvasRenderingContext2DSettings) => CanvasRenderingContext2D | null;
@@ -78,6 +80,25 @@ describe('ModulationLFO', () => {
         expect(fillTextSpy).toHaveBeenCalledWith('2.5 Hz', 16, 17);
         // Background fill, center line, waveform stroke, waveform fill: the path is stroked at least twice.
         expect(strokeSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('draws its rate label in the app mono font at its size weight', () => {
+        document.documentElement.style.setProperty('--font-mono', "'Made Up Mono', monospace");
+        resetResolvedTokenCache();
+        const ctx = make2dContext();
+        spyOnGetContext(ctx);
+        const { callbacks } = captureAnimationFrames();
+
+        render(<ModulationLFO rate={2.5} depth={0.5} shape="sine" width={20} height={20} />);
+        const draw = callbacks.at(0);
+        if (!draw) {
+            throw new Error('Expected the effect to schedule a draw frame');
+        }
+        draw(0);
+
+        expect(ctx.font).toBe("500 7px 'Made Up Mono', monospace");
+        document.documentElement.style.removeProperty('--font-mono');
+        resetResolvedTokenCache();
     });
 
     it('produces distinct waveform samples for sine, triangle, and square shapes at the same phase', () => {

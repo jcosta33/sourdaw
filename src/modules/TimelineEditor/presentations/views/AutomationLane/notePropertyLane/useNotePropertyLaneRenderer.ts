@@ -1,5 +1,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
+import { useFontRevision } from '#/utils/UI/useFontRevision';
+
 import { drawNotePropertyLane } from '../../../renderers/notePropertyLane/notePropertyLaneRenderer';
 
 import { type LaneNoteEntry, type MidiNote, type NoteCurvePoint } from './notePropertyLaneModel';
@@ -31,6 +33,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const { scrollRef, laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label } = options;
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -71,7 +74,7 @@ export const useNotePropertyLaneRenderer = (options: NotePropertyLaneRendererOpt
             scrollEl?.removeEventListener('scroll', draw);
             observer?.disconnect();
         };
-    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef]);
+    }, [laneNotes, selectedNoteIds, beatWidth, colorForClip, getValue, getCurve, label, scrollRef, fontRevision]);
 
     return { canvasRef, containerRef };
 };

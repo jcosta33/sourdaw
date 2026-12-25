@@ -55,6 +55,8 @@
  */
 import { useRef, useEffect, useLayoutEffect } from 'react';
 
+import { useFontRevision } from '#/utils/UI/useFontRevision';
+
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 import { type PianoRollLassoPath } from '../helpers/pianoRollConstants';
 import {
@@ -180,8 +182,13 @@ export const usePianoRollRenderer = (deps: RendererDeps): (() => void) => {
     // ── Stable draw() ref — updated each rAF tick ───────────────────────
     const drawFnRef = useRef<() => void>(() => {});
     const frameState: PianoRollFrameState = { mirror, cache, sentinels };
+    const fontRevision = useFontRevision();
 
     useEffect(() => {
+        // The cached grid draws bar numbers, so a font that arrived since it was built must rebuild it.
+        cache.gridCacheKeyRef.current = '';
+        invalidatePianoRollFrame(frameState);
+
         let rafId = 0;
 
         const tick = (): void => {
@@ -199,7 +206,7 @@ export const usePianoRollRenderer = (deps: RendererDeps): (() => void) => {
         rafId = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(rafId);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []); // Intentionally empty — all deps are read via refs inside the loop.
+    }, [fontRevision]); // Reruns only when a font arrives; all other deps are read via refs inside the loop.
 
     // eslint-disable-next-line react-hooks/refs -- returning stable draw() ref is intentional; value is set once in useEffect
     return drawFnRef.current;
