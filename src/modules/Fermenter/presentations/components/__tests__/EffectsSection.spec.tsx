@@ -444,8 +444,12 @@ describe('EffectsSection', () => {
         );
 
         it('puts the held value back on Escape', () => {
-            const onParam = vi.fn();
-            renderSection({ onParam, distDrive: 2 });
+            // The store holds what was written: a value it does not hold is left as changed elsewhere.
+            let stored = 2;
+            const onParam = vi.fn((_key: string, value: number) => {
+                stored = value;
+            });
+            renderSection({ onParam, distDrive: 2, readPatchValue: () => stored });
             const canvas = sizedPicture();
 
             fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
