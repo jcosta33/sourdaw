@@ -5,6 +5,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
+import { utilityBody } from '#/styles/testing/controlSurfaces';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { surfaceBackdrops } from '#/styles/testing/surfaceBackdrops';
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '#/styles/testing/themeTokens';
@@ -24,6 +25,49 @@ function quietDeclarations(element: Element): ReadonlyMap<string, string> {
         matching.flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value] as const))
     );
 }
+
+/** Every `box-shadow` a lamp is given, by the lamp utilities and by the plain rules of a key's dot. */
+function lampShadows(): string[] {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const utilities = Array.from(css.matchAll(/^@utility (daw-(?:lamp|led|bulb)[\w-]*)/gmu), ([, name = '']) =>
+        utilityBody(name)
+    );
+    const fromUtilities = utilities.flatMap((body) =>
+        Array.from(body.matchAll(/box-shadow:\s*([^;]+);/gu), ([, value = '']) => value)
+    );
+    const fromRules = stylesheetRules()
+        .filter((rule) => rule.selector.includes('.daw-lamp'))
+        .flatMap((rule) => rule.declarations)
+        .filter(({ property }) => property === 'box-shadow')
+        .map(({ value }) => value);
+    return [...fromUtilities, ...fromRules];
+}
+
+/** The layers of a `box-shadow`, with each colour function folded away so that its commas don't split one. */
+function shadowLayers(shadow: string): string[] {
+    let folded = shadow;
+    while (folded.includes('(')) {
+        folded = folded.replaceAll(/[\w-]*\([^()]*\)/gu, 'colour');
+    }
+    return folded.split(',').map((layer) => layer.trim());
+}
+
+/** A layer cast outward with a blur, which is its third length. */
+function isBlurredOuter(layer: string): boolean {
+    const parts = layer.split(/\s+/u);
+    const [, , blur = '0'] = parts.filter((part) => /^-?[\d.]+(?:px)?$/u.test(part));
+    return !parts.includes('inset') && Number.parseFloat(blur) > 0;
+}
+
+describe('a lamp', () => {
+    it('has no glow: no lamp rule casts a blurred outer shadow', () => {
+        const shadows = lampShadows();
+
+        // The dot of a key, the bulb of a switch and the LED are each seated by a shadow.
+        expect(shadows).toHaveLength(3);
+        expect(shadows.flatMap(shadowLayers).filter(isBlurredOuter)).toEqual([]);
+    });
+});
 
 describe('a disabled key', () => {
     it.each(QUIET_VARIANTS)('keeps its full strength as a %s key', (variant) => {
@@ -85,7 +129,6 @@ describe('a disabled key', () => {
         const declarations = quietDeclarations(screen.getByRole('button', { name: 'Loop' }));
         expect(declarations.get('background-color')).toBe('transparent');
         expect(declarations.has('--tw-shadow')).toBe(true);
-        expect(declarations.get('--lamp-glow')).toBe('0%');
     });
 
     it('takes the red off a destructive key, its lamp included', () => {

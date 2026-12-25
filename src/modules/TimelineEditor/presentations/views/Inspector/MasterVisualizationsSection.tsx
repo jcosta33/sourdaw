@@ -104,7 +104,11 @@ export const MasterVisualizationsSection = (): ReactElement => {
             </div>
             <div className="grid min-w-0 gap-1">
                 {selectedAnalyzers.map((analyzer) => (
-                    <DawDisplaySurface key={analyzer} accentTop className="min-w-0 max-w-full overflow-hidden">
+                    <DawDisplaySurface
+                        key={analyzer}
+                        accentTop
+                        className="min-w-0 max-w-full overflow-hidden bg-[var(--color-screen)]"
+                    >
                         {ANALYZER_RENDERERS[analyzer]()}
                     </DawDisplaySurface>
                 ))}

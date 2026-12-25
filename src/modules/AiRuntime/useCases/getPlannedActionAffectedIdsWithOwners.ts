@@ -20,5 +20,8 @@ export function getPlannedActionAffectedIdsWithOwners(action: AppAction, context
             affectedIds.add(ownerId);
         }
     }
+    for (const id of proposalCommandShape.projectChordEffectObjectIds(action.type, context)) {
+        affectedIds.add(id);
+    }
     return [...affectedIds];
 }
