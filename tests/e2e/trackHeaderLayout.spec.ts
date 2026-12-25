@@ -481,7 +481,7 @@ async function expectKeyboardFocus(
                     // A key always casts a shadow, so look for the ring's own layer: 1px of its colour, outside.
                     const probe = document.createElement('span');
                     probe.style.color = 'var(--color-ring)';
-                    document.body.append(probe);
+                    (element.closest('[data-track-menu-anchor]') ?? document.body).append(probe);
                     const ringColour = getComputedStyle(probe).color;
                     probe.remove();
                     const ring = `${ringColour} 0px 0px 0px 1px`;
@@ -1162,11 +1162,11 @@ test.describe('on a screen that takes a finger beside the mouse', () => {
  * For each side of a row's screenshot, the largest share any one of its three outermost pixel lines has in the
  * ring colour.
  */
-async function ringShareBySide(page: Page, app: FrameLocator, screenshot: Buffer) {
-    const ring = await app.getByTestId('app-shell').evaluate((shell) => {
-        const probe = shell.ownerDocument.createElement('span');
+async function ringShareBySide(page: Page, row: Locator, screenshot: Buffer) {
+    const ring = await row.locator('[data-track-menu-anchor]').evaluate((ground) => {
+        const probe = ground.ownerDocument.createElement('span');
         probe.style.color = 'var(--color-ring)';
-        shell.append(probe);
+        ground.append(probe);
         const colour = getComputedStyle(probe).color;
         probe.remove();
         return colour;
@@ -1236,7 +1236,7 @@ for (const theme of ['dark', 'light'] as const) {
         await middle.click({ position: { x: 8, y: 8 } });
         await leaveTrackList(app);
         await pointAway(app);
-        const resting = await ringShareBySide(page, app, await ground.screenshot({ animations: 'disabled' }));
+        const resting = await ringShareBySide(page, middle, await ground.screenshot({ animations: 'disabled' }));
         const restingNeighbours: Buffer[] = [];
         for (const neighbour of neighbours) {
             restingNeighbours.push(await neighbour.screenshot({ animations: 'disabled' }));
@@ -1245,7 +1245,7 @@ for (const theme of ['dark', 'light'] as const) {
         await trackControl(middle, 'monitor').focus();
         await page.keyboard.press('Shift+Tab');
         await expectKeyboardFocus(middle, 'rowOutline');
-        const focused = await ringShareBySide(page, app, await ground.screenshot({ animations: 'disabled' }));
+        const focused = await ringShareBySide(page, middle, await ground.screenshot({ animations: 'disabled' }));
 
         for (const side of ['top', 'bottom', 'left', 'right'] as const) {
             expect(resting[side], `${side} edge at rest`).toBeLessThan(0.1);
@@ -1272,7 +1272,7 @@ for (const theme of ['dark', 'light'] as const) {
         await trackControl(middle, 'monitor').focus();
         await page.keyboard.press('Shift+Tab');
         await expectKeyboardFocus(middle, 'rowOutline');
-        const hidden = await ringShareBySide(page, app, await ground.screenshot({ animations: 'disabled' }));
+        const hidden = await ringShareBySide(page, middle, await ground.screenshot({ animations: 'disabled' }));
 
         for (const side of ['top', 'bottom', 'left', 'right'] as const) {
             expect(hidden[side], `${side} edge of the hidden row with the keyboard`).toBeGreaterThanOrEqual(0.9);
