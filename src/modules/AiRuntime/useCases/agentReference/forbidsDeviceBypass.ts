@@ -410,7 +410,7 @@ function matchesNegatedBypassCategory(input: {
 }): boolean {
     const overlaid = overlayMaskedQuotes(input.prompt, input.maskedQuotes, input.searchableText);
     const searchText = maskProhibitionCueDeviceNames(overlaid.text, input.context);
-    const canMergeNext = (next: { end: number; masked: string; start: number; text: string }): boolean => {
+    function canMergeNext(next: { end: number; masked: string; start: number; text: string }): boolean {
         const rawStart = mapSearchToRaw(next.start, overlaid.map, input.prompt.length, false);
         const rawEnd = mapSearchToRaw(next.end, overlaid.map, input.prompt.length, true);
         const stripped = stripCategory1ObjectTails(input.prompt.slice(rawStart, rawEnd))
@@ -427,7 +427,7 @@ function matchesNegatedBypassCategory(input: {
                 resolveDeviceSubject(item, input.context) !== null
             );
         });
-    };
+    }
     const clauses = mergeCoordinatedClauses(
         searchText,
         searchText,
