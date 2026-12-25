@@ -193,7 +193,7 @@ export function clipBodySpan(
     trackTop: number,
     trackHeight: number,
     pxScale: number,
-    inline: boolean
+    inline: boolean | undefined
 ): { top: number; height: number } {
     return {
         top: trackTop + CLIP_TOP_INSET_CSS_PX * pxScale,

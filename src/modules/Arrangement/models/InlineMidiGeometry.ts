@@ -72,7 +72,8 @@ const NAME_LINE_BOTTOM = CLIP_TOP_INSET_CSS_PX + 3 + 13;
 const PREVIEW_BOTTOM_GAP = 3;
 
 /** How far a clip's body ends above its row's foot. An edited clip keeps to its note area's inset. */
-export const clipBottomInsetCssPx = (inline: boolean): number => (inline ? INLINE_ROW_INSET : CLIP_BOTTOM_INSET_CSS_PX);
+export const clipBottomInsetCssPx = (inline: boolean | undefined): number =>
+    inline ? INLINE_ROW_INSET : CLIP_BOTTOM_INSET_CSS_PX;
 
 /**
  * Where a MIDI clip's note area sits inside its track row: inset from the row

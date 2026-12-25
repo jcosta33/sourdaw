@@ -269,7 +269,7 @@ export function drawWaveformPeaks(drawn: DrawnCanvasClip, buffer: AudioBuffer): 
     ctx.save();
     // Clip to clip bounds
     ctx.beginPath();
-    const body = clipBodySpan(trackY, trackHeight, 1, clip.isInlineEditing ?? false);
+    const body = clipBodySpan(trackY, trackHeight, 1, clip.isInlineEditing);
     ctx.rect(x + CLIP_CONTENT_SIDE_INSET_CSS_PX, body.top, w - CLIP_CONTENT_SIDE_INSET_CSS_PX * 2, body.height);
     ctx.clip();
 
