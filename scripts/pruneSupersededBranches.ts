@@ -70,16 +70,6 @@ export function assessSupersession(
     }
 }
 
-export function supersededClaimFor(
-    branch: RemoteBranch,
-    pullRequests: BranchPullRequest[],
-    evidence: SupersessionEvidencePort,
-    log: (message: string) => void
-): SupersededClaim | undefined {
-    const assessment = assessSupersession(branch, pullRequests, evidence, log);
-    return assessment.kind === 'superseded' ? assessment.claim : undefined;
-}
-
 export function supersededPlanLine(branch: RemoteBranch, claim: SupersededClaim): string {
     return `superseded ${branch.name} ${branch.tip.slice(0, 9)} #${claim.pullRequest} by #${claim.replacement}`;
 }

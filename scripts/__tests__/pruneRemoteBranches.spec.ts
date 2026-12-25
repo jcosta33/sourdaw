@@ -2450,15 +2450,26 @@ describe('superseded branches', () => {
                     [NAME, 8050],
                     [otherName, 8051],
                 ]);
+                const replacementFor = new Map([
+                    [8050, 8552],
+                    [8051, 8553],
+                ]);
                 function runNamed(name: string, beforeDelete: () => void): void {
                     const otherPr = name === NAME ? 8051 : 8050;
+                    const otherReplacement = name === NAME ? 8553 : 8552;
                     const { port } = holderWorld(remote, {
                         supersession: evidence({
                             comments: (number) => {
                                 if (failingRead === 'comments' && number === otherPr) {
                                     throw new Error('rate limited');
                                 }
-                                return [receiptComment()];
+                                return [
+                                    receiptComment(
+                                        replacementFor.get(number) ?? 8552,
+                                        {},
+                                        number === 8050 ? TIP : otherTip
+                                    ),
+                                ];
                             },
                             stateEvents: (number) => {
                                 if (failingRead === 'stateEvents' && number === otherPr) {
@@ -2467,7 +2478,7 @@ describe('superseded branches', () => {
                                 return [stateEvent('closed')];
                             },
                             replacement: (number) => {
-                                if (failingRead === 'replacement' && number === otherPr) {
+                                if (failingRead === 'replacement' && number === otherReplacement) {
                                     throw new Error('rate limited');
                                 }
                                 return {
@@ -2493,10 +2504,11 @@ describe('superseded branches', () => {
                             return 'deleted';
                         },
                     });
-                    pruneRemoteBranches(
-                        parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
-                        port,
-                        collectingLog().log
+                    const { log, lines } = collectingLog();
+                    pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', name]), port, log);
+                    expect(lines.some((line) => line.includes('supersession unproven (rate limited)'))).toBe(true);
+                    expect(lines).toContain(
+                        `kept ${name}: last remote holder of recorded measurement revision ${revision}`
                     );
                 }
 
@@ -2510,11 +2522,17 @@ describe('superseded branches', () => {
         it.each(['incomplete', 'throws'] as const)(
             'keeps both when overlapping runs see %s base-dependent listings for the other superseded holder',
             (mode) => {
-                const remote = remoteHolders();
                 const otherName = 'fix/other';
+                // Place 50 fillers between the two holders so batch-size-50 throwing hits only the other holder's batch.
+                const fillers = Array.from({ length: 50 }, (_, index) =>
+                    branch(`fix/filler-${String(index).padStart(2, '0')}`, `tip-filler-${index}`)
+                );
+                const remote = [MAIN, branch(NAME, TIP), ...fillers, branch(otherName, otherTip)];
+                const expectedNames = remote.map((candidate) => candidate.name);
                 function runNamed(name: string, beforeDelete: () => void): void {
                     const other = name === NAME ? otherName : NAME;
                     const { port } = holderWorld(remote, {
+                        branchHoldsRevision: (candidate) => candidate.name === NAME || candidate.name === otherName,
                         baseDependentsFor: (names) => {
                             if (mode === 'throws' && names.includes(other)) {
                                 throw new Error('HTTP 502');
@@ -2535,33 +2553,47 @@ describe('superseded branches', () => {
                             return 'deleted';
                         },
                     });
-                    pruneRemoteBranches(
-                        parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
-                        port,
-                        collectingLog().log
+                    const { log, lines } = collectingLog();
+                    pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', name]), port, log);
+                    expect(lines).toContain(
+                        `kept ${name}: last remote holder of recorded measurement revision ${revision}`
                     );
+                    expect(lines).not.toContain(`kept ${name}: base-dependent pull requests not fully listed`);
                 }
 
                 runNamed(NAME, () => runNamed(otherName, () => undefined));
                 runNamed(otherName, () => undefined);
 
-                expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, otherName]);
+                expect(remote.map((candidate) => candidate.name)).toEqual(expectedNames);
             }
         );
 
         it.each(['incomplete', 'throws'] as const)(
             'keeps both when overlapping runs see %s base-dependent listings for the other spent holder',
             (mode) => {
-                const remote = remoteHolders();
                 const otherName = 'fix/other';
+                // Place 50 fillers between the two holders so batch-size-50 throwing hits only the other holder's batch.
+                const fillers = Array.from({ length: 50 }, (_, index) =>
+                    branch(`fix/filler-${String(index).padStart(2, '0')}`, `tip-filler-${index}`)
+                );
+                const remote = [MAIN, branch(NAME, TIP), ...fillers, branch(otherName, otherTip)];
+                const expectedNames = remote.map((candidate) => candidate.name);
                 function runNamed(name: string, beforeDelete: () => void): void {
                     const other = name === NAME ? otherName : NAME;
                     const { port } = holderWorld(remote, {
-                        pullRequestsFor: () =>
-                            new Map([
-                                [NAME, [mergedPr(8050, TIP)]],
-                                [otherName, [mergedPr(8051, otherTip)]],
-                            ]),
+                        branchHoldsRevision: (candidate) => candidate.name === NAME || candidate.name === otherName,
+                        pullRequestsFor: (names) =>
+                            new Map(
+                                names.map((candidate) => {
+                                    if (candidate === NAME) {
+                                        return [candidate, [mergedPr(8050, TIP)]];
+                                    }
+                                    if (candidate === otherName) {
+                                        return [candidate, [mergedPr(8051, otherTip)]];
+                                    }
+                                    return [candidate, []];
+                                })
+                            ),
                         baseDependentsFor: (names) => {
                             if (mode === 'throws' && names.includes(other)) {
                                 throw new Error('HTTP 502');
@@ -2582,17 +2614,18 @@ describe('superseded branches', () => {
                             return 'deleted';
                         },
                     });
-                    pruneRemoteBranches(
-                        parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
-                        port,
-                        collectingLog().log
+                    const { log, lines } = collectingLog();
+                    pruneRemoteBranches(parsePruneRemoteBranchesArgs(['--apply', '--branch', name]), port, log);
+                    expect(lines).toContain(
+                        `kept ${name}: last remote holder of recorded measurement revision ${revision}`
                     );
+                    expect(lines).not.toContain(`kept ${name}: base-dependent pull requests not fully listed`);
                 }
 
                 runNamed(NAME, () => runNamed(otherName, () => undefined));
                 runNamed(otherName, () => undefined);
 
-                expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, otherName]);
+                expect(remote.map((candidate) => candidate.name)).toEqual(expectedNames);
             }
         );
 

@@ -177,7 +177,7 @@ export function classifyRemoteBranch(
  * A merge into main is what makes a branch spent: a child merged into its parent's branch has not
  * reached main yet. A closed-unmerged pull request leaves its commits nowhere else, so it never
  * counts here; one branch of that kind is released only through the separate, receipt-backed
- * `superseded` route (`supersededClaimFor`), which `classifyWithSupersession` layers on top.
+ * `superseded` route (`assessSupersession`), which `classifyWithSupersession` layers on top.
  */
 function landedTip(branch: RemoteBranch, pullRequest: BranchPullRequest): boolean {
     return (

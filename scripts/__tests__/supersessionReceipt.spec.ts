@@ -200,6 +200,11 @@ describe('proveSupersession', () => {
             'PR #42 was not closed by the author App after its supersession receipt',
         ],
         [
+            'a close with the author node id but non-Bot actor type',
+            [stateEvent('closed', { actorType: 'User', actorNodeId: AUTHOR_BOT_NODE_ID })],
+            'PR #42 was not closed by the author App after its supersession receipt',
+        ],
+        [
             'a close by a foreign bot',
             [stateEvent('closed', { actorType: 'Bot', actorNodeId: REVIEWER_BOT_NODE_ID, actorLogin: 'other[bot]' })],
             'PR #42 was not closed by the author App after its supersession receipt',

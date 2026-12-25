@@ -707,7 +707,9 @@ function expectedReceiptBody(
         return bound;
     }
     const legacy = supersessionCommentBody(replacementNumber);
-    const authorComments = pullRequest.comments.filter((comment) => isAuthorBotNodeId(comment.authorNodeId));
+    const authorComments = pullRequest.comments.filter((comment) =>
+        isAuthorBotActor(comment.authorNodeId, comment.authorType)
+    );
     const hasLegacy = authorComments.some((comment) => comment.body === legacy);
     const hasBound = authorComments.some((comment) => comment.body === bound);
     return hasLegacy && !hasBound ? legacy : bound;
