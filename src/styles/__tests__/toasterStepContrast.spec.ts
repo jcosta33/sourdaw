@@ -80,6 +80,17 @@ function tokenColour(theme: Theme, selector: string, property: string): string {
     return readThemeToken(theme, token);
 }
 
+/** The value with every `var()` in it, nested ones too, replaced by the theme's token. */
+function resolved(theme: Theme, value: string): string {
+    const filled = value.replaceAll(/var\((--[\w-]+)\)/gu, (_, name: string) =>
+        resolved(theme, readThemeToken(theme, name))
+    );
+    if (filled.includes('var(')) {
+        throw new Error(`Cannot resolve ${filled}`);
+    }
+    return filled;
+}
+
 function number(theme: Theme, token: string): number {
     return Number(readThemeToken(theme, token));
 }
@@ -205,16 +216,26 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
     it.each([
         ['a hit', HIT],
         ['the playing step', PLAYING_HIT],
+        ['the empty playing step', '.toaster-step[data-current]'],
     ])('spreads no light outside %s', (_name, selector) => {
-        const token = /^var\((--[\w-]+)\)$/u.exec(declared(selector, 'box-shadow'))?.[1] ?? '';
-        const lengths = readThemeToken(theme, token)
+        const properties = stylesheetRules()
+            .filter((rule) => rule.selector === selector)
+            .flatMap((rule) => rule.declarations.map(({ property }) => property));
+        expect(properties).not.toContain('filter');
+
+        const layers = resolved(theme, declared(selector, 'box-shadow'))
             // Without the colours, whose own commas and numbers are no lengths.
             .replaceAll(/rgba?\([^)]*\)|#[\da-f]+/giu, '')
             .split(',')
             .map((layer) => layer.trim().split(/\s+/u))
             .filter((layer) => !layer.includes('inset'));
 
-        for (const [, , blur = '0', spread = '0'] of lengths) {
+        for (const layer of layers) {
+            // A word that is no plain length would shift the places the blur and spread are read from.
+            for (const word of layer) {
+                expect(word).toMatch(/^-?[\d.]+(px)?$/u);
+            }
+            const [, , blur = '0', spread = '0'] = layer;
             expect([Number.parseFloat(blur), Number.parseFloat(spread)]).toEqual([0, 0]);
         }
     });
