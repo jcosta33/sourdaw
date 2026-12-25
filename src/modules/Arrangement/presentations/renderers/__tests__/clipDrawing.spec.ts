@@ -654,5 +654,33 @@ describe('drawClip (Coordinate Conventions)', () => {
             const seamXs = mockCtx.moveTo.mock.calls.filter((args: number[]) => args[1] === 2);
             expect(seamXs).toEqual([]);
         });
+
+        it('draws the single interior loop seam at beat 12 for a left-trimmed looped MIDI clip (#9343)', () => {
+            mockCtx.setLineDash = vi.fn();
+            const clip: ClipRenderModel = {
+                id: 'c-9343',
+                startBeat: 9,
+                endBeat: 16,
+                name: 'Left-Trimmed Loop',
+                type: 'midi',
+                color: '#000',
+                muted: false,
+                midiNotes: [],
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 0,
+                midiOffsetBeats: 1,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+            };
+
+            drawClip(mockCtx, clip, create_test_model(), 0, 40);
+
+            // Seam sits at beat 12 (300px at 25px/beat), NOT beat 13 (325px).
+            const seamXs = mockCtx.moveTo.mock.calls
+                .filter((args: number[]) => args[1] === 2)
+                .map((args: number[]) => args[0]);
+            expect(seamXs).toEqual([300]);
+        });
     });
 });
