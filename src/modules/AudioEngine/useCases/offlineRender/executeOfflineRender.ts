@@ -53,7 +53,7 @@ function readNativeRender(
 function createConfiguredOfflineBackend(params: {
     offlineCtx: OfflineAudioContext;
     masterGain: GainNode;
-    input: Awaited<ReturnType<typeof resolveCapturedRenderLatency>>;
+    input: ReturnType<typeof captureOfflineRenderInput>;
     onWarning: OfflineRenderOptions['onWarning'];
     cancellationSignal: AbortSignal | undefined;
     refuseFailedFaustDevices: boolean;
