@@ -89,7 +89,7 @@ describe.each(THEMES)('%s Toaster mixer contrast', (theme) => {
     it('keeps every strip name at 4.5:1 or better on the well, chosen or not', () => {
         const floor = readThemeToken(theme, '--color-recess-floor');
         // The chosen name lies on the choice fill, a tint over the well.
-        const tint = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill'));
+        const tint = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill'));
         const [, red, green, blue, alpha] = tint ?? [];
         const ink = `#${[red, green, blue].map((channel) => Number(channel).toString(16).padStart(2, '0')).join('')}`;
         const chosen = contrastRatio(readThemeToken(theme, '--color-choice'), mix(ink, floor, Number(alpha)));
