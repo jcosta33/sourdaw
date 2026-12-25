@@ -278,6 +278,8 @@ describe('printed words beside refused keys', () => {
         const words = screen.getByText(text, { selector: 'p, span:not(.sr-only)' });
         expect(words).not.toHaveClass('opacity-45');
         expect(words.closest('.opacity-45')).toBeNull();
+        // The keys fade by `aria-disabled`, so words inside such a control would fade with it.
+        expect(words.closest('[aria-disabled="true"]')).toBeNull();
     });
 
     it('print Recovery once before its keys', () => {
