@@ -162,6 +162,7 @@ import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
+import { groundStatedNotesRange } from './groundingStrategies/groundStatedNotesRange';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isChordValueRule } from './groundingStrategies/isChordValueRule';
 import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
@@ -179,6 +180,7 @@ import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOu
 import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
+import { orderByRequestMention } from './groundingStrategies/orderByRequestMention';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { groundPostScopeAdmission } from './groundingStrategies/postScopeAdmissionStrategy';
 import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTargetEvidenceAdmissionStrategy';
@@ -4219,6 +4221,7 @@ type GroundedValueRefusalInput = {
     context: ProjectContext;
     groundedArguments: Record<string, unknown>;
     groundingRules: GroundingRules;
+    plannedActionNames: readonly string[];
     prompt: string;
     scopeStart: number | undefined;
 };
@@ -4236,6 +4239,17 @@ function getGroundedValueRefusal(input: GroundedValueRefusalInput): string | nul
               input.admitsCreativeCall
           );
     if (valueRejection || !namesSectionByRange(input.actionName)) {
+        if (valueRejection === null && input.actionName === 'addNotes' && !input.admitsPlanCreatedObject) {
+            return groundStatedNotesRange({
+                catalog: input.catalog,
+                clipId: input.groundedArguments.clipId,
+                context: input.context,
+                notes: input.groundedArguments.notes,
+                plannedActionNames: input.plannedActionNames,
+                prompt: input.prompt,
+                scopeStart: input.scopeStart ?? 0,
+            });
+        }
         return valueRejection;
     }
     return groundSectionNameClauseEnd({
@@ -4310,27 +4324,6 @@ function groundStatedRange(
         return getValueMismatchReason('range');
     }
     return null;
-}
-
-/**
- * A grounded source set in the order the request names its members, never the order the provider
- * listed them: the set reading checks membership only, so the provider's order would otherwise
- * become the command's.
- */
-function orderByRequestMention(ids: unknown, prompt: string, context: ProjectContext): unknown {
-    if (!Array.isArray(ids)) {
-        return ids;
-    }
-    const firstMention = (id: unknown): number => {
-        const track = context.tracks.find((candidate) => candidate.id === id);
-        const positions = (track ? [track.id, track.name] : [])
-            .map((reference) =>
-                new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(reference)}(?![\\p{L}\\p{N}])`, 'iu').exec(prompt)
-            )
-            .flatMap((match) => (match === null ? [] : [match.index]));
-        return positions.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...positions);
-    };
-    return ids.toSorted((left, right) => firstMention(left) - firstMention(right));
 }
 
 function resolveAgentReferenceArray({
@@ -5453,6 +5446,7 @@ function groundToolCall({
         context,
         groundedArguments,
         groundingRules,
+        plannedActionNames,
         prompt,
         scopeStart: resolvedActionScope?.start,
     });
