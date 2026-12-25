@@ -1,6 +1,6 @@
-import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
+import { type CSSProperties, type ReactElement, type RefObject, useLayoutEffect, useState, useRef } from 'react';
 
-import { Upload, X } from 'lucide-react';
+import { Upload } from 'lucide-react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
@@ -42,10 +42,26 @@ type UserSample = {
 
 type SidebarProps = {
     style?: CSSProperties;
-    /** Close the browser panel. Owned by Workspace; injected by the composition shell. */
-    onClose?: () => void;
     /** Device-panel emitters injected by the Workspace composition shell. */
     panelActions?: SidebarPanelActions;
+};
+
+const BROWSER_TOGGLE_SELECTOR = '[data-testid="toggle-browser"]';
+
+/**
+ * Closing the browser unmounts it. When focus was inside, it goes to the top bar's Browser toggle
+ * instead of falling back to the body. The layout cleanup runs while the panel is still in the DOM.
+ */
+const useFocusToggleWhenClosed = (panelRef: RefObject<HTMLElement | null>): void => {
+    useLayoutEffect(() => {
+        const panel = panelRef.current;
+        return () => {
+            if (panel === null || !panel.contains(document.activeElement)) {
+                return;
+            }
+            document.querySelector<HTMLElement>(BROWSER_TOGGLE_SELECTOR)?.focus();
+        };
+    }, [panelRef]);
 };
 
 /** User-imported samples only — no placeholder data */
@@ -68,7 +84,9 @@ const LIBRARY_SUB_TAB_ITEMS = [
     { id: 'find', label: 'Find' },
 ] as const;
 
-const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
+const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => {
+    const panelRef = useRef<HTMLDivElement>(null);
+    useFocusToggleWhenClosed(panelRef);
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
@@ -250,25 +268,13 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
     return (
         <Stack
             as="aside"
+            ref={panelRef}
             shrink={false}
-            className="contain-strict border-r border-border-hairline bg-surface-tray shadow-[inset_-1px_0_0_rgba(255,255,255,0.02)]"
+            gap={3}
+            className="contain-strict border-r border-border-hairline bg-surface-tray p-2.5 shadow-[inset_-1px_0_0_rgba(255,255,255,0.02)]"
             style={style}
             aria-label="Browser panel"
         >
-            <Row gap={1.5} className="border-b border-border/50 p-2 bg-surface-base px-3">
-                <DawSearchInput
-                    value={searchQuery}
-                    onChange={setSearchQuery}
-                    placeholder="Search library..."
-                    aria-label="Search browser"
-                    data-testid="browser-search"
-                    variant="ghost"
-                    className="flex-1 h-7 px-1 border-0 bg-transparent shadow-none"
-                />
-                <Button variant="ghost" size="icon-xs" onClick={onClose} aria-label="Close browser">
-                    <X className="size-3.5" />
-                </Button>
-            </Row>
             <DawTabStrip
                 label="Browser sections"
                 idPrefix={MAIN_TAB_ID_PREFIX}
@@ -279,10 +285,19 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     preview.stop();
                     setActiveTab(tab);
                 }}
-                className="shrink-0 border-b border-border/20 pl-2"
-                scrollerClassName="w-full"
+                className="shrink-0"
+                scrollerClassName="w-full py-[3px]"
                 size="browser"
                 tabClassName="px-[7px]"
+            />
+            <DawSearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search"
+                aria-label="Search browser"
+                data-testid="browser-search"
+                containerClassName="h-[30px] shrink-0 px-2.5 py-0"
+                inputClassName="text-[13px]"
             />
             {currentStack.length > 1 ? (
                 <RailBackBar
@@ -297,7 +312,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     role="tabpanel"
                     id={browserPanelId}
                     aria-labelledby={getDawTabId(MAIN_TAB_ID_PREFIX, activeTab)}
-                    className="p-1 h-full"
+                    className="h-full"
                 >
                     {renderLibraryTab()}
 

@@ -197,7 +197,7 @@ describe('InstrumentsTab', () => {
                 pushRoute={vi.fn()}
             />
         );
-        fireEvent.click(screen.getByText('+ Add blank MIDI track'));
+        fireEvent.click(screen.getByText('Add Blank MIDI Track'));
         // The registered creation action, not the bare addTrack use case, so
         // the track enters undo history (#4618).
         expect(commandMocks.executeUserAppAction).toHaveBeenCalledWith({
@@ -690,6 +690,76 @@ describe('InstrumentsTab', () => {
         expect(arrangementMocks.deleteUserPreset).toHaveBeenCalledWith('stored-preset');
         expect(screen.queryByText('Stored Preset')).not.toBeInTheDocument();
         expect(screen.getByText('No presets in this category.')).toBeInTheDocument();
+    });
+
+    describe('root layout', () => {
+        const presetIn = (category: string) => ({
+            id: `${category}-preset`,
+            name: `${category} preset`,
+            category,
+            description: '',
+            trackKind: 'midi',
+            devices: [{ type: 'builtin-synth', name: 'Synth', parameterValues: {} }],
+            tags: [],
+            author: 'test',
+            isFactory: true,
+        });
+
+        it('lists the Standard Grain categories in browser order, then My Presets', () => {
+            arrangementMocks.getFactoryPresets.mockReturnValue(
+                ['guitar', 'drums', 'strings', 'keys', 'pad', 'lead', 'bass', 'synth'].map(presetIn)
+            );
+
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments', title: 'Instruments' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            const rowLabels = screen
+                .getAllByRole('button', { name: /^(Synth|Bass|Lead|Pad|Keys|Strings|Drums|Guitar|My Presets)/ })
+                .map((row) => row.textContent?.match(/^[A-Za-z ]+/)?.[0]);
+            expect(rowLabels).toEqual([
+                'Synth',
+                'Bass',
+                'Lead',
+                'Pad',
+                'Keys',
+                'Strings',
+                'Drums',
+                'Guitar',
+                'My Presets',
+            ]);
+        });
+
+        it('titles the groups Play Dough and Standard Grain, with no User Library heading or divider', () => {
+            renderWithTooltip(
+                <InstrumentsTab
+                    selectedTrackId={mockTrack.id}
+                    searchQuery=""
+                    selectedTrack={mockTrack}
+                    favorites={new Set()}
+                    onToggleFavorite={vi.fn()}
+                    preview={mockPreview}
+                    currentRoute={{ id: 'instruments', title: 'Instruments' }}
+                    pushRoute={vi.fn()}
+                    panelActions={makePanelActions()}
+                />
+            );
+
+            expect(screen.getByText('Play Dough')).toBeInTheDocument();
+            expect(screen.getByText('Standard Grain')).toBeInTheDocument();
+            expect(screen.queryByText('User Library')).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' })).toBeInTheDocument();
+        });
     });
 
     describe('route spacing', () => {

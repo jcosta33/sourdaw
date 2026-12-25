@@ -376,30 +376,30 @@ export const EffectsTab = ({
     if (currentRoute.id === 'effects-audiofx') {
         return (
             <BrowserRouteBody>
-                {visibleEffectGroups.map((group) => {
-                    const count = (groupedEffects.get(group.id) ?? []).length;
-                    return (
+                <div className="flex flex-col gap-[5px]">
+                    {visibleEffectGroups.map((group) => {
+                        const count = (groupedEffects.get(group.id) ?? []).length;
+                        return (
+                            <NavCard
+                                key={group.id}
+                                icon={group.icon}
+                                label={group.label}
+                                description={group.description}
+                                count={count}
+                                onClick={() => pushRoute({ id: `effects-audiofx-${group.id}`, title: group.label })}
+                            />
+                        );
+                    })}
+                    {uncategorized.length > 0 ? (
                         <NavCard
-                            key={group.id}
-                            icon={group.icon}
-                            label={group.label}
-                            description={group.description}
-                            count={count}
-                            color={group.color}
-                            onClick={() => pushRoute({ id: `effects-audiofx-${group.id}`, title: group.label })}
+                            icon={EFFECT_GROUPS[4]!.icon}
+                            label="Other"
+                            description="Miscellaneous"
+                            count={uncategorized.length}
+                            onClick={() => pushRoute({ id: 'effects-audiofx-other', title: 'Other' })}
                         />
-                    );
-                })}
-                {uncategorized.length > 0 ? (
-                    <NavCard
-                        icon={EFFECT_GROUPS[4]!.icon}
-                        label="Other"
-                        description="Miscellaneous"
-                        count={uncategorized.length}
-                        color="bg-gray-500/20 text-gray-400"
-                        onClick={() => pushRoute({ id: 'effects-audiofx-other', title: 'Other' })}
-                    />
-                ) : null}
+                    ) : null}
+                </div>
                 <BrowserRouteFooter>
                     <PluginBrowser selectedTrackId={selectedTrackId} searchQuery={searchQuery} />
                 </BrowserRouteFooter>
@@ -419,7 +419,6 @@ export const EffectsTab = ({
                     label="Audio FX"
                     description="EQ, dynamics, tone, delay & space"
                     count={totalAudioFx}
-                    color="bg-[var(--color-accent-lavender)]/20 text-[var(--color-accent-lavender)]"
                     onClick={() => pushRoute({ id: 'effects-audiofx', title: 'Audio FX' })}
                 />
 
@@ -429,7 +428,6 @@ export const EffectsTab = ({
                         label="FX Chain Presets"
                         description="Vocal strips, mastering chains"
                         count={fxPresets.length}
-                        color="bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)]"
                         onClick={() => pushRoute({ id: 'effects-fxpresets', title: 'FX Chain Presets' })}
                     />
                 ) : null}
@@ -445,7 +443,6 @@ export const EffectsTab = ({
                     label="MIDI FX"
                     description="Yeast arpeggiator, chords and scales"
                     count={midiCards.length}
-                    color="bg-[var(--color-accent-cyan)]/20 text-[var(--color-accent-cyan)]"
                     onClick={() => pushRoute({ id: 'effects-midifx', title: 'MIDI FX' })}
                 />
             </BrowserRouteSection>

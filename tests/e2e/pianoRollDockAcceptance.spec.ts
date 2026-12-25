@@ -842,7 +842,7 @@ function latestNote(snapshot: ProjectSnapshot): Note {
 }
 
 async function openPianoRoll(page: Page, frame: Frame, scale: number): Promise<void> {
-    await frame.getByRole('button', { name: /Add blank MIDI track/i }).click();
+    await frame.getByRole('button', { name: /Add Blank MIDI Track/i }).click();
     const timeline = await frame.evaluate(() => {
         const surface = document.querySelector<HTMLElement>('[aria-label="Timeline editor surface"]');
         if (surface === null) {

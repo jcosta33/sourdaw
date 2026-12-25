@@ -472,6 +472,13 @@
 
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
     --color-meter-unlit: rgba(6, 5, 5, 0.88);
+
+    /* Browser rows: the category glyph, its lit state, the row's hover fill, and the Play Dough heading. */
+    --color-browser-row-glyph: #cbb594;
+    --color-browser-row-glyph-hover: #f0d7ae;
+    --color-browser-row-hover: #171513;
+    --color-browser-row-meta: #a39e98;
+    --color-browser-heading-play-dough: #dc9558;
 }
 
 :root {
@@ -496,6 +503,12 @@
     --color-bg-panelInset: #d9d2c8;
     --color-bg-scrim: rgba(40, 31, 24, 0.38);
     --color-accent: #e6dfd4;
+
+    --color-browser-row-glyph: #5b4a33;
+    --color-browser-row-glyph-hover: #26221f;
+    --color-browser-row-hover: #d1cdc7;
+    --color-browser-row-meta: #514840;
+    --color-browser-heading-play-dough: #733d18;
 
     --color-text-primary: #292521;
     --color-text-secondary: #4c4540;

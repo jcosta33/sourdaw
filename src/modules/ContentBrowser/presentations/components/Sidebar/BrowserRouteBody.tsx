@@ -10,7 +10,7 @@ import { Stack } from '#/components/layout';
  * every route reads the same and a new route cannot pick its own spacing.
  */
 export const BrowserRouteBody = ({ children }: { children: ReactNode }): ReactElement => (
-    <Stack gap={1.5} className="px-1.5 pt-1.5 pb-4" data-testid="browser-route-body">
+    <Stack gap={1.5} className="pb-4" data-testid="browser-route-body">
         {children}
     </Stack>
 );
@@ -31,15 +31,15 @@ export const BrowserRouteSection = ({
     lineClassName,
     children,
 }: BrowserRouteSectionProps): ReactElement => (
-    <Stack gap={1.5} className="mt-2.5 first:mt-0">
+    <div className="mt-[7px] flex flex-col gap-[7px] first:mt-0">
         <DawSectionDivider
             label={label}
             startSlot={startSlot}
             labelClassName={labelClassName}
             lineClassName={lineClassName}
         />
-        {children}
-    </Stack>
+        <div className="flex flex-col gap-[5px]">{children}</div>
+    </div>
 );
 
 /** Trailing, ruled-off content such as the plugin browser or a shortcut row. */

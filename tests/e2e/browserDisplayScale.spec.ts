@@ -428,7 +428,7 @@ test('browser display scale preserves viewport geometry and interactions at 50%,
     });
     await app.locator('#launch-new-project').click();
     await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
-    await app.getByRole('button', { name: /Add blank MIDI track/ }).click();
+    await app.getByRole('button', { name: /Add Blank MIDI Track/ }).click();
 
     const inspector = app.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByRole('button', { name: 'Add device' }).click();

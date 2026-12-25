@@ -254,6 +254,32 @@ describe('Sidebar', () => {
         expect(screen.getByPlaceholderText(/Search/)).toBeInTheDocument();
     });
 
+    it('has no close button in its own header; the top bar toggle closes it', () => {
+        render(<Sidebar />);
+        expect(screen.queryByRole('button', { name: 'Close browser' })).not.toBeInTheDocument();
+    });
+
+    it('moves focus to the top bar Browser toggle when it closes with focus inside', () => {
+        const toggle = (
+            <button type="button" data-testid="toggle-browser">
+                Toggle browser
+            </button>
+        );
+        const { rerender } = render(
+            <>
+                {toggle}
+                <Sidebar />
+            </>
+        );
+        const search = screen.getByPlaceholderText(/Search/);
+        search.focus();
+        expect(search).toHaveFocus();
+
+        rerender(toggle);
+
+        expect(screen.getByRole('button', { name: 'Toggle browser' })).toHaveFocus();
+    });
+
     it('should filter effects tab plugins by the search query, case-insensitively against the plugin name', () => {
         render(<Sidebar />);
         fireEvent.click(screen.getByText('Effects'));

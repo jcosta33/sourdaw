@@ -1,25 +1,21 @@
 import { type ReactElement } from 'react';
 
-import { ChevronRight, Save, Star, X } from 'lucide-react';
+import { Save, X } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
-import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
 import { type SoundPresetCategory } from '../../../../models/SoundPresetViewTypes';
-import { BrowserRouteSection } from '../../../components/Sidebar/BrowserRouteBody';
 import { PRESET_CATEGORIES } from '../../../components/Sidebar/sidebarConstants';
-import { type SidebarRoute } from '../SidebarTypes';
 
+import { QuietActionRow } from './QuietActionRow';
 import { type SavePresetFormControls, type SelectedInstrumentTrack } from './useInstrumentPresetActions';
 
 type SavePresetFormProps = {
-    userPresetsCount: number;
     selectedTrack: SelectedInstrumentTrack | null;
     saveForm: SavePresetFormControls;
-    pushRoute: (route: SidebarRoute) => void;
 };
 
 type SavePresetFieldsProps = {
@@ -98,46 +94,19 @@ function SavePresetFields({
     );
 }
 
-export function SavePresetForm({
-    userPresetsCount,
-    selectedTrack,
-    saveForm,
-    pushRoute,
-}: SavePresetFormProps): ReactElement {
+export function SavePresetForm({ selectedTrack, saveForm }: SavePresetFormProps): ReactElement {
+    const showSaveAction = selectedTrack !== null && !saveForm.show;
     return (
-        <BrowserRouteSection
-            label="User Library"
-            labelClassName="font-bold text-[var(--color-accent-orange)]"
-            lineClassName="bg-[var(--color-accent-orange)]/15"
-        >
-            <Row gap={1}>
-                <DawPickerRow
-                    compact
-                    className="flex-1 px-2 py-1.5 bg-gradient-to-br from-surface-raised to-surface-base border border-border/20 transition-colors hover:from-surface-overlay hover:border-border/40 shadow-sm"
-                    startSlot={<Star className="size-4 text-[var(--color-accent-peach)]" aria-hidden="true" />}
-                    heading="My Presets"
-                    description={`${userPresetsCount} saved`}
-                    endSlot={
-                        <Row gap={1}>
-                            <span className="text-[10px] text-muted-foreground tabular-nums">{userPresetsCount}</span>
-                            <ChevronRight className="size-3.5 text-muted-foreground opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-                        </Row>
-                    }
-                    onClick={() => pushRoute({ id: 'instruments-user', title: 'My Presets' })}
+        <>
+            {showSaveAction ? (
+                <QuietActionRow
+                    icon={Save}
+                    label="Save as Preset"
+                    title={`Save "${selectedTrack.name}" as preset`}
+                    ariaLabel={`Save "${selectedTrack.name}" as preset`}
+                    onClick={saveForm.open}
                 />
-                {selectedTrack !== null && !saveForm.show ? (
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        className="h-9 w-9 border border-border/20 bg-surface-raised hover:border-border/40 text-muted-foreground hover:text-foreground shadow-sm"
-                        onClick={saveForm.open}
-                        title={`Save "${selectedTrack.name}" as preset`}
-                        aria-label={`Save "${selectedTrack.name}" as preset`}
-                    >
-                        <Save className="size-4" aria-hidden="true" />
-                    </Button>
-                ) : null}
-            </Row>
+            ) : null}
             {saveForm.show && selectedTrack !== null ? (
                 <SavePresetFields
                     name={saveForm.name}
@@ -148,6 +117,6 @@ export function SavePresetForm({
                     onCancel={saveForm.cancel}
                 />
             ) : null}
-        </BrowserRouteSection>
+        </>
     );
 }
