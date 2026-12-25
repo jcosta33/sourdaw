@@ -54,7 +54,7 @@ export const PROMPT_CLAUSE_CONNECTOR_SOURCE = '(?:and then|then|and|but)';
  * which is quadratic in its length.
  */
 export const PROMPT_CLAUSE_SEPARATOR = new RegExp(
-    String.raw`(?<![^\S\n])\s+${PROMPT_CLAUSE_CONNECTOR_SOURCE}\s+|[;,\n]+|\.(?!\d)`,
+    String.raw`(?<![^\S\n])\s+${PROMPT_CLAUSE_CONNECTOR_SOURCE}\s+|[;,\n]+|(?<!\bapprox)\.(?!\d)`,
     'giu'
 );
 

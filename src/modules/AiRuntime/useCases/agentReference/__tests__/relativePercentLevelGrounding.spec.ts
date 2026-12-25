@@ -137,8 +137,7 @@ describe('a relative percent level request', () => {
         ['lower the Vocals level 5% at about 60% width', 'track-vocals', 0.05, '5%'],
         ['lower the Vocals level 5% at around 60% wet', 'track-vocals', 0.05, '5%'],
         ['lower Vocals level 5% at about 60% of the song', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals level 5% to about 60%', 'track-vocals', 0.05, '5%'],
-        ['lower Vocals volume 80% to about 60%', 'track-vocals', 0.6, '80%'],
+        ['lower Vocals by 5% to about 60%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by 3 to 5%', 'track-vocals', 0.05, '5%'],
         ['lower Vocals by 5% to 10%', 'track-vocals', 0.1, '5%'],
         ['lower Vocals by 5% at 60% width', 'track-vocals', 0.6, '5%'],
@@ -283,7 +282,11 @@ describe('a percent request whose scope states a landing', () => {
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
     });
 
-    it.each([['lower Vocals 80% to 60%', 0.8]])('rejects "%s" with %s as main does', (prompt, gain) => {
+    it.each([
+        ['lower Vocals 80% to 60%', 0.8],
+        ['lower Vocals volume 80% to about 60%', 0.8],
+        ['lower Vocals level 5% to about 60%', 0.05],
+    ])('rejects "%s" with %s as main does', (prompt, gain) => {
         const result = bridge(setTrackGain('track-vocals', gain), prompt);
 
         expect(result.actions).toEqual([]);
@@ -349,17 +352,17 @@ describe('a percent pan request', () => {
         expect(result.actions).toEqual([{ type: 'setTrackPan', payload: { trackId: 'track-vocals', pan } }]);
     });
 
-    // Main's binder takes the last connector-bound figure (30%) as the level, the known class tracked
-    // on #8580. The rejection is main's own mismatch, never the relative-percent refusal, which shows
-    // the pan range is not read as a change.
-    it('rejects a level beside a pan range with main mismatch, not the relative percent refusal', () => {
-        const result = bridge(setTrackGain('track-vocals', 0.6), 'set Vocals volume to 60% panned 20 to 30% right');
+    it('grounds a level beside a pan range and refuses the pan figure as a level', () => {
+        const accepted = bridge(setTrackGain('track-vocals', 0.6), 'set Vocals volume to 60% panned 20 to 30% right');
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain: 0.6 } }]);
 
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
+        const refused = bridge(setTrackGain('track-vocals', 0.3), 'set Vocals volume to 60% panned 20 to 30% right');
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toEqual([
             { index: 0, name: 'setTrackGain', reason: 'Provider value gain does not match the user request' },
         ]);
-        expect(result.rejections[0]?.reason).not.toContain('percent change names no single level');
+        expect(refused.rejections[0]?.reason).not.toContain('percent change names no single level');
     });
 
     it('leaves a pan call without a pan verb ungrounded, as it was', () => {
@@ -507,6 +510,7 @@ describe('an absolute percent level request', () => {
     });
 
     it.each([
+        ['lower Vocals volume 80% to about 60%', 'track-vocals', 0.6],
         ['lower Vocals to about 60%', 'track-vocals', 0.6],
         ['lower Vocals to exactly 60%', 'track-vocals', 0.6],
         ['lower Vocals to roughly 60%', 'track-vocals', 0.6],

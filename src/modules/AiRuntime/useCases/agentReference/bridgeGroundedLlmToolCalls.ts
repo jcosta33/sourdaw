@@ -126,6 +126,7 @@ import {
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
 import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
+import { bindLevelScopeNumber } from './groundingStrategies/bindLevelScopeNumber';
 import { canonicalJson } from './groundingStrategies/canonicalJson';
 import {
     classifyPromptDecibelFigures,
@@ -141,7 +142,6 @@ import { continuesActionFaderLevel } from './groundingStrategies/continuesAction
 import { crossFaderLevelContinuation } from './groundingStrategies/crossFaderLevelContinuation';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
-import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
 import { findPromptNumbers } from './groundingStrategies/findPromptNumbers';
 import { findTrailingRangePhrase } from './groundingStrategies/findTrailingRangePhrase';
 import { getAddClipPromptEvidence } from './groundingStrategies/getAddClipPromptEvidence';
@@ -173,6 +173,7 @@ import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
+import { matchesEmbeddedTrackGainClause } from './groundingStrategies/matchesEmbeddedTrackGainClause';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
 import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
@@ -193,6 +194,7 @@ import { readsPurePercentList } from './groundingStrategies/readsPurePercentList
 import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats';
 import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
+import { readTrailingLevelScopeAdjustment } from './groundingStrategies/readTrailingLevelScopeAdjustment';
 import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
@@ -1731,8 +1733,12 @@ function resolveActionPromptScope({
     const matchingScopes: PromptClauseScope[] = [];
     let takesContinuation = false;
     let continuationLead: PromptClause | undefined;
+    let skipThroughClauseIndex = -1;
     const trackDeclaresRange = declaresRange('setTrackGain');
     for (const [clauseIndex, clause] of clauses.entries()) {
+        if (clauseIndex <= skipThroughClauseIndex) {
+            continue;
+        }
         const continuesScope = takesContinuation;
         const previousContinuationLead = continuationLead;
         takesContinuation = false;
@@ -1796,15 +1802,12 @@ function resolveActionPromptScope({
                     matchingScopes.push(sendSetScope);
                     continue;
                 }
-                matchingScopes.push({
-                    ...clause,
-                    directional: false,
-                    matchedIntentPhrase: intent.phrase,
-                    referencedSlot:
-                        intent.referenceSlot && clause.text.slice(intent.referenceSlot.start, intent.referenceSlot.end),
-                    referencedKindNoun: intent.referenceKindNoun,
-                });
+                const adjusted = readTrailingLevelScopeAdjustment({ actionName, clauses, clauseIndex, clause, intent });
+                skipThroughClauseIndex = adjusted.consumedLastIndex;
+                matchingScopes.push({ ...clause, ...adjusted.scope });
                 takesContinuation = decibelLevelForms.length > 0;
+            } else if (matchesEmbeddedTrackGainClause(actionName, intent.actionType, clause.masked)) {
+                matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: intent.phrase });
             } else {
                 ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.resolveCrossFaderContinuation({
                     actionName,
@@ -2673,10 +2676,6 @@ function isBoundBeatDurationNumber(maskedScope: string, number: PromptNumber): b
     );
 }
 
-function findDirectionBoundNumber(maskedScope: string, numbers: readonly PromptNumber[]): PromptNumber | null {
-    return numbers.find((number) => /^\s*(?:left|right)\b/iu.test(maskedScope.slice(number.end))) ?? null;
-}
-
 type AutomationLaneValueRange = NonNullable<ProjectContext['automationLanes']>[number];
 
 function scalePromptNumber(
@@ -3002,12 +3001,16 @@ function getExpectedFromNumbers(
         }
         return [normalizePromptNumber(connectorBoundNumber, actionScope, valueRule, automationLane)];
     }
-    const boundNumber =
-        findConnectorBoundNumber(actionScope.masked, numbers) ?? findDirectionBoundNumber(actionScope.masked, numbers);
+    const { boundNumber, remainingNumbers } = bindLevelScopeNumber({
+        direction: valueRule.direction,
+        levelForm: valueRule.levelForm,
+        maskedScope: actionScope.masked,
+        numbers,
+    });
     if (boundNumber) {
         return [normalizePromptNumber(boundNumber, actionScope, valueRule, automationLane)];
     }
-    return getSoleNormalizedNumber(actionScope, numbers, valueRule, automationLane);
+    return getSoleNormalizedNumber(actionScope, remainingNumbers, valueRule, automationLane);
 }
 
 function getTextAfterKeyword(
@@ -3533,12 +3536,10 @@ function validateNumberValue(
     expectedValueOverride?: number,
     unclaimedFigureCount = 0
 ): string | null {
-    const refusal = describeLinearLevelFormRefusal(
-        valueRule.levelForm,
-        valueRule.argument,
-        actionScope.masked,
-        actionScope.continuationStarts
-    );
+    const refusal = describeLinearLevelFormRefusal(valueRule.levelForm, valueRule.argument, actionScope.masked, {
+        continuationStarts: actionScope.continuationStarts,
+        trailingRelativePercent: actionScope.trailingRelativePercent,
+    });
     if (refusal !== null) {
         return refusal;
     }

@@ -1,8 +1,10 @@
 import { findConnectorBoundNumber } from './findConnectorBoundNumber';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getPercentUnitEnd } from './getPercentUnitEnd';
+import { isNonLevelPercentFigure } from './isNonLevelPercentFigure';
 import {
     ABSOLUTE_CONNECTORS,
+    LANDING_HEDGE_WORDS,
     LEVEL_LANDING_PHRASES,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
@@ -77,15 +79,8 @@ const AFTER_UNIT_CHANGE_WORDS: ReadonlySet<string> = new Set([
  * "to roughly 60% cut through the mix"). Unambiguous change words ("down", "extra", "cut" after
  * a relative hedge) stay changes even after a landing connector.
  */
-const LANDING_SENSITIVE_AFTER_UNIT_WORDS: ReadonlySet<string> = new Set(['up', 'cut']);
-
 /** Relative hedges that must not let a preceding landing connector suppress an after-unit change. */
-const RELATIVE_HEDGE_WORDS: ReadonlySet<string> = new Set(['additional', 'another', 'further', 'extra']);
-
-/** Approximation hedges that may stand between a landing connector or "to" and its figure. */
-const LANDING_HEDGE_WORDS: ReadonlySet<string> = new Set(
-    Array.from(REACH_HEDGE_WORDS).filter((word) => !RELATIVE_HEDGE_WORDS.has(word))
-);
+const LANDING_SENSITIVE_AFTER_UNIT_WORDS: ReadonlySet<string> = new Set(['up', 'cut']);
 
 /** Hedges allowed between "to" and a numeric percent target ("to no more than 60%", "to near 60%"). */
 const TO_TARGET_HEDGE_WORDS: ReadonlySet<string> = new Set([
@@ -295,6 +290,9 @@ function readGapToken(tokens: readonly string[], index: number): 'hedge' | 'obje
     if (token === "'" || token === REFERENCE_WORD || isDestination || REACH_OBJECT_WORDS.has(token)) {
         return 'object';
     }
+    if (token === '.' && tokens[index - 1] === 'approx') {
+        return 'hedge';
+    }
     return REACH_HEDGE_WORDS.has(token) ? 'hedge' : 'stop';
 }
 
@@ -407,12 +405,17 @@ function hasNarrowGovernedFigureBefore(
  * would yielding when a narrow change word reaches a figure that stands before the landing.
  */
 function statesPercentLanding(maskedScope: string, continuationStarts: readonly number[] | undefined): boolean {
-    const bound = findConnectorBoundNumber(maskedScope, findPromptNumbers(maskedScope));
+    const bound = findConnectorBoundNumber(maskedScope, findPromptNumbers(maskedScope), {
+        allowLandingHedges: true,
+        excludeNonLevelPercents: true,
+    });
     if (bound === null || hasNarrowGovernedFigureBefore(maskedScope, bound, continuationStarts)) {
         return false;
     }
     const unitEnd = getPercentUnitEnd(maskedScope, bound);
-    return unitEnd !== null && !isPanFigure(maskedScope, bound, unitEnd) && !statesChange(maskedScope, bound, unitEnd);
+    return (
+        unitEnd !== null && !isNonLevelPercentFigure(maskedScope, bound) && !statesChange(maskedScope, bound, unitEnd)
+    );
 }
 
 /**

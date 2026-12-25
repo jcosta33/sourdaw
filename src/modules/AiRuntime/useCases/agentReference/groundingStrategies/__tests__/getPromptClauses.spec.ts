@@ -17,6 +17,10 @@ describe('getPromptClauses', () => {
         ]);
     });
 
+    it('does not split a clause on the abbreviation period in approx.', () => {
+        expect(clauseTexts('lower Vocals by approx. 5%')).toEqual(['lower Vocals by approx. 5%']);
+    });
+
     it('reads a long whitespace run without rescanning it from every position', () => {
         const run = ' '.repeat(200_000);
 

@@ -28,7 +28,7 @@ describe('findRelativePercentFigure', () => {
         [`lower the ${TRACK} level 5% at about 60% width`],
         [`lower the ${TRACK} level 5% at around 60% wet`],
         [`lower ${TRACK} level 5% at about 60% of the song`],
-        [`lower ${TRACK} level 5% to about 60%`],
+        [`lower ${TRACK} by 5% to about 60%`],
         [`lower ${TRACK} by 5% right now`],
         [`lower ${TRACK} by 5% right away`],
         [`turn ${TRACK} down 5% right now`],
@@ -65,8 +65,9 @@ describe('findRelativePercentFigure', () => {
         expect(findRelativePercentFigure(scope)?.raw).toBe(raw);
     });
 
-    it('reads a hedged "to about 60%" as no landing main binds, so the 80% stays a change', () => {
-        expect(findRelativePercentFigure(`lower ${TRACK} volume 80% to about 60%`)?.raw).toBe('80%');
+    it('reads a hedged "to about 60%" as a landing main binds', () => {
+        expect(findRelativePercentFigure(`lower ${TRACK} volume 80% to about 60%`)).toBeNull();
+        expect(findRelativePercentFigure(`lower ${TRACK} level 5% to about 60%`)).toBeNull();
     });
 
     it.each([[`lower ${TRACK} by up to 5%`], [`lower ${TRACK} to about 5% quieter`], [`lower ${TRACK} to 5% quieter`]])(
