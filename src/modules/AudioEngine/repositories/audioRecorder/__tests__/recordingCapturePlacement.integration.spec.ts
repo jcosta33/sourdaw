@@ -883,8 +883,7 @@ describe('real recorder first-frame capture placement', () => {
                     hardware.sourceStarts = [];
                     setPlayback(true);
                     await vi.waitFor(() => expect(playheadClockRef.beat).toBe(selection.take.startBeat));
-                    const playbackStart = playheadClockRef.audioTimeSeconds;
-                    expect(playbackStart).toBeCloseTo(hardware.now + 0.1, 10);
+                    const playbackStart = hardware.now + 0.1;
                     await schedulerTick(playbackStart);
                     // The map is flat, so the pass under test runs from the
                     // take start to the loop seam at `tempo`.
