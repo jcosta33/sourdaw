@@ -14,6 +14,7 @@ import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
+import { resolveSectionReorderPair } from '../../models/MarkerSectionBeats';
 import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
@@ -454,7 +455,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
                             </Row>
                             <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
                             <DawMenuButton
-                                disabled={sections.indexOf(contextMenu.section) === 0}
+                                disabled={resolveSectionReorderPair(sections, contextMenu.section.id, 'left') === null}
                                 onClick={() => {
                                     void executeUserAppAction({
                                         type: 'reorderSection',
@@ -466,7 +467,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX }: ArrangementBarProps):
                                 Move Left
                             </DawMenuButton>
                             <DawMenuButton
-                                disabled={sections.indexOf(contextMenu.section) === sections.length - 1}
+                                disabled={resolveSectionReorderPair(sections, contextMenu.section.id, 'right') === null}
                                 onClick={() => {
                                     void executeUserAppAction({
                                         type: 'reorderSection',

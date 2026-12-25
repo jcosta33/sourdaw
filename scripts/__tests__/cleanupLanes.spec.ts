@@ -1328,12 +1328,13 @@ describe('automatic lane cleanup', () => {
 describe('complete lane activity proof', () => {
     const uid = process.getuid?.() ?? 0;
     const catalog = `p${process.pid}\0\nfcwd\0tDIR\0n/repo\0\n`;
-    const capture = (command: string) => (command === 'ps' ? `${process.pid} ${uid}` : catalog);
+    const capture = (command: string) => (command === 'ps' ? `${process.pid} ${uid} S` : catalog);
 
     it('refuses a successful but incomplete catalog omitting a live process', () => {
         expect(() =>
             laneIsActive('/repo/lane', {
-                capture: (command) => (command === 'ps' ? `${process.pid} ${uid}\n${process.ppid} ${uid}` : catalog),
+                capture: (command) =>
+                    command === 'ps' ? `${process.pid} ${uid} S\n${process.ppid} ${uid} S` : catalog,
             })
         ).toThrow('omitted a live process');
     });
@@ -1371,7 +1372,7 @@ describe('complete lane activity proof', () => {
         ).toBe(true);
     });
     describe('retries a census made inconclusive by host churn', () => {
-        const live = `${process.pid} ${uid}\n${process.ppid} ${uid}`;
+        const live = `${process.pid} ${uid} S\n${process.ppid} ${uid} S`;
         const self = catalog;
         const parent = `p${process.ppid}\0\nfcwd\0tDIR\0n/repo\0\n`;
         const held = `${self}f7\0tREG\0n/repo/lane/held\0\n`;
@@ -1383,9 +1384,11 @@ describe('complete lane activity proof', () => {
             let lsofCalls = 0;
             let psCalls = 0;
             const selections: string[] = [];
+            const psArgs: string[][] = [];
             const shell = {
                 capture: (command: string, args: string[], options?: Parameters<ShellRunner['capture']>[2]) => {
                     if (command === 'ps') {
+                        psArgs.push(args);
                         return processes(psCalls++);
                     }
                     if (args.includes('-p')) {
@@ -1395,7 +1398,7 @@ describe('complete lane activity proof', () => {
                     return catalogs[lsofCalls++ % catalogs.length] ?? '';
                 },
             };
-            return { shell, lsofCalls: () => lsofCalls, selections: () => selections };
+            return { shell, lsofCalls: () => lsofCalls, selections: () => selections, psArgs: () => psArgs };
         };
 
         it('returns the first conclusive absence after an attempt omitted a live process', () => {
@@ -1427,7 +1430,7 @@ describe('complete lane activity proof', () => {
         });
         it('throws the uncovered-successor refusal unchanged after the bound', () => {
             const gone = spawnSync(process.execPath, ['-e', '']).pid;
-            const withGone = `${process.pid} ${uid}\n${gone} ${uid}`;
+            const withGone = `${process.pid} ${uid} S\n${gone} ${uid} S`;
             const census = replay([self], (sample) => (sample % 3 === 2 ? live : withGone));
             expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
                 /^open-file inspection has an uncovered successor process$/
@@ -1441,8 +1444,120 @@ describe('complete lane activity proof', () => {
             );
             expect(census.lsofCalls()).toBe(0);
         });
+        it('queries ps with pid, uid, and stat columns', () => {
+            const census = replay([self], () => `${process.pid} ${uid} S`);
+            expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
+            expect(census.psArgs()).toEqual([
+                ['-axo', 'pid=,uid=,stat='],
+                ['-axo', 'pid=,uid=,stat='],
+            ]);
+        });
+        it.each(['Z', 'Z+'])('treats a defunct (%s) omitted process as exited even while kill(0) succeeds', (stat) => {
+            const defunct = `${process.pid} ${uid} S\n${process.ppid} ${uid} ${stat}`;
+            const census = replay([self], () => defunct);
+            expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
+            expect(census.lsofCalls()).toBe(1);
+            expect(census.selections()).toEqual([]);
+        });
+        it.each(['S', 'R', 'T', 'D', '?', '?+'])('still refuses a live (%s) omitted process', (stat) => {
+            const running = `${process.pid} ${uid} S\n${process.ppid} ${uid} ${stat}`;
+            const census = replay([self], () => running);
+            expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
+                /^open-file inspection omitted a live process$/
+            );
+            expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS);
+        });
+        it('ignores a foreign-user process with transient ?+ stat', () => {
+            const sample = `${process.pid} ${uid} S\n99999 ${uid + 1} ?+`;
+            const census = replay([self], () => sample);
+            expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
+            expect(census.lsofCalls()).toBe(1);
+        });
+        it('resamples successors when a live process becomes defunct between before and after', () => {
+            const gone = spawnSync(process.execPath, ['-e', '']).pid;
+            const before = `${process.pid} ${uid} S\n${gone} ${uid} S`;
+            const after = `${process.pid} ${uid} S\n${gone} ${uid} Z`;
+            const census = replay([self], (sample) => {
+                const phase = sample % 3;
+                if (phase === 0) {
+                    return before;
+                }
+                if (phase === 1) {
+                    return after;
+                }
+                return live;
+            });
+            expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
+                /^open-file inspection has an uncovered successor process$/
+            );
+            expect(census.selections()[0]).toBe(String(process.ppid));
+        });
+        it('treats a PID defunct in before and recycled to live in after as live', () => {
+            const before = `${process.pid} ${uid} S\n${process.ppid} ${uid} Z`;
+            const after = `${process.pid} ${uid} S\n${process.ppid} ${uid} S`;
+            const census = replay(
+                [self],
+                (sample) => (sample === 0 ? before : after),
+                () => parent
+            );
+            expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
+            expect(census.lsofCalls()).toBe(1);
+            expect(census.selections()).toEqual([String(process.ppid)]);
+        });
+        it.each([
+            { name: 'missing stat column', output: `${process.pid} ${uid}` },
+            { name: 'invalid stat token', output: `${process.pid} ${uid} 123` },
+            { name: 'defunct supervisor pid', output: `${process.pid} ${uid} Z` },
+        ])('fails closed without invoking lsof when ps output has $name', ({ output }) => {
+            const census = replay([self], () => output);
+            expect(() => laneIsActive('/repo/lane', census.shell)).toThrow(
+                /^open-file process inspection was incomplete$/
+            );
+            expect(census.lsofCalls()).toBe(0);
+        });
+        it.skipIf(process.platform !== 'darwin')(
+            'returns false on a real clean directory while a same-user zombie exists',
+            async () => {
+                const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-census-zombie-')));
+                const lane = join(root, 'lane');
+                mkdirSync(lane);
+                const parentProc = spawn(
+                    'python3',
+                    [
+                        '-c',
+                        'import os,time\npid=os.fork()\nif pid==0:\n os._exit(0)\nprint(pid,flush=True)\ntime.sleep(30)',
+                    ],
+                    { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }
+                );
+                const closed = new Promise<void>((_resolve) => {
+                    parentProc.once('close', () => _resolve());
+                    parentProc.once('error', () => _resolve());
+                });
+                try {
+                    const [chunk] = await once(parentProc.stdout, 'data', { signal: AbortSignal.timeout(5_000) });
+                    const zombiePid = Number(String(chunk).trim());
+                    await vi.waitFor(() => {
+                        const stat = execFileSync('ps', ['-p', String(zombiePid), '-o', 'stat='], {
+                            encoding: 'utf8',
+                        }).trim();
+                        expect(stat.startsWith('Z')).toBe(true);
+                    });
+                    expect(laneIsActive(lane, { capture: nativeCapture })).toBe(false);
+                } finally {
+                    if (
+                        parentProc.pid !== undefined &&
+                        parentProc.exitCode === null &&
+                        parentProc.signalCode === null
+                    ) {
+                        parentProc.kill('SIGKILL');
+                        await closed;
+                    }
+                    rmSync(root, { recursive: true, force: true });
+                }
+            }
+        );
         describe('inspects the processes the full catalog omitted', () => {
-            const alone = `${process.pid} ${uid}`;
+            const alone = `${process.pid} ${uid} S`;
             const newborn = (sample: number) => (sample % 2 === 0 ? alone : live);
             const laneCwd = `p${process.ppid}\0\nfcwd\0tDIR\0n/repo/lane\0\n`;
             const answer = (output: string) => () => output;
@@ -1462,8 +1577,11 @@ describe('complete lane activity proof', () => {
                     for (let wait = 0; wait < 500; wait++) {
                         try {
                             process.kill(pid, 0);
-                        } catch {
-                            return;
+                        } catch (error) {
+                            if (error instanceof Error && 'code' in error && error.code === 'ESRCH') {
+                                return;
+                            }
+                            throw error;
                         }
                         Atomics.wait(pause, 0, 0, 10);
                     }
@@ -1516,7 +1634,7 @@ describe('complete lane activity proof', () => {
             });
             it('inspects a live successor of a missed process instead of refusing it', () => {
                 const gone = spawnSync(process.execPath, ['-e', '']).pid;
-                const withGone = `${process.pid} ${uid}\n${gone} ${uid}`;
+                const withGone = `${process.pid} ${uid} S\n${gone} ${uid} S`;
                 const census = replay([self], (sample) => (sample === 2 ? live : withGone), answer(parent));
                 expect(laneIsActive('/repo/lane', census.shell)).toBe(false);
                 expect(census.selections()).toEqual([String(process.ppid)]);
@@ -1524,7 +1642,7 @@ describe('complete lane activity proof', () => {
             it('treats an omitted process that exits before the direct catalog as missed', () => {
                 const orphan = startOrphan();
                 try {
-                    const omitted = `${process.pid} ${uid}\n${orphan.pid} ${uid}`;
+                    const omitted = `${process.pid} ${uid} S\n${orphan.pid} ${uid} S`;
                     const census = replay(
                         [self],
                         (sample) => [alone, omitted][sample] ?? alone,
@@ -1543,7 +1661,7 @@ describe('complete lane activity proof', () => {
             it('resamples successors after an omitted process exits before the direct catalog', () => {
                 const orphan = startOrphan();
                 try {
-                    const omitted = `${process.pid} ${uid}\n${orphan.pid} ${uid}`;
+                    const omitted = `${process.pid} ${uid} S\n${orphan.pid} ${uid} S`;
                     const census = replay(
                         [self],
                         (sample) => [alone, omitted, live][sample % 3] ?? '',
@@ -1570,7 +1688,7 @@ describe('complete lane activity proof', () => {
                     const exited = once(holder, 'exit');
                     try {
                         await once(holder, 'spawn');
-                        const born = `${process.pid} ${uid}\n${holder.pid} ${uid}`;
+                        const born = `${process.pid} ${uid} S\n${holder.pid} ${uid} S`;
                         const census = replay([self], (sample) => (sample % 2 === 0 ? alone : born), nativeCapture);
                         expect(laneIsActive(lane, census.shell)).toBe(true);
                         expect(census.selections()).toEqual([String(holder.pid)]);

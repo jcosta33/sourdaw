@@ -1,7 +1,12 @@
 import { logger } from '#/infra/logger/appLogger';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
-import { branchStore, createDefaultBranchStoreState, type BranchStoreState } from '../stores/branchStore';
+import {
+    branchStore,
+    createDefaultBranchStoreState,
+    type BranchRecord,
+    type BranchStoreState,
+} from '../stores/branchStore';
 
 import { getResetSettlement } from './branchReset/getResetSettlement';
 import { isSameResetRecord } from './branchReset/isSameResetRecord';
@@ -12,6 +17,7 @@ import {
     type BranchSessionRecord,
     type BranchStateEnvelope,
 } from './branchStateEnvelopeStorage';
+import { commitDetachedBranchRegistration } from './commitDetachedBranchRegistration';
 import { loadPersistenceSnapshotFromIdb } from './crdtPersistence/loadPersistenceSnapshotFromIdb';
 import {
     EMPTY_PERSISTENCE_AUTHORITY,
@@ -828,6 +834,23 @@ export const branchStateAuthority = {
             () => undefined,
             () => undefined
         );
+    },
+
+    readStoredState(): BranchStoreState | null {
+        const observed = observeEnvelope();
+        return observed.status === 'read' && observed.envelope !== null ? observed.envelope.current : null;
+    },
+
+    readDurableState(): BranchStoreState | null {
+        const observed = observeEnvelope();
+        return observed.status === 'storage-unavailable' ? null : (observed.envelope ?? seedEnvelope()).current;
+    },
+
+    async registerDetachedBranch(
+        record: BranchRecord
+    ): Promise<BranchStateCommitResult<'session-active' | 'reset-pending'>> {
+        await branchStateAuthority.settleBoot();
+        return commitDetachedBranchRegistration({ record, seedEnvelope, isForeignSession, advance });
     },
 
     /**

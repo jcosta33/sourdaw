@@ -1,6 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { computeReorderedSectionPair } from '../../models/MarkerSectionBeats';
+import { computeReorderedSectionPair, resolveSectionReorderPair } from '../../models/MarkerSectionBeats';
 import { reorderSection } from '../../useCases/marker/sectionOperations/reorderSection';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
@@ -10,24 +10,20 @@ export const handleReorderSection = createHandler<'reorderSection'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedNeighborId !== undefined,
     validate: (action, context) => {
         const sections = getPlannedMarkerState(context)?.sections ?? [];
-        const index = sections.findIndex((section) => section.id === action.payload.sectionId);
-        const targetIndex = action.payload.direction === 'left' ? index - 1 : index + 1;
-        if (index < 0 || targetIndex < 0 || targetIndex >= sections.length) {
+        const resolution = resolveSectionReorderPair(sections, action.payload.sectionId, action.payload.direction);
+        if (!resolution) {
             return false;
         }
         if (action.payload.expectedNeighborId !== undefined) {
-            return sections[targetIndex]?.id === action.payload.expectedNeighborId;
+            return resolution.neighbor.id === action.payload.expectedNeighborId;
         }
         return true;
     },
     execute: (action) => {
         if (action.payload.expectedNeighborId !== undefined) {
             const sections = getPlannedMarkerState()?.sections ?? [];
-            const index = sections.findIndex((section) => section.id === action.payload.sectionId);
-            const targetIndex = action.payload.direction === 'left' ? index - 1 : index + 1;
-            const current = index >= 0 ? sections[index] : undefined;
-            const neighbor = targetIndex >= 0 && targetIndex < sections.length ? sections[targetIndex] : undefined;
-            if (!current || !neighbor || neighbor.id !== action.payload.expectedNeighborId) {
+            const resolution = resolveSectionReorderPair(sections, action.payload.sectionId, action.payload.direction);
+            if (!resolution || resolution.neighbor.id !== action.payload.expectedNeighborId) {
                 return { status: 'conflict' };
             }
         }
@@ -36,13 +32,11 @@ export const handleReorderSection = createHandler<'reorderSection'>({
     },
     describe: (action, context) => {
         const sections = getPlannedMarkerState(context)?.sections ?? [];
-        const index = sections.findIndex((state) => state.id === action.payload.sectionId);
-        const targetIndex = action.payload.direction === 'left' ? index - 1 : index + 1;
-        const current = sections[index];
-        const neighbor = sections[targetIndex];
-        if (!current || !neighbor) {
+        const resolution = resolveSectionReorderPair(sections, action.payload.sectionId, action.payload.direction);
+        if (!resolution) {
             return { label: 'Reorder section', inverseAction: null };
         }
+        const { index, targetIndex, current, neighbor } = resolution;
         const reordered = computeReorderedSectionPair(current, neighbor, action.payload.direction);
         // The reorder rewrites the beats of BOTH swapped sections, swaps their
         // list positions, and packs any gap between them away, so the exact

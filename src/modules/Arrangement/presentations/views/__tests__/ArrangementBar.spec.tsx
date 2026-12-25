@@ -321,6 +321,36 @@ describe('ArrangementBar', () => {
         });
     });
 
+    it('enables and disables Move Left and Move Right by song order when sections are out of creation order', () => {
+        setSections([
+            section({ id: 'verse', name: 'Verse', startBeat: 16, endBeat: 32 }),
+            section({ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16 }),
+        ]);
+        const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
+        const bar = container.querySelector('[role="region"]')!;
+
+        // Intro is first in song order despite being second in the stored list.
+        fireEvent.contextMenu(bar, { clientX: 50, clientY: 10 });
+        expect(screen.getByRole('button', { name: 'Move Left' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Right' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Move Right' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'reorderSection',
+            payload: { sectionId: 'intro', direction: 'right' },
+        });
+
+        // Verse is last in song order despite being first in the stored list.
+        vi.clearAllMocks();
+        fireEvent.contextMenu(bar, { clientX: 200, clientY: 10 });
+        expect(screen.getByRole('button', { name: 'Move Right' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Left' })).toBeEnabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Move Left' }));
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'reorderSection',
+            payload: { sectionId: 'verse', direction: 'left' },
+        });
+    });
+
     it('sets the section colour from a swatch and closes the menu', () => {
         setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
         const { container } = render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
