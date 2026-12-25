@@ -3,7 +3,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
 import { notifyAiChange } from '#/modules/AiRuntime/useCases';
-import { audioToMidi, insertPolyphonicMidiNotes, polyphonicAudioToMidi } from '#/modules/AudioAnalysis/useCases';
+import {
+    audioToMidi,
+    detectDominantPitch,
+    insertPolyphonicMidiNotes,
+    polyphonicAudioToMidi,
+    summarizeFeatures,
+} from '#/modules/AudioAnalysis/useCases';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -336,5 +342,162 @@ describe('ClipAudioAiSection', () => {
     it('should render analyze clip button', () => {
         render(<ClipAudioAiSection {...defaultProps} />);
         expect(screen.getByRole('button', { name: /Analyze Clip/ })).toBeInTheDocument();
+    });
+
+    it('renders unavailable spectral readouts without NaN for silent audio across repeated analyses', () => {
+        vi.mocked(summarizeFeatures).mockReturnValue({
+            avgRms: 0,
+            peakRms: 0,
+            avgSpectralCentroid: Number.NaN,
+            avgSpectralFlatness: Number.NaN,
+            avgZcr: 0,
+            chromaProfile: Array.from({ length: 12 }, () => 0),
+            frameCount: 86,
+        });
+        vi.mocked(detectDominantPitch).mockReturnValue(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.000 | Brightness: unavailable | Tonality: unavailable')).toBeInTheDocument();
+        expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.000 | Brightness: unavailable | Tonality: unavailable')).toBeInTheDocument();
+        expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    });
+
+    it('renders formatted measurements and dominant pitch for an ordinary clip', () => {
+        vi.mocked(summarizeFeatures).mockReturnValue({
+            avgRms: 0.25,
+            peakRms: 0.61,
+            avgSpectralCentroid: 1800,
+            avgSpectralFlatness: 0.4,
+            avgZcr: 0.11,
+            chromaProfile: Array.from({ length: 12 }, () => 0.5),
+            frameCount: 930,
+        });
+        vi.mocked(detectDominantPitch).mockReturnValue({
+            noteName: 'C4',
+            frequency: 261.6,
+            clarity: 0.93,
+            midiPitch: 60,
+            timeSec: 0,
+        });
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: /Analyze Clip/ }));
+
+        expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
+        expect(screen.getByText('Dominant: C4 (261.6 Hz, 93% clarity)')).toBeInTheDocument();
+    });
+
+    it('replaces analysis and clears stale pitch when re-analyzing a silent clip', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.25,
+                peakRms: 0.61,
+                avgSpectralCentroid: 1800,
+                avgSpectralFlatness: 0.4,
+                avgZcr: 0.11,
+                chromaProfile: Array.from({ length: 12 }, () => 0.5),
+                frameCount: 930,
+            })
+            .mockReturnValueOnce({
+                avgRms: 0,
+                peakRms: 0,
+                avgSpectralCentroid: Number.NaN,
+                avgSpectralFlatness: Number.NaN,
+                avgZcr: 0,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 86,
+            });
+        vi.mocked(detectDominantPitch)
+            .mockReturnValueOnce({
+                noteName: 'C4',
+                frequency: 261.6,
+                clarity: 0.93,
+                midiPitch: 60,
+                timeSec: 0,
+            })
+            .mockReturnValueOnce(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
+        expect(screen.getByText('Dominant: C4 (261.6 Hz, 93% clarity)')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.000 | Brightness: unavailable | Tonality: unavailable')).toBeInTheDocument();
+        expect(screen.queryByText(/Dominant:/)).not.toBeInTheDocument();
+    });
+
+    it('clears stale analysis and pitch readouts when re-analysis returns null', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.25,
+                peakRms: 0.61,
+                avgSpectralCentroid: 1800,
+                avgSpectralFlatness: 0.4,
+                avgZcr: 0.11,
+                chromaProfile: Array.from({ length: 12 }, () => 0.5),
+                frameCount: 930,
+            })
+            .mockReturnValueOnce(null);
+        vi.mocked(detectDominantPitch)
+            .mockReturnValueOnce({
+                noteName: 'C4',
+                frequency: 261.6,
+                clarity: 0.93,
+                midiPitch: 60,
+                timeSec: 0,
+            })
+            .mockReturnValueOnce(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.250 | Brightness: 1800 Hz | Tonality: 0.60')).toBeInTheDocument();
+        expect(screen.getByText('Dominant: C4 (261.6 Hz, 93% clarity)')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.queryByText(/RMS:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Dominant:/)).not.toBeInTheDocument();
+    });
+
+    it('marks only non-finite descriptors unavailable for partial summaries', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.1,
+                peakRms: 0.2,
+                avgSpectralCentroid: Number.NaN,
+                avgSpectralFlatness: 0.2,
+                avgZcr: 0.05,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            })
+            .mockReturnValueOnce({
+                avgRms: Number.POSITIVE_INFINITY,
+                peakRms: Number.POSITIVE_INFINITY,
+                avgSpectralCentroid: 900,
+                avgSpectralFlatness: Number.NEGATIVE_INFINITY,
+                avgZcr: 0.05,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            });
+        vi.mocked(detectDominantPitch).mockReturnValue(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.100 | Brightness: unavailable | Tonality: 0.80')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: unavailable | Brightness: 900 Hz | Tonality: unavailable')).toBeInTheDocument();
     });
 });
