@@ -30,13 +30,13 @@ import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry'
 import { commitManualTake } from './commitManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
+import { prepareManualCapture } from './prepareManualCapture';
 import { readTakeTargetAudioTracks } from './readTakeTargetAudioTracks';
 import { recordingLifecycle } from './recordingLifecycle';
 import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
 import { releaseStartWithoutTakeTarget } from './releaseStartWithoutTakeTarget';
 import { resolveRollStartBeat } from './resolveRollStartBeat';
 import { runAfterPreviewOutputRestored } from './runAfterPreviewOutputRestored';
-import { prepareManualCapture } from './prepareManualCapture';
 import { scheduleCountInClicks, type CountIn } from './scheduleCountInClicks';
 import { startPlayback } from './startPlayback';
 import { stopActiveRecording } from './stopActiveRecording';
