@@ -3238,7 +3238,7 @@ describe('shellPort postReview state verification', () => {
 
             const bundle = join(root, '.agents', 'review-bundles', `${number}-${head}`);
             const publishSession: GhSession = {
-                configDir: mkdtempSync(join(tmpdir(), 'sourdaw-reviewer-')),
+                configDir: join(root, 'reviewer-config'),
                 env: { GH_TOKEN: FIXTURE_TOKEN },
                 dispose: () => undefined,
             };
@@ -3357,7 +3357,7 @@ describe('shellPort postReview state verification', () => {
                     };
                 }
                 expect(dossier.events).toContainEqual(expect.objectContaining(expectedOutcomeEvent));
-                expect(renderedBody.length).toBeGreaterThan(0);
+                expect(remoteReviews[0]).toMatchObject({ id: reviewId, body: renderedBody });
 
                 await expect(coordinatePublishReview(number, publishDeps)).resolves.toBeUndefined();
                 expect(postAttempts).toBe(1);
@@ -3870,6 +3870,9 @@ describe('shellPort postReview state verification', () => {
                 )
             ).rejects.toThrow(/attempted a remote mutation without landed evidence/);
             expect(retries).toBe(2);
+            expect(
+                readPullRequestMutationLockOid(fixture.root, pullRequestMutationLockRef(fixture.number), fixture.number)
+            ).toMatch(/^[0-9a-f]{40}$/);
         } finally {
             removeTemporaryDirectory(fixture.root);
         }
