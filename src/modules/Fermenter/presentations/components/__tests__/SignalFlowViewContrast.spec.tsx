@@ -105,12 +105,16 @@ describe.each(THEMES)('Signal Flow contrast in the %s theme', (theme) => {
         }
     });
 
-    it('draws the way in the screen’s grid colour, and in the text colour where colours are forced', () => {
+    it('keeps the lines between stages at 3:1', () => {
         const { container } = renderFlow();
+        const way = Array.from(container.querySelectorAll('[data-flow-way]'));
 
-        expect(container.querySelector('[data-flow-way]')).toHaveClass(
-            'bg-screen-grid',
-            'forced-colors:bg-[CanvasText]'
-        );
+        // The straight lengths are filled, the turns are borders: each wears the measured colour.
+        expect(way.length).toBeGreaterThan(0);
+        for (const line of way) {
+            expect(line.getAttribute('class')).toMatch(/(?:^| )(?:bg|border)-screen-reference(?: |$)/u);
+            expect(line.getAttribute('class')).toMatch(/forced-colors:(?:bg|border)-\[CanvasText\]/u);
+        }
+        expect(contrastRatio(color(theme, 'screen-reference'), color(theme, 'screen'))).toBeGreaterThanOrEqual(3);
     });
 });
