@@ -155,6 +155,9 @@ describe('refusesUnansweredDecibelTrackLevel', () => {
     it.each([
         ['-3 dB on Drums without touching Keys; set the volume to 75% for Vocals', 1],
         ['-3 dB on Drums except Keys; set the volume to 75% for Vocals', 1],
+        ['without touching Keys set Drums to -6 dB; set the volume to 75% for Vocals', 1],
+        ['except Keys set Drums to -6 dB; set the volume to 75% for Vocals', 1],
+        ['keep Drums at -6 dB while adjusting Keys to -3 dB; set the volume to 75% for Vocals', 1],
     ])(
         'refuses an unprotected decibel track even when the same clause protects another track in "%s"',
         (prompt, scopeIndex) => {
@@ -169,6 +172,7 @@ describe('refusesUnansweredDecibelTrackLevel', () => {
         ['since the intro set Drums to -6 dB; set the volume to 75% for Vocals', 1],
         ['because Vocals is loud set Drums to -6 dB; set the volume to 75% for Vocals', 1],
         ['set the volume to 75% for Vocals; because Drums sits at -3 dB and set Bass to -6 dB', 0],
+        ['set the volume to 75% for Vocals; because Drums is too loud and put Bass at -6 dB', 0],
     ])('refuses imperative or non-cause decibel clauses in "%s"', (prompt, scopeIndex) => {
         expect(check(prompt, [{ trackId: vocals.id, gain: 0.75 }], { scopeIndex })).toBe(true);
     });
@@ -187,6 +191,9 @@ describe('refusesUnansweredDecibelTrackLevel', () => {
         ['Gate thresholds: Vocals -40 dB; set Drums to -6 dB; set the volume to 75% for Vocals', 2],
         ['Gate thresholds: Vocals -40 dB, and set Drums to -6 dB; set the volume to 75% for Vocals', 2],
         ['Gate thresholds: Vocals -40 dB, Drums -30 dB, set Keys to -6 dB; set the volume to 75% for Vocals', 3],
+        ['Before this: Drums -6 dB, Keys -3 dB, put Bass at -2 dB; set the volume to 75% for Vocals', 3],
+        ['Before this: set Drums to -6 dB; set the volume to 75% for Vocals', 1],
+        ['Gate thresholds: set Drums to -6 dB; set the volume to 75% for Vocals', 1],
     ])('ends a non-fader list header at a semicolon or imperative action in "%s"', (prompt, scopeIndex) => {
         expect(check(prompt, [{ trackId: vocals.id, gain: 0.75 }], { scopeIndex })).toBe(true);
     });
@@ -238,8 +245,14 @@ describe('refusesUnansweredDecibelTrackLevel', () => {
         ['set the volume to 75% for Vocals; 75% for Bass because Drums peaks at -3 dB', 0],
         ['set the volume to 75% for Vocals; because Drums peaks at -3 dB and Keys at -2 dB', 0],
         ['set the volume to 75% for Vocals; since Drums peaks at -3 dB', 0],
+        ['set the volume to 75% for Vocals; because Drums is 3 dB lower', 0],
+        ['set the volume to 75% for Vocals; since Drums sits lower at -6 dB', 0],
+        ['set the volume to 75% for Vocals; since Drums was set to -6 dB', 0],
+        ['set the volume to 75% for Vocals; because Drums got a 3 dB cut', 0],
+        ['set the volume to 75% for Vocals; because Keys peaks at -3 dB and Drums is 2 dB lower', 0],
         ['cut Drums at 200 Hz by 3 dB; set the volume to 75% for Vocals', 1],
         ['Gate thresholds: Vocals -40 dB, Keys -30 dB. set the volume to 75% for Vocals', 2],
+        ['Gate thresholds: Vocals -40 dB, Drums cut at -30 dB. set the volume to 75% for Vocals', 2],
         ['set the volume to 75% for Vocals. Gate thresholds: Drums -40 dB, Keys -30 dB', 0],
         ['Before this: Drums -6 dB; set the volume to 75% for Vocals', 1],
         ['Drums was raised from -3 dB; set the volume to 75% for Vocals', 1],
