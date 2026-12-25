@@ -76,6 +76,16 @@ function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
+function appendChordNotice(summary: string, notice: string | null | undefined): string {
+    const chordNotice = notice?.trim();
+    if (!chordNotice) {
+        return summary;
+    }
+    const trimmedSummary = summary.trimEnd();
+    const separator = /[.!?]["'”’)]?$/u.test(trimmedSummary) ? ' ' : '. ';
+    return `${trimmedSummary}${separator}${chordNotice}`;
+}
+
 // The pre-execution gate attaches its own divergence classification to the
 // conflicted result it produced; only an incompatible one (mayReapply false)
 // is the project-changed event, while every unclassified conflict stays a
@@ -238,12 +248,7 @@ export async function executePlannedActions(input: ExecutePlannedActionsInput): 
         if (executionWarning) {
             successSummary = `${successSummary}. Executed with follow-up warning: ${executionWarning}`;
         }
-        const chordNotice = input.unplannedChordNotice?.trim();
-        if (chordNotice) {
-            const trimmedSummary = successSummary.trimEnd();
-            const separator = /[.!?]["'”’)]?$/u.test(trimmedSummary) ? ' ' : '. ';
-            successSummary = `${trimmedSummary}${separator}${chordNotice}`;
-        }
+        successSummary = appendChordNotice(successSummary, input.unplannedChordNotice);
         notifyAiChange(
             successSummary,
             actions.map((entry) => entry.label)

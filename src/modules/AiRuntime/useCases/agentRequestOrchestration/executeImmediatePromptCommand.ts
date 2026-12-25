@@ -86,6 +86,13 @@ function appendSettlementWarning(content: string, warning: string | null): strin
     return warning ? `${content}\n\n_${warning}_` : content;
 }
 
+function appendChordNotice(content: string, notice: string | null | undefined, actionCount: number): string {
+    if (notice && actionCount > 0) {
+        return `${content}\n\n${notice}`;
+    }
+    return content;
+}
+
 export async function executeImmediatePromptCommand(
     input: ExecuteImmediatePromptCommandInput
 ): Promise<AgentApplyReceipt | undefined> {
@@ -249,9 +256,7 @@ export async function executeImmediatePromptCommand(
         let content = warningSummary
             ? `Applied:\n\n${actionSummary}\n\n${warningSummary} The project change committed. Do not retry automatically; inspect the current project state.`
             : `Executed:\n\n${actionSummary}`;
-        if (input.unplannedChordNotice && execution.actions.length > 0) {
-            content = `${content}\n\n${input.unplannedChordNotice}`;
-        }
+        content = appendChordNotice(content, input.unplannedChordNotice, execution.actions.length);
         // Only a batch that committed a project change names its batch on the message: a
         // runtime-only batch changed nothing the thread can report as its last commit.
         updateChatMessage(assistantMessageId, {
@@ -296,9 +301,7 @@ export async function executeImmediatePromptCommand(
         if (warningSummary) {
             content = `${content}\n\n${warningSummary} The runtime command executed. Do not retry automatically; inspect the current runtime state.`;
         }
-        if (input.unplannedChordNotice && execution.actions.length > 0) {
-            content = `${content}\n\n${input.unplannedChordNotice}`;
-        }
+        content = appendChordNotice(content, input.unplannedChordNotice, execution.actions.length);
         updateChatMessage(assistantMessageId, {
             isStreaming: false,
             error: warningSummary || undefined,
