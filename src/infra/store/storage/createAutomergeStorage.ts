@@ -1680,7 +1680,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const captureDocHeadsSnapshot = (): readonly string[] | null =>
         sameHeads.captureHeads(() => getAutomergeStoragePort()?.getDocHeads?.(docId));
 
-    const narrowToCrdt = (candidate: TData | null): unknown =>
+    const narrowToCrdt = (candidate: TData | null): Partial<TData> | null =>
         candidate !== null && toCrdt ? toCrdt(candidate) : candidate;
 
     const reconcileSlot = (
@@ -1702,8 +1702,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const runMetadataSlotMutation = (args: {
         handler: NonNullable<typeof mutateCrdtWithMetadata>;
         doc: AutomergeStorageMutableDoc;
-        crdtValue: unknown;
-        crdtBaseValue: unknown;
+        crdtValue: Partial<TData> | null;
+        crdtBaseValue: Partial<TData> | null;
         metadata: TWriteMetadata | null;
         baseDocumentPresence?: CrdtSlotPresence;
     }): void =>
