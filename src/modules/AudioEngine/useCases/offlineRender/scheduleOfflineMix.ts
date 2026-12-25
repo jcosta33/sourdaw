@@ -8,6 +8,7 @@ import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createRenderCancelSource } from './createRenderCancelSource';
 import { renderInSegments } from './renderInSegments';
 import { type resolveOfflineMixPlan } from './resolveOfflineMixPlan';
+import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
 import { type OfflineRenderOptions, type PendingWorkletEvent } from './types';
@@ -52,29 +53,29 @@ function renderScheduledMix({ plan, graph, offlineCtx, callbacks }: ScheduleInpu
     });
 }
 
+function buildScheduleProjections(renderContext: ReturnType<typeof resolveOfflineMixPlan>['renderContext']) {
+    return {
+        projectMidiEvents: renderContext.projectMidiEvents,
+        projectPpqEndpoints: renderContext.projectPpqEndpoints,
+        beatAtSecondsFromAnchor: renderContext.beatAtSecondsFromAnchor,
+        resolveTempoAtBeat: renderContext.resolveTempoAtBeat,
+        processYeastMidi: renderContext.processYeastMidi,
+        selectMidiEventProbability: renderContext.selectMidiEventProbability,
+        projectChordPitch: renderContext.projectChordPitch,
+        evaluateAutomationValue: renderContext.evaluateAutomationValue,
+        resolveArticulationId: renderContext.resolveArticulationId,
+        projectClipControllers: renderContext.projectClipControllers,
+        projectChannelBend: renderContext.projectChannelBend,
+    };
+}
+
 export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuffer> {
     const { input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks } = args;
     const { onWarning, onProgress, abortSignal } = callbacks;
-    const { scheduledTracks, sourceTracks, vcaMultiplierByTrackId, renderContext } = plan;
-    const {
-        tracks,
-        midi,
-        durationSeconds,
-        regionEndSeconds,
-        defaultTempo,
-        changes,
-        projectMidiEvents,
-        projectPpqEndpoints,
-        beatAtSecondsFromAnchor,
-        resolveTempoAtBeat,
-        processYeastMidi,
-        selectMidiEventProbability,
-        projectChordPitch,
-        evaluateAutomationValue,
-        resolveArticulationId,
-        projectClipControllers,
-        projectChannelBend,
-    } = renderContext;
+    const { scheduledTracks, sourceTracks, renderContext } = plan;
+    const { tracks, midi, durationSeconds, regionEndSeconds, defaultTempo, changes, projectPpqEndpoints } =
+        renderContext;
+    const projections = buildScheduleProjections(renderContext);
     const { trackStripsById, sendAutomationParamsByTrack, deviceEntriesByTrack } = graph;
     const pendingWorkletEvents: PendingWorkletEvent[] = [];
     let scheduled = 0;
@@ -104,19 +105,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             regionEndSeconds,
             defaultTempo,
             changes,
-            projections: {
-                projectMidiEvents,
-                projectPpqEndpoints,
-                beatAtSecondsFromAnchor,
-                resolveTempoAtBeat,
-                processYeastMidi,
-                selectMidiEventProbability,
-                projectChordPitch,
-                evaluateAutomationValue,
-                resolveArticulationId,
-                projectClipControllers,
-                projectChannelBend,
-            },
+            projections,
             onWarning,
             pendingWorkletEvents,
             // Keep canonical project order for Toaster pad indexes. The
@@ -125,15 +114,27 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             deviceEntriesByTrack,
             regionStartBeat: 0,
             scheduleFrame,
-            // Same multiplier the strip was seeded with, so a gain lane on a
-            // VCA-member track rides its group instead of nullifying it.
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            // Dedicated `vcaGainNode` sits in series after `faderNode`, so the
+            // member's gain lane drives `faderNode` without folding VCA in.
+            vcaMultiplier: 1,
             abortSignal,
         });
 
         scheduled++;
         onProgress?.((scheduled / Math.max(1, sourceTracks.length)) * 0.5); // scheduling = 0-50%
     }
+
+    scheduleOfflineTracksVcaAutomation({
+        projectTracks: tracks?.tracks ?? [],
+        tracks: scheduledTracks,
+        trackStripsById,
+        captured: input.scheduling,
+        durationSeconds,
+        defaultTempo,
+        changes,
+        projectPpqEndpoints,
+        sampleRate: offlineCtx.sampleRate,
+    });
 
     // Register all worklet note suspend points ONCE after all tracks are scheduled.
     // This prevents duplicate suspend() calls when multiple tracks target the same frame.

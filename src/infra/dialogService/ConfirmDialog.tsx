@@ -69,19 +69,15 @@ export const ConfirmDialog = (): ReactElement => {
                     }}
                     overlayClassName={DIALOG_SERVICE_LAYER}
                     className={cn(
-                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg border bg-surface-raised p-4 shadow-xl',
+                        'gap-0 min-w-[320px] max-w-[480px] sm:max-w-[480px] rounded-lg bg-surface-raised p-4',
                         DIALOG_SERVICE_LAYER,
-                        isDanger ? 'border-[var(--color-state-danger)]/40' : 'border-border'
+                        isDanger
+                            ? 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-danger)]/40'
+                            : ''
                     )}
                 >
-                    {pending.title ? (
-                        <DialogTitle className="mb-2 text-sm font-semibold text-foreground">
-                            {pending.title}
-                        </DialogTitle>
-                    ) : null}
-                    <DialogDescription className="text-xs text-foreground/90 leading-relaxed">
-                        {pending.message}
-                    </DialogDescription>
+                    {pending.title ? <DialogTitle className="mb-2">{pending.title}</DialogTitle> : null}
+                    <DialogDescription>{pending.message}</DialogDescription>
                     <Row align="stretch" justify="end" gap={2} className="mt-4">
                         <Button ref={cancelRef} variant="ghost" size="sm" onClick={cancel}>
                             {pending.cancelLabel ?? 'Cancel'}

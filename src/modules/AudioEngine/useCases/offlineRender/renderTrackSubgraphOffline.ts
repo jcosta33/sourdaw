@@ -1,4 +1,4 @@
-import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -26,6 +26,7 @@ import { cropAndReportRenderedBuffer } from './cropAndReportRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
 import { type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
+import { isTrackMutedWithVca } from './isTrackMutedWithVca';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
@@ -37,6 +38,7 @@ import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderCon
 import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { scheduleOfflineAdjustmentCurves } from './scheduleOfflineAdjustmentCurves';
+import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
 import { type OfflineScheduleTally, type OfflineTrackStrip, type PendingWorkletEvent } from './types';
@@ -237,10 +239,13 @@ export async function renderTrackSubgraphOffline({
     // contributor routed into a muted key source is silent here even though its
     // own mute is not the one that silenced it — the same answer the mixdown
     // reaches from the same computation.
+    const projectTracks: readonly Track[] =
+        (source ? source.project.tracks?.tracks : trackStore.value?.tracks) ?? renderTracks;
     const printedTrackIds = new Set([targetTrackId, ...printTrackIds]);
     const contributingTrackIds = resolvePrintReachability({
         tracks: renderTracks,
         honorMuted: (trackId) => sidechainKeySourceIds.has(trackId),
+        isMuted: (track) => isTrackMutedWithVca(track, projectTracks),
         sendsRendered: (trackId) => (trackId === targetTrackId ? includeSends : true),
         detectorRoutes: wiredDetectorRoutes,
         resolveOutputRoute: (track) => {
@@ -260,10 +265,6 @@ export async function renderTrackSubgraphOffline({
         onWarning,
     });
 
-    // Snapshot once: every strip and every gain lane in this render must see the
-    // same group levels, however long the render takes.
-    const vcaGroups = captured?.vcaGroups ?? getVcaGroupsState();
-
     // One snapshot of the adjustment-layer stack, and each track's composition
     // over the exact span this render covers. A freeze with `keepLive` mixer
     // disposition is the exception below: its buffer replays through the live
@@ -271,18 +272,6 @@ export async function renderTrackSubgraphOffline({
     // apply them twice — the same rule `projectStripTrack` applies to the
     // fader and panner those layers compose onto.
     const adjustmentLayers = readAdjustmentLayers(captured);
-    // An implicit layer position resolves against the full ordered project
-    // track list — live `resolveAffectedTrackIds` and the mixdown composition
-    // slice that list, not this render's subgraph subset, whose index space
-    // any folder or disabled track ahead of the stack shifts. A document
-    // source renders that document alone, so the live store is read only
-    // without one; the subgraph subset stays the last-resort stand-in.
-    let projectTracks: readonly Track[];
-    if (source !== undefined) {
-        projectTracks = source.project.tracks?.tracks ?? renderTracks;
-    } else {
-        projectTracks = trackStore.value?.tracks ?? renderTracks;
-    }
     const allTrackIds = projectTracks.map((track) => track.id);
     const compositionsByTrackId = new Map(
         renderTracks.map((track) => [
@@ -353,7 +342,12 @@ export async function renderTrackSubgraphOffline({
             }
             const strip = await createOfflineTrackStrip(
                 offlineCtx,
-                { ...projected, gain: level.gain, pan: level.pan },
+                {
+                    ...projected,
+                    gain: level.gain,
+                    pan: level.pan,
+                    muted: isTrackMutedWithVca(projected, projectTracks),
+                },
                 // Freeze and bounce produce deliverable audio, not a monitoring
                 // snapshot — the same reason exportStems opts out. Baking mute in
                 // would hand back a zeroed buffer, and bounce-to-new-track then
@@ -377,7 +371,7 @@ export async function renderTrackSubgraphOffline({
                     vcaMultiplier: resolveContributorVcaMultiplier({
                         track,
                         isTarget: track.id === targetTrackId,
-                        groups: vcaGroups,
+                        tracks: projectTracks,
                         includeTargetVca,
                     }),
                     contributesAudio: contributingTrackIds.has(track.id),
@@ -475,12 +469,7 @@ export async function renderTrackSubgraphOffline({
                 trackPanNode: strip.panNode,
                 baseGain: track.gain,
                 basePan: track.pan,
-                vcaMultiplier: resolveContributorVcaMultiplier({
-                    track,
-                    isTarget: track.id === targetTrackId,
-                    groups: vcaGroups,
-                    includeTargetVca,
-                }),
+                vcaMultiplier: 1,
                 durationSeconds,
                 regionStartBeat: renderStartBeat,
                 tickSeconds: adjustmentTickSeconds,
@@ -543,19 +532,25 @@ export async function renderTrackSubgraphOffline({
                 // Device lanes are untouched — the chain is bypassed at replay, so
                 // their moves exist only if they are in the samples.
                 includeMixerAutomation: !(track.id === targetTrackId && targetMixer === 'keepLive'),
-                // Same rule the strip was seeded with, so a gain lane on an upstream
-                // contributor rides its group instead of nullifying it.
-                vcaMultiplier: resolveContributorVcaMultiplier({
-                    track,
-                    isTarget: track.id === targetTrackId,
-                    groups: vcaGroups,
-                    includeTargetVca,
-                }),
+                vcaMultiplier: 1,
                 tally,
                 abortSignal,
             });
         }
-
+        scheduleOfflineTracksVcaAutomation({
+            projectTracks,
+            tracks: renderTracks,
+            trackStripsById,
+            excludeTarget: { trackId: targetTrackId, includeVca: includeTargetVca, includeAutomation },
+            lanes: captured?.scheduling.automationLanes,
+            latency,
+            durationSeconds,
+            defaultTempo,
+            changes,
+            regionStartBeat: renderStartBeat,
+            projectPpqEndpoints,
+            sampleRate,
+        });
         onScheduled?.(tally);
 
         schedulePendingSuspends(offlineCtx, pendingWorkletEvents, durationSeconds);

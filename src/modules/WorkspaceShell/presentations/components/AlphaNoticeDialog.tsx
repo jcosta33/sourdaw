@@ -23,7 +23,7 @@ export const AlphaNoticeDialog = ({ open, onOpenChange }: AlphaNoticeDialogProps
               We strip out the default border/bg and apply the custom glassmorphism
               and glow effects from the LaunchScreen component.
             */}
-            <DialogContent className="max-w-[480px] p-0 border-0 bg-transparent shadow-none overflow-visible">
+            <DialogContent frame="none" className="max-w-[480px] overflow-visible">
                 {/* Ambient glow behind the modal */}
                 <div
                     className="pointer-events-none absolute inset-0 overflow-hidden"

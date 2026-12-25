@@ -570,7 +570,7 @@ export function resolveSendLevelFields(
  * (`createOfflineTrackStrip.ts`'s `clampFaderGain(track.gain *
  * vcaMultiplier)`, `graph.rs`'s `folded.min(fader_max_gain())`). This is the
  * bound the engine's actual VCA write path enforces on the multiplier
- * itself — `setVcaGain.ts` clamps to this same constant — so any AI-facing
+ * itself — canonical VCA track gain writes clamp to this same constant — so any AI-facing
  * check of a raw VCA gain value matches it, rather than being either looser
  * than what a person can never reach or stricter than what a person's own
  * slider already allows.

@@ -1,5 +1,4 @@
-import { type Track } from '#/modules/Arrangement/stores';
-import { deriveVcaMultiplier } from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { clampRenderFrameCount, MAX_OFFLINE_FRAMES } from '../../repositories/clampRenderFrameCount';
@@ -86,7 +85,8 @@ function resolveMixContributingTrackIds({
     busTrackIds: ReadonlySet<string>;
     trackTrackIds: ReadonlySet<string>;
 }): ReadonlySet<string> {
-    const disabledSinks = collectDisabledOutputSinks(allRenderableTracks, input.renderContext.tracks?.tracks ?? []);
+    const projectTracks = input.renderContext.tracks?.tracks ?? [];
+    const disabledSinks = collectDisabledOutputSinks(allRenderableTracks, projectTracks);
     const disabledSinkIds = new Set(disabledSinks.map((sink) => sink.id));
     const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busTrackIds, trackTrackIds, disabledSinks);
     const wiredDetectorRoutes = collectWiredSidechainDetectorRoutes({
@@ -106,6 +106,7 @@ function resolveMixContributingTrackIds({
         sendsRendered: (trackId) => !disabledSinkIds.has(trackId),
         detectorRoutes: wiredDetectorRoutes,
         isSoloGated: (trackId) => (soloGatedByTrackId.get(trackId) ?? false) || disabledSinkIds.has(trackId),
+        isMuted: (track) => track.muted || Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted),
         resolveOutputRoute: (track) => {
             if (disabledSinkIds.has(track.id)) {
                 return { kind: 'prints' };
@@ -159,9 +160,6 @@ export function resolveOfflineMixPlan(
 
     const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
         resolveOfflineMixAudibility(input);
-    // Snapshot once: every strip and every gain lane in this render must see
-    // the same group levels, however long the render takes.
-    const vcaGroups = input.vcaGroups;
     const contributingTrackIds = resolveMixContributingTrackIds({
         input,
         allRenderableTracks,
@@ -175,10 +173,11 @@ export function resolveOfflineMixPlan(
     // derivation the live path resolves through `getEffectiveGain`, and it
     // is 1 for a track in no group. Resolved once, before either renderer,
     // so the strips and every gain lane of one render see one snapshot.
+    const projectTracks = renderContext.tracks?.tracks ?? [];
     const vcaMultiplierByTrackId = new Map(
         allRenderableTracks.map((track): [string, number] => [
             track.id,
-            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups }),
+            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, tracks: projectTracks }),
         ])
     );
 

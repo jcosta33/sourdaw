@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
+import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactTextarea } from '#/components/daw/DawCompactTextarea';
 import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
@@ -16,14 +17,8 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-import {
-    gradientSurfaces,
-    litKeyRule,
-    litKeySurface,
-    textColor,
-    tokenColor,
-    type LitKeyUtility,
-} from '../testing/controlSurfaces';
+import { backgroundPaint } from '../testing/backgroundPaint';
+import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
@@ -178,27 +173,24 @@ const parseCssColor = (value: string): CssColor => {
 const utilityBlock = (utility: string): string =>
     new RegExp(`@utility ${utility}\\s*\\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1] ?? '';
 
-/** The surfaces the label of an on key sits on in Light: its ground, its resting stops and its light. */
-const litKeySurfaces = (key: Element, utility: LitKeyUtility = 'daw-key-on') => {
-    const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule(utility))?.[1];
-    if (groundToken === undefined) {
-        throw new Error(`${utility} does not end its background with a colour token`);
-    }
-    return [
-        tokenColor('light', groundToken),
-        ...gradientSurfaces('light', 'daw-key'),
-        litKeySurface('light', key, utility),
-    ];
-};
+/** The surfaces the label of an on key sits on in Light: the floor, its resting face and its lit one. */
+const litKeySurfaces = () => [
+    tokenColor('light', '--color-recess-floor'),
+    ...gradientSurfaces('light', 'daw-key'),
+    litKeySurface('light'),
+];
 
 const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
     const markup = renderToStaticMarkup(createElement(DawPluginChip, { active: true, tone }, tone));
     const chip = parseActiveHtml(markup).querySelector('button');
-    const foreground = chip === null ? undefined : textColor('light', 'text-key-label', chip);
-    if (chip === null || foreground === undefined || !chip.classList.contains('text-key-label')) {
+    const foreground = chip === null ? undefined : textColor('light', 'text-text-primary', chip);
+    if (chip === null || foreground === undefined || !chip.classList.contains('text-text-primary')) {
         throw new Error(`Missing rendered active-chip label colour for ${tone}`);
     }
-    return { chip, foreground };
+    // The surfaces a caller measures are read from the key utility, so nothing else may paint behind the label:
+    // the lamp is a dot before it, whose tone class only names a colour.
+    expect(backgroundPaint(chip)).toEqual(['daw-lamp', 'daw-key-on', 'daw-lamp-tone']);
+    return { foreground };
 };
 
 type MainWindowStops = {
@@ -507,7 +499,14 @@ describe('semantic light theme', () => {
         return (title.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
     };
 
+    const dawRecessStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => ({
+        floor: readColor('--color-recess-floor'),
+    });
+
     const dawInsetSurfaceStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
+        const insetBackground =
+            /(?:^|;)\s*background\s*:\s*([^;]+);/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
+        expect(insetBackground).toMatch(/var\(--inset-tint-top\)[\s\S]*var\(--inset-tint-bottom\)/u);
         const insetTint = (token: string): CssColor => {
             const value = readColor(token);
             return value === 'transparent' ? { color: '#000000', alpha: 0 } : parseCssColor(value);
@@ -556,13 +555,13 @@ describe('semantic light theme', () => {
             throw new Error('Expected the compact textarea to render');
         }
         const classes = (textarea.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('daw-inset-surface');
+        expect(classes).toContain('daw-recess');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
             throw new Error('Missing final compact textarea placeholder foreground');
         }
         expect(foregroundClass).toBe('placeholder:text-text-tertiary');
-        for (const [stop, background] of Object.entries(dawInsetSurfaceStops())) {
+        for (const [stop, background] of Object.entries(dawRecessStops())) {
             const placeholderForeground = controlForeground(foregroundClass, background);
             expect(
                 contrast(placeholderForeground, background),
@@ -574,6 +573,31 @@ describe('semantic light theme', () => {
     it.each([
         { theme: 'Dark', readColor: readDarkColor },
         { theme: 'Light', readColor: readLightColor },
+    ])(
+        'keeps the $theme compact checkbox on an inset surface with a visible lit mark on every stop',
+        ({ readColor }) => {
+            const markup = renderToStaticMarkup(createElement(DawCompactCheckbox, { defaultChecked: true }));
+            const checkbox = parseActiveHtml(markup).querySelector('input');
+            if (checkbox === null) {
+                throw new Error('Expected the compact checkbox to render');
+            }
+            const classes = (checkbox.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
+            expect(classes).toContain('daw-inset-surface');
+
+            // The checked mark is non-text UI, so WCAG 1.4.11 asks for 3:1 against every stop it sits on.
+            const mark = readColor('--color-lit');
+            for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {
+                expect(
+                    contrast(mark, background),
+                    `Compact checkbox mark on ${stop}: ${mark} over ${background}`
+                ).toBeGreaterThanOrEqual(3);
+            }
+        }
+    );
+
+    it.each([
+        { theme: 'Dark', readColor: readDarkColor },
+        { theme: 'Light', readColor: readLightColor },
     ])('keeps $theme input placeholders readable and subordinate on every inset stop', ({ readColor }) => {
         const markup = renderToStaticMarkup(createElement(Input, { placeholder: 'Buffer size' }));
         const input = parseActiveHtml(markup).querySelector('input');
@@ -581,7 +605,7 @@ describe('semantic light theme', () => {
             throw new Error('Expected the shared input to render');
         }
         const classes = (input.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('daw-inset-surface');
+        expect(classes).toContain('daw-recess');
         expect(classes).toContain('text-text-primary');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
@@ -590,7 +614,7 @@ describe('semantic light theme', () => {
         expect(foregroundClass).toBe('placeholder:text-text-tertiary');
 
         const enteredForeground = readColor('--color-text-primary');
-        for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {
+        for (const [stop, background] of Object.entries(dawRecessStops(readColor))) {
             const placeholderForeground = placeholderColor(foregroundClass, background, readColor);
             expect(placeholderForeground).not.toBe(enteredForeground);
             expect(
@@ -613,9 +637,10 @@ describe('semantic light theme', () => {
         expect(preferencesSource).toContain('<DialogContent size="workspace">');
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(workspaceClass).not.toContain('bg-surface-raised');
+        const sheetClass = /\bsheet:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
+        expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
-        const bodyAlphaSource = /\bbg-surface-base\/(\d+)/u.exec(bodyClass)?.[1];
-        const bodyAlpha = bodyAlphaSource === undefined ? 0 : Number(bodyAlphaSource) / 100;
+        expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
         const labelClass = /<span className="([^"]*)">\{group\.label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
         const mutedClass = /\btext-muted-foreground(?:\/(\d+))?\b/u.exec(labelClass ?? '');
         if (mutedClass === null) {
@@ -624,7 +649,7 @@ describe('semantic light theme', () => {
 
         const muted = readLightColor('--color-muted-foreground');
         for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
-            const background = composite(readLightColor('--surface-base'), sheet, bodyAlpha);
+            const background = sheet;
             const foreground =
                 mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
             expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);
@@ -809,17 +834,21 @@ describe('semantic light theme', () => {
         if (button === null) {
             throw new Error(`Missing rendered ${variant} button`);
         }
+        // Ghost changes its text class; a key moves the variable its one text class reads.
+        const label = {
+            ghost: ['text-text-secondary', 'active:text-text-primary'],
+            outline: [
+                'text-(--key-text)',
+                '[--key-text:var(--color-text-secondary)]',
+                'active:[--key-text:var(--color-text-primary)]',
+            ],
+        }[variant];
         expect([...button.classList]).toEqual(
-            expect.arrayContaining([
-                'text-text-secondary',
-                'active:daw-key-on',
-                'aria-selected:daw-key-on-line',
-                'active:text-text-primary',
-            ])
+            expect.arrayContaining([...label, 'active:daw-key-on', 'aria-selected:daw-key-on'])
         );
 
         const primary = readToken(lightBlock, '--color-text-primary');
-        for (const surface of [...litKeySurfaces(button), ...litKeySurfaces(button, 'daw-key-on-line')]) {
+        for (const surface of litKeySurfaces()) {
             expect(contrast(primary, surface.color), `${variant} on ${surface.name}`).toBeGreaterThanOrEqual(4.5);
         }
     });
@@ -863,7 +892,7 @@ describe('semantic light theme', () => {
 
     it('keeps the nested neutral Crust status readable in both themes', () => {
         const markup = renderToStaticMarkup(createElement(DawPluginLed, { tone: 'neutral' }, 'Clear'));
-        const neutralClasses = [...(parseActiveHtml(markup).querySelector('div')?.classList ?? [])];
+        const neutralClasses = Array.from(parseActiveHtml(markup).querySelector('div')?.classList ?? []);
         expect(neutralClasses.filter((name) => name.startsWith('bg-'))).toEqual(['bg-surface-inset']);
         expect(neutralClasses).toContain('text-text-secondary');
         expect(neutralClasses).not.toContain('text-white');
@@ -912,65 +941,61 @@ describe('semantic light theme', () => {
         }
     });
 
+    // A lit chip's label keeps the text colour; its tone reaches the lamp alone.
     const activeChipExpectations = [
-        {
-            tone: 'neutral',
-            foregroundClass: 'text-text-primary',
-            lightClass: '[--key-light:var(--color-lit)]',
-        },
-        { tone: 'amber', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-amber)]' },
-        { tone: 'cyan', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-cyan)]' },
-        { tone: 'peach', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-peach)]' },
-        {
-            tone: 'lavender',
-            foregroundClass: 'text-key-label',
-            lightClass: '[--key-light:var(--color-accent-lavender)]',
-        },
-        { tone: 'mint', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-mint)]' },
-        { tone: 'steel', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-steel)]' },
-        { tone: 'danger', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-state-danger)]' },
-        { tone: 'rose', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-rose)]' },
-        { tone: 'indigo', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-indigo)]' },
-        { tone: 'sage', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-sage)]' },
-        { tone: 'copper', foregroundClass: 'text-key-label', lightClass: '[--key-light:var(--color-accent-copper)]' },
+        { tone: 'neutral', lampClass: 'daw-lamp' },
+        { tone: 'amber', lampClass: '[--key-light:var(--color-accent-amber)]' },
+        { tone: 'cyan', lampClass: '[--key-light:var(--color-accent-cyan)]' },
+        { tone: 'peach', lampClass: '[--key-light:var(--color-accent-peach)]' },
+        { tone: 'lavender', lampClass: '[--key-light:var(--color-accent-lavender)]' },
+        { tone: 'mint', lampClass: '[--key-light:var(--color-accent-mint)]' },
+        { tone: 'steel', lampClass: '[--key-light:var(--color-accent-steel)]' },
+        { tone: 'danger', lampClass: '[--key-light:var(--color-state-danger)]' },
+        { tone: 'rose', lampClass: '[--key-light:var(--color-accent-rose)]' },
+        { tone: 'indigo', lampClass: '[--key-light:var(--color-accent-indigo)]' },
+        { tone: 'sage', lampClass: '[--key-light:var(--color-accent-sage)]' },
+        { tone: 'copper', lampClass: '[--key-light:var(--color-accent-copper)]' },
     ] as const;
 
     it.each(activeChipExpectations)(
         'observes the emitted $tone active-chip classes and contrast above 4.75:1',
-        ({ tone, foregroundClass: expectedForeground, lightClass }) => {
+        ({ tone, lampClass }) => {
+            const expectedForeground = 'text-text-primary';
             const markup = renderToStaticMarkup(createElement(DawPluginChip, { active: true, tone }, tone));
             const chip = parseActiveHtml(markup).querySelector('button');
             const finalClasses = chip?.getAttribute('class')?.split(/\s+/u).filter(Boolean) ?? [];
-            expect(finalClasses).toEqual(expect.arrayContaining([expectedForeground, lightClass, 'daw-key-on']));
+            expect(finalClasses).toEqual(
+                expect.arrayContaining([expectedForeground, lampClass, 'daw-lamp', 'daw-key-on'])
+            );
 
-            const foregroundClasses = finalClasses.filter((name) => /(?:^|:)text-/u.test(name));
+            const foregroundClasses = finalClasses.filter(
+                (name) => name.startsWith('text-') || name.includes(':text-')
+            );
             expect(foregroundClasses).toEqual([expectedForeground]);
             const foreground = chip === null ? undefined : textColor('light', expectedForeground, chip);
             if (chip === null || foreground === undefined) {
                 throw new Error(`Missing rendered active-chip label colour for ${tone}`);
             }
-            // The chip is measured on its own key alone, which holds only while the lit key's last
-            // background layer and every stop it is measured on are opaque: nothing behind shows.
-            for (const utility of ['daw-key', 'daw-key-on', 'daw-key-on-line', 'daw-key-light']) {
+            // The chip is measured on its own key alone, which holds only while the lit key's floor
+            // and every stop it is measured on are opaque: nothing behind shows.
+            for (const utility of ['daw-key', 'daw-recess', 'daw-key-on']) {
                 const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1];
                 expect(body, utility).toBeDefined();
-                expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|background-color|filter)\s*:/u);
-            }
-            const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule('daw-key-on'))?.[1];
-            if (groundToken === undefined) {
-                throw new Error('daw-key-on does not end its background with a colour token');
+                expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|filter)\s*:/u);
+                // A flat face is its one token, which the grounds below require to be opaque.
+                expect(body, utility).not.toMatch(/(?<![\w-])background-color\s*:(?!\s*var\(--)/u);
             }
             for (const theme of THEMES) {
-                const grounds = [tokenColor(theme, groundToken), ...gradientSurfaces(theme, 'daw-key')];
+                const grounds = [flatSurface(theme, 'daw-recess'), ...gradientSurfaces(theme, 'daw-key')];
                 for (const ground of grounds) {
                     expect(ground.color, `${theme} ${ground.name}`).toMatch(/^#[0-9a-f]{6}$/iu);
                 }
             }
 
             const surfaces = [
-                tokenColor('light', groundToken),
+                flatSurface('light', 'daw-recess'),
                 ...gradientSurfaces('light', 'daw-key'),
-                litKeySurface('light', chip),
+                litKeySurface('light'),
             ];
             for (const surface of surfaces) {
                 expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
@@ -1172,7 +1197,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps Grinder chips and toggles readable on their real window and black-well backdrops', () => {
+    it('keeps every Grinder chip and toggle tone readable on the lit key in Light', () => {
         const grinderSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
             'utf8'
@@ -1182,11 +1207,6 @@ describe('semantic light theme', () => {
 
         const windowBlock = utilityBlock('grinder-window');
         expect(windowBlock).toContain('var(--color-bg-panelInset)');
-        const wellAlphaSource = /<div className="rounded-\[18px\][^"]*bg-black\/(\d+)[^"]*">/u.exec(grinderSource)?.[1];
-        if (wellAlphaSource === undefined) {
-            throw new Error('Missing Grinder snapshot well');
-        }
-
         const usages = Array.from(
             grinderSource.matchAll(/<(DawPluginChip|DawPluginToggle)\b[^>]*?\btone="([a-z]+)"/gu),
             (match) => ({ component: match[1], tone: match[2] })
@@ -1209,8 +1229,8 @@ describe('semantic light theme', () => {
             if (chipTone === undefined) {
                 throw new Error(`Grinder uses a chip tone this case does not measure: ${tone}`);
             }
-            const { chip, foreground } = renderActiveChip(chipTone);
-            for (const surface of litKeySurfaces(chip)) {
+            const { foreground } = renderActiveChip(chipTone);
+            for (const surface of litKeySurfaces()) {
                 expect(
                     contrast(foreground.color, surface.color),
                     `${component} ${tone} on ${surface.name}`
@@ -1219,7 +1239,7 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('measures the actual Grinder category chip foreground and tinted background', () => {
+    it('keeps the lit Grinder category chip label at 4.75:1 on the lit key in Light', () => {
         const grinderSource = readFileSync(
             resolve(process.cwd(), 'src/modules/Grinder/presentations/views/GrinderPanel.tsx'),
             'utf8'
@@ -1231,8 +1251,8 @@ describe('semantic light theme', () => {
         expect(categoryChip).toContain('active={category === item}');
         expect(categoryChip).toContain('tone="amber"');
         expect(categoryChip).not.toContain('className=');
-        const { chip, foreground } = renderActiveChip('amber');
-        for (const surface of litKeySurfaces(chip)) {
+        const { foreground } = renderActiveChip('amber');
+        for (const surface of litKeySurfaces()) {
             expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
         }
     });

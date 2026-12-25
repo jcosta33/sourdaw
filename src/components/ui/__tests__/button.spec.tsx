@@ -49,7 +49,7 @@ describe('Button', () => {
     });
 
     it.each(['danger', 'destructive'] as const)(
-        'takes the mixed key label on a lit %s button and stays in the danger colour at rest',
+        'keeps a %s button in the danger colour on and off, and puts that colour in its lamp',
         (variant) => {
             render(
                 <Button type="button" variant={variant}>
@@ -58,16 +58,102 @@ describe('Button', () => {
             );
 
             const button = screen.getByRole('button', { name: 'Remove' });
+            // One at a time: a negated list only fails when every class in it is present.
+            expect(button).not.toHaveClass('text-key-label');
+            expect(button).not.toHaveClass('text-(--key-text)');
             expect(button).toHaveClass(
                 'text-state-danger',
-                'active:text-key-label',
-                'aria-pressed:text-key-label',
-                'aria-checked:text-key-label',
-                'aria-selected:text-key-label'
+                '[--key-light:var(--color-state-danger)]',
+                'daw-lamp-tone',
+                'daw-lamp'
             );
-            expect(button).not.toHaveClass('text-key-label');
+            expect(button.className).not.toMatch(/:text-(?:key-label|text-primary)/u);
         }
     );
+
+    it.each([
+        { size: 'default', lamp: 'daw-lamp' },
+        { size: 'xs', lamp: 'daw-lamp' },
+        { size: 'sm', lamp: 'daw-lamp' },
+        { size: 'lg', lamp: 'daw-lamp' },
+        { size: 'icon', lamp: 'daw-lamp-over' },
+        { size: 'icon-lg', lamp: 'daw-lamp-over' },
+        { size: 'icon-xs', lamp: 'aria-pressed:daw-lamp-line' },
+        { size: 'icon-sm', lamp: 'aria-pressed:daw-lamp-line' },
+        { size: 'icon-transport', lamp: 'aria-pressed:daw-lamp-line' },
+        { size: 'icon-wide', lamp: 'aria-pressed:daw-lamp-line' },
+    ] as const)('gives a pressed $size key its lamp', ({ size, lamp }) => {
+        render(
+            <Button type="button" size={size} aria-pressed aria-label="Loop">
+                <svg />
+            </Button>
+        );
+
+        expect(screen.getByRole('button', { name: 'Loop', pressed: true })).toHaveClass(lamp);
+    });
+
+    it('makes the small transport key 24px, the size of the latches beside it', () => {
+        render(<Button type="button" size="icon-transport" aria-label="Stop" />);
+
+        expect(screen.getByRole('button', { name: 'Stop' })).toHaveClass('size-6');
+    });
+
+    // A dot would push the icon of a small key off centre, so these take the line, and only while on.
+    it.each(
+        (['icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+            (['default', 'ghost'] as const).flatMap((variant) =>
+                [false, true].map((pressed) => ({ size, variant, pressed }))
+            )
+        )
+    )('gives a $variant $size key no dot and a line only while on (on: $pressed)', ({ size, variant, pressed }) => {
+        render(
+            <Button type="button" variant={variant} size={size} aria-pressed={pressed} aria-label="Loop">
+                <svg />
+            </Button>
+        );
+        const button = screen.getByRole('button', { name: 'Loop', pressed });
+
+        expect(button.className).not.toMatch(/(?:^|\s)daw-lamp/u);
+        // The one rule that draws the line waits for the pressed state.
+        expect(button).toHaveClass('aria-pressed:daw-lamp-line');
+    });
+
+    // A toggle is `ghost` off and `secondary` on, so anything that differs in its box moves its neighbours.
+    it.each(
+        (['default', 'xs', 'sm', 'lg', 'icon', 'icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+            [undefined, 'px-2'].map((className) => ({ size, className }))
+        )
+    )('keeps a $size key with $className the same width when it is turned on', ({ size, className }) => {
+        render(
+            <>
+                <Button type="button" variant="ghost" size={size} className={className} aria-pressed={false}>
+                    Fold
+                </Button>
+                <Button type="button" variant="secondary" size={size} className={className} aria-pressed>
+                    Fold
+                </Button>
+            </>
+        );
+        const boxOf = (pressed: boolean): string[] =>
+            Array.from(screen.getByRole('button', { name: 'Fold', pressed }).classList)
+                .filter((name) => /^(?:p[xytblr]?-|border(?:-|$)|[wh]-|size-|gap-)/u.test(name))
+                .toSorted();
+
+        expect(boxOf(false)).toEqual(boxOf(true));
+    });
+
+    it('draws a pressed primary button pressed in, unless it is disabled', () => {
+        render(
+            <Button type="button" variant="primary" aria-pressed>
+                Play
+            </Button>
+        );
+
+        expect(screen.getByRole('button', { name: 'Play', pressed: true })).toHaveClass(
+            'enabled:aria-pressed:daw-brass-pressed',
+            'disabled:daw-flush'
+        );
+    });
 
     it('should forward an explicit menuitem role', () => {
         render(
@@ -86,7 +172,7 @@ describe('Button', () => {
         );
 
         const button = screen.getByRole('button', { name: 'Selected' });
-        expect(button).toHaveClass('text-text-primary');
+        expect(button).toHaveClass('text-(--key-text)', '[--key-text:var(--color-text-secondary)]');
         expect(button.className).not.toContain('text-white');
     });
 
@@ -116,9 +202,13 @@ describe('Button', () => {
         );
 
         const button = screen.getByRole('button', { name: 'Press' });
-        expect(button).toHaveClass('text-text-secondary');
         expect(button).toHaveClass('active:daw-key-on');
-        expect(button).toHaveClass('active:text-text-primary');
+        // Ghost changes its text class; a key moves the variable its one text class reads.
+        let textClasses = ['text-(--key-text)', 'active:[--key-text:var(--color-text-primary)]'];
+        if (variant === 'ghost') {
+            textClasses = ['text-text-secondary', 'active:text-text-primary'];
+        }
+        expect(button).toHaveClass(...textClasses);
     });
 
     it.each(['secondary', 'ghost'] as const)(
@@ -137,6 +227,25 @@ describe('Button', () => {
             expect(restingAndOnColours).toEqual(['text-accent-mint']);
         }
     );
+
+    it('presses an open secondary key in with a bright label, and lights no lamp or line', () => {
+        render(
+            <Button type="button" variant="secondary" size="icon-xs" aria-expanded>
+                Snapshots
+            </Button>
+        );
+        render(
+            <Button type="button" variant="ghost" size="xs" aria-expanded={false}>
+                Closed
+            </Button>
+        );
+
+        const open = screen.getByRole('button', { name: 'Snapshots' });
+        expect(open).toHaveAttribute('aria-expanded', 'true');
+        expect(open).toHaveClass('aria-expanded:daw-key-on', 'aria-expanded:[--key-text:var(--color-text-primary)]');
+        expect(Array.from(open.classList).filter((name) => name.startsWith('aria-expanded:daw-lamp'))).toEqual([]);
+        expect(screen.getByRole('button', { name: 'Closed' })).not.toHaveClass('aria-expanded:daw-key-on');
+    });
 
     it('should forward click handlers', () => {
         const onClick = vi.fn();

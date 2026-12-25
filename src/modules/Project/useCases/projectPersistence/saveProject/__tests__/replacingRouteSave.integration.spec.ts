@@ -142,7 +142,7 @@ async function seedProject(): Promise<void> {
     });
     await executeAppAction({
         type: 'addAutomationLane',
-        payload: { trackId: 'keys', parameterId: 'volume', parameterName: 'Volume', laneId: 'volume-lane' },
+        payload: { trackId: 'keys', parameterId: 'gain', parameterName: 'Gain', laneId: 'gain-lane' },
     });
     await settleFrames();
     markOff();
@@ -162,7 +162,7 @@ const EDITS: ReadonlyArray<readonly [string, () => Promise<unknown>, string]> = 
         () =>
             executeAppAction({
                 type: 'addAutomationPoint',
-                payload: { laneId: 'volume-lane', beat: 2, value: 0.4321 },
+                payload: { laneId: 'gain-lane', beat: 2, value: 0.4321 },
             }),
         '0.4321',
     ],

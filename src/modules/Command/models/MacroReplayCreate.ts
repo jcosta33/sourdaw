@@ -117,17 +117,6 @@ function beginAdjustmentRegionCreate(
     };
 }
 
-function beginVcaGroupCreate(action: ActionOf<'createVcaGroup'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
-    const recordedId = action.payload.vcaGroupId;
-    delete action.payload.vcaGroupId;
-    return {
-        recordedId,
-        remember: (recorded, generated) => {
-            mappings.vcaGroupIds.set(recorded, generated);
-        },
-    };
-}
-
 function beginMarkerCreate(action: ActionOf<'addMarker'>, mappings: MacroReplayIdMappings): MacroReplayCreate {
     const recordedId = action.payload.markerId;
     delete action.payload.markerId;
@@ -483,12 +472,8 @@ export const macroReplayCreateByActionType: {
     setProductionBrief: notAGeneratedCreate,
     repairProjectData: notAGeneratedCreate,
     setProjectTuning: notAGeneratedCreate,
-    createVcaGroup: beginVcaGroupCreate,
-    assignToVca: notAGeneratedCreate,
-    removeFromVca: notAGeneratedCreate,
-    setVcaGain: notAGeneratedCreate,
-    restoreLegacyVcaState: notAGeneratedCreate,
     setMidiOutput: notAGeneratedCreate,
+    setTrackVca: notAGeneratedCreate,
     clearMidiOutput: notAGeneratedCreate,
     restoreMidiOutput: notAGeneratedCreate,
     addNotes: notAGeneratedCreate,

@@ -22,6 +22,14 @@ type RemoveAutomationPointPayload = {
     expectedPoint?: AutomationPointSnapshot;
 };
 
+function isNonEmptyPointId(pointId: unknown): pointId is string {
+    return typeof pointId === 'string' && pointId.length > 0;
+}
+
+function hasValidOptionalPointId(payload: RemoveAutomationPointPayload): boolean {
+    return payload.pointId === undefined || isNonEmptyPointId(payload.pointId);
+}
+
 function hasValidOptionalExpectedPoint(payload: RemoveAutomationPointPayload): boolean {
     if (payload.expectedPoint === undefined) {
         return true;
@@ -52,7 +60,10 @@ function getTargetPointFromLane(
     if (!lane) {
         return undefined;
     }
-    if (payload.pointId) {
+    if (payload.pointId !== undefined) {
+        if (!isNonEmptyPointId(payload.pointId)) {
+            return undefined;
+        }
         return lane.points.find((point) => point.id === payload.pointId);
     }
     if (payload.pointIndex < 0 || payload.pointIndex >= lane.points.length) {
@@ -100,10 +111,10 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
     // is gone leaves nothing to remove, so execute writes nothing. An index names whichever point
     // sits in that slot, so a missing one is refused.
     validate: (action, context) => {
-        if (!hasValidOptionalExpectedPoint(action.payload)) {
+        if (!hasValidOptionalPointId(action.payload) || !hasValidOptionalExpectedPoint(action.payload)) {
             return false;
         }
-        if (action.payload.pointId !== undefined) {
+        if (isNonEmptyPointId(action.payload.pointId)) {
             return true;
         }
         const projected = projectLaneForTransform(action.payload.laneId, context);
@@ -115,23 +126,31 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
     // An identified point or one pinned by expectedPoint survives divergence as the same point; an
     // unguarded index names whichever point a concurrent edit has moved into that slot.
     canReapplyAfterDivergence: (action) =>
+        hasValidOptionalPointId(action.payload) &&
         hasValidOptionalExpectedPoint(action.payload) &&
-        (action.payload.pointId !== undefined || action.payload.expectedPoint !== undefined),
+        (isNonEmptyPointId(action.payload.pointId) || action.payload.expectedPoint !== undefined),
+    // Dispatch stops at `isNoop` for an identified point that is already gone so a grouped undo
+    // skips it instead of aborting the batch on `{ status: 'no-write' }`; direct callers still
+    // reach `execute`.
+    isNoop: (action) =>
+        hasValidOptionalExpectedPoint(action.payload) &&
+        isNonEmptyPointId(action.payload.pointId) &&
+        getTargetPoint(action.payload) === undefined,
     execute: (action) => {
+        if (!hasValidOptionalPointId(action.payload) || !hasValidOptionalExpectedPoint(action.payload)) {
+            return { status: 'conflict' };
+        }
         const point = getTargetPoint(action.payload);
-        if (action.payload.expectedPoint !== undefined) {
-            if (
-                !hasValidOptionalExpectedPoint(action.payload) ||
-                !point ||
-                !targetMatchesExpectedPoint(point, action.payload.expectedPoint, action.payload.pointId)
-            ) {
-                return { status: 'conflict' };
-            }
-        }
         if (!point) {
-            return action.payload.pointId === undefined ? { status: 'conflict' } : { status: 'no-write' };
+            return isNonEmptyPointId(action.payload.pointId) ? { status: 'no-write' } : { status: 'conflict' };
         }
-        if (action.payload.pointId) {
+        if (
+            action.payload.expectedPoint !== undefined &&
+            !targetMatchesExpectedPoint(point, action.payload.expectedPoint, action.payload.pointId)
+        ) {
+            return { status: 'conflict' };
+        }
+        if (isNonEmptyPointId(action.payload.pointId)) {
             removeAutomationPointById(action.payload.laneId, action.payload.pointId);
             return { status: 'written' };
         }

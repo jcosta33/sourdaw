@@ -120,6 +120,7 @@ async function reconcileImportedStemEffects({
 }
 
 export const handleImportStemSet = createHandler<'importStemSet'>({
+    canReportConflict: true,
     validateSessionEntry: isImportStemSetSessionEntry,
     execute: (action) => {
         const result = importStemSetToProject(action);
@@ -207,6 +208,7 @@ export const handleImportStemSet = createHandler<'importStemSet'>({
 });
 
 export const handleDiscardImportedStemSet = createHandler<'discardImportedStemSet'>({
+    canReportConflict: true,
     validateSessionActionArguments: isDiscardImportedStemSetSessionPayload,
     canReapplyAfterDivergence: (action) =>
         isDiscardImportedStemSetDivergenceSafe(action, 'pre-import') ||

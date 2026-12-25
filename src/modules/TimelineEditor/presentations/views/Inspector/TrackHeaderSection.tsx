@@ -134,7 +134,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
     };
 
     const renderFreezeControls = (): ReactElement | null => {
-        if (track.kind === 'folder') {
+        if (track.kind === 'folder' || track.kind === 'vca') {
             return null;
         }
         return <Row gap={2}>{renderFreezeStatus()}</Row>;
@@ -182,7 +182,14 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                 <Row justify="between" gap={2}>
                     <Row gap={2}>
                         <MetaText>Kind:</MetaText>
-                        <span className="text-[10px] font-medium text-foreground capitalize">{track.kind}</span>
+                        <span
+                            className={cn(
+                                'text-[10px] font-medium text-foreground',
+                                track.kind !== 'vca' && 'capitalize'
+                            )}
+                        >
+                            {track.kind === 'vca' ? 'VCA' : track.kind}
+                        </span>
                     </Row>
 
                     {renderFreezeControls()}

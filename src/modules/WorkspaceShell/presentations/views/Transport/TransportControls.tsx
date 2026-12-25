@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { Play, Pause, Square, Circle, Repeat, Scissors, ListOrdered, Layers, SlidersHorizontal } from 'lucide-react';
+import { Repeat, Scissors, ListOrdered, Layers, SlidersHorizontal } from 'lucide-react';
 
 import { DawTransportCluster } from '#/components/daw/DawTransportCluster';
 import { LatchButton } from '#/components/daw/LatchButton';
@@ -38,6 +38,46 @@ type TransportControlsProps = {
     countInBars: number;
     compact?: boolean;
 };
+
+const PLAY_GLYPH = 'M8 4.8v14.4L19.5 12z';
+const PAUSE_GLYPH = 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z';
+
+const TransportGlyph = ({ path }: { path: string }): ReactElement => (
+    <svg className="size-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d={path} />
+    </svg>
+);
+
+const StopGlyph = (): ReactElement => (
+    <svg
+        className="size-[11.3px] forced-colors:text-[ButtonText]"
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+        aria-hidden="true"
+    >
+        <rect x="6" y="6" width="12" height="12" rx="1.5" />
+    </svg>
+);
+
+/** The mockup's Record circle, for the transport only: the arm keys keep their ring. */
+const RecordGlyph = ({ recording }: { recording: boolean }): ReactElement => (
+    <svg
+        className={cn(
+            'size-[11.3px] stroke-record-outline forced-colors:stroke-[ButtonText]',
+            recording
+                ? 'fill-lamp-record forced-colors:fill-[ButtonText]'
+                : 'fill-record-rest forced-colors:fill-transparent'
+        )}
+        viewBox="0 0 24 24"
+        strokeWidth="1.8"
+        aria-hidden="true"
+    >
+        <circle cx="12" cy="12" r="7" />
+    </svg>
+);
 
 type TransportSettingsContentProps = {
     includeSecondaryActions: boolean;
@@ -261,11 +301,7 @@ export const TransportControls = ({
                         data-onboarding="transport-play"
                         data-testid="transport-play"
                     >
-                        {isPlaying ? (
-                            <Pause className="size-4" aria-hidden="true" />
-                        ) : (
-                            <Play className="size-4" aria-hidden="true" />
-                        )}
+                        <TransportGlyph path={isPlaying ? PAUSE_GLYPH : PLAY_GLYPH} />
                     </LatchButton>
                 </TooltipTrigger>
                 <TooltipContent>{isPlaying ? 'Pause' : 'Play'} (Space)</TooltipContent>
@@ -275,12 +311,12 @@ export const TransportControls = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant="transport"
-                        size="icon-sm"
+                        size="icon-transport"
                         aria-label="Stop"
                         onClick={stopPlayback}
                         data-testid="transport-stop"
                     >
-                        <Square className="size-3.5 fill-text-secondary" aria-hidden="true" />
+                        <StopGlyph />
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent>Stop (Esc)</TooltipContent>
@@ -296,12 +332,9 @@ export const TransportControls = ({
                         aria-pressed={isRecording}
                         onClick={toggleRecording}
                         data-testid="transport-record"
-                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger focus-visible:ring-2')}
+                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger focus-visible:ring-1')}
                     >
-                        <Circle
-                            className={cn('size-3.5', isRecording ? 'fill-state-record' : 'text-text-primary')}
-                            aria-hidden="true"
-                        />
+                        <RecordGlyph recording={isRecording} />
                     </LatchButton>
                 </TooltipTrigger>
                 <TooltipContent>{recordButtonLabel()} (R)</TooltipContent>

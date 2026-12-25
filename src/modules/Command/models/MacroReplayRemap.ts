@@ -61,6 +61,11 @@ function remapTrackAlternative(
 ): void {
     action.payload.alternativeId =
         mappings.trackAlternativeIds.get(action.payload.alternativeId) ?? action.payload.alternativeId;
+    if (action.type === 'switchTrackAlternative' && action.payload.expectedActiveAlternativeId) {
+        action.payload.expectedActiveAlternativeId =
+            mappings.trackAlternativeIds.get(action.payload.expectedActiveAlternativeId) ??
+            action.payload.expectedActiveAlternativeId;
+    }
 }
 
 function remapDeletedTrackAlternative(
@@ -78,16 +83,17 @@ function remapDeletedTrackAlternative(
             mappings.trackAlternativeIds.get(action.payload.fallbackAlternativeId) ??
             action.payload.fallbackAlternativeId;
     }
+    if (action.payload.expectedActiveAlternativeId) {
+        action.payload.expectedActiveAlternativeId =
+            mappings.trackAlternativeIds.get(action.payload.expectedActiveAlternativeId) ??
+            action.payload.expectedActiveAlternativeId;
+    }
 }
 
 function remapSidechainRoute(action: ActionOf<'removeSidechainRoute'>, mappings: MacroReplayIdMappings): void {
     if (action.payload.routeId) {
         action.payload.routeId = mappings.sidechainRouteIds.get(action.payload.routeId) ?? action.payload.routeId;
     }
-}
-
-function remapVca(action: ActionOf<'assignToVca' | 'setVcaGain'>, mappings: MacroReplayIdMappings): void {
-    action.payload.vcaGroupId = mappings.vcaGroupIds.get(action.payload.vcaGroupId) ?? action.payload.vcaGroupId;
 }
 
 function remapAutomationLane(
@@ -455,12 +461,8 @@ export const macroReplayRemapByActionType: {
     setProductionBrief: leaveReferencesUnmapped,
     repairProjectData: leaveReferencesUnmapped,
     setProjectTuning: leaveReferencesUnmapped,
-    createVcaGroup: leaveReferencesUnmapped,
-    assignToVca: remapVca,
-    removeFromVca: leaveReferencesUnmapped,
-    setVcaGain: remapVca,
-    restoreLegacyVcaState: leaveReferencesUnmapped,
     setMidiOutput: leaveReferencesUnmapped,
+    setTrackVca: leaveReferencesUnmapped,
     clearMidiOutput: leaveReferencesUnmapped,
     restoreMidiOutput: leaveReferencesUnmapped,
     addNotes: remapClip,

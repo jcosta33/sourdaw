@@ -126,16 +126,16 @@ export const LUFSMeter = ({
 
         // The box the canvas is allocated (not the height prop) is the size to draw at.
         const initialRect = box.getBoundingClientRect();
-        let drawWidth = initialRect.width > 0 ? Math.floor(initialRect.width) : width;
-        let drawHeight = initialRect.height > 0 ? Math.floor(initialRect.height) : height;
+        let drawWidth = initialRect.width > 0 ? initialRect.width : width;
+        let drawHeight = initialRect.height > 0 ? initialRect.height : height;
 
         sizeScreenCanvas(canvas, ctx, drawWidth, drawHeight);
         const resizeObserver = new ResizeObserver(([entry]) => {
             if (!entry) {
                 return;
             }
-            const nextWidth = Math.max(1, Math.floor(entry.contentRect.width));
-            const nextHeight = Math.max(1, Math.floor(entry.contentRect.height));
+            const nextWidth = Math.max(1, entry.contentRect.width);
+            const nextHeight = Math.max(1, entry.contentRect.height);
             if (nextWidth === drawWidth && nextHeight === drawHeight) {
                 return;
             }

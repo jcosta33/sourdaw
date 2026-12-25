@@ -27,12 +27,13 @@ const prefixesWithoutMerging = [
     'knob',
     'slider',
     'double',
-    // Plain custom properties that no utility reads: `--floating-surround`, `--inset-tint-*` and `--screen-dim-alpha`.
-    'floating',
-    'inset',
     'key',
-    'screen',
+    'lamp',
 ];
+
+// Exact names, not a prefix: `daw-inset-surface` reads the two inset tints as plain var()s, LUFSMeter reads
+// `--screen-dim-alpha` through resolveToken, and Tailwind builds no utility from any of them.
+const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom', '--screen-dim-alpha'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;
@@ -50,7 +51,9 @@ describe('class merging of token names', () => {
 
     it('has a decision for every token prefix in the theme', () => {
         const decided = new Set([...namespaces.map(({ namespace }) => namespace), ...prefixesWithoutMerging]);
-        const undecided = Array.from(darkDeclarations.keys()).filter((name) => !decided.has(name.split('-')[2] ?? ''));
+        const undecided = Array.from(darkDeclarations.keys()).filter(
+            (name) => !decided.has(name.split('-')[2] ?? '') && !tokensWithoutMerging.includes(name)
+        );
 
         expect(undecided).toEqual([]);
     });

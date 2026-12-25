@@ -314,15 +314,8 @@ export { zoomTimelineBy } from './zoomTimelineBy';
 
 // ── VCA ───────────────────────────────────────────────────────────────────────
 
-export { assignToVca } from './vca/assignToVca';
-export { createAndAssignVcaGroup } from './vca/createAndAssignVcaGroup';
-export { createVcaGroup } from './vca/createVcaGroup';
-export { commitLegacyVcaTemplateState } from './vca/commitLegacyVcaTemplateState';
 export { getEffectiveGain } from './vca/getEffectiveGain';
-export { getVcaGroups } from './vca/getVcaGroups';
-export { hydrateVcaGroups } from './vca/hydrateVcaGroups';
-export { removeFromVca } from './vca/removeFromVca';
-export { toggleVcaMembership } from './vca/toggleVcaMembership';
+export { setTrackVca } from './vca/setTrackVca';
 
 export { enableWarp } from './warp/enableWarp';
 export { disableWarp } from './warp/disableWarp';

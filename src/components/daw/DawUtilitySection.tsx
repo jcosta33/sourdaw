@@ -21,10 +21,7 @@ export const DawUtilitySection = ({
     children,
     ...props
 }: DawUtilitySectionProps): ReactElement => (
-    <section
-        className={cn('rounded-md border border-transparent bg-bg-recess shadow-elevation-inset', className)}
-        {...props}
-    >
+    <section className={cn('rounded-md border border-transparent', className)} {...props}>
         <Row justify="between" gap={2} className="border-b border-border-soft px-2.5 py-2">
             <div className="min-w-0">
                 <DawEyebrowLabel size="sm" className="text-foreground">

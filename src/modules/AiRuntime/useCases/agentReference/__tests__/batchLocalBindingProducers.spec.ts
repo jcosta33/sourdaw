@@ -172,4 +172,39 @@ describe('resolveBatchLocalBindingProducer', () => {
         ).toBeNull();
         expect(resolve({ trackId: 'track-host', deviceType: 'Filter', afterDeviceId: 'device-other' })).toBeNull();
     });
+
+    it('refuses canonical vca tracks as device host targets', () => {
+        const contextWithVca: ProjectContext = {
+            ...projectContext,
+            availableDeviceTypes: [{ id: 'builtin-filter', name: 'Filter', parameters: [filterParameter] }],
+            tracks: [
+                {
+                    id: 'track-vca',
+                    name: 'Drums VCA',
+                    kind: 'vca',
+                    muted: false,
+                    soloed: false,
+                    soloSafe: false,
+                    armed: false,
+                    gain: 1,
+                    pan: 0,
+                    automationMode: 'read',
+                    clipCount: 0,
+                    deviceCount: 0,
+                    clips: [],
+                    devices: [],
+                    sends: [],
+                },
+            ],
+        };
+
+        expect(
+            resolveBatchLocalBindingProducer({
+                arguments: { trackId: 'track-vca', deviceType: 'Filter' },
+                context: contextWithVca,
+                name: 'addDevice',
+                producersByBinding: new Map(),
+            })
+        ).toBeNull();
+    });
 });

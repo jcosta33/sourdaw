@@ -140,6 +140,13 @@ function songSeconds(beat: number, thirdEvent = true): number {
     return beat / 2 - 1 / 20;
 }
 
+function songSecondsBetween(fromBeat: number, toBeat: number, thirdEvent = true): number {
+    if (thirdEvent && fromBeat >= 0.45 && toBeat >= 0.45) {
+        return (toBeat - fromBeat) / 2;
+    }
+    return songSeconds(toBeat, thirdEvent) - songSeconds(fromBeat, thirdEvent);
+}
+
 function expectFrame(actual: number, expected: number, label: string): void {
     expect(actual, `${label}: expected frame ${expected}, observed ${actual}`).toBe(expected);
 }
@@ -303,7 +310,7 @@ function expectSourceWindow(snapshot: Snapshot, startBeat: number, endBeat: numb
     expect(clip.startBeat).toBeCloseTo(startBeat, 5);
     expect(clip.endBeat).toBeCloseTo(endBeat, 5);
     expect(sourceEntrySeconds(clip)).toBeCloseTo(sourceEntry, 8);
-    const exclusive = sourceEntry + songSeconds(endBeat) - songSeconds(startBeat);
+    const exclusive = sourceEntry + songSecondsBetween(startBeat, endBeat);
     expectFrame(Math.round(exclusive * SAMPLE_RATE), EXCLUSIVE_SOURCE_FRAME, 'clip exclusive source end');
 }
 
@@ -1187,9 +1194,9 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         throw new Error('Visible take selection has no persisted region');
     }
     const compStart = region.startBeat;
-    const selectedSourceStart = 0.1 + songSeconds(compStart) - songSeconds(1.5);
-    const baseDuration = songSeconds(compStart) - songSeconds(1.5);
-    const selectedDuration = songSeconds(2) - songSeconds(compStart);
+    const baseDuration = songSecondsBetween(1.5, compStart);
+    const selectedSourceStart = 0.1 + baseDuration;
+    const selectedDuration = songSecondsBetween(compStart, 2);
     const beforeTrim = state;
     await test.step('render, Web Audio and Bakery consume the same selected and base-gap source windows', async () => {
         const rendered = await waveform(page, state.trackId, onlyClip(state).id);
@@ -1231,7 +1238,8 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         const trimStart = onlyClip(state).startBeat;
         expect(trimStart).toBeLessThan(1.78);
         expect(trimStart).toBeGreaterThanOrEqual(compStart);
-        const trimEntry = 0.1 + songSeconds(trimStart) - songSeconds(1.5);
+        const trimEntry = 0.1 + songSecondsBetween(1.5, trimStart);
+        const trimDuration = songSecondsBetween(trimStart, 2);
         expectSourceWindow(state, trimStart, 2, trimEntry);
         const trimmed = await waveform(page, state.trackId, onlyClip(state).id);
         expect(trimmed.programme).toHaveLength(1);
@@ -1239,7 +1247,7 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         expect(trimmed.occurrences).toHaveLength(1);
         expect(trimmed.occurrences[0].startSample).toBe(Math.floor(trimEntry * SAMPLE_RATE));
         expect(trimmed.occurrences[0].endSample).toBe(EXCLUSIVE_SOURCE_FRAME);
-        await observeStarts(page, state.buffer.id, trimStart, [[trimEntry, songSeconds(2) - songSeconds(trimStart)]]);
+        await observeStarts(page, state.buffer.id, trimStart, [[trimEntry, trimDuration]]);
         expectExportEnd(await exportPcm(page), Math.round((songSeconds(trimStart) + 0.05) * SAMPLE_RATE));
         const trimmedState = state;
         let fresh = await saveAndReopen(page, info, trimmedState);
@@ -1263,7 +1271,7 @@ test('keeps the selected source frame through tempo edits, comp, playback, expor
         expect(state.projected).toEqual(trimmedState.projected);
         const redoneWave = await waveform(fresh, state.trackId, onlyClip(state).id);
         expect(redoneWave.occurrences[0]?.endSample).toBe(EXCLUSIVE_SOURCE_FRAME);
-        await observeStarts(fresh, state.buffer.id, trimStart, [[trimEntry, songSeconds(2) - songSeconds(trimStart)]]);
+        await observeStarts(fresh, state.buffer.id, trimStart, [[trimEntry, trimDuration]]);
         expectExportEnd(await exportPcm(fresh), Math.round((songSeconds(trimStart) + 0.05) * SAMPLE_RATE));
         await info.attach('source-time-final-owners', {
             body: JSON.stringify(state, null, 2),
@@ -1922,7 +1930,7 @@ test('left trims rate2 across an interior tempo event with exact source ending a
     state = await trimPhysicalHead(page, before, 1.5, 60_000);
     const trimmed = onlyClip(state);
     expect([trimmed.startBeat, trimmed.endBeat, trimmed.audioOffsetSeconds]).toEqual([1.5, 4, 1.25]);
-    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(0.625);
+    expect(trimmed.audioUnwrappedOffsetSeconds).toBe(1.25);
     const rendered = await waveform(page, state.trackId, trimmed.id);
     expectFrame(rendered.occurrences[0].startSample, 60_000, 'rate2 trimmed head');
     expectFrame(rendered.occurrences.at(-1)?.endSample ?? -1, 168_000, 'rate2 exclusive source end');

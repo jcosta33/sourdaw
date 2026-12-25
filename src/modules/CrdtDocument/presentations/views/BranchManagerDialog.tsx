@@ -119,9 +119,10 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
         >
             <DialogContent
                 showCloseButton={false}
+                frame="none"
                 aria-modal="true"
                 aria-label="Branches"
-                className="w-full max-w-sm sm:max-w-sm p-0 border-none bg-transparent shadow-none"
+                className="w-full max-w-sm sm:max-w-sm"
             >
                 <DawUtilityPanel className="w-full">
                     <DawHeaderBand

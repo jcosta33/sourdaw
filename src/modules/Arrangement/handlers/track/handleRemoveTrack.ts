@@ -9,7 +9,6 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type Track } from '../../models/Track';
 import { getAlternativeClips } from '../../models/TrackAlternativeClips';
 import { decodeTrackSnapshot } from '../../stores/trackStore';
-import { getVcaGroupsState } from '../../stores/vcaGroupStore';
 import { buildRoutingPatchesForRemoval } from '../../useCases/buildRoutingPatchesForRemoval';
 import { captureTrackRemovalRuntimeAuthority } from '../../useCases/captureTrackRemovalRuntimeAuthority';
 import { captureTrackRemovalSnapshot } from '../../useCases/captureTrackRemovalSnapshot';
@@ -42,8 +41,7 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
         action.payload.expectedMuted !== undefined ||
         action.payload.expectedClipIds !== undefined ||
         action.payload.expectedAlternativeClipIds !== undefined ||
-        action.payload.expectedVcaGroupId !== undefined ||
-        action.payload.expectedVcaMembershipGroupIds !== undefined;
+        action.payload.expectedVcaGroupId !== undefined;
     if (!currentTrack) {
         return !hasStateGuard;
     }
@@ -84,19 +82,6 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
         (currentTrack.vcaGroupId ?? null) !== action.payload.expectedVcaGroupId
     ) {
         return false;
-    }
-    if (action.payload.expectedVcaMembershipGroupIds !== undefined) {
-        const currentVcaMembershipGroupIds = getVcaGroupsState()
-            .filter((group) => group.trackIds.includes(action.payload.trackId))
-            .map((group) => group.id)
-            .sort();
-        const expectedVcaMembershipGroupIds = [...action.payload.expectedVcaMembershipGroupIds].sort();
-        if (
-            currentVcaMembershipGroupIds.length !== expectedVcaMembershipGroupIds.length ||
-            currentVcaMembershipGroupIds.some((groupId, index) => groupId !== expectedVcaMembershipGroupIds[index])
-        ) {
-            return false;
-        }
     }
     return true;
 }
@@ -357,6 +342,7 @@ function finalizePendingInverseCapture(action: RemoveTrackAction, context: Handl
 }
 
 export const handleRemoveTrack = createHandler<'removeTrack'>({
+    canReportConflict: true,
     validateSessionEntry: isRemoveTrackSessionEntry,
     validate: (action, context) => currentStateMatches(action, context),
     execute: (action, context) => {

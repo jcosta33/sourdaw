@@ -81,8 +81,22 @@ describe('handleHideTrack', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares canReportConflict', () => {
         expect(handleHideTrack.undoable).toBe(true);
+        expect(handleHideTrack.canReportConflict).toBe(true);
+    });
+
+    it('returns a null inverse instead of throwing when describing a guarded replay for a missing track in a batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+        const replay = {
+            type: 'hideTrack' as const,
+            payload: { trackId: 'missing', hidden: false, expectedHidden: true },
+        };
+
+        expect(handleHideTrack.describe(replay, { actions: [replay], actionIndex: 0 })).toEqual({
+            label: 'Show track',
+            inverseAction: null,
+        });
     });
 
     describe('guarded replay', () => {

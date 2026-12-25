@@ -66,7 +66,7 @@ export const MasterVisualizationsSection = (): ReactElement => {
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="Analysis & Metering" />
+            <DawHeaderBand compact placement="inPanel" title="Analysis & Metering" />
             <div className="mb-2 grid min-w-0 grid-cols-2 gap-1">
                 <label className="flex min-w-0 flex-col gap-0.5 text-[9px] text-muted-foreground">
                     <span>Primary</span>
