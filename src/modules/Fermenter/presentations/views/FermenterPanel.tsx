@@ -52,7 +52,6 @@ import { EngineControls } from '../components/EngineControls';
 import { engineHasOwnControls } from '../components/engineHasOwnControls';
 import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
-import { fermenterMacroReach } from '../components/fermenterMacroReach';
 import { FilterSection } from '../components/FilterSection';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
@@ -75,6 +74,7 @@ import { useDeviceWindowBands } from '../hooks/useDeviceWindowBands';
 import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
 import { usePresetFilter } from '../hooks/usePresetFilter';
 
+import { fermenterMacroReach } from './fermenterMacroReach';
 import { MacroReachKnob } from './MacroReachKnob';
 import { TransformPad } from './TransformPad';
 
