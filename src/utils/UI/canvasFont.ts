@@ -49,7 +49,7 @@ export function canvasFont(spec: CanvasFontSpec): string {
 
 /** The part of a canvas context that tabular text reads and draws with. */
 export type TabularTextContext = {
-    readonly textAlign: CanvasTextAlign;
+    textAlign: CanvasTextAlign;
     measureText(text: string): { readonly width: number };
     fillText(text: string, x: number, y: number): void;
 };
