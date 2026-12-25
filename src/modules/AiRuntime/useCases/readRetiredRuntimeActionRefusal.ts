@@ -7,13 +7,14 @@ type ActionTypeRef = { readonly type: string };
 type RetiredRuntimeActionRefusalInput = {
     actions?: readonly ActionTypeRef[];
     approvalActions?: readonly ActionTypeRef[];
+    operationTypes?: readonly string[];
     commandBatch?: {
         readonly serialized: string;
         readonly authority: Parameters<typeof parseVersionedCommandBatchEnvelope>[1];
     };
 };
 
-export function readRetiredRuntimeActionTypeRefusal(types: readonly string[]): string | null {
+function formatRetiredRuntimeActionRefusal(types: readonly string[]): string | null {
     const retiredTypes: string[] = [];
     const seen = new Set<string>();
 
@@ -51,6 +52,12 @@ export function readRetiredRuntimeActionRefusal(input: RetiredRuntimeActionRefus
         }
     }
 
+    if (input.operationTypes !== undefined) {
+        for (const type of input.operationTypes) {
+            types.push(type);
+        }
+    }
+
     if (input.commandBatch !== undefined) {
         const parsed = parseVersionedCommandBatchEnvelope(input.commandBatch.serialized, input.commandBatch.authority);
         if (parsed.status === 'valid') {
@@ -60,5 +67,5 @@ export function readRetiredRuntimeActionRefusal(input: RetiredRuntimeActionRefus
         }
     }
 
-    return readRetiredRuntimeActionTypeRefusal(types);
+    return formatRetiredRuntimeActionRefusal(types);
 }

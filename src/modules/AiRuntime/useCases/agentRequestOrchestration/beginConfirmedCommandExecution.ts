@@ -14,10 +14,7 @@ import { agentWorkBudget, type AgentWorkBudgetEstimate } from '../agentWorkBudge
 import { approvedProjectRevision } from '../approvedProjectRevision';
 import { getPlannedActionAffectedIdsWithOwners } from '../getPlannedActionAffectedIdsWithOwners';
 import { getProjectContext } from '../getProjectContext';
-import {
-    readRetiredRuntimeActionRefusal,
-    readRetiredRuntimeActionTypeRefusal,
-} from '../readRetiredRuntimeActionRefusal';
+import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
 
 import { agentRunExecutionSettlement } from './agentRunExecutionSettlement';
@@ -201,9 +198,9 @@ export function beginConfirmedCommandExecution(
         };
     }
     if (!hasPriorVerifiedBatchReceipt) {
-        const retiredCommandRefusal = readRetiredRuntimeActionTypeRefusal(
-            parsedCommandBatch.envelope.commands.map((command) => command.operation)
-        );
+        const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
+            operationTypes: parsedCommandBatch.envelope.commands.map((command) => command.operation),
+        });
         if (retiredCommandRefusal !== null) {
             return {
                 status: 'settled',

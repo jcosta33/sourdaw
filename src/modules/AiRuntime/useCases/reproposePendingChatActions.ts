@@ -32,10 +32,7 @@ import { getProjectContext } from './getProjectContext';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { prepareMetricGoalPreview } from './prepareMetricGoalPreview';
 import { readMidiNoteEditApprovalRefusal } from './readMidiNoteEditApprovalRefusal';
-import {
-    readRetiredRuntimeActionRefusal,
-    readRetiredRuntimeActionTypeRefusal,
-} from './readRetiredRuntimeActionRefusal';
+import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
 type ReproposePendingChatActionsInput = {
@@ -371,9 +368,9 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     if (parsedOriginal.status === 'invalid') {
         return { status: 'rejected' as const, reason: parsedOriginal.reason };
     }
-    const retiredCommandRefusal = readRetiredRuntimeActionTypeRefusal(
-        parsedOriginal.envelope.commands.map((command) => command.operation)
-    );
+    const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
+        operationTypes: parsedOriginal.envelope.commands.map((command) => command.operation),
+    });
     if (retiredCommandRefusal !== null) {
         return { status: 'rejected' as const, reason: retiredCommandRefusal };
     }
