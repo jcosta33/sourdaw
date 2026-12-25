@@ -117,7 +117,7 @@ describe('VcaChannelStrip', () => {
 
         const assignedList = screen.getByTestId('vca-assigned-tracks-vca-1');
         expect(assignedList).toHaveAttribute('role', 'list');
-        expect(assignedList).not.toHaveAttribute('tabindex');
+        expect(screen.getByRole('region', { name: 'Assigned tracks' })).not.toHaveAttribute('tabindex');
         expect(assignedList).toHaveTextContent('None');
 
         // Forbidden audio/channel controls must not render on a VCA strip.
@@ -181,10 +181,10 @@ describe('VcaChannelStrip', () => {
 
         renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
 
-        const assignedList = screen.getByTestId('vca-assigned-tracks-vca-1');
-        expect(assignedList).toHaveClass('overflow-y-auto', 'max-h-24', 'overscroll-contain');
-        expect(assignedList).toHaveAttribute('aria-label', 'Assigned tracks');
-        expect(assignedList).toHaveAttribute('tabindex', '0');
+        const scrollRegion = screen.getByRole('region', { name: 'Assigned tracks' });
+        expect(scrollRegion).toHaveClass('overflow-y-auto', 'max-h-24', 'overscroll-contain');
+        expect(scrollRegion).toHaveAttribute('tabindex', '0');
+        expect(screen.getByTestId('vca-assigned-tracks-vca-1')).toHaveAttribute('role', 'list');
 
         const items = screen.getAllByRole('listitem');
         expect(items).toHaveLength(22);
