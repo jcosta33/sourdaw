@@ -60,6 +60,8 @@ beforeEach(() => {
 type Paint = {
     labels: { text: string; x: number; y: number }[];
     rectangles: { x: number; y: number; width: number; height: number }[];
+    /** The calls that draw by another route than the ruler's two: the path and outline ones. */
+    otherMarks: ('stroke' | 'fill' | 'strokeRect')[];
 };
 type Project = {
     tracks: NonNullable<typeof trackStore.value>;
@@ -85,7 +87,7 @@ function recordCanvas(): void {
     vi.spyOn(context, 'fillRect').mockImplementation((x, y, width, height) => {
         // The ground is the one fill that covers the whole ruler, so it opens each paint.
         if (x === 0 && y === 0 && width === canvasWidth && height === 22) {
-            paints.push({ labels: [], rectangles: [] });
+            paints.push({ labels: [], rectangles: [], otherMarks: [] });
         } else {
             paints.at(-1)?.rectangles.push({ x, y, width, height });
         }
@@ -93,6 +95,11 @@ function recordCanvas(): void {
     vi.spyOn(context, 'fillText').mockImplementation((text, x, y) => {
         paints.at(-1)?.labels.push({ text, x, y });
     });
+    for (const mark of ['stroke', 'fill', 'strokeRect'] as const) {
+        vi.spyOn(context, mark).mockImplementation(() => {
+            paints.at(-1)?.otherMarks.push(mark);
+        });
+    }
     vi.spyOn(context, 'setTransform');
 }
 
@@ -124,15 +131,20 @@ const barLineAt = (x: number) => ({ x, y: 0, width: 1, height: 22 });
 /** A bar's number stands 5px right of its line, on the shared baseline. */
 const barNumberAt = (bar: number, lineX: number) => ({ text: String(bar), x: lineX + 5, y: 17.5 });
 
-const isInView = ({ x }: { x: number }): boolean => x >= 0 && x < canvasWidth;
+/** A number by where it starts; one that starts left of the canvas is not judged here. */
+const isLabelInView = ({ x }: { x: number }): boolean => x >= 0 && x < canvasWidth;
 
-/** Everything the latest paint put inside the canvas, over the ground. */
-function drawnInView(): Paint {
+/** A rectangle is in view when any part of it is. */
+const isRectangleInView = ({ x, width }: { x: number; width: number }): boolean => x + width > 0 && x < canvasWidth;
+
+/** Everything the latest paint put inside the canvas, over the ground, none of it stroked or path-filled. */
+function drawnInView(): Pick<Paint, 'labels' | 'rectangles'> {
     const paint = paints.at(-1);
     if (!paint) {
         throw new Error('The ruler has not painted');
     }
-    return { labels: paint.labels.filter(isInView), rectangles: paint.rectangles.filter(isInView) };
+    expect(paint.otherMarks).toEqual([]);
+    return { labels: paint.labels.filter(isLabelInView), rectangles: paint.rectangles.filter(isRectangleInView) };
 }
 
 async function expectFreshBar(cursor: number, bar: number, beat: number): Promise<void> {

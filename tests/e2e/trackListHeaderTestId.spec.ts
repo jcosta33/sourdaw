@@ -74,7 +74,7 @@ test.describe('Track list header — test-id targeted', () => {
     });
 });
 
-// This file's launch options hide scrollbars, so the list reserves no space at its right edge.
+// Headless Chromium hides scrollbars by default, so the list reserves no space at its right edge.
 test.describe('the track column without a scrollbar gutter', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);

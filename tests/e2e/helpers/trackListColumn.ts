@@ -130,12 +130,29 @@ export async function expectHandleClearOfControls(page: Page): Promise<void> {
     expect(rows.length).toBeGreaterThanOrEqual(20);
     const checkedInRows: string[] = [];
     const coveredInRows: string[] = [];
+    const rowsWithoutMoreSlot: (string | null)[] = [];
     for (const row of rows) {
         await row.hover();
+        const moreSlot = row.locator('.track-row-slot[data-more]');
+        if ((await moreSlot.count()) === 0) {
+            rowsWithoutMoreSlot.push(await row.getAttribute('aria-label'));
+        } else {
+            // The hover-only keys are measured only once drawn: an undrawn one has no width to cover.
+            await expect
+                .poll(() =>
+                    moreSlot.evaluate((slot) => ({
+                        opacity: getComputedStyle(slot).opacity,
+                        hasWidth: slot.getBoundingClientRect().width > 0,
+                    }))
+                )
+                .toEqual({ opacity: '1', hasWidth: true });
+        }
         const { checked, covered } = await readControls(row, handle);
         checkedInRows.push(...checked);
         coveredInRows.push(...covered);
     }
+    // The master has no row in this grid, so every row here holds a More key.
+    expect(rowsWithoutMoreSlot).toEqual([]);
     expect(checkedInRows).toEqual(
         expect.arrayContaining([expect.stringMatching(/^Mute /), expect.stringMatching(/^More actions for /)])
     );
