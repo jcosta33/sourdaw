@@ -69,6 +69,31 @@ function decodeConflictResult(
     return { ...result, bundle: decoded.bundle };
 }
 
+function commitBundleToStore(
+    store: IDBObjectStore,
+    bundle: DocumentBundle,
+    current: CrdtPersistenceAuthority,
+    options: SaveAllToIdbOptions
+): SaveAllToIdbResult {
+    const nextEpoch = options.nextEpoch ?? current.epoch;
+    const nextAuthority = advancePersistenceAuthority(
+        current,
+        nextEpoch,
+        options.nextRootLineage ?? current.rootLineage
+    );
+    store.clear();
+    const writtenBaseDocIds = new Set<string>();
+    for (const [id, bytes] of bundle) {
+        store.put(new Uint8Array(bytes), id);
+        writtenBaseDocIds.add(getPersistedBaseDocId(id));
+    }
+    if (nextEpoch === current.epoch) {
+        writePreservedRecords(store, options.preservedRecords, writtenBaseDocIds);
+    }
+    store.put(encodePersistenceAuthority(nextAuthority), PERSISTENCE_AUTHORITY_KEY);
+    return { status: 'committed', authority: nextAuthority };
+}
+
 /**
  * Replace all persisted documents with a compare-and-swap guarded snapshot.
  * The authority read, stale check, clear, puts, and revision advance share one
@@ -95,38 +120,13 @@ export async function saveAllToIdb(
         authorityRequest.onsuccess = () => {
             const current = decodePersistenceAuthority(authorityRequest.result);
             const expected = options.expectedAuthority;
-
             if (expected && !arePersistenceAuthoritiesEqual(expected, current)) {
                 conflictKeysRequest = store.getAllKeys();
                 conflictValuesRequest = store.getAll();
-                transactionResult = {
-                    status: 'conflict',
-                    authority: current,
-                    bundle: new Map(),
-                };
+                transactionResult = { status: 'conflict', authority: current, bundle: new Map() };
                 return;
             }
-
-            const nextEpoch = options.nextEpoch ?? current.epoch;
-            const nextAuthority = advancePersistenceAuthority(
-                current,
-                nextEpoch,
-                options.nextRootLineage ?? current.rootLineage
-            );
-            store.clear();
-            const writtenBaseDocIds = new Set<string>();
-            for (const [id, bytes] of bundle) {
-                store.put(new Uint8Array(bytes), id);
-                writtenBaseDocIds.add(getPersistedBaseDocId(id));
-            }
-            if (nextEpoch === current.epoch) {
-                writePreservedRecords(store, options.preservedRecords, writtenBaseDocIds);
-            }
-            store.put(encodePersistenceAuthority(nextAuthority), PERSISTENCE_AUTHORITY_KEY);
-            transactionResult = {
-                status: 'committed',
-                authority: nextAuthority,
-            };
+            transactionResult = commitBundleToStore(store, bundle, current, options);
         };
 
         tx.oncomplete = () => {

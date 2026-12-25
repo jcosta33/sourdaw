@@ -221,9 +221,45 @@ function unreadableResultFields(snapshot: CrdtPersistenceSnapshot): {
     if (!snapshot.unreadableRecords || snapshot.unreadableRecords.size === 0) {
         return {};
     }
+    const docs = snapshot.unreadableDocuments ? [...snapshot.unreadableDocuments] : [];
     return {
         unreadableRecords: new Map(snapshot.unreadableRecords),
-        unreadableDocuments: [...(snapshot.unreadableDocuments ?? [])],
+        unreadableDocuments: docs,
+    };
+}
+
+function resolveReadableDetachedTarget({
+    snapshot,
+    currentBundle,
+    target,
+    localBranchId,
+    fallbackBranchName,
+}: {
+    snapshot: CrdtPersistenceSnapshot;
+    currentBundle: DocumentBundle;
+    target: DetachedRootTarget;
+    localBranchId: string;
+    fallbackBranchName?: string;
+}): { activeTarget: DetachedRootTarget; durableTarget: ReturnType<typeof durableBranchDoc.load> } {
+    let durableTarget: ReturnType<typeof durableBranchDoc.load> = null;
+    let targetUnreadable = hasUnreadableRecordForDoc(snapshot, target.docId);
+    if (!targetUnreadable) {
+        try {
+            durableTarget = durableBranchDoc.load(currentBundle, target.docId);
+        } catch {
+            targetUnreadable = true;
+        }
+    }
+    if (!targetUnreadable) {
+        return { activeTarget: target, durableTarget };
+    }
+    return {
+        activeTarget: createRecoveryBranchTarget({
+            localBranchId,
+            fallbackBranchName,
+            notifiedDurableLineage: snapshot.authority.rootLineage,
+        }),
+        durableTarget: null,
     };
 }
 
@@ -345,24 +381,13 @@ async function saveDetachedTargetStep({
     shouldCommit: () => boolean;
     onTargetResolved?: (target: DetachedRootTarget) => void;
 }): Promise<StepOutcome> {
-    let activeTarget = target;
-    let durableTarget: ReturnType<typeof durableBranchDoc.load> = null;
-    let targetUnreadable = hasUnreadableRecordForDoc(snapshot, activeTarget.docId);
-    if (!targetUnreadable) {
-        try {
-            durableTarget = durableBranchDoc.load(currentBundle, activeTarget.docId);
-        } catch {
-            targetUnreadable = true;
-        }
-    }
-    if (targetUnreadable) {
-        activeTarget = createRecoveryBranchTarget({
-            localBranchId,
-            fallbackBranchName,
-            notifiedDurableLineage: snapshot.authority.rootLineage,
-        });
-        durableTarget = null;
-    }
+    const { activeTarget, durableTarget } = resolveReadableDetachedTarget({
+        snapshot,
+        currentBundle,
+        target,
+        localBranchId,
+        fallbackBranchName,
+    });
 
     const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
         durableBranchDoc.merge(localRoot, durableTarget);

@@ -1508,9 +1508,10 @@ class AutomergeRepository {
             unreadableDocIds = parsed.unreadableDocIds;
         }
 
-        return unreadableDocIds && unreadableDocIds.length > 0
-            ? { documents, rootId, decodedByWorker, unreadableDocIds }
-            : { documents, rootId, decodedByWorker };
+        if (unreadableDocIds && unreadableDocIds.length > 0) {
+            return { documents, rootId, decodedByWorker, unreadableDocIds };
+        }
+        return { documents, rootId, decodedByWorker };
     }
 
     /**

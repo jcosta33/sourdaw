@@ -36,13 +36,19 @@ function compareStrings(left: string, right: string): number {
     return 0;
 }
 
-function recordUnreadableGroup(
-    baseDocId: DocId,
-    entries: readonly GroupedRecordEntry[],
-    reason: UnreadableStoredDocument['reason'],
-    unreadableRecords: UnreadableStoredRecordMap,
-    unreadableDocuments: UnreadableStoredDocument[]
-): void {
+function recordUnreadableGroup({
+    baseDocId,
+    entries,
+    reason,
+    unreadableRecords,
+    unreadableDocuments,
+}: {
+    baseDocId: DocId;
+    entries: readonly GroupedRecordEntry[];
+    reason: UnreadableStoredDocument['reason'];
+    unreadableRecords: UnreadableStoredRecordMap;
+    unreadableDocuments: UnreadableStoredDocument[];
+}): void {
     const keys: string[] = [];
     for (const entry of entries) {
         const clonedBytes = toPersistenceBytes(entry.value);
@@ -53,13 +59,12 @@ function recordUnreadableGroup(
     unreadableDocuments.push({ docId: baseDocId, keys, reason });
 }
 
-export function decodePersistenceRecords(
+function groupPersistedRecords(
     keys: readonly IDBValidKey[],
     values: readonly unknown[]
-): DecodedPersistenceRecords {
+): { authority: CrdtPersistenceAuthority; grouped: Map<DocId, GroupedRecordEntry[]> } {
     let authority = EMPTY_PERSISTENCE_AUTHORITY;
     const grouped = new Map<DocId, GroupedRecordEntry[]>();
-
     for (let index = 0; index < keys.length; index++) {
         const key = keys[index];
         const value = values[index];
@@ -78,49 +83,67 @@ export function decodePersistenceRecords(
             grouped.set(baseDocId, [{ key, index, value }]);
         }
     }
+    return { authority, grouped };
+}
 
+function decodeNonRootGroup(
+    baseDocId: DocId,
+    entries: readonly GroupedRecordEntry[],
+    output: {
+        bundle: DocumentBundle;
+        unreadableRecords: UnreadableStoredRecordMap;
+        unreadableDocuments: UnreadableStoredDocument[];
+    }
+): void {
+    const decodedEntries: Array<{ key: string; bytes: Uint8Array | null }> = [];
+    let hasInvalidValue = false;
+    let hasBaseKey = false;
+    for (const entry of entries) {
+        const bytes = toPersistenceBytes(entry.value);
+        if (!bytes) {
+            hasInvalidValue = true;
+        }
+        if (entry.key === baseDocId) {
+            hasBaseKey = true;
+        }
+        decodedEntries.push({ key: entry.key, bytes });
+    }
+    if (hasInvalidValue) {
+        recordUnreadableGroup({ baseDocId, entries, reason: 'invalid-record-value', ...output });
+        return;
+    }
+    if (!hasBaseKey) {
+        recordUnreadableGroup({ baseDocId, entries, reason: 'orphan-incremental', ...output });
+        return;
+    }
+    for (const entry of decodedEntries) {
+        if (entry.bytes) {
+            output.bundle.set(entry.key, entry.bytes);
+        }
+    }
+}
+
+export function decodePersistenceRecords(
+    keys: readonly IDBValidKey[],
+    values: readonly unknown[]
+): DecodedPersistenceRecords {
+    const { authority, grouped } = groupPersistedRecords(keys, values);
     const bundle: DocumentBundle = new Map();
     const unreadableRecords: UnreadableStoredRecordMap = new Map();
     const unreadableDocuments: UnreadableStoredDocument[] = [];
+    const output = { bundle, unreadableRecords, unreadableDocuments };
 
     for (const [baseDocId, entries] of grouped) {
-        if (baseDocId === DOC_PREFIX_ROOT) {
-            for (const entry of entries) {
-                const bytes = toPersistenceBytes(entry.value);
-                if (!bytes) {
-                    throw new TypeError(`[CrdtPersistence] Invalid persisted record at index ${entry.index}`);
-                }
-                bundle.set(entry.key, bytes);
-            }
+        if (baseDocId !== DOC_PREFIX_ROOT) {
+            decodeNonRootGroup(baseDocId, entries, output);
             continue;
         }
-
-        const decodedEntries: Array<{ key: string; bytes: Uint8Array | null }> = [];
-        let hasInvalidValue = false;
-        let hasBaseKey = false;
         for (const entry of entries) {
             const bytes = toPersistenceBytes(entry.value);
             if (!bytes) {
-                hasInvalidValue = true;
+                throw new TypeError(`[CrdtPersistence] Invalid persisted record at index ${entry.index}`);
             }
-            if (entry.key === baseDocId) {
-                hasBaseKey = true;
-            }
-            decodedEntries.push({ key: entry.key, bytes });
-        }
-
-        if (hasInvalidValue) {
-            recordUnreadableGroup(baseDocId, entries, 'invalid-record-value', unreadableRecords, unreadableDocuments);
-            continue;
-        }
-
-        if (!hasBaseKey) {
-            recordUnreadableGroup(baseDocId, entries, 'orphan-incremental', unreadableRecords, unreadableDocuments);
-            continue;
-        }
-
-        for (const entry of decodedEntries) {
-            bundle.set(entry.key, entry.bytes!);
+            bundle.set(entry.key, bytes);
         }
     }
 

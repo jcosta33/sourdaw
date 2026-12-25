@@ -56,13 +56,11 @@ export function mergeUnreadableStoredData(
     appendUnreadableData(base, unreadableRecords, documentsById);
     appendUnreadableData(incoming, unreadableRecords, documentsById);
 
-    const unreadableDocuments: UnreadableStoredDocument[] = [...documentsById.values()]
-        .map((entry) => ({
-            docId: entry.docId,
-            keys: [...entry.keys].sort(compareStrings),
-            reason: entry.reason,
-        }))
-        .sort((left, right) => compareStrings(left.docId, right.docId));
+    const unreadableDocuments: UnreadableStoredDocument[] = Array.from(documentsById.values(), (entry) => ({
+        docId: entry.docId,
+        keys: [...entry.keys].sort(compareStrings),
+        reason: entry.reason,
+    })).sort((left, right) => compareStrings(left.docId, right.docId));
 
     return { unreadableRecords, unreadableDocuments };
 }

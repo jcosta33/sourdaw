@@ -29,11 +29,12 @@ function buildSnapshot({
     unreadableDocuments?: readonly UnreadableStoredDocument[];
 }): CrdtPersistenceSnapshot {
     if (unreadableRecords && unreadableRecords.size > 0) {
+        const docs = unreadableDocuments ? [...unreadableDocuments] : [];
         return {
             authority,
             bundle,
             unreadableRecords: new Map(unreadableRecords),
-            unreadableDocuments: [...(unreadableDocuments ?? [])],
+            unreadableDocuments: docs,
         };
     }
     return { authority, bundle };
@@ -45,11 +46,13 @@ function fromSnapshot(snapshot: {
     unreadableRecords?: ReadonlyMap<string, unknown>;
     unreadableDocuments?: readonly UnreadableStoredDocument[];
 }): StoredProject {
+    const records = snapshot.unreadableRecords ? new Map(snapshot.unreadableRecords) : new Map<string, unknown>();
+    const documents = snapshot.unreadableDocuments ? [...snapshot.unreadableDocuments] : [];
     return {
         authority: snapshot.authority,
         bundle: snapshot.bundle,
-        unreadableRecords: new Map(snapshot.unreadableRecords ?? []),
-        unreadableDocuments: [...(snapshot.unreadableDocuments ?? [])],
+        unreadableRecords: records,
+        unreadableDocuments: documents,
     };
 }
 

@@ -37,6 +37,23 @@ export type SaveIncrementalsToIdbResult =
           unreadableDocuments?: readonly UnreadableStoredDocument[];
       };
 
+function decodeIncrementalConflictResult(
+    result: Extract<SaveIncrementalsToIdbResult, { status: 'conflict' }>,
+    keys: readonly IDBValidKey[],
+    values: readonly unknown[]
+): SaveIncrementalsToIdbResult {
+    const decoded = decodePersistenceRecords(keys, values);
+    if (decoded.unreadableRecords.size > 0) {
+        return {
+            ...result,
+            bundle: decoded.bundle,
+            unreadableRecords: decoded.unreadableRecords,
+            unreadableDocuments: decoded.unreadableDocuments,
+        };
+    }
+    return { ...result, bundle: decoded.bundle };
+}
+
 /** Append incremental chunks under the same durable authority transaction. */
 export async function saveIncrementalsToIdb(
     chunks: readonly IncrementalChunk[],
@@ -109,19 +126,11 @@ export async function saveIncrementalsToIdb(
             detachAbortSignal?.();
             try {
                 if (transactionResult?.status === 'conflict' && conflictKeysRequest && conflictValuesRequest) {
-                    const decoded = decodePersistenceRecords(conflictKeysRequest.result, conflictValuesRequest.result);
-                    transactionResult =
-                        decoded.unreadableRecords.size > 0
-                            ? {
-                                  ...transactionResult,
-                                  bundle: decoded.bundle,
-                                  unreadableRecords: decoded.unreadableRecords,
-                                  unreadableDocuments: decoded.unreadableDocuments,
-                              }
-                            : {
-                                  ...transactionResult,
-                                  bundle: decoded.bundle,
-                              };
+                    transactionResult = decodeIncrementalConflictResult(
+                        transactionResult,
+                        conflictKeysRequest.result,
+                        conflictValuesRequest.result
+                    );
                 }
                 if (!transactionResult) {
                     reject(new Error('IDB transaction completed without a persistence result'));

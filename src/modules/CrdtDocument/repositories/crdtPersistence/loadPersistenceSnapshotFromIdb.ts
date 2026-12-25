@@ -30,18 +30,15 @@ export async function loadPersistenceSnapshotFromIdb(): Promise<CrdtPersistenceS
                 const decoded = decodePersistenceRecords(keysRequest.result, valuesRequest.result as unknown[]);
                 const bundle =
                     decoded.bundle.size === 0 && decoded.unreadableRecords.size === 0 ? null : decoded.bundle;
-                const snapshot: CrdtPersistenceSnapshot =
-                    decoded.unreadableRecords.size > 0
-                        ? {
-                              authority: decoded.authority,
-                              bundle,
-                              unreadableRecords: decoded.unreadableRecords,
-                              unreadableDocuments: decoded.unreadableDocuments,
-                          }
-                        : {
-                              authority: decoded.authority,
-                              bundle,
-                          };
+                const snapshot: CrdtPersistenceSnapshot = { authority: decoded.authority, bundle };
+                if (decoded.unreadableRecords.size > 0) {
+                    resolve({
+                        ...snapshot,
+                        unreadableRecords: decoded.unreadableRecords,
+                        unreadableDocuments: decoded.unreadableDocuments,
+                    });
+                    return;
+                }
                 resolve(snapshot);
             } catch (error: unknown) {
                 reject(error instanceof Error ? error : new Error(String(error)));

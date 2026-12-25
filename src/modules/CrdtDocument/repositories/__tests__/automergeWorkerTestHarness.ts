@@ -251,7 +251,11 @@ export class ControlledWorker {
     }
 
     private dispatch(type: string, event: Event): void {
-        for (const listener of [...(this.listeners.get(type) ?? [])]) {
+        const listeners = this.listeners.get(type);
+        if (!listeners) {
+            return;
+        }
+        for (const listener of [...listeners]) {
             if (typeof listener === 'function') {
                 listener(event);
             } else {
@@ -310,12 +314,14 @@ export function respondToLoad(worker: ControlledWorker, request: LoadBundleReque
     const documents = new Map<string, ReturnType<typeof load<Record<string, unknown>>>>();
     for (const [id, bytes] of baseDocs) {
         const entries = incrementalsByDoc.get(id);
-        const combined = entries
-            ? concatPersistenceBytes(
-                  bytes,
-                  entries.sort(([left], [right]) => compareIncrementalKeys(left, right)).map(([, chunk]) => chunk)
-              )
-            : bytes;
+        let combined = bytes;
+        if (entries) {
+            entries.sort(([left], [right]) => compareIncrementalKeys(left, right));
+            combined = concatPersistenceBytes(
+                bytes,
+                entries.map(([, chunk]) => chunk)
+            );
+        }
         try {
             documents.set(id, load<Record<string, unknown>>(combined));
         } catch (error) {
@@ -334,13 +340,16 @@ export function respondToLoad(worker: ControlledWorker, request: LoadBundleReque
     }
 
     const unreadableDocIds = [...unreadableSet].sort();
-    worker.emitMessage({
+    const response: WorkerResponse = {
         id: request.id,
         type: 'loaded',
         compacted: [...documents].map(([id, document]) => [id, save(document)]),
         rootId: 'root',
-        ...(unreadableDocIds.length > 0 ? { unreadableDocIds } : {}),
-    });
+    };
+    if (unreadableDocIds.length > 0) {
+        response.unreadableDocIds = unreadableDocIds;
+    }
+    worker.emitMessage(response);
 }
 
 /** Mirror of the worker's `compactShadow` handler for repository-level tests. */

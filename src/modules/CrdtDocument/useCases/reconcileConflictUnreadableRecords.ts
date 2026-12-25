@@ -63,13 +63,19 @@ function matchesPreservedGroup(
     return true;
 }
 
-function classifyBundleGroupReason(
-    baseDocId: DocId,
-    keys: readonly string[],
-    bundle: DocumentBundle,
-    preservedRecords: ReadonlyMap<string, unknown>,
-    knownReasons: ReadonlyMap<DocId, UnreadableStoredDocument['reason']>
-): UnreadableStoredDocument['reason'] | null {
+function classifyBundleGroupReason({
+    baseDocId,
+    keys,
+    bundle,
+    preservedRecords,
+    knownReasons,
+}: {
+    baseDocId: DocId;
+    keys: readonly string[];
+    bundle: DocumentBundle;
+    preservedRecords: ReadonlyMap<string, unknown>;
+    knownReasons: ReadonlyMap<DocId, UnreadableStoredDocument['reason']>;
+}): UnreadableStoredDocument['reason'] | null {
     const knownReason = knownReasons.get(baseDocId);
     if (knownReason && matchesPreservedGroup(keys, bundle, preservedRecords)) {
         return knownReason;
@@ -80,11 +86,14 @@ function classifyBundleGroupReason(
         return 'orphan-incremental';
     }
 
-    const incrementalChunks = keys
-        .filter((key) => key !== baseDocId)
-        .sort(compareIncrementalKeys)
-        .map((key) => bundle.get(key))
-        .filter((chunk): chunk is Uint8Array => chunk !== undefined);
+    const sortedIncrementalKeys = keys.filter((key) => key !== baseDocId).sort(compareIncrementalKeys);
+    const incrementalChunks: Uint8Array[] = [];
+    for (const key of sortedIncrementalKeys) {
+        const chunk = bundle.get(key);
+        if (chunk) {
+            incrementalChunks.push(chunk);
+        }
+    }
     try {
         load(concatPersistenceBytes(baseBytes, incrementalChunks));
         return null;
@@ -105,6 +114,58 @@ function groupBundleKeys(bundle: DocumentBundle): Map<DocId, string[]> {
         }
     }
     return grouped;
+}
+
+function copyGroupToBundle(keys: readonly string[], source: DocumentBundle, target: DocumentBundle): void {
+    for (const key of keys) {
+        const bytes = source.get(key);
+        if (bytes) {
+            target.set(key, bytes);
+        }
+    }
+}
+
+function partitionConflictBundle(
+    conflictBundle: DocumentBundle,
+    preservedRecords: ReadonlyMap<string, unknown>,
+    knownReasons: ReadonlyMap<DocId, UnreadableStoredDocument['reason']>
+): {
+    readableBundle: DocumentBundle;
+    detectedUnreadableRecords: UnreadableStoredRecordMap;
+    detectedUnreadableDocuments: UnreadableStoredDocument[];
+} {
+    const readableBundle: DocumentBundle = new Map();
+    const detectedUnreadableRecords: UnreadableStoredRecordMap = new Map();
+    const detectedUnreadableDocuments: UnreadableStoredDocument[] = [];
+    const grouped = groupBundleKeys(conflictBundle);
+
+    for (const [baseDocId, keys] of grouped) {
+        if (baseDocId === DOC_PREFIX_ROOT) {
+            copyGroupToBundle(keys, conflictBundle, readableBundle);
+            continue;
+        }
+        const unreadableReason = classifyBundleGroupReason({
+            baseDocId,
+            keys,
+            bundle: conflictBundle,
+            preservedRecords,
+            knownReasons,
+        });
+        if (unreadableReason === null) {
+            copyGroupToBundle(keys, conflictBundle, readableBundle);
+            continue;
+        }
+        const sortedKeys = [...keys].sort(compareStrings);
+        for (const key of sortedKeys) {
+            const bytes = conflictBundle.get(key);
+            if (bytes) {
+                detectedUnreadableRecords.set(key, new Uint8Array(bytes));
+            }
+        }
+        detectedUnreadableDocuments.push({ docId: baseDocId, keys: sortedKeys, reason: unreadableReason });
+    }
+
+    return { readableBundle, detectedUnreadableRecords, detectedUnreadableDocuments };
 }
 
 export function reconcileConflictUnreadableRecords({
@@ -132,48 +193,11 @@ export function reconcileConflictUnreadableRecords({
         knownReasons.set(doc.docId, doc.reason);
     }
 
-    const readableBundle: DocumentBundle = new Map();
-    const detectedUnreadableRecords: UnreadableStoredRecordMap = new Map();
-    const detectedUnreadableDocuments: UnreadableStoredDocument[] = [];
-    const grouped = groupBundleKeys(conflict.bundle);
-
-    for (const [baseDocId, keys] of grouped) {
-        if (baseDocId === DOC_PREFIX_ROOT) {
-            for (const key of keys) {
-                const bytes = conflict.bundle.get(key);
-                if (bytes) {
-                    readableBundle.set(key, bytes);
-                }
-            }
-            continue;
-        }
-
-        const unreadableReason = classifyBundleGroupReason(
-            baseDocId,
-            keys,
-            conflict.bundle,
-            state.preservedUnreadableRecords,
-            knownReasons
-        );
-        if (unreadableReason === null) {
-            for (const key of keys) {
-                const bytes = conflict.bundle.get(key);
-                if (bytes) {
-                    readableBundle.set(key, bytes);
-                }
-            }
-            continue;
-        }
-
-        const sortedKeys = [...keys].sort(compareStrings);
-        for (const key of sortedKeys) {
-            const bytes = conflict.bundle.get(key);
-            if (bytes) {
-                detectedUnreadableRecords.set(key, new Uint8Array(bytes));
-            }
-        }
-        detectedUnreadableDocuments.push({ docId: baseDocId, keys: sortedKeys, reason: unreadableReason });
-    }
+    const { readableBundle, detectedUnreadableRecords, detectedUnreadableDocuments } = partitionConflictBundle(
+        conflict.bundle,
+        state.preservedUnreadableRecords,
+        knownReasons
+    );
 
     const merged = mergeUnreadableStoredData(
         { unreadableRecords: conflictUnreadableRecords, unreadableDocuments: conflictUnreadableDocuments },

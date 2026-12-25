@@ -3,7 +3,11 @@ import { type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { getPersistedBaseDocId } from '../models/UnreadableStoredDocument';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
-import { saveAllToIdb, type SaveAllToIdbResult } from '../repositories/crdtPersistence/saveAllToIdb';
+import {
+    saveAllToIdb,
+    type SaveAllToIdbOptions,
+    type SaveAllToIdbResult,
+} from '../repositories/crdtPersistence/saveAllToIdb';
 import { unreadableStoredDocumentsStore } from '../stores/unreadableStoredDocumentsStore';
 
 import {
@@ -154,14 +158,16 @@ async function attemptPersistFullSnapshotStep({
         return { kind: 'outcome', outcome: earlyOutcome ?? { kind: 'done' } };
     }
     const expectedAuthority = authorityCheck.authority;
-    const preserveRecords = state.replacementEpoch === null && state.preservedUnreadableRecords.size > 0;
-    const result = await saveAllToIdb(currentPending.bundle, {
+    const saveOptions: SaveAllToIdbOptions = {
         expectedAuthority,
         nextEpoch: state.replacementEpoch ?? expectedAuthority.epoch,
         nextRootLineage: state.nextRootLineage ?? expectedAuthority.rootLineage,
-        ...(preserveRecords ? { preservedRecords: state.preservedUnreadableRecords } : {}),
         signal: generationSignal,
-    });
+    };
+    if (state.replacementEpoch === null && state.preservedUnreadableRecords.size > 0) {
+        saveOptions.preservedRecords = state.preservedUnreadableRecords;
+    }
+    const result = await saveAllToIdb(currentPending.bundle, saveOptions);
     if (result.status === 'committed') {
         callbacks.recordPersistenceCommit(attempt, result.authority, currentPending.generation);
     }

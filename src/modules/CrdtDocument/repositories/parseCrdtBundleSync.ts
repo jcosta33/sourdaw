@@ -14,6 +14,8 @@ export type ParsedCrdtBundle = {
     readonly unreadableDocIds: readonly DocId[];
 };
 
+type IncrementalEntry = { id: DocId; bytes: Uint8Array };
+
 function compareStrings(left: string, right: string): number {
     if (left < right) {
         return -1;
@@ -24,58 +26,77 @@ function compareStrings(left: string, right: string): number {
     return 0;
 }
 
+function groupBundleEntries(bundle: DocumentBundle): {
+    baseDocs: Map<DocId, Uint8Array>;
+    incrementalsByDoc: Map<DocId, IncrementalEntry[]>;
+} {
+    const baseDocs = new Map<DocId, Uint8Array>();
+    const incrementalsByDoc = new Map<DocId, IncrementalEntry[]>();
+    for (const [key, bytes] of bundle) {
+        if (!key.includes(INCREMENTAL_KEY_SEPARATOR)) {
+            baseDocs.set(key, bytes);
+            continue;
+        }
+        const docId = getPersistedBaseDocId(key);
+        const list = incrementalsByDoc.get(docId);
+        if (list) {
+            list.push({ id: key, bytes });
+        } else {
+            incrementalsByDoc.set(docId, [{ id: key, bytes }]);
+        }
+    }
+    return { baseDocs, incrementalsByDoc };
+}
+
+function collectOrphanIncrementals(
+    baseDocs: ReadonlyMap<DocId, Uint8Array>,
+    incrementalsByDoc: ReadonlyMap<DocId, IncrementalEntry[]>,
+    allowUnreadableNonRoot: boolean,
+    unreadableSet: Set<DocId>
+): void {
+    for (const [docId, entries] of incrementalsByDoc) {
+        if (baseDocs.has(docId)) {
+            continue;
+        }
+        entries.sort((alpha, b) => compareIncrementalKeys(alpha.id, b.id));
+        if (!allowUnreadableNonRoot || docId === DOC_PREFIX_ROOT) {
+            const firstKey = entries[0]?.id ?? docId;
+            throw new Error(
+                `[AutomergeRepository] Incremental chunk ${firstKey} references missing base document ${docId}`
+            );
+        }
+        unreadableSet.add(docId);
+    }
+}
+
+function combineDocumentBytes(base: Uint8Array, entries: IncrementalEntry[] | undefined): Uint8Array {
+    if (!entries) {
+        return base;
+    }
+    entries.sort((alpha, b) => compareIncrementalKeys(alpha.id, b.id));
+    return concatPersistenceBytes(
+        base,
+        entries.map((entry) => entry.bytes)
+    );
+}
+
 /** Parse fallback for loadAll when the CRDT worker is unavailable. */
 export function parseCrdtBundleSync(
     bundle: DocumentBundle,
     options: { allowUnreadableNonRoot?: boolean } = {}
 ): ParsedCrdtBundle {
     const allowUnreadableNonRoot = options.allowUnreadableNonRoot === true;
-    const baseDocs = new Map<DocId, Uint8Array>();
-    const incrementalsByDoc = new Map<DocId, Array<{ id: DocId; bytes: Uint8Array }>>();
+    const { baseDocs, incrementalsByDoc } = groupBundleEntries(bundle);
     const documents = new Map<DocId, Doc<AnyDoc>>();
     const unreadableSet = new Set<DocId>();
     let rootId: DocId = DOC_PREFIX_ROOT;
 
-    for (const [key, bytes] of bundle) {
-        if (key.includes(INCREMENTAL_KEY_SEPARATOR)) {
-            const docId = getPersistedBaseDocId(key);
-            const list = incrementalsByDoc.get(docId);
-            if (list) {
-                list.push({ id: key, bytes });
-            } else {
-                incrementalsByDoc.set(docId, [{ id: key, bytes }]);
-            }
-        } else {
-            baseDocs.set(key, bytes);
-        }
-    }
-
-    for (const [docId, entries] of incrementalsByDoc) {
-        if (!baseDocs.has(docId)) {
-            entries.sort((alpha, b) => compareIncrementalKeys(alpha.id, b.id));
-            if (!allowUnreadableNonRoot || docId === DOC_PREFIX_ROOT) {
-                throw new Error(
-                    `[AutomergeRepository] Incremental chunk ${entries[0]!.id} references missing base document ${docId}`
-                );
-            }
-            unreadableSet.add(docId);
-        }
-    }
+    collectOrphanIncrementals(baseDocs, incrementalsByDoc, allowUnreadableNonRoot, unreadableSet);
 
     for (const [id, bytes] of baseDocs) {
-        const incEntries = incrementalsByDoc.get(id);
-        const combined = incEntries
-            ? concatPersistenceBytes(
-                  bytes,
-                  incEntries.sort((alpha, b) => compareIncrementalKeys(alpha.id, b.id)).map((entry) => entry.bytes)
-              )
-            : bytes;
+        const combined = combineDocumentBytes(bytes, incrementalsByDoc.get(id));
         try {
             documents.set(id, load<AnyDoc>(combined));
-            // Match the root id exactly. `startsWith` also matched sibling ids
-            // like `root-2`/`rootBackup`, so with several matches the
-            // last-iterated one won and root assignment depended on Map
-            // iteration order.
             if (id === DOC_PREFIX_ROOT) {
                 rootId = id;
             }

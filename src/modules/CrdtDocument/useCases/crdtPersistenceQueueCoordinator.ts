@@ -733,19 +733,44 @@ function persistDetachedRoot(
     });
 }
 
+async function reconcileMigrationDurableBundle(
+    generation: number,
+    snapshot: CrdtPersistenceSnapshot | null,
+    durableAuthority: CrdtPersistenceAuthority
+): Promise<boolean> {
+    const durableBundle = getMigrationDurableBundle(snapshot);
+    if (!durableBundle) {
+        return true;
+    }
+    const readableBundle = reconcileConflictUnreadableRecords({
+        state: persistenceState,
+        localDocumentIds: getActiveDocIds(),
+        conflict: {
+            authority: durableAuthority,
+            bundle: durableBundle,
+            unreadableRecords: snapshot?.unreadableRecords,
+            unreadableDocuments: snapshot?.unreadableDocuments,
+        },
+    });
+    const membershipConflict = getPersistenceMembershipConflict(getActiveDocIds(), readableBundle);
+    if (membershipConflict) {
+        persistenceState.migrationMembershipConflict = membershipConflict;
+        throw membershipConflict;
+    }
+    if (readableBundle.size === 0) {
+        return true;
+    }
+    await automergeRepository.mergeBundle(readableBundle, {
+        shouldCommit: () => shouldCommitMigrationReconciliation(generation),
+    });
+    return shouldCommitMigrationReconciliation(generation);
+}
+
 async function reconcileMigrationPersistenceSnapshot(generation: number): Promise<void> {
-    if (generation !== persistenceState.persistenceGeneration) {
+    if (generation !== persistenceState.persistenceGeneration || !persistenceState.migrationReconciliationRequired) {
         return;
     }
-    if (persistenceState.rootLineageConflict) {
-        throw persistenceState.rootLineageConflict;
-    }
-    if (persistenceState.migrationMembershipConflict) {
-        throw persistenceState.migrationMembershipConflict;
-    }
-    if (!persistenceState.migrationReconciliationRequired) {
-        return;
-    }
+    assertNoPendingPersistenceConflicts();
 
     const snapshot = await loadPersistenceSnapshotFromIdb();
     if (generation !== persistenceState.persistenceGeneration) {
@@ -754,34 +779,9 @@ async function reconcileMigrationPersistenceSnapshot(generation: number): Promis
 
     const durableAuthority = snapshot?.authority ?? EMPTY_PERSISTENCE_AUTHORITY;
     assertSameRootLineage(persistenceState.activeRootLineage, durableAuthority.rootLineage);
-
-    const durableBundle = getMigrationDurableBundle(snapshot);
-    if (durableBundle) {
-        const readableBundle = reconcileConflictUnreadableRecords({
-            state: persistenceState,
-            localDocumentIds: getActiveDocIds(),
-            conflict: {
-                authority: durableAuthority,
-                bundle: durableBundle,
-                unreadableRecords: snapshot?.unreadableRecords,
-                unreadableDocuments: snapshot?.unreadableDocuments,
-            },
-        });
-        const membershipConflict = getPersistenceMembershipConflict(getActiveDocIds(), readableBundle);
-        if (membershipConflict) {
-            persistenceState.migrationMembershipConflict = membershipConflict;
-            throw membershipConflict;
-        }
-        if (readableBundle.size > 0) {
-            await automergeRepository.mergeBundle(readableBundle, {
-                shouldCommit: () => shouldCommitMigrationReconciliation(generation),
-            });
-            if (!shouldCommitMigrationReconciliation(generation)) {
-                return;
-            }
-        }
+    if (!(await reconcileMigrationDurableBundle(generation, snapshot, durableAuthority))) {
+        return;
     }
-
     setCrdtPersistenceAuthority(durableAuthority);
 }
 
