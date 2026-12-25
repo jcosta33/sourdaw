@@ -1,5 +1,6 @@
 import { type ReactElement, useRef, useLayoutEffect, useState, useId } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { formatMusicalPosition, getBarNumberAtBeat, getLastBarNumberBeforeBeat } from '#/modules/Transport/useCases';
@@ -11,7 +12,6 @@ import {
 import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';

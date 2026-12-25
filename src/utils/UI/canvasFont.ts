@@ -63,11 +63,14 @@ const DIGITS = '0123456789';
  * places the whole run, and is restored afterwards.
  */
 export function fillTabularText(ctx: TabularTextContext, text: string, x: number, y: number): void {
-    const digitAdvance = Math.max(...[...DIGITS].map((digit) => ctx.measureText(digit).width));
-    const cells = [...text].map((character) => {
-        const isDigit = DIGITS.includes(character);
-        const advance = isDigit ? digitAdvance : ctx.measureText(character).width;
-        return { character, isDigit, advance };
+    const digitWidths = new Map(Array.from(DIGITS).map((digit) => [digit, ctx.measureText(digit).width]));
+    const digitAdvance = Math.max(...digitWidths.values());
+    const cells = Array.from(text).map((character) => {
+        const glyphWidth = digitWidths.get(character);
+        if (glyphWidth !== undefined) {
+            return { character, glyphWidth, advance: digitAdvance };
+        }
+        return { character, glyphWidth, advance: ctx.measureText(character).width };
     });
     const totalWidth = cells.reduce((sum, cell) => sum + cell.advance, 0);
 
@@ -77,11 +80,10 @@ export function fillTabularText(ctx: TabularTextContext, text: string, x: number
 
     let penX = startX;
     for (const cell of cells) {
-        if (cell.isDigit) {
-            const glyphWidth = ctx.measureText(cell.character).width;
-            ctx.fillText(cell.character, penX + (cell.advance - glyphWidth) / 2, y);
-        } else {
+        if (cell.glyphWidth === undefined) {
             ctx.fillText(cell.character, penX, y);
+        } else {
+            ctx.fillText(cell.character, penX + (cell.advance - cell.glyphWidth) / 2, y);
         }
         penX += cell.advance;
     }

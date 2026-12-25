@@ -1,5 +1,6 @@
 import { useRef, useEffect, type MouseEvent, type PointerEvent } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { useStore } from '#/infra/store/useStore';
 import { transportStore, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
@@ -12,7 +13,6 @@ import {
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { resolveToken } from '#/utils/UI/resolveToken';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';

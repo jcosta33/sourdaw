@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { subscribeToFontLoads } from './canvasFont';
+import { subscribeToFontLoads } from '#/utils/UI/canvasFont';
 
 /**
  * One count for the page, not one per caller: a width measured before a font loaded must read as
@@ -19,8 +19,11 @@ const advance = (): void => {
 
 const readRevision = (): number => {
     // jsdom has no font set.
-    const fonts: FontFaceSet | undefined = document.fonts;
-    if (fonts && fonts !== watchedFonts) {
+    if (!('fonts' in document)) {
+        return revision;
+    }
+    const fonts = document.fonts;
+    if (fonts !== watchedFonts) {
         watchedFonts = fonts;
         subscribeToFontLoads(advance);
         // Fonts already in have nothing to announce, and waiting on them would repaint every mount.

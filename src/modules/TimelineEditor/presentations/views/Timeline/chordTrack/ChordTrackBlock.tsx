@@ -3,11 +3,11 @@ import { type ComponentPropsWithoutRef, type KeyboardEvent, type PointerEvent, t
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { useFontRevision } from '#/components/useFontRevision';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
-import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { fitChordLabel, getChordEventName, measureChordLabel } from './chordLabel';
 import {
