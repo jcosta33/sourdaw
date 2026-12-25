@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
+import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 import {
     DECLARED_PAD_PAINT,
@@ -72,6 +73,20 @@ describe.each(THEMES)('%s Toaster pad light', (theme) => {
                 expect(Math.min(...ratios), pad).toBeGreaterThanOrEqual(4.5);
             }
         });
+    });
+
+    it("keeps a chosen pad's element inside its edge, and inside the ring of face while struck", () => {
+        const clips = stylesheetRules()
+            .filter((rule) => rule.conditional.length === 0 && rule.selector.includes('.toaster-pad'))
+            .flatMap(({ selector, declarations }) =>
+                declarations.filter(({ property }) => property === 'clip-path').map(({ value }) => [selector, value])
+            );
+
+        // The edge is 1px and the ring the next, both drawn under the element; no other pad is clipped.
+        expect(clips).toEqual([
+            [".toaster-pad[aria-pressed='true'] > .toaster-pad-element", 'inset(0 1px)'],
+            [".toaster-pad[aria-pressed='true'][data-struck] > .toaster-pad-element", 'inset(0 2px)'],
+        ]);
     });
 
     it("shows every pad's colour in its resting lines", () => {
