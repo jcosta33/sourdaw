@@ -150,7 +150,7 @@ export async function executeImmediatePromptCommand(
             executionMode,
             signal: abortController.signal,
             commandBatch: boundCommandBatch,
-            ...(input.unplannedChordNotice ? { unplannedChordNotice: input.unplannedChordNotice } : {}),
+            unplannedChordNotice: input.unplannedChordNotice,
             getApprovalBindingRejection: () => approvalBindingRejectionRef.current,
         });
         if (execution.status === 'invalidated' || execution.status === 'cancelled') {
