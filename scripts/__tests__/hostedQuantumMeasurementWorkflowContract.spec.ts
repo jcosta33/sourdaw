@@ -184,14 +184,14 @@ function artifactEnvironment(fixture: ReturnType<typeof createArtifactFixture>):
     };
 }
 
-function listFiles(directory: string, prefix = ''): string[] {
+function listFiles(directory: string, prefix = '', skipGit = false): string[] {
     return readdirSync(directory)
-        .filter((name) => name !== '.git')
+        .filter((name) => !(skipGit && prefix === '' && name === '.git'))
         .sort()
         .flatMap((name) => {
             const relative = prefix ? join(prefix, name) : name;
             const entry = lstatSync(join(directory, name));
-            return entry.isDirectory() ? listFiles(join(directory, name), relative) : [relative];
+            return entry.isDirectory() ? listFiles(join(directory, name), relative, skipGit) : [relative];
         });
 }
 
@@ -559,7 +559,7 @@ describe('hosted quantum measurement workflow contract', () => {
         runGit(workspace, 'clone', '--quiet', remote, sourceDirectory);
         runGit(sourceDirectory, 'checkout', '--quiet', headSha);
 
-        expect(listFiles(controlDirectory)).toEqual([...bootstrapFiles].sort());
+        expect(listFiles(controlDirectory, '', true)).toEqual([...bootstrapFiles].sort());
         expect(existsSync(join(controlDirectory, 'package.json'))).toBe(false);
         expect(existsSync(join(controlDirectory, 'other.txt'))).toBe(false);
         expect(existsSync(join(sourceDirectory, '.github/actions'))).toBe(false);
