@@ -418,7 +418,9 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
     /** The whole panel's: while the list is open, an Escape that nothing inside has claimed closes it. */
     function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
-        const unclaimed = !event.defaultPrevented && !event.nativeEvent.isComposing;
+        // Safari ends a composition before the key press that cancelled it, so 229 marks that press.
+        const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+        const unclaimed = !event.defaultPrevented && !composing;
         if (!presetsOpen || !unclaimed || !isPlainEscapePress(event.nativeEvent)) {
             return;
         }
