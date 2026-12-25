@@ -123,6 +123,8 @@ test.describe('Gluten panel — preset search filtering', () => {
                 );
             })
             .toBe(true);
+        // Checked before anything takes the focus, so no focus move can have scrolled the key into view.
+        await expect(dialog.getByRole('button', { name: 'Presets', exact: true })).toBeInViewport();
         const sections = dialog.getByRole('tablist', { name: 'Gluten editor sections' });
         await sections.getByRole('tab', { name: 'Sidechain' }).click();
 
