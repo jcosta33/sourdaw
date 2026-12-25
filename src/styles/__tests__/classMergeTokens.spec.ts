@@ -46,7 +46,6 @@ const tokensWithoutMerging = [
     '--pad-glow-share',
     '--pad-rest-line-share',
     '--pad-rest-glow-share',
-    '--pad-shadow-rest',
     '--pad-shadow-chosen',
     '--pad-shadow-struck',
     '--pad-struck-ring',
