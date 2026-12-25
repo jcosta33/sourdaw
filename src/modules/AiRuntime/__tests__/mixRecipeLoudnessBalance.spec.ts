@@ -221,10 +221,12 @@ function percussiveSource(seconds = 2): Stereo {
         const hitTime = time % 0.5;
         const hitIndex = Math.floor(time / 0.5);
         const env = Math.exp(-hitTime / 0.08);
-        const sample =
-            hitIndex % 2 === 0
-                ? env * (0.9 * Math.sin(2 * Math.PI * (60 + 90 * Math.exp(-hitTime / 0.03)) * hitTime))
-                : env * (0.6 * Math.sin(2 * Math.PI * 200 * hitTime) + 0.3 * Math.sin(2 * Math.PI * 1800 * hitTime));
+        let sample: number;
+        if (hitIndex % 2 === 0) {
+            sample = env * (0.9 * Math.sin(2 * Math.PI * (60 + 90 * Math.exp(-hitTime / 0.03)) * hitTime));
+        } else {
+            sample = env * (0.6 * Math.sin(2 * Math.PI * 200 * hitTime) + 0.3 * Math.sin(2 * Math.PI * 1800 * hitTime));
+        }
         left[index] = sample;
         right[index] = sample * 0.96;
     }
