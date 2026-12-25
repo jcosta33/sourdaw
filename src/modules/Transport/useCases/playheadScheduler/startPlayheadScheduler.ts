@@ -369,16 +369,16 @@ export function startPlayheadScheduler(
     let initialSchedulingAnchor: number | undefined;
     schedulerSession.lastTickTime = ctx.currentTime;
     schedulerSession.accumulatedPosition = state.playheadPosition;
+    const initialCapture = readCapture();
     if (!preparedInitial) {
         playheadClockRef.beat = state.playheadPosition;
         playheadClockRef.audioTimeSeconds = ctx.currentTime;
+        if (initialCapture.carrier === 'browser' && getOwnedRecordingClipIds().length > 0) {
+            observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
+        }
     }
     playheadPositionRef.current = state.playheadPosition;
-    const initialCapture = readCapture();
     captureClock.observe(state, initialCapture);
-    if (!preparedInitial && initialCapture.carrier === 'browser' && getOwnedRecordingClipIds().length > 0) {
-        observeRecordingPassEntry(state.playheadPosition, ctx.currentTime, true);
-    }
     // A new roll begins at this store position, so its wrap history starts
     // here too: the count must describe the same epoch the store position
     // does, or a backwards capture bounds at the wrong traversal.
