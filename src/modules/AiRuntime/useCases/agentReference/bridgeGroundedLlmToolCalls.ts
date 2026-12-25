@@ -4213,6 +4213,7 @@ type GroundedValueRefusalInput = {
     context: ProjectContext;
     groundedArguments: Record<string, unknown>;
     groundingRules: GroundingRules;
+    plannedActionNames: readonly string[];
     prompt: string;
     scopeStart: number | undefined;
 };
@@ -4230,6 +4231,17 @@ function getGroundedValueRefusal(input: GroundedValueRefusalInput): string | nul
               input.admitsCreativeCall
           );
     if (valueRejection || !namesSectionByRange(input.actionName)) {
+        if (valueRejection === null && input.actionName === 'addNotes' && !input.admitsPlanCreatedObject) {
+            return groundStatedNotesRange({
+                catalog: input.catalog,
+                clipId: input.groundedArguments.clipId,
+                context: input.context,
+                notes: input.groundedArguments.notes,
+                plannedActionNames: input.plannedActionNames,
+                prompt: input.prompt,
+                scopeStart: input.scopeStart ?? 0,
+            });
+        }
         return valueRejection;
     }
     return groundSectionNameClauseEnd({
@@ -5447,6 +5459,7 @@ function groundToolCall({
         context,
         groundedArguments,
         groundingRules,
+        plannedActionNames,
         prompt,
         scopeStart: resolvedActionScope?.start,
     });
@@ -5464,20 +5477,6 @@ function groundToolCall({
         );
         if (rangeRejection !== null) {
             return rejection(index, call.name, rangeRejection);
-        }
-    }
-    if (call.name === 'addNotes' && !admitsPlanCreatedObject) {
-        const notesRangeRejection = groundStatedNotesRange({
-            catalog,
-            clipId: groundedArguments.clipId,
-            context,
-            notes: groundedArguments.notes,
-            plannedActionNames,
-            prompt,
-            scopeStart: resolvedActionScope?.start ?? 0,
-        });
-        if (notesRangeRejection !== null) {
-            return rejection(index, call.name, notesRangeRejection);
         }
     }
     if (hasOnlySourceSetTarget(groundingRules)) {
