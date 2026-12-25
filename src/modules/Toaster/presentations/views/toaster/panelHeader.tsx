@@ -16,9 +16,6 @@ const VIEW_TABS: readonly { id: ToasterView; label: string }[] = [
 
 type PanelSectionProps = { panel: ToasterPanelModel };
 
-// An open list shows on its key as a pressed key does: pressed in, with the brighter label.
-const KITS_OPEN_CLASS_NAME = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
-
 /** The key that opens the kit list over the sequence box. */
 function KitsKey({ panel }: PanelSectionProps): ReactElement {
     return (
@@ -26,7 +23,6 @@ function KitsKey({ panel }: PanelSectionProps): ReactElement {
             id={getKitsKeyId(panel.deviceId)}
             type="button"
             size="panel"
-            className={KITS_OPEN_CLASS_NAME}
             aria-expanded={panel.isKitsOpen}
             aria-controls={panel.isKitsOpen ? getSequenceBoxId(panel.deviceId) : undefined}
             onClick={(event) => toggleKitsFromKey(event, panel)}
