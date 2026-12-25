@@ -70,6 +70,7 @@ type MockValueFieldProps = {
     commitMode?: 'live' | 'release';
     ariaLabel?: string;
     ariaDescribedBy?: string;
+    className?: string;
 };
 
 // The accessible name is rendered onto the control itself. A name the view puts
@@ -86,12 +87,14 @@ vi.mock('#/components/daw/ValueField', () => ({
         commitMode,
         ariaLabel,
         ariaDescribedBy,
+        className,
     }: MockValueFieldProps) => (
         <input
             type="number"
             data-testid="tempo-input"
             aria-label={ariaLabel}
             aria-describedby={ariaDescribedBy}
+            className={className}
             value={value}
             readOnly={readOnly}
             min={min}
@@ -440,5 +443,30 @@ describe('TempoEditor', () => {
 
         fireEvent.click(screen.getByLabelText('Add tempo change'));
         expect(mockState.handleAddTempoChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('should reserve non-wrapping width and fixed row height across integer and fractional tempos', () => {
+        for (const tempo of [120, 98.09, 300.99, 999.99]) {
+            mockState.transport.tempo = tempo;
+            mockState.tempoField = {
+                ...mockState.tempoField,
+                tempo,
+                maxTempo: tempo > 300 ? 999 : 300,
+            };
+
+            const { unmount } = render(<TempoEditor />);
+            const tempoInput = screen.getByTestId('tempo-input');
+            const tempoWrapper = screen.getByTestId('transport-tempo-bpm');
+            const readoutWell = tempoWrapper.closest('.daw-readout-well');
+
+            expect(tempoInput).toHaveValue(tempo);
+            expect(tempoInput).toHaveClass('min-w-24', 'shrink-0');
+            expect(tempoInput).not.toHaveClass('w-16');
+            expect(tempoWrapper).toHaveClass('shrink-0');
+            expect(readoutWell).not.toBeNull();
+            expect(readoutWell).toHaveClass('h-8', 'shrink-0');
+
+            unmount();
+        }
     });
 });
