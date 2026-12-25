@@ -42,10 +42,7 @@ import { inFlightProjectLoads } from './inFlightProjectLoads';
 import { crdtFullSnapshotPersistence } from './persistCrdtFullSnapshot';
 import { persistDetachedCrdtRoot } from './persistDetachedCrdtRoot';
 import {
-    adoptEmptyPersistenceSnapshot,
-    adoptLoadedPersistenceSnapshot,
-    observeSupersededPersistenceCommitState,
-    restoreRollbackPersistenceContextState,
+    crdtPersistenceLoadStateReconciler,
     type LoadCrdtPersistenceOperationResult,
     type RollbackPersistenceContext,
 } from './reconcileCrdtPersistenceLoadState';
@@ -433,12 +430,21 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
         }
         if (result.snapshot) {
             if (!result.loaded && result.snapshot.bundle === null) {
-                adoptEmptyPersistenceSnapshot(persistenceState, result.snapshot, setCrdtPersistenceAuthority);
+                crdtPersistenceLoadStateReconciler.adoptEmptyPersistenceSnapshot(
+                    persistenceState,
+                    result.snapshot,
+                    setCrdtPersistenceAuthority
+                );
             } else {
-                adoptLoadedPersistenceSnapshot(persistenceState, result, result.snapshot, {
-                    adoptSnapshot: adoptPersistenceSnapshot,
-                    relabelLoadedRoot,
-                });
+                crdtPersistenceLoadStateReconciler.adoptLoadedPersistenceSnapshot(
+                    persistenceState,
+                    result,
+                    result.snapshot,
+                    {
+                        adoptSnapshot: adoptPersistenceSnapshot,
+                        relabelLoadedRoot,
+                    }
+                );
             }
         }
         return result.loaded;
@@ -623,7 +629,12 @@ function captureRollbackPersistenceContext(): RollbackPersistenceContext {
 
 /** Restore the pre-transition lineage context when a rollback reload fails or returns false. */
 function restoreRollbackPersistenceContext(context: RollbackPersistenceContext, expectedGeneration?: number): void {
-    restoreRollbackPersistenceContextState(persistenceState, context, expectedGeneration, revokePersistenceGeneration);
+    crdtPersistenceLoadStateReconciler.restoreRollbackPersistenceContextState(
+        persistenceState,
+        context,
+        expectedGeneration,
+        revokePersistenceGeneration
+    );
 }
 
 /** Whether this tab is saving its root to a detached branch instead of durable `root`. */
@@ -1106,7 +1117,7 @@ function flushPendingChunks(
 }
 
 function observeSupersededPersistenceCommit(result: SaveIncrementalsToIdbResult | SaveAllToIdbResult): void {
-    observeSupersededPersistenceCommitState(persistenceState, result);
+    crdtPersistenceLoadStateReconciler.observeSupersededPersistenceCommitState(persistenceState, result);
 }
 
 function getActiveDocIds(): DocId[] {

@@ -51,7 +51,7 @@ function canAdoptEmptyPersistenceSnapshot(
     return state.authority === null && authority.rootLineage === state.activeRootLineage;
 }
 
-export function adoptEmptyPersistenceSnapshot(
+function adoptEmptyPersistenceSnapshot(
     state: CrdtPersistenceQueueState,
     snapshot: CrdtPersistenceSnapshot,
     setAuthority: (authority: CrdtPersistenceAuthority) => void
@@ -69,7 +69,7 @@ export function adoptEmptyPersistenceSnapshot(
     }
 }
 
-export function adoptLoadedPersistenceSnapshot(
+function adoptLoadedPersistenceSnapshot(
     state: CrdtPersistenceQueueState,
     result: LoadCrdtPersistenceOperationResult,
     snapshot: CrdtPersistenceSnapshot,
@@ -136,7 +136,7 @@ function nextRootLineageForRollback(
     return null;
 }
 
-export function restoreRollbackPersistenceContextState(
+function restoreRollbackPersistenceContextState(
     state: CrdtPersistenceQueueState,
     context: RollbackPersistenceContext,
     expectedGeneration: number | undefined,
@@ -228,7 +228,7 @@ function observeSupersededPendingCommit(state: CrdtPersistenceQueueState, author
     observeSupersededRelabelCommit(state, authority);
 }
 
-export function observeSupersededPersistenceCommitState(
+function observeSupersededPersistenceCommitState(
     state: CrdtPersistenceQueueState,
     result: SaveIncrementalsToIdbResult | SaveAllToIdbResult
 ): void {
@@ -241,3 +241,10 @@ export function observeSupersededPersistenceCommitState(
     }
     observeSupersededPendingCommit(state, result.authority);
 }
+
+export const crdtPersistenceLoadStateReconciler = Object.freeze({
+    adoptEmptyPersistenceSnapshot,
+    adoptLoadedPersistenceSnapshot,
+    restoreRollbackPersistenceContextState,
+    observeSupersededPersistenceCommitState,
+});
