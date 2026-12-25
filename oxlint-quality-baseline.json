@@ -11412,11 +11412,8 @@
         }
     },
     "src/modules/Command/useCases/redo.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/Command/useCases/refreshVersionedCommandBatchForApproval.ts": {
@@ -11450,25 +11447,14 @@
             "count": 1
         }
     },
-    "src/modules/Command/useCases/revertActionGroupsAtomically.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Command/useCases/selectExecutableAppActionToolSchemasForPrompt.ts": {
         "eslint/complexity": {
             "count": 1
         }
     },
     "src/modules/Command/useCases/undo.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 4
         }
     },
     "src/modules/Command/useCases/undoRedo.ts": {
