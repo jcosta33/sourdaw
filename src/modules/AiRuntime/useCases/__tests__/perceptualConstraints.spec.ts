@@ -5971,3 +5971,61 @@ describe('both … and … subject lists (#8563)', () => {
         });
     });
 });
+
+describe('keep chains with trailing phrases (#8583)', () => {
+    const COMPARATIVE_REASON =
+        'It compares against another track or the mix, and a measured bound holds one scope only to its own figures.';
+
+    it.each([
+        ['keep the mix from getting wider and the drums from getting louder because the bass is punchier', NET_REASON],
+        ['keep the mix from getting wider and the drums from getting louder than the bass', COMPARATIVE_REASON],
+        ['stop the mix from getting wider and the drums from getting louder because the bass is punchier', NET_REASON],
+        ['prevent the mix from getting wider and the drums from getting louder than the bass', COMPARATIVE_REASON],
+    ])('keeps the valid opening move and reports the trailing phrase for "%s"', (prompt, reason) => {
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toMatchObject([
+            { constraintId: 'stereo-width-not-widened-v1', scope: { kind: 'mix' } },
+        ]);
+        expect(reading.unsupported).toEqual([{ constraintId: 'unsupported', clause: prompt, reason }]);
+    });
+
+    it.each([
+        'keep the vocal from getting harsher and the drums from getting louder until the chorus ends',
+        'keep the vocal from getting harsher and the drums from getting louder before the drop',
+        'keep the vocal from getting harsher and the drums from getting louder after the verse',
+        'keep the vocal from getting harsher and the drums from getting louder in the chorus',
+        'keep the vocal from getting harsher and the drums from getting louder by 3 dB',
+        'keep the vocal from getting harsher and the drums from getting louder over time',
+        'keep the vocal from getting harsher and the drums from getting louder as the bass gets wider',
+    ])('reports "%s" unsupported once with the full clause', (prompt) => {
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toEqual([]);
+        expect(reading.unsupported).toEqual([{ constraintId: 'unsupported', clause: prompt, reason: NET_REASON }]);
+    });
+
+    it('reads both measured moves when a keep chain continues across plus', () => {
+        const prompt =
+            'keep the vocal from getting harsher and the drums from getting louder plus the bass from getting wider';
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toMatchObject([
+            { constraintId: 'loudness-not-raised-v1', scope: { kind: 'tracks', trackIds: ['drums'] } },
+            { constraintId: 'stereo-width-not-widened-v1', scope: { kind: 'tracks', trackIds: ['bass'] } },
+        ]);
+        expect(reading.unsupported).toEqual([
+            {
+                constraintId: 'unsupported',
+                clause: prompt,
+                reason: 'No measurement the application takes shows that “harsher” holds.',
+            },
+        ]);
+    });
+
+    it('stops the unread move continuation before a following clause', () => {
+        const clause =
+            'keep the vocal from getting harsher and the drums from getting louder because the bass is punchier';
+        const prompt = `${clause} and brighten the vocal`;
+        const reading = readOnFixture(prompt);
+        expect(reading.constraints).toEqual([]);
+        expect(reading.unsupported).toEqual([{ constraintId: 'unsupported', clause, reason: NET_REASON }]);
+    });
+});
