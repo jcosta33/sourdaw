@@ -7,7 +7,6 @@ import {
     save,
     saveIncremental,
     saveSince,
-    loadIncremental,
     merge,
     change,
     getChanges,
@@ -46,7 +45,7 @@ import { admitBoundedNativeSequence } from './admitBoundedNativeSequence';
 import { adoptProspectiveMutationChanges } from './adoptProspectiveMutationChanges';
 import { assertCompleteCanonicalChange } from './assertCompleteCanonicalChange';
 import { capturePersistenceIncrementals } from './capturePersistenceIncrementals';
-import { compareIncrementalKeys } from './crdtPersistence/compareIncrementalKeys';
+import { parseCrdtBundleSync } from './parseCrdtBundleSync';
 import { requestProspectiveMutation } from './prospectiveMutationWorkerClient';
 import { retainsActiveFrontier } from './retainsActiveFrontier';
 
@@ -85,6 +84,7 @@ export type DecodedBundle = {
     rootId: DocId;
     /** True when the CRDT worker produced these documents and kept them as its replica. */
     decodedByWorker: boolean;
+    unreadableDocIds?: readonly DocId[];
 };
 
 type MergeBundleOptions = {
@@ -121,7 +121,7 @@ function retainsActiveHistory(previous: Doc<unknown>, replacement: Doc<unknown>)
 // and collaboration patch ingestion.
 
 type WorkerResponse =
-    | { id: number; type: 'loaded'; compacted: [string, Uint8Array][]; rootId: string }
+    | { id: number; type: 'loaded'; compacted: [string, Uint8Array][]; rootId: string; unreadableDocIds?: string[] }
     | { id: number; type: 'merged'; compacted: [string, Uint8Array][]; mergedDocIds: string[]; newDocIds: string[] }
     | { id: number; type: 'compacted'; bundle: [string, Uint8Array][] }
     | { id: number; type: 'compactStale'; reason: string }
@@ -1387,7 +1387,10 @@ class AutomergeRepository {
     }
 
     /** Synchronously install a previously decoded bundle as repository state. */
-    installPrepared(decoded: DecodedBundle, onInstalled?: (headsByDoc: Map<DocId, Heads>) => void): void {
+    installPrepared(
+        decoded: DecodedBundle,
+        onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void
+    ): void {
         if (!decoded.documents.has(DOC_PREFIX_ROOT)) {
             throw createMissingRootError();
         }
@@ -1402,7 +1405,10 @@ class AutomergeRepository {
         }
         this.markDocumentIdentityMutation();
         if (onInstalled) {
-            onInstalled(new Map(Array.from(decoded.documents, ([id, document]) => [id, getHeads(document)])));
+            onInstalled(
+                new Map(Array.from(decoded.documents, ([id, document]) => [id, getHeads(document)])),
+                decoded.unreadableDocIds
+            );
         }
         this.notifyRootInstallation();
         this.notifyListeners();
@@ -1413,10 +1419,12 @@ class AutomergeRepository {
         bundle,
         shouldCommit,
         onInstalled,
+        allowUnreadableNonRoot,
     }: {
         bundle: DocumentBundle;
         shouldCommit?: () => boolean;
-        onInstalled?: (headsByDoc: Map<DocId, Heads>) => void;
+        onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void;
+        allowUnreadableNonRoot?: boolean;
     }): Promise<boolean> {
         if (bundle.size === 0) {
             return false;
@@ -1425,7 +1433,7 @@ class AutomergeRepository {
         const initialDocumentIdentityEpoch = this.documentIdentityEpoch;
         let decoded: DecodedBundle;
         try {
-            decoded = await this.decodeAll(bundle, { retainShadow: true });
+            decoded = await this.decodeAll(bundle, { retainShadow: true, allowUnreadableNonRoot });
         } catch (error) {
             if (shouldCommit?.() === false) {
                 return false;
@@ -1459,11 +1467,12 @@ class AutomergeRepository {
      */
     private async decodeAll(
         bundle: DocumentBundle,
-        { retainShadow }: { retainShadow: boolean }
+        { retainShadow, allowUnreadableNonRoot }: { retainShadow: boolean; allowUnreadableNonRoot?: boolean }
     ): Promise<DecodedBundle> {
         let compacted: [string, Uint8Array][];
         let rootId: string;
         let documents: Map<DocId, Doc<AnyDoc>>;
+        let unreadableDocIds: readonly DocId[] | undefined;
         let decodedByWorker = false;
 
         if (retainShadow) {
@@ -1477,12 +1486,14 @@ class AutomergeRepository {
                 type: 'loadBundle',
                 bundle: Array.from(bundle.entries()),
                 retainShadow,
+                allowUnreadableNonRoot,
             });
             if (response.type !== 'loaded') {
                 throw new Error('Unexpected worker response type');
             }
             compacted = response.compacted;
             rootId = response.rootId;
+            unreadableDocIds = response.unreadableDocIds;
             documents = new Map<DocId, Doc<AnyDoc>>();
             for (const [id, bytes] of compacted) {
                 documents.set(id, load<AnyDoc>(bytes));
@@ -1491,61 +1502,15 @@ class AutomergeRepository {
         } catch (error) {
             // Worker unavailable — fall back to synchronous parsing on main thread.
             logger.warn('[AutomergeRepository] CRDT worker failed, falling back to synchronous load:', error);
-            const parsed = this._parseAllSync(bundle);
+            const parsed = parseCrdtBundleSync(bundle, { allowUnreadableNonRoot });
             documents = parsed.documents;
             rootId = parsed.rootId;
+            unreadableDocIds = parsed.unreadableDocIds;
         }
 
-        return { documents, rootId, decodedByWorker };
-    }
-
-    /** Parse fallback for loadAll when the worker is unavailable. */
-    private _parseAllSync(bundle: DocumentBundle): {
-        documents: Map<DocId, Doc<AnyDoc>>;
-        rootId: DocId;
-    } {
-        const baseDocs = new Map<DocId, Uint8Array>();
-        const incrementals: Array<{ id: DocId; bytes: Uint8Array }> = [];
-        const documents = new Map<DocId, Doc<AnyDoc>>();
-        let rootId: DocId = DOC_PREFIX_ROOT;
-
-        for (const [key, bytes] of bundle) {
-            if (key.includes(':incremental:')) {
-                incrementals.push({ id: key, bytes });
-            } else {
-                baseDocs.set(key, bytes);
-            }
-        }
-
-        for (const [id, bytes] of baseDocs) {
-            documents.set(id, load<AnyDoc>(bytes));
-            // Match the root id exactly. `startsWith` also matched sibling ids
-            // like `root-2`/`rootBackup`, so with several matches the
-            // last-iterated one won and root assignment depended on Map
-            // iteration order.
-            if (id === DOC_PREFIX_ROOT) {
-                rootId = id;
-            }
-        }
-
-        incrementals.sort((alpha, b) => compareIncrementalKeys(alpha.id, b.id));
-
-        for (const { id: key, bytes } of incrementals) {
-            const docId = key.substring(0, key.indexOf(':incremental:'));
-            const doc = documents.get(docId);
-            if (!doc) {
-                throw new Error(
-                    `[AutomergeRepository] Incremental chunk ${key} references missing base document ${docId}`
-                );
-            }
-            documents.set(docId, loadIncremental(doc, bytes));
-        }
-
-        for (const [id, doc] of documents) {
-            documents.set(id, load(save(doc)));
-        }
-
-        return { documents, rootId };
+        return unreadableDocIds && unreadableDocIds.length > 0
+            ? { documents, rootId, decodedByWorker, unreadableDocIds }
+            : { documents, rootId, decodedByWorker };
     }
 
     /**

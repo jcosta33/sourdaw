@@ -42,11 +42,16 @@ import { inFlightProjectLoads } from './inFlightProjectLoads';
 import { crdtFullSnapshotPersistence } from './persistCrdtFullSnapshot';
 import { persistDetachedCrdtRoot } from './persistDetachedCrdtRoot';
 import {
+    reconcileConflictUnreadableRecords,
+    type ConflictSnapshotWithUnreadable,
+} from './reconcileConflictUnreadableRecords';
+import {
     crdtPersistenceLoadStateReconciler,
     type LoadCrdtPersistenceOperationResult,
     type RollbackPersistenceContext,
 } from './reconcileCrdtPersistenceLoadState';
 import { sessionUndoWitnessStampPort } from './sessionUndoWitnessStampPort';
+import { unreadableQueueState } from './unreadableQueueState';
 import { whenProjectLoadsSettled } from './whenProjectLoadsSettled';
 
 export type { RollbackPersistenceContext };
@@ -65,6 +70,9 @@ function createInitialPersistenceQueueState(): CrdtPersistenceQueueState {
         pendingFullSnapshot: null,
         exportFrontiers: new Map(),
         persistedBaseDocIds: new Set<DocId>([DOC_PREFIX_ROOT]),
+        preservedUnreadableRecords: new Map(),
+        unreadableStoredDocuments: [],
+        persistedPreservedRecordKeys: new Set(),
         authority: null,
         activeRootLineage: DEFAULT_CRDT_ROOT_LINEAGE,
         nextRootLineage: null,
@@ -100,6 +108,7 @@ if (persistenceState.version !== CRDT_PERSISTENCE_QUEUE_STATE_VERSION) {
     persistenceState.pendingFullSnapshot = null;
     persistenceState.exportFrontiers = new Map();
     persistenceState.persistedBaseDocIds = new Set<DocId>([DOC_PREFIX_ROOT]);
+    unreadableQueueState.reset(persistenceState);
     persistenceState.authority = null;
     persistenceState.activeRootLineage = DEFAULT_CRDT_ROOT_LINEAGE;
     persistenceState.nextRootLineage = null;
@@ -141,6 +150,7 @@ if (!Reflect.has(persistenceState, 'pendingRelabelFrom')) {
 if (!Reflect.has(persistenceState, 'detachedTarget')) {
     persistenceState.detachedTarget = null;
 }
+unreadableQueueState.ensureInitialized(persistenceState);
 
 type RootLineageTransitionOperation = {
     type: 'root-lineage-transition';
@@ -531,6 +541,7 @@ function currentPersistenceReplacement(): number {
 function beginPersistenceGeneration(): number {
     const generation = revokePersistenceGeneration();
     persistenceState.persistedBaseDocIds.clear();
+    unreadableQueueState.reset(persistenceState, true);
     persistenceState.authority = null;
     persistenceState.activeRootLineage = DEFAULT_CRDT_ROOT_LINEAGE;
     persistenceState.nextRootLineage = null;
@@ -592,12 +603,17 @@ function beginRootLineageTransition({ from, to }: RootLineageTransitionOperation
 function adoptPersistenceSnapshot(snapshot: CrdtPersistenceSnapshot): void {
     setCrdtPersistenceAuthority(snapshot.authority);
     persistenceState.persistedBaseDocIds.clear();
+    unreadableQueueState.adoptFromSnapshot(persistenceState, snapshot);
     if (!snapshot.bundle) {
         return;
     }
     for (const id of getDurableDocumentIds(snapshot.bundle)) {
         persistenceState.persistedBaseDocIds.add(id);
     }
+}
+
+function dropPreservedUnreadableDocument(docId: DocId): boolean {
+    return unreadableQueueState.dropDoc(persistenceState, docId);
 }
 
 /** When the load could not store the root's lineage, leave it pending for the next compaction. */
@@ -741,13 +757,23 @@ async function reconcileMigrationPersistenceSnapshot(generation: number): Promis
 
     const durableBundle = getMigrationDurableBundle(snapshot);
     if (durableBundle) {
-        const membershipConflict = getPersistenceMembershipConflict(getActiveDocIds(), durableBundle);
+        const readableBundle = reconcileConflictUnreadableRecords({
+            state: persistenceState,
+            localDocumentIds: getActiveDocIds(),
+            conflict: {
+                authority: durableAuthority,
+                bundle: durableBundle,
+                unreadableRecords: snapshot?.unreadableRecords,
+                unreadableDocuments: snapshot?.unreadableDocuments,
+            },
+        });
+        const membershipConflict = getPersistenceMembershipConflict(getActiveDocIds(), readableBundle);
         if (membershipConflict) {
             persistenceState.migrationMembershipConflict = membershipConflict;
             throw membershipConflict;
         }
-        if (durableBundle.size > 0) {
-            await automergeRepository.mergeBundle(durableBundle, {
+        if (readableBundle.size > 0) {
+            await automergeRepository.mergeBundle(readableBundle, {
                 shouldCommit: () => shouldCommitMigrationReconciliation(generation),
             });
             if (!shouldCommitMigrationReconciliation(generation)) {
@@ -1033,7 +1059,7 @@ function checkConflictDetachedOrMerge({
     allowDetached,
 }: {
     expectedAuthority: CrdtPersistenceAuthority;
-    conflict: { authority: CrdtPersistenceAuthority; bundle: DocumentBundle };
+    conflict: ConflictSnapshotWithUnreadable;
     allowDetached: boolean;
 }): FlushOutcome | null {
     assertSamePersistenceEpoch(expectedAuthority, conflict.authority);
@@ -1125,11 +1151,13 @@ function getActiveDocIds(): DocId[] {
 }
 
 function hasPersistedDocumentShapeChanged(activeDocIds: DocId[]): boolean {
-    if (activeDocIds.length !== persistenceState.persistedBaseDocIds.size) {
+    if (
+        activeDocIds.length !== persistenceState.persistedBaseDocIds.size ||
+        activeDocIds.some((id) => !persistenceState.persistedBaseDocIds.has(id))
+    ) {
         return true;
     }
-
-    return activeDocIds.some((id) => !persistenceState.persistedBaseDocIds.has(id));
+    return unreadableQueueState.hasKeyDrift(persistenceState);
 }
 
 export const crdtPersistenceQueueCoordinator = Object.freeze({
@@ -1146,4 +1174,5 @@ export const crdtPersistenceQueueCoordinator = Object.freeze({
     restoreRollbackPersistenceContext,
     hasPendingRootLineage,
     isDetachedFromDurableRoot,
+    dropPreservedUnreadableDocument,
 });

@@ -1,6 +1,8 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchStore } from '../../../stores/branchStore';
+import { unreadableStoredDocumentsStore } from '../../../stores/unreadableStoredDocumentsStore';
 import { BranchManagerDialog } from '../BranchManagerDialog';
 
 const mocks = vi.hoisted(() => ({
@@ -46,7 +48,15 @@ const branchState = {
 describe('BranchManagerDialog', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.useStore.mockReturnValue(branchState);
+        mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+            if (store === branchStore) {
+                return branchState;
+            }
+            if (store === unreadableStoredDocumentsStore) {
+                return [];
+            }
+            return fallback;
+        });
         mocks.deleteBranch.mockReset();
         mocks.switchBranch.mockReset().mockResolvedValue(undefined);
         mocks.mergeBranch.mockReset().mockResolvedValue(undefined);
@@ -217,6 +227,32 @@ describe('BranchManagerDialog', () => {
             fireEvent.click(screen.getByRole('button', { name: 'Delete branch Feature X' }));
 
             expect(screen.queryByRole('alert')).toBeNull();
+        });
+    });
+
+    describe('unreadable stored branches', () => {
+        it('marks an unreadable inactive branch, disables Switch and Merge, keeps Delete enabled, and shows status', () => {
+            mocks.useStore.mockImplementation((store: unknown, fallback: unknown) => {
+                if (store === branchStore) {
+                    return branchState;
+                }
+                if (store === unreadableStoredDocumentsStore) {
+                    return [
+                        { docId: 'branch_feat', keys: ['branch_feat'], reason: 'corrupt-document' },
+                        { docId: 'branch_ghost', keys: ['branch_ghost'], reason: 'orphan-incremental' },
+                    ];
+                }
+                return fallback;
+            });
+
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            expect(screen.getByRole('status').textContent).toContain('left untouched in storage until deleted');
+            expect(screen.getByRole('status').textContent).toContain('1 unlisted');
+            expect(screen.getByText('Unreadable')).toBeTruthy();
+            expect(screen.getByRole('button', { name: 'Switch to branch Feature X' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Merge branch Feature X into current branch' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Delete branch Feature X' })).not.toBeDisabled();
         });
     });
 });

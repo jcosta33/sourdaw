@@ -11,6 +11,7 @@ import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord, type BranchStoreState } from '../../stores/branchStore';
 import { captureActiveBranchReference } from '../captureActiveBranchReference';
+import { isUnreadableStoredDocument } from '../isUnreadableStoredDocument';
 import { whenProjectLoadsSettled } from '../whenProjectLoadsSettled';
 
 import { branchSwitchTransport } from './branchSwitchTransport';
@@ -95,6 +96,9 @@ function planBranchSwitch(branchId: string): BranchSwitchPlan | null {
     }
     if (branch.rootDocId === DOC_PREFIX_ROOT) {
         throw createBranchError(`Branch has no independent backing document: ${branchId}`);
+    }
+    if (isUnreadableStoredDocument(branch.rootDocId)) {
+        throw createBranchError(`Branch "${branch.name}" could not be read from storage and cannot be opened.`);
     }
 
     const activeBranch = state.branches.find(({ branchId: candidateId }) => candidateId === state.activeBranchId);

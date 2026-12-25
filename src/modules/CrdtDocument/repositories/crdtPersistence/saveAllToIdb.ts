@@ -1,18 +1,21 @@
-import { type DocumentBundle } from '../../models/CrdtDocumentTypes';
+import { DOC_PREFIX_ROOT, type DocumentBundle } from '../../models/CrdtDocumentTypes';
+import { getPersistedBaseDocId, type UnreadableStoredDocument } from '../../models/UnreadableStoredDocument';
 
 import { advancePersistenceAuthority } from './advancePersistenceAuthority';
 import { arePersistenceAuthoritiesEqual } from './arePersistenceAuthoritiesEqual';
 import { bindTransactionAbortSignal } from './bindTransactionAbortSignal';
 import { decodePersistenceAuthority } from './decodePersistenceAuthority';
-import { decodePersistenceBundle } from './decodePersistenceBundle';
+import { decodePersistenceRecords } from './decodePersistenceRecords';
 import { encodePersistenceAuthority } from './encodePersistenceAuthority';
 import { STORE_NAME, openDatabase } from './helpers';
 import { PERSISTENCE_AUTHORITY_KEY, type CrdtPersistenceAuthority } from './persistenceAuthorityModel';
+import { toPersistenceBytes } from './toPersistenceBytes';
 
 export type SaveAllToIdbOptions = {
     expectedAuthority?: CrdtPersistenceAuthority;
     nextEpoch?: string;
     nextRootLineage?: string;
+    preservedRecords?: ReadonlyMap<string, unknown>;
     signal?: AbortSignal;
 };
 
@@ -25,6 +28,8 @@ export type SaveAllToIdbResult =
           status: 'conflict';
           authority: CrdtPersistenceAuthority;
           bundle: DocumentBundle;
+          unreadableRecords?: ReadonlyMap<string, unknown>;
+          unreadableDocuments?: readonly UnreadableStoredDocument[];
       };
 
 /**
@@ -65,14 +70,30 @@ export async function saveAllToIdb(
                 return;
             }
 
+            const nextEpoch = options.nextEpoch ?? current.epoch;
+            const isProjectReplacement = nextEpoch !== current.epoch;
             const nextAuthority = advancePersistenceAuthority(
                 current,
-                options.nextEpoch ?? current.epoch,
+                nextEpoch,
                 options.nextRootLineage ?? current.rootLineage
             );
             store.clear();
+            const writtenBaseDocIds = new Set<string>();
             for (const [id, bytes] of bundle) {
                 store.put(new Uint8Array(bytes), id);
+                writtenBaseDocIds.add(getPersistedBaseDocId(id));
+            }
+            if (!isProjectReplacement && options.preservedRecords) {
+                for (const [key, value] of options.preservedRecords) {
+                    if (key === PERSISTENCE_AUTHORITY_KEY) {
+                        continue;
+                    }
+                    const baseDocId = getPersistedBaseDocId(key);
+                    if (baseDocId === DOC_PREFIX_ROOT || writtenBaseDocIds.has(baseDocId)) {
+                        continue;
+                    }
+                    store.put(toPersistenceBytes(value) ?? value, key);
+                }
             }
             store.put(encodePersistenceAuthority(nextAuthority), PERSISTENCE_AUTHORITY_KEY);
             transactionResult = {
@@ -85,10 +106,19 @@ export async function saveAllToIdb(
             detachAbortSignal?.();
             try {
                 if (transactionResult?.status === 'conflict' && conflictKeysRequest && conflictValuesRequest) {
-                    transactionResult = {
-                        ...transactionResult,
-                        bundle: decodePersistenceBundle(conflictKeysRequest.result, conflictValuesRequest.result),
-                    };
+                    const decoded = decodePersistenceRecords(conflictKeysRequest.result, conflictValuesRequest.result);
+                    transactionResult =
+                        decoded.unreadableRecords.size > 0
+                            ? {
+                                  ...transactionResult,
+                                  bundle: decoded.bundle,
+                                  unreadableRecords: decoded.unreadableRecords,
+                                  unreadableDocuments: decoded.unreadableDocuments,
+                              }
+                            : {
+                                  ...transactionResult,
+                                  bundle: decoded.bundle,
+                              };
                 }
                 if (!transactionResult) {
                     reject(new Error('IDB transaction completed without a persistence result'));

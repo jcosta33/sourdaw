@@ -1,47 +1,36 @@
-import { clone as cloneDoc, getHeads, merge as mergeDocs, type Doc } from '@automerge/automerge';
-
 import { logger } from '#/infra/logger/appLogger';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { DOC_PREFIX_ROOT, type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
 import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
-import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
 import { saveAllToIdb, type SaveAllToIdbResult } from '../repositories/crdtPersistence/saveAllToIdb';
 import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePersistedActionHistoryBundle';
-import { branchStore } from '../stores/branchStore';
 
 import { runInBranchTransitionLock } from './crdtBranching/runInBranchTransitionLock';
 import { type AdoptInstalledSnapshotInput } from './crdtPersistenceQueueCoordinator';
-import { haveSameHeads } from './haveSameHeads';
+import { mergeUnreadableStoredData } from './mergeUnreadableStoredData';
+import { notifyUnreadableStoredBranches } from './notifyUnreadableStoredBranches';
 import { applyLoadedRootOwner } from './reconcileLoadedRootBranch/applyLoadedRootOwner';
 import { decideLoadedRootOwner } from './reconcileLoadedRootBranch/decideLoadedRootOwner';
 import { isRootOwnerDisputed } from './reconcileLoadedRootBranch/isRootOwnerDisputed';
 import { storeLoadedRootList } from './reconcileLoadedRootBranch/storeLoadedRootList';
+import {
+    getEffectiveRollbackRootOwnerId,
+    reconcileRollbackLocalRoot,
+    toStoredProjectFromSnapshot,
+    type OwnedProject,
+    type RollbackLocalRoot,
+} from './reconcileRollbackLocalRoot';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
-import { saveDetachedBranchRoot, type DetachedRootTarget } from './saveDetachedBranchRoot';
+import { storedProjectSnapshot, type StoredProject } from './storedProjectSnapshot';
 import { trackProjectLoad } from './trackProjectLoad';
 import { whenBranchStateSettled } from './whenBranchStateSettled';
 
 const MAX_SANITIZATION_ATTEMPTS = 3;
 const MAX_ROOT_OWNER_ATTEMPTS = MAX_SANITIZATION_ATTEMPTS;
 
-type StoredProject = { bundle: DocumentBundle; authority: CrdtPersistenceAuthority };
-
 type InstalledProject = StoredProject & { headsByDoc: Map<string, string[]> | undefined };
-
-/** `ownerId` is `null` when the list already agreed with the stored lineage. */
-type OwnedProject = InstalledProject & { ownerId: string | null; storedLineageBeforeReconcile: string };
-
-type RollbackLocalRoot = {
-    branchId: string;
-    branchName?: string;
-    doc: Doc<unknown>;
-    pendingRelabelFrom?: string | null;
-    existingDetachedTarget?: DetachedRootTarget | null;
-};
 
 /** What to install next: the first read, or the one after another writer won. `null` ends the load. */
 type ReadProject = (conflicted: StoredProject | null) => Promise<InstalledProject | null>;
@@ -50,10 +39,18 @@ type AdoptInstalledSnapshot = (input: AdoptInstalledSnapshotInput) => void;
 
 /** `null` when the load lost the right to commit. */
 async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boolean): Promise<StoredProject | null> {
-    let { bundle, authority } = stored;
+    let { bundle, authority, unreadableRecords, unreadableDocuments } = stored;
     for (let attempt = 0; attempt < MAX_SANITIZATION_ATTEMPTS; attempt++) {
         const sanitized = sanitizePersistedActionHistoryBundle({ bundle });
         bundle = sanitized.bundle;
+        if (sanitized.unreadableRecords.size > 0) {
+            const merged = mergeUnreadableStoredData(
+                { unreadableRecords, unreadableDocuments },
+                { unreadableRecords: sanitized.unreadableRecords, unreadableDocuments: sanitized.unreadableDocuments }
+            );
+            unreadableRecords = merged.unreadableRecords;
+            unreadableDocuments = merged.unreadableDocuments;
+        }
         if (!sanitized.changed) {
             break;
         }
@@ -61,7 +58,10 @@ async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boo
             return null;
         }
 
-        const persisted = await saveAllToIdb(bundle, { expectedAuthority: authority });
+        const persisted = await saveAllToIdb(bundle, {
+            expectedAuthority: authority,
+            ...storedProjectSnapshot.preservedRecordsOption(unreadableRecords),
+        });
         if (persisted.status === 'committed') {
             authority = persisted.authority;
             break;
@@ -69,10 +69,13 @@ async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boo
         if (attempt === MAX_SANITIZATION_ATTEMPTS - 1) {
             throw new Error('[loadCrdtProject] Persisted project kept changing during action-history sanitation');
         }
-        bundle = persisted.bundle;
-        authority = persisted.authority;
+        const conflicted = storedProjectSnapshot.fromSnapshot(persisted);
+        bundle = conflicted.bundle;
+        authority = conflicted.authority;
+        unreadableRecords = conflicted.unreadableRecords;
+        unreadableDocuments = conflicted.unreadableDocuments;
     }
-    return { bundle, authority };
+    return { bundle, authority, unreadableRecords, unreadableDocuments };
 }
 
 /** `null` when the load lost the right to commit. */
@@ -86,14 +89,17 @@ async function installStoredProject(
         return null;
     }
 
-    const installed: { headsByDoc?: Map<string, string[]> } = {};
+    const installed: { headsByDoc?: Map<string, string[]>; final: StoredProject } = { final: active };
     const committed = await automergeRepository.loadAll({
         bundle: active.bundle,
+        allowUnreadableNonRoot: true,
         shouldCommit: canCommit,
-        onInstalled: (headsByDoc) => {
+        onInstalled: (headsByDoc, workerUnreadableDocIds) => {
             installed.headsByDoc = headsByDoc;
+            const isolated = storedProjectSnapshot.isolateDocIdsFromBundle(active, workerUnreadableDocIds ?? []);
+            installed.final = { authority: active.authority, ...isolated };
             adoptInstalledSnapshot({
-                snapshot: { authority: active.authority, bundle: active.bundle },
+                snapshot: storedProjectSnapshot.buildSnapshot(installed.final),
                 durableHeadsByDoc: headsByDoc,
             });
             resetActionReplayAuthority();
@@ -102,17 +108,11 @@ async function installStoredProject(
     if (!committed || !canCommit()) {
         return null;
     }
-    // The active branch is only meaningful once the boot recovery has decided who
-    // owns the branch list. Read before it, the loaded root can be attributed to
-    // a branch an abandoned collaboration session projected.
     await whenBranchStateSettled();
-    return { ...active, headsByDoc: installed.headsByDoc };
+    return { ...installed.final, headsByDoc: installed.headsByDoc };
 }
 
-/**
- * Store the root's owner as its lineage. `null` when storage rejected the write:
- * the project still opens, and the queue keeps the lineage pending.
- */
+/** Store the root's owner as its lineage. `null` when storage rejected the write. */
 async function storeRootOwner(
     stored: StoredProject,
     ownerId: string,
@@ -122,9 +122,12 @@ async function storeRootOwner(
         const saved = await saveAllToIdb(stored.bundle, {
             expectedAuthority: stored.authority,
             nextRootLineage: ownerId,
+            ...storedProjectSnapshot.preservedRecordsOption(stored.unreadableRecords),
         });
         if (saved.status === 'committed') {
-            adoptInstalledSnapshot({ snapshot: { authority: saved.authority, bundle: stored.bundle } });
+            adoptInstalledSnapshot({
+                snapshot: storedProjectSnapshot.buildSnapshot({ ...stored, authority: saved.authority }),
+            });
         }
         return saved;
     } catch (error) {
@@ -159,7 +162,7 @@ async function resolveRootOwner(
                 return null;
             }
             if (saved?.status === 'conflict') {
-                conflicted = { bundle: saved.bundle, authority: saved.authority };
+                conflicted = storedProjectSnapshot.fromSnapshot(saved);
                 continue;
             }
             authority = saved?.authority ?? authority;
@@ -194,15 +197,15 @@ async function resolveRootOwner(
 function readSettledProject(canCommit: () => boolean, adoptInstalledSnapshot: AdoptInstalledSnapshot): ReadProject {
     return async () => {
         const snapshot = await loadPersistenceSnapshotFromIdb();
-        if (!snapshot?.bundle || !canCommit()) {
+        if (!canCommit()) {
+            return null;
+        }
+        const stored = toStoredProjectFromSnapshot(snapshot);
+        if (!stored) {
             return null;
         }
         branchStateAuthority.hydrateFromDurableState();
-        return installStoredProject(
-            { bundle: snapshot.bundle, authority: snapshot.authority },
-            canCommit,
-            adoptInstalledSnapshot
-        );
+        return installStoredProject(stored, canCommit, adoptInstalledSnapshot);
     };
 }
 
@@ -248,259 +251,6 @@ function resolveInstalledOwner(
     );
 }
 
-function hasChangesMissingFromDoc(localDoc: Doc<unknown>, durableDoc: Doc<unknown> | undefined): boolean {
-    if (!durableDoc) {
-        return true;
-    }
-    const durableHeads = getHeads(durableDoc).map(String);
-    const mergedDoc = mergeDocs(cloneDoc(durableDoc), cloneDoc(localDoc));
-    const mergedHeads = getHeads(mergedDoc).map(String);
-    return !haveSameHeads(durableHeads, mergedHeads);
-}
-
-function getEffectiveRollbackRootOwnerId(
-    installedLineage: string,
-    rollbackRootOwnerId: string | undefined,
-    rollbackLocalRoot: RollbackLocalRoot | undefined
-): string | undefined {
-    if (rollbackRootOwnerId !== undefined) {
-        return rollbackRootOwnerId;
-    }
-    if (!rollbackLocalRoot?.pendingRelabelFrom) {
-        return undefined;
-    }
-    if (installedLineage !== rollbackLocalRoot.pendingRelabelFrom) {
-        return undefined;
-    }
-    if (branchStore.value?.activeBranchId !== rollbackLocalRoot.branchId) {
-        return undefined;
-    }
-    const storedState = branchStateAuthority.readStoredState();
-    if (storedState?.branches.some((branch) => branch.branchId === rollbackLocalRoot.branchId)) {
-        return undefined;
-    }
-    return rollbackLocalRoot.branchId;
-}
-
-function buildDetachedFallbackTarget({
-    rollbackLocalRoot,
-    resolvedTarget,
-    durableLineage,
-}: {
-    rollbackLocalRoot: RollbackLocalRoot;
-    resolvedTarget: DetachedRootTarget | null;
-    durableLineage: string;
-}): DetachedRootTarget {
-    const reused = resolvedTarget ?? rollbackLocalRoot.existingDetachedTarget ?? null;
-    if (reused) {
-        return { ...reused, notifiedDurableLineage: durableLineage };
-    }
-    const storedState = branchStateAuthority.readStoredState();
-    const existing = storedState?.branches.find((branch) => branch.branchId === rollbackLocalRoot.branchId);
-    if (existing && existing.rootDocId !== DOC_PREFIX_ROOT) {
-        return {
-            branchId: existing.branchId,
-            docId: existing.rootDocId,
-            branchName: existing.name,
-            needsListRegistration: false,
-            wasCreated: false,
-            notifiedDurableLineage: durableLineage,
-        };
-    }
-    const fallbackBranchId = existing?.rootDocId === DOC_PREFIX_ROOT ? crypto.randomUUID() : rollbackLocalRoot.branchId;
-    return {
-        branchId: fallbackBranchId,
-        docId: `branch_${fallbackBranchId}`,
-        branchName: rollbackLocalRoot.branchName ? `${rollbackLocalRoot.branchName} (recovered)` : 'Recovered branch',
-        needsListRegistration: true,
-        wasCreated: true,
-        notifiedDurableLineage: durableLineage,
-    };
-}
-
-type RollbackReconcileOutcome = { owned: OwnedProject; detachedRecovery?: DetachedRootTarget } | null;
-
-function mergeRollbackIntoOutgoingRoot(
-    owned: OwnedProject,
-    rollbackLocalRoot: RollbackLocalRoot
-): RollbackReconcileOutcome {
-    const loadedRoot = automergeRepository.getDoc(DOC_PREFIX_ROOT);
-    if (loadedRoot) {
-        const loadedHeads = getHeads(loadedRoot).map(String);
-        const merged = mergeDocs(cloneDoc(loadedRoot), cloneDoc(rollbackLocalRoot.doc));
-        if (!haveSameHeads(loadedHeads, getHeads(merged).map(String))) {
-            automergeRepository.replaceRootContentPreservingIdentity(merged);
-        }
-    }
-    return { owned };
-}
-
-function hasMissingRollbackChanges(rollbackLocalRoot: RollbackLocalRoot): boolean {
-    const storedState = branchStateAuthority.readStoredState();
-    const existingBranch = storedState?.branches.find((branch) => branch.branchId === rollbackLocalRoot.branchId);
-    const outgoingBackingDocId =
-        existingBranch && existingBranch.rootDocId !== DOC_PREFIX_ROOT
-            ? existingBranch.rootDocId
-            : `branch_${rollbackLocalRoot.branchId}`;
-    const missingFromRoot = hasChangesMissingFromDoc(
-        rollbackLocalRoot.doc,
-        automergeRepository.getDoc(DOC_PREFIX_ROOT)
-    );
-    const missingFromBacking = hasChangesMissingFromDoc(
-        rollbackLocalRoot.doc,
-        automergeRepository.getDoc(outgoingBackingDocId)
-    );
-    return missingFromRoot && missingFromBacking;
-}
-
-async function applySavedRollbackResult({
-    owned,
-    rollbackLocalRoot,
-    saved,
-    canCommit,
-    adoptInstalledSnapshot,
-}: {
-    owned: OwnedProject;
-    rollbackLocalRoot: RollbackLocalRoot;
-    saved: Extract<Awaited<ReturnType<typeof saveDetachedBranchRoot>>, { status: 'reunited' | 'saved' }>;
-    canCommit: () => boolean;
-    adoptInstalledSnapshot: AdoptInstalledSnapshot;
-}): Promise<RollbackReconcileOutcome> {
-    let updatedHeads: Map<string, string[]> | undefined;
-    const reloaded = await automergeRepository.loadAll({
-        bundle: saved.bundle,
-        shouldCommit: canCommit,
-        onInstalled: (heads) => {
-            updatedHeads = heads;
-            adoptInstalledSnapshot({
-                snapshot: { authority: saved.authority, bundle: saved.bundle },
-                durableHeadsByDoc: heads,
-            });
-        },
-    });
-    if (!reloaded || !canCommit()) {
-        return null;
-    }
-
-    if (saved.status === 'reunited') {
-        branchStateAuthority.hydrateFromDurableState();
-        return {
-            owned: {
-                ...owned,
-                authority: saved.authority,
-                bundle: saved.bundle,
-                headsByDoc: updatedHeads ?? owned.headsByDoc,
-                ownerId: null,
-            },
-        };
-    }
-
-    const lineageMoved = saved.authority.rootLineage !== owned.authority.rootLineage;
-    if (saved.target.wasCreated || lineageMoved) {
-        branchStateAuthority.hydrateFromDurableState();
-    }
-    const sourceName = rollbackLocalRoot.branchName ?? rollbackLocalRoot.branchId;
-    notifyUser(
-        `Another tab changed the active branch. Your unsaved edits from "${sourceName}" were saved to "${saved.target.branchName}".`,
-        'warning'
-    );
-    return {
-        owned: {
-            ...owned,
-            authority: saved.authority,
-            bundle: saved.bundle,
-            headsByDoc: updatedHeads ?? owned.headsByDoc,
-            ownerId: lineageMoved ? null : owned.ownerId,
-        },
-    };
-}
-
-function fallbackRollbackToDetachedMemory({
-    owned,
-    rollbackLocalRoot,
-    resolvedTarget,
-    fallbackError,
-}: {
-    owned: OwnedProject;
-    rollbackLocalRoot: RollbackLocalRoot;
-    resolvedTarget: DetachedRootTarget | null;
-    fallbackError: unknown;
-}): RollbackReconcileOutcome {
-    const detachedRecovery = buildDetachedFallbackTarget({
-        rollbackLocalRoot,
-        resolvedTarget,
-        durableLineage: owned.authority.rootLineage,
-    });
-    automergeRepository.replaceRootContentPreservingIdentity(cloneDoc(rollbackLocalRoot.doc));
-    applyLoadedRootOwner(detachedRecovery.branchId);
-    const isQuotaError = fallbackError instanceof DOMException && fallbackError.name === 'QuotaExceededError';
-    notifyUser(
-        isQuotaError
-            ? 'Storage is full and another tab changed the active branch. Your edits are kept in this tab until storage is available.'
-            : 'Another tab changed the active branch and your edits could not be saved yet. Your edits are kept in this tab until they can be saved.',
-        'warning'
-    );
-    return {
-        owned: { ...owned, ownerId: detachedRecovery.branchId },
-        detachedRecovery,
-    };
-}
-
-async function reconcileRollbackLocalRoot(
-    owned: OwnedProject,
-    rollbackLocalRoot: RollbackLocalRoot,
-    canCommit: () => boolean,
-    adoptInstalledSnapshot: AdoptInstalledSnapshot
-): Promise<RollbackReconcileOutcome> {
-    if (
-        owned.ownerId === rollbackLocalRoot.branchId ||
-        owned.storedLineageBeforeReconcile === rollbackLocalRoot.branchId
-    ) {
-        return mergeRollbackIntoOutgoingRoot(owned, rollbackLocalRoot);
-    }
-
-    if (!hasMissingRollbackChanges(rollbackLocalRoot)) {
-        return { owned };
-    }
-
-    let resolvedTarget: DetachedRootTarget | null = null;
-    let fallbackError: unknown = null;
-    try {
-        const saved = await saveDetachedBranchRoot({
-            localRoot: rollbackLocalRoot.doc,
-            localBranchId: rollbackLocalRoot.branchId,
-            fallbackBranchName: rollbackLocalRoot.branchName,
-            expectedEpoch: owned.authority.epoch,
-            existingTarget: rollbackLocalRoot.existingDetachedTarget ?? null,
-            initialSnapshot: { authority: owned.authority, bundle: owned.bundle },
-            shouldCommit: canCommit,
-            onTargetResolved: (target) => {
-                resolvedTarget = target;
-            },
-        });
-        if (!canCommit() || saved.status === 'superseded') {
-            return null;
-        }
-        if (saved.status === 'reunited' || saved.status === 'saved') {
-            return await applySavedRollbackResult({
-                owned,
-                rollbackLocalRoot,
-                saved,
-                canCommit,
-                adoptInstalledSnapshot,
-            });
-        }
-    } catch (error) {
-        if (!canCommit()) {
-            return null;
-        }
-        fallbackError = error;
-        logger.warn('[loadCrdtProject] Could not save unsaved rollback edits to a detached branch:', error);
-    }
-
-    return fallbackRollbackToDetachedMemory({ owned, rollbackLocalRoot, resolvedTarget, fallbackError });
-}
-
 /**
  * Load a CRDT project from persistence (IndexedDB).
  * Returns true if a project was loaded, false if none was found.
@@ -540,15 +290,12 @@ export function loadCrdtProject({
         if (!canCommit()) {
             return superseded;
         }
-        if (!snapshot?.bundle) {
+        const stored = toStoredProjectFromSnapshot(snapshot);
+        if (!stored) {
             return { loaded: false, snapshot };
         }
 
-        const installed = await installStoredProject(
-            { bundle: snapshot.bundle, authority: snapshot.authority },
-            canCommit,
-            adoptInstalledSnapshot
-        );
+        const installed = await installStoredProject(stored, canCommit, adoptInstalledSnapshot);
         if (!installed) {
             return superseded;
         }
@@ -583,15 +330,18 @@ export function loadCrdtProject({
                 durableHeadsByDoc: reconciled.owned.headsByDoc,
                 rootLineage: reconciled.owned.ownerId ?? undefined,
                 detachedRecovery: reconciled.detachedRecovery,
-                snapshot: { authority: reconciled.owned.authority, bundle: reconciled.owned.bundle },
+                snapshot: storedProjectSnapshot.buildSnapshot(reconciled.owned),
             };
         }
 
+        if (owned.unreadableDocuments.length > 0 && canCommit()) {
+            notifyUnreadableStoredBranches(owned.unreadableDocuments);
+        }
         return {
             loaded: true,
             durableHeadsByDoc: owned.headsByDoc,
             rootLineage: owned.ownerId ?? undefined,
-            snapshot: { authority: owned.authority, bundle: owned.bundle },
+            snapshot: storedProjectSnapshot.buildSnapshot(owned),
         };
     });
     // A rollback's load belongs to the transition that would wait for it.

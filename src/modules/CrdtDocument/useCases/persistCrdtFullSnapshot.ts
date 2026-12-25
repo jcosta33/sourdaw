@@ -1,8 +1,10 @@
 import { createCrdtPersistenceReplacementConflictError } from '../errors/CrdtPersistenceReplacementConflictError';
 import { type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { getPersistedBaseDocId } from '../models/UnreadableStoredDocument';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
 import { saveAllToIdb, type SaveAllToIdbResult } from '../repositories/crdtPersistence/saveAllToIdb';
+import { unreadableStoredDocumentsStore } from '../stores/unreadableStoredDocumentsStore';
 
 import {
     type AuthorityCheckResult,
@@ -12,12 +14,16 @@ import {
     type PersistenceAttempt,
 } from './crdtPersistenceQueueTypes';
 import { crdtProjectCompactionState } from './crdtProjectCompactionState';
+import {
+    reconcileConflictUnreadableRecords,
+    type ConflictSnapshotWithUnreadable,
+} from './reconcileConflictUnreadableRecords';
 
 type PersistFullSnapshotCallbacks = {
     ensureAuthorityOrDetached: (generation: number, allowDetached: boolean) => Promise<AuthorityCheckResult>;
     checkConflictDetachedOrMerge: (input: {
         expectedAuthority: CrdtPersistenceAuthority;
-        conflict: { authority: CrdtPersistenceAuthority; bundle: DocumentBundle };
+        conflict: ConflictSnapshotWithUnreadable;
         allowDetached: boolean;
     }) => FlushOutcome | null;
     detachedOutcomeFromCheck: (authorityCheck: AuthorityCheckResult) => FlushOutcome | null;
@@ -56,9 +62,25 @@ function completePendingFullSnapshot(state: CrdtPersistenceQueueState, currentPe
     if (currentPending.generation === state.persistenceGeneration && state.pendingFullSnapshot === currentPending) {
         state.pendingFullSnapshot = null;
         state.persistedBaseDocIds.clear();
+        const writtenBaseDocIds = new Set<DocId>();
         for (const id of currentPending.bundle.keys()) {
             state.persistedBaseDocIds.add(id);
+            writtenBaseDocIds.add(getPersistedBaseDocId(id));
         }
+        let droppedPreserved = false;
+        for (const key of Array.from(state.preservedUnreadableRecords.keys())) {
+            if (writtenBaseDocIds.has(getPersistedBaseDocId(key))) {
+                state.preservedUnreadableRecords.delete(key);
+                droppedPreserved = true;
+            }
+        }
+        if (droppedPreserved) {
+            state.unreadableStoredDocuments = state.unreadableStoredDocuments.filter(
+                (entry) => !writtenBaseDocIds.has(entry.docId)
+            );
+            unreadableStoredDocumentsStore.set(state.unreadableStoredDocuments);
+        }
+        state.persistedPreservedRecordKeys = new Set(state.preservedUnreadableRecords.keys());
         crdtProjectCompactionState.incrementalSaveCount = 0;
     }
 }
@@ -73,7 +95,7 @@ async function mergeFullSnapshotConflict({
 }: {
     state: CrdtPersistenceQueueState;
     expectedAuthority: CrdtPersistenceAuthority;
-    conflict: { authority: CrdtPersistenceAuthority; bundle: DocumentBundle };
+    conflict: ConflictSnapshotWithUnreadable;
     currentPending: PendingFullSnapshot;
     allowDetached: boolean;
     callbacks: PersistFullSnapshotCallbacks;
@@ -88,8 +110,14 @@ async function mergeFullSnapshotConflict({
     if (detached) {
         return { kind: 'outcome', outcome: detached };
     }
-    callbacks.assertSamePersistenceMembership(callbacks.getActiveDocIds(), conflict.bundle);
-    await automergeRepository.mergeBundle(conflict.bundle, {
+    const activeDocIds = callbacks.getActiveDocIds();
+    const readableBundle = reconcileConflictUnreadableRecords({
+        state,
+        localDocumentIds: activeDocIds,
+        conflict,
+    });
+    callbacks.assertSamePersistenceMembership(activeDocIds, readableBundle);
+    await automergeRepository.mergeBundle(readableBundle, {
         shouldCommit: () => currentPending.generation === state.persistenceGeneration,
     });
     if (currentPending.generation !== state.persistenceGeneration) {
@@ -126,10 +154,12 @@ async function attemptPersistFullSnapshotStep({
         return { kind: 'outcome', outcome: earlyOutcome ?? { kind: 'done' } };
     }
     const expectedAuthority = authorityCheck.authority;
+    const preserveRecords = state.replacementEpoch === null && state.preservedUnreadableRecords.size > 0;
     const result = await saveAllToIdb(currentPending.bundle, {
         expectedAuthority,
         nextEpoch: state.replacementEpoch ?? expectedAuthority.epoch,
         nextRootLineage: state.nextRootLineage ?? expectedAuthority.rootLineage,
+        ...(preserveRecords ? { preservedRecords: state.preservedUnreadableRecords } : {}),
         signal: generationSignal,
     });
     if (result.status === 'committed') {

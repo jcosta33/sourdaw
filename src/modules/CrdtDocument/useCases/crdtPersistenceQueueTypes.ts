@@ -1,6 +1,7 @@
 import { type CrdtPersistenceMembershipConflictError } from '../errors/CrdtPersistenceMembershipConflictError';
 import { type CrdtPersistenceRootLineageConflictError } from '../errors/CrdtPersistenceRootLineageConflictError';
 import { type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { type UnreadableStoredDocument, type UnreadableStoredRecordMap } from '../models/UnreadableStoredDocument';
 import { type CrdtPersistenceSnapshot } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
 
@@ -38,6 +39,9 @@ export type CrdtPersistenceQueueState = {
     /** Progress of bytes retained by this queue, independent of native document handles and durable commit. */
     exportFrontiers: Map<DocId, string[]>;
     persistedBaseDocIds: Set<DocId>;
+    preservedUnreadableRecords: UnreadableStoredRecordMap;
+    unreadableStoredDocuments: readonly UnreadableStoredDocument[];
+    persistedPreservedRecordKeys: Set<string>;
     authority: CrdtPersistenceAuthority | null;
     activeRootLineage: string;
     nextRootLineage: string | null;
