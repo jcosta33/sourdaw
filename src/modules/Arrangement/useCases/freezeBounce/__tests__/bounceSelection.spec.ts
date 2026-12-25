@@ -213,6 +213,27 @@ vi.mock('#/modules/MIDI/useCases', () => ({
         }
         midiMocks.state.value = { ...s, notesByClipId, ccByClipId, pitchBendByClipId };
     },
+    snapshotMidiClipData: (
+        state: {
+            notesByClipId: Record<string, Array<Record<string, unknown>>>;
+            ccByClipId: Record<string, Array<Record<string, unknown>>>;
+            pitchBendByClipId: Record<string, Array<Record<string, unknown>>>;
+        },
+        clipId: string
+    ) => ({
+        notes: {
+            present: Object.hasOwn(state.notesByClipId, clipId),
+            value: structuredClone(state.notesByClipId[clipId] ?? []),
+        },
+        controlChanges: {
+            present: Object.hasOwn(state.ccByClipId, clipId),
+            value: structuredClone(state.ccByClipId[clipId] ?? []),
+        },
+        pitchBends: {
+            present: Object.hasOwn(state.pitchBendByClipId, clipId),
+            value: structuredClone(state.pitchBendByClipId[clipId] ?? []),
+        },
+    }),
     splitMidiNotesAtBeat: midiMocks.splitMidiNotesAtBeat,
 }));
 

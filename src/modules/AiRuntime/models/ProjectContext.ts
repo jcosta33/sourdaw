@@ -45,6 +45,7 @@ export type ProjectContext = {
     availableDeviceTypes?: ProjectContextAvailableDeviceType[];
     adjustmentLayers?: ProjectContextAdjustmentLayer[];
     automationLanes?: ProjectContextAutomationLane[];
+    modulators?: ProjectContextModulator[];
     sidechainRoutes?: ProjectContextSidechainRoute[];
     sections?: ProjectContextSection[];
     markers?: ProjectContextMarker[];
@@ -235,6 +236,18 @@ export type ProjectContextAutomationLane = {
     createdByPlan?: true;
 };
 
+export type ProjectContextModulatorMapping = {
+    targetTrackId: string;
+    targetDeviceId: string;
+    targetParamId: string;
+};
+
+export type ProjectContextModulator = {
+    id: string;
+    trackId: string;
+    mappings: ProjectContextModulatorMapping[];
+};
+
 export type ProjectContextSidechainRoute = {
     id: string;
     sourceTrackId: string;
@@ -327,6 +340,7 @@ export type ProjectContextTrack = {
     soloSafe: boolean;
     armed: boolean;
     frozen?: boolean;
+    followChordTrack?: boolean;
     gain: number;
     /** {@link gain} in decibels; `null` at silence, which has no finite reading. */
     gainDb?: number | null;
