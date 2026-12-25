@@ -139,6 +139,29 @@ describe('drawOscillatorLines', () => {
         expect(strokes.map((operation) => operation.alpha)).toEqual(Array.from({ length: 15 }, () => 1));
     });
 
+    // 220 is the field's own height and 262 the picture's in the drawing this was laid out from.
+    it.each([220, 262])('puts every point of a %spx picture where the drawing has it', (height) => {
+        const samples = Array.from({ length: 15 }, (_, line) =>
+            Float32Array.from({ length: 29 }, (_unused, sample) => Math.sin(line + sample * 1.7))
+        );
+        const scale = { x: 767 / 760, y: height / 220 };
+        const drawn = samples.map((values, line) => {
+            const depth = line / 14;
+            const start = 118 - 88 * depth;
+            const end = 642 + 88 * depth;
+
+            return Array.from(values, (value, sample) => {
+                const along = sample / 28;
+                const fadeIn = Math.min(1, along / (1 / 14), (1 - along) / (1 / 14));
+                const y = (66 + 98 * depth - value * (25.2 + 28.8 * depth) * fadeIn) * scale.y;
+
+                return [(start + (end - start) * along) * scale.x, y];
+            });
+        });
+
+        expect(draw(samples, { width: 767, height }).strokes.map((stroke) => stroke.path)).toEqual(drawn);
+    });
+
     // At 150px the labels end 23px down the picture, and the keys and labels are drawn over it.
     it.each([150, 263, 600])('keeps full lines inside the picture and below the labels at %spx', (height) => {
         const half = 0.7;
