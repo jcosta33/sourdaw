@@ -167,8 +167,9 @@ describe('drum pad child track render refusal (#9050)', () => {
         vi.clearAllMocks();
         activeFreezeTasks.clear();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        const baseProject = previousProject ?? defaultProjectStoreState;
         projectStore.set({
-            ...(previousProject ?? defaultProjectStoreState),
+            ...baseProject,
             name: 'Drum Pad Guard Test',
             createdAt: 1000,
             updatedAt: 1000,
