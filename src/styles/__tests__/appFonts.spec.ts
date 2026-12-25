@@ -6,15 +6,12 @@ import { describe, expect, it } from 'vitest';
 const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
 const tokensStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 
-const FONT_IMPORTS = [
-    '@fontsource-variable/inter/wght.css',
-    '@fontsource-variable/inter/wght-italic.css',
-    '@fontsource-variable/jetbrains-mono/wght.css',
-    '@fontsource-variable/jetbrains-mono/wght-italic.css',
-] as const;
+const FONTSOURCE_IMPORT = /@import\s+'(@fontsource-variable\/[^']+)';/gu;
+
+const FONT_IMPORTS = Array.from(mainStylesheet.matchAll(FONTSOURCE_IMPORT), (match) => match[1] ?? '');
 
 const WOFF2_SIGNATURE = 'wOF2';
-const LATIN_UPRIGHT_FILE = /-latin-wght-normal\.woff2$/u;
+const LATIN_UPRIGHT_FILE = /-latin-(?:wght|\d+)-normal\.woff2$/u;
 const REQUIRED_CODEPOINTS = [0x41, 0x30] as const;
 
 type FontFace = {
@@ -26,6 +23,10 @@ type FontFace = {
 };
 
 const cssPathFor = (importPath: string): string => resolve(process.cwd(), 'node_modules', importPath);
+
+const packageOf = (importPath: string): string => importPath.split('/')[1] ?? '';
+
+const isItalicImport = (importPath: string): boolean => importPath.endsWith('-italic.css');
 
 const parseFontFaces = (cssPath: string): readonly FontFace[] => {
     const css = readFileSync(cssPath, 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
@@ -52,6 +53,8 @@ const readTokenFamilies = (name: string): readonly string[] => {
     return value.split(',').map((family) => family.trim().replaceAll(/^['"]|['"]$/gu, ''));
 };
 
+const tokenFirstFamily = (name: string): string => readTokenFamilies(name)[0] ?? '';
+
 const coversCodepoint = (unicodeRange: string, codepoint: number): boolean =>
     unicodeRange.split(',').some((segment) => {
         const [start = '', end = start] = segment.trim().replace(/^U\+/u, '').split('-');
@@ -59,9 +62,21 @@ const coversCodepoint = (unicodeRange: string, codepoint: number): boolean =>
     });
 
 describe('app fonts', () => {
-    it('imports the Inter and JetBrains Mono upright and italic stylesheets from main.css', () => {
-        for (const importPath of FONT_IMPORTS) {
-            expect(mainStylesheet).toContain(`@import '${importPath}';`);
+    it('imports font stylesheets from main.css', () => {
+        expect(FONT_IMPORTS.length).toBeGreaterThan(0);
+    });
+
+    it('imports an upright and an italic stylesheet for each of two font packages', () => {
+        const packages = new Set(FONT_IMPORTS.map(packageOf));
+        expect(packages.size).toBeGreaterThanOrEqual(2);
+
+        for (const fontPackage of packages) {
+            const imports = FONT_IMPORTS.filter((importPath) => packageOf(importPath) === fontPackage);
+            expect(
+                imports.some((importPath) => !isItalicImport(importPath)),
+                `${fontPackage} has no upright sheet`
+            ).toBe(true);
+            expect(imports.some(isItalicImport), `${fontPackage} has no italic sheet`).toBe(true);
         }
     });
 
@@ -76,25 +91,27 @@ describe('app fonts', () => {
         }
     });
 
-    it('names the bundled families first in the sans and mono tokens, with a generic fallback', () => {
+    it('names the same first bundled family in the display and sans tokens, with a generic fallback', () => {
         const sans = readTokenFamilies('--font-sans');
+        const display = readTokenFamilies('--font-display');
         const mono = readTokenFamilies('--font-mono');
 
-        expect(sans[0]).toBe('Inter Variable');
+        expect(display[0]).toBe(sans[0]);
         expect(sans).toContain('sans-serif');
-        expect(mono[0]).toBe('JetBrains Mono Variable');
+        expect(display).toContain('sans-serif');
         expect(mono).toContain('monospace');
     });
 
     it('declares every bundled family named first by a token', () => {
         const declared = new Set(allFontFaces.map((face) => face.family));
 
-        expect(declared.has(readTokenFamilies('--font-sans')[0] ?? '')).toBe(true);
-        expect(declared.has(readTokenFamilies('--font-mono')[0] ?? '')).toBe(true);
+        expect(declared.has(tokenFirstFamily('--font-sans'))).toBe(true);
+        expect(declared.has(tokenFirstFamily('--font-display'))).toBe(true);
+        expect(declared.has(tokenFirstFamily('--font-mono'))).toBe(true);
     });
 
-    it('covers A and 0 with the Latin upright face of each bundled family', () => {
-        for (const family of ['Inter Variable', 'JetBrains Mono Variable']) {
+    it('covers A and 0 with the Latin upright face of each token family', () => {
+        for (const family of [tokenFirstFamily('--font-sans'), tokenFirstFamily('--font-mono')]) {
             const latinFace = allFontFaces.find(
                 (face) =>
                     face.family === family &&

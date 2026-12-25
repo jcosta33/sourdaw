@@ -1,9 +1,23 @@
 import { logger } from '#/infra/logger/appLogger';
+import { resolveToken } from '#/utils/UI/resolveToken';
 
 const FONT_LOAD_TIMEOUT_MS = 1000;
 
+const FIRST_SCREEN_FONT_TOKENS = ['--font-sans', '--font-mono'] as const;
+
+/** The first family of a font token, quotes included as the token writes it, or undefined when unset. */
+const firstFamilyOf = (token: string): string | undefined => {
+    const [firstFamily = ''] = resolveToken(token, '').split(',');
+    const family = firstFamily.trim();
+    return family === '' ? undefined : family;
+};
+
 // Upright weight 400 at a text size is what the first screen draws; italics and other weights load on demand.
-const FIRST_SCREEN_FONT_LOADS: readonly string[] = ['400 13px "Inter Variable"', '400 13px "JetBrains Mono Variable"'];
+const firstScreenFontLoads = (): string[] =>
+    FIRST_SCREEN_FONT_TOKENS.flatMap((token) => {
+        const family = firstFamilyOf(token);
+        return family === undefined ? [] : [`400 13px ${family}`];
+    });
 
 const settleFontLoad = (font: string): Promise<void> =>
     document.fonts.load(font).then(
@@ -26,7 +40,7 @@ export async function loadAppFonts(): Promise<void> {
     const timeout = new Promise<void>((resolve) => {
         timer = setTimeout(resolve, FONT_LOAD_TIMEOUT_MS);
     });
-    const loads = Promise.all(FIRST_SCREEN_FONT_LOADS.map(settleFontLoad)).then(() => {
+    const loads = Promise.all(firstScreenFontLoads().map(settleFontLoad)).then(() => {
         clearTimeout(timer);
     });
 

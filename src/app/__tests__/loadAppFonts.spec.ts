@@ -6,9 +6,19 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: loggerError },
 }));
 
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+
 import { loadAppFonts } from '../loadAppFonts';
 
-const FIRST_SCREEN_LOADS = ['400 13px "Inter Variable"', '400 13px "JetBrains Mono Variable"'];
+const SANS_TOKEN = '--font-sans';
+const MONO_TOKEN = '--font-mono';
+const SANS_VALUE = "'Made Up Sans Variable', ui-sans-serif, sans-serif";
+const MONO_VALUE = "'Made Up Mono Variable', ui-monospace, monospace";
+const FIRST_SCREEN_LOADS = ["400 13px 'Made Up Sans Variable'", "400 13px 'Made Up Mono Variable'"];
+
+const setToken = (name: string, value: string): void => {
+    document.documentElement.style.setProperty(name, value);
+};
 
 type FontLoad = (font: string) => Promise<unknown[]>;
 
@@ -23,10 +33,16 @@ const removeFontsStub = (): void => {
 describe('loadAppFonts', () => {
     beforeEach(() => {
         loggerError.mockReset();
+        setToken(SANS_TOKEN, SANS_VALUE);
+        setToken(MONO_TOKEN, MONO_VALUE);
+        resetResolvedTokenCache();
     });
 
     afterEach(() => {
         removeFontsStub();
+        document.documentElement.style.removeProperty(SANS_TOKEN);
+        document.documentElement.style.removeProperty(MONO_TOKEN);
+        resetResolvedTokenCache();
         vi.useRealTimers();
     });
 
@@ -78,7 +94,7 @@ describe('loadAppFonts', () => {
 
     it('does not reject when a font load rejects, and logs the failure', async () => {
         const failure = new SyntaxError('invalid font');
-        stubFontsLoad((font) => (font.includes('Mono') ? Promise.reject(failure) : Promise.resolve([])));
+        stubFontsLoad((font) => (font.includes('Made Up Mono') ? Promise.reject(failure) : Promise.resolve([])));
 
         await expect(loadAppFonts()).resolves.toBeUndefined();
         expect(loggerError).toHaveBeenCalledOnce();
@@ -89,5 +105,15 @@ describe('loadAppFonts', () => {
 
     it('resolves at once where document.fonts does not exist', async () => {
         await expect(loadAppFonts()).resolves.toBeUndefined();
+    });
+
+    it('skips the load for a font token that is unset', async () => {
+        document.documentElement.style.removeProperty(MONO_TOKEN);
+        const load = vi.fn<FontLoad>(() => Promise.resolve([]));
+        stubFontsLoad(load);
+
+        await loadAppFonts();
+
+        expect(load.mock.calls.map(([font]) => font)).toEqual([FIRST_SCREEN_LOADS[0]]);
     });
 });
