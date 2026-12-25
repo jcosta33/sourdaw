@@ -44,7 +44,7 @@ export const FmSection = ({
                 <DawCompactSelect
                     value={algorithm}
                     onChange={(e) => onParam('fmAlgorithm', Number(e.target.value))}
-                    className="w-full bg-surface-inset border border-border/40 rounded px-1.5 py-0.5 text-[9px] text-foreground cursor-pointer"
+                    className="w-full text-[9px] text-foreground cursor-pointer"
                 >
                     {FM_ALGORITHM_NAMES.map((name, i) => (
                         <option key={i} value={i}>

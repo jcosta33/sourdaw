@@ -60,7 +60,23 @@ function shouldReportMidiSlipConflict(
     );
 }
 
-function canExecute(action: SlipAction): boolean {
+function isUnguardedSlipReplay(action: SlipAction, context?: HandlerValidationContext): boolean {
+    // Declaring `canReportConflict: true` admits `slipClipContent` as an undo
+    // step-over target (#2881). Modern audio slips emit `restoreAudioClipSlip`
+    // for replay and `storedOffset` only reads `midiOffsetBeats`, so legacy
+    // audio slip inverses and unguarded legacy MIDI inverses written before
+    // `expectedOffset` existed cannot prove live state still matches and must
+    // be refused instead of overwriting it.
+    return (
+        context?.replaysRecordedHistory === true &&
+        (action.payload.clipType === 'audio' || action.payload.expectedOffset === undefined)
+    );
+}
+
+function canExecute(action: SlipAction, context?: HandlerValidationContext): boolean {
+    if (isUnguardedSlipReplay(action, context)) {
+        return false;
+    }
     const guardHolds =
         action.payload.expectedOffset === undefined ||
         storedOffset(action.payload.clipId) === action.payload.expectedOffset;
@@ -71,12 +87,13 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedOffset !== undefined,
     validate: (action, context) =>
+        !isUnguardedSlipReplay(action, context) &&
         admitsBatchClipEdit(action, action.payload.expectedOffset !== undefined, context) &&
         (action.payload.expectedOffset === undefined ||
             storedOffset(action.payload.clipId, context) === action.payload.expectedOffset),
     validateSessionEntry: (entry) => audioClipSlipState.isSessionEntry(entry) && rowReplay.validateSessionEntry(entry),
     execute: (action, context) => {
-        if (!canExecute(action)) {
+        if (!canExecute(action, context)) {
             return { status: 'conflict' };
         }
         if (action.payload.clipType === 'audio') {

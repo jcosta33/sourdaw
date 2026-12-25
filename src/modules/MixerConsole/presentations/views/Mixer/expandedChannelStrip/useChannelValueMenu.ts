@@ -38,14 +38,14 @@ export type ChannelValueMenuController = {
     pasteValue: () => Promise<void>;
 };
 
-type ValueTrack = Pick<Track, 'gain' | 'pan'>;
+type ValueTrack = Pick<Track, 'gain' | 'pan' | 'kind'>;
 type ValueTrackRow = ValueTrack & { id: string };
 
 type ValueMenuPrompt = { title: string; message: string; confirmLabel: string };
 
 type ValueMenuSpec = {
     prefix: ValueMenuKind;
-    resetValue: number;
+    resetValue: (track: ValueTrack) => number;
     getValue: (track: ValueTrack) => number;
     initialValue: (value: number) => string;
     parseEntry: (input: string) => number | null;
@@ -69,7 +69,7 @@ function parsePanEntry(input: string): number | null {
 const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
     gain: {
         prefix: 'gain',
-        resetValue: 0.8,
+        resetValue: (track) => (track.kind === 'vca' ? 1 : 0.8),
         getValue: (track) => track.gain,
         initialValue: (value) => `${formatGainDb(value)} dB`,
         parseEntry: parseMasterGainEntry,
@@ -86,7 +86,7 @@ const VALUE_MENU_SPECS: Record<ValueMenuKind, ValueMenuSpec> = {
     },
     pan: {
         prefix: 'pan',
-        resetValue: 0,
+        resetValue: () => 0,
         getValue: (track) => track.pan,
         initialValue: (value) => String(value),
         parseEntry: parsePanEntry,
@@ -233,7 +233,7 @@ function commitValueMenu(context: ValueMenuContext, receipt: ValueMenuReceipt, v
 function resetValueMenu(context: ValueMenuContext): void {
     const receipt = captureValueMenuReceipt(context);
     if (receipt) {
-        commitValueMenu(context, receipt, context.spec.resetValue);
+        commitValueMenu(context, receipt, context.spec.resetValue(context.track));
     }
 }
 

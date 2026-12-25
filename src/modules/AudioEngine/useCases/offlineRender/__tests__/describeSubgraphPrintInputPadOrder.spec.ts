@@ -40,7 +40,6 @@ function read(renderTracks: Track[]) {
         midi: null,
         automationLanes: [],
         sidechainRoutes: [],
-        vcaGroups: [],
         takeLanes: { lanes: [] },
         gainEnvelopes: {},
         adjustmentLayers: [],
