@@ -238,6 +238,20 @@ describe('FermenterPanel', () => {
             expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
         });
 
+        it('presses and names the layer the engine edits for a fractional activeLayer', () => {
+            storeState.value = makeState({ numLayers: 2, activeLayer: 1.7 });
+            const { container } = renderPanel();
+
+            const rowKeys = within(screen.getByRole('group', { name: 'Layer' }));
+            expect(rowKeys.getByRole('button', { name: 'Layer 2' })).toHaveAttribute('aria-pressed', 'true');
+            const display = container.querySelector<HTMLElement>('[data-oscillator-display]');
+            expect(within(display!).getByText('Layer 2')).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
+            const stack = within(screen.getByRole('tabpanel', { name: 'Layers' }));
+            expect(stack.getByRole('button', { name: /^Layer 2/u })).toHaveAttribute('aria-pressed', 'true');
+        });
+
         it('shows the filter controls when the Filter tab is clicked', () => {
             renderPanel();
             // The SectionNav "Filter" tab — use getAllByRole since "filter" may match chips too.
