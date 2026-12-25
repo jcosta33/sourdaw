@@ -2097,13 +2097,13 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // scanner bound to exactly one knob with two numeric bounds. Two fewer
         // since #2076: the XY morph position is UI-resolved and no longer a
         // descriptor parameter with a knob. Retiring inert breakdown depth removes one more.
-        expect(CENSUS.compared.length).toBe(190);
-        expect(CENSUS.agree.length).toBe(189);
+        expect(CENSUS.compared.length).toBe(189);
+        expect(CENSUS.agree.length).toBe(188);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 117 of 190 is the honest size of the three-way census; the
+        // clamp. 116 of 189 is the honest size of the three-way census; the
         // other 73 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
@@ -2114,7 +2114,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // (`(value as u32).clamp(1, MAX_SR_DIVIDER)`, `MAX_SR_DIVIDER = 64`
         // authored in both `distortion.rs` and `lofi.rs`). Coverage grew by
         // resolving a real bound; no leg moved down.
-        expect(CENSUS.threeWay.length).toBe(117);
+        expect(CENSUS.threeWay.length).toBe(116);
 
         // The findings themselves, **by identity**. This was a bare count, which
         // is the wrong shape for a list of named defects: one row leaving while
@@ -2168,7 +2168,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             'builtin-crumbs': 13,
             'dutch-oven': 17,
             fermenter: 57,
-            gluten: 24,
+            gluten: 23,
             // Two fewer since #2076: the XY morph position is UI-resolved and
             // no longer a descriptor parameter with a knob.
             bacteria: 39,
@@ -2210,7 +2210,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // is a named zero that has to be justified.
         expect(Object.fromEntries(CENSUS.threeWayPerDevice)).toStrictEqual({
             fermenter: 53,
-            gluten: 21,
+            gluten: 20,
             // One higher than before const references resolved:
             // `sampleRateReduce` clamps to a file-local literal const
             // (`MAX_SR_DIVIDER = 64`, authored identically in
@@ -2609,6 +2609,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'allButtons',
                 'autoMakeup',
                 'autoRelease',
+                'blendAmount',
                 'blendTopology',
                 'deltaListen',
                 'detection',
@@ -2710,7 +2711,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // DSP descriptor parameter, so its range input has no parameter id.
             toaster: 1,
             levain: 1,
-            gluten: 0,
+            gluten: 1,
             // The one pre-existing blind knob, plus the two XY morph crosshair
             // knobs (#2076): the morph position is deliberately not a
             // descriptor parameter — morphing resolves in the UI — so their
