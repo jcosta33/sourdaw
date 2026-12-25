@@ -150,9 +150,10 @@ const unprintedEdits: [string, Scene][] = [
     ['a lane is collapsed', withLane({ collapsed: true })],
     ['a lane is recoloured', withLane({ color: '#123456' })],
     ['a lane view range changes', withLane({ viewMinValue: 0.1, viewMaxValue: 0.8 })],
-    // The target prints at unity and centre, with no VCA master, freeze state, output or mute of its own.
+    // The target prints at unity and centre, with no VCA master, freeze state, output, sends or mute of its own.
     ['the target fader moves', withTarget({ gain: 0.3 })],
     ['the target pan moves', withTarget({ pan: -0.5 })],
+    ['the target gets a send', withTarget({ sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] })],
     ['the target is muted', withTarget({ muted: true })],
     ['the target output changes', withTarget({ outputId: OTHER_ID })],
     ['the target joins a VCA group', withTarget({ vcaGroupId: 'group-2' })],
@@ -184,7 +185,6 @@ const printedTrackEdits: [string, Scene][] = [
     ['the target kind changes', withTarget({ kind: 'audio' })],
     ['the target gains a clip', withTarget({ clips: [clip] })],
     ['the target chain gains a device', withTarget({ devices: [compressor, { ...compressor, id: 'device-2' }] })],
-    ['the target gets a send', withTarget({ sends: [{ busId: 'bus-1', level: 0.5, preFader: false }] })],
     ['the target gets a parent', withTarget({ parentId: 'folder-1' })],
     ['the target is disabled', withTarget({ disabled: true })],
     ['the target automation mode changes', withTarget({ automationMode: 'off' })],
@@ -365,6 +365,15 @@ describe('describeSubgraphPrintInput track and automation lane fields', () => {
         it('reads no lane that drives the target fader, whether or not a follower names it', () => {
             const scene = { ...baseline, lanes: [lane, mixerLane] };
             const changed = { ...baseline, lanes: [lane, { ...mixerLane, points: [point] }] };
+            expect(describeScene(scene).automationLanes.map((entry) => entry.id)).toEqual([lane.id]);
+            expect(describeScene(changed)).toEqual(describeScene(scene));
+            expect(select(changed).refs).toEqual(select(scene).refs);
+        });
+
+        it('reads no send automation lane on the target, as outgoing sends stay live', () => {
+            const sendLane: Lane = { ...mixerLane, id: 'send-lane', parameterId: 'send:bus-1' };
+            const scene = { ...baseline, lanes: [lane, sendLane] };
+            const changed = { ...baseline, lanes: [lane, { ...sendLane, points: [point] }] };
             expect(describeScene(scene).automationLanes.map((entry) => entry.id)).toEqual([lane.id]);
             expect(describeScene(changed)).toEqual(describeScene(scene));
             expect(select(changed).refs).toEqual(select(scene).refs);

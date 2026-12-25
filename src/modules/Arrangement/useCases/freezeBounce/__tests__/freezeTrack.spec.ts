@@ -195,6 +195,50 @@ describe('freezeTrack', () => {
         expect(didWrite).toBe(true);
     });
 
+    it('keeps outgoing sends live during freeze by excluding send-return buses and passing includeSends: false', async () => {
+        trackStore.set({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    clips: [{ startBeat: 0, endBeat: 4 }],
+                    devices: [],
+                    midiFx: [],
+                    sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+                    outputId: 'master',
+                    freezeState: { status: 'unfrozen' },
+                } as any,
+                {
+                    id: 'bus-1',
+                    kind: 'bus',
+                    clips: [],
+                    devices: [],
+                    midiFx: [],
+                    sends: [],
+                    outputId: 'master',
+                    freezeState: { status: 'unfrozen' },
+                } as any,
+            ],
+            selectedTrackId: null,
+        });
+        vi.mocked(renderTrackOffline).mockResolvedValue({
+            sampleRate: 44100,
+            numberOfChannels: 2,
+            getChannelData: () => new Float32Array(44100),
+            length: 44100,
+            duration: 1,
+            copyFromChannel: vi.fn(),
+            copyToChannel: vi.fn(),
+        });
+
+        await freezeTrack('t1');
+
+        const options = vi.mocked(renderTrackOffline).mock.calls.at(-1)?.[3];
+        expect(options).toEqual(expect.objectContaining({ targetMixer: 'keepLive', includeSends: false }));
+        expect(options?.captured?.subgraph.printTrackIds).toEqual([]);
+        expect(options?.captured?.subgraph.renderTracks.map((track) => track.id)).not.toContain('bus-1');
+    });
+
     it("has the render reach as far past the clips as its print's delay, and records the render's figure as the buffer's tail", async () => {
         // The live strip reports 250 ms, a figure that can be stale (a latent device reports while it
         // loads). The render resolves the delay its print carries from the devices' own parameters

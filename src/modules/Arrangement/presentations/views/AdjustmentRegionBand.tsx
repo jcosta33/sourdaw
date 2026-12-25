@@ -71,7 +71,7 @@ export const AdjustmentRegionBand = ({
                 aria-valuemin={0}
                 aria-valuemax={liveRegion.endBeat - MIN_REGION_BEATS}
                 aria-valuetext={`Beat ${liveRegion.startBeat.toFixed(2)}`}
-                className="absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize bg-white/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize bg-white/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'resizeStart')}
@@ -85,7 +85,7 @@ export const AdjustmentRegionBand = ({
                 aria-valuenow={liveRegion.endBeat}
                 aria-valuemin={liveRegion.startBeat + MIN_REGION_BEATS}
                 aria-valuetext={`Beat ${liveRegion.endBeat.toFixed(2)}`}
-                className="absolute right-0 top-0 bottom-0 w-1 cursor-ew-resize bg-white/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="absolute right-0 top-0 bottom-0 w-1 cursor-ew-resize bg-white/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'resizeEnd')}
