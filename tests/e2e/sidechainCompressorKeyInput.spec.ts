@@ -45,7 +45,8 @@ test('assigning and clearing Key Input on the built-in Sidechain Compressor duck
             });
 
             const drumsBufferId = audio.cacheAudioBuffer({ buffer: makeSineBuffer(220, 0.8) });
-            const bassBufferId = audio.cacheAudioBuffer({ buffer: makeSineBuffer(110, 0.5) });
+            // Keep Bass well below the -20 dB threshold so a self-keyed compressor causes 0 dB reduction.
+            const bassBufferId = audio.cacheAudioBuffer({ buffer: makeSineBuffer(110, 0.05) });
 
             await command.executeAppAction({
                 type: 'addClip',
@@ -78,7 +79,7 @@ test('assigning and clearing Key Input on the built-in Sidechain Compressor duck
                 payload: {
                     deviceId,
                     paramId: 'sc-comp-threshold',
-                    value: -30,
+                    value: -20,
                     automationRecordingPolicy: 'suppressed',
                 },
             });
@@ -162,7 +163,7 @@ test('assigning and clearing Key Input on the built-in Sidechain Compressor duck
 
     const unkeyed = await measureBassStemRms();
     expect(unkeyed.warnings).toEqual([]);
-    expect(unkeyed.rms).toBeGreaterThan(0.1);
+    expect(unkeyed.rms).toBeGreaterThan(0.01);
 
     const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
     if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {

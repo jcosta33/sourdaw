@@ -34,6 +34,13 @@ function getTargetBlockedReason(targetTrack: Track | undefined): string | null {
     return null;
 }
 
+function getTargetBlockedGuidance(targetBlockedReason: string): string {
+    if (targetBlockedReason === 'Target track is frozen') {
+        return 'Target track is frozen — unfreeze the track to assign a key source.';
+    }
+    return `${targetBlockedReason} — unlock its clips to assign a key source.`;
+}
+
 function getCandidateDisabledReason(
     candidate: Track,
     context: {
@@ -70,6 +77,16 @@ function getCandidateDisabledReason(
     return null;
 }
 
+function formatCandidateLabel(candidate: Track, disabledReason: string | null): string {
+    if (disabledReason !== null) {
+        return `${candidate.name} (${disabledReason})`;
+    }
+    if (candidate.disabled) {
+        return `${candidate.name} (disabled)`;
+    }
+    return candidate.name;
+}
+
 function buildRemoveAction(route: SidechainRoute) {
     return {
         type: 'removeSidechainRoute' as const,
@@ -90,6 +107,7 @@ function getTrackDisplayName(tracks: readonly Track[], trackId: string): string 
 
 export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionProps): ReactElement => {
     const selectId = useId();
+    const statusId = useId();
     const tracks = useStoreSelector(trackStore, (state) => state?.tracks ?? EMPTY_TRACKS);
     const sidechainRoutes = useStoreSelector(sidechainStore, (state) => state?.routes ?? EMPTY_ROUTES);
 
@@ -121,17 +139,10 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
         const options = { shouldExecute: () => captureProjectIdentity() === projectIdentity };
 
         if (nextSourceId === '') {
-            if (activeRoutes.length === 0) {
+            if (!soleRoute) {
                 return;
             }
-            if (activeRoutes.length === 1) {
-                void executeUserAppAction(buildRemoveAction(activeRoutes[0]!), options);
-                return;
-            }
-            void executeUserAppActionBatch(activeRoutes.map(buildRemoveAction), {
-                ...options,
-                groupLabel: 'Clear sidechain key inputs',
-            });
+            void executeUserAppAction(buildRemoveAction(soleRoute), options);
             return;
         }
 
@@ -140,9 +151,12 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
         }
 
         const existingKeep = activeRoutes.find((route) => route.sourceTrackId === nextSourceId);
-        const routesToRemove = activeRoutes.filter((route) => route.sourceTrackId !== nextSourceId);
 
         if (existingKeep) {
+            const routesToRemove = activeRoutes.filter((route) => route.id !== existingKeep.id);
+            if (routesToRemove.length === 0) {
+                return;
+            }
             if (routesToRemove.length === 1) {
                 void executeUserAppAction(buildRemoveAction(routesToRemove[0]!), options);
                 return;
@@ -163,14 +177,25 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
             },
         };
 
-        if (routesToRemove.length === 0) {
+        if (activeRoutes.length === 0) {
             void executeUserAppAction(addAction, options);
             return;
         }
 
-        void executeUserAppActionBatch([...routesToRemove.map(buildRemoveAction), addAction], {
+        void executeUserAppActionBatch([...activeRoutes.map(buildRemoveAction), addAction], {
             ...options,
             groupLabel: 'Change sidechain key input',
+        });
+    };
+
+    const clearAllRoutes = (): void => {
+        if (activeRoutes.length === 0) {
+            return;
+        }
+        const projectIdentity = captureProjectIdentity();
+        void executeUserAppActionBatch(activeRoutes.map(buildRemoveAction), {
+            shouldExecute: () => captureProjectIdentity() === projectIdentity,
+            groupLabel: 'Clear sidechain key inputs',
         });
     };
 
@@ -185,12 +210,17 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
         if (activeRoutes.length === 0) {
             let guidance = 'No key connected. Choose a track to trigger gain reduction (post-fader).';
             if (targetBlockedReason !== null) {
-                guidance = `${targetBlockedReason} — unlock or unfreeze to assign a key source.`;
+                guidance = getTargetBlockedGuidance(targetBlockedReason);
             } else if (candidateTracks.length === 0) {
                 guidance = 'Add another audio, MIDI, or bus track to use as a key input.';
             }
             return (
-                <p data-testid="sidechain-key-status" className="text-[11px] text-muted-foreground">
+                <p
+                    id={statusId}
+                    role="status"
+                    data-testid="sidechain-key-status"
+                    className="text-[11px] text-muted-foreground"
+                >
                     {guidance}
                 </p>
             );
@@ -201,7 +231,14 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
             const blockedNote =
                 targetBlockedReason !== null ? ` — ${targetBlockedReason}. Choose None to disconnect.` : '';
             return (
-                <Row data-testid="sidechain-key-status" gap={1.5} align="center" className="text-[11px]">
+                <Row
+                    id={statusId}
+                    role="status"
+                    data-testid="sidechain-key-status"
+                    gap={1.5}
+                    align="center"
+                    className="text-[11px]"
+                >
                     <DawStatusDot tone="success" aria-hidden="true" />
                     <span className="min-w-0 text-muted-foreground">
                         {`Connected: ${sourceName} (post-fader)${blockedNote}`}
@@ -211,17 +248,44 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
         }
 
         const sourceNames = activeRoutes.map((route) => getTrackDisplayName(tracks, route.sourceTrackId));
+        const nameTotals = new Map<string, number>();
+        for (const sourceName of sourceNames) {
+            nameTotals.set(sourceName, (nameTotals.get(sourceName) ?? 0) + 1);
+        }
+        const seenCounts = new Map<string, number>();
+        const blockedNote =
+            targetBlockedReason !== null ? ` — ${targetBlockedReason}. Disconnect or Clear all to remove routes.` : '';
+
         return (
             <Stack gap={1.5}>
-                <Row data-testid="sidechain-key-status" gap={1.5} align="center" className="text-[11px]">
-                    <DawStatusDot tone="success" aria-hidden="true" />
-                    <span className="min-w-0 text-muted-foreground">
-                        {`Connected: ${sourceNames.join(', ')} (post-fader)`}
-                    </span>
+                <Row
+                    id={statusId}
+                    role="status"
+                    data-testid="sidechain-key-status"
+                    gap={1.5}
+                    align="center"
+                    justify="between"
+                    className="text-[11px]"
+                >
+                    <Row gap={1.5} align="center" className="min-w-0">
+                        <DawStatusDot tone="success" aria-hidden="true" />
+                        <span className="min-w-0 text-muted-foreground">
+                            {`Connected: ${sourceNames.join(', ')} (post-fader)${blockedNote}`}
+                        </span>
+                    </Row>
+                    <Button type="button" variant="ghost" size="xs" onClick={clearAllRoutes}>
+                        Clear all
+                    </Button>
                 </Row>
                 <ul className="space-y-1">
-                    {activeRoutes.map((route) => {
-                        const sourceName = getTrackDisplayName(tracks, route.sourceTrackId);
+                    {activeRoutes.map((route, index) => {
+                        const sourceName = sourceNames[index]!;
+                        const occurrence = (seenCounts.get(sourceName) ?? 0) + 1;
+                        seenCounts.set(sourceName, occurrence);
+                        const hasDuplicateName = (nameTotals.get(sourceName) ?? 0) > 1;
+                        const disconnectLabel = hasDuplicateName
+                            ? `Disconnect ${sourceName} sidechain key (${occurrence})`
+                            : `Disconnect ${sourceName} sidechain key`;
                         return (
                             <li key={route.id} className="flex items-center justify-between gap-2 text-[11px]">
                                 <span className="truncate text-foreground">{sourceName}</span>
@@ -229,7 +293,7 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
                                     type="button"
                                     variant="ghost"
                                     size="xs"
-                                    aria-label={`Disconnect ${sourceName} sidechain key`}
+                                    aria-label={disconnectLabel}
                                     onClick={() => disconnectRoute(route)}
                                 >
                                     Disconnect
@@ -253,6 +317,7 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
                         </label>
                         <DawCompactSelect
                             id={selectId}
+                            aria-describedby={statusId}
                             data-testid="sidechain-key-select"
                             className="min-w-0 flex-1"
                             value={selectValue}
@@ -277,7 +342,7 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
                                 });
                                 return (
                                     <option key={candidate.id} value={candidate.id} disabled={disabledReason !== null}>
-                                        {disabledReason ? `${candidate.name} (${disabledReason})` : candidate.name}
+                                        {formatCandidateLabel(candidate, disabledReason)}
                                     </option>
                                 );
                             })}

@@ -197,6 +197,9 @@ describe('SidechainKeySection', () => {
         render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
 
         const select = screen.getByLabelText('Key Input');
+        const status = screen.getByRole('status');
+        expect(status).toHaveAttribute('data-testid', 'sidechain-key-status');
+        expect(select).toHaveAttribute('aria-describedby', status.getAttribute('id'));
         const options = Array.from(select.querySelectorAll('option')).map((option) => ({
             value: option.getAttribute('value'),
             text: option.textContent,
@@ -209,9 +212,31 @@ describe('SidechainKeySection', () => {
             { value: 'synth', text: 'Synth', disabled: false },
             { value: 'bus-1', text: 'Drum Bus', disabled: false },
         ]);
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent(
-            'No key connected. Choose a track to trigger gain reduction (post-fader).'
+        expect(status).toHaveTextContent('No key connected. Choose a track to trigger gain reduction (post-fader).');
+    });
+
+    it('annotates disabled candidate tracks without disabling selection', () => {
+        mocks.tracks = [
+            makeTrack('bass', 'Bass'),
+            makeTrack('muted-key', 'Disabled Key', { disabled: true }),
+            makeTrack('ok-key', 'Clean Key'),
+        ];
+
+        render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+
+        const options = Array.from(screen.getByTestId('sidechain-key-select').querySelectorAll('option')).map(
+            (option) => ({
+                value: option.value,
+                text: option.textContent,
+                disabled: option.disabled,
+            })
         );
+
+        expect(options).toEqual([
+            { value: '', text: 'None', disabled: false },
+            { value: 'muted-key', text: 'Disabled Key (disabled)', disabled: false },
+            { value: 'ok-key', text: 'Clean Key', disabled: false },
+        ]);
     });
 
     it('disables the select and explains when no eligible candidate tracks exist and no route is connected', () => {
@@ -234,16 +259,18 @@ describe('SidechainKeySection', () => {
 
         const { rerender } = render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
         expect(screen.getByTestId('sidechain-key-select')).toBeDisabled();
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent(
-            'Target track is frozen — unlock or unfreeze to assign a key source.'
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'Target track is frozen — unfreeze the track to assign a key source.'
         );
 
         mocks.routes = [makeRoute('r-1', 'drums')];
         rerender(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
 
         const select = screen.getByTestId('sidechain-key-select');
+        const status = screen.getByRole('status');
         expect(select).not.toBeDisabled();
         expect(select).toHaveValue('drums');
+        expect(select).toHaveAttribute('aria-describedby', status.getAttribute('id'));
 
         const options = Array.from(select.querySelectorAll('option'));
         const drumsOption = options.find((option) => option.value === 'drums');
@@ -251,8 +278,8 @@ describe('SidechainKeySection', () => {
         expect(drumsOption?.disabled).toBe(false);
         expect(synthOption?.disabled).toBe(true);
         expect(synthOption?.textContent).toBe('Synth (Target track is frozen)');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums (post-fader)');
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Target track is frozen');
+        expect(status).toHaveTextContent('Connected: Drums (post-fader)');
+        expect(status).toHaveTextContent('Target track is frozen');
     });
 
     it('disables source options that are frozen, have locked clips, or would create a routing cycle', () => {
@@ -286,19 +313,22 @@ describe('SidechainKeySection', () => {
     it('keeps the sole source enabled even in a legacy cycle while disabling cycling alternatives', () => {
         mocks.tracks = [
             makeTrack('bass', 'Bass', { outputId: 'loop-bus' }),
-            makeTrack('loop-bus', 'Loop Bus', { kind: 'bus' }),
-            makeTrack('synth', 'Synth', { kind: 'midi', outputId: 'loop-bus' }),
+            makeTrack('loop-bus', 'Loop Bus', { kind: 'bus', outputId: 'synth' }),
+            makeTrack('synth', 'Synth', { kind: 'midi' }),
             makeTrack('drums', 'Drums'),
         ];
-        // Legacy project where loop-bus already keys bass even though bass feeds loop-bus.
+        // Legacy project where loop-bus already keys bass even though bass feeds loop-bus -> synth.
         mocks.routes = [makeRoute('r-1', 'loop-bus')];
 
         render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
 
         const options = Array.from(screen.getByTestId('sidechain-key-select').querySelectorAll('option'));
         const loopBusOption = options.find((option) => option.value === 'loop-bus');
+        const synthOption = options.find((option) => option.value === 'synth');
         const drumsOption = options.find((option) => option.value === 'drums');
         expect(loopBusOption?.disabled).toBe(false);
+        expect(synthOption?.disabled).toBe(true);
+        expect(synthOption?.textContent).toBe('Synth (Would create a routing loop)');
         expect(drumsOption?.disabled).toBe(false);
         expect(screen.getByTestId('sidechain-key-select')).toHaveValue('loop-bus');
     });
@@ -309,8 +339,8 @@ describe('SidechainKeySection', () => {
         render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
 
         expect(screen.getByTestId('sidechain-key-select')).toBeDisabled();
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent(
-            'Target track has locked clips — unlock or unfreeze to assign a key source.'
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'Target track has locked clips — unlock its clips to assign a key source.'
         );
     });
 
@@ -353,19 +383,19 @@ describe('SidechainKeySection', () => {
         // Switch sole source A -> B atomically
         fireEvent.change(screen.getByTestId('sidechain-key-select'), { target: { value: 'synth' } });
         expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
-        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledWith(
-            [
-                removePayload(existingRoute),
-                {
-                    type: 'addSidechainRoute',
-                    payload: { sourceTrackId: 'synth', targetTrackId: 'bass', targetDeviceId: 'sc-1' },
-                },
-            ],
-            expect.objectContaining({
-                groupLabel: 'Change sidechain key input',
-                shouldExecute: expect.any(Function),
-            })
-        );
+        const [switchActions, switchOptions] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(switchActions).toEqual([
+            removePayload(existingRoute),
+            {
+                type: 'addSidechainRoute',
+                payload: { sourceTrackId: 'synth', targetTrackId: 'bass', targetDeviceId: 'sc-1' },
+            },
+        ]);
+        expect(switchOptions?.groupLabel).toBe('Change sidechain key input');
+        expect(switchOptions?.shouldExecute?.()).toBe(true);
+        mocks.projectIdentity = 'project-2';
+        expect(switchOptions?.shouldExecute?.()).toBe(false);
+        mocks.projectIdentity = 'project-1';
 
         // Clear sole source
         mocks.executeUserAppAction.mockClear();
@@ -384,9 +414,11 @@ describe('SidechainKeySection', () => {
         render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
 
         const select = screen.getByTestId('sidechain-key-select');
+        const status = screen.getByRole('status');
         expect(select).toHaveValue('');
+        expect(select).toHaveAttribute('aria-describedby', status.getAttribute('id'));
         expect(screen.getByRole('option', { name: 'Multiple sources (select one to replace)' })).toBeInTheDocument();
-        expect(screen.getByTestId('sidechain-key-status')).toHaveTextContent('Connected: Drums, Synth (post-fader)');
+        expect(status).toHaveTextContent('Connected: Drums, Synth (post-fader)');
 
         // Disconnect single route
         fireEvent.click(screen.getByRole('button', { name: 'Disconnect Synth sidechain key' }));
@@ -422,15 +454,66 @@ describe('SidechainKeySection', () => {
             })
         );
 
-        // Clear all routes
+        // Clear all via the real Clear all button (not synthetic empty select change)
         mocks.executeUserAppActionBatch.mockClear();
-        fireEvent.change(select, { target: { value: '' } });
-        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledWith(
-            [removePayload(routeA), removePayload(routeB)],
-            expect.objectContaining({
-                groupLabel: 'Clear sidechain key inputs',
-                shouldExecute: expect.any(Function),
-            })
+        fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [clearActions, clearOptions] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(clearActions).toEqual([removePayload(routeA), removePayload(routeB)]);
+        expect(clearOptions?.groupLabel).toBe('Clear sidechain key inputs');
+        expect(clearOptions?.shouldExecute?.()).toBe(true);
+        mocks.projectIdentity = 'project-2';
+        expect(clearOptions?.shouldExecute?.()).toBe(false);
+        mocks.projectIdentity = 'project-1';
+    });
+
+    it('collapses duplicate same-source routes and disambiguates duplicate Disconnect labels', () => {
+        const route1 = makeRoute('r-1', 'drums', { gain: 0.6 });
+        const route2 = makeRoute('r-2', 'drums', { gain: 0.8 });
+        mocks.routes = [route1, route2];
+
+        render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+
+        expect(screen.getByRole('button', { name: 'Disconnect Drums sidechain key (1)' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Disconnect Drums sidechain key (2)' })).toBeInTheDocument();
+
+        fireEvent.change(screen.getByTestId('sidechain-key-select'), { target: { value: 'drums' } });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            removePayload(route2),
+            expect.objectContaining({ shouldExecute: expect.any(Function) })
         );
+        expect(mocks.executeUserAppActionBatch).not.toHaveBeenCalled();
+    });
+
+    it('batches removals when collapsing three active routes to one existing source', () => {
+        const routeA = makeRoute('r-a', 'drums');
+        const routeB = makeRoute('r-b', 'synth');
+        const routeC = makeRoute('r-c', 'bus-1');
+        mocks.routes = [routeA, routeB, routeC];
+
+        render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+
+        fireEvent.change(screen.getByTestId('sidechain-key-select'), { target: { value: 'drums' } });
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [actions, options] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(actions).toEqual([removePayload(routeB), removePayload(routeC)]);
+        expect(options?.groupLabel).toBe('Change sidechain key input');
+        expect(options?.shouldExecute?.()).toBe(true);
+        mocks.projectIdentity = 'project-2';
+        expect(options?.shouldExecute?.()).toBe(false);
+    });
+
+    it('notes target blocked state in the multi-route status message while keeping Clear all and Disconnect enabled', () => {
+        mocks.tracks[0] = makeTrack('bass', 'Bass', { frozen: true });
+        mocks.routes = [makeRoute('r-a', 'drums'), makeRoute('r-b', 'synth')];
+
+        render(<SidechainKeySection trackId="bass" deviceId="sc-1" />);
+
+        expect(screen.getByRole('status')).toHaveTextContent(
+            'Connected: Drums, Synth (post-fader) — Target track is frozen. Disconnect or Clear all to remove routes.'
+        );
+        expect(screen.getByRole('button', { name: 'Clear all' })).not.toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Disconnect Drums sidechain key' })).not.toBeDisabled();
     });
 });

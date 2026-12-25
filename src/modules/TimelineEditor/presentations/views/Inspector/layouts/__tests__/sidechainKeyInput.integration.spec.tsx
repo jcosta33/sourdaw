@@ -31,6 +31,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { sidechainStore, type SidechainStoreState } from '#/modules/Routing/stores';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { resolveDeviceLayout } from '../../deviceLayoutRegistry';
 
@@ -266,6 +267,9 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(projectedRoutes()).toEqual([routeB]);
         expect(engine.unwireSidechainRoute).toHaveBeenCalledWith('drums', 'sc-1');
         expect(engine.wireSidechainRoute).toHaveBeenCalledWith('perc', 'bass', 'sc-1');
+        expect(engine.unwireSidechainRoute.mock.invocationCallOrder[0]).toBeLessThan(
+            engine.wireSidechainRoute.mock.invocationCallOrder[0]!
+        );
         expect(select).toHaveValue('perc');
 
         // One undo restores Drums (exact routeA)
@@ -315,6 +319,7 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(projectedRoutes()).toEqual([customGainRoute]);
         expect(engine.wireSidechainRoute).toHaveBeenCalledWith('drums', 'bass', 'sc-1');
         expect(select).toHaveValue('drums');
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it('refuses a queued key assignment after same-ID project replacement without mutating state or engine', async () => {
@@ -363,12 +368,19 @@ describe('Sidechain compressor Key Input through real Command, CRDT, store, and 
         expect(select).toHaveValue('drums');
         expect(select).not.toBeDisabled();
 
-        // Attempting to switch to Percussion is rejected atomically and keeps initialRoute intact
+        // jsdom fireEvent.change bypasses the disabled <option> UI guard to exercise handler-level atomic rejection.
+        const batchSpy = vi.spyOn(command, 'executeUserAppActionBatch');
         await act(async () => {
             fireEvent.change(select, { target: { value: 'perc' } });
+            await batchSpy.mock.results[0]?.value;
         });
+        expect(batchSpy).toHaveBeenCalledOnce();
         expect(rawRoutes()).toEqual([initialRoute]);
         expect(projectedRoutes()).toEqual([initialRoute]);
+        expect(engine.wireSidechainRoute).not.toHaveBeenCalled();
+        expect(engine.unwireSidechainRoute).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledWith(expect.any(String), 'warning');
 
         // Clearing to None succeeds even while target is frozen
         fireEvent.change(select, { target: { value: '' } });
