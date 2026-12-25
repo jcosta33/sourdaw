@@ -8275,104 +8275,272 @@ describe('shared admission root', () => {
         }
     });
 
-    it(
-        'shares admission root across CLI runs with different TMPDIR overrides while isolating child temp dirs',
-        { timeout: 60_000 },
-        () => {
-            const dirA = fixtureRoot('cli-tmpdir-a');
-            const dirB = fixtureRoot('cli-tmpdir-b');
-            const expectedRoot = defaultAdmissionRoot();
-            const probe = [
-                "const fs = process.getBuiltinModule('node:fs');",
-                "const os = process.getBuiltinModule('node:os');",
-                "const path = process.getBuiltinModule('node:path');",
-                'const resourceRoot = process.env.SOURDAW_RESOURCE_ROOT;',
-                'const sessionToken = process.env.SOURDAW_RESOURCE_SESSION;',
-                "const reservationExists = resourceRoot && sessionToken ? fs.existsSync(path.join(resourceRoot, 'sourdaw-validation.reservations', `${sessionToken}.json`)) : false;",
-                'console.log(JSON.stringify({',
-                '  resourceRoot,',
-                '  reservationExists,',
-                '  tmpdir: process.env.TMPDIR,',
-                '  tmp: process.env.TMP,',
-                '  temp: process.env.TEMP,',
-                '  osTmpdir: os.tmpdir(),',
-                '}));',
-            ].join(' ');
+    it('shares acquireResourceLock across TMPDIR overrides when SOURDAW_RESOURCE_ROOT is unset', () => {
+        const sharedDir = fixtureRoot('shared-lock');
+        const dirA = fixtureRoot('lock-tmpdir-a');
+        const dirB = fixtureRoot('lock-tmpdir-b');
+        const admissionRootPorts = {
+            platform: 'darwin' as const,
+            readDarwinUserTempDir: () => ({ status: 0, stdout: `${sharedDir}/\n` }),
+        };
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            delete process.env[RESOURCE_ROOT_ENV];
 
-            const runWithTempDir = (tempDir: string) => {
-                const env: NodeJS.ProcessEnv = {
-                    ...process.env,
-                    TMPDIR: tempDir,
-                    TMP: tempDir,
-                    TEMP: tempDir,
-                };
-                delete env[RESOURCE_ROOT_ENV];
-                delete env[RESOURCE_SESSION_ENV];
-                delete env.SOURDAW_PROCESS_SESSION;
-
-                const result = spawnSync(
-                    process.execPath,
-                    [
-                        'scripts/resourceGuard.ts',
-                        '--profile',
-                        'focused',
-                        '--max-rss-mib',
-                        '512',
-                        '--show-output',
-                        '--',
-                        process.execPath,
-                        '-e',
-                        probe,
-                    ],
-                    { env, encoding: 'utf8' }
-                );
-                expect(result.status, `stderr: ${result.stderr}\nstdout: ${result.stdout}`).toBe(0);
-                const lines = result.stdout
-                    .split('\n')
-                    .map((line) => line.trim())
-                    .filter((line) => line.startsWith('{'));
-                const lastLine = lines.at(-1);
-                if (lastLine === undefined) {
-                    throw new Error('missing probe JSON output');
-                }
-                return JSON.parse(lastLine) as {
-                    resourceRoot: string | undefined;
-                    reservationExists: boolean;
-                    tmpdir: string | undefined;
-                    tmp: string | undefined;
-                    temp: string | undefined;
-                    osTmpdir: string;
-                };
-            };
-
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const first = acquireResourceLock({ command: 'shared lock a', admissionRootPorts });
             try {
-                const first = runWithTempDir(dirA);
-                const second = runWithTempDir(dirB);
+                expect(first.path).toBe(join(sharedDir, 'sourdaw-validation.lock'));
 
-                expect(first.resourceRoot).toBe(expectedRoot);
-                expect(second.resourceRoot).toBe(expectedRoot);
-                expect(first.resourceRoot).toBe(second.resourceRoot);
-                expect(first.resourceRoot).not.toBe(dirA);
-                expect(first.resourceRoot).not.toBe(dirB);
-                expect(first.reservationExists).toBe(true);
-                expect(second.reservationExists).toBe(true);
-
-                expect(readdirSync(dirA)).toEqual([]);
-                expect(readdirSync(dirB)).toEqual([]);
-
-                for (const run of [first, second]) {
-                    expect(run.tmpdir).toBe(run.osTmpdir);
-                    expect(run.tmp).toBe(run.osTmpdir);
-                    expect(run.temp).toBe(run.osTmpdir);
-                    expect(run.osTmpdir).not.toBe(dirA);
-                    expect(run.osTmpdir).not.toBe(dirB);
-                    expect(run.osTmpdir).not.toBe(first.resourceRoot);
-                }
-                expect(first.osTmpdir).not.toBe(second.osTmpdir);
+                process.env.TMPDIR = dirB;
+                process.env.TMP = dirB;
+                process.env.TEMP = dirB;
+                expect(() => acquireResourceLock({ command: 'shared lock b', admissionRootPorts })).toThrow(
+                    /validation is busy/
+                );
             } finally {
-                rmSync(dirA, { recursive: true, force: true });
-                rmSync(dirB, { recursive: true, force: true });
+                first.release();
             }
+
+            expect(readdirSync(dirA)).toEqual([]);
+            expect(readdirSync(dirB)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(sharedDir, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
         }
-    );
+    });
+
+    it('shares enterResourceSession waiter coordination across TMPDIR overrides when SOURDAW_RESOURCE_ROOT is unset', async () => {
+        const sharedDir = fixtureRoot('shared-session');
+        const dirA = fixtureRoot('session-tmpdir-a');
+        const dirB = fixtureRoot('session-tmpdir-b');
+        const admissionRootPorts = {
+            platform: 'darwin' as const,
+            readDarwinUserTempDir: () => ({ status: 0, stdout: `${sharedDir}/\n` }),
+        };
+        const requiredRssBytes = 512 * 1024 ** 2;
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            [RESOURCE_SESSION_ENV]: process.env[RESOURCE_SESSION_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            delete process.env[RESOURCE_ROOT_ENV];
+            delete process.env[RESOURCE_SESSION_ENV];
+
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+            const first = await enterResourceSession({
+                admissionRootPorts,
+                requiredRssBytes,
+                availableMemoryBytes: requiredRssBytes + 64 * 1024 ** 2,
+                memoryReserveBytes: 0,
+                activeRssSampler: () => 0,
+                waitIntervalMs: 10,
+                command: 'shared session a',
+            });
+            let secondWaited = false;
+            let second: Awaited<ReturnType<typeof enterResourceSession>> | undefined;
+            try {
+                expect(first.root).toBe(sharedDir);
+                expect(existsSync(first.reservationPath)).toBe(true);
+
+                process.env.TMPDIR = dirB;
+                process.env.TMP = dirB;
+                process.env.TEMP = dirB;
+                second = await enterResourceSession({
+                    admissionRootPorts,
+                    requiredRssBytes,
+                    availableMemoryBytes: requiredRssBytes + 64 * 1024 ** 2,
+                    memoryReserveBytes: 0,
+                    activeRssSampler: () => 0,
+                    waitIntervalMs: 10,
+                    command: 'shared session b',
+                    onWait: () => {
+                        secondWaited = true;
+                        first.release();
+                    },
+                });
+                expect(secondWaited).toBe(true);
+                expect(second.root).toBe(sharedDir);
+                expect(second.reservationPath.startsWith(`${sharedDir}${sep}`)).toBe(true);
+            } finally {
+                second?.release();
+                first.release();
+            }
+
+            expect(readdirSync(dirA)).toEqual([]);
+            expect(readdirSync(dirB)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar(RESOURCE_SESSION_ENV, saved[RESOURCE_SESSION_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(sharedDir, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it('leaves admissionRoot undefined in runGuardCli when SOURDAW_RESOURCE_ROOT is unset', async () => {
+        const dirA = fixtureRoot('cli-no-root');
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            delete process.env[RESOURCE_ROOT_ENV];
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+
+            let seenAdmissionRoot: string | undefined = 'sentinel';
+            const code = await runGuardCli(['--', 'node', '-e', '0'], {
+                detectLane: () => undefined,
+                assertModulesPreflight: () => undefined,
+                runCommand: async (input) => {
+                    seenAdmissionRoot = input.admissionRoot;
+                    return {
+                        status: 0,
+                        signal: null,
+                        reason: 'ok',
+                        durationMs: 1,
+                        peakRssBytes: 0,
+                        maxRssBytes: input.maxRssBytes ?? 0,
+                        stdout: '',
+                        stderr: '',
+                        omittedStdoutBytes: 0,
+                        omittedStderrBytes: 0,
+                    };
+                },
+                log: () => undefined,
+                error: () => undefined,
+            });
+            expect(code).toBe(0);
+            expect(seenAdmissionRoot).toBeUndefined();
+            expect(readdirSync(dirA)).toEqual([]);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(dirA, { recursive: true, force: true });
+        }
+    });
+
+    it('isolates child temp dirs while using SOURDAW_RESOURCE_ROOT across TMPDIR overrides', async () => {
+        const sharedDir = fixtureRoot('guarded-shared');
+        const dirA = fixtureRoot('guarded-tmpdir-a');
+        const dirB = fixtureRoot('guarded-tmpdir-b');
+        const probe = [
+            "const fs = process.getBuiltinModule('node:fs');",
+            "const os = process.getBuiltinModule('node:os');",
+            "const path = process.getBuiltinModule('node:path');",
+            'const resourceRoot = process.env.SOURDAW_RESOURCE_ROOT;',
+            'const sessionToken = process.env.SOURDAW_RESOURCE_SESSION;',
+            "const reservationExists = resourceRoot && sessionToken ? fs.existsSync(path.join(resourceRoot, 'sourdaw-validation.reservations', `${sessionToken}.json`)) : false;",
+            'console.log(JSON.stringify({',
+            '  resourceRoot,',
+            '  reservationExists,',
+            '  tmpdir: process.env.TMPDIR,',
+            '  tmp: process.env.TMP,',
+            '  temp: process.env.TEMP,',
+            '  osTmpdir: os.tmpdir(),',
+            '}));',
+        ].join(' ');
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            [RESOURCE_SESSION_ENV]: process.env[RESOURCE_SESSION_ENV],
+            SOURDAW_PROCESS_SESSION: process.env.SOURDAW_PROCESS_SESSION,
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+
+        const runWithTempDir = async (tempDir: string) => {
+            process.env[RESOURCE_ROOT_ENV] = sharedDir;
+            delete process.env[RESOURCE_SESSION_ENV];
+            delete process.env.SOURDAW_PROCESS_SESSION;
+            process.env.TMPDIR = tempDir;
+            process.env.TMP = tempDir;
+            process.env.TEMP = tempDir;
+
+            const result = await runGuardedCommand({
+                command: process.execPath,
+                args: ['-e', probe],
+                storageRoot: join(sharedDir, 'storage'),
+                availableMemoryBytes: abundantMemoryBytes,
+                maxRssBytes: 512 * 1024 ** 2,
+                showOutput: false,
+            });
+            expect(result.status, `stderr: ${result.stderr}\nstdout: ${result.stdout}`).toBe(0);
+            const lines = result.stdout
+                .split('\n')
+                .map((line) => line.trim())
+                .filter((line) => line.startsWith('{'));
+            const lastLine = lines.at(-1);
+            if (lastLine === undefined) {
+                throw new Error('missing probe JSON output');
+            }
+            return JSON.parse(lastLine) as {
+                resourceRoot: string | undefined;
+                reservationExists: boolean;
+                tmpdir: string | undefined;
+                tmp: string | undefined;
+                temp: string | undefined;
+                osTmpdir: string;
+            };
+        };
+
+        try {
+            const first = await runWithTempDir(dirA);
+            const second = await runWithTempDir(dirB);
+
+            expect(first.resourceRoot).toBe(sharedDir);
+            expect(second.resourceRoot).toBe(sharedDir);
+            expect(first.reservationExists).toBe(true);
+            expect(second.reservationExists).toBe(true);
+
+            expect(readdirSync(dirA)).toEqual([]);
+            expect(readdirSync(dirB)).toEqual([]);
+
+            for (const run of [first, second]) {
+                expect(run.tmpdir).toBe(run.osTmpdir);
+                expect(run.tmp).toBe(run.osTmpdir);
+                expect(run.temp).toBe(run.osTmpdir);
+                expect(run.osTmpdir).not.toBe(dirA);
+                expect(run.osTmpdir).not.toBe(dirB);
+                expect(run.osTmpdir).not.toBe(sharedDir);
+            }
+            expect(first.osTmpdir).not.toBe(second.osTmpdir);
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar(RESOURCE_SESSION_ENV, saved[RESOURCE_SESSION_ENV]);
+            restoreEnvVar('SOURDAW_PROCESS_SESSION', saved.SOURDAW_PROCESS_SESSION);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(sharedDir, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
+            rmSync(dirB, { recursive: true, force: true });
+        }
+    });
 });

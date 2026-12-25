@@ -512,8 +512,8 @@ export function defaultAdmissionRoot(ports: DefaultAdmissionRootPorts = {}): str
     return '/tmp';
 }
 
-function resolveAdmissionRoot(root?: string, env: NodeJS.ProcessEnv = process.env): string {
-    return root ?? env[RESOURCE_ROOT_ENV] ?? defaultAdmissionRoot({ env });
+function resolveAdmissionRoot(root?: string, env = process.env, ports?: DefaultAdmissionRootPorts): string {
+    return root ?? env[RESOURCE_ROOT_ENV] ?? defaultAdmissionRoot({ env, ...ports });
 }
 
 function resourceLockPath(root: string): string {
@@ -598,8 +598,10 @@ function withReaper<Result>(path: string, action: () => Result): Result {
     }
 }
 
-export function acquireResourceLock(input: { root?: string; command?: string } = {}): ResourceLock {
-    const root = resolveAdmissionRoot(input.root);
+export function acquireResourceLock(
+    input: { root?: string; command?: string; admissionRootPorts?: DefaultAdmissionRootPorts } = {}
+): ResourceLock {
+    const root = resolveAdmissionRoot(input.root, process.env, input.admissionRootPorts);
     const path = resourceLockPath(root);
     const token = randomUUID();
     const candidatePath = `${path}.candidate-${token}`;
@@ -706,6 +708,7 @@ export function acquireResourceLock(input: { root?: string; command?: string } =
 
 type ResourceSessionInput = {
     root?: string;
+    admissionRootPorts?: DefaultAdmissionRootPorts;
     command?: string;
     requiredRssBytes?: number;
     availableMemoryBytes?: number;
@@ -942,7 +945,7 @@ function inheritedResourceSession(root: string): ResourceSession | undefined {
 }
 
 export async function enterResourceSession(input: ResourceSessionInput = {}): Promise<ResourceSession> {
-    const root = resolveAdmissionRoot(input.root);
+    const root = resolveAdmissionRoot(input.root, process.env, input.admissionRootPorts);
     const inherited = inheritedResourceSession(root);
     if (inherited !== undefined) {
         return inherited;
