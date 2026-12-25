@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
 import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { readColour } from '../testing/surfaceBackdrops';
 import { contrastRatio, mix, readThemeToken, THEMES, withLightnessAndChroma, type Theme } from '../testing/themeTokens';
 
 // The least a velocity drag writes, through to a full hit.
@@ -198,6 +199,32 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
         );
         for (const token of ['--color-pad-step-now-top', '--color-pad-step-now-bottom']) {
             expect(contrastRatio(ink, readThemeToken(theme, token)), token).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it("keeps a focused step's ring at 3:1 or better on every empty step and on the gap inside a hit", () => {
+        const ring = readThemeToken(theme, '--color-ring');
+        expect(declared(`${HIT}:focus-visible`, 'box-shadow')).toBe('inset 0 0 0 2px var(--color-pad-step-focus-gap)');
+
+        const grounds = [
+            tokenColour(theme, EMPTY, 'background'),
+            tokenColour(theme, CHOSEN, 'background'),
+            paintedColour(theme, hoveredBackground(false, false)),
+            paintedColour(theme, hoveredBackground(true, false)),
+            readThemeToken(theme, '--color-pad-step-focus-gap'),
+        ];
+        for (const ground of grounds) {
+            expect(contrastRatio(ring, ground), ground).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it("keeps a focused row name's ring at 3:1 or better on the well, under the chosen fill or not", () => {
+        const ring = readThemeToken(theme, '--color-ring');
+        const well = readThemeToken(theme, '--color-recess-floor');
+        const { hex, alpha } = readColour(theme, 'var(--color-choice-fill)');
+
+        for (const ground of [well, mix(hex, well, alpha)]) {
+            expect(contrastRatio(ring, ground), ground).toBeGreaterThanOrEqual(3);
         }
     });
 });
