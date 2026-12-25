@@ -5,6 +5,7 @@ import {
     MeasurementCompareError,
     branchHoldsRevision,
     isTransientCompareError,
+    isUnresolvableRevisionError,
     recordedRevisionsInTables,
     type RemoteBranch,
 } from '../measurementRevisionHolders.ts';
@@ -1515,6 +1516,54 @@ describe('pruneRemoteBranches comparison-failure classification', () => {
         expect((caught as MeasurementCompareError).attempts).toBe(3);
         expect(deleteCalls).toEqual([]);
         expect(lines.some((line) => line.startsWith('spent: '))).toBe(false);
+    });
+
+    it('never misclassifies a MeasurementCompareError containing HTTP 404 as an unresolvable revision on candidate or base branch', () => {
+        const candidateError = new MeasurementCompareError(
+            branch('measured', 'tip-measured'),
+            revision,
+            'upstream HTTP 404'
+        );
+        const baseError = new MeasurementCompareError(branch('main', 'tip-main'), revision, 'upstream HTTP 404');
+
+        expect(isUnresolvableRevisionError(candidateError)).toBe(false);
+        expect(isUnresolvableRevisionError(baseError)).toBe(false);
+
+        const cases: Array<{ label: string; error: MeasurementCompareError; onBase: boolean }> = [
+            { label: 'candidate branch', error: candidateError, onBase: false },
+            { label: 'base branch', error: baseError, onBase: true },
+        ];
+
+        for (const testCase of cases) {
+            const { port, deleteCalls } = fakePort({
+                branches: [branch('measured', 'tip-measured')],
+                pullRequestsFor: () => new Map([['measured', [mergedPr(1, 'tip-measured')]]]),
+                recordedMeasurementRevisions: () => [revision],
+                baseBranchTip: () => branch('main', 'tip-main'),
+                branchHoldsRevision: (candidate) => {
+                    if (testCase.onBase) {
+                        if (candidate.name === 'main') {
+                            throw testCase.error;
+                        }
+                        throw new Error('gh: Not Found (HTTP 404)');
+                    }
+                    throw testCase.error;
+                },
+            });
+            const { log, lines } = collectingLog();
+            let caught: unknown;
+            try {
+                pruneRemoteBranches(applyArgs(), port, log);
+            } catch (error) {
+                caught = error;
+            }
+            expect(caught, testCase.label).toBe(testCase.error);
+            expect(deleteCalls, testCase.label).toEqual([]);
+            expect(
+                lines.some((line) => line.startsWith('unresolvable measurement revision')),
+                testCase.label
+            ).toBe(false);
+        }
     });
 
     it('refuses the run on an HTTP 404 for a revision that is not full hexadecimal, so a malformed name never reads as gone', () => {

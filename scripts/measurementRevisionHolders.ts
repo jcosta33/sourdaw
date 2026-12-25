@@ -32,7 +32,7 @@ const TRANSIENT_NETWORK_ERROR =
 const HTTP_4XX = /\bHTTP 4\d\d\b/u;
 
 function defaultSyncSleep(ms: number): void {
-    if (ms > 0) {
+    if (Number.isFinite(ms) && ms > 0) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     }
 }
@@ -165,6 +165,9 @@ export function branchHoldsRevision(
  * never proves a revision gone: it only means the pair could not be compared.
  */
 export function isUnresolvableRevisionError(error: unknown): error is Error {
+    if (error instanceof MeasurementCompareError) {
+        return false;
+    }
     return error instanceof Error && /\bHTTP 404\b/u.test(error.message);
 }
 
