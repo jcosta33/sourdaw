@@ -23,12 +23,15 @@ import {
     inside,
     isExpectedReviewLaneName,
     isExpectedReviewLanePath,
+    isValidLaneIdentity,
+    laneIdentity,
     LaneSafetyRefusal,
     parseReviewLanePrNumber,
     parseStrandArgs,
     parseWorktrees,
     removeLane,
     resolveLaneTarget,
+    sameLaneIdentity,
     shellPort,
     strandLane,
     STRAND_RECEIPTS_DIR,
@@ -2856,5 +2859,103 @@ describe('a registered lane whose folder is gone', () => {
                 expect(git(['for-each-ref', 'refs/sourdaw/strands'])).toBe('');
             }, options);
         });
+    });
+
+    it('refuses a plain directory recreated without .git at the registered lane path', () => {
+        withMissingLane(({ repository, lane, git, port }) => {
+            mkdirSync(lane);
+            writeFileSync(join(lane, 'notes.txt'), 'recreated\n');
+
+            let thrown: unknown;
+            try {
+                removeLane(resolveLaneTarget(lane, repository), port());
+            } catch (error) {
+                thrown = error;
+            }
+
+            expect(thrown).toBeInstanceOf(LaneSafetyRefusal);
+            expect((thrown as Error).message).toBe('worktree folder is missing .git');
+            expectStillRegisteredAndLocked(git, lane);
+            expect(readFileSync(join(lane, 'notes.txt'), 'utf8')).toBe('recreated\n');
+        });
+    });
+});
+
+describe('laneIdentity, sameLaneIdentity, and isValidLaneIdentity', () => {
+    it('distinguishes present folders from absent administration identities and detects recreated entries', () => {
+        withGitFixture(({ repository, git }) => {
+            const lanePath = join(repository, '.agents/worktrees/feature');
+            mkdirSync(join(lanePath, '..'), { recursive: true });
+            git(['worktree', 'add', '-b', 'feat/id', lanePath]);
+            const canonicalLane = realpathSync(lanePath);
+            const registered = parseWorktrees(git(['worktree', 'list', '--porcelain', '-z'])).find(
+                (entry) => entry.path === canonicalLane
+            );
+            expect(registered).toBeDefined();
+            const locate = (path: string) =>
+                realpathSync(join(repository, '.git/worktrees', path.endsWith('/feature') ? 'feature' : 'missing'));
+
+            const present = laneIdentity(registered!, undefined, locate);
+            expect(isValidLaneIdentity(present)).toBe(true);
+            expect(present.directory).toBeDefined();
+            expect(present.administration).toBeUndefined();
+
+            rmSync(canonicalLane, { recursive: true });
+            const absent = laneIdentity(registered!, undefined, locate);
+            expect(isValidLaneIdentity(absent)).toBe(true);
+            expect(absent.directory).toBeUndefined();
+            expect(absent.administration).toBeDefined();
+            expect(sameLaneIdentity(present, absent)).toBe(false);
+            expect(sameLaneIdentity(absent, laneIdentity(registered!, undefined, locate))).toBe(true);
+
+            git(['worktree', 'remove', canonicalLane]);
+            git(['worktree', 'add', canonicalLane, 'feat/id']);
+            const recreatedPresent = laneIdentity(registered!, undefined, locate);
+            expect(sameLaneIdentity(present, recreatedPresent)).toBe(false);
+
+            rmSync(canonicalLane, { recursive: true });
+            const recreatedAbsent = laneIdentity(registered!, undefined, locate);
+            expect(sameLaneIdentity(absent, recreatedAbsent)).toBe(false);
+        });
+    });
+
+    it.each([
+        ['null', null],
+        ['missing both directory and administration', { path: '/a', head: 'h', detached: false }],
+        [
+            'both directory and administration',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                directory: { dev: 1, ino: 2, birthtimeMs: 3 },
+                administration: { path: '/g', directory: { dev: 1, ino: 2, birthtimeMs: 3 } },
+            },
+        ],
+        [
+            'negative stat field',
+            { path: '/a', head: 'h', detached: false, directory: { dev: -1, ino: 2, birthtimeMs: 3 } },
+        ],
+        [
+            'empty administration path',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                administration: { path: '', directory: { dev: 1, ino: 2, birthtimeMs: 3 } },
+            },
+        ],
+        [
+            'invalid customLaneId',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                customLaneId: 'not-a-custom-id',
+                directory: { dev: 1, ino: 2, birthtimeMs: 3 },
+            },
+        ],
+    ])('rejects invalid identity shape: %s', (_label, value) => {
+        expect(isValidLaneIdentity(value)).toBe(false);
     });
 });

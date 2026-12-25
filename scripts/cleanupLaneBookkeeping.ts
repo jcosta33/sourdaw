@@ -14,7 +14,8 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { isCustomCleanupPath } from './customLanePath.ts';
+import { canonicalDestination, isCustomCleanupPath } from './customLanePath.ts';
+import { folderIsAbsent } from './laneOperationProbe.ts';
 import { guardFailureReceiptPath, parseGuardFailureReceipt, type GuardFailureReceipt } from './prContract.ts';
 import { inside, LaneSafetyRefusal, type LaneIdentity } from './removeLane.ts';
 import { clearGuardFailureReceiptIfUnchanged } from './resourceGuard.ts';
@@ -172,7 +173,8 @@ function removedWorktreeAbsent(record: CleanupRecord, port: CleanupPort): boolea
     if (record.identity.customLaneId === undefined) {
         const roots = ['worktrees', 'review-worktrees'].map((name) => join(record.primaryRoot, '.agents', name));
         const managed = roots.some((root) => path !== root && inside(root, path));
-        safe = managed && realpathSync(dirname(path)) === dirname(path);
+        const parent = dirname(path);
+        safe = managed && (folderIsAbsent(parent) ? canonicalDestination(parent) : realpathSync(parent)) === parent;
     } else {
         safe = isCustomCleanupPath(record.primaryRoot, path, record.identity.customLaneId);
     }
