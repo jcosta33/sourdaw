@@ -1,4 +1,5 @@
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { getFrozenTrackPrintedLatency } from '#/modules/AudioEngine/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { resolveFrozenBufferTail } from '#/utils/frozenBufferTail';
@@ -46,6 +47,7 @@ function buildFlattenedClip(input: {
     endBeat: number;
     frozenBufferId: string;
     frozenTailSeconds: number;
+    printedLatencySeconds: number;
     skipMicroFadeOut: boolean;
 }): Clip {
     const clip: Clip = {
@@ -64,6 +66,9 @@ function buildFlattenedClip(input: {
         muted: false,
         skipMicroFadeIn: true,
     };
+    if (input.printedLatencySeconds > 0) {
+        clip.audioOffsetSeconds = input.printedLatencySeconds;
+    }
     if (input.skipMicroFadeOut) {
         clip.skipMicroFadeOut = true;
     }
@@ -134,9 +139,18 @@ export function flattenTrack(trackId: string): boolean {
         return false;
     }
 
+    const recordedPrintedLatency = track.freezeState.renderSettings?.printedLatencySeconds;
+    const printedLatencySeconds =
+        typeof recordedPrintedLatency === 'number' &&
+        Number.isFinite(recordedPrintedLatency) &&
+        recordedPrintedLatency >= 0
+            ? recordedPrintedLatency
+            : getFrozenTrackPrintedLatency(target.trackId);
     const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
-    const frozenTailSeconds = bakedTail.known ? bakedTail.seconds : bakedTail.atLeastSeconds;
-    const skipMicroFadeOut = shouldSkipFlattenMicroFadeOut(track, endBeat, frozenTailSeconds, frozenBuffer);
+    const effectiveTailSeconds = bakedTail.known
+        ? Math.max(0, bakedTail.seconds - printedLatencySeconds)
+        : bakedTail.atLeastSeconds;
+    const skipMicroFadeOut = shouldSkipFlattenMicroFadeOut(track, endBeat, effectiveTailSeconds, frozenBuffer);
     const newClip = buildFlattenedClip({
         trackId: target.trackId,
         trackName: track.name,
@@ -144,7 +158,8 @@ export function flattenTrack(trackId: string): boolean {
         startBeat,
         endBeat,
         frozenBufferId,
-        frozenTailSeconds,
+        frozenTailSeconds: effectiveTailSeconds,
+        printedLatencySeconds,
         skipMicroFadeOut,
     });
 

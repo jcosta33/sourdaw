@@ -224,4 +224,279 @@ describe('flattenTrack', () => {
         expect(randomUuid).not.toHaveBeenCalled();
         expect(updateTrack).not.toHaveBeenCalled();
     });
+
+    describe('printed latency compensation', () => {
+        function flattenFirstTrack() {
+            const didWrite = flattenTrack('t1');
+            expect(didWrite).toBe(true);
+            const updateCall = vi.mocked(updateTrack).mock.calls[0];
+            if (!updateCall) {
+                throw new Error('expected updateTrack to have been called');
+            }
+            const updatedTrack = updateCall[1](trackStore.value!.tracks[0]!);
+            const clip = updatedTrack.clips[0];
+            if (!clip) {
+                throw new Error('expected flattened clip');
+            }
+            return { updatedTrack, clip };
+        }
+
+        it('uses recorded printedLatencySeconds 0.006 with tailLengthSeconds 0.006 without extending endBeat', () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Synth',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-123',
+                            renderSettings: {
+                                sampleRate: 48000,
+                                bitDepth: 32,
+                                channelCount: 2,
+                                tailLengthSeconds: 0.006,
+                                printedLatencySeconds: 0.006,
+                            },
+                        },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const { clip } = flattenFirstTrack();
+            expect(clip.audioOffsetSeconds).toBeCloseTo(0.006, 10);
+            expect(clip.endBeat).toBeCloseTo(6, 10);
+        });
+
+        it('subtracts recorded printedLatencySeconds from tailLengthSeconds when a reverb tail is also present', () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Synth',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-123',
+                            renderSettings: {
+                                sampleRate: 48000,
+                                bitDepth: 32,
+                                channelCount: 2,
+                                tailLengthSeconds: 2.006,
+                                printedLatencySeconds: 0.006,
+                            },
+                        },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const { clip } = flattenFirstTrack();
+            expect(clip.audioOffsetSeconds).toBeCloseTo(0.006, 10);
+            expect(clip.endBeat).toBeCloseTo(10, 10); // 6 + 2s * (120 BPM / 60)
+        });
+
+        it('trusts recorded printedLatencySeconds 0 even when another track carries latency', () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Dry',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-123',
+                            renderSettings: {
+                                sampleRate: 48000,
+                                bitDepth: 32,
+                                channelCount: 2,
+                                tailLengthSeconds: 1,
+                                printedLatencySeconds: 0,
+                            },
+                        },
+                    } as any,
+                    {
+                        id: 't2',
+                        name: 'Latent',
+                        kind: 'audio',
+                        color: '#00ff00',
+                        clips: [],
+                        devices: [
+                            {
+                                id: 'comp-2',
+                                name: 'Comp',
+                                type: 'builtin-compressor',
+                                bypassed: false,
+                                parameterValues: {},
+                            },
+                        ],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: { status: 'unfrozen' },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const { clip } = flattenFirstTrack();
+            expect(Object.hasOwn(clip, 'audioOffsetSeconds')).toBe(false);
+            expect(clip.endBeat).toBeCloseTo(8, 10); // 6 + 1s * 2 beats/s
+        });
+
+        it('compensates printed latency on an older freeze with builtin-compressor', () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Vox',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [
+                            {
+                                id: 'comp-1',
+                                name: 'Comp',
+                                type: 'builtin-compressor',
+                                bypassed: false,
+                                parameterValues: {},
+                            },
+                        ],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-123',
+                            renderSettings: {
+                                sampleRate: 48000,
+                                bitDepth: 32,
+                                channelCount: 2,
+                                tailLengthSeconds: 0.006,
+                            },
+                        },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const { clip } = flattenFirstTrack();
+            expect(clip.audioOffsetSeconds).toBeCloseTo(0.006, 10);
+            expect(clip.endBeat).toBeCloseTo(6, 10);
+        });
+
+        it('omits audioOffsetSeconds on an older freeze whose builtin-compressor is bypassed', () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Vox',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [
+                            {
+                                id: 'comp-1',
+                                name: 'Comp',
+                                type: 'builtin-compressor',
+                                bypassed: true,
+                                parameterValues: {},
+                            },
+                        ],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-123',
+                            renderSettings: {
+                                sampleRate: 48000,
+                                bitDepth: 32,
+                                channelCount: 2,
+                                tailLengthSeconds: 1,
+                            },
+                        },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const { clip } = flattenFirstTrack();
+            expect(Object.hasOwn(clip, 'audioOffsetSeconds')).toBe(false);
+            expect(clip.endBeat).toBeCloseTo(8, 10);
+        });
+
+        it('compensates session-depth latency on an older multi-track freeze without renderSettings', () => {
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Dry',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-123',
+                        },
+                    } as any,
+                    {
+                        id: 't2',
+                        name: 'Deep',
+                        kind: 'audio',
+                        color: '#00ff00',
+                        clips: [],
+                        devices: [
+                            {
+                                id: 'comp-a',
+                                name: 'Comp A',
+                                type: 'builtin-compressor',
+                                bypassed: false,
+                                parameterValues: {},
+                            },
+                            {
+                                id: 'comp-b',
+                                name: 'Comp B',
+                                type: 'builtin-compressor',
+                                bypassed: false,
+                                parameterValues: {},
+                            },
+                        ],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: { status: 'unfrozen' },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const { clip } = flattenFirstTrack();
+            expect(clip.audioOffsetSeconds).toBeCloseTo(0.012, 10);
+            expect(clip.endBeat).toBeCloseTo(6 + UNKNOWN_FROZEN_TAIL_SECONDS * 2, 10);
+        });
+    });
 });
