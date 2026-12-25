@@ -176,7 +176,7 @@ import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
-import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
+import { matchLabeledSectionReference } from './groundingStrategies/matchLabeledSectionReference';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
 import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
@@ -189,6 +189,7 @@ import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTar
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
+import { RATIONALE_BOUNDARY_PATTERN } from './groundingStrategies/rationaleBoundaryPattern';
 import { readBeatOrBarExpectedNumbers } from './groundingStrategies/readBeatOrBarExpectedNumbers';
 import { readClauseLengthExpectation } from './groundingStrategies/readClauseLengthExpectation';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
@@ -199,7 +200,6 @@ import { readStatedRangeBeats } from './groundingStrategies/readStatedRangeBeats
 import { readStatedTimelineEditRange } from './groundingStrategies/readStatedTimelineEditRange';
 import { readTimelineEditStatement } from './groundingStrategies/readTimelineEditStatement';
 import { readTrailingLevelScopeAdjustment } from './groundingStrategies/readTrailingLevelScopeAdjustment';
-import { REASON_OPENER_WORDS } from './groundingStrategies/reasonOpenerWords';
 import { refusesPurePercentList } from './groundingStrategies/refusesPurePercentList';
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
@@ -2859,16 +2859,31 @@ function validateSectionName(
     sections: readonly { id: string; name: string }[]
 ): string | null {
     const isReference = valueRule.kind === 'section-reference';
-    const rejection = validateStatedName(
-        valueRule.argument,
-        assertedValue,
-        getExpectedSectionName(isReference, scopeText, sections)
-    );
     const slot = getSectionNameSlot(scopeText);
-    if (rejection === null || slot?.readsToClauseEnd !== true) {
+    const rawLabel = slot === null ? null : getLabeledSectionName(slot.text);
+    let labeledMatch = null;
+    if (
+        isReference &&
+        slot?.readsToClauseEnd === false &&
+        rawLabel !== null &&
+        !/^(?:"|'|“|‘)/u.test(rawLabel.trim())
+    ) {
+        labeledMatch = matchLabeledSectionReference(rawLabel, sections);
+    }
+
+    const expectedName =
+        labeledMatch !== null ? labeledMatch.expectedName : getExpectedSectionName(isReference, scopeText, sections);
+    const rejection = validateStatedName(valueRule.argument, assertedValue, expectedName);
+    if (rejection === null) {
+        return null;
+    }
+    if (labeledMatch !== null && labeledMatch.fullLabel !== null) {
+        return getSectionNameInFullReason(labeledMatch.fullLabel);
+    }
+    if (slot?.readsToClauseEnd !== true) {
         return rejection;
     }
-    const label = (getLabeledSectionName(slot.text) ?? slot.text).trim();
+    const label = (rawLabel ?? slot.text).trim();
     return label.length === 0 ? rejection : getSectionNameInFullReason(label);
 }
 
@@ -3081,12 +3096,6 @@ function getMarkerNameFromPrompt(promptText: string): string | null {
         .trim();
     return unquotedName || null;
 }
-
-/** Where a stated reason opens after a marker or section name, so the reason is never read as part of the name. */
-const RATIONALE_BOUNDARY_PATTERN = new RegExp(
-    String.raw`\s+(?=(?:${[...REASON_OPENER_WORDS, ...NAME_END_WORDS].join('|')})\b)`,
-    'iu'
-);
 
 function getMarkerReferenceNameFromPrompt(promptText: string): string | null {
     const intent =
