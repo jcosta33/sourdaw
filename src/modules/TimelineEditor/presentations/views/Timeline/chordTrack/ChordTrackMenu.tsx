@@ -16,6 +16,7 @@ import {
     type ChordQuality,
     type ChordTrackEvent,
 } from './chordTrackModel';
+import { useCloseOnFocusLeave } from './useCloseOnFocusLeave';
 
 type ChordQualityOptionsProps = {
     event: ChordTrackEvent;
@@ -195,6 +196,7 @@ export type ChordTrackMenuProps = {
     onToggleEnabled: () => void;
     onClear: (byKey: boolean) => void;
     menuRef: RefObject<HTMLDivElement | null>;
+    onFocusLeave: () => void;
     onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
     onAddAtBeat: (beat: number, root: number, quality: ChordQuality) => void;
     onPickQuality: (quality: ChordQuality) => void;
@@ -215,40 +217,46 @@ export const ChordTrackMenu = ({
     eventCount,
     onToggleEnabled,
     onClear,
-}: ChordTrackMenuProps): ReactElement => (
-    <div
-        ref={menuRef}
-        className="daw-floating-surface fixed z-50 min-w-[140px] rounded-lg p-1"
-        style={{ left: contextMenu.x, top: contextMenu.y }}
-        aria-label={
-            contextMenu.kind === 'chord' ? `Chord actions for ${getChordEventName(contextMenu.event)}` : 'Add chord'
-        }
-        onKeyDown={onKeyDown}
-        role="menu"
-        tabIndex={-1}
-    >
-        {contextMenu.kind === 'empty' ? (
-            <ChordEmptyMenu
-                contextMenu={contextMenu}
-                pending={pending}
-                enabled={enabled}
-                eventCount={eventCount}
-                onAddAtBeat={onAddAtBeat}
-                onToggleEnabled={onToggleEnabled}
-                onClear={onClear}
-            />
-        ) : null}
-        {contextMenu.kind === 'chord' ? (
-            <ChordEventMenu
-                contextMenu={contextMenu}
-                pending={pending}
-                onPickQuality={onPickQuality}
-                onPickRoot={onPickRoot}
-                onDeleteChord={onDeleteChord}
-            />
-        ) : null}
-    </div>
-);
+    onFocusLeave,
+}: ChordTrackMenuProps): ReactElement => {
+    const handleBlur = useCloseOnFocusLeave({ surfaceRef: menuRef, pending, onLeave: onFocusLeave });
+
+    return (
+        <div
+            ref={menuRef}
+            className="daw-floating-surface fixed z-50 min-w-[140px] rounded-lg p-1"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
+            aria-label={
+                contextMenu.kind === 'chord' ? `Chord actions for ${getChordEventName(contextMenu.event)}` : 'Add chord'
+            }
+            onKeyDown={onKeyDown}
+            onBlur={handleBlur}
+            role="menu"
+            tabIndex={-1}
+        >
+            {contextMenu.kind === 'empty' ? (
+                <ChordEmptyMenu
+                    contextMenu={contextMenu}
+                    pending={pending}
+                    enabled={enabled}
+                    eventCount={eventCount}
+                    onAddAtBeat={onAddAtBeat}
+                    onToggleEnabled={onToggleEnabled}
+                    onClear={onClear}
+                />
+            ) : null}
+            {contextMenu.kind === 'chord' ? (
+                <ChordEventMenu
+                    contextMenu={contextMenu}
+                    pending={pending}
+                    onPickQuality={onPickQuality}
+                    onPickRoot={onPickRoot}
+                    onDeleteChord={onDeleteChord}
+                />
+            ) : null}
+        </div>
+    );
+};
 
 // ── Chord picker popover ──────────────────────────────────────────────────
 
@@ -265,6 +273,8 @@ export const ChordPickerPopover = ({
             className
         )}
         role="menu"
+        // A press between the chords keeps the focus on the picker, which would else close.
+        tabIndex={-1}
     >
         {ROOT_NAMES.map((name, rootIdx) => (
             <div key={name}>

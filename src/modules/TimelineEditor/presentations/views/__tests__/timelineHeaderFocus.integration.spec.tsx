@@ -11,7 +11,12 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { AdjustmentLayerStrip, ArrangementBar, BeatRulerBar } from '#/modules/Arrangement/presentations/views';
+import {
+    AdjustmentLayerStrip,
+    ArrangementBar,
+    BeatRulerBar,
+    TrackListView,
+} from '#/modules/Arrangement/presentations/views';
 import {
     adjustmentLayerStore,
     clipSelectionStore,
@@ -47,7 +52,7 @@ import { TrackDummy } from '../../../../Arrangement/__tests__/TrackDummy';
 import { ArrangeTimelineColumn } from '../ArrangeView/ArrangeTimelineColumn';
 import { useArrangeViewLayout } from '../ArrangeView/useArrangeViewLayout';
 import { useArrangeViewState } from '../ArrangeView/useArrangeViewState';
-import { useChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
+import { openChordPicker, useChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTrackLane } from '../Timeline/ChordTrackLane';
 
 // The canvas and the overview under it are not header items, and draw on a canvas this DOM has none of.
@@ -57,12 +62,17 @@ vi.mock('#/modules/Arrangement/presentations/views', async (importOriginal) => (
     TimelineMinimap: () => null,
 }));
 
+// A track row's level meter reads the audio engine, which this DOM has none of.
+vi.mock('../../../../Arrangement/presentations/views/TrackHeader/TrackLevelIndicator', () => ({
+    TrackLevelIndicator: () => null,
+}));
+
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
 /** The timeline column as the arrange view builds it. */
-const ColumnHost = () => {
+const ColumnHost = ({ withTrackList = false }: { withTrackList?: boolean }) => {
     useGlobalKeyboardShortcuts();
     const arrangeRowRef = useRef<HTMLDivElement>(null);
     const timelineContainerRef = useRef<HTMLDivElement>(null);
@@ -75,12 +85,17 @@ const ColumnHost = () => {
         viewportWidth: layout.viewportWidth,
     });
     return (
-        <ArrangeTimelineColumn
-            layout={layout}
-            state={state}
-            timelineContainerRef={timelineContainerRef}
-            chordPicker={chordPicker}
-        />
+        <>
+            {withTrackList ? (
+                <TrackListView extraHeaderHeight={0} onAddChord={(opener) => openChordPicker(chordPicker, opener)} />
+            ) : null}
+            <ArrangeTimelineColumn
+                layout={layout}
+                state={state}
+                timelineContainerRef={timelineContainerRef}
+                chordPicker={chordPicker}
+            />
+        </>
     );
 };
 
@@ -309,6 +324,130 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(() => screen.queryByRole('region', { name: 'Chord track' })).toBeNull();
         expect(screen.getByLabelText('Beat ruler')).toHaveFocus();
+    });
+
+    const chordMenu = () => screen.queryByRole('menu', { name: 'Chord actions for C' });
+    const pickerChord = () => screen.queryByRole('button', { name: 'Cm' });
+
+    const openPickerFromAddTrack = async (): Promise<void> => {
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Add track' }), { pointerId: 1, button: 0 });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+        });
+        await expect.poll(() => document.activeElement?.closest('[data-chord-picker]')).toBeTruthy();
+    };
+
+    /** A right-click on the chord itself, which spans 40px to 80px of the lane. */
+    const rightClickChord = async (): Promise<void> => {
+        pressWithMouse(chord(), { button: 2, clientX: 50 });
+        await act(async () => {
+            fireEvent.contextMenu(chord(), { clientX: 50, clientY: 10 });
+        });
+        expect(chordMenu()).toBeInTheDocument();
+    };
+
+    const surfaces = [
+        {
+            surfaceName: 'the chord menu a key opened',
+            surface: chordMenu,
+            open: async () => {
+                act(() => chord().focus());
+                await pressKey('F10', { shiftKey: true });
+            },
+        },
+        {
+            surfaceName: 'the chord menu the pointer opened',
+            surface: chordMenu,
+            open: rightClickChord,
+        },
+        { surfaceName: 'the chord picker from Add track', surface: pickerChord, open: openPickerFromAddTrack },
+    ];
+    const outsidePresses = [
+        ['a marker flag', flag],
+        ['a section', intro],
+        ['a region', region],
+    ] as const;
+
+    it.each(
+        surfaces.flatMap((shown) =>
+            outsidePresses.flatMap(([targetName, target]) =>
+                [
+                    ['left', 0],
+                    ['right', 2],
+                ].map(([side, button]) => ({ ...shown, targetName, target, side, button: button as number }))
+            )
+        )
+    )(
+        'closes $surfaceName on a $side press on $targetName and only then lets Delete reach the clips',
+        async ({ surface, open, target, button }) => {
+            // The column draws the chords inside its measured width, which this DOM leaves at 0.
+            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+            render(<ColumnHost withTrackList />, { wrapper: TooltipProvider });
+            await open();
+            expect(surface()).toBeInTheDocument();
+
+            await act(async () => {
+                pressWithMouse(target(), { button, clientX: 90 });
+            });
+
+            expect(surface()).toBeNull();
+            expect(document.body).toHaveFocus();
+            await pressKey('Delete');
+            await expect.poll(clipIds).toEqual([]);
+            expect(headerContents()).toEqual(AS_SEEDED);
+        }
+    );
+
+    it('keeps the chord menu while the window has lost the focus', async () => {
+        renderHeader();
+        await rightClickChord();
+        const focused = document.activeElement!;
+
+        // The window losing the focus blurs the focused item and leaves it the active element.
+        fireEvent.blur(focused);
+        fireEvent.focusOut(focused);
+
+        expect(chordMenu()).toBeInTheDocument();
+    });
+
+    it('keeps the picker while the focus is on its own surface, between its chords', async () => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        render(<ColumnHost withTrackList />, { wrapper: TooltipProvider });
+        await openPickerFromAddTrack();
+        const surface = pickerChord()!.closest<HTMLElement>('[role="menu"]')!;
+
+        act(() => surface.focus());
+
+        expect(surface).toHaveFocus();
+        expect(pickerChord()).toBeInTheDocument();
+    });
+
+    it('takes the focus back into the chord menu after a choice that failed', async () => {
+        renderHeader();
+        let fail = (): void => {};
+        vi.spyOn(getHandlerMap().updateChordEvent!, 'execute').mockImplementation(
+            () =>
+                new Promise<void>((_resolve, reject) => {
+                    fail = () => reject(new Error('refused'));
+                })
+        );
+        await rightClickChord();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitemradio', { name: 'minor' }));
+        });
+        // A browser drops the focus of a control as it is disabled.
+        act(() => (document.activeElement as HTMLElement).blur());
+
+        await act(async () => {
+            fail();
+        });
+
+        await expect.poll(() => screen.queryByText('Chord change failed. Try again.')).toBeInTheDocument();
+        expect(chordMenu()).toContainElement(document.activeElement as HTMLElement);
+        await act(async () => {
+            pressWithMouse(flag(), { clientX: 90 });
+        });
+        expect(chordMenu()).toBeNull();
     });
 
     it('keeps the focus on anything that is not a header item', () => {

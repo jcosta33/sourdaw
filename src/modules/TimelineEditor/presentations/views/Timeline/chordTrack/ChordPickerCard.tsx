@@ -3,11 +3,14 @@ import { createPortal } from 'react-dom';
 
 import { ChordPickerPopover } from './ChordTrackMenu';
 import { type ChordQuality, PICKER_ATTRIBUTE, placePicker } from './chordTrackModel';
+import { useCloseOnFocusLeave } from './useCloseOnFocusLeave';
 
 type ChordPickerCardProps = {
     cardRef: RefObject<HTMLDivElement | null>;
     /** The control that asked for the picker, which gets the focus back when it closes. */
     openerRef: RefObject<HTMLElement | null>;
+    /** A choice is being written. */
+    pending: boolean;
     onPick: (root: number, quality: ChordQuality) => void;
     onClose: () => void;
 };
@@ -16,9 +19,22 @@ type ChordPickerCardProps = {
  * The chord picker as the keyboard works it: the focus goes in, and Escape or a choice sends it back.
  * It hangs from the body under its opener, since the timeline column clips what reaches past it.
  */
-export const ChordPickerCard = ({ cardRef, openerRef, onPick, onClose }: ChordPickerCardProps): ReactElement => {
+export const ChordPickerCard = ({
+    cardRef,
+    openerRef,
+    pending,
+    onPick,
+    onClose,
+}: ChordPickerCardProps): ReactElement => {
     /** Set by Escape and by a choice: only those owe the opener its focus back. */
     const returnsFocusRef = useRef(false);
+
+    // A focus that left on its own stays where it went.
+    const handleFocusLeave = (): void => {
+        returnsFocusRef.current = false;
+        onClose();
+    };
+    const handleBlur = useCloseOnFocusLeave({ surfaceRef: cardRef, pending, onLeave: handleFocusLeave });
 
     useLayoutEffect(() => {
         const card = cardRef.current;
@@ -89,7 +105,13 @@ export const ChordPickerCard = ({ cardRef, openerRef, onPick, onClose }: ChordPi
     };
 
     return createPortal(
-        <div ref={cardRef} className="fixed z-50 w-48" onKeyDown={handleKeyDown} {...PICKER_ATTRIBUTE}>
+        <div
+            ref={cardRef}
+            className="fixed z-50 w-48"
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
+            {...PICKER_ATTRIBUTE}
+        >
             <ChordPickerPopover className="static mt-0" onPick={handlePick} />
         </div>,
         document.body

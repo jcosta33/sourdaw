@@ -20,6 +20,7 @@ export const ChordTimelinePicker = ({ controller }: { controller: ChordTrackCont
                 <ChordPickerCard
                     cardRef={controller.addRef}
                     openerRef={controller.menuOpenerRef}
+                    pending={pending}
                     onPick={(root, quality) => buildChordTrackHandlers(controller).handleQuickAdd(root, quality)}
                     onClose={() => controller.setShowAddMenu(false)}
                 />

@@ -651,6 +651,7 @@ export const buildChordTrackMenuProps = (
 ): Omit<ChordTrackMenuProps, 'menuRef'> => ({
     contextMenu,
     pending: controller.pending,
+    onFocusLeave: () => controller.setContextMenu({ kind: 'none' }),
     onKeyDown: handlers.handleMenuKeyDown,
     onAddAtBeat: handlers.handleAddAtBeat,
     onPickQuality: handlers.onPickQuality,

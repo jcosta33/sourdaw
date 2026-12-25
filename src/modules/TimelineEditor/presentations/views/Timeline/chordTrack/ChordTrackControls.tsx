@@ -145,6 +145,7 @@ export const ChordTrackControls = ({
                 <ChordPickerCard
                     cardRef={pickerRef}
                     openerRef={pickerOpenerRef}
+                    pending={pending}
                     onPick={onQuickAdd}
                     onClose={onCloseAddMenu}
                 />
