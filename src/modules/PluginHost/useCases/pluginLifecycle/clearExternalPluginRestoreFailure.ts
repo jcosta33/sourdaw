@@ -1,5 +1,6 @@
 import { notifyExternalPluginRestoreFailuresChanged } from '../../stores/externalPluginRestoreFailureStore';
 
+import { failedExternalPluginRestoreChunks } from './acceptedExternalPluginStates';
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
 
@@ -14,5 +15,6 @@ export function clearExternalPluginRestoreFailure(instanceId: string): void {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     externalPluginRestoreFailures.delete(instanceId);
     warnedExternalPluginRestoreFailures.delete(instanceId);
+    failedExternalPluginRestoreChunks.delete(instanceId);
     notifyExternalPluginRestoreFailuresChanged();
 }

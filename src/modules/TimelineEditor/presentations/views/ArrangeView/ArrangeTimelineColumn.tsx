@@ -1,18 +1,21 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type RefObject, useRef } from 'react';
 
 import { Stack } from '#/components/layout';
 import {
     AdjustmentLayerStrip,
     ArrangementBar,
     BeatRulerBar,
-    MarkerLane,
     TimelineMinimap,
     TimelineSurface,
 } from '#/modules/Arrangement/presentations/views';
 import { closeScratchPad, updateWorkspaceState } from '#/modules/WorkspaceShell/useCases';
 import { MIN_TIMELINE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
+import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 
-import { ChordTrackLane } from '../Timeline/ChordTrackLane';
+import { getBeatRulerHeight } from '../arrangementLayout';
+import { ChordTimelinePicker } from '../Timeline/ChordTimelinePicker';
+import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
+import { ChordTrackRow } from '../Timeline/ChordTrackRow';
 import { ScratchPadView } from '../Timeline/ScratchPadView';
 import { TimelineMinimapResizeHandle } from '../TimelineMinimapResizeHandle';
 
@@ -24,46 +27,39 @@ type ArrangeTimelineColumnProps = {
     layout: ArrangeViewLayoutState;
     state: ArrangeViewState;
     timelineContainerRef: RefObject<HTMLDivElement | null>;
+    /** The chord picker that controls outside the chord lane open. */
+    chordPicker: ChordTrackController;
 };
 
 export const ArrangeTimelineColumn = ({
     layout,
     state,
     timelineContainerRef,
+    chordPicker,
 }: ArrangeTimelineColumnProps): ReactElement => {
     const { workspace } = layout;
-    return (
-        <Stack
-            grow
-            id={layout.timelineColumnId}
-            className="overflow-hidden relative min-w-0"
-            ref={timelineContainerRef}
-            style={{ minWidth: MIN_TIMELINE_COLUMN_WIDTH }}
-        >
-            <ArrangementBar pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
-            <AdjustmentLayerStrip pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
-            {state.hasMarkers ? <MarkerLane pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} /> : null}
-            {state.showMinimap ? (
-                <div className="relative shrink-0" style={{ height: state.activeMinimapHeight }}>
-                    <TimelineMinimap height={state.activeMinimapHeight} />
-                    <TimelineMinimapResizeHandle
-                        height={state.activeMinimapHeight}
-                        persistedHeight={state.persistedMinimapHeight}
-                        onPreview={state.handleMinimapResizePreview}
-                        onCommit={state.handleMinimapResizeCommit}
-                        onCancel={state.handleMinimapResizeCancel}
-                    />
-                </div>
-            ) : null}
-            <BeatRulerBar />
-            {state.hasChords ? (
-                <ChordTrackLane
-                    pixelsPerBeat={state.pixelsPerBeat}
-                    scrollX={state.scrollX}
-                    viewportWidth={layout.viewportWidth}
+    const headerRef = useRef<HTMLDivElement>(null);
+    // The section bar leaves with its last section; the ruler is what stays where it was.
+    const focusRuler = (): void => {
+        focusWithoutTabStop(headerRef.current?.querySelector<HTMLElement>('[aria-label="Beat ruler"]') ?? null);
+    };
+    // One strip under the canvas: the overview, or the plain scrollbar while the overview is off.
+    let scrollStrip: ReactElement;
+    if (state.showMinimap) {
+        scrollStrip = (
+            <div className="relative shrink-0" style={{ height: state.minimapHeight }}>
+                <TimelineMinimap height={state.activeMinimapHeight} controlsId={layout.timelineColumnId} />
+                <TimelineMinimapResizeHandle
+                    height={state.activeMinimapHeight}
+                    persistedHeight={state.persistedMinimapHeight}
+                    onPreview={state.handleMinimapResizePreview}
+                    onCommit={state.handleMinimapResizeCommit}
+                    onCancel={state.handleMinimapResizeCancel}
                 />
-            ) : null}
-            <TimelineSurface />
+            </div>
+        );
+    } else {
+        scrollStrip = (
             <TimelineHScrollbar
                 controlsId={layout.timelineColumnId}
                 scrollX={state.scrollX}
@@ -71,6 +67,40 @@ export const ArrangeTimelineColumn = ({
                 tracks={layout.tracks}
                 viewportWidth={layout.viewportWidth}
             />
+        );
+    }
+    return (
+        <Stack
+            grow
+            id={layout.timelineColumnId}
+            // Clip, not hidden: focusing something in the header out of view must not scroll the column.
+            className="overflow-clip relative min-w-0"
+            ref={timelineContainerRef}
+            style={{ minWidth: MIN_TIMELINE_COLUMN_WIDTH }}
+        >
+            {/* Raised, so that the header's shadow falls on the canvas. */}
+            <div
+                ref={headerRef}
+                className="relative z-20 shrink-0 bg-timeline-header-slot shadow-(--shadow-timeline-header)"
+            >
+                <ArrangementBar
+                    pixelsPerBeat={state.pixelsPerBeat}
+                    scrollX={state.scrollX}
+                    focusAfterCollapse={focusRuler}
+                />
+                <AdjustmentLayerStrip pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
+                <BeatRulerBar height={getBeatRulerHeight(state)} />
+                <ChordTrackRow
+                    hasChords={state.hasChords}
+                    pixelsPerBeat={state.pixelsPerBeat}
+                    scrollX={state.scrollX}
+                    viewportWidth={layout.viewportWidth}
+                    onRemovedByKey={focusRuler}
+                />
+            </div>
+            <ChordTimelinePicker controller={chordPicker} />
+            <TimelineSurface />
+            {scrollStrip}
             {workspace.scratchPadOpen ? (
                 <ScratchPadView
                     height={workspace.scratchPadHeight}
