@@ -511,8 +511,8 @@ describe('a relative percent level request on every linear-level action', () => 
                 sends: [{ busId: 'bus-reverb', level: 0.5, preFader: false }],
             },
             ...otherTracks,
+            { ...createTrack({ id: 'vca-drums', name: 'Drum VCA', gain: 1 }), kind: 'vca' as const },
         ],
-        vcaGroups: [{ id: 'vca-drums', name: 'Drum VCA', gain: 1, muted: false, trackIds: ['track-drums'] }],
         automationLanes: [
             {
                 id: 'lane-vocals-volume',
@@ -532,7 +532,7 @@ describe('a relative percent level request on every linear-level action', () => 
         ['change metronome volume by 5%', { name: 'setMetronomeVolume', arguments: { volume: 0.05 } }, 'volume'],
         [
             'change vca volume on the Drum VCA by 5%',
-            { name: 'setVcaGain', arguments: { vcaGroupId: 'vca-drums', gain: 0.05 } },
+            { name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.05 } },
             'gain',
         ],
         [

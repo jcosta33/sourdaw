@@ -138,10 +138,41 @@ describe('DawCompactCheckbox', () => {
         expect(styleOf(radio, '::after')).toEqual({});
     });
 
-    it('fades a disabled box', () => {
-        render(<DawCompactCheckbox disabled aria-label="Mute" />);
+    it.each([false, true])(
+        'lays a disabled box flat, with a fainter line and a quiet mark (checked: %s)',
+        (checked) => {
+            render(
+                <>
+                    <DawCompactCheckbox defaultChecked={checked} aria-label="Solo" />
+                    <DawCompactCheckbox disabled defaultChecked={checked} aria-label="Mute" />
+                </>
+            );
+            const enabled = screen.getByRole('checkbox', { name: 'Solo' });
+            const box = screen.getByRole('checkbox', { name: 'Mute' });
 
-        expect(styleOf(screen.getByRole('checkbox', { name: 'Mute' }), '').opacity).toBe('0.5');
+            expect(styleOf(box, '')).toMatchObject({ 'background-color': 'transparent', '--tw-shadow': '0 0 #0000' });
+            // Tailwind writes a one-theme fallback first, then the themed mix a current browser uses, nested.
+            const line = styleOf(box, '')['--tw-inset-ring-shadow'];
+            expect(line).toMatch(/^inset 0 0 0 1px color-mix\(in srgb, #[\da-f]{6} 50%, transparent\)$/u);
+            expect(line).not.toBe(styleOf(enabled, '')['--tw-inset-ring-shadow']);
+            expect(compiler.build([])).toContain(
+                '--tw-inset-ring-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-choice-idle) 50%, transparent);'
+            );
+            expect(styleOf(box, '').opacity).toBeUndefined();
+            expect(styleOf(box, '::after')['background-color']).toBe(checked ? 'var(--color-choice-idle)' : undefined);
+        }
+    );
+
+    it.each(['checkbox', 'radio'] as const)('takes a pointer cursor over a %s only while it can be used', (type) => {
+        render(
+            <>
+                <DawCompactCheckbox type={type} aria-label="Solo" />
+                <DawCompactCheckbox type={type} disabled aria-label="Mute" />
+            </>
+        );
+
+        expect(styleOf(screen.getByRole(type, { name: 'Solo' }), '').cursor).toBe('pointer');
+        expect(styleOf(screen.getByRole(type, { name: 'Mute' }), '').cursor).toBe('default');
     });
 
     it('rings a box that has keyboard focus, clear of its line', () => {
@@ -151,7 +182,7 @@ describe('DawCompactCheckbox', () => {
 
         act(() => box.focus());
 
-        expect(styleOf(box, '')).toMatchObject({ outline: '2px solid var(--color-ring)', 'outline-offset': '2px' });
+        expect(styleOf(box, '')).toMatchObject({ outline: '1px solid var(--color-ring)', 'outline-offset': '2px' });
     });
 
     it.each(['checkbox', 'radio'] as const)('hands a %s back to the system under forced colours', (type) => {

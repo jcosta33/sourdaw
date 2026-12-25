@@ -153,11 +153,13 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
-    /* The quiet fill under a chosen one that lies flat, and half of it under the pointer. */
-    --color-choice-fill: rgba(255, 238, 214, 0.06);
-    --color-choice-fill-hover: rgba(255, 238, 214, 0.03);
+    /* The label and icons of a key, choice, menu entry or row that can't be used. Never a value. */
+    --color-label-unavailable: #88837d;
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
+    /* What lies flat under a chosen row, segment or card, and half of it under the one pointed at. */
+    --color-choice-fill: rgba(255, 238, 214, 0.06);
+    --color-choice-fill-hover: rgba(255, 238, 214, 0.03);
 
     /* The lamp of a key that is on or off by itself: unlit, lit, and lit by what the key means. */
     --color-lamp-off: #3b332a;
@@ -457,15 +459,16 @@
 
     --color-recess-floor: #e0d8cf;
     --shadow-recess:
-        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
 
-    --color-choice: #171411;
-    --color-choice-idle: #6c635b;
+    --color-choice: #14110f;
+    --color-choice-idle: #5f5750;
+    --color-label-unavailable: #776d64;
+    --color-choice-edge: #776e66;
     --color-choice-fill: rgba(60, 40, 20, 0.08);
     --color-choice-fill-hover: rgba(60, 40, 20, 0.04);
-    --color-choice-edge: #776e66;
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
     --color-lamp-off: #9a9187;

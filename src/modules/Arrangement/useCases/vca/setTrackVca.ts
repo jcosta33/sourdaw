@@ -3,7 +3,7 @@ import { setTrackVcaMultiplier as engineSetTrackVcaMultiplier } from '#/modules/
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { trackStore } from '../../stores/trackStore';
-import { deriveVcaMultiplier, getVcaGroupsState } from '../../stores/vcaGroupStore';
+import { deriveVcaMultiplier } from '../../stores/vcaGroupStore';
 import { applySoloLogic } from '../toggleTrackState/applySoloLogic';
 
 type SetTrackVcaResult = { ok: true; changed: boolean } | { ok: false; reason: string };
@@ -36,7 +36,6 @@ export function setTrackVca(trackId: string, vcaTrackId: string | null): SetTrac
         trackId,
         deriveVcaMultiplier({
             vcaGroupId: vcaTrackId,
-            groups: getVcaGroupsState(),
             tracks: trackStore.value?.tracks,
         })
     );

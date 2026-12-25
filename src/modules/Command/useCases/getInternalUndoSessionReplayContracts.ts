@@ -202,7 +202,6 @@ function createClipEditingReplayContracts(): readonly SessionActionContract[] {
 function createMixerVcaSoloAdjustmentReplayContracts(): readonly SessionActionContract[] {
     return [
         createInternalReplayContract('restoreTrackSoloStates'),
-        createInternalReplayContract('restoreLegacyVcaState'),
         createInternalReplayContract('restoreAdjustmentLayerMutation'),
         createInternalReplayContract('removeAdjustmentRegion'),
     ];

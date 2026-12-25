@@ -81,7 +81,6 @@ function projectContext(): ProjectContext {
         metronomeVolume: 0.5,
         masterGain: 0.8,
         automationLanes: [lane('lane-bass-gain', BASS.id), lane('lane-bus-gain', 'bus-bass')],
-        vcaGroups: [{ id: 'vca-rhythm', name: 'Rhythm', gain: 0.75, muted: false, trackIds: [BASS.id] }],
         adjustmentLayers: [
             {
                 id: 'layer-low',
@@ -125,6 +124,7 @@ function projectContext(): ProjectContext {
                 kind: 'bus',
                 devices: [{ id: 'device-bus', type: 'builtin-limiter', bypassed: false, parameters: [] }],
             }),
+            track({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca', gain: 0.75 }),
             track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
         ],
         selectedTrackId: null,
@@ -165,13 +165,6 @@ function compileAgainstApplicationProtection(action: AppAction, context: Project
 type Case = { label: string; action: AppAction };
 
 const ARRAY_TARGET_CASES: Case[] = [
-    {
-        label: 'a VCA group gathering every audio track',
-        action: {
-            type: 'createVcaGroup',
-            payload: { name: 'All', trackIds: ['track-drums', 'track-vocals', BASS.id] },
-        },
-    },
     {
         label: 'a section gain ride over every track',
         action: {
@@ -250,10 +243,13 @@ const NAMING_CASES: Case[] = [
         action: { type: 'addSend', payload: { trackId: BASS.id, busId: 'bus-bass', level: 0.3 } },
     },
     {
-        label: 'putting Bass in a VCA group',
-        action: { type: 'assignToVca', payload: { trackId: BASS.id, vcaGroupId: 'vca-rhythm' } },
+        label: 'putting Bass in a VCA track',
+        action: { type: 'setTrackVca', payload: { trackId: BASS.id, vcaTrackId: 'vca-rhythm' } },
     },
-    { label: 'taking Bass out of its VCA group', action: { type: 'removeFromVca', payload: { trackId: BASS.id } } },
+    {
+        label: 'taking Bass out of its VCA track',
+        action: { type: 'setTrackVca', payload: { trackId: BASS.id, vcaTrackId: null } },
+    },
     { label: 'duplicating the Bass track', action: { type: 'duplicateTrack', payload: { trackId: BASS.id } } },
     {
         label: 'the Bass fader',
@@ -324,8 +320,8 @@ const OWNED_OBJECT_CASES: Case[] = [
         action: { type: 'setAutomationLaneEnabled', payload: { laneId: 'lane-bass-gain', enabled: false } },
     },
     {
-        label: 'the gain of a VCA group Bass belongs to',
-        action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-rhythm', gain: 0.5 } },
+        label: 'the gain of a VCA track Bass belongs to',
+        action: { type: 'setTrackGain', payload: { trackId: 'vca-rhythm', gain: 0.5, expectedGain: 0.75 } },
     },
     {
         label: 'a region on an adjustment layer processing Bass',

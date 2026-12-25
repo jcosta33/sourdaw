@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { fireEvent, render, screen, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { utilityBody } from '#/styles/testing/controlSurfaces';
+
 import { Slider } from '../slider';
 
 type SliderHandler = (value: number[]) => void;
@@ -32,8 +34,9 @@ describe('Slider', () => {
         const standing = screen.getByRole('slider', { name: 'Drawbar' }).querySelector('span');
 
         expect(lying).toHaveClass('h-3.5', 'w-3');
-        expect(lying).not.toHaveClass('[--cap-line-turn:180deg]');
-        expect(standing).toHaveClass('h-3', 'w-3.5', '[--cap-line-turn:180deg]');
+        expect(lying).not.toHaveClass('daw-cap-line-lying');
+        expect(standing).toHaveClass('h-3', 'w-3.5', 'daw-cap-line-lying');
+        expect(utilityBody('daw-cap-line-lying')).toContain('--cap-line-turn: 180deg;');
     });
 
     it('answers a click on a 16px thumb box, and across a strip at least 6px wide in both directions', () => {

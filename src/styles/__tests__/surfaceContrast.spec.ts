@@ -27,7 +27,7 @@ const gradientsWithoutText = [
     'daw-fader-mark',
 ];
 // Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
-const controlFaces = CONTROL_FACES.map(({ utility }) => utility);
+const controlFaces: readonly string[] = CONTROL_FACES.map(({ utility }) => utility);
 const textBearingGradientSurfaces = gradientSurfaceNames.filter(
     (name) => !gradientsWithoutText.includes(name) && !controlFaces.includes(name)
 );

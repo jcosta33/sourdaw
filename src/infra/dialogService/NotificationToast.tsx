@@ -2,6 +2,7 @@ import { type ReactElement, useState } from 'react';
 
 import { AlertTriangle, Bell, Check, Info, X, type LucideIcon } from 'lucide-react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
@@ -146,9 +147,8 @@ const NotificationHistory = ({
                         <h2 className="text-sm font-medium text-foreground">Notification history</h2>
                         <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
                             Severity
-                            <select
+                            <DawCompactSelect
                                 aria-label="Filter notifications by severity"
-                                className="h-6 rounded-sm border border-border-soft bg-surface-inset px-2 text-[11px] text-foreground"
                                 value={filter}
                                 onChange={(event) => setFilter(event.target.value as SeverityFilter)}
                             >
@@ -157,7 +157,7 @@ const NotificationHistory = ({
                                 <option value="success">Success</option>
                                 <option value="warning">Warning</option>
                                 <option value="error">Error</option>
-                            </select>
+                            </DawCompactSelect>
                         </label>
                     </div>
                     {visibleEntries.length > 0 ? (
@@ -199,13 +199,6 @@ export const NotificationToast = (): ReactElement | null => {
     const current = items[0];
     // Only the history copy of a notice follows how its action went.
     const currentEntry = history.find((entry) => entry.id === current?.id);
-    // The sheet is solid for every level; the level only tints its edge.
-    let levelEdge = '';
-    if (current?.level === 'error') {
-        levelEdge = 'border-[var(--color-state-danger)]/40';
-    } else if (current?.level === 'warning') {
-        levelEdge = 'border-[var(--color-state-warning)]/40';
-    }
     const mark = current ? NOTICE_MARKS[current.level] : undefined;
 
     return (
@@ -223,8 +216,7 @@ export const NotificationToast = (): ReactElement | null => {
                     data-testid="notification-toast"
                     className={cn(
                         'daw-floating-surface pointer-events-none fixed bottom-16 left-1/2 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg p-3 animate-in slide-in-from-bottom-2',
-                        DIALOG_SERVICE_LAYER,
-                        levelEdge
+                        DIALOG_SERVICE_LAYER
                     )}
                 >
                     <Row align="start" gap={2}>

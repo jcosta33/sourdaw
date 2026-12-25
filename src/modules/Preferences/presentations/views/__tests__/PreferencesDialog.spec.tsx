@@ -1,9 +1,54 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
 import { useState } from 'react';
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { compile } from 'tailwindcss';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { PreferencesDialog } from '../PreferencesDialog';
+
+const stylesDirectory = resolve(process.cwd(), 'src/styles');
+const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
+
+const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+    base: stylesDirectory,
+    loadStylesheet: (id, base) => {
+        const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+    },
+});
+
+/**
+ * What the element's own utilities give it, with any rule under a state outranking the resting ones. Forced
+ * colours add the blocks nested for them; they also drop every box shadow, so only an outline is left to see.
+ */
+function drawn(element: Element, forced: boolean): Map<string, string> {
+    const css = compiler.build(Array.from(element.classList));
+    const utilities = css.slice(css.indexOf('@layer utilities {'), css.indexOf(':root {'));
+    const resting = new Map<string, string>();
+    const stated = new Map<string, string>();
+    const open: string[] = [];
+
+    for (const line of utilities.split('\n').map((text) => text.trim())) {
+        if (line.endsWith('{')) {
+            open.push(line.slice(0, -1).trim());
+        } else if (line === '}') {
+            open.pop();
+        } else {
+            const [, rule, ...nested] = open;
+            const declaration = /^([\w-]+): (.*);$/u.exec(line);
+            const reachesColours = nested.every((block) => forced && block === '@media (forced-colors: active)');
+            if (declaration && reachesColours && rule?.startsWith('.') && element.matches(rule)) {
+                const [, property = '', value = ''] = declaration;
+                (rule.includes(':focus-visible') ? stated : resting).set(property, value);
+            }
+        }
+    }
+
+    return new Map([...resting, ...stated]);
+}
 
 const mocks = vi.hoisted(() => ({
     useStore: vi.fn((_store: unknown, defaultValue: unknown) => defaultValue),
@@ -70,6 +115,30 @@ describe('PreferencesDialog', () => {
         expect(screen.getByRole('button', { name: 'Change solo mode' })).toBeInTheDocument();
     });
 
+    it.each([false, true])('marks a focused page of the page list with one outline (forced colours: %s)', (forced) => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} />);
+        const page = screen.getByRole('button', { name: 'Appearance' });
+
+        page.focus();
+
+        const styles = drawn(page, forced);
+        expect(styles.get('outline-style')).toBe('solid');
+        expect(styles.get('outline-width')).toBe('2px');
+        expect(styles.get('outline-color')).toBe('var(--color-ring)');
+        expect(styles.get('outline')).toBeUndefined();
+        // Without this the button's ring would draw a second mark beside the outline in normal colours.
+        expect(styles.get('--tw-ring-shadow')).toContain('calc(0px');
+    });
+
+    it('presses the chosen page of the page list in and leaves the others flat', () => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+
+        expect(screen.getByRole('button', { name: 'Appearance' })).toHaveClass('daw-recess', 'daw-forced-on');
+        expect(screen.getByRole('button', { name: 'General' })).not.toHaveClass('daw-recess');
+    });
+
     it('preserves the dialog shell and navigation layout contracts', () => {
         render(<PreferencesDialog open={true} onClose={vi.fn()} />);
 
@@ -100,7 +169,14 @@ describe('PreferencesDialog', () => {
         );
         expect(shell?.children).toHaveLength(2);
         expect(shell?.children[0]).toBe(sideRail);
-        expect(shell?.children[1]).toHaveClass('flex-1', 'gap-5', 'p-5', '[&>*]:shrink-0', 'overflow-y-auto');
+        // General is stubbed in this file, so another page stands for the header and body every page has.
+        fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+        const header = screen.getByRole('heading', { level: 2, name: 'Appearance' });
+        const body = screen.getByRole('switch', { name: 'Colorblind Mode' }).closest('.overflow-y-auto');
+        expect(body).toHaveClass('flex-1', 'gap-5', 'p-5', '[&>*]:shrink-0', 'overflow-y-auto');
+        expect(body?.parentElement).toBe(shell?.children[1]);
+        expect(shell?.children[1]).toContainElement(header);
+        expect(body).not.toContainElement(header);
         expect(sideRail).toHaveClass('overflow-y-auto');
 
         expect(navigation.tagName).toBe('NAV');

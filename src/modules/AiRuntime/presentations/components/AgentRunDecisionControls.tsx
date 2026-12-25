@@ -54,7 +54,7 @@ export const AgentRunDecisionControls = ({
     return (
         <section
             aria-labelledby={decisionHeadingId}
-            className="shrink-0 border-b border-amber-400/30 bg-amber-400/10 px-4 py-3 motion-reduce:transition-none"
+            className="shrink-0 border-b border-edge-sheet bg-amber-400/10 px-4 py-3 motion-reduce:transition-none"
         >
             <h2 id={decisionHeadingId} className="text-xs font-semibold text-foreground">
                 Agent decision required
