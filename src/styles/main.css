@@ -527,6 +527,7 @@
         --tw-shadow: var(--shadow-recess);
         background: linear-gradient(180deg, var(--pad-face-top), var(--pad-face-bottom));
         box-shadow: var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+        overflow: hidden;
     }
 
     .toaster-pad[aria-pressed='true'] {
@@ -543,6 +544,12 @@
 
     .toaster-pad[data-struck] > [data-pad-content] {
         translate: 0 0.5px;
+    }
+
+    /* A chosen pad's element stays off its 1px edge and the 1px beside it, so the edge always reads against unlit
+     * face, or against the ring while struck. A clip leaves the element's box, and so its drawing, as it is. */
+    .toaster-pad[aria-pressed='true'] > .toaster-pad-element {
+        clip-path: inset(0 2px);
     }
 
     /* Forced colours drop every shadow and colour mix, so borders draw the pad: thin at rest, thick while
@@ -571,6 +578,18 @@
             inset: 2px;
             border: 2px dashed CanvasText;
             pointer-events: none;
+        }
+
+        /* A chosen pad's thick edge leaves no clear room inside it, so the frame is drawn within the edge. The pad
+         * must not clip there. */
+        .toaster-pad[aria-pressed='true'][data-struck] {
+            overflow: visible;
+        }
+
+        .toaster-pad[aria-pressed='true'][data-struck]::after {
+            inset: -3px;
+            border: 2px dashed HighlightText;
+            border-radius: 3px;
         }
     }
 }
@@ -1465,19 +1484,6 @@
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01)),
         linear-gradient(180deg, rgba(196, 170, 95, 0.05), transparent 22%), var(--color-bg-panelInset);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-top-color: rgba(255, 255, 255, 0.12);
-    border-radius: 18px;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.05),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        var(--shadow-elevation-inset);
-}
-
-@utility toaster-window {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01)),
-        linear-gradient(180deg, rgba(201, 160, 122, 0.05), transparent 22%), var(--color-bg-panelInset);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-top-color: rgba(255, 255, 255, 0.12);
     border-radius: 18px;

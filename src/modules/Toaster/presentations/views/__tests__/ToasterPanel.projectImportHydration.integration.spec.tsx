@@ -391,7 +391,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
 
     it('restores the saved A1 Kick step matrix, independent second-instance state, baked Kick clip, and fresh re-export round-trip after project import without audioDevice.loaded', async () => {
         render(<ToasterPanel deviceId="toaster-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
 
         const spinbuttons = screen.getAllByRole('spinbutton');
@@ -445,7 +445,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
         expect(toasterStore.value).toEqual({});
 
         render(<ToasterPanel deviceId="toaster-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
 
         assertKickStepsInDom([0, 3, 5]);
@@ -455,7 +455,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
         cleanup();
 
         render(<ToasterPanel deviceId="toaster-2" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
         assertKickStepsInDom([0, 8]);
 
@@ -470,7 +470,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
         expect(toasterStore.value).toEqual({});
 
         render(<ToasterPanel deviceId="toaster-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
         assertKickStepsInDom([0, 3, 5]);
         assertBakedKickClipNotes();
@@ -478,7 +478,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
 
     it('persists post-import step edits made in ToasterPanel before audioDevice.loaded', async () => {
         render(<ToasterPanel deviceId="toaster-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
 
         const spinbuttons = screen.getAllByRole('spinbutton');
@@ -509,7 +509,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
         expect(toasterStore.value).toEqual({});
 
         render(<ToasterPanel deviceId="toaster-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
 
         fireEvent.keyDown(screen.getByTestId('toaster-step-0-2'), { key: 'Enter' });
@@ -543,7 +543,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
 
     it('restores the saved Kick step matrix and persists post-Undo edits when removeDevice is undone before audioDevice.loaded', async () => {
         render(<ToasterPanel deviceId="toaster-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
 
         const spinbuttons = screen.getAllByRole('spinbutton');
@@ -579,7 +579,7 @@ describe('ToasterPanel project import hydration & live step matrix', () => {
         expect(toasterStore.value?.['toaster-1']).toBeUndefined();
 
         render(<ToasterPanel deviceId="toaster-1" />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Kick' }));
         assertKickStepsInDom([0, 3, 5]);
         expect(toasterStore.value?.['toaster-1']?.kit.swing).toBe(0);

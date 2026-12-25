@@ -15,10 +15,10 @@ const ITEMS = [
 ];
 
 const keys = () => ({ onPrevious: vi.fn(), onNext: vi.fn(), previousLabel: 'Previous', nextLabel: 'Next' });
-const choices = (onChoose = vi.fn()) => ({ label: 'Choose pattern', items: ITEMS, chosenId: 'a1', onChoose });
+const choices = (onChoose = vi.fn()) => ({ label: 'choose pattern', items: ITEMS, chosenId: 'a1', onChoose });
 
 function openList(): HTMLElement {
-    const trigger = screen.getByRole('button', { name: 'Choose pattern' });
+    const trigger = screen.getByRole('button', { name: 'Pattern A1, choose pattern' });
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'Enter' });
     return trigger;
@@ -34,7 +34,11 @@ describe('DevicePresetSlot without choices', () => {
         const box = name.parentElement;
 
         expect(box).toHaveAttribute('class', boxClassName(widthClass));
-        expect([...(box?.children ?? [])].map((child) => child.tagName)).toEqual(['BUTTON', 'SPAN', 'BUTTON']);
+        const parts = Array.from(box?.children ?? []);
+        expect(parts).toHaveLength(3);
+        expect(parts[0]).toContainElement(screen.getByRole('button', { name: 'Previous' }));
+        expect(parts[1]).toBe(name);
+        expect(parts[2]).toContainElement(screen.getByRole('button', { name: 'Next' }));
         expect(name).toHaveAttribute('class', NAME_CLASS_NAME);
         expect(name).not.toHaveAttribute('id');
         expect(screen.getAllByRole('button')).toHaveLength(2);
@@ -42,12 +46,13 @@ describe('DevicePresetSlot without choices', () => {
 });
 
 describe('DevicePresetSlot with choices', () => {
-    it('makes the name a flat button in the same box, described by the current name', () => {
+    it('makes the name a flat button in the same box, named by the text it shows and what it does', () => {
         render(<DevicePresetSlot name="Pattern A1" width="compact" choices={choices()} {...keys()} />);
-        const trigger = screen.getByRole('button', { name: 'Choose pattern' });
+        const trigger = screen.getByRole('button', { name: 'Pattern A1, choose pattern' });
         const name = within(trigger).getByText('Pattern A1');
 
-        expect(trigger).toHaveAccessibleDescription('Pattern A1');
+        expect(trigger).not.toHaveAttribute('aria-describedby');
+        expect(name).not.toHaveAttribute('aria-live');
         expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
         expect(trigger.parentElement).toHaveAttribute('class', boxClassName('w-[128px]'));
         expect(name).toHaveAttribute('class', NAME_CLASS_NAME);
@@ -104,15 +109,19 @@ describe('DevicePresetSlot with choices', () => {
         expect([stepKeys.onPrevious.mock.calls.length, stepKeys.onNext.mock.calls.length]).toEqual([1, 1]);
     });
 
-    it('announces a new name once, from the one live region that stays', () => {
+    it('announces a new name once, from the one hidden region that stays beside the button', () => {
         const props = { choices: choices(), ...keys() };
         const { container, rerender } = render(<DevicePresetSlot name="Pattern A1" {...props} />);
-        const region = screen.getByText('Pattern A1');
+        const region = container.querySelector('[aria-live="polite"]');
 
         rerender(<DevicePresetSlot name="Pattern B1" {...props} />);
 
-        expect(screen.getByText('Pattern B1')).toBe(region);
+        const trigger = screen.getByRole('button', { name: 'Pattern B1, choose pattern' });
         expect(container.querySelectorAll('[aria-live]')).toHaveLength(1);
-        expect(screen.getByRole('button', { name: 'Choose pattern' })).toHaveAccessibleName('Choose pattern');
+        expect(container.querySelector('[aria-live="polite"]')).toBe(region);
+        expect(region).toHaveTextContent('Pattern B1');
+        expect(region).toHaveClass('sr-only');
+        expect(trigger.querySelector('[aria-live]')).toBeNull();
+        expect(region?.parentElement).toBe(trigger.parentElement);
     });
 });

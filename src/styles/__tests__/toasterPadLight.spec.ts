@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
+import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 import {
     DECLARED_PAD_PAINT,
@@ -72,6 +73,23 @@ describe.each(THEMES)('%s Toaster pad light', (theme) => {
                 expect(Math.min(...ratios), pad).toBeGreaterThanOrEqual(4.5);
             }
         });
+    });
+
+    it("keeps a chosen pad's element off its edge and the 1px beside it, struck or not", () => {
+        const clips = stylesheetRules()
+            .filter((rule) => rule.conditional.length === 0 && rule.selector.includes('.toaster-pad'))
+            .flatMap(({ selector, declarations }) =>
+                declarations.filter(({ property }) => property === 'clip-path').map(({ value }) => [selector, value])
+            );
+
+        // The edge is 1px and the face or ring the next, both drawn under the element; no other pad is clipped.
+        expect(clips).toEqual([[".toaster-pad[aria-pressed='true'] > .toaster-pad-element", 'inset(0 2px)']]);
+    });
+
+    it('clips what a pad holds to its corners', () => {
+        const pad = stylesheetRules().find((rule) => rule.selector === '.toaster-pad' && rule.conditional.length === 0);
+
+        expect(pad?.declarations).toContainEqual({ property: 'overflow', value: 'hidden' });
     });
 
     it("shows every pad's colour in its resting lines", () => {

@@ -74,7 +74,7 @@ export const ToasterPad = ({ index, view, struck, press }: ToasterPadProps): Rea
             type="button"
             data-testid={`toaster-pad-${index}`}
             className={cn(
-                'pad-tint toaster-pad relative block min-h-0 min-w-0 overflow-hidden rounded-sm text-left font-normal whitespace-normal text-text-secondary transition-[color] select-none hover:text-text-primary aria-pressed:text-text-primary',
+                'pad-tint toaster-pad relative block min-h-0 min-w-0 rounded-sm text-left font-normal whitespace-normal text-text-secondary transition-[color] select-none hover:text-text-primary aria-pressed:text-text-primary',
                 'focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid'
             )}
             style={padColorStyle(view.color)}
