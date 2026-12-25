@@ -5906,4 +5906,11 @@ describe('both … and … subject lists (#8563)', () => {
             expect(result.unsupported.length).toBeGreaterThan(0);
         }
     );
+
+    it('keeps a track literally named "Both Drums" instead of stripping "both "', () => {
+        expect(resolveConstraintObject('both drums and bass', grammarContext('Both Drums'))).toMatchObject({
+            kind: 'tracks',
+            trackIds: ['extra-0', 'bass'],
+        });
+    });
 });
