@@ -65,6 +65,23 @@ async function readOutlines(target: Locator) {
 const isTransparent = (color: string) =>
     color === 'transparent' || /^rgba\((?:[^,]+,){3}\s*0\)$/.test(color) || /\/\s*0\)$/.test(color);
 
+/** The drawn outlines of a focus sign's size among what `readOutlines` found. */
+const focusSizedOutlines = (outlines: Awaited<ReturnType<typeof readOutlines>>) =>
+    outlines.filter(
+        (outline) => outline.isDrawn && outline.style !== 'none' && outline.width >= 2 && !isTransparent(outline.color)
+    );
+
+/** The least opacity of the element and of everything it stands in, so of what it draws. */
+async function readLeastOpacity(target: Locator) {
+    return target.evaluate((element) => {
+        let least = 1;
+        for (let node: Element | null = element; node; node = node.parentElement) {
+            least = Math.min(least, Number.parseFloat(getComputedStyle(node).opacity));
+        }
+        return least;
+    });
+}
+
 const markerFlag = (page: Page) => page.getByLabel('Timeline markers').getByRole('button').first();
 
 async function focusByKey(page: Page, target: Locator): Promise<void> {
@@ -87,6 +104,7 @@ test.describe('Timeline header under forced colours', () => {
         const chordRow = page.getByRole('region', { name: 'Chord track' }).locator('..');
         const dot = chordRow.locator('span.rounded-full[aria-hidden="true"]');
         await expect(dot).toBeVisible();
+        await expect(dot).toHaveCSS('opacity', '1');
 
         // Forced colours repaint an authored fill in the page colour, which is opaque but cannot be seen.
         const { background, canvas } = await dot.evaluate((element) => {
@@ -117,16 +135,24 @@ test.describe('Timeline header under forced colours', () => {
         ];
 
         for (const [name, target, sign = target] of items) {
+            // Read with nothing focused, so that the sign is known to come with the focus.
+            await page.evaluate(() => {
+                if (document.activeElement instanceof HTMLElement) {
+                    document.activeElement.blur();
+                }
+            });
+            const atRest = focusSizedOutlines(await readOutlines(sign));
+            expect.soft(atRest, `${name} draws a focus-sized outline at rest`).toEqual([]);
+
             await focusByKey(page, target);
             expect.soft(await target.evaluate((element) => element.matches(':focus-visible')), name).toBe(true);
 
             const outlines = await readOutlines(sign);
-            const signs = outlines.filter(
-                (outline) =>
-                    outline.isDrawn && outline.style !== 'none' && outline.width >= 2 && !isTransparent(outline.color)
-            );
             const measured = JSON.stringify(outlines.filter((outline) => outline.isDrawn).slice(0, 6));
-            expect.soft(signs.length, `${name} draws no focus outline: ${measured}`).toBeGreaterThan(0);
+            expect
+                .soft(focusSizedOutlines(outlines).length, `${name} draws no focus outline: ${measured}`)
+                .toBeGreaterThan(0);
+            await expect.poll(() => readLeastOpacity(sign), `${name} is drawn faded out`).toBeGreaterThan(0);
         }
     });
 
@@ -147,6 +173,7 @@ test.describe('Timeline header under forced colours', () => {
             return {
                 outline: `${style.outlineStyle} ${String(width)}px at offset ${String(offset)}px`,
                 style: style.outlineStyle,
+                color: style.outlineColor,
                 pastButton: reach,
                 pastRuler: Math.max(
                     ruler.top - (box.top - reach),
@@ -158,6 +185,7 @@ test.describe('Timeline header under forced colours', () => {
         });
 
         expect(drawn.style).not.toBe('none');
+        expect(isTransparent(drawn.color), `outline colour is ${drawn.color}`).toBe(false);
         expect.soft(drawn.pastButton, `pixels past the button, ${drawn.outline}`).toBeLessThanOrEqual(0);
         expect.soft(drawn.pastRuler, `pixels past the ruler, ${drawn.outline}`).toBeLessThanOrEqual(0);
     });
@@ -167,10 +195,17 @@ test.describe('Timeline header under forced colours', () => {
         const flag = markerFlag(page);
         await focusByKey(page, flag);
 
-        const shadow = await flag.evaluate((button) => getComputedStyle(button).boxShadow);
-        // The shadows that paint: the rest of the list is transparent placeholders with no size.
-        const painted = shadow.split(/,(?![^(]*\))/).filter((layer) => /\s[1-9][\d.]*px/.test(layer));
+        const { shadow, outlineStyle } = await flag.evaluate((button) => {
+            const style = getComputedStyle(button);
+            return { shadow: style.boxShadow, outlineStyle: style.outlineStyle };
+        });
+        // The shadows that paint: those with a size and a colour that is not transparent.
+        const painted = shadow.split(/,(?![^(]*\))/).filter((layer) => {
+            const color = /[a-z]+\([^)]*\)/.exec(layer)?.[0] ?? '';
+            return /\s[1-9][\d.]*px/.test(layer) && !isTransparent(color);
+        });
 
+        expect(outlineStyle).toBe('none');
         expect(painted.length, shadow).toBeGreaterThan(0);
         expect(
             painted.every((layer) => layer.includes('inset')),

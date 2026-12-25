@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, launch_new_project, PREFERENCES_STORAGE_KEY, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -251,3 +251,72 @@ test.describe('Timeline header rows', () => {
         });
     });
 });
+
+for (const theme of ['dark', 'light'] as const) {
+    test(`the following dot gives way to the options key whenever the key shows, in the ${theme} theme`, async ({
+        page,
+    }) => {
+        await setupWorkspace(page, {
+            localStorage: [{ name: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme } }) }],
+        });
+        await launch_new_project(page);
+        await add_midi_track(page);
+        await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
+        await showHeaderRows(page, { section: false, layer: false, chords: true });
+
+        // Found by attribute, which holds while an open menu hides the rest of the page from roles.
+        const lane = page.locator('[role="region"][aria-label="Chord track"]');
+        const chordRow = lane.locator('..');
+        const key = chordRow.locator('button[aria-label^="Chord track options"]');
+        const dot = chordRow.locator('span.rounded-full[aria-hidden="true"]');
+        const menu = page.getByRole('menu', { name: /^Chord track options/ });
+        const picker = page.locator('[data-chord-picker] button').first();
+        const viewport = page.viewportSize();
+        if (!viewport) {
+            throw new Error('The page has no viewport');
+        }
+
+        const rest = async (): Promise<void> => {
+            await page.mouse.move(viewport.width / 2, viewport.height - 2);
+            await page.evaluate(() => {
+                if (document.activeElement instanceof HTMLElement) {
+                    document.activeElement.blur();
+                }
+            });
+            await expect(dot, 'the dot at rest').toBeVisible();
+            await expect(dot, 'the dot at rest').toHaveCSS('opacity', '1');
+            await expect(key, 'the key at rest').toHaveCSS('opacity', '0');
+        };
+        const keyShowsAlone = async (state: string): Promise<void> => {
+            await expect(key, `the key ${state}`).toHaveCSS('opacity', '1');
+            await expect.soft(dot, `the dot ${state}`).toBeHidden();
+        };
+        const openMenuByKey = async (): Promise<void> => {
+            await page.keyboard.press('Shift');
+            await key.focus();
+            await page.keyboard.press('Enter');
+            await expect(menu).toBeVisible();
+        };
+
+        await rest();
+        await lane.hover();
+        await keyShowsAlone('with the pointer on the row');
+
+        await rest();
+        await page.keyboard.press('Shift');
+        await key.focus();
+        await keyShowsAlone('focused by key');
+
+        await rest();
+        await openMenuByKey();
+        await keyShowsAlone('with the options menu open');
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+
+        await rest();
+        await openMenuByKey();
+        await page.getByRole('menuitem', { name: 'Add chord', exact: true }).press('Enter');
+        await expect(picker).toBeFocused();
+        await keyShowsAlone('with the chord picker open');
+    });
+}
