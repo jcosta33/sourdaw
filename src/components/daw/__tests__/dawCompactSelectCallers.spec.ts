@@ -71,7 +71,7 @@ const surfaceViolationsIn = (files: readonly string[]): string[] =>
     files.flatMap((file) =>
         selectTagsIn(readFileSync(file, 'utf8'))
             .filter(addsSurface)
-            .map((tag) => `${relative(SRC_ROOT, file)}: ${tag.replace(/\s+/gu, ' ').slice(0, 120)}`)
+            .map((tag) => `${relative(SRC_ROOT, file)}: ${tag.replaceAll(/\s+/gu, ' ').slice(0, 120)}`)
     );
 
 describe('DawCompactSelect callers', () => {
