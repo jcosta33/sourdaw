@@ -85,6 +85,7 @@ function completePendingFullSnapshot(state: CrdtPersistenceQueueState, currentPe
             unreadableStoredDocumentsStore.set(state.unreadableStoredDocuments);
         }
         state.persistedPreservedRecordKeys = new Set(state.preservedUnreadableRecords.keys());
+        state.pendingDeletedUnreadableDocIds.clear();
         crdtProjectCompactionState.incrementalSaveCount = 0;
     }
 }
@@ -115,12 +116,13 @@ async function mergeFullSnapshotConflict({
         return { kind: 'outcome', outcome: detached };
     }
     const activeDocIds = callbacks.getActiveDocIds();
-    const readableBundle = reconcileConflictUnreadableRecords({
+    const { readableBundle, applyUnreadableState } = reconcileConflictUnreadableRecords({
         state,
         localDocumentIds: activeDocIds,
         conflict,
     });
     callbacks.assertSamePersistenceMembership(activeDocIds, readableBundle);
+    applyUnreadableState();
     await automergeRepository.mergeBundle(readableBundle, {
         shouldCommit: () => currentPending.generation === state.persistenceGeneration,
     });

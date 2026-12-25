@@ -255,6 +255,16 @@ describe('crdtWorker processLoad', () => {
                 { allowUnreadableNonRoot: true }
             )
         ).toThrow();
+        expect(() => processLoad(new Map([['branch_corrupt', new Uint8Array([1, 2, 3])]]))).toThrow();
+        expect(() =>
+            processLoad(
+                new Map([
+                    ['root', root],
+                    ['branch_partial', goodBase],
+                    ['branch_partial:incremental:1-0', new Uint8Array([7, 8, 9])],
+                ])
+            )
+        ).toThrow();
     });
 });
 
@@ -691,5 +701,49 @@ describe('crdtWorker message dispatcher', () => {
             throw new Error(`expected compactStale, got ${response.type}`);
         }
         expect(response.reason).toContain('no replica for root');
+    });
+
+    it('retains a valid shadow replica for compactShadow when loadBundle skips unreadable non-root docs', () => {
+        const rootBytes = freshDoc('aaaaaaaaaaaaaaaa', (doc) => {
+            doc.seed = 'ok';
+        });
+        const rootHeads = getHeads(load<AnyDoc>(rootBytes));
+        onmessage!({
+            data: {
+                id: 40,
+                type: 'loadBundle',
+                bundle: [
+                    ['root', rootBytes],
+                    ['branch_corrupt', new Uint8Array([1, 2, 3])],
+                ],
+                retainShadow: true,
+                allowUnreadableNonRoot: true,
+            },
+        });
+        const loadResp = posted[0]!;
+        expect(loadResp).toMatchObject({
+            id: 40,
+            type: 'loaded',
+            rootId: 'root',
+            unreadableDocIds: ['branch_corrupt'],
+        });
+        posted.length = 0;
+
+        onmessage!({
+            data: {
+                id: 41,
+                type: 'compactShadow',
+                seeds: [],
+                deltas: [],
+                removedDocIds: [],
+                expectedHeads: [['root', rootHeads]],
+            },
+        });
+        const compactResp = posted[0]!;
+        expect(compactResp).toMatchObject({ id: 41, type: 'compacted' });
+        if (compactResp.type !== 'compacted') {
+            throw new Error('expected compacted');
+        }
+        expect(compactResp.bundle).toEqual([['root', rootBytes]]);
     });
 });

@@ -127,13 +127,17 @@ async function applySavedRollbackResult({
 }): Promise<RollbackReconcileOutcome> {
     let updatedHeads: Map<string, string[]> | undefined;
     const savedStored = storedProjectSnapshot.fromSnapshot(saved);
+    let finalStored = savedStored;
     const reloaded = await automergeRepository.loadAll({
         bundle: savedStored.bundle,
+        allowUnreadableNonRoot: true,
         shouldCommit: canCommit,
-        onInstalled: (heads) => {
+        onInstalled: (heads, workerUnreadableDocIds) => {
             updatedHeads = heads;
+            const isolated = storedProjectSnapshot.isolateDocIdsFromBundle(savedStored, workerUnreadableDocIds ?? []);
+            finalStored = { authority: savedStored.authority, ...isolated };
             adoptInstalledSnapshot({
-                snapshot: storedProjectSnapshot.buildSnapshot(savedStored),
+                snapshot: storedProjectSnapshot.buildSnapshot(finalStored),
                 durableHeadsByDoc: heads,
             });
         },
@@ -147,7 +151,7 @@ async function applySavedRollbackResult({
         return {
             owned: {
                 ...owned,
-                ...savedStored,
+                ...finalStored,
                 headsByDoc: updatedHeads ?? owned.headsByDoc,
                 ownerId: null,
             },
@@ -166,7 +170,7 @@ async function applySavedRollbackResult({
     return {
         owned: {
             ...owned,
-            ...savedStored,
+            ...finalStored,
             headsByDoc: updatedHeads ?? owned.headsByDoc,
             ownerId: lineageMoved ? null : owned.ownerId,
         },

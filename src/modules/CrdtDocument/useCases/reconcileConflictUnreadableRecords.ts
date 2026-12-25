@@ -168,6 +168,11 @@ function partitionConflictBundle(
     return { readableBundle, detectedUnreadableRecords, detectedUnreadableDocuments };
 }
 
+export type ReconciledConflictBundle = {
+    readonly readableBundle: DocumentBundle;
+    readonly applyUnreadableState: () => void;
+};
+
 export function reconcileConflictUnreadableRecords({
     state,
     localDocumentIds,
@@ -176,16 +181,17 @@ export function reconcileConflictUnreadableRecords({
     state: CrdtPersistenceQueueState;
     localDocumentIds: Iterable<DocId>;
     conflict: ConflictSnapshotWithUnreadable;
-}): DocumentBundle {
+}): ReconciledConflictBundle {
     const conflictUnreadableRecords = conflict.unreadableRecords ?? new Map<string, unknown>();
     const conflictUnreadableDocuments = conflict.unreadableDocuments ?? [];
 
     if (
         state.preservedUnreadableRecords.size === 0 &&
+        state.pendingDeletedUnreadableDocIds.size === 0 &&
         conflictUnreadableRecords.size === 0 &&
         getPersistenceMembershipConflict(localDocumentIds, conflict.bundle) === null
     ) {
-        return conflict.bundle;
+        return { readableBundle: conflict.bundle, applyUnreadableState: () => undefined };
     }
 
     const knownReasons = new Map<DocId, UnreadableStoredDocument['reason']>();
@@ -204,10 +210,22 @@ export function reconcileConflictUnreadableRecords({
         { unreadableRecords: detectedUnreadableRecords, unreadableDocuments: detectedUnreadableDocuments }
     );
 
-    state.preservedUnreadableRecords = merged.unreadableRecords;
-    state.unreadableStoredDocuments = merged.unreadableDocuments;
-    state.persistedPreservedRecordKeys = new Set(merged.unreadableRecords.keys());
-    unreadableStoredDocumentsStore.set(merged.unreadableDocuments);
+    const pendingDeleted = state.pendingDeletedUnreadableDocIds;
+    const filteredRecords: UnreadableStoredRecordMap = new Map();
+    for (const [key, value] of merged.unreadableRecords) {
+        if (!pendingDeleted.has(getPersistedBaseDocId(key))) {
+            filteredRecords.set(key, value);
+        }
+    }
+    const filteredDocuments = merged.unreadableDocuments.filter((entry) => !pendingDeleted.has(entry.docId));
 
-    return readableBundle;
+    return {
+        readableBundle,
+        applyUnreadableState: () => {
+            state.preservedUnreadableRecords = filteredRecords;
+            state.unreadableStoredDocuments = filteredDocuments;
+            state.persistedPreservedRecordKeys = new Set(filteredRecords.keys());
+            unreadableStoredDocumentsStore.set(filteredDocuments);
+        },
+    };
 }

@@ -13,6 +13,7 @@ function reset(state: CrdtPersistenceQueueState, clearStore = false): void {
     state.preservedUnreadableRecords = new Map();
     state.unreadableStoredDocuments = [];
     state.persistedPreservedRecordKeys = new Set();
+    state.pendingDeletedUnreadableDocIds = new Set();
     if (clearStore) {
         unreadableStoredDocumentsStore.set([]);
     }
@@ -27,6 +28,9 @@ function ensureInitialized(state: CrdtPersistenceQueueState): void {
     }
     if (!(state.persistedPreservedRecordKeys instanceof Set)) {
         state.persistedPreservedRecordKeys = new Set(state.preservedUnreadableRecords.keys());
+    }
+    if (!(state.pendingDeletedUnreadableDocIds instanceof Set)) {
+        state.pendingDeletedUnreadableDocIds = new Set();
     }
 }
 
@@ -44,6 +48,35 @@ function adoptFromSnapshot(state: CrdtPersistenceQueueState, snapshot: CrdtPersi
     state.preservedUnreadableRecords = records;
     state.unreadableStoredDocuments = documents;
     state.persistedPreservedRecordKeys = new Set(records.keys());
+    state.pendingDeletedUnreadableDocIds = new Set();
+    unreadableStoredDocumentsStore.set(documents);
+}
+
+function syncExcludingPendingDeletes(
+    state: CrdtPersistenceQueueState,
+    unreadableRecords: ReadonlyMap<string, unknown> | undefined,
+    unreadableDocuments: readonly UnreadableStoredDocument[] | undefined
+): void {
+    const deleted = state.pendingDeletedUnreadableDocIds;
+    const records: UnreadableStoredRecordMap = new Map();
+    if (unreadableRecords) {
+        for (const [key, value] of unreadableRecords) {
+            if (!deleted.has(getPersistedBaseDocId(key))) {
+                records.set(key, value);
+            }
+        }
+    }
+    const documents: UnreadableStoredDocument[] = [];
+    if (unreadableDocuments) {
+        for (const entry of unreadableDocuments) {
+            if (!deleted.has(entry.docId)) {
+                documents.push(entry);
+            }
+        }
+    }
+    state.preservedUnreadableRecords = records;
+    state.unreadableStoredDocuments = documents;
+    state.persistedPreservedRecordKeys = new Set(records.keys());
     unreadableStoredDocumentsStore.set(documents);
 }
 
@@ -56,14 +89,19 @@ function dropDoc(state: CrdtPersistenceQueueState, docId: DocId): boolean {
         }
     }
     const nextDocuments = state.unreadableStoredDocuments.filter((entry) => entry.docId !== docId);
-    if (dropped || nextDocuments.length !== state.unreadableStoredDocuments.length) {
+    const changed = dropped || nextDocuments.length !== state.unreadableStoredDocuments.length;
+    if (changed) {
         state.unreadableStoredDocuments = nextDocuments;
+        state.pendingDeletedUnreadableDocIds.add(docId);
         unreadableStoredDocumentsStore.set(nextDocuments);
     }
     return dropped;
 }
 
 function hasKeyDrift(state: CrdtPersistenceQueueState): boolean {
+    if (state.pendingDeletedUnreadableDocIds.size > 0) {
+        return true;
+    }
     const preserved = state.preservedUnreadableRecords;
     const persistedKeys = state.persistedPreservedRecordKeys;
     return preserved.size !== persistedKeys.size || Array.from(preserved.keys()).some((k) => !persistedKeys.has(k));
@@ -73,6 +111,7 @@ export const unreadableQueueState = Object.freeze({
     reset,
     ensureInitialized,
     adoptFromSnapshot,
+    syncExcludingPendingDeletes,
     dropDoc,
     hasKeyDrift,
 });

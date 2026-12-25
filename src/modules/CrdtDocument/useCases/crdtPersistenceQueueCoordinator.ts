@@ -73,6 +73,7 @@ function createInitialPersistenceQueueState(): CrdtPersistenceQueueState {
         preservedUnreadableRecords: new Map(),
         unreadableStoredDocuments: [],
         persistedPreservedRecordKeys: new Set(),
+        pendingDeletedUnreadableDocIds: new Set(),
         authority: null,
         activeRootLineage: DEFAULT_CRDT_ROOT_LINEAGE,
         nextRootLineage: null,
@@ -742,7 +743,7 @@ async function reconcileMigrationDurableBundle(
     if (!durableBundle) {
         return true;
     }
-    const readableBundle = reconcileConflictUnreadableRecords({
+    const { readableBundle, applyUnreadableState } = reconcileConflictUnreadableRecords({
         state: persistenceState,
         localDocumentIds: getActiveDocIds(),
         conflict: {
@@ -757,6 +758,7 @@ async function reconcileMigrationDurableBundle(
         persistenceState.migrationMembershipConflict = membershipConflict;
         throw membershipConflict;
     }
+    applyUnreadableState();
     if (readableBundle.size === 0) {
         return true;
     }

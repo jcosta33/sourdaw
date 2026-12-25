@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
+import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
 import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
@@ -81,6 +82,9 @@ async function installStoredProject(
     const active = await sanitizeStoredProject(stored, canCommit);
     if (!active || !canCommit()) {
         return null;
+    }
+    if (active.unreadableRecords.size > 0 && !active.bundle.has(DOC_PREFIX_ROOT)) {
+        throw new Error('[CrdtDocument] Persisted project is missing its root document');
     }
 
     const installed: { headsByDoc?: Map<string, string[]>; final: StoredProject } = { final: active };

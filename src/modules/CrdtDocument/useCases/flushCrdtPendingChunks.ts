@@ -81,12 +81,13 @@ async function mergeChunkFlushConflict({
     for (const { id } of chunks) {
         localDocumentIds.add(id);
     }
-    const readableBundle = reconcileConflictUnreadableRecords({
+    const { readableBundle, applyUnreadableState } = reconcileConflictUnreadableRecords({
         state,
         localDocumentIds,
         conflict,
     });
     callbacks.assertSamePersistenceMembership(localDocumentIds, readableBundle);
+    applyUnreadableState();
     await automergeRepository.mergeBundle(readableBundle, {
         shouldCommit: () => generation === state.persistenceGeneration,
     });

@@ -306,7 +306,10 @@ export function respondToLoad(worker: ControlledWorker, request: LoadBundleReque
         if (!baseDocs.has(docId)) {
             entries.sort(([left], [right]) => compareIncrementalKeys(left, right));
             if (!allowUnreadableNonRoot || docId === 'root') {
-                throw new Error(`Missing base document for ${entries[0]![0]}`);
+                const firstKey = entries[0]?.[0] ?? docId;
+                throw new Error(
+                    `[AutomergeWorkerHarness] Incremental chunk ${firstKey} references missing base document ${docId}`
+                );
             }
             unreadableSet.add(docId);
         }

@@ -17,6 +17,7 @@ import { branchStore, type BranchRecord, type BranchStoreState, MAIN_BRANCH_ID }
 import { unreadableStoredDocumentsStore } from '../../stores/unreadableStoredDocumentsStore';
 import { deleteBranch } from '../../useCases/crdtBranching/deleteBranch';
 import { forkProjectBranch } from '../../useCases/crdtBranching/forkProjectBranch';
+import { getBranchBackingDocId } from '../../useCases/crdtBranching/getBranchBackingDocId';
 import { mergeBranch } from '../../useCases/crdtBranching/mergeBranch';
 import { switchBranch } from '../../useCases/crdtBranching/switchBranch';
 
@@ -27,6 +28,34 @@ const defaultState: BranchStoreState = {
 
 const EMPTY_UNREADABLE_DOCS: readonly UnreadableStoredDocument[] = [];
 
+function formatUnreadableBannerMessage(
+    unreadableDocs: readonly UnreadableStoredDocument[],
+    branches: readonly BranchRecord[]
+): string {
+    const listedNames: string[] = [];
+    let unlistedCount = 0;
+    for (const entry of unreadableDocs) {
+        const matched = branches.find(
+            (candidate) => candidate.rootDocId === entry.docId || getBranchBackingDocId(candidate) === entry.docId
+        );
+        if (matched) {
+            if (!listedNames.includes(matched.name)) {
+                listedNames.push(matched.name);
+            }
+        } else {
+            unlistedCount += 1;
+        }
+    }
+    const quotedNames = listedNames.map((name) => `"${name}"`).join(', ');
+    if (listedNames.length > 0 && unlistedCount > 0) {
+        return `Could not read stored data for ${quotedNames} (and ${unlistedCount} unlisted). Damaged data was left untouched in storage until deleted.`;
+    }
+    if (listedNames.length > 0) {
+        return `Could not read stored data for ${quotedNames}. Damaged data was left untouched in storage until deleted.`;
+    }
+    return `Could not read stored data (${unlistedCount} unlisted). Damaged data was left untouched in storage until deleted.`;
+}
+
 type BranchManagerDialogProps = {
     onClose: () => void;
 };
@@ -35,8 +64,6 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
     const state = useStore(branchStore, defaultState);
     const unreadableDocs = useStore(unreadableStoredDocumentsStore, EMPTY_UNREADABLE_DOCS);
     const unreadableDocIds = new Set(unreadableDocs.map((entry) => entry.docId));
-    const listedDocIds = new Set(state.branches.map((branch) => branch.rootDocId));
-    const unlistedUnreadableCount = unreadableDocs.filter((entry) => !listedDocIds.has(entry.docId)).length;
     const [newBranchName, setNewBranchName] = useState('');
     const [creating, setCreating] = useState(false);
     // Every branch operation could fail — a rejected persistence write, a full
@@ -153,11 +180,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                                 className="flex items-start gap-2 rounded border border-[var(--color-state-danger)]/30 bg-[var(--color-state-danger)]/10 px-2.5 py-2 text-[11px] text-[var(--color-state-danger)]"
                             >
                                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-                                <p>
-                                    {unlistedUnreadableCount > 0
-                                        ? `Some stored branch data (${unlistedUnreadableCount} unlisted) could not be read and was left untouched in storage until deleted.`
-                                        : 'Some stored branch data could not be read and was left untouched in storage until deleted.'}
-                                </p>
+                                <p>{formatUnreadableBannerMessage(unreadableDocs, state.branches)}</p>
                             </div>
                         ) : null}
 
@@ -170,7 +193,10 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                         <Stack gap={1} className="max-h-60 overflow-y-auto">
                             {state.branches.map((branch) => {
                                 const isActive = branch.branchId === state.activeBranchId;
-                                const isUnreadable = !isActive && unreadableDocIds.has(branch.rootDocId);
+                                const backingDocId = getBranchBackingDocId(branch);
+                                const isUnreadable =
+                                    !isActive &&
+                                    (unreadableDocIds.has(branch.rootDocId) || unreadableDocIds.has(backingDocId));
                                 return (
                                     <BranchRow
                                         key={branch.branchId}
@@ -228,50 +254,59 @@ type BranchRowProps = {
     onDelete: () => void;
 };
 
-const BranchRow = ({ branch, isActive, isUnreadable, onSwitch, onMerge, onDelete }: BranchRowProps): ReactElement => (
-    <div
-        className={`flex items-center gap-2 rounded px-2 py-1.5 text-xs ${isActive ? 'bg-muted/30' : 'hover:bg-muted/10'}`}
-    >
-        <GitBranch className="size-3 shrink-0 text-muted-foreground" />
-        <Button
-            variant="bare"
-            size="bare"
-            onClick={onSwitch}
-            disabled={isUnreadable}
-            title={isUnreadable ? 'Branch could not be read from storage' : undefined}
-            className="flex-1 text-left min-w-0"
-            aria-label={`Switch to branch ${branch.name}`}
-            aria-current={isActive ? 'true' : undefined}
+const BranchRow = ({ branch, isActive, isUnreadable, onSwitch, onMerge, onDelete }: BranchRowProps): ReactElement => {
+    const switchLabel = isUnreadable
+        ? `Switch to branch ${branch.name} (unreadable)`
+        : `Switch to branch ${branch.name}`;
+    const mergeLabel = isUnreadable
+        ? `Merge branch ${branch.name} into current branch (unreadable)`
+        : `Merge branch ${branch.name} into current branch`;
+
+    return (
+        <div
+            className={`flex items-center gap-2 rounded px-2 py-1.5 text-xs ${isActive ? 'bg-muted/30' : 'hover:bg-muted/10'}`}
         >
-            <span className="truncate text-foreground">{branch.name}</span>
-        </Button>
-        {isUnreadable ? <DawMicroBadge tone="danger">Unreadable</DawMicroBadge> : null}
-        {isActive ? (
-            <Check className="size-3 text-[var(--color-state-success)] shrink-0" />
-        ) : (
-            <>
-                <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={onMerge}
-                    disabled={isUnreadable}
-                    title={isUnreadable ? 'Branch could not be read from storage' : 'Merge into current branch'}
-                    aria-label={`Merge branch ${branch.name} into current branch`}
-                >
-                    <Merge className="size-3" />
-                </Button>
-                {branch.branchId !== MAIN_BRANCH_ID ? (
+            <GitBranch className="size-3 shrink-0 text-muted-foreground" />
+            <Button
+                variant="bare"
+                size="bare"
+                onClick={onSwitch}
+                disabled={isUnreadable}
+                title={isUnreadable ? 'Branch could not be read from storage' : undefined}
+                className="flex-1 text-left min-w-0"
+                aria-label={switchLabel}
+                aria-current={isActive ? 'true' : undefined}
+            >
+                <span className="truncate text-foreground">{branch.name}</span>
+            </Button>
+            {isUnreadable ? <DawMicroBadge tone="danger">Unreadable</DawMicroBadge> : null}
+            {isActive ? (
+                <Check className="size-3 text-[var(--color-state-success)] shrink-0" />
+            ) : (
+                <>
                     <Button
                         variant="ghost"
                         size="icon-xs"
-                        onClick={onDelete}
-                        title="Delete branch"
-                        aria-label={`Delete branch ${branch.name}`}
+                        onClick={onMerge}
+                        disabled={isUnreadable}
+                        title={isUnreadable ? 'Branch could not be read from storage' : 'Merge into current branch'}
+                        aria-label={mergeLabel}
                     >
-                        <Trash2 className="size-3" />
+                        <Merge className="size-3" />
                     </Button>
-                ) : null}
-            </>
-        )}
-    </div>
-);
+                    {branch.branchId !== MAIN_BRANCH_ID ? (
+                        <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={onDelete}
+                            title="Delete branch"
+                            aria-label={`Delete branch ${branch.name}`}
+                        >
+                            <Trash2 className="size-3" />
+                        </Button>
+                    ) : null}
+                </>
+            )}
+        </div>
+    );
+};

@@ -42,6 +42,7 @@ export type CrdtPersistenceQueueState = {
     preservedUnreadableRecords: UnreadableStoredRecordMap;
     unreadableStoredDocuments: readonly UnreadableStoredDocument[];
     persistedPreservedRecordKeys: Set<string>;
+    pendingDeletedUnreadableDocIds: Set<DocId>;
     authority: CrdtPersistenceAuthority | null;
     activeRootLineage: string;
     nextRootLineage: string | null;
