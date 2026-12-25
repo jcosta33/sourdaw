@@ -167,6 +167,12 @@ type AppShellFrameProps = {
     children: ReactNode;
 };
 
+const isShellInert = (shell: ShellState): boolean =>
+    shell.project.loading ||
+    shell.projectLoadFailure !== null ||
+    shell.dialogs.cheatSheetOpen ||
+    shell.onboarding.active;
+
 const AppShellFrame = ({
     shell,
     bottomDock,
@@ -181,11 +187,7 @@ const AppShellFrame = ({
         aiPanelOpen: shell.aiPanelOpen,
         viewportWidth: shell.viewportWidth,
     };
-    const shellInert =
-        shell.project.loading ||
-        shell.projectLoadFailure !== null ||
-        shell.dialogs.cheatSheetOpen ||
-        shell.onboarding.active;
+    const shellInert = isShellInert(shell);
     return (
         <>
             <Stack className="h-full w-full overflow-hidden bg-surface-app" data-testid="app-shell" inert={shellInert}>
