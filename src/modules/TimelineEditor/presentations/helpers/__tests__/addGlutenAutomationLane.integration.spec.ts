@@ -126,7 +126,12 @@ describe('adding an automation lane to a Gluten that saves only some of Amount, 
         removeCrdtDoc('root');
     });
 
-    it.each([
+    it.each<{
+        case: string;
+        paramId: string;
+        before: Record<string, number>;
+        after: Record<string, number>;
+    }>([
         {
             case: 'a Threshold lane seeds what the saved Amount sets',
             paramId: 'threshold',
