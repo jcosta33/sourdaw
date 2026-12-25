@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { TrackChannelStrip } from '../../../models/AudioEngineState';
 import { createTrackSpectrumTaps, type TrackSpectrumTapsPorts } from '../createTrackSpectrumTaps';
+
+import type { TrackChannelStrip } from '../../../models/AudioEngineState';
 
 type RecordedAnalyser = {
     name: string;

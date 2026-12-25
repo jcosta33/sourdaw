@@ -1,6 +1,7 @@
+import { createSpectrumAnalyser } from './createSpectrumAnalyser';
+
 import type { TrackChannelStrip } from '../../models/AudioEngineState';
 import type { EngineLifecycle } from './createEngineLifecycle';
-import { createSpectrumAnalyser } from './createSpectrumAnalyser';
 
 type SpectrumTapEntry = Readonly<{
     source: AnalyserNode;

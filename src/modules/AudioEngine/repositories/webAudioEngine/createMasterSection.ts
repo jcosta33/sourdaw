@@ -2,8 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { hasSharedArrayBuffer } from '#/utils/capabilities';
 
-import type { ControlRoomMonitoring } from '../../models/AudioEngineState';
 import { createSpectrumAnalyser } from './createSpectrumAnalyser';
+
+import type { ControlRoomMonitoring } from '../../models/AudioEngineState';
 
 /** Inert stand-in for the master meter on the fallback (no-AudioContext) graph. */
 export type NoopMeterNode = {
