@@ -68,13 +68,11 @@ function captureFermenterMacroGestureSource(deviceId: string) {
     return { base, projectPatch, dependencies, target, ownsDevice, isCurrent };
 }
 
-/** A pointer gesture auditions only runtime values until its single write on release. */
-export function beginFermenterMacroGesture(deviceId: string) {
-    const source = captureFermenterMacroGestureSource(deviceId);
-    if (!source) {
-        return null;
-    }
-    const { base, projectPatch, dependencies, target, ownsDevice, isCurrent } = source;
+type MacroGestureSource = NonNullable<ReturnType<typeof captureFermenterMacroGestureSource>>;
+
+/** Sends a held drag to the runtime alone, and takes it back when the drag ends unwritten. */
+function createFermenterMacroGestureAudition(deviceId: string, source: MacroGestureSource) {
+    const { base, dependencies, target, ownsDevice, isCurrent } = source;
     let latest = base;
     let closed = false;
     let delivered: typeof base | null = null;
@@ -95,11 +93,16 @@ export function beginFermenterMacroGesture(deviceId: string) {
         }
     }
 
+    function schedule(patch: typeof base): void {
+        latest = patch;
+        frames.schedule(deviceId, patch, (_key, value) => deliver(value));
+    }
+
     // Project writes reach this while the drag is held. An earlier release landing also sends
     // its own values to the engine, so the preview is sent again after it.
     const stopWatching = trackStore.subscribe(() => {
         if (isCurrent() && latest !== base) {
-            frames.schedule(deviceId, latest, (_key, value) => deliver(value));
+            schedule(latest);
         }
     });
 
@@ -133,8 +136,29 @@ export function beginFermenterMacroGesture(deviceId: string) {
     }
 
     return {
+        schedule,
+        close,
+        cancel,
+        writeRuntime,
+        isClosed: () => closed,
+        latest: () => latest,
+        delivered: () => delivered,
+    };
+}
+
+/** A pointer gesture auditions only runtime values until its single write on release. */
+export function beginFermenterMacroGesture(deviceId: string) {
+    const source = captureFermenterMacroGestureSource(deviceId);
+    if (!source) {
+        return null;
+    }
+    const { base, projectPatch, isCurrent } = source;
+    const audition = createFermenterMacroGestureAudition(deviceId, source);
+    const { cancel } = audition;
+
+    return {
         preview(x: number, y: number): boolean {
-            if (closed || !isCurrent()) {
+            if (audition.isClosed() || !isCurrent()) {
                 cancel();
                 return false;
             }
@@ -148,30 +172,31 @@ export function beginFermenterMacroGesture(deviceId: string) {
                     value: y,
                 });
             }
-            latest = next;
-            frames.schedule(deviceId, next, (_key, value) => deliver(value));
+            audition.schedule(next);
             return true;
         },
         cancel,
         /** Hands the pair to the knobs' write route, which also restores store and sound if it is refused. */
         commit(): boolean {
-            if (closed || !isCurrent()) {
+            if (audition.isClosed() || !isCurrent()) {
                 cancel();
                 return false;
             }
+            const latest = audition.latest();
             if (latest === base) {
                 cancel();
                 return true;
             }
-            close();
+            audition.close();
             // A no-op Command does not resend DSP state. A delivered preview
             // must still return to the final pointer sample before it settles.
+            const delivered = audition.delivered();
             if (
                 fermenterPatchesEqual(latest, projectPatch()) &&
                 delivered &&
                 !fermenterPatchesEqual(delivered, latest)
             ) {
-                writeRuntime(latest);
+                audition.writeRuntime(latest);
             }
             loadFermenterPatchWithAudio(deviceId, latest);
             return true;

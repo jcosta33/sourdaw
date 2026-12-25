@@ -292,21 +292,23 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
             fireEvent.keyUp(voices(), { key, shiftKey: true });
         }
 
-        async function expectVoices(count: number): Promise<void> {
+        /** What the patch holds and the knob shows, read once the project stores `count`. */
+        async function voicesOnceStored(count: number) {
             await waitFor(() => expect(storedValues()?.unisonVoices).toBe(count));
-            expect(patchVoices()).toBe(count);
-            expect(voices()).toHaveAttribute('aria-valuenow', String(count));
+            return { patch: patchVoices(), knob: voices().getAttribute('aria-valuenow') };
         }
+
+        const everywhere = (count: number) => ({ patch: count, knob: String(count) });
 
         it('steps one voice at a time with Shift', async () => {
             renderPanel({ unisonVoices: 6 });
 
             shiftPress('ArrowUp');
-            await expectVoices(7);
+            expect(await voicesOnceStored(7)).toEqual(everywhere(7));
             shiftPress('ArrowUp');
-            await expectVoices(8);
+            expect(await voicesOnceStored(8)).toEqual(everywhere(8));
             shiftPress('ArrowDown');
-            await expectVoices(7);
+            expect(await voicesOnceStored(7)).toEqual(everywhere(7));
         });
 
         it.each([
@@ -319,7 +321,7 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
 
             shiftPress(key);
 
-            await expectVoices(count);
+            expect(await voicesOnceStored(count)).toEqual(everywhere(count));
         });
 
         it.each([
@@ -336,7 +338,7 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
 
                 expect(patchVoices()).toBe(stored);
                 shiftPress(inward);
-                await expectVoices(count);
+                expect(await voicesOnceStored(count)).toEqual(everywhere(count));
             }
         );
 
@@ -357,7 +359,7 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
             fireEvent.pointerUp(control, { pointerId: 1, clientY: 300 - height, shiftKey });
 
             expect([...new Set(written)]).toEqual([6, 7, 8]);
-            await expectVoices(8);
+            expect(await voicesOnceStored(8)).toEqual(everywhere(8));
         });
     });
 
@@ -383,29 +385,38 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
             }
         );
 
-        async function changeEngineAndBack(control: HTMLElement): Promise<void> {
-            act(() => control.focus());
-            for (const engine of ['Analog', 'Wavetable']) {
-                fireEvent.click(engineKey(engine));
-                await waitFor(() => expect(engineKey(engine)).toHaveAttribute('aria-pressed', 'true'));
-                expect(control).toBeInTheDocument();
-                expect(control).toHaveFocus();
-            }
+        const THERE_AND_BACK = ['Analog', 'Wavetable'];
+
+        async function chooseEngine(engine: string): Promise<void> {
+            fireEvent.click(engineKey(engine));
+            await waitFor(() => expect(engineKey(engine)).toHaveAttribute('aria-pressed', 'true'));
         }
 
         it.each(['Voices', 'Detune', 'Spread'])(
             'stays on the %s knob while the engine changes between Wavetable and Analog',
             async (name) => {
                 renderPanel({});
+                const control = knob(name);
+                act(() => control.focus());
 
-                await changeEngineAndBack(knob(name));
+                for (const engine of THERE_AND_BACK) {
+                    await chooseEngine(engine);
+                    expect(control).toBeInTheDocument();
+                    expect(control).toHaveFocus();
+                }
             }
         );
 
         it('stays on a noise colour key while the engine changes between Wavetable and Analog', async () => {
             renderPanel({});
+            const pink = colourKey('Pink');
+            act(() => pink.focus());
 
-            await changeEngineAndBack(colourKey('Pink'));
+            for (const engine of THERE_AND_BACK) {
+                await chooseEngine(engine);
+                expect(pink).toBeInTheDocument();
+                expect(pink).toHaveFocus();
+            }
         });
 
         it('stays on the Voices knob while its value changes', async () => {

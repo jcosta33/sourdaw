@@ -147,7 +147,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts",
-                    "digest": "849b6db7db7e45511cedbd90aae3680dbeaa36226b108bc0ee9ac83fc8c55219"
+                    "digest": "f31e4170f36259a0bbd470d62637a4fff34e7a3b22721ec888a07dd2324b6120"
                 }
             ]
         },
@@ -527,7 +527,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/buildAgentContext.spec.ts",
-                    "digest": "4d3d3c8e7ebdd047108bbc4344ae76d13edc003d692611e05803cef9e1fad24a"
+                    "digest": "7e02564666cee24f2374c7f7c1da8a202c3a921711cf1e9d59b94ba1bfc5fb98"
                 }
             ]
         },
@@ -551,7 +551,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts",
-                    "digest": "1e5109cbea01851a334f0a329a558acfdc8427c319b65d31c06cb88d6c281132"
+                    "digest": "119ff2218c98d6c090f03d9c16f1c136d5967861bcff9942d71b69331dfd938f"
                 }
             ]
         },

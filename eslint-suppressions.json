@@ -361,11 +361,6 @@
       "count": 1
     }
   },
-  "src/modules/Fermenter/presentations/components/XYPad.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/Fermenter/presentations/views/FermenterPanel.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1

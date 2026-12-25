@@ -49,24 +49,24 @@ type FocusScrollHold = {
  * that scroll event in the next frame, ahead of the frame callbacks, so a hold ends with the next frame.
  */
 const useFocusScrollHold = (): FocusScrollHold => {
-    const frame = useRef(0);
+    const frameRef = useRef(0);
 
     const release = (): void => {
-        cancelAnimationFrame(frame.current);
-        frame.current = 0;
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = 0;
     };
     const start = (): void => {
         release();
-        frame.current = requestAnimationFrame(() => {
-            frame.current = 0;
+        frameRef.current = requestAnimationFrame(() => {
+            frameRef.current = 0;
         });
     };
-    const isHeld = (): boolean => frame.current !== 0;
+    const isHeld = (): boolean => frameRef.current !== 0;
 
     useEffect(
         () => () => {
-            cancelAnimationFrame(frame.current);
-            frame.current = 0;
+            cancelAnimationFrame(frameRef.current);
+            frameRef.current = 0;
         },
         []
     );
@@ -82,7 +82,7 @@ const useFocusScrollHold = (): FocusScrollHold => {
 export const DeviceControlReason = ({ reason, children }: DeviceControlReasonProps): ReactElement => {
     const reasonId = useId();
     const [isOpen, setIsOpen] = useState(false);
-    const pressedWith = useRef('');
+    const pressedWithRef = useRef('');
     const focusScrollHold = useFocusScrollHold();
     // The device window the control stands in, which the tooltip must not reach out of.
     const [reasonNode, setReasonNode] = useState<HTMLSpanElement | null>(null);
@@ -103,7 +103,7 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
     const keepsReason = (area: HTMLElement): boolean => {
         focusScrollHold.release();
 
-        if (reason === null || (pressedWith.current !== 'touch' && !isRefused(area))) {
+        if (reason === null || (pressedWithRef.current !== 'touch' && !isRefused(area))) {
             return false;
         }
 
@@ -127,7 +127,7 @@ export const DeviceControlReason = ({ reason, children }: DeviceControlReasonPro
                 onBlur={focusScrollHold.release}
                 onPointerDown={(event) => {
                     focusScrollHold.release();
-                    pressedWith.current = event.pointerType;
+                    pressedWithRef.current = event.pointerType;
                 }}
                 // A natively disabled control gets no click, so the release is its press.
                 onPointerUp={(event) => openIfRefused(event.currentTarget)}
