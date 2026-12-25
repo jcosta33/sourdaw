@@ -725,7 +725,8 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 700, clientY: 20 } as any);
         });
 
-        const midiPos = clipDragPreviewRef.current?.positions.get('clip-u');
+        const readPreviewPosition = (clipId: string) => clipDragPreviewRef.current?.positions.get(clipId);
+        const midiPos = readPreviewPosition('clip-u');
         expect(midiPos?.midiOffsetBeats).toBe(3);
         if (!midiPos) {
             throw new Error('Expected MIDI slip preview');
@@ -748,7 +749,7 @@ describe('useTimelineInteractions', () => {
         act(() => {
             audioHook.result.current.handleMouseMove({ clientX: 300, clientY: 20 } as any);
         });
-        const audioPos = clipDragPreviewRef.current?.positions.get('clip-a');
+        const audioPos = readPreviewPosition('clip-a');
         expect(audioPos?.audioSlipOffsetBeats).toBe(2);
         if (!audioPos) {
             throw new Error('Expected audio slip preview');

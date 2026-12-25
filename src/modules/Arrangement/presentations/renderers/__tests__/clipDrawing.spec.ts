@@ -628,7 +628,7 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             const seamXs = mockCtx.moveTo.mock.calls
                 .filter((args: number[]) => args[1] === 2)
-                .map((args: number[]) => Math.round(args[0] * 100) / 100);
+                .flatMap((args: number[]) => (args[0] === undefined ? [] : [Math.round(args[0] * 100) / 100]));
             expect(seamXs).toEqual([20, 50, 80]);
         });
 

@@ -419,7 +419,7 @@ describe('handleSlipClipContent', () => {
             payload: { clipId: 'cm', clipType: 'midi' as const, offset: 1, loopOriginBeat: 2 },
         };
         expect(handleSlipClipContent.describe(forged).inverseAction).toBeNull();
-        expect(handleSlipClipContent.validate?.(forged)).toBe(false);
+        expect(handleSlipClipContent.validate?.(forged, { actions: [forged], actionIndex: 0 })).toBe(false);
         expect(handleSlipClipContent.execute(forged)).toEqual({ status: 'conflict' });
         expect(mocks.slipClipContent).not.toHaveBeenCalled();
     });
