@@ -631,16 +631,31 @@ function OneGeometry({ open }: { open: 'Coloured' | 'Plain' }) {
 
 describe('FloatingDevicePanel — what carries over to the next device window', () => {
     let availableWidth = 1568;
+    let availableHeight = 868;
 
     beforeEach(() => {
         availableWidth = 1568;
+        availableHeight = 868;
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => availableWidth);
-        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => availableHeight);
     });
 
     afterEach(() => {
         vi.restoreAllMocks();
     });
+
+    function pressOn(role: 'button' | 'separator', name: string, key: string): void {
+        fireEvent.keyDown(screen.getByRole(role, { name }), { key });
+    }
+
+    function dragHeightHandle(label: string, by: number): void {
+        fireEvent.mouseDown(screen.getByRole('separator', { name: `Resize ${label} height` }), {
+            button: 0,
+            clientY: 500,
+        });
+        fireEvent.mouseMove(document, { clientY: 500 + by });
+        fireEvent.mouseUp(document);
+    }
 
     const DIRECTIONS = [
         { first: 'Coloured', next: 'Plain', firstOpens: { height: 656, top: 106 }, nextHeight: 760 },
@@ -705,6 +720,94 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
 
             expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
                 width: '1190px',
+                height: `${nextHeight}px`,
+            });
+        });
+
+        it.each(MOVES)('opens at its own height after a move by $by in a room shorter than both', ({ move }) => {
+            availableHeight = 456;
+            const { rerender } = render(<OneGeometry open={first} />);
+            move(first);
+
+            availableHeight = 868;
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({ height: `${nextHeight}px` });
+        });
+
+        it('keeps a height set to the other window’s opening height, there and back', () => {
+            const { rerender } = render(<OneGeometry open={first} />);
+            dragHeightHandle(first, nextHeight - firstOpens.height);
+
+            rerender(<OneGeometry open={next} />);
+            pressOn('button', `Move ${next} panel`, 'ArrowRight');
+            rerender(<OneGeometry open={first} />);
+
+            expect(screen.getByRole('dialog', { name: first })).toHaveStyle({ height: `${nextHeight}px` });
+        });
+
+        it('carries a set height through a move in the other window', () => {
+            const { rerender } = render(<OneGeometry open={first} />);
+            pressOn('separator', `Resize ${first} height`, 'ArrowUp');
+
+            rerender(<OneGeometry open={next} />);
+            pressOn('button', `Move ${next} panel`, 'ArrowRight');
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
+                height: `${firstOpens.height - 10}px`,
+            });
+            rerender(<OneGeometry open={first} />);
+
+            expect(screen.getByRole('dialog', { name: first })).toHaveStyle({
+                height: `${firstOpens.height - 10}px`,
+            });
+        });
+
+        it('leaves a height the room shrank unset when only the width is resized', () => {
+            availableHeight = 456;
+            const { rerender } = render(<OneGeometry open={first} />);
+            pressOn('separator', `Resize ${first} width`, 'ArrowLeft');
+
+            availableHeight = 868;
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
+                width: '1190px',
+                height: `${nextHeight}px`,
+            });
+        });
+
+        it('counts no height as set when the title drag overwrites a resize made during it', () => {
+            const { rerender } = render(<OneGeometry open={first} />);
+            const title = screen.getByRole('button', { name: `Move ${first} panel` });
+            mockPointerCapture(title);
+            fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+            fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 100 });
+            pressOn('separator', `Resize ${first} height`, 'ArrowUp');
+            fireEvent.pointerMove(title, { pointerId: 1, clientX: 230, clientY: 100 });
+            fireEvent.pointerUp(title, { pointerId: 1 });
+
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({ height: `${nextHeight}px` });
+        });
+    });
+
+    const SHORT_ROOM = [
+        { first: 'Plain', next: 'Coloured', nextHeight: 656 },
+        { first: 'Coloured', next: 'Plain', nextHeight: 756 },
+    ] as const;
+
+    describe.each(SHORT_ROOM)('in a room 756 high, from $first to $next', ({ first, next, nextHeight }) => {
+        it.each(MOVES)('opens the next window at its own height after a move by $by', ({ left, move }) => {
+            availableHeight = 756;
+            const { rerender } = render(<OneGeometry open={first} />);
+            move(first);
+
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
+                left: `${left}px`,
+                top: '0px',
                 height: `${nextHeight}px`,
             });
         });
