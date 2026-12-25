@@ -34,6 +34,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
+import { addAutomationLaneWithBaseValue } from '../../../helpers/addBuiltinAutomationLane';
 import { getAutomatableParams } from '../../../helpers/automationViewHelpers';
 import { TrackAutomationSection } from '../TrackAutomationSection';
 
@@ -289,5 +290,24 @@ describe('Built-in automation lane missing base value reconciliation', () => {
         expect(undoHistoryStore.value?.past[0]).toMatchObject({
             action: { type: 'addAutomationLane', payload: { parameterId: 'ext-device-1:42' } },
         });
+    });
+
+    it('commits missing base value and lane through addAutomationLaneWithBaseValue and undoes atomically', async () => {
+        const initial = readRoot();
+        expect(Object.hasOwn(initial.root.tracks.tracks[0]!.devices[0]!.parameterValues, MISSING_PARAM_ID)).toBe(false);
+
+        addAutomationLaneWithBaseValue(TRACK_ID, MISSING_TARGET_ID, 'Proof Chamber → Decay EQ Mid');
+
+        await vi.waitFor(() => {
+            expect(automationStore.value?.lanes.some((lane) => lane.parameterId === MISSING_TARGET_ID)).toBe(true);
+        });
+
+        const afterAdd = readRoot();
+        expect(afterAdd.root.tracks.tracks[0]!.devices[0]!.parameterValues[MISSING_PARAM_ID]).toBe(1);
+        expect(afterAdd.root.automation.lanes.map((lane) => lane.parameterId)).toEqual([MISSING_TARGET_ID]);
+
+        await act(() => commandUseCases.undo());
+        const afterUndo = readRoot();
+        expect(afterUndo.root).toEqual(initial.root);
     });
 });

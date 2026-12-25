@@ -139,7 +139,6 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
             if (baseAction) {
                 await executeUserAppActionBatch([baseAction, addLaneAction], {
                     shouldExecute: canAdd,
-                    shouldCommit: canAdd,
                     groupLabel: `Add ${parameterName} automation lane`,
                 });
             } else {

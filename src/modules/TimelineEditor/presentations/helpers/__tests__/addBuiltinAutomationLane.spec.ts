@@ -209,7 +209,7 @@ describe('addAutomationLaneWithBaseValue', () => {
         expect(addSpy).not.toHaveBeenCalled();
     });
 
-    it('passes shouldExecute and shouldCommit guards when batching a missing built-in base value', () => {
+    it('passes shouldExecute excluding its minted laneId when batching a missing built-in base value', () => {
         setTrackStoreState({ ...defaultTrackState, tracks: [makeDutchOvenTrack({ mix: 1 })] });
         automationStore.set({ lanes: [] });
         const batchSpy = vi.spyOn(commandUseCases, 'executeUserAppActionBatch').mockResolvedValue();
@@ -217,15 +217,47 @@ describe('addAutomationLaneWithBaseValue', () => {
         addAutomationLaneWithBaseValue(TRACK_ID, 'dutch-oven-1:decay_eq_2', 'Decay EQ Mid');
 
         expect(batchSpy).toHaveBeenCalledTimes(1);
-        const options = batchSpy.mock.calls[0]?.[1];
+        const [actions, options] = batchSpy.mock.calls[0]!;
+        const addAction = actions[1];
+        expect(addAction).toEqual({
+            type: 'addAutomationLane',
+            payload: {
+                trackId: TRACK_ID,
+                parameterId: 'dutch-oven-1:decay_eq_2',
+                parameterName: 'Decay EQ Mid',
+                laneId: expect.stringMatching(/^auto-/),
+            },
+        });
+        const mintedLaneId = (addAction as { payload: { laneId: string } }).payload.laneId;
+        expect(options).not.toHaveProperty('shouldCommit');
         expect(options?.shouldExecute?.()).toBe(true);
-        expect(options?.shouldCommit?.()).toBe(true);
         expect(options?.groupLabel).toBe('Add Decay EQ Mid automation lane');
 
+        // Re-checking after the batch's own addAutomationLane executes must stay authorized
         automationStore.set({
             lanes: [
                 {
-                    id: 'lane-created',
+                    id: mintedLaneId,
+                    trackId: TRACK_ID,
+                    parameterId: 'dutch-oven-1:decay_eq_2',
+                    parameterName: 'Decay EQ Mid',
+                    points: [],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0.25,
+                    maxValue: 4,
+                },
+            ],
+        });
+        expect(options?.shouldExecute?.()).toBe(true);
+
+        // A competing lane for the same target must still cancel the batch
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-competing',
                     trackId: TRACK_ID,
                     parameterId: 'dutch-oven-1:decay_eq_2',
                     parameterName: 'Decay EQ Mid',
@@ -240,6 +272,5 @@ describe('addAutomationLaneWithBaseValue', () => {
             ],
         });
         expect(options?.shouldExecute?.()).toBe(false);
-        expect(options?.shouldCommit?.()).toBe(false);
     });
 });

@@ -891,6 +891,7 @@ describe('DeviceParameterControl', () => {
                             trackId: 'track-1',
                             parameterId: 'dutch-oven-1:decay_eq_2',
                             parameterName: 'Decay EQ Mid',
+                            laneId: expect.stringMatching(/^auto-/),
                         },
                     },
                 ],

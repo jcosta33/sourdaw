@@ -245,6 +245,7 @@ describe('TrackAutomationSection', () => {
                         trackId: 'track-1',
                         parameterId: 'dutch-oven-1:decay_eq_2',
                         parameterName: 'Proof Chamber → Decay EQ Mid',
+                        laneId: expect.stringMatching(/^auto-/),
                     },
                 },
             ],

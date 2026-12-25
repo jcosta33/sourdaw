@@ -108,8 +108,10 @@ export function buildMissingBuiltinBaseValueAction({
     };
 }
 
-function hasExistingTrackLane(trackId: string, parameterId: string): boolean {
-    const trackLanes = (automationStore.value?.lanes ?? []).filter((lane) => lane.trackId === trackId && !lane.clipId);
+function hasExistingTrackLane(trackId: string, parameterId: string, excludeLaneId?: string): boolean {
+    const trackLanes = (automationStore.value?.lanes ?? []).filter(
+        (lane) => lane.trackId === trackId && !lane.clipId && (excludeLaneId === undefined || lane.id !== excludeLaneId)
+    );
     if (trackLanes.length === 0) {
         return false;
     }
@@ -131,8 +133,7 @@ function hasExistingTrackLane(trackId: string, parameterId: string): boolean {
  * value in the same undo group when the target device omits the own key.
  */
 export function addAutomationLaneWithBaseValue(trackId: string, parameterId: string, parameterName: string): void {
-    const canAdd = () => !hasExistingTrackLane(trackId, parameterId);
-    if (!canAdd()) {
+    if (hasExistingTrackLane(trackId, parameterId)) {
         return;
     }
 
@@ -142,17 +143,19 @@ export function addAutomationLaneWithBaseValue(trackId: string, parameterId: str
         return;
     }
 
+    const laneId = `auto-${crypto.randomUUID()}`;
+    const canAdd = () => !hasExistingTrackLane(trackId, parameterId, laneId);
+
     void executeUserAppActionBatch(
         [
             baseAction,
             {
                 type: 'addAutomationLane',
-                payload: { trackId, parameterId, parameterName },
+                payload: { trackId, parameterId, parameterName, laneId },
             },
         ],
         {
             shouldExecute: canAdd,
-            shouldCommit: canAdd,
             groupLabel: `Add ${parameterName} automation lane`,
         }
     ).catch((error: unknown) => {
