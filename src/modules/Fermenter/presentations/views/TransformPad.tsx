@@ -1,6 +1,7 @@
 /**
  * The Scene Morph tab: a pad between four sounds. The pad's place is not stored in the patch, so until it is
- * first moved it says nothing about what is heard: the dot is a ring and no shares are shown.
+ * first moved, and once the sound is changed some other way, it says nothing about what is heard: the dot is a
+ * ring and no shares are shown.
  */
 import { type ReactElement, useId, useState } from 'react';
 
@@ -104,7 +105,7 @@ function cornerWeights({ x, y }: MorphPosition): [number, number, number, number
 type CornerProps = {
     className: string;
     name: string;
-    /** Null until the pad has been moved. */
+    /** Null while the pad's place is not in the sound. */
     share: string | null;
     strongest: boolean;
 };
@@ -129,6 +130,14 @@ function namedShares(names: readonly string[], at: MorphPosition): string {
     return names.map((name, index) => `${name} ${formatPercent(weights[index] ?? 0)}`).join(', ');
 }
 
+/** The corners as they stand in the sound, for a screen reader that reads through the pad. */
+function describedCorners(names: readonly string[], at: MorphPosition, applied: boolean): string {
+    if (applied) {
+        return `From the top left, the corners are ${namedShares(names, at)}.`;
+    }
+    return `From the top left, the corners are ${names.join(', ')}. The pad’s place is not applied to the sound.`;
+}
+
 /** The shares said once a drag is released; nothing before one, or after a key, which its slider says. */
 function releasedSentence(names: readonly string[], released: MorphPosition | null): string {
     return released === null ? '' : namedShares(names, released);
@@ -138,19 +147,17 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
     const descriptionId = useId();
     const [corners] = useState(cornerPatches);
     const morph = useSceneMorph(deviceId, corners);
-    const { position, at } = morph;
+    const { applied, at } = morph;
 
     const names = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
     const weights = cornerWeights(at);
-    const shares = position === null ? null : weights.map(formatPercent);
+    const shares = applied ? weights.map(formatPercent) : null;
     const strongest = Math.max(...weights);
     const sentence = releasedSentence(names, morph.released);
-    const cornerList = position === null ? names.join(', ') : namedShares(names, position);
 
     const pointer = usePadDrag({
         xValue: at.x,
         yValue: at.y,
-        spoken: sentence,
         onGestureStart: morph.start,
         onPointerChange: morph.move,
         onGestureEnd: morph.end,
@@ -179,7 +186,7 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                 style={{ cursor: 'crosshair', touchAction: 'none' }}
                 {...pointer.handlers}
             >
-                <PadArtwork x={at.x} y={at.y} hollow={position === null}>
+                <PadArtwork x={at.x} y={at.y} hollow={!applied}>
                     {names.map((name, index) => (
                         <Corner
                             key={name}
@@ -190,12 +197,12 @@ export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): R
                         />
                     ))}
                 </PadArtwork>
-                <MorphSliders at={at} applied={position !== null} onSet={setByKey} />
-                <span id={descriptionId} hidden>
-                    {`From the top left, the corners are ${cornerList}.`}
+                <MorphSliders at={at} applied={applied} onSet={setByKey} />
+                <span id={descriptionId} className="sr-only">
+                    {describedCorners(names, at, applied)}
                 </span>
                 <span className="sr-only" aria-live="polite" aria-atomic="true">
-                    {pointer.heldSpoken ?? sentence}
+                    {sentence}
                 </span>
             </div>
         </div>

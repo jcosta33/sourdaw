@@ -1,9 +1,10 @@
-import { type ReactElement, useId } from 'react';
+import { type ReactElement, useId, useRef } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { usePadDrag } from '../hooks/usePadDrag';
+import { useReleaseSpeech } from '../hooks/useReleaseSpeech';
 
 import { formatPercent } from './knobValueText';
 import { PAD_SCREEN_CLASS_NAME, PadArtwork } from './PadArtwork';
@@ -26,6 +27,8 @@ type XYPadProps = {
     onGestureCancel: () => void;
 };
 
+type PadPair = { x: number; y: number };
+
 // The shadow is the ground's own colour, so the patch fades out over the dot's halo instead of cutting it square.
 // It stops short of the pad's recess, which it would otherwise paint out next to each label.
 const LABEL_CLASS =
@@ -44,16 +47,49 @@ export const XYPad = ({
     onGestureCancel,
 }: XYPadProps): ReactElement => {
     const descriptionId = useId();
-    const sentence = `${xLabel} ${formatPercent(xValue)}, ${yLabel} ${formatPercent(yValue)}`;
+
+    // The pair the pad's last drag released, which is all it says aloud: a value set any other way is said by
+    // whatever set it. It is dropped once the values have left it.
+    const [released, setReleased] = useReleaseSpeech<PadPair>();
+    if (released !== null && (released.x !== xValue || released.y !== yValue)) {
+        setReleased(null);
+    }
+    // Where this drag has put the values, once it has moved them.
+    const movedRef = useRef<PadPair | null>(null);
+
     const drag = usePadDrag({
         xValue,
         yValue,
-        spoken: sentence,
-        onGestureStart,
-        onPointerChange,
-        onGestureEnd,
+        onGestureStart: () => {
+            if (!onGestureStart()) {
+                return false;
+            }
+            movedRef.current = null;
+            // Nothing is said while a drag is live, so that a drag is spoken once.
+            setReleased(null);
+            return true;
+        },
+        onPointerChange: (x, y) => {
+            if (!onPointerChange(x, y)) {
+                return false;
+            }
+            if (movedRef.current !== null || x !== xValue || y !== yValue) {
+                movedRef.current = { x, y };
+            }
+            return true;
+        },
+        onGestureEnd: () => {
+            if (movedRef.current !== null) {
+                setReleased(movedRef.current);
+            }
+            onGestureEnd();
+        },
         onGestureCancel,
     });
+
+    const values = `${xLabel} ${formatPercent(xValue)}, ${yLabel} ${formatPercent(yValue)}`;
+    // A released pair is the values themselves: it is dropped once they differ.
+    const spoken = released === null ? '' : values;
 
     return (
         <div
@@ -71,9 +107,11 @@ export const XYPad = ({
             <span id={descriptionId} hidden>
                 {description}
             </span>
-            {/* One text node, read whole. It keeps its words while a drag is live, so a drag is spoken once. */}
+            {/* The values as they stand, for a screen reader that reads through the pad. */}
+            <span className="sr-only">{values}</span>
+            {/* One text node, read whole: what the pad's own release says. */}
             <span className="sr-only" aria-live="polite" aria-atomic="true">
-                {drag.heldSpoken ?? sentence}
+                {spoken}
             </span>
         </div>
     );

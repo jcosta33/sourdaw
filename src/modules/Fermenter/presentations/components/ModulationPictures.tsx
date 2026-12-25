@@ -43,7 +43,8 @@ const Screen = ({ title, name, path, live, ground, children }: ScreenProps): Rea
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             fill="none"
-            className="absolute top-7 left-0 h-[calc(100%-48px)] w-full overflow-visible"
+            // 1px in from the sides, off the line round the display; the curve's stroke may still pass the top and foot.
+            className="absolute top-7 left-0 h-[calc(100%-48px)] w-full overflow-visible [clip-path:inset(-4px_1px)]"
         >
             {ground}
             <path

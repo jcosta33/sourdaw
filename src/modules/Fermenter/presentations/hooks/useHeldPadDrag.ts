@@ -1,26 +1,22 @@
 /**
- * The life of one drag on a pad: which pointer holds it, the pointer capture, Escape, and what the pad's live
- * region said at the press. A drag still live when the pad unmounts is cancelled. The window losing focus or the
- * page being hidden ends it as `onLeave` says.
+ * The life of one drag on a pad: which pointer holds it, the pointer capture and Escape. A drag still live when
+ * the pad unmounts is cancelled. The window losing focus or the page being hidden ends it as `onLeave` says.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { watchDragEscape } from './watchDragEscape';
 import { watchPageLeave } from './watchPageLeave';
 
 type HeldPadDrag = {
-    /** What the live region said at the press, while a drag is live, so that a drag is spoken once. */
-    heldSpoken: string | null;
     isDragging: () => boolean;
     holds: (pointerId: number) => boolean;
-    begin: (pad: HTMLElement, pointerId: number, spoken: string) => void;
+    begin: (pad: HTMLElement, pointerId: number) => void;
     end: () => void;
     cancel: () => void;
 };
 
 export function useHeldPadDrag(onCancel: () => void, onLeave: () => void): HeldPadDrag {
     const pointerRef = useRef<number | null>(null);
-    const [heldSpoken, setHeldSpoken] = useState<string | null>(null);
     const stopWatchingRef = useRef<(() => void) | null>(null);
     const cancelRef = useRef(onCancel);
     const leaveRef = useRef(onLeave);
@@ -44,7 +40,6 @@ export function useHeldPadDrag(onCancel: () => void, onLeave: () => void): HeldP
     function release(): void {
         pointerRef.current = null;
         stopWatchingRef.current?.();
-        setHeldSpoken(null);
     }
 
     function cancel(): void {
@@ -52,7 +47,7 @@ export function useHeldPadDrag(onCancel: () => void, onLeave: () => void): HeldP
         cancelRef.current();
     }
 
-    function begin(pad: HTMLElement, pointerId: number, spoken: string): void {
+    function begin(pad: HTMLElement, pointerId: number): void {
         pointerRef.current = pointerId;
         pad.setPointerCapture(pointerId);
         const stopEscapeWatch = watchDragEscape(() => {
@@ -68,11 +63,9 @@ export function useHeldPadDrag(onCancel: () => void, onLeave: () => void): HeldP
             stopEscapeWatch();
             stopLeaveWatch();
         };
-        setHeldSpoken(spoken);
     }
 
     return {
-        heldSpoken,
         isDragging: () => pointerRef.current !== null,
         holds: (pointerId) => pointerRef.current === pointerId,
         begin,
