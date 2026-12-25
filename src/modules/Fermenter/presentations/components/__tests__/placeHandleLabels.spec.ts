@@ -161,6 +161,30 @@ describe('placeHandleLabels by the EQ’s curve', () => {
         expect(eqFaults(settings, PLOTS.small)).toEqual([]);
     });
 
+    // On the small plot these put the curve or a dot in every place by some point.
+    it.each([
+        ['all three raised high', [399, 24, 7.5], [1664, 22, 3.4], [13_411, 19.5, 1.3]],
+        ['two cut to the foot, one raised', [49, -24, 4.4], [339, -24, 0.3], [13_928, 17, 0.7]],
+        ['a raised band among two cut', [328, 24, 7.8], [228, -24, 0.2], [2405, -23, 7.5]],
+        ['all three cut, the high one below the mid', [307, -20.5, 1.8], [2823, -13, 5.7], [2031, -24, 5.7]],
+        ['low and mid together and raised', [447, 15, 3.7], [399, 24, 0.1], [10_399, 15, 0.4]],
+        ['mid and high together and raised', [162, -7, 4.5], [7443, 24, 3.5], [9654, 23, 7]],
+    ])('finds each name a free place further off with %s', (_case, low, mid, high) => {
+        const settings = {
+            eqLowFreq: low[0],
+            eqLowGain: low[1],
+            eqLowQ: low[2],
+            eqMidFreq: mid[0],
+            eqMidGain: mid[1],
+            eqMidQ: mid[2],
+            eqHighFreq: high[0],
+            eqHighGain: high[1],
+            eqHighQ: high[2],
+        };
+
+        expect(eqFaults(settings, PLOTS.small)).toEqual([]);
+    });
+
     const standing = (gain: number, q: number) =>
         cases
             .filter(([, , caseGain, caseQ]) => caseGain === gain && caseQ === q)
