@@ -1,4 +1,4 @@
-import { type ComponentProps, type KeyboardEvent, type ReactElement, useRef } from 'react';
+import { type ComponentProps, type CompositionEvent, type KeyboardEvent, type ReactElement, useRef } from 'react';
 
 import { Search, X } from 'lucide-react';
 
@@ -14,6 +14,8 @@ export type DawSearchInputProps = Omit<ComponentProps<'input'>, 'size' | 'value'
     containerClassName?: string;
     inputClassName?: string;
 };
+
+const IME_COMPOSITION_KEY_CODE = 229;
 
 const SIZE_CONTAINER_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> = {
     sm: 'h-7 gap-1.5 px-2',
@@ -54,10 +56,13 @@ export const DawSearchInput = ({
     className,
     type = 'search',
     onKeyDown,
+    onCompositionStart,
+    onCompositionEnd,
     ref,
     ...props
 }: DawSearchInputProps): ReactElement => {
     const inputRef = useRef<HTMLInputElement | null>(null);
+    const isComposingRef = useRef(false);
 
     const assignInputRef = (node: HTMLInputElement | null) => {
         inputRef.current = node;
@@ -80,7 +85,26 @@ export const DawSearchInput = ({
         inputRef.current?.focus();
     };
 
+    const handleCompositionStart = (event: CompositionEvent<HTMLInputElement>) => {
+        isComposingRef.current = true;
+        onCompositionStart?.(event);
+    };
+
+    const handleCompositionEnd = (event: CompositionEvent<HTMLInputElement>) => {
+        isComposingRef.current = false;
+        onCompositionEnd?.(event);
+    };
+
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        if (
+            event.key === 'Escape' &&
+            (isComposingRef.current ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === IME_COMPOSITION_KEY_CODE)
+        ) {
+            event.stopPropagation();
+            return;
+        }
         if (event.key === 'Escape' && value) {
             event.stopPropagation();
             event.preventDefault();
@@ -107,6 +131,8 @@ export const DawSearchInput = ({
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 onKeyDown={handleKeyDown}
+                onCompositionStart={handleCompositionStart}
+                onCompositionEnd={handleCompositionEnd}
                 className={cn(
                     'min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden',
                     SIZE_TEXT_CLASS[size],
