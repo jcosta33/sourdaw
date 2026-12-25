@@ -49,7 +49,7 @@ describe('handleSplitClip', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         timeSignatureMapStore.set({ changes: [] });
         mocks.getNextAppActionClipId.mockReturnValue('right-clip');
         mocks.prepareClipSplit.mockReturnValue(null);
