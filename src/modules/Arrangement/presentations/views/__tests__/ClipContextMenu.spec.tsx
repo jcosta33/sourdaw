@@ -219,6 +219,7 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
         shortcut,
         id,
         'aria-describedby': ariaDescribedBy,
+        'aria-description': ariaDescription,
         'data-slot': dataSlot,
         'data-state': dataState,
         onFocus,
@@ -233,6 +234,7 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
             disabled={disabled}
             id={id}
             aria-describedby={ariaDescribedBy}
+            aria-description={ariaDescription}
             data-shortcut={shortcut}
             data-slot={dataSlot}
             data-state={dataState}
@@ -417,6 +419,22 @@ describe('ClipContextMenu', () => {
         await waitFor(() => {
             expect(document.querySelector('[data-slot="tooltip-content"]')).toHaveTextContent(disclosure);
         });
+    });
+
+    it('gives the MIDI export item exactly one description while its tooltip is open', async () => {
+        render(<ClipContextMenu x={0} y={0} clipId="midi1" splitBeat={4} onClose={mockOnClose} />);
+
+        const exportItem = screen.getByRole('button', { name: 'Export as MIDI…' });
+        act(() => exportItem.focus());
+        await waitFor(() => {
+            expect(document.querySelector('[data-slot="tooltip-content"]')).toBeInTheDocument();
+        });
+
+        const describedBy = (exportItem.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean);
+        expect(describedBy).toHaveLength(1);
+        expect(document.getElementById(describedBy[0] ?? '')).toHaveTextContent(
+            'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.'
+        );
     });
 
     it('shows the MIDI export disclosure as the tooltip on keyboard focus', async () => {

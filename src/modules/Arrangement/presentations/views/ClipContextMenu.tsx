@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useRef, useState } from 'react';
+import { type ReactElement, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
@@ -61,7 +61,6 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
     const clip = trackState.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === clipId);
     const [isRenaming, setIsRenaming] = useState(false);
     const [newName, setNewName] = useState(clip?.name ?? '');
-    const midiExportDisclosureId = useId();
     const isMidi = clip?.type === 'midi';
     const isAudio = clip?.type === 'audio';
     const isLocked = clip?.locked ?? false;
@@ -292,14 +291,11 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Reverse (Retrograde)
             </DawMenuButton>
-            <span id={midiExportDisclosureId} hidden>
-                {MIDI_EXPORT_DISCLOSURE}
-            </span>
             <Tooltip>
                 <TooltipTrigger asChild>
                     <DawMenuButton
                         role="menuitem"
-                        aria-describedby={midiExportDisclosureId}
+                        aria-description={MIDI_EXPORT_DISCLOSURE}
                         onClick={act(() => exportMidiClip(clipId))}
                     >
                         Export as MIDI…
