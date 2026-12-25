@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { contrastRatio, mix, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
+import { contrastRatio, mix, readThemeToken, type THEMES } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { liftSignalColor, parseCssColor } from '#/utils/UI/signalInk';
 import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
@@ -100,7 +100,11 @@ const gripGrounds = (theme: (typeof THEMES)[number], fadeShare: number): string[
     const tintShare = Number(captured(SIGNAL_SHEER_TINT_CLASS, /var\(--signal\)_(\d+)%/)) / 100;
     const tints = LAYER_COLORS.map((color) => mix(toHex(liftSignalColor(color)), slot, tintShare));
     const ink = readThemeToken(theme, '--color-text-primary');
-    return [slot, ...tints, ...(fadeShare > 0 ? tints.map((tint) => mix(ink, tint, fadeShare)) : [])];
+    const grounds = [slot, ...tints];
+    if (fadeShare > 0) {
+        grounds.push(...tints.map((tint) => mix(ink, tint, fadeShare)));
+    }
+    return grounds;
 };
 
 const shownToken = (find: () => Element): string => {
@@ -145,7 +149,12 @@ describe.each([...EDGE_GRIPS, ...FADE_GRIPS])('the grip of $name', ({ find }) =>
     const fadeShare = (): number => {
         const { container, unmount } = renderBand();
         const share = find().getAttribute('role') === 'slider' ? container.querySelector('polygon') : null;
-        const value = share ? Number(captured(share.getAttribute('class') ?? '', /fill-text-primary\/(\d+)/)) : 0;
+        let value: number;
+        if (share) {
+            value = Number(captured(share.getAttribute('class') ?? '', /fill-text-primary\/(\d+)/));
+        } else {
+            value = 0;
+        }
         unmount();
         return value / 100;
     };
