@@ -37,7 +37,8 @@ export function hitTestClipEdge(
     const viewportStartBeat = viewState.scrollX / viewState.pixelsPerBeat;
     const beat = canvasX / viewState.pixelsPerBeat + viewportStartBeat;
 
-    for (const clip of track.clips) {
+    for (let i = track.clips.length - 1; i >= 0; i--) {
+        const clip = track.clips[i]!;
         if (beat >= clip.startBeat && beat <= clip.endBeat) {
             const clipStartPx = (clip.startBeat - viewportStartBeat) * viewState.pixelsPerBeat;
             const clipEndPx = (clip.endBeat - viewportStartBeat) * viewState.pixelsPerBeat;
