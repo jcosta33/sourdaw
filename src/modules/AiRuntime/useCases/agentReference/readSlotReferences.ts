@@ -5,15 +5,18 @@ import { type Range, type Slot } from './readProtectionSlots';
 /** A project reference the masking blanked, with the ids of the objects its name denotes. */
 export type NamedRange = Range & { denotes: ReadonlySet<string> };
 
-/** The project references a slot states that name something other than tracks and VCA groups with members. */
+/** The project references a slot states that name something other than tracks and VCA tracks with members. */
 function readNonTrackReferences(
     slot: Slot,
     references: readonly NamedRange[],
     trackIds: ReadonlySet<string>,
     context: ProjectContext
 ): Range[] {
+    const populatedVcaIds = new Set(
+        context.tracks.map((track) => track.vcaGroupId).filter((id): id is string => typeof id === 'string')
+    );
     const groupIds = new Set(
-        (context.vcaGroups ?? []).filter((group) => group.trackIds.length > 0).map(({ id }) => id)
+        context.tracks.filter((track) => track.kind === 'vca' && populatedVcaIds.has(track.id)).map(({ id }) => id)
     );
     function namesTracks(id: string): boolean {
         return trackIds.has(id) || groupIds.has(id);
@@ -24,7 +27,7 @@ function readNonTrackReferences(
         .map(({ start, end }) => ({ start, end }));
 }
 
-/** The member tracks of every VCA group the slot names. */
+/** The VCA track and member tracks of every VCA group the slot names. */
 function readVcaMemberTracks(
     references: readonly NamedRange[],
     slot: Range,
@@ -41,4 +44,31 @@ function readVcaMemberTracks(
         .flatMap((reference) => Array.from(reference.denotes).flatMap((id) => vcaGroups.get(id) ?? []));
 }
 
-export const slotReferences = { readNonTrackReferences, readVcaMemberTracks } as const;
+function buildVcaGroupMemberMap(context: ProjectContext): Map<string, string[]> {
+    return new Map(
+        context.tracks
+            .filter((track) => track.kind === 'vca')
+            .map((vcaTrack) => [
+                vcaTrack.id,
+                [
+                    vcaTrack.id,
+                    ...context.tracks
+                        .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
+                        .map((candidate) => candidate.id),
+                ],
+            ])
+    );
+}
+
+/** Whether a reference unambiguously denotes one VCA track and nothing else. */
+function isUniqueVcaReference(reference: NamedRange, vcaTrackIds: ReadonlySet<string>): boolean {
+    const [onlyId] = reference.denotes;
+    return reference.denotes.size === 1 && onlyId !== undefined && vcaTrackIds.has(onlyId);
+}
+
+export const slotReferences = {
+    buildVcaGroupMemberMap,
+    isUniqueVcaReference,
+    readNonTrackReferences,
+    readVcaMemberTracks,
+} as const;

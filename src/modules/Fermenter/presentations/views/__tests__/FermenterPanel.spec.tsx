@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 
-import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { DEFAULT_PATCH, MACRO_LABELS } from '../../../models/FermenterPatch';
 import { acquireFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { FermenterPanel, randomizePatch } from '../FermenterPanel';
 
@@ -146,7 +146,11 @@ function renderPanelWithTabRow(): HTMLElement {
     };
     hosts.tabs.dataset.testid = 'floating-device-panel-tabs';
     document.body.append(hosts.preset, hosts.actions, hosts.tabs);
-    onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+    onTestFinished(() => {
+        for (const host of Object.values(hosts)) {
+            host.remove();
+        }
+    });
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -230,7 +234,11 @@ describe('FermenterPanel', () => {
         it('shows the project patch selected layer in the oscillator context', () => {
             storeState.value = makeState({ activeLayer: 1, numLayers: 1 });
             renderPanel();
-            expect(screen.getByText('Layer 2 edit target · inactive')).toBeInTheDocument();
+            const layerTwo = within(screen.getByRole('group', { name: 'Layer' })).getByRole('button', {
+                name: 'Layer 2',
+            });
+            expect(layerTwo).toHaveAttribute('aria-pressed', 'true');
+            expect(layerTwo).toHaveAttribute('aria-disabled', 'true');
             expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
         });
 
@@ -565,10 +573,9 @@ describe('FermenterPanel', () => {
         });
 
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {
-            // oscEngine 0 → renderEngineControls falls through to UnisonSection.
+            // oscEngine 0 has no controls of its own, so the source row shows its Unison group.
             storeState.value = makeState({ oscEngine: 0, unisonVoices: 2, unisonDetune: 0.1, unisonSpread: 0.5 });
             renderPanel();
-            // Unison section renders in the oscillator section's engine-controls pane.
             for (const paramId of ['unisonVoices', 'unisonDetune', 'unisonSpread']) {
                 clickKnobByParamId(paramId);
             }
@@ -742,7 +749,10 @@ describe('FermenterPanel', () => {
             // In a wide window the readouts are in the tab row; a narrow one is covered with the patch row.
             expect(within(tabRow).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
             expect(within(tabRow).getByText('Voices unavailable')).toBeInTheDocument();
-            expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
+            const macroNames = MACRO_LABELS.map((name) => within(performance).getByRole('button', { name }));
+            expect(macroNames.map((name) => name.getAttribute('aria-pressed'))).toEqual(
+                MACRO_LABELS.map((name) => String(name === 'Brightness'))
+            );
 
             expect(controls.tabIndex).toBe(0);
             controls.focus();

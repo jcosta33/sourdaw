@@ -10,7 +10,8 @@ import {
 
 import { cn } from '#/utils/Styles/cn';
 
-import { buildBipolarArc, buildUnipolarArc } from './knobArc';
+import { buildBipolarArc, buildUnipolarArc, knobFraction } from './knobArc';
+import { KnobReachArc, type KnobReach } from './KnobReachArc';
 
 type Tone =
     | 'neutral'
@@ -125,6 +126,8 @@ export type RotaryKnobProps = {
      * Each entry represents one modulator connected to this parameter.
      */
     modulations?: ModulationHalo[];
+    /** The span something else can set this knob over, drawn as an arc outside the dial. */
+    reach?: KnobReach;
 };
 
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
@@ -143,6 +146,14 @@ const SIZES = {
 } as const;
 /** How far inside the cap the pointer starts, clear of the copper rim. */
 const POINTER_INSET = 2;
+
+/** The root's cursor, and the fade of a disabled knob whose dial does not already carry it. */
+function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: boolean }): string {
+    if (!disabled) {
+        return 'cursor-ns-resize';
+    }
+    return cn('cursor-not-allowed', !dimmed && 'opacity-45');
+}
 
 /**
  * RotaryKnob
@@ -170,6 +181,7 @@ export const RotaryKnob = ({
     paramId,
     tone = 'cyan',
     modulations,
+    reach,
     scale = 'linear',
     gestureOwner,
     gestureAuthority,
@@ -389,10 +401,7 @@ export const RotaryKnob = ({
         rootRef.current?.setAttribute('data-dragging', '');
     };
 
-    const normalized =
-        scale === 'log' && min > 0
-            ? Math.max(0, Math.min(1, (Math.log(value) - Math.log(min)) / (Math.log(max) - Math.log(min))))
-            : Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const normalized = knobFraction(value, { min, max, scale });
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
         if (!draggingRef.current || activePointerIdRef.current !== event.pointerId) {
@@ -515,7 +524,7 @@ export const RotaryKnob = ({
             title={title}
             className={cn(
                 'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
-                disabled ? cn('cursor-not-allowed', !dimmed && 'opacity-45') : 'cursor-ns-resize',
+                rootStateClassName({ disabled, dimmed }),
                 label && 'min-w-fit',
                 className
             )}
@@ -567,6 +576,7 @@ export const RotaryKnob = ({
                         />
                     );
                 })}
+                <KnobReachArc reach={reach} min={min} max={max} scale={scale} />
 
                 <div className="daw-knob-cap pointer-events-none absolute rounded-full" style={{ inset: ringPx }} />
                 {/* Only the pointer turns. No CSS transition on transform, for instant response. */}

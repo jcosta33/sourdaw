@@ -28,9 +28,10 @@ export function targetLabel(paramId: string): string {
 export function normalizeMacroMappings(
     mappings: readonly FermenterMacroMapping[] | undefined
 ): FermenterMacroMapping[] {
-    return MACRO_LABELS.map((_, index) => ({
-        targets: [...(mappings?.[index]?.targets ?? DEFAULT_MACRO_MAPPINGS[index]?.targets ?? [])],
-    }));
+    return MACRO_LABELS.map((_, index) => {
+        const targets = mappings?.[index]?.targets ?? DEFAULT_MACRO_MAPPINGS[index]?.targets ?? [];
+        return { targets: [...targets] };
+    });
 }
 
 export function createMacroTarget(paramId: string): FermenterMacroTarget {

@@ -16,9 +16,11 @@ async function committedMacros(page: import('@playwright/test').Page): Promise<n
         const device = root?.tracks.tracks
             .flatMap((track) => [...track.devices])
             .find((candidate) => candidate.type === 'fermenter');
-        const saved: { macros?: number[] } | undefined =
-            device && JSON.parse(JSON.stringify(device)).deviceState?.data?.patch;
-        return saved?.macros?.slice(0, 2) ?? null;
+        const patch = device?.deviceState?.data.patch;
+        if (patch && typeof patch === 'object' && 'macros' in patch && Array.isArray(patch.macros)) {
+            return patch.macros.slice(0, 2).map(Number);
+        }
+        return null;
     }, ENTRY);
 }
 
@@ -362,15 +364,15 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(close).toHaveCount(0);
     });
 
-    test('Fermenter Macro combobox holds a value', async ({ page }) => {
+    test('Fermenter opens with a macro chosen', async ({ page }) => {
         await openFermenter(page);
 
-        // The Macro rig combobox is always present in the mounted Fermenter
-        // panel; assert it holds a value rather than its mere existence.
-        const macro = page.getByRole('combobox', { name: 'Macro' });
+        // The macro rig is always present in the mounted Fermenter panel; assert
+        // that a macro is chosen rather than the mere existence of the names.
+        const macro = page
+            .getByRole('complementary', { name: 'Macro rig', exact: true })
+            .getByRole('button', { name: 'Brightness', exact: true, pressed: true });
         await expect(macro).toBeVisible({ timeout: 5000 });
-        const value = await macro.inputValue();
-        expect(value.length).toBeGreaterThan(0);
     });
 });
 

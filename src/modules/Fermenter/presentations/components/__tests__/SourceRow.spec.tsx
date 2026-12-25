@@ -188,6 +188,14 @@ describe('Source, Unison and Noise', () => {
             expect(knob('Pulse width')).not.toHaveAccessibleDescription();
         });
 
+        it('writes a step on the live Analog square to pulseWidth, once', () => {
+            const { onParam } = renderRow({ oscEngine: 1, oscWaveform: 2, unisonVoices: 1, pulseWidth: 0.3 });
+
+            fireEvent.keyDown(knob('Pulse width'), { key: 'ArrowUp' });
+
+            expect(onParam).toHaveBeenCalledExactlyOnceWith('pulseWidth', expect.closeTo(0.31, 5));
+        });
+
         it('keeps the focus on Width when its reason goes and comes back', () => {
             const { rerender, onParam } = renderRow({ oscEngine: 0 });
             const width = knob('Pulse width');

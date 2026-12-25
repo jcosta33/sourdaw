@@ -28,6 +28,17 @@ type TargetFieldProps = {
     unit?: string | null;
 };
 
+/** Which way an arrow steps. With a modifier an arrow selects or moves the caret, and a step here has no undo. */
+function arrowStepDirection(event: KeyboardEvent): 1 | -1 | null {
+    if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) {
+        return null;
+    }
+    if (event.key === 'ArrowUp') {
+        return 1;
+    }
+    return event.key === 'ArrowDown' ? -1 : null;
+}
+
 /** Writes on Enter or on leaving the field; Escape drops what was typed. */
 const TargetField = ({ label, paramId, value, format, onCommit, unit }: TargetFieldProps): ReactElement => {
     const unitId = useId();
@@ -63,13 +74,12 @@ const TargetField = ({ label, paramId, value, format, onCommit, unit }: TargetFi
             event.stopPropagation();
             setDraft(null);
         }
-        // With a modifier an arrow selects or moves the caret, and a step here has no undo.
-        const modified = event.shiftKey || event.metaKey || event.ctrlKey || event.altKey;
-        if (!modified && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        const direction = arrowStepDirection(event);
+        if (direction !== null) {
             event.preventDefault();
             const from = parseMacroValue(paramId, typed ?? written) ?? value;
             setDraft(null);
-            onCommit(stepMacroValue(paramId, from, event.key === 'ArrowUp' ? 1 : -1));
+            onCommit(stepMacroValue(paramId, from, direction));
         }
     }
 

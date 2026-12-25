@@ -124,7 +124,7 @@ export const AgentComparisonSection = ({
                     aria-label="Switch comparison side"
                     data-side={active.side}
                     disabled={active.transitioning}
-                    className="motion-reduce:transition-none"
+                    className="daw-quiet-chosen motion-reduce:transition-none"
                     onClick={onToggleSide}
                 >
                     {active.side === 'A' ? 'A · before' : 'B · after'}

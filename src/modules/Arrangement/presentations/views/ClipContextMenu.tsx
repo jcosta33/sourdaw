@@ -169,7 +169,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 Detect Key
             </DawMenuButton>
             <DawMenuSeparator className="border-border/50" />
-            <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
+            <DawMenuMutedRow tone="strong">
                 <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
                 AI
             </DawMenuMutedRow>
@@ -296,7 +296,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                 Export as MIDI…
             </DawMenuButton>
             <DawMenuSeparator className="border-border/50" />
-            <DawMenuMutedRow className="flex items-center gap-1 font-medium text-muted-foreground/70">
+            <DawMenuMutedRow tone="strong">
                 <span className="inline-block size-2.5 rounded-full bg-[var(--color-accent-cyan)]/60" />
                 AI
             </DawMenuMutedRow>

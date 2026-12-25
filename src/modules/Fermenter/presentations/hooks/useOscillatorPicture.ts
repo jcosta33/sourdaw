@@ -45,6 +45,14 @@ function outputLines(pieces: readonly Float32Array[]): Float32Array[] {
     return scaledTogether([...missing, ...pieces]);
 }
 
+/** Setting a canvas's size clears it, so only a new size is set. */
+function sizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+    }
+}
+
 function readColors(): { ground: string; stroke: string; fade: boolean } {
     if (window.matchMedia(FORCED_COLORS_QUERY).matches) {
         return { ground: 'Canvas', stroke: 'CanvasText', fade: false };
@@ -133,18 +141,14 @@ export function useOscillatorPicture({
             }
             drawn = picture;
 
-            // Setting a canvas's size clears it, so only a new size is set.
-            const pixelWidth = Math.round(width * pixelRatio);
-            const pixelHeight = Math.round(height * pixelRatio);
-            if (target.width !== pixelWidth || target.height !== pixelHeight) {
-                target.width = pixelWidth;
-                target.height = pixelHeight;
-            }
+            sizeCanvas(target, Math.round(width * pixelRatio), Math.round(height * pixelRatio));
 
-            const lines =
-                current.patch && current.key !== null
-                    ? linesFor(current.patch, current.key)
-                    : outputLines(piecesRef.current.list);
+            let lines;
+            if (current.patch && current.key !== null) {
+                lines = linesFor(current.patch, current.key);
+            } else {
+                lines = outputLines(piecesRef.current.list);
+            }
             drawOscillatorLines(surface, { width, height, pixelRatio, lines, ...colors });
         }
 
@@ -172,10 +176,23 @@ export function useOscillatorPicture({
         }
     }, [patch, patchKey]);
 
-    const showsOutput = patch === null;
+    useOutputPieces({ deviceId, engine, taking: patch === null && visible, piecesRef, requestRef });
+}
 
+type OutputPiecesOptions = {
+    deviceId: string;
+    engine: number;
+    /** True while the picture shows real output and can be seen. */
+    taking: boolean;
+    piecesRef: RefObject<Pieces>;
+    /** Asks for a drawing, while there is a painter. */
+    requestRef: RefObject<(() => void) | null>;
+};
+
+/** Keeps the latest pieces of the instrument's output, and drops them when its source or engine changes. */
+function useOutputPieces({ deviceId, engine, taking, piecesRef, requestRef }: OutputPiecesOptions): void {
     useEffect(() => {
-        if (!showsOutput || !visible) {
+        if (!taking) {
             return undefined;
         }
 
@@ -208,5 +225,5 @@ export function useOscillatorPicture({
             window.clearTimeout(staleTimer);
             show([]);
         };
-    }, [deviceId, engine, showsOutput, visible]);
+    }, [deviceId, engine, taking, piecesRef, requestRef]);
 }

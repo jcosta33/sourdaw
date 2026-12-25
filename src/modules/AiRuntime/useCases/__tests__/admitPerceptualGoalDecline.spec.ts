@@ -49,7 +49,6 @@ const context: ProjectContext = {
     selectedClipIds: [],
     activeView: 'mix',
     playheadPosition: 0,
-    vcaGroups: [],
 };
 
 const decline: CommandBatchDecline = { kind: 'clarify', reason: 'Which warmth?', questions: ['How warm?'] };

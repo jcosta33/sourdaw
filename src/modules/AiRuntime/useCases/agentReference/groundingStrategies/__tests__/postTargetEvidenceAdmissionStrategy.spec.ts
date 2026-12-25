@@ -200,8 +200,11 @@ describe('post-target evidence admission strategies', () => {
         const bass = context.tracks[0]!;
         const gainContext: ProjectContext = {
             ...context,
-            tracks: [bass, { ...bass, id: 'track-keys', name: 'Keys', clips: [], clipCount: 0 }],
-            vcaGroups: [{ id: 'vca-strings', name: 'Strings', gain: 1, muted: false, trackIds: ['track-keys'] }],
+            tracks: [
+                bass,
+                { ...bass, id: 'track-keys', name: 'Keys', clips: [], clipCount: 0 },
+                { ...bass, id: 'vca-strings', name: 'Strings', kind: 'vca', clips: [], clipCount: 0 },
+            ],
         };
         const rejection = 'Provider track is not the reference the level phrase names';
         const admit = (referencedSlot: string | undefined, trackId: string, referenceSlots?: number) =>
@@ -221,6 +224,6 @@ describe('post-target evidence admission strategies', () => {
         expect(admit('Strings', 'track-bass')).toBe(rejection);
         expect(admit(undefined, 'track-keys')).toBe(null);
         expect(admit('Bass', 'track-keys', 2)).toBe(null);
-        expect(admit('Strings', 'track-keys', 2)).toBe(rejection);
+        expect(admit('Strings', 'track-keys', 2)).toBe(null);
     });
 });

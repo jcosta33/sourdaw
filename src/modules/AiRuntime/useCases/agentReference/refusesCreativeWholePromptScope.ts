@@ -5,6 +5,7 @@ import {
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { forbidsDeviceBypass } from './forbidsDeviceBypass';
 import { getCancellationCues } from './groundingStrategies/getCancellationCues';
 import { getNearestIntentAction } from './groundingStrategies/getNearestIntentAction';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
@@ -28,6 +29,7 @@ type GroundingRules = NonNullable<ReturnType<typeof getExecutableAppActionGround
  */
 export function refusesCreativeWholePromptScope(input: {
     actionName: string;
+    assertedArguments?: Record<string, unknown>;
     catalog: GroundingCatalog;
     context: ProjectContext;
     groundingRules: GroundingRules;
@@ -63,6 +65,17 @@ export function refusesCreativeWholePromptScope(input: {
             return cancelledAction === null || cancelledAction === input.actionName;
         });
     if (trailingCorrectionWithdrawsThisAction) {
+        return true;
+    }
+    if (
+        input.actionName === 'bypassDevice' &&
+        forbidsDeviceBypass({
+            assertedArguments: input.assertedArguments,
+            context: input.context,
+            prompt: input.prompt,
+            searchableText,
+        })
+    ) {
         return true;
     }
     return getPromptClauses(input.prompt, input.prompt).some((clause) =>

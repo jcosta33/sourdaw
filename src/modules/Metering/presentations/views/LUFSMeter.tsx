@@ -48,8 +48,8 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
         // The canvas fills the flex space above the readout row, so its
         // allocated box (not the height prop) is the height to draw at.
         const initialRect = canvas.getBoundingClientRect();
-        let drawWidth = initialRect.width > 0 ? Math.floor(initialRect.width) : width;
-        let drawHeight = initialRect.height > 0 ? Math.floor(initialRect.height) : height;
+        let drawWidth = initialRect.width > 0 ? initialRect.width : width;
+        let drawHeight = initialRect.height > 0 ? initialRect.height : height;
 
         // HiDPI scaling
         const sizeCanvas = (): void => {
@@ -63,8 +63,8 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             if (!entry) {
                 return;
             }
-            const nextWidth = Math.max(1, Math.floor(entry.contentRect.width));
-            const nextHeight = Math.max(1, Math.floor(entry.contentRect.height));
+            const nextWidth = Math.max(1, entry.contentRect.width);
+            const nextHeight = Math.max(1, entry.contentRect.height);
             if (nextWidth === drawWidth && nextHeight === drawHeight) {
                 return;
             }

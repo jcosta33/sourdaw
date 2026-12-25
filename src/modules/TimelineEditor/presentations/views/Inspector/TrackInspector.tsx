@@ -39,6 +39,18 @@ export const TrackInspector = ({
     signalFlowExpanded,
     onSignalFlowExpandedChange,
 }: TrackInspectorProps): ReactElement => {
+    if (track.kind === 'vca') {
+        return (
+            <Stack gap={4} className="p-3">
+                <TrackHeaderSection track={track} />
+                <TrackLevelSection track={track} />
+                <TrackAutomationSection track={track} />
+                <TrackVcaSection track={track} />
+                <TrackNotesSection track={track} />
+            </Stack>
+        );
+    }
+
     return (
         <Stack gap={4} className="p-3">
             <TrackHeaderSection track={track} />

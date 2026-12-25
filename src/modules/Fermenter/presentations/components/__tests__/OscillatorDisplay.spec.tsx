@@ -76,6 +76,14 @@ function nextFrame(): void {
     });
 }
 
+function reportResize(): void {
+    act(() => {
+        for (const resized of surroundings.resizeObservers) {
+            resized();
+        }
+    });
+}
+
 const pictures = (): OscillatorPicture[] => vi.mocked(drawOscillatorLines).mock.calls.map(([, picture]) => picture);
 
 function lastPicture(): OscillatorPicture {
@@ -198,7 +206,7 @@ describe('OscillatorDisplay calculated lines', () => {
         view.rerender(display({ filterCutoff: 300 }));
         expect(frames).not.toHaveBeenCalled();
         nextFrame();
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         nextFrame();
 
         expect(fermenterWaveLines).not.toHaveBeenCalled();
@@ -211,7 +219,7 @@ describe('OscillatorDisplay calculated lines', () => {
         vi.stubGlobal('devicePixelRatio', 2);
         surroundings.width = 300;
 
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         nextFrame();
 
         expect(lastPicture()).toMatchObject({ width: 300, height: 260, pixelRatio: 2 });
@@ -246,6 +254,28 @@ describe('OscillatorDisplay calculated lines', () => {
         renderDisplay();
 
         expect(lastPicture()).toMatchObject({ ground: 'Canvas', stroke: 'CanvasText', fade: false });
+    });
+
+    it('draws the analog square at its pulse width, and again when that changes', () => {
+        const view = renderDisplay({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.5 });
+        const even = lastPicture().lines;
+
+        view.rerender(display({ oscEngine: ANALOG, oscWaveform: 2, pulseWidth: 0.2 }));
+        nextFrame();
+
+        expect(lastPicture().lines).not.toEqual(even);
+    });
+
+    // The engine keeps a stored shape number within its four shapes, so one past the end plays the last.
+    it('draws and names a stored shape past the end as the triangle the engine plays', () => {
+        renderDisplay({ oscWaveform: 3 });
+        const triangle = lastPicture().lines;
+        cleanup();
+
+        renderDisplay({ oscWaveform: 99 });
+
+        expect(lastPicture().lines).toEqual(triangle);
+        expect(screen.getByRole('img')).toHaveAccessibleName('Oscillator shape, Wavetable triangle');
     });
 });
 
@@ -387,7 +417,11 @@ describe('OscillatorDisplay real output', () => {
 describe('OscillatorDisplay while it cannot be seen', () => {
     function scroll(onScreen: boolean): void {
         surroundings.onScreen = onScreen;
-        act(() => surroundings.visibilityObservers.forEach((report) => report(onScreen)));
+        act(() => {
+            for (const report of surroundings.visibilityObservers) {
+                report(onScreen);
+            }
+        });
         nextFrame();
     }
 
@@ -438,7 +472,7 @@ describe('OscillatorDisplay while it cannot be seen', () => {
         const view = renderDisplay({ oscEngine: STRING });
         instrument.send(piece(0.4));
         // A frame still to be drawn, and the timer of the last piece.
-        act(() => surroundings.resizeObservers.forEach((resized) => resized()));
+        reportResize();
         expect(vi.getTimerCount()).toBeGreaterThan(1);
         expect(surroundings.resizeObservers.size).toBe(1);
 
@@ -523,6 +557,19 @@ describe('OscillatorDisplay words and keys', () => {
 
         expect(keys().map((key) => key.textContent)).toEqual(['Sine', 'Saw', 'Square', 'Triangle']);
         expect(keys().map((key) => key.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true', 'false']);
+    });
+
+    it.each([
+        ['Sine', 0],
+        ['Saw', 1],
+        ['Square', 2],
+        ['Triangle', 3],
+    ])('writes the %s key as shape %s, once', (name, shape) => {
+        renderDisplay();
+
+        fireEvent.click(screen.getByRole('button', { name }));
+
+        expect(onParam).toHaveBeenCalledExactlyOnceWith('oscWaveform', shape);
     });
 
     it.each([WAVETABLE, ANALOG])('gives the keys of engine %s no reason and draws them in full', (oscEngine) => {

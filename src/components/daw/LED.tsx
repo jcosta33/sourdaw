@@ -11,11 +11,12 @@ type LEDProps = {
     className?: string;
 };
 
+/** The lamps the keys light with. Cyan has none of its own, so the theme relights the accent. */
 const ON_CLASS_NAMES: Record<LEDVariant, string> = {
-    cyan: 'bg-accent-cyan [--led-light:var(--color-accent-cyan)]',
-    mint: 'bg-accent-mint [--led-light:var(--color-accent-mint)]',
-    amber: 'bg-lit [--led-light:var(--color-lit)]',
-    red: 'bg-state-record [--led-light:var(--color-state-record)]',
+    cyan: 'daw-lamp-tone [--key-light:var(--color-accent-cyan)]',
+    mint: '[--lamp:var(--color-lamp-play)]',
+    amber: '[--lamp:var(--color-lamp)]',
+    red: '[--lamp:var(--color-lamp-record)]',
 };
 
 const OFF_CLASS_NAMES: Record<LEDVariant, string> = {
@@ -31,14 +32,14 @@ const sizeStyles = {
     lg: 'size-3',
 };
 
-/** A flat lamp set into the panel: one soft halo in its own colour when on, a tinted recess when off. */
+/** A flat lamp set into the panel: lit like a key's lamp when on, a tinted recess when off. */
 export const LED = ({ on, variant = 'amber', size = 'md', className }: LEDProps): ReactElement => (
     <div
         className={cn(
             'rounded-full border border-shadow-edge transition-[background-color,box-shadow] duration-fast',
             sizeStyles[size],
             on
-                ? cn('shadow-[0_0_4px_color-mix(in_srgb,var(--led-light)_60%,transparent)]', ON_CLASS_NAMES[variant])
+                ? cn('daw-led', ON_CLASS_NAMES[variant])
                 : cn('shadow-[inset_0_1px_2px_var(--color-recess-cut)]', OFF_CLASS_NAMES[variant]),
             className
         )}
