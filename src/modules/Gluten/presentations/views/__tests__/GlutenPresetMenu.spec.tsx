@@ -144,7 +144,7 @@ describe('the Gluten preset list', () => {
         const current = row(list, /Gentle Glue/);
         const [name, settings, kind] = Array.from(current.children);
 
-        expect(current).toHaveClass('bg-choice-fill', 'focus-visible:outline-2');
+        expect(current).toHaveClass('bg-choice-fill', 'focus-visible:outline-1');
         expect(current).not.toHaveClass('daw-recess');
         expect(current).not.toHaveClass('hover:bg-choice-fill-hover');
         expect(row(list, /Bus Glue/)).not.toHaveClass('bg-choice-fill');

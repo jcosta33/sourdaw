@@ -1,4 +1,4 @@
-import { deriveVcaMultiplier, getVcaGroupsState, trackStore } from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, trackStore } from '#/modules/Arrangement/stores';
 import { setTrackVcaMultiplier as engineSetTrackVcaMultiplier } from '#/modules/AudioEngine/useCases';
 
 /**
@@ -12,14 +12,12 @@ export function applyVcaGains(automatedVcaTrackIds: ReadonlySet<string> = new Se
     if (!tracks) {
         return;
     }
-    const groups = getVcaGroupsState();
     for (const track of tracks) {
         if (track.kind === 'vca' || !track.vcaGroupId || automatedVcaTrackIds.has(track.vcaGroupId)) {
             continue;
         }
         const multiplier = deriveVcaMultiplier({
             vcaGroupId: track.vcaGroupId,
-            groups,
             tracks,
         });
         engineSetTrackVcaMultiplier(track.id, multiplier);

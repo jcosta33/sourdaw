@@ -15,7 +15,7 @@ describe('ValueField', () => {
         render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Compact" />);
         const field = screen.getByRole('spinbutton', { name: 'Compact' });
 
-        expect(field).toHaveClass('py-0.5', 'text-[11px]', 'leading-[15px]', 'rounded-sm');
+        expect(field).toHaveClass('px-[7px]', 'py-[3px]', 'text-[11px]', 'leading-[15px]', 'rounded-sm');
         expect(field).not.toHaveClass('h-7');
     });
 
@@ -23,27 +23,26 @@ describe('ValueField', () => {
         render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Panel" size="panel" />);
         const field = screen.getByRole('spinbutton', { name: 'Panel' });
 
-        expect(field).toHaveClass('h-7', 'text-xs', 'leading-[1.3]', 'rounded-sm');
-        expect(field).not.toHaveClass('py-0.5');
+        expect(field).toHaveClass('h-7', 'px-1.5', 'text-xs', 'leading-[1.3]', 'rounded-sm');
+        expect(field).not.toHaveClass('py-[3px]');
+        expect(field).not.toHaveClass('px-[7px]');
         expect(field).not.toHaveClass('text-[11px]');
     });
 
-    it('adds a forced-colours edge and focus at the panel size only', () => {
-        render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Panel" size="panel" />);
-        render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Compact" />);
-        const forced = FORCED_EDGE_CLASS_NAME.split(' ');
-        const panel = screen.getByRole('spinbutton', { name: 'Panel' });
+    it.each(['sm', 'panel'] as const)(
+        'draws a forced-colours edge and its focus outline at both sizes (%s)',
+        (size) => {
+            render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Field" size={size} />);
+            const field = screen.getByRole('spinbutton', { name: 'Field' });
 
-        expect(panel).toHaveClass(...forced);
-        // Either of these outranks or competes with the edge's own focus outline.
-        // One at a time: `not.toHaveClass(a, b)` only fails when both are there.
-        expect(panel).not.toHaveClass('focus-visible:outline-none');
-        expect(panel).not.toHaveClass('focus-visible:outline-hidden');
-        expect(panel).not.toHaveClass('focus-visible:daw-forced-focus');
-        for (const name of forced) {
-            expect(screen.getByRole('spinbutton', { name: 'Compact' })).not.toHaveClass(name);
+            expect(field).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+            // Either of these outranks or competes with the edge's own focus outline.
+            // One at a time: `not.toHaveClass(a, b)` only fails when both are there.
+            expect(field).not.toHaveClass('focus-visible:outline-none');
+            expect(field).not.toHaveClass('focus-visible:outline-hidden');
+            expect(field).not.toHaveClass('focus-visible:daw-forced-focus');
         }
-    });
+    );
 
     describe('a release-committed drag that is heard on the way', () => {
         function startDrag(value = 40) {

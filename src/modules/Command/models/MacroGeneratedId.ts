@@ -18,10 +18,6 @@ function regionIdOf(action: ActionOf<'addAdjustmentRegion'>): string | undefined
     return action.payload.regionId;
 }
 
-function vcaGroupIdOf(action: ActionOf<'createVcaGroup'>): string | undefined {
-    return action.payload.vcaGroupId;
-}
-
 function markerIdOf(action: ActionOf<'addMarker'>): string | undefined {
     return action.payload.markerId;
 }
@@ -363,11 +359,6 @@ export const macroGeneratedIdByActionType: {
     setProductionBrief: noGeneratedId,
     repairProjectData: noGeneratedId,
     setProjectTuning: noGeneratedId,
-    createVcaGroup: vcaGroupIdOf,
-    assignToVca: noGeneratedId,
-    removeFromVca: noGeneratedId,
-    setVcaGain: noGeneratedId,
-    restoreLegacyVcaState: noGeneratedId,
     setMidiOutput: noGeneratedId,
     setTrackVca: noGeneratedId,
     clearMidiOutput: noGeneratedId,

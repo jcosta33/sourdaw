@@ -16,7 +16,10 @@ describe('DawDialogSection', () => {
 
         expect(section.tagName).toBe('SECTION');
         expect(section).toHaveClass('shrink-0');
-        expect(section).not.toHaveClass('daw-recess', 'border', 'rounded-lg', 'overflow-hidden');
+        expect(section).not.toHaveClass('daw-recess');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('rounded-lg');
+        expect(section).not.toHaveClass('overflow-hidden');
         expect(section.children).toHaveLength(1);
         expect(section.querySelector('.border-b')).not.toBeInTheDocument();
         expect(body).toHaveClass('body-hook', 'py-2');
@@ -65,8 +68,11 @@ describe('DawDialogSection', () => {
         const header = section.firstElementChild;
         const title = screen.getByText('Danger zone');
 
-        expect(section).not.toHaveClass('daw-recess', 'border', 'border-lit/25');
-        expect(header).not.toHaveClass('border-b', 'border-lit/25');
+        expect(section).not.toHaveClass('daw-recess');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('border-lit/25');
+        expect(header).not.toHaveClass('border-b');
+        expect(header).not.toHaveClass('border-lit/25');
         expect(title).toHaveClass('text-foreground');
         expect(title).not.toHaveClass('text-lit');
     });
@@ -139,8 +145,13 @@ describe('DawDialogSection', () => {
         const body = section.firstElementChild;
 
         expect(section).toHaveClass('overflow-visible', 'rounded-none', 'border-0', 'bg-black');
-        expect(section).not.toHaveClass('overflow-hidden', 'rounded-lg', 'border', 'daw-recess');
+        expect(section).not.toHaveClass('overflow-hidden');
+        expect(section).not.toHaveClass('rounded-lg');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('daw-recess');
         expect(body).toHaveClass('body-hook', 'px-6', 'py-5');
-        expect(body).not.toHaveClass('px-3', 'py-3');
+        expect(body).not.toHaveClass('px-3');
+        expect(body).not.toHaveClass('py-3');
+        expect(body).not.toHaveClass('py-2');
     });
 });

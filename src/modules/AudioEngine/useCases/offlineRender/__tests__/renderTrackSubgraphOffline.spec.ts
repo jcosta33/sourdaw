@@ -4,7 +4,6 @@ import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDevic
 import {
     adjustmentLayerStore,
     trackStore,
-    vcaGroupStore,
     type AdjustmentLayer,
     type Device,
     type Track,
@@ -1065,10 +1064,13 @@ describe('renderTrackSubgraphOffline', () => {
                 gain: 0.5,
                 vcaGroupId: 'vca-1',
             });
-            trackStore.set({ tracks: [target, upstream], selectedTrackId: null, ghostClips: [] });
-            vcaGroupStore.set({
-                groups: [{ id: 'vca-1', name: 'Drums', gain: GROUP_GAIN, muted: false, trackIds: ['track-1', 'up-1'] }],
+            const vcaTrack = TrackDummy.create({
+                id: 'vca-1',
+                name: 'Drums',
+                kind: 'vca',
+                gain: GROUP_GAIN,
             });
+            trackStore.set({ tracks: [target, upstream, vcaTrack], selectedTrackId: null, ghostClips: [] });
             mocks.builtFaderGains.clear();
             return { target, upstream };
         }
@@ -1144,7 +1146,6 @@ describe('renderTrackSubgraphOffline', () => {
             const upstream = TrackDummy.create({ id: 'up-1', kind: 'audio', gain: 0.6, outputId: 'track-1' });
             const target = TrackDummy.create({ id: 'track-1', kind: 'audio', gain: 0.5 });
             trackStore.set({ tracks: [target, upstream], selectedTrackId: null, ghostClips: [] });
-            vcaGroupStore.set({ groups: [] });
             mocks.builtFaderGains.clear();
 
             await renderTrackSubgraphOffline({
@@ -2561,7 +2562,6 @@ describe('renderTrackSubgraphOffline', () => {
                 takeLanes: null,
                 gainEnvelopes: {},
                 sidechainRoutes: [],
-                vcaGroups: [],
                 grooveTemplates: null,
                 chordTrack: null,
                 yeastProcessorsByDevice: {},
@@ -2826,11 +2826,11 @@ describe('renderTrackSubgraphOffline', () => {
                 clips: [midiClip()],
                 devices: [FERMENTER],
             });
+            const liveVca = TrackDummy.create({ id: 'vca-1', name: 'Live', kind: 'vca', gain: 1 });
+            const suppliedVca = TrackDummy.create({ id: 'vca-1', name: 'Supplied', kind: 'vca', gain: 0.25 });
             // The live project holds the same identities at other values: a note
-            // at A4 (beforeEach) and the group at unity.
-            vcaGroupStore.set({
-                groups: [{ id: 'vca-1', name: 'Live', gain: 1, muted: false, trackIds: ['track-1'] }],
-            });
+            // at A4 (beforeEach) and the VCA track at unity.
+            trackStore.set({ tracks: [track, liveVca], selectedTrackId: null, ghostClips: [] });
             mocks.buildDeviceChain.mockResolvedValue([createInstrumentEntry('fermenter-1', 'fermenter')]);
             mocks.builtFaderGains.clear();
 
@@ -2841,9 +2841,7 @@ describe('renderTrackSubgraphOffline', () => {
                 endBeat: 4,
                 includeTargetVca: true,
                 source: {
-                    project: suppliedDocument([track], {
-                        vcaGroups: [{ id: 'vca-1', name: 'Supplied', gain: 0.25, muted: false, trackIds: ['track-1'] }],
-                    }),
+                    project: suppliedDocument([track, suppliedVca]),
                 },
             });
 

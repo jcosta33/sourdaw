@@ -177,7 +177,12 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     <span className="text-sm font-medium text-[var(--color-accent-lavender)]">Drop sample here</span>
                 </Row>
             ) : null}
-            <Row justify="between" wrap gap={1} className="shrink-0 px-2.5 pt-1.5 pb-1 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5">
+            <Row
+                justify="between"
+                wrap
+                gap={1}
+                className="shrink-0 px-1 pt-2.5 pb-1 @sm:px-2.5 @sm:pt-1.5 @2xl:px-3 @2xl:pt-2 @2xl:pb-1.5"
+            >
                 <CrumbsModeStrip mode={mode} onModeChange={(nextMode) => switchCrumbsMode(deviceId, nextMode)} />
                 <Row role="group" aria-label="Status" wrap gap={1}>
                     <DawPluginLed tone="lavender" className="flex items-center gap-1 py-0.5">
@@ -199,7 +204,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 aria-label="Sampler controls and sample details"
                 tabIndex={0}
                 grow
-                className="scroll-py-2 overflow-y-auto overscroll-y-contain rounded-b-[26px] px-2.5 pt-0.5 pb-2.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus @2xl:px-3 @2xl:pb-3"
+                className="scroll-py-2 overflow-y-auto overscroll-y-contain rounded-b-[26px] px-2.5 pt-0.5 pb-2.5 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus @2xl:px-3 @2xl:pb-3"
             >
                 <div className="grid shrink-0 grid-cols-1 gap-2 @2xl:grid-cols-2 @2xl:gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
                     <section aria-label="Controls" className="crumbs-window min-w-0 shrink-0 p-2 @2xl:p-3">

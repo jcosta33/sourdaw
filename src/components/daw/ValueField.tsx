@@ -76,10 +76,9 @@ type ValueFieldProps = ClosedProps<{
     size?: 'sm' | 'panel';
 }>;
 
-/** Each size's box, and the forced-colours edge it adds. */
-const SIZE_CLASS_NAMES: Record<NonNullable<ValueFieldProps['size']>, { edge: string; box: string }> = {
-    sm: { edge: '', box: 'py-0.5 text-[11px] leading-[15px]' },
-    panel: { edge: FORCED_EDGE_CLASS_NAME, box: 'h-7 text-xs leading-[1.3]' },
+const SIZE_CLASS_NAMES: Record<NonNullable<ValueFieldProps['size']>, string> = {
+    sm: 'px-[7px] py-[3px] text-[11px] leading-[15px]',
+    panel: 'h-7 px-1.5 text-xs leading-[1.3]',
 };
 
 /** The spinbutton's classes, by its size and by whether it is dragged or read only. */
@@ -92,8 +91,6 @@ function fieldClassName({
     isDragging: boolean;
     readOnly: boolean;
 }): string {
-    const { edge, box } = SIZE_CLASS_NAMES[size];
-
     return cn(
         // `touch-none`: without it the browser claims a single-finger
         // drag as a scroll/pan gesture and answers our capture with
@@ -104,13 +101,13 @@ function fieldClassName({
         // surrender the gesture.
         // The forced edge brings its own focus outline. A `focus-visible:outline-none` here would
         // outrank the edge and take both away.
-        edge,
-        'daw-recess flex items-center justify-center rounded-sm px-1.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
+        FORCED_EDGE_CLASS_NAME,
+        'daw-recess flex items-center justify-center rounded-sm font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
         'transition-[color,box-shadow,border-color] duration-fast',
         'cursor-ns-resize',
         isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',
         readOnly && 'cursor-default text-text-disabled hover:text-text-disabled',
-        box
+        SIZE_CLASS_NAMES[size]
     );
 }
 

@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { getExecutableAppActionToolSchemas } from '#/modules/Command/useCases';
 import { getSupportedGrooveSubdivisions } from '#/modules/MIDI/useCases';
-import { FADER_MAX_GAIN, VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
@@ -677,45 +677,14 @@ const guardedPayloadContractCases = [
         ],
     }),
     guardedPayloadCase({
-        actionType: 'createVcaGroup',
-        validPayload: { name: 'Drums', trackIds: ['track-1', 'track-2'] },
+        actionType: 'setTrackVca',
+        validPayload: { trackId: 'track-1', vcaTrackId: 'vca-1' },
         invalidPayloads: [
-            { name: '', trackIds: ['track-1'] },
-            { name: 'Drums', trackIds: ['track-1', 'track-1'] },
-            { name: 'Drums', trackIds: [''] },
-            { name: 'Drums', trackIds: 'track-1' },
-            { name: 'Drums', trackIds: [], extra: true },
-            { name: 'Drums', trackIds: [], vcaGroupId: 'command-only-replay-id' },
-        ],
-    }),
-    guardedPayloadCase({
-        actionType: 'assignToVca',
-        validPayload: { trackId: 'track-1', vcaGroupId: 'vca-1' },
-        invalidPayloads: [
-            { trackId: '', vcaGroupId: 'vca-1' },
-            { trackId: 'track-1', vcaGroupId: '' },
+            { trackId: '', vcaTrackId: 'vca-1' },
+            { trackId: 'track-1', vcaTrackId: '' },
             { trackId: 'track-1' },
-            { trackId: 'track-1', vcaGroupId: 'vca-1', extra: true },
-        ],
-    }),
-    guardedPayloadCase({
-        actionType: 'removeFromVca',
-        validPayload: { trackId: 'track-1' },
-        invalidPayloads: [{ trackId: '' }, {}, { trackId: 'track-1', extra: true }],
-    }),
-    guardedPayloadCase({
-        actionType: 'setVcaGain',
-        validPayload: { vcaGroupId: 'vca-1', gain: 1.25 },
-        invalidPayloads: [
-            { vcaGroupId: '', gain: 1 },
-            { vcaGroupId: 'vca-1', gain: -0.01 },
-            // #2350 gap 2: the ceiling is `VCA_MAX_GAIN`, a named constant
-            // distinct from `FADER_MAX_GAIN` (a VCA multiplier is pre-fold, not
-            // a fader position) — asserted against the constant, not a bare
-            // `2.01`, so this survives a future change to either headroom.
-            { vcaGroupId: 'vca-1', gain: VCA_MAX_GAIN + 0.01 },
-            { vcaGroupId: 'vca-1', gain: Number.NaN },
-            { vcaGroupId: 'vca-1', gain: 1, extra: true },
+            { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null },
+            { trackId: 'track-1', vcaTrackId: 'vca-1', extra: true },
         ],
     }),
     guardedPayloadCase({
@@ -1368,6 +1337,7 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
                 return;
             }
             expect(guard({ trackId: 'track-1' })).toBe(true);
+            expect(guard({ trackId: 'vca-1', expectedKind: 'vca' })).toBe(true);
             expect(
                 guard({
                     trackId: 'track-1',
@@ -1376,7 +1346,6 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
                     expectedClipIds: [],
                     expectedAlternativeClipIds: ['clip-hidden'],
                     expectedVcaGroupId: null,
-                    expectedVcaMembershipGroupIds: [],
                 })
             ).toBe(true);
         });
@@ -1394,6 +1363,7 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             expect(guard({ trackId: 'track-1', extra: true })).toBe(false);
             expect(guard({ trackId: 'track-1', expectedAlternativeClipIds: [1] })).toBe(false);
             expect(guard({ trackId: 'track-1', expectedVcaGroupId: '' })).toBe(false);
+            expect(guard({ trackId: 'track-1', expectedVcaMembershipGroupIds: [] })).toBe(false);
             expect(guard({ trackId: 'track-1', expectedVcaMembershipGroupIds: [1] })).toBe(false);
         });
     });

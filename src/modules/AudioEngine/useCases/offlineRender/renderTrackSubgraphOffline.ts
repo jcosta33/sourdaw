@@ -1,4 +1,4 @@
-import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -265,10 +265,6 @@ export async function renderTrackSubgraphOffline({
         onWarning,
     });
 
-    // Snapshot once: every strip and every gain lane in this render must see the
-    // same group levels, however long the render takes.
-    const vcaGroups = captured?.vcaGroups ?? getVcaGroupsState();
-
     // One snapshot of the adjustment-layer stack, and each track's composition
     // over the exact span this render covers. A freeze with `keepLive` mixer
     // disposition is the exception below: its buffer replays through the live
@@ -375,7 +371,6 @@ export async function renderTrackSubgraphOffline({
                     vcaMultiplier: resolveContributorVcaMultiplier({
                         track,
                         isTarget: track.id === targetTrackId,
-                        groups: vcaGroups,
                         tracks: projectTracks,
                         includeTargetVca,
                     }),

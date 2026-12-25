@@ -37,6 +37,7 @@ export type ExecutableAppActionTargetRule = {
     distinctFrom?: string;
     promptRole?: 'source' | 'destination' | 'container' | 'members';
     optional?: boolean;
+    nullable?: boolean;
 };
 
 export type ExecutableAppActionParentTrackTargetCapability =
