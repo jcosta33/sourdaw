@@ -1,3 +1,4 @@
+import { type getAppActionExecutionPolicy } from '#/modules/Command/useCases';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
@@ -19,13 +20,15 @@ type TargetResolutionRejection = {
     reason?: string;
 };
 
+type AppActionRisk = ReturnType<typeof getAppActionExecutionPolicy>['risk'];
+
 type ResolveClipsInput = {
     assertedIds: unknown;
     capability: 'editable-clip';
     context: ProjectContext;
     dependencyId?: unknown;
     prompt: string;
-    risk: 'low' | 'medium' | 'high';
+    risk: AppActionRisk;
 };
 
 type ResolveTrackInput = {
@@ -33,11 +36,11 @@ type ResolveTrackInput = {
     capability: 'track';
     context: ProjectContext;
     prompt: string;
-    risk: 'low' | 'medium' | 'high';
+    risk: AppActionRisk;
 };
 
 export type GroundMoveClipsResolvers = {
-    risk: 'low' | 'medium' | 'high';
+    risk: AppActionRisk;
     resolveClipIds: (input: ResolveClipsInput) => { status: 'resolved'; ids: string[] } | TargetResolutionRejection;
     resolveDestinationTrack: (
         input: ResolveTrackInput
@@ -53,6 +56,14 @@ const ambiguousTargetReason = 'Target moves is ambiguous in the user request';
 const mismatchedClipsReason = 'Provider target moves does not match the exactly grounded project references';
 const mismatchedTrackReason = 'Provider target moves does not match the uniquely grounded project reference';
 const invalidBeatReason = 'Provider clip move requires exactly one explicit absolute beat';
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
 
 function readPlacementRecord(candidate: unknown): ClipMovePlacement | null {
     if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
@@ -70,13 +81,7 @@ function readPlacementRecord(candidate: unknown): ClipMovePlacement | null {
     const clipId = entries.get('clipId');
     const trackId = entries.get('trackId');
     const startBeat = entries.get('startBeat');
-    if (typeof clipId !== 'string' || clipId.trim().length === 0) {
-        return null;
-    }
-    if (typeof trackId !== 'string' || trackId.trim().length === 0) {
-        return null;
-    }
-    if (typeof startBeat !== 'number' || !Number.isFinite(startBeat) || startBeat < 0) {
+    if (!isNonEmptyString(clipId) || !isNonEmptyString(trackId) || !isNonNegativeFiniteNumber(startBeat)) {
         return null;
     }
 
@@ -208,6 +213,43 @@ function parseAnchorBeat(remainderMasked: string): number | null {
     return anchorBeat;
 }
 
+function resolveSingleDestinationTrackId(placements: readonly ClipMovePlacement[]): string | null {
+    const destinationTrackIds = new Set(placements.map((placement) => placement.trackId));
+    if (destinationTrackIds.size !== 1) {
+        return null;
+    }
+    return placements[0]?.trackId ?? null;
+}
+
+function validatePlacementOffsets(
+    placements: readonly ClipMovePlacement[],
+    context: ProjectContext,
+    anchorBeat: number
+): string | null {
+    const clipById = new Map(context.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
+    const sourceClips = placements.map((placement) => clipById.get(placement.clipId));
+    if (sourceClips.some((clip) => !clip || !Number.isFinite(clip.startBeat))) {
+        return invalidTargetReason;
+    }
+
+    const validSourceClips = sourceClips.filter((clip): clip is NonNullable<typeof clip> => clip !== undefined);
+    const minStartBeat = Math.min(...validSourceClips.map((clip) => clip.startBeat));
+    const delta = anchorBeat - minStartBeat;
+
+    for (const [index, placement] of placements.entries()) {
+        const sourceClip = validSourceClips[index];
+        if (!sourceClip) {
+            return invalidTargetReason;
+        }
+        const expectedStartBeat = sourceClip.startBeat + delta;
+        if (Math.abs(placement.startBeat - expectedStartBeat) > CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+            return getValueMismatchReason('startBeat');
+        }
+    }
+
+    return null;
+}
+
 /**
  * Grounds a `moveClips` placement array against the request's source clip list, single direct destination track,
  * and one explicit absolute anchor beat. Each placement must preserve its clip's offset from the earliest moved clip.
@@ -219,18 +261,13 @@ export function groundMoveClipsPlacements(
     resolvers: GroundMoveClipsResolvers
 ): GroundMoveClipsPlacementsResult {
     const placements = parseClipMovePlacements(assertedMoves);
-    if (!placements) {
-        return { status: 'rejected', reason: invalidTargetReason };
-    }
-
     const scope = splitDirectMoveScope(actionScope);
-    if (!scope) {
+    if (!placements || !scope) {
         return { status: 'rejected', reason: invalidTargetReason };
     }
 
-    const clipIds = placements.map((placement) => placement.clipId);
     const resolvedClips = resolvers.resolveClipIds({
-        assertedIds: clipIds,
+        assertedIds: placements.map((placement) => placement.clipId),
         capability: 'editable-clip',
         context,
         prompt: scope.sourceText,
@@ -240,15 +277,10 @@ export function groundMoveClipsPlacements(
         return { status: 'rejected', reason: mapClipResolutionFailure(resolvedClips.reason) };
     }
 
-    const destinationTrackIds = new Set(placements.map((placement) => placement.trackId));
-    if (destinationTrackIds.size !== 1) {
+    const destinationTrackId = resolveSingleDestinationTrackId(placements);
+    if (destinationTrackId === null) {
         return { status: 'rejected', reason: mismatchedTrackReason };
     }
-    const [firstPlacement] = placements;
-    if (!firstPlacement) {
-        return { status: 'rejected', reason: invalidTargetReason };
-    }
-    const destinationTrackId = firstPlacement.trackId;
 
     const resolvedTrack = resolvers.resolveDestinationTrack({
         assertedId: destinationTrackId,
@@ -262,40 +294,21 @@ export function groundMoveClipsPlacements(
     }
 
     const destinationTrack = context.tracks.find((track) => track.id === resolvedTrack.id);
-    if (!destinationTrack) {
-        return { status: 'rejected', reason: invalidTargetReason };
-    }
-
-    const matchedPrefixLength = matchDirectTrackPrefixLength(scope.destText, destinationTrack);
+    const matchedPrefixLength = destinationTrack
+        ? matchDirectTrackPrefixLength(scope.destText, destinationTrack)
+        : null;
     if (matchedPrefixLength === null) {
         return { status: 'rejected', reason: invalidTargetReason };
     }
 
-    const remainderMasked = scope.destMasked.slice(matchedPrefixLength);
-    const anchorBeat = parseAnchorBeat(remainderMasked);
+    const anchorBeat = parseAnchorBeat(scope.destMasked.slice(matchedPrefixLength));
     if (anchorBeat === null) {
         return { status: 'rejected', reason: invalidBeatReason };
     }
 
-    const clipById = new Map(context.tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
-    const sourceClips = placements.map((placement) => clipById.get(placement.clipId));
-    if (sourceClips.some((clip) => !clip || !Number.isFinite(clip.startBeat))) {
-        return { status: 'rejected', reason: invalidTargetReason };
-    }
-
-    const validSourceClips = sourceClips.filter((clip): clip is NonNullable<typeof clip> => clip !== undefined);
-    const minStartBeat = Math.min(...validSourceClips.map((clip) => clip.startBeat));
-    const delta = anchorBeat - minStartBeat;
-
-    for (const [index, placement] of placements.entries()) {
-        const sourceClip = validSourceClips[index];
-        if (!sourceClip) {
-            return { status: 'rejected', reason: invalidTargetReason };
-        }
-        const expectedStartBeat = sourceClip.startBeat + delta;
-        if (Math.abs(placement.startBeat - expectedStartBeat) > CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
-            return { status: 'rejected', reason: getValueMismatchReason('startBeat') };
-        }
+    const offsetError = validatePlacementOffsets(placements, context, anchorBeat);
+    if (offsetError !== null) {
+        return { status: 'rejected', reason: offsetError };
     }
 
     return {

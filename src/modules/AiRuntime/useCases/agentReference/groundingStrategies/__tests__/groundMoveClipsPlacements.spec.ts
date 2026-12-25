@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { type getAppActionExecutionPolicy } from '#/modules/Command/useCases';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { type ProjectContext } from '../../../../models/ProjectContext';
@@ -67,7 +68,7 @@ function createResolvers(overrides?: {
     trackResult?: { status: 'resolved'; id: string } | { status: 'rejected'; reason?: string };
 }) {
     return {
-        risk: 'medium' as const,
+        risk: 'bounded-reversible' as const,
         resolveClipIds: ({ assertedIds }: { assertedIds: unknown }) =>
             overrides?.clipResult ?? { status: 'resolved', ids: Array.isArray(assertedIds) ? assertedIds : [] },
         resolveDestinationTrack: ({ assertedId }: { assertedId: string }) =>
@@ -79,7 +80,7 @@ function groundMoveClipsPlacements(input: {
     actionScope: ActionPromptScope;
     assertedMoves: unknown;
     context: ProjectContext;
-    risk: 'low' | 'medium' | 'high';
+    risk: ReturnType<typeof getAppActionExecutionPolicy>['risk'];
     resolveClipIds: ReturnType<typeof createResolvers>['resolveClipIds'];
     resolveDestinationTrack: ReturnType<typeof createResolvers>['resolveDestinationTrack'];
 }) {
