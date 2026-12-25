@@ -14,6 +14,7 @@ export const REVIEW_TOOLING = new Set([
     'prepareReview',
     'prepareReviewEntry',
     'publishLane',
+    'pullRequestReadiness',
     'publishReview',
     'reconcileTrackerIssue',
     'reconstructReviewRounds',

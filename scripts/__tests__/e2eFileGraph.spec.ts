@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -27,6 +27,15 @@ function temporaryRoot(prefix: string): string {
     const folder = mkdtempSync(join(tmpdir(), prefix));
     folders.push(folder);
     return folder;
+}
+
+function symlinkFixture(prefix: string): { container: string; physical: string; link: string } {
+    const container = temporaryRoot(prefix);
+    const physical = join(container, 'physical');
+    const link = join(container, 'link');
+    mkdirSync(physical);
+    symlinkSync(physical, link);
+    return { container, physical, link };
 }
 
 function writeSources(root: string, sources: Readonly<Record<string, string>>): void {
@@ -165,6 +174,101 @@ describe('cruiseFileGraph', () => {
             }
 
             await expect(cruiseFileGraph(root, SCOPE)).rejects.toThrow();
+        },
+        GRAPH_CASE_TIMEOUT_MS
+    );
+
+    it.each(['explicit', 'implicit', 'inherited'])(
+        'resolves identical canonical graph nodes and dependencies for symlinked and physical roots with an %s baseUrl',
+        async (baseUrl) => {
+            const { physical, link } = symlinkFixture('sourdaw-file-graph-symlink-alias-');
+            writeSources(physical, ALIASED_SOURCES);
+            const aliases = { '#/*': ['./src/*'] };
+            if (baseUrl === 'inherited') {
+                writeSources(physical, {
+                    'config/base.json': JSON.stringify({ compilerOptions: { baseUrl: '..', paths: aliases } }),
+                    'tsconfig.json': JSON.stringify({ extends: './config/base.json' }),
+                });
+            } else {
+                writeSources(physical, {
+                    'tsconfig.json': JSON.stringify({
+                        compilerOptions: baseUrl === 'explicit' ? { baseUrl: '.', paths: aliases } : { paths: aliases },
+                    }),
+                });
+            }
+
+            const physicalGraph = await cruiseFileGraph(physical, SCOPE);
+            const symlinkGraph = await cruiseFileGraph(link, SCOPE);
+
+            expect(sourcesOf(physicalGraph)).toEqual(Object.keys(ALIASED_SOURCES).sort());
+            expect(dependenciesOf(physicalGraph, SHELL)).toEqual([BARREL, CRUST_BARREL].sort());
+            expect(dependenciesOf(physicalGraph, CRUST)).toEqual([TUNER]);
+
+            expect(sourcesOf(symlinkGraph)).toEqual(Object.keys(ALIASED_SOURCES).sort());
+            expect(dependenciesOf(symlinkGraph, SHELL)).toEqual([BARREL, CRUST_BARREL].sort());
+            expect(dependenciesOf(symlinkGraph, CRUST)).toEqual([TUNER]);
+        },
+        GRAPH_CASE_TIMEOUT_MS
+    );
+
+    it(
+        'refuses inherited implicit alias bases through a symlinked root',
+        async () => {
+            const { physical, link } = symlinkFixture('sourdaw-file-graph-symlink-inherited-base-');
+            writeSources(physical, {
+                [TUNER]: 'export const tuner = true;',
+                [SHELL]: "import '../../../Tuner/presentations/components/TunerDisplay';",
+                'src/entry.ts': "import { target } from '#/target'; export const entry = target;",
+                'src/target.ts': 'export const target = false;',
+                'config/src/target.ts': `import { tuner } from '../../${TUNER}'; export const target = tuner;`,
+                'public/.keep': '',
+                'tsconfig.json': JSON.stringify({ extends: './config/base.json' }),
+                'config/base.json': JSON.stringify({ compilerOptions: { paths: { '#/*': ['./src/*'] } } }),
+            });
+
+            expect(await cruiseFileGraph(link, SCOPE)).toEqual({
+                kind: 'full',
+                reason: 'TypeScript alias declaring base is not preserved by the dependency resolver',
+            });
+        },
+        GRAPH_CASE_TIMEOUT_MS
+    );
+
+    it.each(['TS_NODE_PROJECT', 'TS_NODE_BASEURL'] as const)(
+        'resolves aliases before refusing caller %s override through a symlinked root',
+        async (override) => {
+            const { physical, link } = symlinkFixture('sourdaw-file-graph-symlink-requested-');
+            const shadow = temporaryRoot('sourdaw-file-graph-symlink-shadow-');
+            vi.stubEnv('TS_NODE_PROJECT', '');
+            vi.stubEnv('TS_NODE_BASEURL', '');
+            const config = JSON.stringify({ compilerOptions: { baseUrl: '.', paths: { '#/*': ['./src/*'] } } });
+            writeSources(physical, { ...ALIASED_SOURCES, 'tsconfig.json': config });
+            writeSources(shadow, {
+                ...Object.fromEntries(Object.keys(ALIASED_SOURCES).map((path) => [path, 'export const shadow = 0;'])),
+                'tsconfig.json': config,
+            });
+            const graph = await cruiseFileGraph(link, SCOPE);
+            expect(dependenciesOf(graph, CRUST)).toEqual([TUNER]);
+            expect(dependenciesOf(graph, SHELL)).toEqual([BARREL, CRUST_BARREL].sort());
+
+            vi.stubEnv(override, override === 'TS_NODE_PROJECT' ? join(shadow, 'tsconfig.json') : shadow);
+
+            expect(await cruiseFileGraph(link, SCOPE)).toEqual({
+                kind: 'full',
+                reason: 'caller TypeScript alias override prevents proving the requested root',
+            });
+        },
+        GRAPH_CASE_TIMEOUT_MS
+    );
+
+    it(
+        'throws before graph traversal for a broken symlink root',
+        async () => {
+            const container = temporaryRoot('sourdaw-file-graph-broken-symlink-');
+            const brokenLink = join(container, 'broken');
+            symlinkSync(join(container, 'missing'), brokenLink);
+
+            await expect(cruiseFileGraph(brokenLink, SCOPE)).rejects.toThrow();
         },
         GRAPH_CASE_TIMEOUT_MS
     );

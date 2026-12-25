@@ -13,12 +13,14 @@ import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStore, type BranchStoreState } from '../../stores/branchStore';
 import { captureRollbackPersistenceContext } from '../captureRollbackPersistenceContext';
 import { compactProject } from '../compactProject';
+import { type RollbackPersistenceContext } from '../crdtPersistenceQueueCoordinator';
+import { currentPersistenceGeneration } from '../currentPersistenceGeneration';
 import { currentPersistenceReplacement } from '../currentPersistenceReplacement';
 import { hasPendingRootLineage } from '../hasPendingRootLineage';
 import { isDetachedFromDurableRoot } from '../isDetachedFromDurableRoot';
 import { loadCrdtProject } from '../loadCrdtProject';
 import { projectCrdtToStores } from '../projection/projectProjection';
-import { type DetachedRootTarget } from '../saveDetachedBranchRoot';
+import { restoreRollbackPersistenceContext } from '../restoreRollbackPersistenceContext';
 
 import { branchDocumentTransitionFence } from './branchDocumentTransitionFence';
 
@@ -93,18 +95,17 @@ async function stopTransportForRollback(stopTransport: () => Promise<void>): Pro
 async function reloadRecoveredBranch({
     previousState,
     committedRevision,
-    capturedRootOwnerId,
+    capturedReplacement,
+    capturedPersistenceContext,
     capturedPreTransitionRoot,
-    capturedPendingRelabelFrom,
-    capturedDetachedTarget,
 }: {
     previousState: BranchStoreState;
     committedRevision: number | null;
-    capturedRootOwnerId: string;
+    capturedReplacement: number;
+    capturedPersistenceContext: RollbackPersistenceContext;
     capturedPreTransitionRoot: Doc<unknown> | null;
-    capturedPendingRelabelFrom: string | null;
-    capturedDetachedTarget: DetachedRootTarget | null;
 }): Promise<BranchStoreState> {
+    const capturedRootOwnerId = capturedPersistenceContext.rootOwnerId;
     const capturedRootBranchName = previousState.branches.find(
         (branch) => branch.branchId === capturedRootOwnerId
     )?.name;
@@ -114,23 +115,33 @@ async function reloadRecoveredBranch({
             branchId: capturedRootOwnerId,
             branchName: capturedRootBranchName,
             doc: capturedPreTransitionRoot,
-            pendingRelabelFrom: capturedPendingRelabelFrom,
-            existingDetachedTarget: capturedDetachedTarget,
+            pendingRelabelFrom: capturedPersistenceContext.pendingRelabelFrom,
+            existingDetachedTarget: capturedPersistenceContext.detachedTarget,
         };
     }
 
+    const preReloadDocIdentity = automergeRepository.getDocumentIdentityEpoch();
+    let rollbackGeneration = currentPersistenceGeneration();
     try {
         // A refused commit left the stored list in memory, so that load settles
         // ownership as any other does.
-        const loaded = await loadCrdtProject({
+        const loading = loadCrdtProject({
             rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
             rollbackLocalRoot,
         });
+        rollbackGeneration = currentPersistenceGeneration();
+        const loaded = await loading;
         if (loaded) {
             return branchStore.value ?? previousState;
         }
     } catch (recoveryError) {
         logger.warn('[CrdtDocument] Failed to reload persistence after branch rollback:', recoveryError);
+    }
+    if (
+        !wasProjectReplaced(capturedReplacement) &&
+        automergeRepository.getDocumentIdentityEpoch() === preReloadDocIdentity
+    ) {
+        restoreRollbackPersistenceContext(capturedPersistenceContext, rollbackGeneration);
     }
     return previousState;
 }
@@ -180,18 +191,14 @@ async function recoverFailedTransition({
     snapshots,
     committedRevision,
     capturedReplacement,
-    capturedRootOwnerId,
-    capturedPendingRelabelFrom,
-    capturedDetachedTarget,
+    capturedPersistenceContext,
     stopTransportBeforeRollback,
 }: {
     previousState: BranchStoreState;
     displacedDurableState: BranchStoreState;
     capturedRootIdentity: number;
     capturedPreTransitionRoot: Doc<unknown> | null;
-    capturedRootOwnerId: string;
-    capturedPendingRelabelFrom: string | null;
-    capturedDetachedTarget: DetachedRootTarget | null;
+    capturedPersistenceContext: RollbackPersistenceContext;
     snapshots: DocumentSnapshot[];
     committedRevision: number | null;
     capturedReplacement: number;
@@ -222,10 +229,9 @@ async function recoverFailedTransition({
     const recoveredState = await reloadRecoveredBranch({
         previousState,
         committedRevision,
-        capturedRootOwnerId,
+        capturedReplacement,
+        capturedPersistenceContext,
         capturedPreTransitionRoot,
-        capturedPendingRelabelFrom,
-        capturedDetachedTarget,
     });
 
     if (committedRevision !== null) {
@@ -259,7 +265,6 @@ export async function runBranchTransition<TResult>({
     // A rollback rests on what this tab knows, never on the stored list, so this
     // is read from the queue's memory before the transition moves it.
     const capturedPersistenceContext = captureRollbackPersistenceContext();
-    const capturedRootOwnerId = capturedPersistenceContext.rootOwnerId;
     flushAutomergeStorageWrites();
     const capturedRootIdentity = automergeRepository.getRootIdentityEpoch();
     const expectedRevision = branchStateAuthority.captureRevision();
@@ -313,9 +318,7 @@ export async function runBranchTransition<TResult>({
             snapshots,
             committedRevision,
             capturedReplacement,
-            capturedRootOwnerId,
-            capturedPendingRelabelFrom: capturedPersistenceContext.pendingRelabelFrom,
-            capturedDetachedTarget: capturedPersistenceContext.detachedTarget,
+            capturedPersistenceContext,
             stopTransportBeforeRollback,
         });
         throw error;

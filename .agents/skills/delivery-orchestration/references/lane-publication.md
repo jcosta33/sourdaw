@@ -70,6 +70,17 @@ only with an already open PR for that exact branch, proving it a genuine
 stranded lane. This path only pushes; it never writes PR title or body and
 refuses if the PR is no longer open when the push lands.
 
+`pnpm lane:publish <issue | --lane <absolute-path>> --ready` transitions an
+existing draft pull request to ready for review under the author App, bound to
+the exact owned clean lane, branch, local and remote HEAD, expected base branch
+(`main` or the verified stack parent), and immutable author App node ID. It does
+not push commits and does not edit the title, body, labels, milestone, or
+projects. Replaying `--ready` on an already-ready pull request at the same head
+is idempotent and performs zero writes. Foreign authors, moved heads, wrong
+bases, closed/merged or missing pull requests, dirty lanes, guard-failure
+receipts, rewritten object stores, and mismatched adoption custody fail closed
+with actionable refusals.
+
 ## branch:prune
 
 `pnpm branch:prune [--apply] [--limit <n>] [--branch <name>]...` defaults to

@@ -2,6 +2,7 @@ import { findConnectorBoundNumber } from './findConnectorBoundNumber';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getPercentUnitEnd } from './getPercentUnitEnd';
 import {
+    ABSOLUTE_CONNECTORS,
     LEVEL_LANDING_PHRASES,
     LOUDER_RANGE_VERBS,
     LOUDER_SCOPE_PHRASES,
@@ -16,6 +17,7 @@ import {
     REACH_HEDGE_WORDS,
     REACH_OBJECT_WORDS,
     RELATIVE_CONNECTORS,
+    SOURCE_CONNECTORS,
     type PromptNumber,
 } from './levelFigureWords';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
@@ -50,6 +52,72 @@ const FOLLOWING_WORD_PATTERN = /^\s+([\p{L}]+)/u;
 const MORE_OR_LESS_PATTERN = /^\s+or\s+(?:less|more)\b/iu;
 
 const COMPARATIVE_SUFFIXES: ReadonlySet<string> = new Set([...QUIETER_SUFFIXES, ...LOUDER_SUFFIXES]);
+
+/**
+ * Non-comparative words right after the unit that mark the figure as a change ("5% down",
+ * "10% extra level", "5% cut").
+ */
+const AFTER_UNIT_CHANGE_WORDS: ReadonlySet<string> = new Set([
+    'down',
+    'up',
+    'extra',
+    'additional',
+    'further',
+    'off',
+    'cut',
+    'boost',
+    'drop',
+    'reduction',
+    'decrease',
+    'increase',
+]);
+
+/**
+ * After-unit change words that can also open a landing description ("to 60% up front",
+ * "to roughly 60% cut through the mix"). Unambiguous change words ("down", "extra", "cut" after
+ * a relative hedge) stay changes even after a landing connector.
+ */
+const LANDING_SENSITIVE_AFTER_UNIT_WORDS: ReadonlySet<string> = new Set(['up', 'cut']);
+
+/** Relative hedges that must not let a preceding landing connector suppress an after-unit change. */
+const RELATIVE_HEDGE_WORDS: ReadonlySet<string> = new Set(['additional', 'another', 'further', 'extra']);
+
+/** Approximation hedges that may stand between a landing connector or "to" and its figure. */
+const LANDING_HEDGE_WORDS: ReadonlySet<string> = new Set(
+    Array.from(REACH_HEDGE_WORDS).filter((word) => !RELATIVE_HEDGE_WORDS.has(word))
+);
+
+/** Hedges allowed between "to" and a numeric percent target ("to no more than 60%", "to near 60%"). */
+const TO_TARGET_HEDGE_WORDS: ReadonlySet<string> = new Set([
+    ...LANDING_HEDGE_WORDS,
+    'no',
+    'more',
+    'less',
+    'than',
+    'at',
+    'most',
+    'least',
+    'somewhere',
+    'near',
+    'close',
+    'to',
+    'under',
+    'over',
+]);
+
+/** Leading "to" introducing a potential destination target after "down" or "up". */
+const TO_CONNECTOR_PATTERN = /^\s+to\b/iu;
+
+/** Connectors that bind the figure as a landing or starting level rather than a change. */
+const LANDING_GOVERNORS: ReadonlySet<string> = new Set([
+    ...ABSOLUTE_CONNECTORS,
+    ...SOURCE_CONNECTORS,
+    'toward',
+    'towards',
+    'near',
+    'nearer',
+    'approaching',
+]);
 
 /** Words that sign the figure that follows them: "minus 5%" lowers by 5. */
 const SIGN_WORDS: ReadonlySet<string> = new Set(['minus', 'plus']);
@@ -91,6 +159,89 @@ function isFollowedByComparative(maskedScope: string, unitEnd: number): boolean 
     }
     const afterWord = rest.slice((match?.[0] ?? '').length);
     return !((word === 'more' || word === 'less') && MORE_OR_LESS_PATTERN.test(afterWord));
+}
+
+/**
+ * Whether a landing or source connector ("to", "at", "from", "toward", "end up") governs the
+ * figure across approximation hedge words only.
+ */
+function isGovernedByLanding(maskedScope: string, number: PromptNumber): boolean {
+    const tokens = readTokensBefore(maskedScope, number);
+    for (let index = tokens.length - 1; index >= 0; index -= 1) {
+        if (endsOnLandingPhrase(tokens, index)) {
+            return true;
+        }
+        const token = tokens[index] ?? '';
+        if (LANDING_GOVERNORS.has(token)) {
+            return true;
+        }
+        if (!LANDING_HEDGE_WORDS.has(token)) {
+            return false;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether the text after "down" or "up" introduces a percent destination ("80% down to 60%",
+ * "80% down to no more than 60%") rather than a purpose clause or non-percent target ("5% down to
+ * make room", "5% down to 4 bars").
+ */
+function isFollowedByToPercent(maskedScope: string, afterWordStart: number): boolean {
+    const toMatch = TO_CONNECTOR_PATTERN.exec(maskedScope.slice(afterWordStart));
+    if (toMatch === null) {
+        return false;
+    }
+    const afterTo = afterWordStart + toMatch[0].length;
+    const nextNumber = findPromptNumbers(maskedScope).find((candidate) => candidate.index >= afterTo);
+    if (nextNumber === undefined || getPercentUnitEnd(maskedScope, nextNumber) === null) {
+        return false;
+    }
+    const gap = maskedScope.slice(afterTo, nextNumber.index).trim();
+    if (gap === '') {
+        return true;
+    }
+    return gap
+        .toLowerCase()
+        .split(/\s+/u)
+        .every((token) => TO_TARGET_HEDGE_WORDS.has(token));
+}
+
+/**
+ * Whether the words after a candidate change word form a non-delta continuation: a percent
+ * destination ("down to <percent>", "up to <percent>") or a mixing placement idiom
+ * ("up front"/"up-front", "up in the mix", "cut through"/"cut-through").
+ */
+function isNonDeltaContinuation(maskedScope: string, word: string, afterWordStart: number): boolean {
+    if ((word === 'down' || word === 'up') && isFollowedByToPercent(maskedScope, afterWordStart)) {
+        return true;
+    }
+    const afterWord = maskedScope.slice(afterWordStart);
+    if (word === 'up' && /^(?:[\s-]+front|\s+in\s+the\s+mix)\b/iu.test(afterWord)) {
+        return true;
+    }
+    return word === 'cut' && /^[\s-]+through\b/iu.test(afterWord);
+}
+
+/**
+ * Whether a non-comparative change word follows the unit directly ("5% down", "10% extra").
+ * Landing-sensitive words ("up", "cut") yield when governed by a landing or source connector
+ * across approximation hedges only ("to roughly 60% cut through the mix", "to about 60% up in
+ * the mix"), and non-delta phrasal continuations are excluded.
+ */
+function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
+    const match = FOLLOWING_WORD_PATTERN.exec(maskedScope.slice(unitEnd));
+    if (match === null) {
+        return false;
+    }
+    const word = (match[1] ?? '').toLowerCase();
+    if (!AFTER_UNIT_CHANGE_WORDS.has(word)) {
+        return false;
+    }
+    if (LANDING_SENSITIVE_AFTER_UNIT_WORDS.has(word) && isGovernedByLanding(maskedScope, number)) {
+        return false;
+    }
+    return !isNonDeltaContinuation(maskedScope, word, unitEnd + match[0].length);
 }
 
 /** A typographic apostrophe reads as the straight one. */
@@ -207,6 +358,7 @@ function isRangeEnd(maskedScope: string, number: PromptNumber): boolean {
 function statesChange(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
     return (
         isFollowedByComparative(maskedScope, unitEnd) ||
+        isFollowedByChangeWord(maskedScope, number, unitEnd) ||
         number.raw.startsWith('+') ||
         isGovernedByChangeWord(maskedScope, number) ||
         isRangeEnd(maskedScope, number)
@@ -284,8 +436,10 @@ function statesLevelChange(maskedScope: string, number: PromptNumber, unitEnd: n
  * "minus"/"plus" across hedge words only. Any other word or any punctuation mark ends the reach,
  * and so does a landing phrase ("end up", "set up"). A figure outside the reach falls back to the
  * plain reading, which treats it as the level. A quieter or louder word right after the unit
- * ("5% quieter"), or a leading `+`, states a change on its own, and a pan figure sharing the
- * scope is not a level and never counts. A scope that already states a percent landing ("lower
+ * ("5% quieter"), a non-comparative change word right after the unit ("5% down", "10% extra",
+ * with "up" and "cut" yielding when a landing or source connector governs the figure across
+ * approximation hedges), or a leading `+`, states a change on its own, and a pan figure sharing
+ * the scope is not a level and never counts. A scope that already states a percent landing ("lower
  * Vocals 80% to 60%", "set Vocals to 60% (20% lower)") yields `null`, since the landing is the
  * level the request asks for.
  */

@@ -1187,6 +1187,7 @@ describe('package scripts and gitignore', () => {
         const files = [
             'openLane.ts',
             'publishLane.ts',
+            'pullRequestReadiness.ts',
             'prepareReview.ts',
             'publishReview.ts',
             'recoverPublishReviewLock.ts',
@@ -1730,6 +1731,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/syncParentFailureAccounting.ts',
                     'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
+                    'scripts/pullRequestReadiness.ts',
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
@@ -2750,6 +2752,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',

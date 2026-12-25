@@ -2202,7 +2202,6 @@ describe('readExplicitProtections', () => {
                     'make the guitar quieter while the vocals and drums stay locked',
                     ['make the guitar quieter while the vocals and drums stay locked'],
                 ],
-                ['raise Drums while Vocals and Bass stay locked', ['raise Drums while Vocals and Bass stay locked']],
                 ['raise Drums with Vocals staying locked', ['raise Drums with Vocals staying locked']],
                 ['raise Drums, Vocals staying locked', ['raise Drums, Vocals staying locked']],
                 ['raise Drums, Vocals remaining locked', ['raise Drums, Vocals remaining locked']],
@@ -2686,7 +2685,7 @@ describe('readExplicitProtections', () => {
 
             it.each([
                 ['keep the loud Vocals and Drums unchanged', [drums.id]],
-                ['raise Drums while Vocals and Bass stay unchanged', [bass.id]],
+                ['raise Drums while Vocals and Bass stay unchanged', [bass.id, vocals.id]],
                 ['keep Drums, then Vocals unchanged', [drums.id, vocals.id]],
             ])('leaves the non-held twin "%s" as it was', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
@@ -2700,6 +2699,7 @@ describe('readExplicitProtections', () => {
                 ['keep Drums unchanged and Bass locked', [drums.id, bass.id]],
                 ['lower the guitars but keep the vocals as it was', [vocals.id]],
                 ['lower Vocals 3 dB and Bass stays locked', [bass.id]],
+                ['raise Drums while Vocals and Bass stay locked', [vocals.id, bass.id]],
                 ['keep Bass, Keys stay locked', [bass.id, keys.id]],
             ])('still protects "%s" without refusing', (prompt, protectedIds) => {
                 const read = readExplicitProtections(prompt, context);
