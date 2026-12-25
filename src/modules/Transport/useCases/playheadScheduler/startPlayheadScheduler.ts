@@ -461,12 +461,12 @@ export function startPlayheadScheduler(
                 loopEnd: seam.endBeat,
             };
         }
-        let supersededPendingSeamEntry: typeof schedulerSession.pendingSeam = null;
+        const completedAudioSeamsBeforeJump: Array<NonNullable<typeof schedulerSession.pendingSeam>> = [];
         function supersedePendingSeam(): void {
             const pending = schedulerSession.pendingSeam;
             if (pending !== null && now >= pending.seamAudioTime) {
                 supersededSoundedSeams = 1;
-                supersededPendingSeamEntry = pending;
+                completedAudioSeamsBeforeJump.push(pending);
                 recordSoundedMidiSeam(pending, playheadWrapCountRef.current + 1);
             }
         }
@@ -567,7 +567,12 @@ export function startPlayheadScheduler(
                 playheadClockRef.pendingLoopSeam = null;
                 playheadWrapCountRef.current += 1;
                 recordSoundedMidiSeam(completedSeam, playheadWrapCountRef.current);
-                if (browserCapture && getOwnedRecordingClipIds().length > 0) {
+                completedAudioSeamsBeforeJump.push(completedSeam);
+                if (
+                    browserCapture &&
+                    getOwnedRecordingClipIds().length > 0 &&
+                    schedulerSession.automaticPunch?.ready() !== true
+                ) {
                     stageUnstagedSeamAudioTakes({ current, seam: completedSeam, planned: false });
                 }
                 if (loopChanged) {
@@ -915,7 +920,7 @@ export function startPlayheadScheduler(
                 // superseded seam already closed when its instant has passed
                 // uncounted.
                 if (now >= pending.seamAudioTime) {
-                    supersededPendingSeamEntry = pending;
+                    completedAudioSeamsBeforeJump.push(pending);
                     recordSoundedMidiSeam(pending, playheadWrapCountRef.current + supersededSoundedSeams + 1);
                 }
                 jumpClosedRecordingPasses = now >= pending.seamAudioTime ? 2 : 1;
@@ -1673,9 +1678,10 @@ export function startPlayheadScheduler(
             );
         }
         captureClock.observe(current, readCapture());
-        const justCompletedSeam = completedPendingSeamEntry ?? completedSeam ?? supersededPendingSeamEntry;
-        if (browserCapture && !openedRecording && justCompletedSeam) {
-            stageUnstagedSeamAudioTakes({ current, seam: justCompletedSeam, planned: false });
+        if (browserCapture && !openedRecording) {
+            for (const entry of completedAudioSeamsBeforeJump) {
+                stageUnstagedSeamAudioTakes({ current, seam: entry, planned: false });
+            }
         }
         // A cutover or mid-window recording start can leave an already
         // scheduled browser seam with no audio pass take yet. Give each
@@ -1704,6 +1710,9 @@ export function startPlayheadScheduler(
         soundedLoopSeamRef.current = null;
         if (capturedJumpBoundary !== null) {
             stageLoopWrapTakes(current, now, capturedJumpBoundary, browserCaptureKinds);
+        }
+        if (browserCapture && !openedRecording && completedPendingSeamEntry) {
+            stageUnstagedSeamAudioTakes({ current, seam: completedPendingSeamEntry, planned: false });
         }
         if (capturedEditBoundary !== null) {
             stageLoopWrapTakes(current, now, capturedEditBoundary, 'audio');

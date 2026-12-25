@@ -17,6 +17,7 @@ type WrapBoundary = {
     laterClosedPasses?: number;
     onlyClipIds?: ReadonlySet<string>;
     recordStagedAudioClipIds?: Set<string>;
+    sourceLoopBounds?: Readonly<{ startBeat: number; endBeat: number }>;
 };
 
 type Track = NonNullable<typeof trackStore.value>['tracks'][number];
@@ -65,6 +66,16 @@ function recordAudioClipStaged(
     }
 }
 
+function resolveSourceLoopBounds(
+    current: TransportState,
+    boundary: WrapBoundary
+): { loopStart: number; loopEnd: number } {
+    return {
+        loopStart: boundary.sourceLoopBounds?.startBeat ?? current.loopStart,
+        loopEnd: boundary.sourceLoopBounds?.endBeat ?? current.loopEnd,
+    };
+}
+
 function stageTrackLoopWrapTake(input: {
     track: Track;
     recordingClip: TrackClip;
@@ -78,11 +89,10 @@ function stageTrackLoopWrapTake(input: {
     const takeNum = (lane?.takes.length ?? 0) + 1;
     const priorPassTakes = lane?.takes.filter((take) => recordingClipIds.has(take.clipId)).length ?? 0;
     const passIndex = Math.max(0, priorPassTakes - 1);
-    const loopStart = boundary.startBeat ?? current.loopStart;
-    const loopEnd = boundary.endBeat ?? current.loopEnd;
+    const sourceBounds = resolveSourceLoopBounds(current, boundary);
     const sourceOffsetBeats = computeWrapPassSourceOffsetBeats({
-        loopStart,
-        loopEnd,
+        loopStart: sourceBounds.loopStart,
+        loopEnd: sourceBounds.loopEnd,
         clipStartBeat: recordingClip.startBeat,
         passIndex,
     });
@@ -93,8 +103,8 @@ function stageTrackLoopWrapTake(input: {
         trackId: track.id,
         clipId: recordingClip.id,
         name: `Take ${takeNum}`,
-        startBeat: loopStart,
-        endBeat: loopEnd,
+        startBeat: boundary.startBeat ?? current.loopStart,
+        endBeat: boundary.endBeat ?? current.loopEnd,
         sourceOffsetBeats,
         plannedPassEnd: boundary.planned,
         nextPassStartBeat: boundary.nextPassStartBeat,

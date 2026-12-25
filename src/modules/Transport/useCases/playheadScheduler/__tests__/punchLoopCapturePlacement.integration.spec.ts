@@ -5830,6 +5830,11 @@ describe('punch audio capture loop placement', () => {
         expect(firstPass).toBeDefined();
         expect(firstPass.startBeat).toBeCloseTo(recordStartBeat, 10);
         expect(firstPass.endBeat).toBeCloseTo(12, 10);
+        const secondPass = lane().takes.find(
+            (take) => take.sourceOffsetBeats !== undefined && take.sourceOffsetBeats > 0
+        )!;
+        expect(secondPass).toBeDefined();
+        expect(secondPass.sourceOffsetBeats).toBeCloseTo(12 - recordStartBeat, 10);
         const clip = recordedClips()[0]!;
         expect(clip.startBeat).toBeCloseTo(8, 10);
         const mediaOrigin = clip.startBeat - (clip.audioOffsetBeats ?? 0);
