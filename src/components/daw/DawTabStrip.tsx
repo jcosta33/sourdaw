@@ -339,7 +339,7 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef }: ScrollEdgeButtonPro
     );
 };
 
-const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTMLElement, fadePx: number): void => {
+const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTMLElement): void => {
     if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
     }
@@ -355,12 +355,7 @@ const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTML
     event.preventDefault();
     // The global shortcut layer would otherwise read Home and End as playhead seeks.
     event.stopPropagation();
-    const nextTab = tabs[nextIndex];
-    nextTab?.focus();
-    // Native focus() does not scroll a tab that sits under the arrow, so the strip reveals it here.
-    if (nextTab) {
-        revealTab(scroller, nextTab, fadePx);
-    }
+    tabs[nextIndex]?.focus();
 };
 
 type TabHandlers = TabFocusHandlers & {
@@ -389,7 +384,7 @@ const useTabHandlers = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: st
         if (!scroller) {
             return;
         }
-        moveFocusForKey(event, scroller, fadePx);
+        moveFocusForKey(event, scroller);
     };
 
     return { handleTabFocus, handleTabBlur: recovery.handleTabBlur, handleTabKeyDown };
