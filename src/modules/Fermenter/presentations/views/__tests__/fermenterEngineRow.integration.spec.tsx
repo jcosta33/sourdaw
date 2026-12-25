@@ -277,6 +277,7 @@ describe('Fermenter engine row', () => {
 
         expect(layerKey(2)).toHaveAttribute('aria-pressed', 'true');
         expect(layerKey(2)).toHaveAttribute('aria-disabled', 'true');
+        expect(layerKey(1)).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByText('Patch settings may differ from individual layers')).toBeVisible();
         expect(readProjectPatch()?.activeLayer).toBe(1);
     });
@@ -412,6 +413,20 @@ describe('Fermenter engine row', () => {
         await writes({ warpAmount: 0.32 }, stepUp('Warp amount'));
         await writes({ audioModRate: 701 }, stepUp('Audio-rate modulation rate'));
         await writes({ audioModDepth: 0.63 }, stepUp('Audio-rate modulation depth'));
+    });
+
+    it('says on focus why FM does not use the wave shape, with the key still in the tab order', async () => {
+        seedProjectPatch({ ...DEFAULT_PATCH, oscEngine: 2 });
+        renderPanel();
+        const sine = within(screen.getByRole('group', { name: 'Oscillator waveform' })).getByRole('button', {
+            name: 'Sine',
+        });
+
+        act(() => sine.focus());
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Only Wavetable and Analog use the wave shape.');
+        expect(sine).toHaveFocus();
+        expect(sine.tabIndex).toBe(0);
     });
 
     it('names the picture for each engine and keeps Width live only on the one-voice analog square', () => {
