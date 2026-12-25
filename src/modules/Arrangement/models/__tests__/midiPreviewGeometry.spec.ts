@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveMidiPitchWindow } from '../InlineMidiGeometry';
+import { forEachMidiNoteRect, resolveMidiPitchWindow } from '../InlineMidiGeometry';
 import { forEachMidiPreviewShape } from '../MidiPreviewGeometry';
 import { type ClipRenderModel, type MiniNoteRenderModel } from '../TimelineRenderModel';
 
@@ -36,6 +36,7 @@ function draw(
         visibleBeats?: { from: number; to: number };
         pixelsPerBeat?: number;
         midiOffsetBeats?: number;
+        origin?: number;
     } = {}
 ): Shape[] {
     const {
@@ -46,6 +47,7 @@ function draw(
         visibleBeats,
         pixelsPerBeat = PIXELS_PER_BEAT,
         midiOffsetBeats,
+        origin,
     } = options;
     const clip: ClipRenderModel = {
         id: 'clip',
@@ -61,6 +63,7 @@ function draw(
         drumNotes: drum,
         loopEnabled: loopLength !== undefined,
         loopLength,
+        loopOriginBeat: origin,
         midiOffsetBeats,
     };
     const frame = { x, width: beats * pixelsPerBeat, contentTop: AREA_TOP, contentHeight: AREA_HEIGHT };
@@ -237,28 +240,26 @@ describe('closed-clip note preview', () => {
         expect(shapes).toEqual([{ x: 0, y: 19, width: 200, height: 56, strength: 0.74 }]);
     });
 
-    it('keeps hits apart until a hit starting beyond the first pass joins them', () => {
-        // A beat of 3.9 px: hits a beat apart stand apart, and from beat 10.5 half a beat apart merge.
+    it('sounds a hit stored past the loop on no pass', () => {
         const notes = [note(0, 0, { duration: 1 }), note(1, 10.5, { duration: 1 })];
 
         const shapes = draw(notes, { beats: 16, loopLength: 1, pixelsPerBeat: 3.9 });
 
-        expect(shapes.filter((shape) => shape.x < 39).map((shape) => [shape.x, shape.strength])).toEqual(
-            [0, 4, 8, 12, 16, 20, 23, 27, 31, 35].map((x) => [x, 1])
+        expect(shapes.map((shape) => [shape.x, shape.strength])).toEqual(
+            [0, 4, 8, 12, 16, 20, 23, 27, 31, 35, 39, 43, 47, 51, 55, 59].map((x) => [x, 1])
         );
-        expect(shapes.filter((shape) => shape.x >= 39).map((shape) => [shape.x, shape.strength])).toEqual([[39, 0.74]]);
     });
 
-    it('keeps the hits of a trimmed loop apart once the earlier ones have ended', () => {
-        // Trimmed by eight beats, the first hit sounds on every beat up to the eighth and the second on
-        // every half beat: a beat of 3.5 px holds them apart from there on.
-        const notes = [note(0, 0), note(1, 8.5)];
+    it('draws a loop trimmed by whole passes as it draws the same hits untrimmed', () => {
+        // The first hit is stored eight loops before the offset, and still sounds on every pass.
+        const trimmed = draw([note(0, 0), note(1, 8.5)], {
+            beats: 16,
+            loopLength: 1,
+            midiOffsetBeats: 8,
+            pixelsPerBeat: 3.5,
+        });
 
-        const shapes = draw(notes, { beats: 16, loopLength: 1, midiOffsetBeats: 8, pixelsPerBeat: 3.5 });
-
-        const apart = shapes.filter((shape) => shape.x >= 30);
-        expect(apart.map((shape) => shape.strength)).toEqual(Array.from({ length: 8 }, () => 1));
-        expect(Math.min(...gaps(apart))).toBeGreaterThanOrEqual(1);
+        expect(trimmed).toEqual(draw([note(0, 0), note(1, 0.5)], { beats: 16, loopLength: 1, pixelsPerBeat: 3.5 }));
     });
 
     /** 4096 beats of an eighth-beat loop at 2 px a beat, seen through a 1600 px view. */
@@ -305,14 +306,14 @@ describe('closed-clip note preview', () => {
         expect(looks).toEqual(Array.from({ length: 4 }, () => looks[0]));
     });
 
-    it('draws nothing for a hit whose last pass ends where the clip starts', () => {
+    it('sounds a hit stored before the offset on every pass', () => {
         const loop = 1 / 3;
         const length = 8 * loop;
         const notes = [note(0, length - 7 * loop - 0.25, { duration: 0.25 })];
 
         const shapes = draw(notes, { beats: length, loopLength: loop, midiOffsetBeats: length, pixelsPerBeat: 16 });
 
-        expect(shapes).toEqual([]);
+        expect(shapes.map((shape) => shape.x)).toEqual([1, 7, 12, 17, 23, 28, 33, 39]);
     });
 
     it('draws to the end of a view that holds more passes than a walk covers, however long the hit', () => {
@@ -417,7 +418,115 @@ describe('closed-clip note preview', () => {
         }
     });
 
+    describe('a looped clip, note for note as it plays', () => {
+        /** Wide enough that no two hits below merge. */
+        const ZOOM = 100;
+        /** Rows inside the first four beats and past them, each at its own place in a four-beat loop. */
+        const source = [
+            note(0, 0.5, { pitch: 40 }),
+            note(1, 1.5, { pitch: 44 }),
+            note(2, 3.25, { pitch: 40 }),
+            note(8, 4.375, { pitch: 44 }),
+            note(3, 5.125, { pitch: 42 }),
+            note(9, 6.625, { pitch: 40 }),
+        ];
+        const longerThanTheLoop = note(4, 0.75, { pitch: 46, duration: 6 });
+        const crossingThePassEnd = note(5, 3.5, { pitch: 48, duration: 1 });
+        const ofNoLength = [note(6, 0, { pitch: 50, duration: 0 }), note(7, 2, { pitch: 50, duration: 0 })];
+
+        const loopedClip = (changes: Partial<ClipRenderModel>): ClipRenderModel => ({
+            id: 'clip',
+            startBeat: 8,
+            endBeat: 16,
+            name: '',
+            type: 'midi',
+            color: '#000',
+            muted: false,
+            midiNotes: source,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            loopEnabled: true,
+            loopLength: 4,
+            ...changes,
+        });
+
+        const CASES: ReadonlyArray<[string, Partial<ClipRenderModel>]> = [
+            ['no anchor', {}],
+            ['an anchor a beat after the start', { loopOriginBeat: 9, midiOffsetBeats: 3 }],
+            ['an anchor a beat before the start', { loopOriginBeat: 7, midiOffsetBeats: 1 }],
+            ['an anchor a whole loop before the start', { loopOriginBeat: 4, midiOffsetBeats: 4 }],
+            ['an offset of 3 beats of 4', { midiOffsetBeats: 3 }],
+            ['an offset of 3 beats of 4 on its anchor', { loopOriginBeat: 5, midiOffsetBeats: 3 }],
+            ['a start trimmed into the loop', { startBeat: 9, loopOriginBeat: 8, midiOffsetBeats: 1 }],
+            ['a note longer than the loop', { midiNotes: [...source, longerThanTheLoop] }],
+            [
+                'a note crossing the pass end',
+                { midiNotes: [...source, crossingThePassEnd], loopOriginBeat: 5, midiOffsetBeats: 3 },
+            ],
+            ['notes of no length', { midiNotes: [...source, ...ofNoLength] }],
+            ['no loop length', { endBeat: 12, loopLength: undefined, midiNotes: [...source, crossingThePassEnd] }],
+            [
+                'no loop length, on an anchor',
+                { endBeat: 12, loopLength: undefined, loopOriginBeat: 5, midiOffsetBeats: 3 },
+            ],
+            ['a loop as long as the clip', { endBeat: 12, midiNotes: [...source, crossingThePassEnd] }],
+            ['a loop longer than the clip', { endBeat: 11, midiNotes: [...source, crossingThePassEnd] }],
+            [
+                'a triplet loop',
+                { endBeat: 12, loopLength: 4 / 3, midiNotes: [note(0, 0.25), note(1, 1, { pitch: 46 })] },
+            ],
+        ];
+
+        /** A bar's left pixel and row, for the preview and for the note rectangles of the same clip. */
+        function barsAndRects(clip: ClipRenderModel, visibleBeats?: { from: number; to: number }) {
+            const frame = {
+                x: 0,
+                width: (clip.endBeat - clip.startBeat) * ZOOM,
+                contentTop: AREA_TOP,
+                contentHeight: AREA_HEIGHT,
+            };
+            const window = resolveMidiPitchWindow(clip.midiNotes, false, AREA_HEIGHT);
+            const bars: Array<[x: number, y: number]> = [];
+            forEachMidiPreviewShape(clip, { frame, window }, { visibleBeats }, ({ x, y }) => {
+                bars.push([x, y]);
+            });
+            const rects: Array<[x: number, y: number]> = [];
+            forEachMidiNoteRect(clip, frame, window, { inline: false }, (_note, { x, y }) => {
+                rects.push([Math.floor(x + 0.5 + 1e-6), Math.ceil(y - 0.5 - 1e-6)]);
+            });
+            const inOrder = (first: [number, number], second: [number, number]) =>
+                first[0] - second[0] || first[1] - second[1];
+            return { bars: bars.sort(inOrder), rects: rects.sort(inOrder) };
+        }
+
+        it.each(CASES)('starts a bar at every note rectangle, with %s', (_case, changes) => {
+            const { bars, rects } = barsAndRects(loopedClip(changes));
+
+            expect(rects.length).toBeGreaterThan(0);
+            expect(bars).toEqual(rects);
+        });
+
+        it.each(CASES)('shows the same bars through part of the clip, with %s', (_case, changes) => {
+            const clip = loopedClip(changes);
+            const visibleBeats = { from: clip.startBeat + 1.3, to: clip.startBeat + 2.9 };
+            const inView = ([x]: [number, number]) => x >= 130 && x < 290;
+
+            const { bars, rects } = barsAndRects(clip, visibleBeats);
+
+            expect(bars.filter(inView)).toEqual(rects.filter(inView));
+        });
+
+        it.each(CASES)('stands a drum tick at every note rectangle, with %s', (_case, changes) => {
+            const clip = loopedClip({ ...changes, drumNotes: true });
+
+            const { bars, rects } = barsAndRects(clip);
+
+            expect(bars.map(([x]) => x)).toEqual([...new Set(rects.map(([x]) => x))]);
+        });
+    });
+
     it.each([
+        { changed: 'loop anchor', before: { beats: 8, loopLength: 4 }, after: { beats: 8, loopLength: 4, origin: -1 } },
         { changed: 'duration', before: { beats: 2 }, after: { beats: 8 } },
         { changed: 'loop length', before: { beats: 16, loopLength: 2 }, after: { beats: 16, loopLength: 4 } },
         { changed: 'drum setting', before: { drum: true }, after: { drum: false } },

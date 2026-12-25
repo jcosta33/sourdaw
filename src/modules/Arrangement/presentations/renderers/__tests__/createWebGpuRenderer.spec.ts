@@ -2297,6 +2297,23 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         expect(seam_xs(drawn)).toEqual({ canvas: [], gpu: [] });
     });
 
+    it.each([
+        ['two seams on the grid of a slipped loop', { endBeat: 16, loopOriginBeat: 5 }, [225, 325]],
+        ['the seam of a slipped loop as long as its clip', { endBeat: 12, loopOriginBeat: 5 }, [225]],
+        ['no seam for an unshifted loop as long as its clip', { endBeat: 12 }, []],
+    ])('draws %s', async (_case, changes, xs) => {
+        const drawn = await draw_both({
+            startBeat: 8,
+            color: '#336699',
+            loopEnabled: true,
+            loopLength: 4,
+            midiOffsetBeats: 3,
+            ...changes,
+        });
+
+        expect(seam_xs(drawn)).toEqual({ canvas: xs, gpu: xs });
+    });
+
     it('draws the seams of a long clip only across the canvas', async () => {
         const drawn = await draw_both({
             startBeat: 0,

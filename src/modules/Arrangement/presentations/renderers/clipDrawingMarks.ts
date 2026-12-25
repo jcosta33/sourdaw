@@ -1,8 +1,5 @@
 /** A clip's loop marks and fades on Canvas 2D. */
 
-import { LOOP_MODULO_NOISE_TOLERANCE, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
-import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
-
 import {
     type FadeLine,
     fadeInEndY,
@@ -12,6 +9,7 @@ import {
     FADE_WEDGE_ALPHA,
     lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
+    resolveClipSeams,
     SEAM_DASH_CSS_PX,
     seamStroke,
 } from './clipAppearance';
@@ -60,30 +58,17 @@ function drawLoopIcon({ ctx, ink, right, dpr, top, musicalW }: DrawnCanvasClip):
 
 export function drawClipLoopMarkers(drawn: DrawnCanvasClip): void {
     const { ctx, clip, model, ink, right, dpr, top, height, musicalX } = drawn;
-    const drawnRight = right / dpr;
-    const clipLength = clip.endBeat - clip.startBeat;
-    const expansion = projectClipLoopExpansion({
-        clipDurationBeats: clipLength,
-        configuredLoopLengthBeats: clip.loopLength,
-        loopEnabled: true,
-    });
-    const loopLen = expansion.loopLengthBeats;
-    const grid = resolveClipLoopPassGrid({
-        startBeat: clip.startBeat,
-        endBeat: clip.endBeat,
-        loopOriginBeat: clip.loopOriginBeat,
-        loopEnabled: true,
-        loopLengthBeats: loopLen,
-        iterationCount: expansion.iterationCount,
-    });
+    const { firstBeat, step, count } = resolveClipSeams(clip);
 
     const { pixelsPerBeat } = model;
-    const loopPixels = loopLen * pixelsPerBeat;
-    if (loopPixels < MIN_SEAM_SPACING_CSS_PX) {
+    const loopPixels = step * pixelsPerBeat;
+    if (count === 0 || loopPixels < MIN_SEAM_SPACING_CSS_PX) {
         drawLoopIcon(drawn);
         return;
     }
+    const firstX = musicalX + (firstBeat - clip.startBeat) * pixelsPerBeat;
     const visibleRight = (model.viewportEndBeat - model.viewportStartBeat) * pixelsPerBeat;
+    const seamsEnd = Math.min(right / dpr, visibleRight);
 
     const stroke = seamStroke(loopPixels);
     const alpha = ctx.globalAlpha;
@@ -92,24 +77,15 @@ export function drawClipLoopMarkers(drawn: DrawnCanvasClip): void {
     ctx.lineWidth = 1;
     ctx.setLineDash(stroke.solid ? [] : [SEAM_DASH_CSS_PX, SEAM_DASH_CSS_PX]);
 
-    for (let pass = 1; pass < grid.passCount; pass++) {
-        const seamBeat = grid.firstPassStartBeat + pass * loopLen;
-        if (seamBeat <= clip.startBeat + LOOP_MODULO_NOISE_TOLERANCE) {
-            continue;
-        }
-        if (seamBeat >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
+    for (let seam = Math.max(0, Math.ceil(-firstX / loopPixels)); seam < count; seam++) {
+        const x = firstX + seam * loopPixels;
+        if (x >= seamsEnd) {
             break;
         }
-        const markerX = musicalX + (seamBeat - clip.startBeat) * pixelsPerBeat;
-        if (markerX >= Math.min(drawnRight, visibleRight)) {
-            break;
-        }
-        if (markerX >= 0) {
-            ctx.beginPath();
-            ctx.moveTo(markerX, top);
-            ctx.lineTo(markerX, top + height);
-            ctx.stroke();
-        }
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x, top + height);
+        ctx.stroke();
     }
 
     ctx.setLineDash([]);
