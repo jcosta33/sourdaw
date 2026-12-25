@@ -16,8 +16,12 @@ const mocks = vi.hoisted(() => ({
     selectToasterFactoryKit: vi.fn<(deviceId: string, presetId: string) => Promise<void>>(),
     selectMorphSourcePattern: vi.fn<(deviceId: string, patternId: string) => Promise<boolean>>(),
     setToasterPadParam: vi.fn(),
+    copyMorphTargetPattern: vi.fn<(deviceId: string) => Promise<boolean>>(),
 }));
 
+vi.mock('../../../useCases/copyMorphTargetPattern', () => ({
+    copyMorphTargetPattern: mocks.copyMorphTargetPattern,
+}));
 vi.mock('../../../useCases/selectToasterFactoryKit', () => ({
     selectToasterFactoryKit: mocks.selectToasterFactoryKit,
 }));
@@ -59,6 +63,14 @@ function press(name: string): void {
 
 function openView(name: 'Pattern' | 'Mixer'): void {
     fireEvent.click(screen.getByRole('tab', { name }));
+}
+
+/** Picks from the pattern list, which opens from the name of the pattern on screen. */
+async function choosePattern(name: string): Promise<void> {
+    fireEvent.keyDown(screen.getByRole('button', { name: /, choose pattern$/u }), { key: 'Enter' });
+    await act(async () => {
+        fireEvent.click(screen.getByRole('menuitemradio', { name }));
+    });
 }
 
 describe('Toaster views', () => {
@@ -220,33 +232,59 @@ describe('Toaster views', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Could not select the pattern.');
     });
 
-    it('neither writes nor complains when the chosen pattern is chosen again', async () => {
+    it('shows no message when the chosen pattern is chosen again', async () => {
         // As the real write does: it refuses a pattern that is already chosen.
         mocks.selectMorphSourcePattern.mockResolvedValue(false);
         renderPanel();
         addPatternB();
 
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Pattern A1, choose pattern' }), { key: 'Enter' });
-        await act(async () => {
-            fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pattern A1' }));
-        });
+        await choosePattern('Pattern A1');
 
-        expect(mocks.selectMorphSourcePattern).not.toHaveBeenCalled();
+        expect(mocks.selectMorphSourcePattern.mock.calls).toEqual([[DEVICE_ID, 'A1']]);
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('leaves a message on the line when the chosen pattern is chosen again', async () => {
+    it('leaves an existing message when the chosen pattern is chosen again', async () => {
         mocks.selectMorphSourcePattern.mockResolvedValue(false);
+        mocks.copyMorphTargetPattern.mockResolvedValue(false);
         renderPanel();
         addPatternB();
-        await act(async () => press('Next pattern'));
+        await act(async () => press('Copy as B'));
 
-        fireEvent.keyDown(screen.getByRole('button', { name: 'Pattern A1, choose pattern' }), { key: 'Enter' });
+        await choosePattern('Pattern A1');
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not create the B copy.');
+    });
+
+    it('asks for a later pick while an earlier one is still being saved', async () => {
+        mocks.selectMorphSourcePattern.mockReturnValueOnce(Promise.withResolvers<boolean>().promise);
+        renderPanel();
+        addPatternB();
+
+        await choosePattern('Pattern B1');
+        await choosePattern('Pattern A1');
+
+        expect(mocks.selectMorphSourcePattern.mock.calls).toEqual([
+            [DEVICE_ID, 'B1'],
+            [DEVICE_ID, 'A1'],
+        ]);
+    });
+
+    it('says so when the later pick fails after the earlier one has landed', async () => {
+        const earlier = Promise.withResolvers<boolean>();
+        const later = Promise.withResolvers<boolean>();
+        mocks.selectMorphSourcePattern.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(later.promise);
+        renderPanel();
+        addPatternB();
+        await choosePattern('Pattern B1');
+        await choosePattern('Pattern A1');
+
         await act(async () => {
-            fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pattern A1' }));
+            updateKit(DEVICE_ID, { activePatternId: 'B1' });
+            earlier.resolve(true);
         });
+        await act(async () => later.resolve(false));
 
-        expect(mocks.selectMorphSourcePattern.mock.calls).toEqual([[DEVICE_ID, 'B1']]);
         expect(screen.getByRole('alert')).toHaveTextContent('Could not select the pattern.');
     });
 
