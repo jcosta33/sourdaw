@@ -51,11 +51,7 @@ describe('GlutenPanel', () => {
         const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
         const sidechain = screen.getByRole('tab', { name: 'Sidechain' });
         fireEvent.click(sidechain);
-        // The panel holds the overview too, so the section inside it is what has to come into view.
-        const task = screen.getByRole('tabpanel', { name: 'Sidechain' }).lastElementChild;
-        if (!task) {
-            throw new Error('Expected the Sidechain section');
-        }
+        const task = screen.getByRole('tabpanel', { name: 'Sidechain' });
         workspace.scrollTop = 30;
         vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
         vi.spyOn(task, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 300, 400));
@@ -69,22 +65,17 @@ describe('GlutenPanel', () => {
     it('reveals a newly chosen section once it has rendered', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
-        const panel = screen.getByRole('tabpanel', { name: 'Dynamics' });
+        const task = screen.getByRole('tabpanel', { name: 'Dynamics' });
         workspace.scrollTop = 30;
-        // The section is the panel's last child once a tab other than Dynamics is chosen. Where it sits depends on
-        // what it is showing.
-        const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-            if (this === workspace) {
-                return new DOMRect(0, 100, 300, 200);
-            }
-            const isSection = this === panel.lastElementChild && this.textContent?.includes('Stereo routing');
-            return new DOMRect(0, isSection ? 350 : 100, 300, 400);
-        });
+        vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+        // Where the section sits depends on what it is showing.
+        vi.spyOn(task, 'getBoundingClientRect').mockImplementation(
+            () => new DOMRect(0, task.textContent?.includes('Stereo routing') ? 350 : 100, 300, 400)
+        );
 
         fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
 
         expect(workspace.scrollTop).toBe(280);
-        rects.mockRestore();
     });
 
     it('should expose the supported oversampling factors and not the invalid factor 3', () => {
