@@ -37,7 +37,7 @@ export const StepSequencerRow = (props: StepSequencerRowProps): ReactElement => 
 
             {props.steps.map((step, stepIndex) => (
                 <StepSequencerCell
-                    key={stepIndex}
+                    key={`step-${stepIndex + 1}`}
                     padIndex={padIndex}
                     stepIndex={stepIndex}
                     padName={pad.name}

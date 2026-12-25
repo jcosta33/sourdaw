@@ -641,11 +641,6 @@
       "count": 1
     }
   },
-  "src/modules/Toaster/presentations/components/StepSequencer.tsx": {
-    "@eslint-react/no-array-index-key": {
-      "count": 1
-    }
-  },
   "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
