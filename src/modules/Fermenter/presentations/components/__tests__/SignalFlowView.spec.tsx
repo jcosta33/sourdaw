@@ -35,7 +35,7 @@ function expectState(name: string, state: string): void {
 }
 
 describe('SignalFlowView', () => {
-    describe('computed node labels and subtitles', () => {
+    describe('what each stage says', () => {
         it('gives the chosen layer its engine and every other layer its name only', () => {
             renderFlow({ oscEngine: 2, numLayers: 2, activeLayer: 1 });
 
@@ -185,11 +185,35 @@ describe('SignalFlowView', () => {
             expect(layerLines()).toHaveLength(lines);
         });
 
-        it('gives no layer the stages when the chosen one does not play', () => {
-            renderFlow({ numLayers: 2, activeLayer: 3 });
+        it('gives a chosen layer that does not play its own line, with the stages, after the others', () => {
+            renderFlow({ numLayers: 2, activeLayer: 2 });
 
-            expect(layerLines().map((line) => line.textContent)).toEqual(['Layer 1', 'Layer 2']);
-            expect(screen.queryByRole('button', { name: /^Oscillator,/u })).not.toBeInTheDocument();
+            const [first, second, unused, ...rest] = layerLines();
+            expect(rest).toEqual([]);
+            expect(first).toHaveTextContent(/^Layer 1$/u);
+            expect(second).toHaveTextContent(/^Layer 2$/u);
+            expect(within(unused!).getByText('Layer 3, not in use')).toBeInTheDocument();
+            expect(stageNames('Layer 3 stages').map((name) => name?.split(',')[0])).toEqual([
+                'Oscillator',
+                'Warp',
+                'Filter',
+                'Voice',
+            ]);
+            for (const line of layerLines()) {
+                expect(line).not.toHaveAttribute('aria-current');
+            }
+        });
+
+        it.each([
+            [1.7, 'Layer 2'],
+            [-0.5, 'Layer 1'],
+        ])('gives the stages to the layer the engine edits at a stored activeLayer of %f', (activeLayer, name) => {
+            renderFlow({ numLayers: 2, activeLayer });
+
+            const current = layerLines().filter((line) => line.getAttribute('aria-current') === 'true');
+            expect(current).toHaveLength(1);
+            expect(within(current[0]!).getByRole('list', { name: `${name} stages` })).toBeInTheDocument();
+            expect(layerLines()).toHaveLength(2);
         });
 
         it.each([
@@ -202,7 +226,7 @@ describe('SignalFlowView', () => {
         });
     });
 
-    describe('node hit-testing → onSelectSection mapping', () => {
+    describe('what a stage opens', () => {
         function opened(name: string): unknown[][] {
             const onOpen = vi.fn();
             renderFlow({}, onOpen);
@@ -250,7 +274,7 @@ describe('SignalFlowView', () => {
         });
     });
 
-    describe('legibility, compact layout, theming, and overflow discoverability', () => {
+    describe('how the stages are drawn', () => {
         it('tells a stage that is off from one that is on by its token colour, with no fade', () => {
             renderFlow({ distMix: 0, delayMix: 0.5 });
 
