@@ -18,7 +18,6 @@ import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { MidiLearnRotaryKnob } from '#/modules/ControlSurface/presentations/views';
 import { cn } from '#/utils/Styles/cn';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
@@ -53,9 +52,11 @@ import { EngineControls } from '../components/EngineControls';
 import { engineHasOwnControls } from '../components/engineHasOwnControls';
 import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
+import { fermenterMacroReach } from '../components/fermenterMacroReach';
 import { FilterSection } from '../components/FilterSection';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
+import { MacroReachContext } from '../components/MacroReachContext';
 import { MacroRig } from '../components/MacroRig';
 import { ModulationSection } from '../components/ModulationSection';
 import { OscillatorDisplay } from '../components/OscillatorDisplay';
@@ -74,6 +75,7 @@ import { useDeviceWindowBands } from '../hooks/useDeviceWindowBands';
 import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
 import { usePresetFilter } from '../hooks/usePresetFilter';
 
+import { MacroReachKnob } from './MacroReachKnob';
 import { TransformPad } from './TransformPad';
 
 const USER_PATCHES_QUERY_KEY = ['fermenter', 'user-patches'] as const;
@@ -116,11 +118,11 @@ function OscillatorTab({ deviceId, patch, onParam }: OscillatorTabProps): ReactE
                 />
                 <OscillatorDisplay key={deviceId} deviceId={deviceId} patch={patch} onParam={onParam} />
             </div>
-            <SourceRow rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
+            <SourceRow rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />
             {engineHasOwnControls(patch.oscEngine) ? (
                 <>
                     <div aria-hidden="true" className="daw-groove-x h-0.5" />
-                    <EngineControls rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
+                    <EngineControls rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />
                 </>
             ) : null}
             <div aria-hidden="true" className="daw-groove-x h-0.5" />
@@ -206,7 +208,7 @@ function SectionContent({
     if (section === 'filter') {
         return (
             <FilterSection
-                rotaryKnob={MidiLearnRotaryKnob}
+                rotaryKnob={MacroReachKnob}
                 model={patch.filterModel}
                 cutoff={patch.filterCutoff}
                 resonance={patch.filterResonance}
@@ -229,7 +231,7 @@ function SectionContent({
         return (
             <Row align="start" wrap gap={4}>
                 <EnvelopeSection
-                    rotaryKnob={MidiLearnRotaryKnob}
+                    rotaryKnob={MacroReachKnob}
                     ampA={patch.ampAttack}
                     ampD={patch.ampDecay}
                     ampS={patch.ampSustain}
@@ -243,7 +245,7 @@ function SectionContent({
                 />
                 <div className="border-l border-border/15 pl-4">
                     <LfoSection
-                        rotaryKnob={MidiLearnRotaryKnob}
+                        rotaryKnob={MacroReachKnob}
                         rate={patch.lfoRate}
                         shape={patch.lfoShape}
                         pitchAmount={patch.lfoPitchAmount}
@@ -298,7 +300,7 @@ function SectionContent({
 
     return (
         <EffectsSection
-            rotaryKnob={MidiLearnRotaryKnob}
+            rotaryKnob={MacroReachKnob}
             reverbType={patch.reverbType}
             reverbMix={patch.reverbMix}
             reverbDecay={patch.reverbDecay}
@@ -365,6 +367,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     });
 
     const [section, setSection] = useState<FermenterSection>('osc');
+    const [chosenMacro, setChosenMacro] = useState(0);
     const sectionId = useId();
     const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
     const sectionPanelId = `fermenter-${sectionId}-panel`;
@@ -719,18 +722,20 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
                                     tabIndex={0}
                                 >
-                                    <SectionContent
-                                        section={section}
-                                        deviceId={deviceId}
-                                        patch={patch}
-                                        onParam={onParam}
-                                        onSelectFlowSection={(nextSection) => {
-                                            setSection(nextSection);
-                                            document
-                                                .getElementById(getDawTabId(sectionTabIdPrefix, nextSection))
-                                                ?.focus();
-                                        }}
-                                    />
+                                    <MacroReachContext value={fermenterMacroReach(patch, chosenMacro)}>
+                                        <SectionContent
+                                            section={section}
+                                            deviceId={deviceId}
+                                            patch={patch}
+                                            onParam={onParam}
+                                            onSelectFlowSection={(nextSection) => {
+                                                setSection(nextSection);
+                                                document
+                                                    .getElementById(getDawTabId(sectionTabIdPrefix, nextSection))
+                                                    ?.focus();
+                                            }}
+                                        />
+                                    </MacroReachContext>
                                     <div hidden={section !== 'scene'}>
                                         <TransformPad key={deviceId} deviceId={deviceId} />
                                     </div>
@@ -799,6 +804,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 macros={macroGesture.macros}
                                 draggedMacros={macroGesture.draggedMacros}
                                 mappings={patch.macroMappings}
+                                chosenMacro={chosenMacro}
+                                onChooseMacro={setChosenMacro}
                                 onMacroChange={setMacro}
                                 onMappingsChange={setMacroMappings}
                                 revealKey={modified}

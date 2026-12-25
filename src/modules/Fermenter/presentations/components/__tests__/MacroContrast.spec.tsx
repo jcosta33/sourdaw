@@ -75,6 +75,8 @@ function renderRig(): void {
         <MacroRig
             macros={DEFAULT_PATCH.macros}
             mappings={[{ targets: second ? [...first, second] : [...first] }]}
+            chosenMacro={0}
+            onChooseMacro={vi.fn()}
             onMacroChange={vi.fn()}
             onMappingsChange={vi.fn()}
         />

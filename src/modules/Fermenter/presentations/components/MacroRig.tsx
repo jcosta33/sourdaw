@@ -14,6 +14,9 @@ type MacroRigProps = {
     /** The macros another surface is dragging, which show their values as a dragged knob does. */
     draggedMacros?: readonly number[];
     mappings?: readonly FermenterMacroMapping[];
+    /** The macro whose moves are listed. */
+    chosenMacro: number;
+    onChooseMacro: (index: number) => void;
     onMacroChange: (index: number, value: number) => void;
     onMappingsChange: (index: number, mappings: FermenterMacroMapping[]) => void;
     /** A change of it scrolls a focused macro back into view. */
@@ -24,25 +27,28 @@ export const MacroRig = ({
     macros,
     draggedMacros,
     mappings,
+    chosenMacro,
+    onChooseMacro,
     onMacroChange,
     onMappingsChange,
     revealKey,
 }: MacroRigProps): ReactElement => {
-    const [chosen, setChosen] = useState({ macro: 0, row: 0 });
+    const [chosenRow, setChosenRow] = useState(0);
     const allMappings = normalizeMacroMappings(mappings);
-    const targets = allMappings[chosen.macro]?.targets ?? [];
+    const targets = allMappings[chosenMacro]?.targets ?? [];
 
     function chooseMacro(macro: number): void {
-        if (macro !== chosen.macro) {
-            setChosen({ macro, row: 0 });
+        if (macro !== chosenMacro) {
+            onChooseMacro(macro);
+            setChosenRow(0);
         }
     }
 
     function changeTargets(next: FermenterMacroTarget[], row: number): void {
-        setChosen({ macro: chosen.macro, row });
+        setChosenRow(row);
         onMappingsChange(
-            chosen.macro,
-            allMappings.map((mapping, index) => (index === chosen.macro ? { targets: next } : mapping))
+            chosenMacro,
+            allMappings.map((mapping, index) => (index === chosenMacro ? { targets: next } : mapping))
         );
     }
 
@@ -51,16 +57,16 @@ export const MacroRig = ({
             <MacroStrip
                 values={macros}
                 dragged={draggedMacros}
-                chosen={chosen.macro}
+                chosen={chosenMacro}
                 onChoose={chooseMacro}
                 onChange={onMacroChange}
                 revealKey={revealKey}
             />
             <MacroMoves
-                macroName={MACRO_LABELS[chosen.macro] ?? ''}
+                macroName={MACRO_LABELS[chosenMacro] ?? ''}
                 targets={targets}
-                chosenRow={chosen.row}
-                onChooseRow={(row) => setChosen({ macro: chosen.macro, row })}
+                chosenRow={chosenRow}
+                onChooseRow={setChosenRow}
                 onChange={changeTargets}
             />
         </div>

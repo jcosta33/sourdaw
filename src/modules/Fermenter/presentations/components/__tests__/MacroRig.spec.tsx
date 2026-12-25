@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { useState, type ReactElement } from 'react';
+import { useState, type ComponentProps, type ReactElement } from 'react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
@@ -27,6 +27,13 @@ type RigSpies = {
 
 const MACROS = [0.1, 0.64, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
 
+/** The rig with the chosen macro held for it, as the panel holds it. */
+function ChoosingRig(props: Omit<ComponentProps<typeof MacroRig>, 'chosenMacro' | 'onChooseMacro'>): ReactElement {
+    const [chosenMacro, setChosenMacro] = useState(0);
+
+    return <MacroRig {...props} chosenMacro={chosenMacro} onChooseMacro={setChosenMacro} />;
+}
+
 /** The rig as the panel holds it: a mappings change comes back as the next mappings. */
 function Rig({
     macros = MACROS,
@@ -37,7 +44,7 @@ function Rig({
     const [current, setCurrent] = useState(mappings);
 
     return (
-        <MacroRig
+        <ChoosingRig
             macros={macros}
             mappings={current}
             onMacroChange={onMacroChange}
@@ -604,7 +611,7 @@ describe('MacroRig fields', () => {
     it('drops a draft when the value under it changes from elsewhere', () => {
         const onMappingsChange = vi.fn();
         const rig = (center: number) => (
-            <MacroRig
+            <ChoosingRig
                 macros={MACROS}
                 mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, center }] }]}
                 onMacroChange={vi.fn()}
@@ -849,7 +856,7 @@ describe('a typed value hidden by an outside change', () => {
     it('stays gone when the old value returns', () => {
         const onMappingsChange = vi.fn();
         const rig = (center: number) => (
-            <MacroRig
+            <ChoosingRig
                 macros={MACROS}
                 mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, center }] }]}
                 onMacroChange={vi.fn()}
@@ -886,7 +893,7 @@ describe('which row an action reaches', () => {
 
     it('chooses the one row left when the list shrinks under the chosen one from elsewhere', () => {
         const rig = (mappings: FermenterMacroMapping[]) => (
-            <MacroRig macros={MACROS} mappings={mappings} onMacroChange={vi.fn()} onMappingsChange={vi.fn()} />
+            <ChoosingRig macros={MACROS} mappings={mappings} onMacroChange={vi.fn()} onMappingsChange={vi.fn()} />
         );
         const { rerender } = render(rig(targetsOf('oscLevel', 'oscFine', 'oscDrift')));
         fireEvent.click(row(/^Drift/u));
