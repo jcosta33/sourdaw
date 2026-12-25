@@ -185,14 +185,14 @@ function artifactEnvironment(fixture: ReturnType<typeof createArtifactFixture>):
 }
 
 function listFiles(directory: string, prefix = '', skipGit = false): string[] {
-    return readdirSync(directory)
-        .filter((name) => !(skipGit && prefix === '' && name === '.git'))
-        .sort()
-        .flatMap((name) => {
-            const relative = prefix ? join(prefix, name) : name;
-            const entry = lstatSync(join(directory, name));
-            return entry.isDirectory() ? listFiles(join(directory, name), relative, skipGit) : [relative];
-        });
+    const entries = readdirSync(directory);
+    const visible = entries.filter((name) => !(skipGit && prefix === '' && name === '.git'));
+    const sorted = visible.sort();
+    return sorted.flatMap((name) => {
+        const relative = prefix ? join(prefix, name) : name;
+        const entry = lstatSync(join(directory, name));
+        return entry.isDirectory() ? listFiles(join(directory, name), relative, skipGit) : [relative];
+    });
 }
 
 const SOURCE_WORKING_DIRECTORY_STEPS = [
@@ -641,7 +641,11 @@ process.stdout.write(JSON.stringify(result));
         });
         expect(setupRun.error, setupRun.stderr).toBeUndefined();
         expect(setupRun.status, setupRun.stderr).toBe(0);
-        const result = JSON.parse(setupRun.stdout) as { bin: string; dest: string; version: string };
+        const parsed = record(JSON.parse(setupRun.stdout));
+        if (typeof parsed.bin !== 'string' || typeof parsed.dest !== 'string' || typeof parsed.version !== 'string') {
+            throw new TypeError('Expected string bin, dest, and version from setupPnpm');
+        }
+        const result = { bin: parsed.bin, dest: parsed.dest, version: parsed.version };
 
         expect(result.version).toBe('12.18.0');
         expect(readFileSync(join(dest, 'bootstrap/package.json'))).toEqual(
