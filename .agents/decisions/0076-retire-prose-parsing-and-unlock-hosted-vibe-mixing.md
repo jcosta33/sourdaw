@@ -142,7 +142,8 @@ Remove the ceremony layered around `src/modules/AiRuntime/useCases/applicationOw
   `admitCreativeInterpretation.ts`).
 - Schema-disclosure round-trip (`disclosedCommandSchemas` in `validateCommandBatchProposal.ts`)
   before calling advertised `Command` tools.
-- Search-before-decline prerequisite (`agent.command-index.search` in `resolvePromptPlanning.ts`).
+- Search-before-decline prerequisite (`classifyProviderDecline` in `resolvePromptPlanning.ts`,
+  backed by `agent.command-index.search` receipts in `applicationOwnedToolLoop.ts`).
 - Closed-statement-only `answer.respond` (`models/AnswerRespond.ts`,
   `useCases/composeMeasuredAnswer.ts`), allowing normal LLM prose with receipt citations.
 - Forced single-preview `heldTerminal` exit (`applicationOwnedToolLoop.ts`), so measurement and
@@ -218,7 +219,8 @@ Once the retired harness is removed, hosted vibe-mixing expands in three steps:
   `agent.media.listen` only for hosted multimodal providers behind explicit opt-in consent: keep
   raw audio blocked by default in `AgentDataPolicy.ts`'s `REMOTE_BLOCKED_CATEGORIES`, remove the
   blanket exclusion from `MEDIA_AUTONOMY_EXCLUDED_CAPABILITIES` in
-  `src/app/getAgentProductionReadiness.ts` and `useCases/deferredAgentCapabilities.ts`, and add
+  `src/app/getAgentProductionReadiness.ts` and `DEFERRED_AGENT_CAPABILITIES` in
+  `useCases/deferredAgentCapabilities.ts`, and add
   bounded clip/spectrogram content blocks to cloud adapters (`generateAnthropicToolCalls.ts`,
   `generateOpenAiResponsesToolCalls.ts`, `generateOpenAiCompatibleToolCalls.ts`).
 
