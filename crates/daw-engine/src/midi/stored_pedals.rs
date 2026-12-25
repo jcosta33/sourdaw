@@ -454,7 +454,20 @@ impl StoredPedals {
                 for pedal in 0..PEDALS.len() {
                     self.clear_pedal_queued_state(pedal, channel, bit);
                 }
-                if let Some(raw_bit) = channel_bit(event.channel) {
+                if self.channel_agnostic_pedals {
+                    for ch in 0..PEDAL_CHANNELS as i16 {
+                        let raw_bit = 1u16 << ch;
+                        let has_queued_bend = remaining_pending.iter().any(|queued| {
+                            matches!(queued.message, MidiChannelMessage::PitchBend { .. })
+                                && queued.channel == ch
+                        });
+                        if !has_queued_bend {
+                            self.queued_bends &= !raw_bit;
+                            self.reset_is_latest_bend &= !raw_bit;
+                            self.paying_bends &= !raw_bit;
+                        }
+                    }
+                } else if let Some(raw_bit) = channel_bit(event.channel) {
                     let has_queued_bend = remaining_pending.iter().any(|queued| {
                         matches!(queued.message, MidiChannelMessage::PitchBend { .. })
                             && queued.channel == event.channel
@@ -3698,6 +3711,23 @@ mod tests {
                 controller: CC_SUSTAIN,
                 value: 0,
             }
+        );
+    }
+
+    #[test]
+    fn channel_agnostic_cc121_clears_queued_bend_bits_on_other_channels() {
+        let mut pedals = StoredPedals::default().with_channel_agnostic_pedals(true);
+        let queued_reset = control(9, CC_RESET_ALL_CONTROLLERS, 0);
+        pedals.queue_live(&queued_reset);
+        let live_reset = control(0, CC_RESET_ALL_CONTROLLERS, 0);
+
+        assert!(pedals.apply_live_control(&live_reset));
+        pedals.clear_superseded_queued_state(&live_reset, &[]);
+        pedals.confirm_queued_live(&[]);
+
+        assert!(
+            !pedals.owes_live_bends(),
+            "stripped ch9 CC121 must not leave a queued/owed bend bit on ch9"
         );
     }
 }
