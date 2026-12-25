@@ -90,6 +90,88 @@ async function stopTransportForRollback(stopTransport: () => Promise<void>): Pro
     }
 }
 
+async function reloadRecoveredBranch({
+    previousState,
+    committedRevision,
+    capturedRootOwnerId,
+    capturedPreTransitionRoot,
+    capturedPendingRelabelFrom,
+    capturedDetachedTarget,
+}: {
+    previousState: BranchStoreState;
+    committedRevision: number | null;
+    capturedRootOwnerId: string;
+    capturedPreTransitionRoot: Doc<unknown> | null;
+    capturedPendingRelabelFrom: string | null;
+    capturedDetachedTarget: DetachedRootTarget | null;
+}): Promise<BranchStoreState> {
+    const capturedRootBranchName = previousState.branches.find(
+        (branch) => branch.branchId === capturedRootOwnerId
+    )?.name;
+    let rollbackLocalRoot: Parameters<typeof loadCrdtProject>[0]['rollbackLocalRoot'];
+    if (capturedPreTransitionRoot) {
+        rollbackLocalRoot = {
+            branchId: capturedRootOwnerId,
+            branchName: capturedRootBranchName,
+            doc: capturedPreTransitionRoot,
+            pendingRelabelFrom: capturedPendingRelabelFrom,
+            existingDetachedTarget: capturedDetachedTarget,
+        };
+    }
+
+    try {
+        // A refused commit left the stored list in memory, so that load settles
+        // ownership as any other does.
+        const loaded = await loadCrdtProject({
+            rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
+            rollbackLocalRoot,
+        });
+        if (loaded) {
+            return branchStore.value ?? previousState;
+        }
+    } catch (recoveryError) {
+        logger.warn('[CrdtDocument] Failed to reload persistence after branch rollback:', recoveryError);
+    }
+    return previousState;
+}
+
+async function commitRolledBackBranchList({
+    committedRevision,
+    displacedDurableState,
+    recoveredState,
+}: {
+    committedRevision: number;
+    displacedDurableState: BranchStoreState;
+    recoveredState: BranchStoreState;
+}): Promise<void> {
+    // Only the transition's own commit can be rolled back, and only against
+    // the revision it produced. A refusal means a successor committed in
+    // the meantime, and that successor's list is the newer truth — the
+    // transaction leaves the store holding it.
+    //
+    // When the root lineage could not be stored (or stayed detached), keep
+    // the displaced durable list in storage so an unstored recovered branch
+    // is not persisted durably while memory stays usable.
+    const keepDurableList = hasPendingRootLineage() || isDetachedFromDurableRoot();
+    const rollbackCommitState = keepDurableList ? displacedDurableState : recoveredState;
+    // Keep recoveredState in memory before commit so a non-hydrating refusal
+    // (write-failed/storage-unavailable/lock-unavailable) never leaves memory
+    // showing displacedDurableState without the recovered branch.
+    branchStore.set(recoveredState);
+    const rolledBack = await branchStateAuthority.commit({
+        expectedRevision: committedRevision,
+        next: rollbackCommitState,
+    });
+    if (rolledBack.status === 'refused') {
+        logger.warn(
+            `[CrdtDocument] Rolled-back branch state was not persisted (${rolledBack.reason}); ` +
+                'durable branch state holds a later revision.'
+        );
+    } else if (keepDurableList) {
+        branchStore.set(recoveredState);
+    }
+}
+
 async function recoverFailedTransition({
     previousState,
     displacedDurableState,
@@ -137,65 +219,17 @@ async function recoverFailedTransition({
     if (committedRevision !== null) {
         branchStore.set(previousState);
     }
-    let recoveredState = previousState;
-    const capturedRootBranchName = previousState.branches.find(
-        (branch) => branch.branchId === capturedRootOwnerId
-    )?.name;
-    try {
-        // A refused commit left the stored list in memory, so that load settles
-        // ownership as any other does.
-        const loaded = await loadCrdtProject({
-            rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
-            rollbackLocalRoot: capturedPreTransitionRoot
-                ? {
-                      branchId: capturedRootOwnerId,
-                      branchName: capturedRootBranchName,
-                      doc: capturedPreTransitionRoot,
-                      pendingRelabelFrom: capturedPendingRelabelFrom,
-                      existingDetachedTarget: capturedDetachedTarget,
-                  }
-                : undefined,
-        });
-        if (loaded) {
-            recoveredState = branchStore.value ?? previousState;
-        }
-    } catch (recoveryError) {
-        logger.warn('[CrdtDocument] Failed to reload persistence after branch rollback:', recoveryError);
-    }
+    const recoveredState = await reloadRecoveredBranch({
+        previousState,
+        committedRevision,
+        capturedRootOwnerId,
+        capturedPreTransitionRoot,
+        capturedPendingRelabelFrom,
+        capturedDetachedTarget,
+    });
 
     if (committedRevision !== null) {
-        // Only the transition's own commit can be rolled back, and only against
-        // the revision it produced. A refusal means a successor committed in
-        // the meantime, and that successor's list is the newer truth — the
-        // transaction leaves the store holding it. Undoing it here would revert
-        // a branch the user created after this transition failed.
-        //
-        // Memory goes back only on this path. The transition's own commit
-        // landed, so `previousState` is the list it displaced; without that
-        // commit whatever the caller captured is stale, and restoring it would
-        // show a branch list no revision describes.
-        //
-        // When the root lineage could not be stored (or stayed detached), keep
-        // the displaced durable list in storage so an unstored recovered branch
-        // is not persisted durably while memory stays usable.
-        const keepDurableList = hasPendingRootLineage() || isDetachedFromDurableRoot();
-        const rollbackCommitState = keepDurableList ? displacedDurableState : recoveredState;
-        // Keep recoveredState in memory before commit so a non-hydrating refusal
-        // (write-failed/storage-unavailable/lock-unavailable) never leaves memory
-        // showing displacedDurableState without the recovered branch.
-        branchStore.set(recoveredState);
-        const rolledBack = await branchStateAuthority.commit({
-            expectedRevision: committedRevision,
-            next: rollbackCommitState,
-        });
-        if (rolledBack.status === 'refused') {
-            logger.warn(
-                `[CrdtDocument] Rolled-back branch state was not persisted (${rolledBack.reason}); ` +
-                    'durable branch state holds a later revision.'
-            );
-        } else if (keepDurableList) {
-            branchStore.set(recoveredState);
-        }
+        await commitRolledBackBranchList({ committedRevision, displacedDurableState, recoveredState });
     }
 
     projectCrdtToStores();

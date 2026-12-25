@@ -2074,7 +2074,32 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         window.localStorage.clear();
     });
 
-    const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const nextTask = () => new Promise((resolve) => setImmediate(resolve));
+
+    function readDurableBranchNames(): string[] {
+        const raw: unknown = JSON.parse(window.localStorage.getItem('sourdaw-branch-state') ?? 'null');
+        if (typeof raw !== 'object' || raw === null || !('current' in raw)) {
+            throw new TypeError('Expected stored branch envelope');
+        }
+        const current = raw.current;
+        if (typeof current !== 'object' || current === null || !('branches' in current)) {
+            throw new TypeError('Expected stored branch list');
+        }
+        if (!Array.isArray(current.branches)) {
+            throw new TypeError('Expected stored branches array');
+        }
+        return current.branches.map((branch: unknown) => {
+            if (
+                typeof branch !== 'object' ||
+                branch === null ||
+                !('name' in branch) ||
+                typeof branch.name !== 'string'
+            ) {
+                throw new TypeError('Expected stored branch record with name');
+            }
+            return branch.name;
+        });
+    }
 
     async function readDocEditsFromDisk(page: Page, docId: string): Promise<Edits> {
         const { bundle } = await page.readSnapshot();
@@ -2084,7 +2109,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         }
         let doc = load<ProjectRoot>(bytes);
         const prefix = `${docId}:incremental:`;
-        const incrementalKeys = [...bundle.keys()]
+        const incrementalKeys = Array.from(bundle.keys())
             .filter((key) => key.startsWith(prefix))
             .toSorted(compareIncrementalKeys);
         for (const key of incrementalKeys) {
@@ -2615,10 +2640,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
             await expect(transition(page)).rejects.toThrow();
 
             // Durable branch list must not hold the unstored recovered branch.
-            const rawEnvelope = JSON.parse(window.localStorage.getItem('sourdaw-branch-state') ?? 'null') as {
-                current: { branches: { name: string }[] };
-            };
-            expect(rawEnvelope.current.branches.filter((branch) => branch.name === 'Recovered branch')).toHaveLength(0);
+            expect(readDurableBranchNames().filter((name) => name === 'Recovered branch')).toHaveLength(0);
 
             // Reload while storage is still full: still 0 durable entries and edits intact.
             const stillFullReload = await openPage();
@@ -2626,12 +2648,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
             await expect(stillFullReload.loadCrdtProject()).resolves.toBe(true);
             soleRecoveredBranch(stillFullReload);
             expect(stillFullReload.edits()).toEqual({ shared: true, mainOnly: true });
-            const rawWhileFull = JSON.parse(window.localStorage.getItem('sourdaw-branch-state') ?? 'null') as {
-                current: { branches: { name: string }[] };
-            };
-            expect(rawWhileFull.current.branches.filter((branch) => branch.name === 'Recovered branch')).toHaveLength(
-                0
-            );
+            expect(readDurableBranchNames().filter((name) => name === 'Recovered branch')).toHaveLength(0);
             allowStillFullWrites();
             allowWrites();
 

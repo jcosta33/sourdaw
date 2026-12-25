@@ -82,7 +82,9 @@ function loadDurableDocWithIncrementals(
         return null;
     }
     const prefix = `${docId}${INCREMENTAL_KEY_MARKER}`;
-    const incrementalKeys = [...bundle.keys()].filter((key) => key.startsWith(prefix)).toSorted(compareIncrementalKeys);
+    const incrementalKeys = Array.from(bundle.keys())
+        .filter((key) => key.startsWith(prefix))
+        .toSorted(compareIncrementalKeys);
     if (incrementalKeys.length === 0) {
         return { doc: loadDoc(baseBytes), bytes: baseBytes, incrementalKeys: [] };
     }
@@ -133,6 +135,78 @@ function mergeWithDurableDoc(
     };
 }
 
+function createRecoveryBranchTarget({
+    localBranchId,
+    fallbackBranchName,
+    notifiedDurableLineage,
+}: {
+    localBranchId: string;
+    fallbackBranchName?: string;
+    notifiedDurableLineage: string | null;
+}): DetachedRootTarget {
+    if (branchStateAuthority.isListOwnedElsewhere()) {
+        throw createBranchError(
+            'Another session or project reset owns the branch list; your edits will be saved when it finishes.'
+        );
+    }
+
+    const savedBranchId = crypto.randomUUID();
+    const oldName =
+        fallbackBranchName ?? branchStore.value?.branches.find((branch) => branch.branchId === localBranchId)?.name;
+    const branchName = oldName ? `${oldName} (recovered)` : 'Recovered branch';
+    return {
+        branchId: savedBranchId,
+        docId: `branch_${savedBranchId}`,
+        branchName,
+        needsListRegistration: true,
+        wasCreated: true,
+        notifiedDurableLineage,
+    };
+}
+
+function resolveStoredDetachedTarget({
+    storedBranches,
+    localBranchId,
+    fallbackBranchName,
+    existingTarget,
+    notifiedDurableLineage,
+}: {
+    storedBranches: readonly { branchId: string; rootDocId: DocId; name: string }[];
+    localBranchId: string;
+    fallbackBranchName?: string;
+    existingTarget: DetachedRootTarget | null;
+    notifiedDurableLineage: string | null;
+}): DetachedRootTarget {
+    if (existingTarget?.wasCreated) {
+        const registered = storedBranches.find((branch) => branch.branchId === existingTarget.branchId);
+        if (registered && registered.rootDocId !== DOC_PREFIX_ROOT) {
+            return {
+                branchId: registered.branchId,
+                docId: registered.rootDocId,
+                branchName: registered.name,
+                needsListRegistration: false,
+                wasCreated: true,
+                notifiedDurableLineage,
+            };
+        }
+        return { ...existingTarget, needsListRegistration: true };
+    }
+
+    const existing = storedBranches.find((branch) => branch.branchId === localBranchId);
+    if (existing && existing.rootDocId !== DOC_PREFIX_ROOT) {
+        return {
+            branchId: existing.branchId,
+            docId: existing.rootDocId,
+            branchName: existing.name,
+            needsListRegistration: false,
+            wasCreated: existingTarget?.wasCreated ?? false,
+            notifiedDurableLineage,
+        };
+    }
+
+    return createRecoveryBranchTarget({ localBranchId, fallbackBranchName, notifiedDurableLineage });
+}
+
 function resolveDetachedTarget({
     localBranchId,
     fallbackBranchName,
@@ -148,51 +222,13 @@ function resolveDetachedTarget({
     const notifiedDurableLineage = existingTarget?.notifiedDurableLineage ?? null;
 
     if (storedState !== null) {
-        if (existingTarget?.wasCreated) {
-            const registered = storedState.branches.find((branch) => branch.branchId === existingTarget.branchId);
-            if (registered && registered.rootDocId !== DOC_PREFIX_ROOT) {
-                return {
-                    branchId: registered.branchId,
-                    docId: registered.rootDocId,
-                    branchName: registered.name,
-                    needsListRegistration: false,
-                    wasCreated: true,
-                    notifiedDurableLineage,
-                };
-            }
-            return { ...existingTarget, needsListRegistration: true };
-        }
-
-        const existing = storedState.branches.find((branch) => branch.branchId === localBranchId);
-        if (existing && existing.rootDocId !== DOC_PREFIX_ROOT) {
-            return {
-                branchId: existing.branchId,
-                docId: existing.rootDocId,
-                branchName: existing.name,
-                needsListRegistration: false,
-                wasCreated: existingTarget?.wasCreated ?? false,
-                notifiedDurableLineage,
-            };
-        }
-
-        if (branchStateAuthority.isListOwnedElsewhere()) {
-            throw createBranchError(
-                'Another session or project reset owns the branch list; your edits will be saved when it finishes.'
-            );
-        }
-
-        const savedBranchId = crypto.randomUUID();
-        const oldName =
-            fallbackBranchName ?? branchStore.value?.branches.find((branch) => branch.branchId === localBranchId)?.name;
-        const branchName = oldName ? `${oldName} (recovered)` : 'Recovered branch';
-        return {
-            branchId: savedBranchId,
-            docId: `branch_${savedBranchId}`,
-            branchName,
-            needsListRegistration: true,
-            wasCreated: true,
+        return resolveStoredDetachedTarget({
+            storedBranches: storedState.branches,
+            localBranchId,
+            fallbackBranchName,
+            existingTarget,
             notifiedDurableLineage,
-        };
+        });
     }
 
     const candidateDocId = `branch_${localBranchId}`;
@@ -383,6 +419,31 @@ async function saveDetachedTargetStep({
     };
 }
 
+function validateDetachedSnapshot({
+    snapshot,
+    localBranchId,
+    expectedEpoch,
+}: {
+    snapshot: CrdtPersistenceSnapshot | null;
+    localBranchId: string;
+    expectedEpoch?: string;
+}): { kind: 'valid'; snapshot: CrdtPersistenceSnapshot & { bundle: DocumentBundle } } | StepOutcome {
+    if (!snapshot?.bundle) {
+        return {
+            kind: 'done',
+            result: {
+                status: 'unrecoverable-lineage-conflict',
+                localRootLineage: localBranchId,
+                durableRootLineage: snapshot?.authority.rootLineage ?? '',
+            },
+        };
+    }
+    if (expectedEpoch !== undefined && snapshot.authority.epoch !== expectedEpoch) {
+        throw new Error('[CrdtPersistence] Project authority changed; reload is required before saving');
+    }
+    return { kind: 'valid', snapshot: { ...snapshot, bundle: snapshot.bundle } };
+}
+
 /**
  * Save a tab's live root document without touching the durable `root` slot
  * when another tab has moved the project to a different branch lineage.
@@ -406,20 +467,25 @@ export async function saveDetachedBranchRoot({
     let activeTarget = existingTarget;
 
     while (shouldCommit()) {
-        if (!snapshot?.bundle) {
-            return {
-                status: 'unrecoverable-lineage-conflict',
-                localRootLineage: localBranchId,
-                durableRootLineage: snapshot?.authority.rootLineage ?? '',
-            };
+        const validated = validateDetachedSnapshot({ snapshot, localBranchId, expectedEpoch });
+        if (validated.kind === 'done') {
+            return validated.result;
         }
-        if (expectedEpoch !== undefined && snapshot.authority.epoch !== expectedEpoch) {
-            throw new Error('[CrdtPersistence] Project authority changed; reload is required before saving');
+        if (validated.kind === 'retry') {
+            snapshot = validated.snapshot;
+            continue;
         }
 
-        const currentBundle = snapshot.bundle;
-        if (!activeTarget?.wasCreated && snapshot.authority.rootLineage === localBranchId) {
-            const step = await saveReunitedRootStep({ snapshot, currentBundle, localRoot, signal, shouldCommit });
+        const currentSnapshot = validated.snapshot;
+        const currentBundle = currentSnapshot.bundle;
+        if (!activeTarget?.wasCreated && currentSnapshot.authority.rootLineage === localBranchId) {
+            const step = await saveReunitedRootStep({
+                snapshot: currentSnapshot,
+                currentBundle,
+                localRoot,
+                signal,
+                shouldCommit,
+            });
             if (step.kind === 'done') {
                 return step.result;
             }
@@ -437,13 +503,13 @@ export async function saveDetachedBranchRoot({
             return {
                 status: 'unrecoverable-lineage-conflict',
                 localRootLineage: localBranchId,
-                durableRootLineage: snapshot.authority.rootLineage,
+                durableRootLineage: currentSnapshot.authority.rootLineage,
             };
         }
         activeTarget = target;
 
         const step = await saveDetachedTargetStep({
-            snapshot,
+            snapshot: currentSnapshot,
             currentBundle,
             target,
             localRoot,
