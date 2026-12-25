@@ -252,8 +252,6 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                 <SectionBarMenu
                     menu={menu}
                     menuRef={menuRef}
-                    sectionIndex={menuSectionIndex}
-                    sectionCount={sections.length}
                     shownColor={shownSectionColor(sections, menuSectionIndex)}
                     onClose={() => {
                         // A menu a key opened hands the focus back to its section, which a window without

@@ -1423,6 +1423,40 @@ describe('useNativeApplicationMenu', () => {
         expect(projectActions.loadRecentProject).not.toHaveBeenCalled();
     });
 
+    it('passes targetRecentKey when opening a distinct saved project that shares createdAt (#8460)', async () => {
+        projectActions.isOpenProjectKey.mockReturnValueOnce(false);
+        projectActions.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
+
+        renderHook(() =>
+            useNativeApplicationMenu({
+                projectId: 'blank-project-id',
+                name: 'Untitled',
+                createdAt: 1,
+                updatedAt: 2,
+                dirty: false,
+                loading: false,
+                keyRoot: 0,
+                scaleName: 'chromatic',
+                tuning: { name: 'Equal Temperament', frequencies: [] },
+                productionBrief: {} as never,
+                initialized: true,
+            })
+        );
+
+        desktop.listener?.({ action: 'project:open-recent', recentKey: 'sourdaw:project:1' });
+
+        await vi.waitFor(() =>
+            expect(projectActions.loadRecentProject).toHaveBeenCalledWith(
+                'sourdaw:project:1',
+                expect.objectContaining({ outgoingProject: 'discard' })
+            )
+        );
+        expect(projectActions.saveProjectBeforeReplacement).toHaveBeenCalledWith({
+            targetRecentKey: 'sourdaw:project:1',
+        });
+        expect(projectActions.pendingProjectReplacements.withdraw).not.toHaveBeenCalled();
+    });
+
     describe('when the open project is chosen while a native replacement is pending', () => {
         const openProject: Parameters<typeof useNativeApplicationMenu>[0] = {
             projectId: 'project',

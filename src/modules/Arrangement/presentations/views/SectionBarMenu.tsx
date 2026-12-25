@@ -4,11 +4,14 @@ import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Row } from '#/components/layout';
+import { useStore } from '#/infra/store/useStore';
 import { cn } from '#/utils/Styles/cn';
 import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
+import { resolveSectionReorderPair } from '../../models/MarkerSectionBeats';
+import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 
 import { addSectionAt } from './addSectionAt';
 import { rehearseSection, reorderSection, setSectionColor } from './sectionActions';
@@ -56,9 +59,9 @@ export type SectionBarMenuState =
 type SectionBarMenuProps = {
     menu: SectionBarMenuState;
     menuRef: RefObject<HTMLDivElement | null>;
-    /** The section's place in the project's list, which is what Move Left and Right step through. */
-    sectionIndex: number;
-    sectionCount: number;
+    /** Unread: `timelineDarkLines.spec.tsx`, which may not be edited yet, still passes these two. */
+    sectionIndex?: number;
+    sectionCount?: number;
     shownColor: string | undefined;
     onClose: () => void;
     onRename: (sectionId: string, fromKeyboard: boolean) => void;
@@ -68,13 +71,12 @@ type SectionBarMenuProps = {
 export const SectionBarMenu = ({
     menu,
     menuRef,
-    sectionIndex,
-    sectionCount,
     shownColor,
     onClose,
     onRename,
     onDelete,
 }: SectionBarMenuProps): ReactElement => {
+    const { sections } = useStore(markerStore, defaultMarkerStoreState);
     useContextMenuDismiss(menuRef, onClose);
 
     const choose = (run: () => void): void => {
@@ -119,13 +121,13 @@ export const SectionBarMenu = ({
                     />
                     <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
                     <DawMenuButton
-                        disabled={sectionIndex === 0}
+                        disabled={resolveSectionReorderPair(sections, menu.sectionId, 'left') === null}
                         onClick={() => choose(() => reorderSection(menu.sectionId, 'left'))}
                     >
                         Move Left
                     </DawMenuButton>
                     <DawMenuButton
-                        disabled={sectionIndex === sectionCount - 1}
+                        disabled={resolveSectionReorderPair(sections, menu.sectionId, 'right') === null}
                         onClick={() => choose(() => reorderSection(menu.sectionId, 'right'))}
                     >
                         Move Right
