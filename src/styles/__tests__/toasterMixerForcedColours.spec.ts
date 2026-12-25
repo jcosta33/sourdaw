@@ -26,14 +26,16 @@ describe('the Toaster mixer under forced colours', () => {
         expect(forced('.toaster-fader-cap::after').get('inset')).toBe('9px 0');
     });
 
-    it('thickens the edge of a focused fader', () => {
-        expect(forced('.toaster-fader:focus-visible').get('outline')).toBe('2px solid CanvasText');
-        // Inside its box: the strips' scroller clips an outline drawn above the fader.
-        expect(forced('.toaster-fader:focus-visible').get('outline-offset')).toBe('-2px');
-    });
+    it('thickens the ring of a focused fader and drops the line inside it', () => {
+        const ring = forced('.toaster-fader:focus-visible::after');
 
-    it('draws no line inside a focused fader ring', () => {
-        expect(forced('.toaster-fader:focus-visible::after').get('content')).toBe('none');
+        // What the forced rule does not set stands as outside it: its content, place and pointer-events.
+        expect([...ring]).toEqual([
+            ['border', '2px solid CanvasText'],
+            ['box-shadow', 'none'],
+        ]);
+        // No outline as well, which the cap would cover.
+        expect([...forced('.toaster-fader:focus-visible')]).toEqual([]);
     });
 
     it('fills the chosen name and underlines it, so colour is not the only mark', () => {

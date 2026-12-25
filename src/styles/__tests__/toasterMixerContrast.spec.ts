@@ -86,14 +86,31 @@ describe.each(THEMES)('%s Toaster mixer contrast', (theme) => {
         expect(weakest(theme, [readThemeToken(theme, '--color-text-tertiary')])).toBeGreaterThanOrEqual(3);
     });
 
-    it("keeps a focused fader's ring at 3:1 or better on the line inside it and on the well round it", () => {
-        const border = declared('.toaster-fader:focus-visible::after', 'border') ?? '';
-        const line = /^1px solid var\((--[\w-]+)\)$/u.exec(border)?.[1] ?? '';
-        const ring = readThemeToken(theme, '--color-ring');
+    it("draws a focused fader's ring above the cap, over the fader's outermost pixel", () => {
+        const ring = (property: string): string | undefined =>
+            declared('.toaster-fader:focus-visible::after', property);
 
-        expect(line).toBe('--color-bg-well');
+        expect(ring('content')).toBe("''");
+        expect(ring('position')).toBe('absolute');
+        expect(ring('inset')).toBe('0');
+        expect(ring('pointer-events')).toBe('none');
+        // Nothing may lift the cap over it: they are both positioned, and the ring comes after.
+        expect(declared(CAP, 'z-index')).toBeUndefined();
+        expect(ring('border')).toBe('1px solid var(--color-ring)');
+    });
+
+    it("keeps a focused fader's ring at 3:1 or better on the line inside it and on the well round it", () => {
+        const colourAfter = (property: string, shape: string): string => {
+            const value = declared('.toaster-fader:focus-visible::after', property) ?? '';
+            return new RegExp(`^${shape} var\\((--[\\w-]+)\\)$`, 'u').exec(value)?.[1] ?? '';
+        };
+        const ring = colourAfter('border', '1px solid');
+        const line = colourAfter('box-shadow', 'inset 0 0 0 1px');
+
+        expect([ring, line]).toEqual(['--color-ring', '--color-bg-well']);
         for (const ground of [line, '--color-bg-well']) {
-            expect(contrastRatio(ring, readThemeToken(theme, ground)), ground).toBeGreaterThanOrEqual(3);
+            const ratio = contrastRatio(readThemeToken(theme, ring), readThemeToken(theme, ground));
+            expect(ratio, ground).toBeGreaterThanOrEqual(3);
         }
     });
 
