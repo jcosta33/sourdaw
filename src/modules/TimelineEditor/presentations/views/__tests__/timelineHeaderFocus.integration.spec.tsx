@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { LONG_PRESS_MS } from '#/components/daw/useLongPress';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
@@ -46,7 +47,6 @@ import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 import { pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
-import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 
 import { ArrangeTimelineColumn } from '../ArrangeView/ArrangeTimelineColumn';
 import { useArrangeViewLayout } from '../ArrangeView/useArrangeViewLayout';

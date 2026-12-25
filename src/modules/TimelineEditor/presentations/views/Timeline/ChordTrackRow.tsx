@@ -6,7 +6,7 @@
 import { type ReactElement } from 'react';
 
 import { StatusAnnouncement } from '#/components/daw/StatusAnnouncement';
-import { useAnnouncement } from '#/utils/UI/useAnnouncement';
+import { useAnnouncement } from '#/components/daw/useAnnouncement';
 
 import { ChordTrackLane } from './ChordTrackLane';
 

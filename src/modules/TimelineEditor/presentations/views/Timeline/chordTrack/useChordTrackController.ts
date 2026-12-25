@@ -10,12 +10,12 @@ import {
     useState,
 } from 'react';
 
+import { useLongPress } from '#/components/daw/useLongPress';
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { createDragTracker } from '#/utils/UI/dragThreshold';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
-import { useLongPress } from '#/utils/UI/useLongPress';
 
 import { type LanePointerPosition, useLaneDragSession } from '../../../hooks/useLaneDragSession';
 

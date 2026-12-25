@@ -18,6 +18,7 @@ import {
     SIGNAL_TOP_LINE_CLASS,
     signalColorStyle,
 } from '#/components/daw/signalTintStyle';
+import { type LongPressPoint, useLongPress } from '#/components/daw/useLongPress';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
@@ -28,7 +29,6 @@ import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
-import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import {
     adjustmentLayerStore,

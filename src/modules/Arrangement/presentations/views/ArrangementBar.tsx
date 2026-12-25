@@ -1,12 +1,12 @@
 import { type MouseEvent, type ReactElement, useLayoutEffect, useRef, useState } from 'react';
 
 import { StatusAnnouncement } from '#/components/daw/StatusAnnouncement';
+import { type LongPressPoint, useLongPress } from '#/components/daw/useLongPress';
 import { useStore } from '#/infra/store/useStore';
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector, defaultTransportState } from '#/modules/Transport/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
-import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
