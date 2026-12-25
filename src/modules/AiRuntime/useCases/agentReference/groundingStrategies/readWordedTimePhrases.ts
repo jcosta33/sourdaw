@@ -26,8 +26,10 @@ const FRACTION_OF_UNIT =
     /\b(?:half|quarter|third|eighth|sixteenth)\s+(?:of\s+)?(?:an?|the)\s+(?:bar|beat|measure)\b/giu;
 
 /** A length written as a note value: "a quarter note", "dotted eighth notes", "8th-note triplets". */
-const NOTE_VALUE =
-    /\b(?:dotted\s+)?(?:whole|half|quarter|eighth|sixteenth|8th|16th|32nd)[-\s]+notes?(?:[-\s]+triplets?)?\b/giu;
+export const NOTE_VALUE_PATTERN =
+    /\b(?:dotted\s+)?(?:whole|half|quarter|eighth|sixteenth|8th|16th|32nd)[-\s]+notes?(?:[-\s]+triplets?)?\b/iu;
+
+const NOTE_VALUE = new RegExp(NOTE_VALUE_PATTERN.source, 'giu');
 
 const TIME_UNITS: ReadonlySet<StatedQuantity['unit']> = new Set(['beat', 'bar', 'clock']);
 

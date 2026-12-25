@@ -2,7 +2,14 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { type SemanticCommandListRoleFamily } from '../../models/SemanticCommandList';
 import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
-import { BRACKET, MIX_WORDS, OBJECT_MEMBER_SEPARATOR, QUOTE_MARK, ROLE_WORDS } from './constraintClauseWords';
+import {
+    BRACKET,
+    LIST_OPENING,
+    MIX_WORDS,
+    OBJECT_MEMBER_SEPARATOR,
+    QUOTE_MARK,
+    ROLE_WORDS,
+} from './constraintClauseWords';
 import { normalizeObjectName } from './normalizeObjectName';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
@@ -14,6 +21,7 @@ export type ObjectResolution =
 
 const MEASURABLE_TRACK_KINDS = new Set(['audio', 'midi', 'bus']);
 const BRACKETS = new RegExp(BRACKET, 'gu');
+const LEADING_LIST_OPENING = new RegExp(String.raw`^${LIST_OPENING}\s+`, 'iu');
 
 function normalizeWholeName(text: string): string {
     return normalizePhrase(text.replaceAll(QUOTE_MARK, ''));
@@ -93,8 +101,11 @@ function resolveMemberList(object: string, context: ProjectContext): ObjectResol
     const members = object.split(OBJECT_MEMBER_SEPARATOR).filter((member) => member.trim().length > 0);
     const trackIds: string[] = [];
     const families: (SemanticCommandListRoleFamily | null)[] = [];
-    for (const member of members) {
-        const resolved = resolveMember(member, context);
+    for (const [memberIndex, member] of members.entries()) {
+        let resolved = resolveMember(member, context);
+        if (resolved.kind === 'unresolved' && memberIndex === 0 && members.length > 1) {
+            resolved = resolveMember(member.replace(LEADING_LIST_OPENING, ''), context);
+        }
         if (resolved.kind !== 'tracks') {
             return members.length === 1 ? resolved : { kind: 'unresolved' };
         }

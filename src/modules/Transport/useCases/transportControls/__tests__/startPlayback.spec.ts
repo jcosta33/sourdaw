@@ -496,7 +496,11 @@ describe('startPlayback', () => {
         expect(request).toEqual(
             expect.objectContaining({
                 positionSeconds: 2,
-                transport: { kind: 'held', webAudioRollingSince: expect.any(Function) },
+                transport: {
+                    kind: 'held',
+                    webAudioRollingSince: expect.any(Function),
+                    beforeRoll: expect.any(Function),
+                },
             })
         );
     });
@@ -702,9 +706,11 @@ describe('startPlayback', () => {
             const starting = startPlayback(onRoll);
             transportState = { ...transportState, playheadPosition: 12 };
             audioClock.currentTime = 51;
-            vi.mocked(startPlayheadScheduler).mockImplementationOnce(() => {
+            vi.mocked(startPlayheadScheduler).mockImplementationOnce((_prepared, onSchedulerRoll) => {
                 playheadClockRef.beat = transportState.playheadPosition;
                 playheadClockRef.audioTimeSeconds = audioClock.currentTime;
+                onSchedulerRoll?.(audioClock.currentTime, transportState.playheadPosition);
+                return Promise.resolve(true);
             });
             settle({ outcome: 'started', runtimeRevision: 1, reports: [] });
             await starting;
@@ -741,9 +747,11 @@ describe('startPlayback', () => {
                 await session.promise;
                 return { outcome: 'declined', reason: 'controlled native admission' };
             });
-            vi.mocked(startPlayheadScheduler).mockImplementation(() => {
+            vi.mocked(startPlayheadScheduler).mockImplementation((_prepared, onSchedulerRoll) => {
                 playheadClockRef.audioTimeSeconds = audioClock.currentTime;
                 playheadClockRef.beat = 4;
+                onSchedulerRoll?.(audioClock.currentTime, 4);
+                return Promise.resolve(true);
             });
             const onRoll = vi.fn<(contextSeconds: number, beat: number) => void>();
             const playback = startPlayback(onRoll);
@@ -844,6 +852,11 @@ describe('startPlayback', () => {
                 })
             );
 
+            vi.mocked(startPlayheadScheduler).mockImplementationOnce((_prepared, onSchedulerRoll) => {
+                onSchedulerRoll?.(audioClock.currentTime + 0.1, 0);
+                return Promise.resolve(true);
+            });
+
             try {
                 void startPlayback();
 
@@ -857,11 +870,10 @@ describe('startPlayback', () => {
 
                 await vi.advanceTimersByTimeAsync(1);
                 expect(startPlayheadScheduler).toHaveBeenCalledTimes(1);
-                // Web Audio is rolling from 3.25 now, so the session — still
-                // starting, since it has not answered — has to project its roll
-                // from there. Left unsaid, the engine would roll at the parked
-                // position a cap behind a transport nobody stopped.
-                expect(webAudioRollingSince()).toBe(3.25);
+                // Web Audio emitted at the future anchor 3.35 now, so the
+                // session — still starting, since it has not answered — waits
+                // for or projects forward from that anchor.
+                expect(webAudioRollingSince()).toBe(3.35);
 
                 // The session answering after the cap has nothing left to start:
                 // the transport is already rolling on the fallback.
