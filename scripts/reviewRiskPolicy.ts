@@ -194,6 +194,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/pruneRemoteBranchesGithub.ts',
     'scripts/pruneSupersededBranches.ts',
     'scripts/publishLane.ts',
+    'scripts/pullRequestReadiness.ts',
     'scripts/publishReview.ts',
     'scripts/reviewAfterApproval.ts',
     'scripts/reviewPublicationShellPort.ts',
