@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
 import { TransportControls } from '../TransportControls';
 
@@ -268,6 +269,29 @@ describe('TransportControls', () => {
             const btn = screen.getByLabelText('Stop recording');
             expect(btn).not.toHaveAttribute('data-armed');
             expect(btn.className).not.toContain('ring-state-danger');
+        });
+
+        it.each([
+            { state: 'armed', anyTrackArmed: true, isRecording: false, drawn: true },
+            { state: 'recording', anyTrackArmed: true, isRecording: true, drawn: false },
+            { state: 'nothing armed', anyTrackArmed: false, isRecording: false, drawn: false },
+        ])('is reached by the stylesheet armed edge when $state: $drawn', ({ anyTrackArmed, isRecording, drawn }) => {
+            // The default edge and the forced-colours one.
+            const armedRules = stylesheetRules().filter(({ declarations }) =>
+                declarations.some(
+                    ({ property, value }) =>
+                        (property === 'outline' && value === '1px solid var(--color-record-outline)') ||
+                        (property === 'border' && value === '2px solid CanvasText')
+                )
+            );
+            expect(armedRules).toHaveLength(2);
+
+            renderWithTooltip(
+                <TransportControls {...defaultProps} anyTrackArmed={anyTrackArmed} isRecording={isRecording} />
+            );
+            const key = screen.getByTestId('transport-record');
+
+            expect(armedRules.map(({ selector }) => key.matches(selector))).toEqual([drawn, drawn]);
         });
 
         it('shows brackets on Punch and rising bars on Count-in', () => {

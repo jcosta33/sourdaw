@@ -127,9 +127,26 @@ vi.mock('#/modules/WorkspaceShell/useCases/windowChrome', () => ({
     }),
 }));
 
-vi.mock('#/modules/TimelineEditor/presentations/views', () => ({
-    TempoEditor: () => <div data-testid="tempo-editor">Tempo</div>,
-}));
+/** A case that turns this on gets a first control with a tooltip, as the real Tempo field has. */
+const tempoEditorMock = vi.hoisted(() => ({ hasField: false }));
+vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
+    const { Tooltip, TooltipContent, TooltipTrigger } = await import('#/components/ui/tooltip');
+    return {
+        TempoEditor: () => (
+            <div data-testid="tempo-editor">
+                Tempo
+                {tempoEditorMock.hasField ? (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button type="button">Tempo field</button>
+                        </TooltipTrigger>
+                        <TooltipContent>Tempo tooltip</TooltipContent>
+                    </Tooltip>
+                ) : null}
+            </div>
+        ),
+    };
+});
 
 // Spread `importOriginal` first: an exhaustive factory resolves any export added
 // to the barrel later to `undefined`, and the transport bar renders these, so the
@@ -954,6 +971,30 @@ describe('TransportBar', () => {
             expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
         }
     );
+
+    it('opens More on its own surface, so one Escape closes it and returns to its key', async () => {
+        tempoEditorMock.hasField = true;
+        try {
+            setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+            renderTransportBar();
+            const moreTrigger = screen.getByRole('button', { name: 'More transport controls' });
+            act(() => moreTrigger.focus());
+
+            // A key that activates a button reaches it as a click.
+            fireEvent.click(moreTrigger);
+
+            const surface = screen.getByRole('dialog', { name: 'More transport controls' });
+            expect(surface).toHaveFocus();
+            expect(screen.queryByRole('tooltip', { name: 'Tempo tooltip' })).not.toBeInTheDocument();
+
+            fireEvent.keyDown(surface, { key: 'Escape' });
+
+            expect(surface).not.toBeInTheDocument();
+            await waitFor(() => expect(moreTrigger).toHaveFocus());
+        } finally {
+            tempoEditorMock.hasField = false;
+        }
+    });
 
     it('keeps More open when the window goes from 1024 to 819', () => {
         setViewportWidth(VIEWPORT_COMPACT_WIDTH);

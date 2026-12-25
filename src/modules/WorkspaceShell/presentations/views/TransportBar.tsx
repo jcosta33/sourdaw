@@ -438,6 +438,11 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                                     ref={moreSurfaceRef}
                                     align="end"
                                     aria-label="More transport controls"
+                                    // The first control's tooltip would open with focus and take the first Escape.
+                                    onOpenAutoFocus={(event) => {
+                                        event.preventDefault();
+                                        moreSurfaceRef.current?.focus();
+                                    }}
                                     onCloseAutoFocus={(event) => {
                                         if (clipNavigatorOpenRef.current) {
                                             event.preventDefault();
