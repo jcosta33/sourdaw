@@ -132,6 +132,18 @@ function getArgumentPathValue(argumentsValue: Record<string, unknown>, argument:
     return current;
 }
 
+const INTERNAL_REPLAY_ARGUMENT_KEYS: Readonly<Partial<Record<string, readonly string[]>>> = {
+    foldTrack: ['expectedFolded'],
+    hideTrack: ['expectedHidden'],
+    setTrackHeight: ['expectedHeight'],
+    setTrackNotes: ['expectedNotes'],
+};
+
+function hasInternalReplayArgumentKey(operation: string, value: Record<string, unknown>): boolean {
+    const keys = INTERNAL_REPLAY_ARGUMENT_KEYS[operation];
+    return keys !== undefined && keys.some((key) => Object.hasOwn(value, key));
+}
+
 function hasValidArguments(operation: string, value: unknown): boolean {
     if (!isRecord(value)) {
         return false;
@@ -222,6 +234,9 @@ function validateEnvelope(value: unknown): ParseVersionedCommandEnvelopeResult {
     }
     if (!isNonEmptyString(value.operation) || !hasValidArguments(value.operation, value.arguments)) {
         return { status: 'invalid', reason: 'Command operation or arguments are not allowlisted' };
+    }
+    if (isRecord(value.arguments) && hasInternalReplayArgumentKey(value.operation, value.arguments)) {
+        return { status: 'invalid', reason: 'Command arguments may not include internal replay guards' };
     }
     if (!isDeterministicSerializedOperation(value.operation, value.arguments)) {
         return { status: 'invalid', reason: 'Command operation is not deterministic at the serialized boundary' };
