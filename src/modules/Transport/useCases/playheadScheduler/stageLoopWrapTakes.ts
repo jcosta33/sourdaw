@@ -86,6 +86,25 @@ function stageTrackLoopWrapTake(input: {
     return finalizeClock;
 }
 
+function eligibleRecordingClip(
+    track: Track,
+    recordingClipIds: ReadonlySet<string>,
+    boundary: WrapBoundary,
+    kinds: WrapKind
+): TrackClip | undefined {
+    if (!matchesWrapKind(track.kind, kinds)) {
+        return undefined;
+    }
+    const recordingClip = track.clips.find((clip) => recordingClipIds.has(clip.id));
+    if (!recordingClip) {
+        return undefined;
+    }
+    if (boundary.onlyClipIds && !boundary.onlyClipIds.has(recordingClip.id)) {
+        return undefined;
+    }
+    return recordingClip;
+}
+
 /**
  * Stage the wrap take for every armed track with a clip that is actively
  * recording. Audio loop wraps stage at the look-ahead horizon (`planned: true`,
@@ -108,14 +127,8 @@ export function stageLoopWrapTakes(
     }
     const armedTracks = trackStore.value?.tracks.filter((track) => track.armed) ?? [];
     for (const track of armedTracks) {
-        if (!matchesWrapKind(track.kind, kinds)) {
-            continue;
-        }
-        const recordingClip = track.clips.find((clip) => recordingClipIds.has(clip.id));
+        const recordingClip = eligibleRecordingClip(track, recordingClipIds, boundary, kinds);
         if (!recordingClip) {
-            continue;
-        }
-        if (boundary.onlyClipIds && !boundary.onlyClipIds.has(recordingClip.id)) {
             continue;
         }
         const finalizeClock = stageTrackLoopWrapTake({
