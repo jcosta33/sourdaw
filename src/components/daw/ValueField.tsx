@@ -426,7 +426,7 @@ export const ValueField = ({
                     // it. `select-none` only stops text selection; it does not
                     // surrender the gesture.
                     FORCED_EDGE_CLASS_NAME,
-                    'daw-recess flex items-center justify-center rounded-sm px-[7px] py-[3px] font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    'daw-recess flex items-center justify-center self-stretch rounded-sm px-[7px] py-[3px] whitespace-nowrap font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
                     'transition-[color,box-shadow,border-color] duration-fast',
                     'cursor-ns-resize',
                     isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',

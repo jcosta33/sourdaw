@@ -367,7 +367,7 @@ pub struct EngineHandle {
     /// [`Self::is_rendering`] reads; a handle existing is not the same
     /// thing, because a fatal output-stream error leaves this slot filled
     /// with a handle whose callback stopped.
-    rendering: Arc<AtomicBool>,
+    liveness: audio_thread::RenderLiveness,
     /// The kind of the last non-xrun error the output stream reported, or
     /// zero for none, encoded as `kind.to_slot()`.
     ///
@@ -611,7 +611,7 @@ impl EngineHandle {
             capture_clock: spawned.capture_clock,
             input_latency_frames: spawned.input_latency_frames,
             capture_refusal: spawned.capture_refusal,
-            rendering: spawned.liveness.rendering,
+            liveness: spawned.liveness,
             output_stream_fault: spawned.output_stream_fault,
             output_buffer_frames: spawned.output_buffer_frames,
             output_path_frames: spawned.output_path_frames,
@@ -796,7 +796,23 @@ impl EngineHandle {
     /// it is a plain `load` — every read after a stall keeps seeing it,
     /// unlike `drain_engine_events`'s one-shot reports.
     pub fn is_rendering(&self) -> bool {
-        self.rendering.load(Ordering::Relaxed)
+        self.liveness.is_rendering()
+    }
+
+    /// Install a control-side callback for the next stalled-to-rendering
+    /// transition and return the current rendering verdict.
+    ///
+    /// The callback runs outside the liveness observer lock once rendering
+    /// flips from `false` to `true`, so it may acquire control-side locks
+    /// safely. If this returns `true`, the stream is already rendering.
+    pub fn observe_render_recovery(&self, on_recovered: impl Fn() + Send + Sync + 'static) -> bool {
+        self.liveness
+            .install_recovery_observer(Arc::new(on_recovered))
+    }
+
+    /// Remove any callback installed by [`Self::observe_render_recovery`].
+    pub fn clear_render_recovery_observer(&self) {
+        self.liveness.clear_recovery_observer();
     }
 
     /// The kind of the last non-xrun error the output stream reported, if
@@ -820,11 +836,18 @@ impl EngineHandle {
     /// kind the stream last reported before it stalled.
     #[cfg(any(test, feature = "command-capture-fixture"))]
     pub fn mark_render_stalled(&self, fault: Option<StreamErrorKind>) {
-        self.rendering.store(false, Ordering::Relaxed);
+        self.liveness.set_rendering(false);
         if let Some(kind) = fault {
             self.output_stream_fault
                 .store(kind.to_slot(), Ordering::Relaxed);
         }
+    }
+
+    /// Restore the render-liveness verdict without a device, firing any
+    /// installed recovery observer on the `false -> true` transition.
+    #[cfg(any(test, feature = "command-capture-fixture"))]
+    pub fn mark_render_recovered(&self) {
+        self.liveness.set_rendering(true);
     }
 
     /// Publish one validated batch with all-or-nothing visibility.
@@ -1976,7 +1999,7 @@ fn engine_handle_fixture(
     engine_events: Consumer<EngineEvent>,
     capture_events: Consumer<EngineEvent>,
     capture_refusal: Arc<AtomicU8>,
-    rendering: Arc<AtomicBool>,
+    liveness: audio_thread::RenderLiveness,
     output_stream_fault: Arc<AtomicU8>,
 ) -> Result<EngineHandle, EngineStartError> {
     Ok(EngineHandle {
@@ -2005,7 +2028,7 @@ fn engine_handle_fixture(
         capture_clock: capture_clock::CaptureClock::new(),
         input_latency_frames: audio_thread::new_input_latency_slot(),
         capture_refusal,
-        rendering,
+        liveness,
         output_stream_fault,
         output_buffer_frames: audio_thread::new_output_buffer_frames_slot(),
         output_path_frames: audio_thread::new_output_path_frames_slot(),
@@ -2055,7 +2078,7 @@ pub fn engine_handle_for_command_capture(
             engine_event_rx,
             capture_event_rx,
             audio_thread::new_capture_refusal_slot(),
-            audio_thread::new_render_liveness().rendering,
+            audio_thread::new_render_liveness(),
             audio_thread::new_output_stream_fault_slot(),
         )?,
         command_rx,
@@ -2108,7 +2131,7 @@ pub fn capture_lifecycle_fixture(
         output_events,
         parts.events,
         parts.refusal,
-        audio_thread::new_render_liveness().rendering,
+        audio_thread::new_render_liveness(),
         audio_thread::new_output_stream_fault_slot(),
     )?;
     engine.capture_clock = capture_clock;
@@ -3675,7 +3698,7 @@ mod tests {
                 engine_event_rx,
                 capture_event_rx,
                 crate::audio_thread::new_capture_refusal_slot(),
-                crate::audio_thread::new_render_liveness().rendering,
+                crate::audio_thread::new_render_liveness(),
                 crate::audio_thread::new_output_stream_fault_slot(),
             )
             .unwrap(),
@@ -3916,7 +3939,7 @@ mod tests {
                 engine_event_rx,
                 capture_event_rx,
                 crate::audio_thread::new_capture_refusal_slot(),
-                crate::audio_thread::new_render_liveness().rendering,
+                crate::audio_thread::new_render_liveness(),
                 crate::audio_thread::new_output_stream_fault_slot(),
             )
             .unwrap(),
@@ -4005,7 +4028,7 @@ mod tests {
             engine_event_rx,
             capture_event_rx,
             capture_refusal,
-            crate::audio_thread::new_render_liveness().rendering,
+            crate::audio_thread::new_render_liveness(),
             crate::audio_thread::new_output_stream_fault_slot(),
         )
         .unwrap();
@@ -4067,5 +4090,34 @@ mod tests {
             engine.output_stream_fault(),
             Some(StreamErrorKind::DeviceChanged)
         );
+    }
+
+    #[test]
+    fn observe_render_recovery_notifies_only_on_stall_to_rendering_transitions() {
+        let (engine, _command_rx, _retired_adoption_rx) =
+            engine_handle_for_command_capture(64).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let observer = move || {
+            let _ = tx.send(());
+        };
+
+        assert!(engine.observe_render_recovery(observer.clone()));
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_stalled(None);
+        assert!(!engine.observe_render_recovery(observer));
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_ok());
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_err());
+
+        engine.mark_render_stalled(None);
+        engine.clear_render_recovery_observer();
+        engine.mark_render_recovered();
+        assert!(rx.try_recv().is_err());
     }
 }
