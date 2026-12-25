@@ -548,7 +548,7 @@ describe('indirect edits that change a protected track', () => {
                 candidate.id === BASS.id ? { ...candidate, followChordTrack: false } : candidate
             ),
         };
-        const prompt = 'add a C major chord at beat 0, do not touch the bass';
+        const prompt = 'add a chord at beat 0, C major';
         const groundAddChord = (context: ProjectContext) =>
             groundCompiledCommandBatch({
                 toolCalls: [{ name: 'addChordEvent', arguments: { beat: 0, root: 0, quality: 'major' } }],
@@ -561,6 +561,11 @@ describe('indirect edits that change a protected track', () => {
                 transformCommands: [],
                 transformTargetIds: [],
                 creativeAuthority: undefined,
+                requestProtections: {
+                    request: prompt,
+                    facts: { protectedUnchanged: [BASS], protectedControls: [] },
+                    resolvedTrackClauses: [],
+                },
                 providerProposal: {
                     semantic: { classification: 'simple', uncertainty: [] },
                     objective: prompt,
