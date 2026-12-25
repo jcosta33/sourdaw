@@ -177,7 +177,7 @@ The pattern picker sits beside **Play**. Its arrows step to the previous or next
 name for a list. By keyboard, Tab to an arrow or the name and press Enter or Space; in the list, use
 the arrow keys and Enter. With one pattern there is nothing to choose, and the picker is disabled.
 
-The only way to add a pattern on this panel is **Copy this pattern as B**, under **Morph**. There is
+The only way to add a pattern on this panel is the **Copy as B** button, under **Morph**. There is
 no control here to rename or delete one.
 
 ## Mixer
@@ -229,7 +229,8 @@ groove is assigned.
 
 **Morph** blends the current pattern, A, toward a second one, B.
 
-1. Choose a pattern for B, or **Copy this pattern as B**.
+1. Choose a pattern for B, or press **Copy as B** to copy the current one. The button shows while
+   no B is chosen.
 2. Click **Off** so that it reads **On**.
 3. Set the percentage beside it: 0% is A, 100% is B. It takes the same typing, keys, and drag as the
    groove amount.
