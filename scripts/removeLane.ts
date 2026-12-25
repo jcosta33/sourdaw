@@ -685,18 +685,18 @@ function matchesSurvivorIdentity(
     lane: LocatedLane,
     port: LaneRemovalPort
 ): boolean {
-    if (expected.directory !== undefined) {
-        if (!isCanonicalDirectory(survivor.path)) {
+    try {
+        if (expected.directory !== undefined) {
+            if (!isCanonicalDirectory(survivor.path)) {
+                return false;
+            }
+        } else if (
+            !folderIsAbsent(survivor.path) ||
+            port.administrationDirectory === undefined ||
+            !isCanonicalDirectory(expected.administration.path)
+        ) {
             return false;
         }
-    } else if (
-        !folderIsAbsent(survivor.path) ||
-        port.administrationDirectory === undefined ||
-        !isCanonicalDirectory(expected.administration.path)
-    ) {
-        return false;
-    }
-    try {
         return sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id, port.administrationDirectory));
     } catch (error) {
         if (error instanceof Error) {

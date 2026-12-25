@@ -1685,6 +1685,32 @@ describe('absent registered lane folder', () => {
                 status: 'protected',
                 reason: 'late safety refusal',
             });
+            expect(lookups).toBeGreaterThanOrEqual(5);
+            expect(f.port.removal.worktrees().find((lane) => lane.path === f.lane)?.locked).toBe(false);
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('preserves the original LaneSafetyRefusal if .agents/worktrees becomes a regular file during remove', () => {
+        const f = fixture();
+        try {
+            rmSync(f.lane, { recursive: true });
+            const parent = join(f.root, '.agents/worktrees');
+            f.port.removal.remove = () => {
+                rmSync(parent, { recursive: true });
+                writeFileSync(parent, 'not a directory');
+                throw new LaneSafetyRefusal('late safety refusal');
+            };
+
+            const [outcome] = cleanupLanes(f.port);
+
+            expect(outcome).toMatchObject({
+                lane: f.lane,
+                status: 'protected',
+                reason: 'late safety refusal',
+            });
             expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
         } finally {
             f.dispose();
@@ -1776,6 +1802,43 @@ describe('absent registered lane folder', () => {
 
             expect(outcome).toMatchObject({
                 lane: f.lane,
+                status: 'protected',
+                reason: 'queued worktree removal path is not canonical within managed roots',
+            });
+            expect(existsSync(join(cleanupDirectory(f.root), 'inspection-backoff.json'))).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it('refuses bookkeeping completion when a parent ancestor is replaced by a regular file', () => {
+        const f = fixture();
+        try {
+            const nested = join(f.root, '.agents/worktrees/group/author');
+            mkdirSync(join(nested, '..'), { recursive: true });
+            f.git(['worktree', 'add', '-b', 'fix/nested', nested]);
+            f.git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, nested]);
+            rmSync(nested, { recursive: true });
+            cleanupLanes(f.port, undefined, true);
+            const worktreesRoot = join(f.root, '.agents/worktrees');
+            rmSync(worktreesRoot, { recursive: true });
+            writeFileSync(worktreesRoot, 'not a directory');
+            f.port.removal.worktrees = () => [
+                {
+                    path: f.root,
+                    head: f.head,
+                    branch: 'main',
+                    bare: false,
+                    detached: false,
+                    locked: false,
+                    prunable: false,
+                },
+            ];
+
+            const outcomes = cleanupLanes(f.port);
+
+            expect(outcomes.find((item) => item.lane === nested)).toMatchObject({
+                lane: nested,
                 status: 'protected',
                 reason: 'queued worktree removal path is not canonical within managed roots',
             });

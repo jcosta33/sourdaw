@@ -3053,13 +3053,27 @@ describe('administrationDirectory hardening', () => {
             };
 
             const expectedAdmin = realpathSync(join(repo, '.git/worktrees/feature'));
-            expect(administrationDirectory(canonicalLane, realShell, repoAlias)).toBe(expectedAdmin);
+            const aliasedCommonShell: ShellRunner = {
+                capture: () => join(repoAlias, '.git'),
+                run: () => undefined,
+            };
+            expect(administrationDirectory(canonicalLane, aliasedCommonShell, repoAlias)).toBe(expectedAdmin);
 
             const danglingAdmin = join(repo, '.git/worktrees/dangling-other');
             const danglingLink = join(repo, 'dangling-target');
             symlinkSync(join(repo, 'does-not-exist'), danglingLink);
             mkdirSync(danglingAdmin);
             writeFileSync(join(danglingAdmin, 'gitdir'), `${join(danglingLink, '.git')}\n`);
+            const loopA = join(repo, 'loop-a');
+            const loopB = join(repo, 'loop-b');
+            symlinkSync(loopB, loopA);
+            symlinkSync(loopA, loopB);
+            const loopAdmin = join(repo, '.git/worktrees/loop-other');
+            mkdirSync(loopAdmin);
+            writeFileSync(join(loopAdmin, 'gitdir'), `${join(loopA, '.git')}\n`);
+            const nulAdmin = join(repo, '.git/worktrees/nul-other');
+            mkdirSync(nulAdmin);
+            writeFileSync(join(nulAdmin, 'gitdir'), `${join(repo, 'x')}\0y\n`);
             const symlinkEntry = join(repo, '.git/worktrees/symlink-entry');
             symlinkSync(expectedAdmin, symlinkEntry, 'dir');
             expect(administrationDirectory(canonicalLane, realShell, repo)).toBe(expectedAdmin);
@@ -3095,8 +3109,12 @@ describe('shellPort worktree checkout validation', () => {
         'fake gitdir pointing to primary',
         'empty .git file',
         'regular file at path',
+        'gitdir through regular file',
+        'gitdir symlink loop',
+        'gitdir with NUL byte',
+        'sibling worktree admin dir',
     ])('refuses %s as LaneSafetyRefusal', (kind) => {
-        withGitFixture(({ repository }) => {
+        withGitFixture(({ repository, git }) => {
             const repo = realpathSync(repository);
             const lane = join(repo, '.agents/worktrees/recreated');
             mkdirSync(join(lane, '..'), { recursive: true });
@@ -3110,6 +3128,22 @@ describe('shellPort worktree checkout validation', () => {
                     writeFileSync(join(lane, '.git'), `gitdir: ${join(repo, '.git')}\n`);
                 } else if (kind === 'empty .git file') {
                     writeFileSync(join(lane, '.git'), '');
+                } else if (kind === 'gitdir through regular file') {
+                    const blocker = join(repo, 'blocker-file');
+                    writeFileSync(blocker, 'not a dir');
+                    writeFileSync(join(lane, '.git'), `gitdir: ${join(blocker, 'child')}\n`);
+                } else if (kind === 'gitdir symlink loop') {
+                    const loopA = join(repo, 'loop-a');
+                    const loopB = join(repo, 'loop-b');
+                    symlinkSync(loopB, loopA);
+                    symlinkSync(loopA, loopB);
+                    writeFileSync(join(lane, '.git'), `gitdir: ${loopA}\n`);
+                } else if (kind === 'gitdir with NUL byte') {
+                    writeFileSync(join(lane, '.git'), `gitdir: ${join(repo, '.git/worktrees/x')}\0y\n`);
+                } else if (kind === 'sibling worktree admin dir') {
+                    const sibling = join(repo, '.agents/worktrees/sibling');
+                    git(['worktree', 'add', '-b', 'feat/sibling', sibling]);
+                    writeFileSync(join(lane, '.git'), `gitdir: ${join(repo, '.git/worktrees/sibling')}\n`);
                 }
             }
             const realShell: ShellRunner = {

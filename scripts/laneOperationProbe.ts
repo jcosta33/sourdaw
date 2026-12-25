@@ -20,31 +20,80 @@ export function folderIsAbsent(path: string): boolean {
     return lstatSync(path, { throwIfNoEntry: false }) === undefined;
 }
 
+function isPathLookupError(error: unknown): boolean {
+    return (
+        error instanceof Error &&
+        'code' in error &&
+        (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ELOOP')
+    );
+}
+
 export function isCanonicalDirectory(path: string): boolean {
-    const entry = lstatSync(path, { throwIfNoEntry: false });
-    return entry !== undefined && entry.isDirectory() && !entry.isSymbolicLink() && realpathSync(path) === path;
+    if (path.includes('\0')) {
+        return false;
+    }
+    try {
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        return entry !== undefined && entry.isDirectory() && !entry.isSymbolicLink() && realpathSync(path) === path;
+    } catch (error) {
+        if (isPathLookupError(error)) {
+            return false;
+        }
+        throw error;
+    }
 }
 
 export function safeCanonicalDestination(path: string): string | undefined {
+    if (path.includes('\0')) {
+        return undefined;
+    }
     try {
         return canonicalDestination(path);
     } catch (error) {
-        if (error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')) {
+        if (isPathLookupError(error)) {
             return undefined;
         }
         throw error;
     }
 }
 
+export function isCanonicalOrAbsentPath(path: string): boolean {
+    if (path.includes('\0')) {
+        return false;
+    }
+    try {
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        if (entry === undefined) {
+            return safeCanonicalDestination(path) === path;
+        }
+        return isCanonicalDirectory(path);
+    } catch (error) {
+        if (isPathLookupError(error)) {
+            return false;
+        }
+        throw error;
+    }
+}
+
 function readRegularTextFile(path: string): string | undefined {
-    const info = lstatSync(path, { throwIfNoEntry: false });
-    if (info === undefined || !info.isFile() || info.isSymbolicLink() || info.size > 16_384) {
+    if (path.includes('\0')) {
         return undefined;
     }
-    return readFileSync(path, {
-        encoding: 'utf8',
-        flag: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    }).replace(/\r?\n$/, '');
+    try {
+        const info = lstatSync(path, { throwIfNoEntry: false });
+        if (info === undefined || !info.isFile() || info.isSymbolicLink() || info.size > 16_384) {
+            return undefined;
+        }
+        return readFileSync(path, {
+            encoding: 'utf8',
+            flag: constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+        }).replace(/\r?\n$/, '');
+    } catch (error) {
+        if (isPathLookupError(error) || (error instanceof Error && 'code' in error && error.code === 'EISDIR')) {
+            return undefined;
+        }
+        throw error;
+    }
 }
 
 /** Rejects present paths that are not genuine linked worktrees (or standalone repos when explicitly allowed). */
@@ -72,7 +121,7 @@ export function worktreeCheckoutViolation(
         return 'worktree .git is not a regular file';
     }
     const content = readRegularTextFile(dotGitPath);
-    if (content === undefined || !content.startsWith('gitdir: ')) {
+    if (content === undefined || content.includes('\0') || !content.startsWith('gitdir: ')) {
         return 'worktree .git has invalid gitfile format';
     }
     const gitdir = resolve(path, content.slice('gitdir: '.length));
@@ -80,11 +129,15 @@ export function worktreeCheckoutViolation(
         shell.capture('git', ['-C', primaryRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'])
     );
     const registry = join(common, 'worktrees');
-    if (!isCanonicalDirectory(gitdir) || !isCanonicalDirectory(registry) || dirname(gitdir) !== registry) {
+    if (!isCanonicalDirectory(registry) || dirname(gitdir) !== registry || !isCanonicalDirectory(gitdir)) {
         return 'worktree .git does not point to a registered administration directory';
     }
     const backlink = readRegularTextFile(join(gitdir, 'gitdir'));
-    if (backlink === undefined || safeCanonicalDestination(resolve(gitdir, backlink)) !== dotGitPath) {
+    if (
+        backlink === undefined ||
+        backlink.includes('\0') ||
+        safeCanonicalDestination(resolve(gitdir, backlink)) !== dotGitPath
+    ) {
         return 'worktree .git does not point to a registered administration directory';
     }
     return undefined;
@@ -193,7 +246,7 @@ export function administrationDirectory(path: string, shell: GitCapture, primary
                 return false;
             }
             const recordedText = readRegularTextFile(join(directory, 'gitdir'));
-            if (recordedText === undefined) {
+            if (recordedText === undefined || recordedText.includes('\0')) {
                 return false;
             }
             return safeCanonicalDestination(resolve(directory, recordedText)) === dotGit;
