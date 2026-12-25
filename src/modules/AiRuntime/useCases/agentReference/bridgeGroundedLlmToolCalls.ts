@@ -2861,23 +2861,19 @@ function validateSectionName(
     const isReference = valueRule.kind === 'section-reference';
     const slot = getSectionNameSlot(scopeText);
     const rawLabel = slot === null ? null : getLabeledSectionName(slot.text);
-    let labeledMatch = null;
-    if (
-        isReference &&
-        slot?.readsToClauseEnd === false &&
-        rawLabel !== null &&
-        !/^(?:"|'|“|‘)/u.test(rawLabel.trim())
-    ) {
-        labeledMatch = matchLabeledSectionReference(rawLabel, sections);
-    }
-
+    const labeledMatch = matchLabeledSectionReference({
+        isReference,
+        rawLabel,
+        readsToClauseEnd: slot?.readsToClauseEnd === true,
+        sections,
+    });
     const expectedName =
-        labeledMatch !== null ? labeledMatch.expectedName : getExpectedSectionName(isReference, scopeText, sections);
+        labeledMatch === null ? getExpectedSectionName(isReference, scopeText, sections) : labeledMatch.expectedName;
     const rejection = validateStatedName(valueRule.argument, assertedValue, expectedName);
     if (rejection === null) {
         return null;
     }
-    if (labeledMatch !== null && labeledMatch.fullLabel !== null) {
+    if (labeledMatch?.fullLabel) {
         return getSectionNameInFullReason(labeledMatch.fullLabel);
     }
     if (slot?.readsToClauseEnd !== true) {

@@ -2075,6 +2075,22 @@ describe('section references beside a section whose name the other contains', ()
                     )
                 ).toEqual({ actions: [renameOf('section-chorus-for-kids', 'Hook')], rejections: [] });
             });
+            it('does not match existing sections for an addSection label containing a rationale word', () => {
+                const addShort = { name: 'addSection', arguments: { startBeat: 80, endBeat: 96, name: 'Chorus' } };
+                const addLong = {
+                    name: 'addSection',
+                    arguments: { startBeat: 80, endBeat: 96, name: 'Chorus for Kids' },
+                };
+                const prompt = 'add a section named Chorus for Kids from beat 80 to beat 96';
+
+                expect(groundSectionCall(addShort, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual({
+                    actions: [{ type: 'addSection', payload: { startBeat: 80, endBeat: 96, name: 'Chorus' } }],
+                    rejections: [],
+                });
+                expect(groundSectionCall(addLong, prompt, [CHORUS, CHORUS_FOR_KIDS])).toEqual(
+                    refusal(addLong, NAME_MISMATCH)
+                );
+            });
         });
 
         describe('renameSection newName rationale and period boundaries', () => {
