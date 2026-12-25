@@ -10,6 +10,10 @@ import { useItemFocus } from './useItemFocus';
 import { useItemFocusRecovery } from './useItemFocusRecovery';
 import { useSectionCommands } from './useSectionCommands';
 
+type SectionView = { pixelsPerBeat: number; scrollX: number; viewWidth: number };
+
+const spanOf = ({ startBeat, endBeat }: ArrangementSection, view: SectionView) => ({ startBeat, endBeat, ...view });
+
 /** Where the focus goes once no section is left to take it. */
 function focusPastSections(focusAfterCollapse: (() => void) | undefined, barRef: RefObject<HTMLElement | null>): void {
     if (focusAfterCollapse) {
@@ -48,20 +52,14 @@ export const useSectionKeyboard = ({
     const [activeId, setActiveId] = useState<string | null>(null);
     const { registerButton, requestFocus } = useItemFocus();
 
-    const spanOf = ({ startBeat, endBeat }: ArrangementSection) => ({
-        startBeat,
-        endBeat,
-        pixelsPerBeat,
-        scrollX,
-        viewWidth,
-    });
+    const view = { pixelsPerBeat, scrollX, viewWidth };
     const ordered = [...sections].sort((first, second) => first.startBeat - second.startBeat);
     const activeSection = ordered.find((section) => section.id === activeId);
-    const firstInView = ordered.find((section) => isTimelineSpanInView(spanOf(section)));
+    const firstInView = ordered.find((section) => isTimelineSpanInView(spanOf(section, view)));
     const tabStopId = (activeSection ?? firstInView ?? ordered[0])?.id;
 
     const focusSection = (section: ArrangementSection): void => {
-        revealTimelineSpan(spanOf(section));
+        revealTimelineSpan(spanOf(section, view));
         setActiveId(section.id);
         requestFocus(section.id);
     };
@@ -113,7 +111,7 @@ export const useSectionKeyboard = ({
         holdFocus,
         handleFocus: (section: ArrangementSection): void => {
             holdFocus(section.id);
-            revealTimelineSpan(spanOf(section));
+            revealTimelineSpan(spanOf(section, view));
         },
         handleBlur: (event: FocusEvent<HTMLElement>): void => {
             // The section's own menu keeps it as the owner.

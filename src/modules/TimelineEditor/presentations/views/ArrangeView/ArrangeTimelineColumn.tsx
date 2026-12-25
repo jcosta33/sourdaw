@@ -31,6 +31,10 @@ type ArrangeTimelineColumnProps = {
     chordPicker: ChordTrackController;
 };
 
+const focusRulerIn = (header: HTMLElement | null): void => {
+    focusWithoutTabStop(header?.querySelector<HTMLElement>('[aria-label="Beat ruler"]') ?? null);
+};
+
 export const ArrangeTimelineColumn = ({
     layout,
     state,
@@ -40,9 +44,7 @@ export const ArrangeTimelineColumn = ({
     const { workspace } = layout;
     const headerRef = useRef<HTMLDivElement>(null);
     // The section bar and the layer strip leave with their last item; the ruler is what stays.
-    const focusRuler = (): void => {
-        focusWithoutTabStop(headerRef.current?.querySelector<HTMLElement>('[aria-label="Beat ruler"]') ?? null);
-    };
+    const focusRuler = (): void => focusRulerIn(headerRef.current);
     // One strip under the canvas: the overview, or the plain scrollbar while the overview is off.
     let scrollStrip: ReactElement;
     if (state.showMinimap) {

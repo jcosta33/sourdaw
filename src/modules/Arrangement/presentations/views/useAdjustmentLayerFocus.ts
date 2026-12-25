@@ -1,5 +1,7 @@
 import { type FocusEvent, type RefObject, useRef, useState } from 'react';
 
+import { executeUserAppAction } from '#/modules/Command/useCases';
+
 import { type AdjustmentLayer } from '../../stores/adjustmentLayer';
 
 import { useItemFocus } from './useItemFocus';
@@ -91,11 +93,15 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
             regionFocus.releaseFocusOnBlur(event);
             layerFocus.releaseFocusOnBlur(event);
         },
-        removeLayer: (layerId: string, byKey: boolean, remove: () => Promise<unknown>): void => {
-            void removeHeld(layerFocus.setUnrecovered, layerId, byKey, remove);
+        removeLayer: (layerId: string, byKey: boolean): void => {
+            void removeHeld(layerFocus.setUnrecovered, layerId, byKey, () =>
+                executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
+            );
         },
-        removeRegion: (regionId: string, byKey: boolean, remove: () => Promise<unknown>): void => {
-            void removeHeld(regionFocus.setUnrecovered, regionId, byKey, remove);
+        removeRegion: (layerId: string, regionId: string, byKey: boolean): void => {
+            void removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
+                executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
+            );
         },
     };
 };

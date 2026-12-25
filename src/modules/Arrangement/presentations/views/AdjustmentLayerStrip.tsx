@@ -310,17 +310,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX, focus, menuRef }: Adjustm
         void executeUserAppAction({ type: 'toggleAdjustmentLayer', payload: { layerId } });
     };
 
-    const removeLayer = (layerId: string, byKey: boolean) => {
-        focus.removeLayer(layerId, byKey, () =>
-            executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
-        );
-    };
-
-    const removeRegion = (layerId: string, regionId: string, byKey: boolean) => {
-        focus.removeRegion(regionId, byKey, () =>
-            executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
-        );
-    };
+    // Removals go through the focus, which has to know which of them a key asked for.
+    const { removeLayer, removeRegion } = focus;
 
     const setLayerMix = (layerId: string, mix: number) => {
         void executeUserAppAction({ type: 'setLayerMix', payload: { layerId, mix } });
