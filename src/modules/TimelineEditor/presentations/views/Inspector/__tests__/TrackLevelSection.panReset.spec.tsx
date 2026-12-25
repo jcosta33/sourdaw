@@ -31,8 +31,6 @@ import {
 
 import { TrackLevelSection } from '../TrackLevelSection';
 
-import type { Track } from '../../../../models/TrackViewTypes';
-
 beforeEach(() => {
     fillAudioEngineToken();
     fillCommandRegisteredPorts();
@@ -111,11 +109,11 @@ function undoLabels(): string[] {
 
 function InspectorLevel() {
     const state = useStore(trackStore);
-    const track = state?.tracks.find((candidate) => candidate.id === TRACK_ID);
+    const track = state.tracks.find((candidate) => candidate.id === TRACK_ID);
     if (!track) {
         throw new Error('Expected inspector target track');
     }
-    return <TrackLevelSection track={track as unknown as Track} />;
+    return <TrackLevelSection track={track} />;
 }
 
 describe('TrackLevelSection — inspector pan knob reset defaults', () => {
