@@ -3,8 +3,8 @@
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipFade } from './clipAppearance';
-import { type BeatSpan, type DeviceView, type RowGround, type TakeNameBox } from './timelineRows';
 import { type ClipInk, type TimelineInk, type TimelinePalette } from './timelinePalette';
+import { type BeatSpan, type DeviceView, type RowGround, type TakeNameBox } from './timelineRows';
 import { type QuadBatch } from './webGpuQuadBatch';
 
 /**

@@ -225,10 +225,9 @@ describe('track row rules in main.css', () => {
     });
 
     it('presses every key over a 24px square centred on it, no taller than the row', () => {
-        const target = stylesheetRules()
-            .flatMap((rule) => rule.declarations)
-            .filter(({ property }) => property === '--track-key-target')
-            .map(({ value }) => value);
+        const declarations = stylesheetRules().flatMap((rule) => rule.declarations);
+        const targetDeclarations = declarations.filter(({ property }) => property === '--track-key-target');
+        const target = targetDeclarations.map(({ value }) => value);
         const layers = stylesheetRules().filter(
             (rule) => rule.selector.includes('.track-row-') && rule.selector.includes('::after')
         );

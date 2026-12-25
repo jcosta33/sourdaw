@@ -41,6 +41,7 @@ import {
     GENERATING_LABEL_FONT,
     measureFittedLabel,
 } from './clipLabel';
+import { type ClipInk, readTimelinePalette } from './timelinePalette';
 import {
     type BeatSpan,
     type ClipStacking,
@@ -53,7 +54,6 @@ import {
     forEachBodySegment,
     type TakeNameBox,
 } from './timelineRows';
-import { type ClipInk, readTimelinePalette } from './timelinePalette';
 
 type BodyGradients = WeakMap<ClipInk, Map<number, CanvasGradient>>;
 

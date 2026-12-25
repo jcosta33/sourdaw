@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
-
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import {
     clampRgba,

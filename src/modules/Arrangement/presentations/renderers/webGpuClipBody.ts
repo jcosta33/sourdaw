@@ -9,8 +9,8 @@ import {
     SELECTION_RING_CSS_PX,
     thinMarkPixels,
 } from './clipAppearance';
-import { forEachBodySegment } from './timelineRows';
 import { type ClipInk } from './timelinePalette';
+import { forEachBodySegment } from './timelineRows';
 import { type BoxEdges, type ClipBox, type ClipPass, type DrawnClip } from './webGpuClipPassTypes';
 import { type QuadBatch } from './webGpuQuadBatch';
 

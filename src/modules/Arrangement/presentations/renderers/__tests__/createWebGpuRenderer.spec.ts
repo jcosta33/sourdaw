@@ -25,11 +25,11 @@ import {
 } from '../../../models/TimelineRenderModel';
 import { FADE_WEDGE_ALPHA, HINT_BAR_ALPHA } from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
-import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
+import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { getPlayheadShape } from '../playheadShape';
-import { COMP_REGION_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
+import { COMP_REGION_ALPHA } from '../timelineRows';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;

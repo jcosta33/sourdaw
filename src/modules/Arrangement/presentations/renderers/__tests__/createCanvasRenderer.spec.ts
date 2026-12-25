@@ -17,10 +17,10 @@ import {
 } from '../../../models/TimelineRenderModel';
 import { clipFade, clipInkVariant } from '../clipAppearance';
 import { type ClipCanvas, type ClipRow } from '../clipDrawingTypes';
+import { CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { createCanvasRenderer } from '../createCanvasRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
-import { CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { type ClipStacking, COMP_REGION_ALPHA, drawnClipRight } from '../timelineRows';
 
 type DrawClipMock = (canvas: ClipCanvas, clip: ClipRenderModel, row: ClipRow, stacking?: ClipStacking) => void;

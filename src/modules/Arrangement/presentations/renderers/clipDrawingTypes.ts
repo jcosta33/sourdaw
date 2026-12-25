@@ -3,8 +3,8 @@
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipFade } from './clipAppearance';
-import { type BeatSpan, type RowGround, type TakeNameBox } from './timelineRows';
 import { type ClipInk, type TimelineInk, type TimelinePalette } from './timelinePalette';
+import { type BeatSpan, type RowGround, type TakeNameBox } from './timelineRows';
 
 /** Where a frame's clips are painted, and the model they come from. */
 export type ClipCanvas = {
