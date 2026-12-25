@@ -218,6 +218,7 @@ async fn drain_the_lost_engine(state: &AppState, crumbs: &CrumbsState) -> Draine
         let Some(handle) = slot.take() else {
             return DrainedEngine::NothingToRetire(RetireOutcome::NoEngine);
         };
+        handle.clear_render_recovery_observer();
         handle
     };
 

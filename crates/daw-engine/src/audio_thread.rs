@@ -31,7 +31,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 use triple_buffer::Input;
@@ -325,6 +325,8 @@ impl Drop for CaptureServiceAdoption {
 /// `callbacks_rendered` on every call, and the liveness thread
 /// ([`spawn_render_stall_watch`]) is what turns a stalled counter into
 /// `rendering: false`.
+type RecoveryObserver = Arc<dyn Fn() + Send + Sync>;
+
 #[derive(Clone)]
 pub(crate) struct RenderLiveness {
     /// Advanced by [`DeviceRenderer::render`] on every callback, whatever the
@@ -334,6 +336,51 @@ pub(crate) struct RenderLiveness {
     /// `true`: the stream has just been opened, and only the liveness
     /// thread may clear it once a stall is observed.
     pub rendering: Arc<AtomicBool>,
+    /// Optional control-side hook invoked on a `false -> true` rendering
+    /// transition, outside the mutex.
+    on_recovered: Arc<Mutex<Option<RecoveryObserver>>>,
+}
+
+impl RenderLiveness {
+    pub(crate) fn is_rendering(&self) -> bool {
+        self.rendering.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_rendering(&self, rendering: bool) {
+        let was_rendering = self.rendering.swap(rendering, Ordering::AcqRel);
+        if !was_rendering && rendering {
+            let observer = self
+                .on_recovered
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            if let Some(on_recovered) = observer {
+                on_recovered();
+            }
+        }
+    }
+
+    /// Store `observer` and return the current rendering verdict.
+    ///
+    /// Sharing `on_recovered` with [`Self::set_rendering`] orders a concurrent
+    /// `false -> true` transition either after this store (invoking
+    /// `observer`) or before the `Acquire` load below (returning `true`).
+    pub(crate) fn install_recovery_observer(&self, observer: RecoveryObserver) -> bool {
+        let mut slot = self
+            .on_recovered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = Some(observer);
+        drop(slot);
+        self.rendering.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn clear_recovery_observer(&self) {
+        *self
+            .on_recovered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
 }
 
 /// Build a fresh liveness pair for a stream that is about to start.
@@ -341,6 +388,7 @@ pub(crate) fn new_render_liveness() -> RenderLiveness {
     RenderLiveness {
         callbacks_rendered: Arc::new(AtomicU64::new(0)),
         rendering: Arc::new(AtomicBool::new(true)),
+        on_recovered: Arc::new(Mutex::new(None)),
     }
 }
 
@@ -752,7 +800,7 @@ fn spawn_render_stall_watch(
                             liveness.callbacks_rendered.load(Ordering::Relaxed),
                             policy.stall_after_polls,
                         );
-                        liveness.rendering.store(rendering, Ordering::Relaxed);
+                        liveness.set_rendering(rendering);
                     }
                 }
             }
@@ -5312,7 +5360,68 @@ mod tests {
         drop(handle);
     }
 
-    /// The reason the watchdog left the owner thread. Opening an input device
+    #[test]
+    fn the_liveness_thread_notifies_its_recovery_observer_when_a_stalled_stream_resumes() {
+        let liveness = new_render_liveness();
+        let observed = liveness.clone();
+        let policy = RenderLivenessPolicy {
+            poll: Duration::from_millis(5),
+            stall_after_polls: 2,
+        };
+
+        let handle = spawn_owned_audio_stream_with_timeout(
+            move || Ok::<(), AudioThreadError>(()),
+            no_capture_open,
+            Duration::from_secs(1),
+            liveness,
+            policy,
+        )
+        .expect("owner thread should start");
+
+        assert!(
+            wait_until(Duration::from_secs(1), || !observed.is_rendering()),
+            "the watchdog must clear rendering once the render counter stalls"
+        );
+
+        let (tx, rx) = mpsc::channel();
+        let rendering_at_install = observed.install_recovery_observer(Arc::new(move || {
+            let _ = tx.send(());
+        }));
+        assert!(!rendering_at_install);
+        assert!(rx.try_recv().is_err(), "no notification while stalled");
+
+        observed.callbacks_rendered.fetch_add(1, Ordering::Relaxed);
+        rx.recv_timeout(Duration::from_secs(1))
+            .expect("the watchdog must notify the recovery observer when callbacks resume");
+        assert!(observed.is_rendering());
+        assert!(
+            rx.try_recv().is_err(),
+            "only one notification per false -> true transition"
+        );
+
+        observed.callbacks_rendered.fetch_add(1, Ordering::Relaxed);
+        assert!(
+            rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "advancing while already rendering must not notify again"
+        );
+
+        assert!(
+            wait_until(Duration::from_secs(1), || !observed.is_rendering()),
+            "the watchdog must clear rendering on the second stall"
+        );
+        observed.clear_recovery_observer();
+        observed.callbacks_rendered.fetch_add(1, Ordering::Relaxed);
+        assert!(
+            wait_until(Duration::from_secs(1), || observed.is_rendering()),
+            "the watchdog must restore rendering after the second stall"
+        );
+        assert!(
+            rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "a cleared recovery observer must not be notified"
+        );
+
+        drop(handle);
+    }
     /// is what forces a Bluetooth headset onto its hands-free profile, which
     /// is what kills the output stream — so the render callback is at its
     /// most likely to stop during exactly the call that blocks the owner
@@ -7824,7 +7933,7 @@ mod audio_deadline {
             engine_event_rx,
             capture_event_rx,
             super::new_capture_refusal_slot(),
-            super::new_render_liveness().rendering,
+            super::new_render_liveness(),
             slot,
         )
         .unwrap()
