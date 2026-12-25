@@ -58,11 +58,12 @@ async function failMasterFreeze(page: Page): Promise<string> {
         }
         arrangement.trackStore.set({
             ...state,
-            tracks: state.tracks.map((track) =>
-                track.id === master.id
-                    ? { ...track, freezeState: { status: 'error', errorMessage: 'Disk full' } }
-                    : track
-            ),
+            tracks: state.tracks.map((track) => {
+                if (track.id !== master.id) {
+                    return track;
+                }
+                return { ...track, freezeState: { status: 'error' as const, errorMessage: 'Disk full' } };
+            }),
         });
         return master.id;
     }, HYDRATION_ENTRY);

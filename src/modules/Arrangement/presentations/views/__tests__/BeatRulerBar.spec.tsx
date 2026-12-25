@@ -32,6 +32,7 @@ const snapshots = vi.hoisted(() => ({
         loopEnd: 0,
         timeSignatureNumerator: 4,
         timeSignatureDenominator: 4,
+        playheadPosition: 0,
     },
 }));
 
@@ -94,6 +95,7 @@ describe('BeatRulerBar', () => {
             loopEnd: 0,
             timeSignatureNumerator: 4,
             timeSignatureDenominator: 4,
+            playheadPosition: 0,
         };
     });
 
@@ -377,7 +379,7 @@ describe('BeatRulerBar', () => {
             expect(lines.at(-1)).toEqual([48, 0, 1, 22]);
 
             playheadPositionRef.current = 8;
-            snapshots.transport = { ...snapshots.transport };
+            snapshots.transport = { ...snapshots.transport, playheadPosition: 8 };
             rerender(<BeatRulerBar showsPlayhead />);
 
             expect(lines.at(-1)).toEqual([96, 0, 1, 22]);

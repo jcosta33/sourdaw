@@ -6,14 +6,13 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
-import { useStore } from '#/infra/store/useStore';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { useStore } from '#/infra/store/useStore';
 import { clipSelectionStore, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { normalizeTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, getHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -21,6 +20,7 @@ import {
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
 } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -33,8 +33,6 @@ import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 import { pressOutside, pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
 
-import { ClipDummy } from '../../../../../Arrangement/__tests__/ClipDummy';
-import { TrackDummy } from '../../../../../Arrangement/__tests__/TrackDummy';
 import { ChordTrackLane } from '../ChordTrackLane';
 import { ChordTrackRow } from '../ChordTrackRow';
 
@@ -66,6 +64,31 @@ const noActionHistoryMetadataPort = {
     markReverted: () => ({ status: 'unavailable' as const }),
     clear: () => undefined,
 };
+
+/** One audio track holding one clip, for Delete to take. */
+const trackWithClip = () =>
+    normalizeTrack({
+        id: 'track-1',
+        name: 'Track 1',
+        kind: 'audio',
+        clips: [
+            {
+                id: 'clip-1',
+                trackId: 'track-1',
+                name: 'Test Clip',
+                startBeat: 0,
+                endBeat: 4,
+                type: 'audio',
+                audioBufferId: 'buffer-1',
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                gain: 1,
+                color: '#ff0000',
+                locked: false,
+                muted: false,
+            },
+        ],
+    });
 
 const chord = () => screen.getByRole('button', { name: 'C chord at beat 4' });
 const clipIds = () => trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
@@ -108,7 +131,7 @@ describe('chords pressed by pointer, against the real shortcut listener and acti
         });
         setTrackStoreState({
             ...structuredClone(defaultTrackState),
-            tracks: [TrackDummy.create({ clips: [ClipDummy.create({ id: 'clip-1' })] })],
+            tracks: [trackWithClip()],
             selectedTrackId: 'track-1',
         });
         clipSelectionStore.set({

@@ -779,7 +779,11 @@ describe('TimelineMinimap', () => {
             },
             {
                 name: 'another surface cancels timeline gestures',
-                end: () => [...timelineGestureCancelerRef.current].forEach((cancel) => cancel()),
+                end: () => {
+                    for (const cancel of [...timelineGestureCancelerRef.current]) {
+                        cancel();
+                    }
+                },
             },
         ])('ends its drag when $name, and leaves the view where it is', ({ end }) => {
             const { slider } = renderStrip();

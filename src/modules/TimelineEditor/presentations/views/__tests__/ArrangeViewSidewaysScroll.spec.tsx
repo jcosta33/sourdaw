@@ -5,8 +5,8 @@ import { timelineViewStore } from '#/modules/Arrangement/stores';
 
 import { ArrangeView } from '../ArrangeView';
 import { type ArrangeViewState } from '../ArrangeView/useArrangeViewState';
-import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTimelinePicker } from '../Timeline/ChordTimelinePicker';
+import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 
 const trackListRendered = vi.hoisted(() => vi.fn());
 
@@ -27,13 +27,7 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
 vi.mock('#/modules/SessionLauncher/presentations/views', () => ({ SessionView: () => null }));
 // The column keeps the real picker, so that "Add chord" is followed to the menu it opens.
 vi.mock('../ArrangeView/ArrangeTimelineColumn', () => ({
-    ArrangeTimelineColumn: ({
-        state,
-        chordPicker,
-    }: {
-        state: ArrangeViewState;
-        chordPicker: ChordTrackController;
-    }) => (
+    ArrangeTimelineColumn: ({ state, chordPicker }: { state: ArrangeViewState; chordPicker: ChordTrackController }) => (
         <div data-testid="timeline-column" data-scroll-x={state.scrollX}>
             <ChordTimelinePicker controller={chordPicker} />
         </div>

@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeAppAction } from '#/modules/Command/useCases';
 
+import { ChordTimelinePicker } from '../ChordTimelinePicker';
 import { type ChordTrackViewState } from '../chordTrack/chordTrackModel';
 import { openChordPicker, useChordTrackController } from '../chordTrack/useChordTrackController';
-import { ChordTimelinePicker } from '../ChordTimelinePicker';
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),

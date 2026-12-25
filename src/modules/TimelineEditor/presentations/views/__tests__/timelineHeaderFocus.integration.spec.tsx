@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
+
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -25,8 +26,7 @@ import {
     timelineViewStore,
     trackStore,
 } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { normalizeTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, getHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -34,6 +34,7 @@ import {
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
 } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -47,8 +48,6 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { pressWithMouse } from '#/utils/UI/__tests__/pressWithMouse';
 import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 
-import { ClipDummy } from '../../../../Arrangement/__tests__/ClipDummy';
-import { TrackDummy } from '../../../../Arrangement/__tests__/TrackDummy';
 import { ArrangeTimelineColumn } from '../ArrangeView/ArrangeTimelineColumn';
 import { useArrangeViewLayout } from '../ArrangeView/useArrangeViewLayout';
 import { useArrangeViewState } from '../ArrangeView/useArrangeViewState';
@@ -126,6 +125,31 @@ const flag = named(/^Drop, bar/);
 const chord = named(/^C chord at beat 4/);
 const region = named(/^Adjustment region, beats 8/);
 const regionEdge = () => screen.getByRole('separator', { name: 'Region end' });
+
+/** One audio track holding one clip, for Delete to take. */
+const trackWithClip = () =>
+    normalizeTrack({
+        id: 'track-1',
+        name: 'Track 1',
+        kind: 'audio',
+        clips: [
+            {
+                id: 'clip-1',
+                trackId: 'track-1',
+                name: 'Test Clip',
+                startBeat: 0,
+                endBeat: 4,
+                type: 'audio',
+                audioBufferId: 'buffer-1',
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                gain: 1,
+                color: '#ff0000',
+                locked: false,
+                muted: false,
+            },
+        ],
+    });
 
 const clipIds = () => trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
 const headerContents = () => ({
@@ -208,7 +232,7 @@ describe('the timeline header items against the real shortcut listener and actio
         });
         setTrackStoreState({
             ...structuredClone(defaultTrackState),
-            tracks: [TrackDummy.create({ clips: [ClipDummy.create({ id: 'clip-1' })] })],
+            tracks: [trackWithClip()],
             selectedTrackId: 'track-1',
         });
         clipSelectionStore.set({
@@ -295,7 +319,11 @@ describe('the timeline header items against the real shortcut listener and actio
             pressWithMouse(target(), { button: 1, clientX: 90 });
         });
 
-        await expectTransportAndClips(toggled);
+        await pressKey(' ');
+        await expect.poll(() => toggled.mock.calls.length).toBe(1);
+        await pressKey('Delete');
+        await expect.poll(clipIds).toEqual([]);
+        expect(headerContents()).toEqual(AS_SEEDED);
     });
 
     it.each([

@@ -945,9 +945,8 @@ describe('ArrangeView', () => {
 
             render(<ArrangeView />);
 
-            const strip = showMinimap
-                ? screen.getByTestId('timeline-minimap')
-                : screen.getByTestId('timeline-horizontal-scrollbar');
+            const present = showMinimap ? 'timeline-minimap' : 'timeline-horizontal-scrollbar';
+            const strip = screen.getByTestId(present);
             const absent = showMinimap ? 'timeline-horizontal-scrollbar' : 'timeline-minimap';
             expect(screen.queryByTestId(absent)).not.toBeInTheDocument();
             const follows = Node.DOCUMENT_POSITION_FOLLOWING;

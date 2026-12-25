@@ -11,7 +11,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { clipSelectionStore, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -22,6 +21,7 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,

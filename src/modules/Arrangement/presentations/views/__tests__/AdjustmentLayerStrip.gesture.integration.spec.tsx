@@ -11,7 +11,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { adjustmentLayerStore } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus } from '#/modules/Arrangement/useCases';
-import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -21,6 +20,7 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,

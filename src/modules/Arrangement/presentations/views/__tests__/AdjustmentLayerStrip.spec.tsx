@@ -2,9 +2,8 @@ import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { playheadPositionRef } from '#/modules/Transport/stores';
-
-import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 import { SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
+import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 
 import { adjustmentLayerStore, EFFECT_PRESETS, type AdjustmentEffectType } from '../../../stores/adjustmentLayer';
 import {
@@ -522,7 +521,7 @@ describe('AdjustmentLayerStrip', () => {
         const fullBand = () => {
             const band = screen.getByRole('row').querySelector('[data-full-range]');
             if (!(band instanceof HTMLElement)) {
-                throw new Error('Missing full-range band');
+                throw new TypeError('Missing full-range band');
             }
             return band;
         };
@@ -668,9 +667,7 @@ describe('AdjustmentLayerStrip', () => {
             vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 20));
         });
 
-        const expectHoverToReveal = (label: string) => {
-            expect(key(label)).toHaveClass(...HOVER_REVEAL, ...ROW_FOCUS_REVEAL, ...KEY_FOCUS_REVEAL);
-        };
+        const EVERY_REVEAL = [...HOVER_REVEAL, ...ROW_FOCUS_REVEAL, ...KEY_FOCUS_REVEAL];
         const expectAFocusedKeyToRevealAlone = (label: string) => {
             expect(key(label)).toHaveClass('pointer-events-none', ...KEY_FOCUS_REVEAL);
             for (const reveal of [...HOVER_REVEAL, ...ROW_FOCUS_REVEAL]) {
@@ -686,7 +683,9 @@ describe('AdjustmentLayerStrip', () => {
             mocks.layers = [layerSpanning(...regions)];
             renderStrip();
 
-            KEYS.forEach(expectHoverToReveal);
+            for (const label of KEYS) {
+                expect(key(label)).toHaveClass(...EVERY_REVEAL);
+            }
         });
 
         it.each([
@@ -710,10 +709,14 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.mouseDown(screen.getByRole('separator', { name: 'Region end' }), { button: 0, clientX: 160 });
             fireEvent.mouseMove(window, { clientX: 460 });
-            KEYS.forEach(expectAFocusedKeyToRevealAlone);
+            for (const label of KEYS) {
+                expectAFocusedKeyToRevealAlone(label);
+            }
 
             fireEvent.mouseMove(window, { clientX: 200 });
-            KEYS.forEach(expectHoverToReveal);
+            for (const label of KEYS) {
+                expect(key(label)).toHaveClass(...EVERY_REVEAL);
+            }
             fireEvent.mouseUp(window);
         });
 
@@ -746,9 +749,10 @@ describe('AdjustmentLayerStrip', () => {
             { chord: 'ContextMenu', init: { key: 'ContextMenu' } },
         ])('opens the menu by $chord no further left than the row', ({ init }) => {
             vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-                return this.getAttribute('aria-label')?.startsWith('Adjustment region')
-                    ? new DOMRect(-600, 0, 900, 18)
-                    : new DOMRect(ROW_LEFT, 0, 500, 20);
+                if (this.getAttribute('aria-label')?.startsWith('Adjustment region')) {
+                    return new DOMRect(-600, 0, 900, 18);
+                }
+                return new DOMRect(ROW_LEFT, 0, 500, 20);
             });
             mocks.layers = [layerWithRegion()];
             renderStrip();

@@ -912,16 +912,15 @@ async function failFreeze(app: FrameLocator, trackName: string, failed: boolean)
             const state = arrangement.trackStore.value!;
             arrangement.trackStore.set({
                 ...state,
-                tracks: state.tracks.map((track) =>
-                    track.name === name
-                        ? {
-                              ...track,
-                              freezeState: hasFailed
-                                  ? { status: 'error' as const, errorMessage: 'Disk full' }
-                                  : { status: 'unfrozen' as const },
-                          }
-                        : track
-                ),
+                tracks: state.tracks.map((track) => {
+                    if (track.name !== name) {
+                        return track;
+                    }
+                    if (hasFailed) {
+                        return { ...track, freezeState: { status: 'error' as const, errorMessage: 'Disk full' } };
+                    }
+                    return { ...track, freezeState: { status: 'unfrozen' as const } };
+                }),
             });
         },
         { entry: HYDRATION_ENTRY, name: trackName, hasFailed: failed }

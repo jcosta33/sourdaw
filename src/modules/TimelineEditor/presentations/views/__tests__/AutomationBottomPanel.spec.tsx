@@ -60,6 +60,11 @@ vi.mock('#/components/daw/DawPanelSurface', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
+    // The layout module reads the row heights from this barrel; the panel draws none of them.
+    BEAT_RULER_HEIGHT: 22,
+    TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
+    getAdjustmentLayerStripHeight: () => 0,
+    getArrangementBarHeight: () => 0,
     BeatRulerBar: ({ showsPlayhead = false }: { showsPlayhead?: boolean }) => (
         <div data-testid="beat-ruler" data-shows-playhead={showsPlayhead}>
             Beat Ruler

@@ -177,7 +177,9 @@ describe('TrackListView keys inside a row, with the shortcut layer listening', (
             press(button, key);
 
             expectPressed();
-            expectNoTransportOrClipView();
+            expect(setWorkspaceMode).not.toHaveBeenCalled();
+            expect(stopPlayback).not.toHaveBeenCalled();
+            expect(executeUserAppAction).not.toHaveBeenCalledWith({ type: 'togglePlayback' });
         });
     });
 

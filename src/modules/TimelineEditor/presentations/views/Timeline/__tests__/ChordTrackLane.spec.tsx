@@ -1,5 +1,6 @@
-import { act, render as renderBare, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { type ReactElement } from 'react';
+
+import { act, render as renderBare, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -285,7 +286,7 @@ describe('ChordTrackLane', () => {
         renderChordLane();
 
         const items = Array.from(openEmptySpotMenu().querySelectorAll('[role^="menuitem"]'), (item) =>
-            item.textContent?.trim()
+            item.textContent.trim()
         );
 
         expect(items).toEqual([
@@ -884,9 +885,14 @@ describe('ChordTrackLane', () => {
         /** The closing menu gives its focus back on a later task, which must not win. */
         const openPicker = async (): Promise<HTMLElement> => {
             renderChordLane();
-            chooseOption('menuitem', 'Add chord');
+            openOptions();
+            const menuGivesFocusBack = new Promise((resolve) => {
+                // The menu's focus scope says so itself, on the menu that is closing.
+                screen.getByRole('menu').addEventListener('focusScope.autoFocusOnUnmount', resolve, { once: true });
+            });
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
             await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 0));
+                await menuGivesFocusBack;
             });
             return screen.getByRole('button', { name: 'C' });
         };

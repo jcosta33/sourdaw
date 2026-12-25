@@ -1,5 +1,6 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
 import { type ReactElement, useRef } from 'react';
+
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { executeAppActionBatch } from '#/modules/Command/useCases';

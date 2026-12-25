@@ -5,14 +5,13 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
-import { useStore } from '#/infra/store/useStore';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { useStore } from '#/infra/store/useStore';
 import { clipSelectionStore, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -23,6 +22,7 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -574,12 +574,12 @@ describe('section bar against the real shortcut listener and action path', () =>
                 fireEvent.contextMenu(field, { clientX: 200, clientY: 10 });
             });
             act(() => pressOutside());
-            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         } else {
             await act(async () => {
                 field.blur();
             });
         }
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
         expect(document.body).toHaveFocus();
         const before = markerStore.value!;
         act(() => {
