@@ -45,19 +45,30 @@ type DawTabStripProps<TId extends string> = {
     size?: DawTabStripSize;
     /** Tabs share the strip's width but never shrink below their label; otherwise each keeps its natural width. */
     equalWidth?: boolean;
+    /** `main` presses the chosen tab into the sheet; `nested` gives tabs inside a tab a flat chosen fill. */
+    placement?: DawTabStripPlacement;
 };
 
 type DawTabStripSize = 'regular' | 'browser';
+
+type DawTabStripPlacement = 'main' | 'nested';
 
 const tabHeightClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'h-[26px]' : 'h-[25px]');
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
 
-// The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
-// flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
-// Forced colours draw the selected tab's Highlight foot over it.
-const tabStateClassName = (selected: boolean): string =>
-    selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
+// The mockup's `.dt`: a main tab's selected one is pressed into the sheet and its label is bright. The others
+// sit flat on the sheet with a dimmer label. A nested tab's selected one lies flat on a quiet fill instead.
+// Neither state changes the tab's size, so the label stays put. Forced colours draw the selected tab's
+// Highlight foot over it.
+const tabStateClassName = (selected: boolean, placement: DawTabStripPlacement): string => {
+    if (placement === 'main') {
+        return selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
+    }
+    return selected
+        ? 'bg-choice-fill daw-forced-on text-choice'
+        : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice';
+};
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
 const ARROW_WIDTH_PX = 24;
@@ -269,6 +280,30 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
     );
 };
 
+const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTMLElement, fadePx: number): void => {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+    }
+    const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const currentIndex = tabs.indexOf(event.currentTarget);
+    if (currentIndex === -1) {
+        return;
+    }
+    const nextIndex = targetIndexForKey(event.key, currentIndex, tabs.length);
+    if (nextIndex === undefined) {
+        return;
+    }
+    event.preventDefault();
+    // The global shortcut layer would otherwise read Home and End as playhead seeks.
+    event.stopPropagation();
+    const nextTab = tabs[nextIndex];
+    nextTab?.focus();
+    // Native focus() does not scroll a tab that sits under the arrow, so the strip reveals it here.
+    if (nextTab) {
+        revealTab(scroller, nextTab, fadePx);
+    }
+};
+
 // WAI-ARIA Tabs pattern with manual activation: arrows, Home and End move focus only, and Enter or
 // Space (the button's own click) selects. Selecting a dock or sidebar tab mounts a heavy panel and
 // can resize the dock, so arrowing across the strip must not switch panels on every keystroke.
@@ -284,6 +319,7 @@ export const DawTabStrip = <TId extends string>({
     tabClassName,
     size = 'regular',
     equalWidth = false,
+    placement = 'main',
 }: DawTabStripProps<TId>): ReactElement => {
     const scrollRef = useRef<HTMLDivElement>(null);
     const tabStopId = items.some((item) => item.id === activeId) ? activeId : items[0]?.id;
@@ -295,22 +331,10 @@ export const DawTabStrip = <TId extends string>({
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
         const scroller = scrollRef.current;
-        if (event.altKey || event.ctrlKey || event.metaKey || !scroller) {
+        if (!scroller) {
             return;
         }
-        const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]'));
-        const currentIndex = tabs.indexOf(event.currentTarget);
-        if (currentIndex === -1) {
-            return;
-        }
-        const nextIndex = targetIndexForKey(event.key, currentIndex, tabs.length);
-        if (nextIndex === undefined) {
-            return;
-        }
-        event.preventDefault();
-        // The global shortcut layer would otherwise read Home and End as playhead seeks.
-        event.stopPropagation();
-        tabs[nextIndex]?.focus();
+        moveFocusForKey(event, scroller, fadePx);
     };
 
     return (
@@ -343,12 +367,12 @@ export const DawTabStrip = <TId extends string>({
                                 size="bare"
                                 className={cn(
                                     // The tab is 25px or 26px tall, but its hit area still reaches 28px or 29px: the invisible `before` fills the 1.5px on each side.
-                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
+                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
                                     tabHeightClassName(size),
                                     tabWidthClassName(equalWidth),
                                     tabClassName,
                                     item.className,
-                                    tabStateClassName(selected),
+                                    tabStateClassName(selected, placement),
                                     selected ? item.activeClassName : undefined
                                 )}
                                 onClick={() => onChange(item.id)}

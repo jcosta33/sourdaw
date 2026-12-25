@@ -9,7 +9,7 @@ import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
+import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -46,6 +46,7 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCases';
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type ExportAudioSource } from '../../models/ExportAudioSource';
 import {
@@ -1039,14 +1040,14 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
-                        className="h-2 w-full overflow-hidden rounded-full daw-recess"
+                        className={`h-2 w-full overflow-hidden rounded-full daw-recess p-px ${FORCED_EDGE_CLASS_NAME}`}
                         role="progressbar"
                         aria-valuenow={Math.round(progress)}
                         aria-valuemin={0}
                         aria-valuemax={100}
                     >
                         <div
-                            className={`h-full rounded-full transition-all duration-300 ease-out ${
+                            className={`h-full rounded-full transition-colors duration-300 forced-colors:bg-[Highlight] ${
                                 progress === 100 ? 'bg-state-success' : 'bg-lit'
                             }`}
                             style={{ width: `${progress}%` }}
@@ -1104,12 +1105,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         if (progress === 100) {
             return (
-                <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleClose}
-                    className="text-green-400 hover:bg-green-950/30 hover:text-green-300"
-                >
+                <Button variant="outline" size="sm" onClick={handleClose}>
                     <CheckCircle2 className="mr-1 size-3.5" />
                     Close
                 </Button>
@@ -1650,11 +1646,14 @@ type RangeRadioProps = {
 
 const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadioProps): ReactElement => {
     const active = activeValue === value;
+    const rowClassName = active
+        ? PICK_ONE_ROW_CLASS_NAMES.selected
+        : `daw-flush ${PICK_ONE_ROW_CLASS_NAMES.idle} ${CHOICE_HOVER_CLASS_NAME}`;
     return (
         <label
-            className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-compact transition-all ${
-                active ? 'daw-recess text-choice' : 'daw-flush text-choice-idle hover:text-foreground'
-            } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+            className={`flex cursor-pointer items-center gap-2 rounded-md px-[9px] py-[7px] text-compact transition-all ${FORCED_EDGE_CLASS_NAME} ${rowClassName} ${
+                disabled ? 'cursor-not-allowed opacity-40' : ''
+            }`}
         >
             <input
                 type="radio"

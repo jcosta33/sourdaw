@@ -162,7 +162,7 @@ async function readFormatGeometry(dialog: Locator, formats: readonly Format[]): 
             height: rectangle.height,
         });
         const toTextGeometry = (child: HTMLElement): TileTextGeometry => ({
-            text: child.textContent ?? '',
+            text: child.textContent,
             rectangle: toRectangle(child.getBoundingClientRect()),
             scrollWidth: child.scrollWidth,
             clientWidth: child.clientWidth,
@@ -243,6 +243,7 @@ for (const theme of THEMES) {
             const readFormatContrast = async (format: Format, selected: boolean): Promise<void> => {
                 const tile = dialog.getByTestId(`export-format-${format.id}`);
                 await expect(tile).toHaveAttribute('aria-checked', String(selected));
+                await expect(tile.locator('*:not(:has(*))')).toHaveCount(2);
                 const label = tile.getByText(format.label, { exact: true });
                 const description = tile.getByText(format.description, { exact: true });
                 await expect(label).toHaveCount(1);
@@ -306,6 +307,16 @@ for (const theme of THEMES) {
                     'a narrow viewport narrows the export dialog below its desktop width'
                 ).toBeLessThan(480);
             }
+
+            // Read every format tile on the page, so an extra or renamed tile fails rather than being skipped.
+            const renderedTileIds = await dialog
+                .page()
+                .evaluate(() =>
+                    Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
+                        (tile) => tile.dataset.testid ?? ''
+                    )
+                );
+            expect(renderedTileIds).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
 
             const tiles = await readFormatGeometry(dialog, FORMATS);
             expect(tiles.map((tile) => tile.id)).toEqual(FORMATS.map((format) => `export-format-${format.id}`));

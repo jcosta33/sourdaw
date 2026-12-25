@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type ValueFieldProps = {
     value: number;
@@ -425,7 +426,8 @@ export const ValueField = ({
                     // pointercancel, zero `onChange`. `RotaryKnob` already carries
                     // it. `select-none` only stops text selection; it does not
                     // surrender the gesture.
-                    'daw-recess flex items-center justify-center rounded-sm px-1.5 py-0.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    FORCED_EDGE_CLASS_NAME,
+                    'daw-recess flex items-center justify-center rounded-sm px-[7px] py-[3px] font-mono tabular-nums select-none touch-none outline-none focus-visible:ring-1 focus-visible:ring-ring',
                     'transition-[color,box-shadow,border-color] duration-fast',
                     'cursor-ns-resize',
                     isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',

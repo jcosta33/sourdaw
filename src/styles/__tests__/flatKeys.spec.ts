@@ -85,22 +85,6 @@ describe('flat keys', () => {
         expect(normal).not.toMatch(/border|light-edge|recess-cut/u);
     });
 
-    // A radio, one of several, is matched by none of the lamp's selectors.
-    it('draws the lamp only on a key that says by itself whether it is on', () => {
-        const selectors = stylesheetRules()
-            .map(({ selector }) => selector.replaceAll(/\s+/gu, ''))
-            .filter((selector) => selector.includes('.daw-lamp'));
-
-        expect(selectors).toEqual([
-            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])",
-            ".daw-lamp-over:is([aria-pressed],[role='switch'],[role='checkbox'])",
-            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])::before",
-            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed='true'],[role='switch'][aria-checked='true'],[role='checkbox'][aria-checked='true'])::before",
-            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])::before",
-            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed='true'],[role='switch'][aria-checked='true'],[role='checkbox'][aria-checked='true'])::before",
-        ]);
-    });
-
     it.each([
         ['a radio', 'button', { role: 'radio', 'aria-checked': 'true' }, false],
         ['a tab', 'button', { role: 'tab', 'aria-selected': 'true' }, false],

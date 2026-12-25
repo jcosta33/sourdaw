@@ -195,9 +195,9 @@ export const NotificationToast = (): ReactElement | null => {
     // The sheet is solid for every level; the level only tints its edge.
     let levelEdge = '';
     if (current?.level === 'error') {
-        levelEdge = 'border-[var(--color-state-danger)]/40';
+        levelEdge = 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-danger)]/40';
     } else if (current?.level === 'warning') {
-        levelEdge = 'border-[var(--color-state-warning)]/40';
+        levelEdge = 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-warning)]/40';
     }
 
     return (

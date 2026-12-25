@@ -17,7 +17,7 @@ describe('TimelineHScrollbar', () => {
 
         const thumb = screen.getByRole('scrollbar', { name: 'Scroll timeline horizontally' });
 
-        expect(thumb).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
-        expect(thumb.className).not.toContain('ring-border-focus');
+        expect(thumb).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-border-focus');
+        expect(thumb.className).not.toContain('ring-border-focus/');
     });
 });

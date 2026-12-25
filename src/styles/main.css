@@ -213,11 +213,14 @@
 }
 
 @utility daw-floating-surface {
+    /* The metal gradient paints the padding box only. The solid sheet colour is the last layer, and the
+       last clip applies to the colour, so it paints under the border too. The see-through hairline then
+       sits on that solid colour, so what lies behind the sheet never shows through the edge. */
     background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
-    /* Transparent, so the sheet keeps its size and its colour classes still recolour the same edges. */
-    border: 1px solid transparent;
-    border-top-color: transparent;
-    box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu));
+    background-clip: padding-box, border-box;
+    border: 1px solid var(--color-edge-sheet);
+    border-top-color: var(--color-edge-sheet);
+    box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
 @utility daw-seam {
@@ -307,6 +310,26 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* A select's own arrow: a small solid triangle pointing down, two 4px gradient halves side by side. The
+   halves sit at --select-chevron-inset from the right edge (10px by default, 6px on micro), and the
+   component keeps the lane free. Forced colours keep the browser's arrow, which they can draw. */
+@utility daw-select-chevron {
+    appearance: none;
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
+        linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);
+    background-repeat: no-repeat;
+    background-size: 4px 4px;
+    background-position:
+        right calc(var(--select-chevron-inset, 10px) + 4px) center,
+        right var(--select-chevron-inset, 10px) center;
+
+    @media (forced-colors: active) {
+        appearance: auto;
+        background-image: none;
+    }
 }
 
 /* The seam of a face level with its sheet, over whatever fill it has. */
@@ -681,6 +704,9 @@
     .track-row-ground {
         /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
         --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+        /* The shared focus colour is too dim on a selected row's wash; utilities and the outline read these. */
+        --color-border-focus: var(--color-track-focus);
+        --color-ring: var(--color-track-focus);
 
         background: var(--color-surface-panel);
         border-bottom: 1px solid var(--color-recess-cut);
@@ -1612,7 +1638,7 @@
 /* ── Global scrollbar styling ───────────────────────────────────────────── */
 * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-muted-foreground) var(--color-background);
+    scrollbar-color: var(--color-scrollbar-thumb) transparent;
 }
 
 @media (prefers-contrast: more) {

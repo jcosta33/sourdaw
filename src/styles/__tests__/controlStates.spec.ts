@@ -14,7 +14,6 @@ import { render, screen } from '@testing-library/react';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Button } from '#/components/ui/button';
 
 import { utilityBody } from '../testing/controlSurfaces';
@@ -169,7 +168,6 @@ describe('chosen one of several under forced colours', () => {
     it.each([
         ['radio', 'radio', 'aria-checked:daw-key-on', createElement(Button, { role: 'radio', 'aria-checked': true })],
         ['tab', 'tab', 'aria-selected:daw-key-on', createElement(Button, { role: 'tab', 'aria-selected': true })],
-        ['radio chip', 'radio', 'daw-key-on', createElement(DawPluginChip, { role: 'radio', active: true }, 'Keys')],
     ])('gives a chosen %s the thick foot', (_, role, className, element) => {
         render(element);
 

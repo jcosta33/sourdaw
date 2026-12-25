@@ -33,7 +33,7 @@ const prefixesWithoutMerging = [
     'lamp',
 ];
 
-// Exact custom-property names that no utility reads, so no class of theirs can compete.
+// Exact custom-property names, not a prefix: each is read as a plain var() and Tailwind builds no utility from it.
 const tokensWithoutMerging = [
     '--inset-tint-top',
     '--inset-tint-bottom',
