@@ -385,6 +385,52 @@ describe('the Gluten preset list', () => {
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     });
 
+    // This environment does not tell a keyboard's focus from a pointer's, so each case answers `:focus-visible`
+    // for its row. The focus trap asks for no scroll when it wraps round, which is what the cases ask for too.
+    async function focusLaidOutRow(visible: boolean, top: number, scrolledTo: number): Promise<HTMLElement> {
+        const list = renderOpenList();
+        // The reveal of the current preset on opening is over before the layout stands in.
+        await nextFrame();
+        const presetRow = row(list, /Tight Bus/);
+        const scroller = scrollerOf(presetRow);
+        layOutRow(scroller, presetRow, top);
+        scroller.scrollTop = scrolledTo;
+        const matches = presetRow.matches.bind(presetRow);
+        vi.spyOn(presetRow, 'matches').mockImplementation((selectors: string) =>
+            selectors === ':focus-visible' ? visible : matches(selectors)
+        );
+
+        act(() => presetRow.focus({ preventScroll: true }));
+
+        return scroller;
+    }
+
+    it.each([
+        ['below', 200, 0, 124],
+        ['above', 40, 200, 40],
+    ])(
+        'scrolls to a row %s the visible part when the keyboard reaches it, and keeps its tooltip',
+        async (_side, top, scrolledTo, expected) => {
+            const scroller = await focusLaidOutRow(true, top, scrolledTo);
+
+            expect(scroller.scrollTop).toBe(expected);
+            fireEvent.scroll(scroller);
+            expect(screen.getByRole('tooltip')).toHaveTextContent('VCA · 4.0:1 · −20.0 dB');
+        }
+    );
+
+    it('leaves the list where it is when the keyboard reaches a row already in view', async () => {
+        const scroller = await focusLaidOutRow(true, 40, 10);
+
+        expect(scroller.scrollTop).toBe(10);
+    });
+
+    it('leaves the list where it is when a pointer press focuses a row out of view', async () => {
+        const scroller = await focusLaidOutRow(false, 200, 0);
+
+        expect(scroller.scrollTop).toBe(0);
+    });
+
     it('closes the list on one Escape from a row showing its tooltip, and returns to the Presets key', async () => {
         const list = renderOpenList();
         const presetRow = row(list, /Tight Bus/);

@@ -16,27 +16,30 @@ import { describePreset } from '../helpers/formatGlutenValue';
 const CATEGORIES = ['all', ...GLUTEN_PRESET_GROUPS.map((group) => group.category)];
 
 /**
- * Scrolls the list, and nothing around it, to the current preset. It waits a frame because the popover has no
- * height limit until it has been placed, and it measures in layout pixels, which the opening zoom leaves alone.
+ * Scrolls the list, and nothing around it, by the least that shows the whole row. It measures in layout pixels,
+ * which the popover's opening zoom leaves alone.
  */
+function scrollRowIntoList(row: HTMLElement): void {
+    const list = row.closest<HTMLElement>('[data-preset-list]');
+    if (!list) {
+        return;
+    }
+    const rowBottom = row.offsetTop + row.offsetHeight;
+    if (row.offsetTop < list.scrollTop) {
+        list.scrollTop = row.offsetTop;
+        return;
+    }
+    if (rowBottom > list.scrollTop + list.clientHeight) {
+        list.scrollTop = rowBottom - list.clientHeight;
+    }
+}
+
+/** Shows the current preset's row. It waits a frame: the popover has no height limit until it has been placed. */
 function revealCurrentPreset(row: HTMLButtonElement | null): void {
     if (!row) {
         return;
     }
-    requestAnimationFrame(() => {
-        const list = row.closest<HTMLElement>('[data-preset-list]');
-        if (!list) {
-            return;
-        }
-        const rowBottom = row.offsetTop + row.offsetHeight;
-        if (row.offsetTop < list.scrollTop) {
-            list.scrollTop = row.offsetTop;
-            return;
-        }
-        if (rowBottom > list.scrollTop + list.clientHeight) {
-            list.scrollTop = rowBottom - list.clientHeight;
-        }
-    });
+    requestAnimationFrame(() => scrollRowIntoList(row));
 }
 
 /** The groups the category and search leave, without the ones left empty. */
@@ -119,7 +122,14 @@ const PresetRow = ({ deviceId, preset, current, onClose }: PresetRowProps): Reac
             <TooltipTrigger
                 asChild
                 // Each way of closing it on purpose ends the hold first: here, on Escape and on a press.
-                onFocus={focusScrollHold.start}
+                onFocus={(event) => {
+                    focusScrollHold.start();
+                    // The popover's focus trap wraps round without scrolling. A pointer press must not scroll: the
+                    // row would move before the click lands.
+                    if (event.currentTarget.matches(':focus-visible')) {
+                        scrollRowIntoList(event.currentTarget);
+                    }
+                }}
                 onBlur={focusScrollHold.release}
                 onPointerDown={focusScrollHold.release}
                 onClick={focusScrollHold.release}
