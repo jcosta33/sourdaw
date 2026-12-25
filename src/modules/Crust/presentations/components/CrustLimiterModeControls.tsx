@@ -95,6 +95,7 @@ export const CrustLimiterModeControls = ({
                         {ALGORITHMS.map((a) => (
                             <DawPluginChip
                                 key={a.id}
+                                choice
                                 active={patch.algorithm === a.id}
                                 tone="steel"
                                 size="sm"

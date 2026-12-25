@@ -3277,9 +3277,10 @@ describe('compileArbitraryCommandList', () => {
         const result = compileArbitraryCommandList({
             context: {
                 ...context,
-                vcaGroups: [
-                    { id: 'vca-a', name: 'VCA A', gain: 1, muted: false, trackIds: [] },
-                    { id: 'vca-b', name: 'VCA B', gain: 1, muted: false, trackIds: [] },
+                tracks: [
+                    ...context.tracks,
+                    { ...context.tracks[0]!, id: 'vca-a', name: 'VCA A', kind: 'vca', clips: [], clipCount: 0 },
+                    { ...context.tracks[0]!, id: 'vca-b', name: 'VCA B', kind: 'vca', clips: [], clipCount: 0 },
                 ],
             },
             revision: 'revision-1',
@@ -3293,14 +3294,14 @@ describe('compileArbitraryCommandList', () => {
                             items: [
                                 {
                                     id: 'assign-kick-to-a',
-                                    name: 'assignToVca',
-                                    arguments: { vcaGroupId: 'vca-a' },
+                                    name: 'setTrackVca',
+                                    arguments: { vcaTrackId: 'vca-a' },
                                     selector,
                                 },
                                 {
                                     id: 'assign-kick-to-b',
-                                    name: 'assignToVca',
-                                    arguments: { vcaGroupId: 'vca-b' },
+                                    name: 'setTrackVca',
+                                    arguments: { vcaTrackId: 'vca-b' },
                                     selector,
                                     dependsOn: ['assign-kick-to-a'],
                                 },
@@ -3313,7 +3314,7 @@ describe('compileArbitraryCommandList', () => {
 
         expect(result).toEqual({
             status: 'rejected',
-            reason: 'Structured command writes for assignToVca on track-kick are not safely composable.',
+            reason: 'Structured command writes for setTrackVca on track-kick are not safely composable.',
         });
     });
 

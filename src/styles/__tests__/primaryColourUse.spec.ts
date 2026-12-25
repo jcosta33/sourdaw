@@ -3,12 +3,11 @@ import { join, relative, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { primaryUse } from '../testing/primaryUse';
+import { colourUtilities, primaryUse } from '../testing/primaryUse';
 
 // Brass is the fill of the primary action. Anything that is on or selected uses `lit`, and a hover
 // or a secondary action uses the text colours.
 const filesAllowedToUsePrimary = [
-    'components/daw/LatchButton.tsx',
     'components/ui/button.tsx',
     'modules/GrandBoule/presentations/components/GrandBouleControls.tsx',
     'modules/Grinder/presentations/views/GrinderPanel.tsx',
@@ -24,9 +23,31 @@ const sourceRoot = resolve(process.cwd(), 'src');
 // Classes and canvas colours live in presentation code, so the other TypeScript files are not read.
 const presentationSource = /\.(?:tsx|css)$|(?:^|\/)(?:presentations|components|styles)\/.*\.ts$/u;
 
-// Specs and the helpers that read styles for them name these utilities and draw nothing.
+// Specs and these two helpers, which read styles for them, name these utilities and draw nothing.
+const styleReaders = ['styles/testing/controlSurfaces.ts', 'styles/testing/primaryUse.ts'];
+
 function isTestCode(path: string): boolean {
-    return path.split('/').includes('__tests__') || path.startsWith('styles/testing/');
+    return path.split('/').includes('__tests__') || styleReaders.includes(path);
+}
+
+// The two class strings of the brass latch key. Its other sizes and variants are held to the rule.
+const allowedStrings = new Map([
+    [
+        'components/daw/LatchButton.tsx',
+        [
+            "'bg-primary daw-brass hover:daw-brass-hover active:daw-brass-pressed data-[active=true]:daw-brass-pressed'",
+            "'text-primary-foreground'",
+        ],
+    ],
+]);
+
+/** The file's text without the strings it is allowed, each taken out once. */
+function heldSource(path: string): string {
+    let source = readFileSync(join(sourceRoot, path), 'utf8');
+    for (const allowed of allowedStrings.get(path) ?? []) {
+        source = source.replace(allowed, "''");
+    }
+    return source;
 }
 
 function listPresentationSources(): string[] {
@@ -73,20 +94,21 @@ describe('primary colour use', () => {
         expect(primaryUse.test(text)).toBe(false);
     });
 
-    it('lets only the brass utilities use primary in main.css', () => {
-        let others = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
+    // The brass utilities paint with the brass colours, so only their own names read as primary.
+    it('lets nothing in main.css use primary', () => {
+        let rules = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
         for (const utility of brassUtilities) {
-            const brass = new RegExp(`@utility ${utility} \\{[\\s\\S]*?\\n\\}`, 'u').exec(others)?.[0] ?? '';
-            expect(brass).toMatch(primaryUse);
-            others = others.replace(brass, '');
+            const header = `@utility ${utility} {`;
+            expect(rules).toContain(header);
+            rules = rules.replace(header, '{');
         }
 
-        expect(others).not.toMatch(primaryUse);
+        expect(rules).not.toMatch(primaryUse);
     });
 
     // The copper is the brass key's: a part that wants it uses the key, not its colours.
     it('lets only main.css read the brass colours', () => {
-        const brassColour = /--color-brass-|(?:bg|text|border|from|via|to|fill|stroke|ring|shadow|outline)-brass-/u;
+        const brassColour = new RegExp(`--color-brass-|(?<![\\w-])(?:${colourUtilities})-brass-`, 'u');
         const readers = listPresentationSources()
             .filter((path) => path !== 'styles/tokens.css')
             .filter((path) => brassColour.test(readFileSync(join(sourceRoot, path), 'utf8')));
@@ -95,9 +117,7 @@ describe('primary colour use', () => {
     }, 60_000);
 
     it('keeps primary to the button and the listed skip links and error screen', () => {
-        const filesUsingPrimary = listPresentationSources().filter((path) =>
-            primaryUse.test(readFileSync(join(sourceRoot, path), 'utf8'))
-        );
+        const filesUsingPrimary = listPresentationSources().filter((path) => primaryUse.test(heldSource(path)));
 
         expect(filesUsingPrimary.sort()).toEqual(filesAllowedToUsePrimary);
         // A first read of these files on a loaded machine has taken longer than the default limit.

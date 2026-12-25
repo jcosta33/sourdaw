@@ -46,10 +46,16 @@ export async function openLoopStationWithStereoInput(
     await page.locator('#bottom-dock-tab-loopStation').click();
     const region = page.getByRole('region', { name: 'Loop station' });
     if (!options?.markers) {
-        await region.getByRole('button', { name: 'Disable sync to transport' }).click();
+        const sync = region.getByRole('button', { name: 'Sync to transport', exact: true });
+        await expect(sync).toHaveAttribute('aria-pressed', 'true');
+        await sync.click();
+        await expect(sync).toHaveAttribute('aria-pressed', 'false');
         await expect(region.getByText('Free', { exact: true })).toBeVisible();
     }
-    await region.getByRole('button', { name: 'Arm loop station' }).click();
+    const arm = region.getByRole('button', { name: 'Arm loop station', exact: true });
+    await expect(arm).toHaveAttribute('aria-pressed', 'false');
+    await arm.click();
+    await expect(arm).toHaveAttribute('aria-pressed', 'true');
 
     await page.evaluate(
         async ({ latency, markers }) => {

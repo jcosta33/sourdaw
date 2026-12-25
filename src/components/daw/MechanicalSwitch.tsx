@@ -60,7 +60,7 @@ export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: Mech
                 <div
                     className={cn(
                         // The cap's line lies across the way it slides.
-                        'daw-cap absolute inset-x-0.5 rounded-micro [--cap-line-turn:180deg]',
+                        'daw-cap daw-cap-line-lying absolute inset-x-0.5 rounded-micro',
                         'transition-transform duration-100 motion-reduce:transition-none',
                         // Forced colours drop the gradients, so the line is drawn again as a fill.
                         'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-1/2 forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
