@@ -653,14 +653,17 @@ describe('track and master level list grounding', () => {
     it('refuses master continuation on non-fader actions (setMetronomeVolume, setClipGain) and after a send clause', () => {
         const metronomePercent = directBridge('set metronome volume to 75% and the master to 60%', [
             { name: 'setMetronomeVolume', arguments: { volume: 0.6 } },
+            { name: 'setMasterGain', arguments: { gain: 0.6 } },
         ]);
         expect(metronomePercent.actions).toEqual([]);
         expect(metronomePercent.rejections).toEqual([
             { index: 0, name: 'setMetronomeVolume', reason: 'Provider value volume does not match the user request' },
+            { index: 1, name: 'setMasterGain', reason: UNGROUNDED },
         ]);
 
         const metronomeDb = directBridge('set metronome volume to -6 dB and the master to -3 dB', [
             { name: 'setMetronomeVolume', arguments: { volume: 0.7079 } },
+            { name: 'setMasterGain', arguments: { gainDb: -3 } },
         ]);
         expect(metronomeDb.actions).toEqual([]);
         expect(metronomeDb.rejections).toEqual([
@@ -669,6 +672,7 @@ describe('track and master level list grounding', () => {
                 name: 'setMetronomeVolume',
                 reason: 'Provider value volume must use the decibel form the request states',
             },
+            { index: 1, name: 'setMasterGain', reason: UNGROUNDED },
         ]);
 
         const clipGainDb = directBridge(

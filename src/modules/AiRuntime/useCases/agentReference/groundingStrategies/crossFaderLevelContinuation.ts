@@ -42,11 +42,7 @@ function maskAsTrackGainClause(clause: PromptClause, context: ProjectContext): P
  * Whether `clause` is an unqualified master level clause (no section range, restriction or
  * retraction), and not a send clause. Only a plain master lead may open a track continuation.
  */
-export function isPlainMasterLevelLead(
-    clause: PromptClause,
-    catalog: GroundingCatalog,
-    context: ProjectContext
-): boolean {
+function isPlainMasterLevelLead(clause: PromptClause, catalog: GroundingCatalog, context: ProjectContext): boolean {
     const entry = catalog.find((candidate) => candidate.actionType === 'setMasterGain');
     if (entry === undefined) {
         return false;
@@ -249,10 +245,17 @@ export function applyMatchedLevelContinuation<TScope extends ActionPromptScope>(
         return { takesContinuation: true, continuationLead: undefined };
     }
     input.matchingScopes.push(input.newScope);
-    const switchedToDecibel =
-        input.actionName === 'setMasterGain'
-            ? isMasterLevelContinuationClause(input.clause, input.decibelLevelForms, undefined, input.context)
-            : isLevelContinuationClause(input.clause.masked, input.decibelLevelForms);
+    let switchedToDecibel: boolean;
+    if (input.actionName === 'setMasterGain') {
+        switchedToDecibel = isMasterLevelContinuationClause(
+            input.clause,
+            input.decibelLevelForms,
+            undefined,
+            input.context
+        );
+    } else {
+        switchedToDecibel = isLevelContinuationClause(input.clause.masked, input.decibelLevelForms);
+    }
     return {
         takesContinuation: true,
         continuationLead: switchedToDecibel ? input.clause : input.previousContinuationLead,

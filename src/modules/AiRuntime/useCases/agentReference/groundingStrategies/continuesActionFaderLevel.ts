@@ -22,11 +22,14 @@ export function continuesActionFaderLevel(input: {
 }): boolean {
     const { actionName, clause, context } = input;
     const lead = input.continuationLead ?? input.previousScope;
-    const continuesOwnFader =
-        actionName === 'setMasterGain'
-            ? isMasterLevelContinuationClause(clause, input.decibelLevelForms, lead, context)
-            : continuesLevelChange(clause, input.decibelLevelForms, lead, context) ||
-              (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context));
+    let continuesOwnFader: boolean;
+    if (actionName === 'setMasterGain') {
+        continuesOwnFader = isMasterLevelContinuationClause(clause, input.decibelLevelForms, lead, context);
+    } else {
+        continuesOwnFader =
+            continuesLevelChange(clause, input.decibelLevelForms, lead, context) ||
+            (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context));
+    }
     return (
         input.previousScope?.coordinatedTargets === undefined &&
         continuesOwnFader &&
