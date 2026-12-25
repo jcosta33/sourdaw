@@ -354,7 +354,7 @@ describe('the Gluten tab panel', () => {
             if (this === workspace) {
                 return new DOMRect(0, 100, 300, 200);
             }
-            const isSection = this.parentElement === panel && this.textContent?.includes('Stereo routing');
+            const isSection = this.parentElement === panel && this.textContent.includes('Stereo routing');
             return new DOMRect(0, isSection ? 350 : 0, 300, 400);
         });
         workspace.scrollTop = 30;

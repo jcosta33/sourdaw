@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
@@ -182,6 +182,23 @@ const Knob = ({
         </div>
     </Stack>
 );
+
+const OpenSection = ({
+    ref,
+    content,
+}: {
+    ref: Ref<HTMLDivElement>;
+    content: ReactElement | null;
+}): ReactElement | null => {
+    if (content === null) {
+        return null;
+    }
+    return (
+        <div ref={ref} className="shrink-0">
+            {content}
+        </div>
+    );
+};
 
 /** Brings the chosen section back into the workspace's view. Dynamics keeps the overview above it in view too. */
 function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
@@ -889,11 +906,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             <GlutenKnobRow deviceId={deviceId} patch={patch} />
                         </div>
                     </section>
-                    {sectionContent === null ? null : (
-                        <div ref={sectionRef} className="shrink-0">
-                            {sectionContent}
-                        </div>
-                    )}
+                    <OpenSection ref={sectionRef} content={sectionContent} />
                 </Stack>
                 <GlutenReadoutStrip deviceId={deviceId} />
             </Stack>
