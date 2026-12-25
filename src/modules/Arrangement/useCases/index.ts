@@ -347,6 +347,7 @@ export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
 export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
 export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
+export { keptLinkedDeviceParameterValues } from './keptLinkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';
 export { getAgentBuiltinDeviceFactoryManifest } from './getAgentBuiltinDeviceFactoryManifest';
 export { getMixRecipeCatalog } from './getMixRecipeCatalog';

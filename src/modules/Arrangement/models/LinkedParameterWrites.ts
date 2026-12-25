@@ -122,6 +122,28 @@ export function planLinkedParameterWrites(input: Input): LinkedParameterPlan {
     };
 }
 
+/**
+ * What a write of `paramId` says when it may not move what plays: each value it
+ * would set along is saved as it sounds now. Nothing when it sets none.
+ */
+export function keptLinkedParameterValues(device: LinkedDevice, paramId: string): LinkedParameterReplay | undefined {
+    const linkedIds = Object.keys(linkedDeviceParameterValues(device.type, paramId, 0));
+    if (linkedIds.length === 0) {
+        return undefined;
+    }
+    return Object.fromEntries(
+        linkedIds.map((linkedId) => {
+            const saved = replayedValue(device, linkedId, undefined);
+            const playing =
+                saved ??
+                derivedDeviceParameterValue(device.type, linkedId, device.parameterValues) ??
+                findDeviceParameterDefault({ deviceType: device.type, paramId: linkedId }) ??
+                null;
+            return [linkedId, { value: playing, expectedValue: saved }];
+        })
+    );
+}
+
 function isSavedValue(value: unknown): boolean {
     return value === null || Number.isFinite(value);
 }

@@ -1,5 +1,10 @@
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
-import { clampDeviceParameterValue, getAutomationDeviceDescriptor } from '#/modules/Arrangement/useCases';
+import {
+    clampDeviceParameterValue,
+    derivedDeviceParameterValue,
+    getAutomationDeviceDescriptor,
+    keptLinkedDeviceParameterValues,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { addAutomationLane, getSendAutomationBusId } from '#/modules/Automation/useCases';
 import { executeUserAppActionBatch } from '#/modules/Command/useCases';
@@ -45,20 +50,23 @@ function resolveBuiltinDeviceTarget(targetTrack: Track, parameterId: string) {
     return { device, paramId };
 }
 
-function resolveMissingBuiltinDefaultValue(device: Track['devices'][number], paramId: string): number | null {
+/** What plays for an unsaved parameter: what a saved one sets it to, else its declared default. */
+function resolveMissingBuiltinValue(device: Track['devices'][number], paramId: string): number | null {
     const parameter = getAutomationDeviceDescriptor(device.type)?.parameters.find(
         (candidate) => candidate.id === paramId && candidate.automatable
     );
     if (!parameter || !Number.isFinite(parameter.defaultValue)) {
         return null;
     }
-    return clampDeviceParameterValue({ deviceType: device.type, paramId, value: parameter.defaultValue });
+    const value = derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ?? parameter.defaultValue;
+    return clampDeviceParameterValue({ deviceType: device.type, paramId, value });
 }
 
 /**
- * Returns a suppressed `setDeviceParameter` action seeding a built-in device's
- * declared default value when an automation target omits its own key in
- * `device.parameterValues`. Returns `null` for non-device targets, external
+ * Returns a suppressed `setDeviceParameter` action seeding what plays for a
+ * built-in device when an automation target omits its own key in
+ * `device.parameterValues`, keeping what plays for the values that parameter
+ * sets along. Returns `null` for non-device targets, external
  * plugins, ambiguous targets, parameters that already have an own key
  * (including non-finite values or `undefined`), or parameters without a finite
  * default value.
@@ -87,10 +95,11 @@ export function buildMissingBuiltinBaseValueAction({
         return null;
     }
 
-    const value = resolveMissingBuiltinDefaultValue(device, paramId);
+    const value = resolveMissingBuiltinValue(device, paramId);
     if (value === null) {
         return null;
     }
+    const linkedValues = keptLinkedDeviceParameterValues(device, paramId);
 
     return {
         type: 'setDeviceParameter',
@@ -104,6 +113,7 @@ export function buildMissingBuiltinBaseValueAction({
             expectedValuePresent: false,
             expectedTrackFrozen: targetTrack.frozen,
             automationRecordingPolicy: 'suppressed',
+            ...(linkedValues === undefined ? {} : { linkedValues }),
         },
     };
 }
