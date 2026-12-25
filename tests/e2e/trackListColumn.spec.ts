@@ -198,7 +198,7 @@ test.describe('the track column', () => {
             // The title may be squeezed away, and the options key lies over it in the narrow layout.
             const titleBox = await title.boundingBox();
             if (titleBox && titleBox.width > 0) {
-                for (const control of [controls[0]!, controls[2]!, controls[3]!]) {
+                for (const control of [controls[0], controls[2], controls[3]]) {
                     expect(overlap(titleBox, control)).toBe(false);
                 }
             }

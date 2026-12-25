@@ -155,9 +155,7 @@ async function readControls(scope: Locator, handle: Box): Promise<ControlReading
         if (!(await isDrawn(control))) {
             continue;
         }
-        const name = await control.evaluate(
-            (element) => element.getAttribute('aria-label') ?? element.textContent ?? element.tagName
-        );
+        const name = await control.evaluate((element) => element.getAttribute('aria-label') ?? element.textContent);
         checked.push(name);
         if (overlap(await pressAreaOf(control), handle)) {
             covered.push(name);
