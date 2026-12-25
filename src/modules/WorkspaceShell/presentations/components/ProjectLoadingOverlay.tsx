@@ -89,6 +89,7 @@ export const ProjectLoadingOverlay = (): ReactElement => {
             {/* Revolving message */}
             <p
                 key={quipIndex}
+                aria-hidden="true"
                 className="text-sm text-white/40 mb-6 h-5 animate-in fade-in slide-in-from-bottom-1 duration-300"
             >
                 {LOADING_QUIPS[quipIndex]}

@@ -7,6 +7,7 @@ import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
 import { cancelActiveTimelineGesture } from '#/modules/Arrangement/useCases';
 import { resumeEngine } from '#/modules/AudioEngine/useCases';
 import { triggerLiveNoteOff, triggerLiveNoteOn } from '#/modules/MIDI/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { setVirtualKeyboardOctave } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKeyboardOctave';
 import { setVirtualKeyboardVelocity } from '#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/setVirtualKeyboardVelocity';
 import { beginDragGesture } from '#/utils/UI/activeDragGesture';
@@ -133,11 +134,20 @@ vi.mock('#/components/ui/slider', () => ({
 
 describe('VirtualKeyboard', () => {
     const mockOnClose = vi.fn();
+    let projectValueSpy: ReturnType<typeof vi.spyOn> | null = null;
 
     beforeEach(() => {
         vi.clearAllMocks();
         workspaceState.virtualKeyboardOctave = 4;
         workspaceState.virtualKeyboardVelocity = 100;
+        projectValueSpy = vi
+            .spyOn(projectStore, 'value', 'get')
+            .mockReturnValue({ ...defaultProjectStoreState, loading: false });
+    });
+
+    afterEach(() => {
+        projectValueSpy?.mockRestore();
+        projectValueSpy = null;
     });
 
     it('should render without crashing', () => {
@@ -388,6 +398,30 @@ describe('VirtualKeyboard', () => {
             expect(c4).toHaveAttribute('aria-pressed', 'true');
             expect(offMock).not.toHaveBeenCalled();
             expect(screen.getByRole('status')).not.toHaveTextContent('Note could not be played.');
+        });
+
+        it('ignores note, octave, and Escape keydowns while the project is loading, but still releases held notes on keyup', () => {
+            render(<VirtualKeyboard onClose={mockOnClose} />);
+            // Hold A before loading begins.
+            fireEvent.keyDown(panel(), { code: 'KeyA' });
+            expect(onMock).toHaveBeenCalledTimes(1);
+            onMock.mockClear();
+            offMock.mockClear();
+
+            projectValueSpy?.mockReturnValue({ ...defaultProjectStoreState, loading: true });
+
+            fireEvent.keyDown(panel(), { code: 'KeyS' });
+            fireEvent.keyDown(panel(), { code: 'KeyX' });
+            fireEvent.keyDown(panel(), { code: 'KeyZ' });
+            fireEvent.keyDown(panel(), { code: 'Escape', key: 'Escape' });
+
+            expect(onMock).not.toHaveBeenCalled();
+            expect(setOctaveMock).not.toHaveBeenCalled();
+            expect(mockOnClose).not.toHaveBeenCalled();
+
+            // Releasing the key held before loading started must still release MIDI 60.
+            fireEvent.keyUp(panel(), { code: 'KeyA' });
+            expect(offMock).toHaveBeenCalledExactlyOnceWith(0, 60);
         });
 
         it('handles a note-off rejection without delaying the released state', async () => {

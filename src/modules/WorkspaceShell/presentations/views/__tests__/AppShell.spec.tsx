@@ -1734,6 +1734,22 @@ describe('AppShell', () => {
             }
         });
 
+        it('does not open the shortcuts dialog when ? is pressed while loading', () => {
+            projectState = createProjectState({ initialized: true, loading: true });
+
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            fireEvent.keyDown(window, { key: '?' });
+            expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).toHaveAttribute('inert');
+
+            projectState = createProjectState({ initialized: true, loading: false });
+            rerender(<AppShell>Content</AppShell>);
+
+            expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+            expect(screen.getByTestId('app-shell')).not.toHaveAttribute('inert');
+            expect(document.getElementById('main-content')).toHaveFocus();
+        });
+
         it('keeps focus on ProjectLoadFailureOverlay Reload when loading finishes into a failure', () => {
             projectState = createProjectState({ initialized: true, loading: true });
             projectLoadFailureState = null;

@@ -138,11 +138,14 @@ type ShortcutCheatSheetProps = {
      * state or call use cases directly, so it reports upward instead.
      */
     onOpenChange?: (open: boolean) => void;
+    /** When true, prevents `?` / `Shift+/` from opening the sheet while still allowing an open sheet to close. */
+    disabled?: boolean;
 };
 
 export const ShortcutCheatSheet = ({
     onOpenChange,
     storeShortcuts = [],
+    disabled = false,
 }: ShortcutCheatSheetProps = {}): ReactElement | null => {
     const [open, setOpen] = useState(false);
     const panelRef = useRef<HTMLDivElement>(null);
@@ -179,6 +182,9 @@ export const ShortcutCheatSheet = ({
                 return;
             }
             if (event.key === '?' || (event.key === '/' && event.shiftKey)) {
+                if (disabled && !open) {
+                    return;
+                }
                 event.preventDefault();
                 setOpenAndReport(!open);
             }
@@ -188,7 +194,7 @@ export const ShortcutCheatSheet = ({
         };
         window.addEventListener('keydown', handler);
         return () => window.removeEventListener('keydown', handler);
-    }, [open, onOpenChange]);
+    }, [open, onOpenChange, disabled]);
 
     if (!open) {
         return null;

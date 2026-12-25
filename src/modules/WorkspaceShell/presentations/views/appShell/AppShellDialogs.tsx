@@ -241,7 +241,7 @@ export const AppShellGlobalChannels = ({
             <ConfirmDialog />
             <PromptDialog />
 
-            <ShortcutHelp onOpenChange={cheatSheetOnOpenChange} />
+            <ShortcutHelp onOpenChange={cheatSheetOnOpenChange} disabled={isProjectLoading} />
             {onboardingActive ? <OnboardingTour /> : null}
 
             {/* Loading overlay for returning-user project load — sibling outside
