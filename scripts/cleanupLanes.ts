@@ -204,8 +204,7 @@ function attemptCleanupRemoval(record: CleanupRecord, port: CleanupPort, directo
             ownership = {
                 ...baseOwnership,
                 removeRemainder: (path: string, owned: FailedRemovalOwnershipRecord) => {
-                    checkpointRemoval();
-                    baseOwnership.removeRemainder(path, owned);
+                    baseOwnership.removeRemainder(path, owned, checkpointRemoval);
                 },
             };
         }

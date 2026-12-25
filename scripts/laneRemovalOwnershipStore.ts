@@ -15,7 +15,7 @@ import {
     writeFileSync,
     type Stats,
 } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 
 import { isCustomLaneId } from './customLanePath.ts';
 import { unsafeCredentialReason } from './evidenceSafety.ts';
@@ -214,14 +214,38 @@ function fsyncDirectory(directory: string): void {
     }
 }
 
+function hasControlCharacters(value: string): boolean {
+    for (const character of value) {
+        const code = character.charCodeAt(0);
+        if (code <= 0x1f || code === 0x7f) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function hasValidRecordStrings(record: Record<string, unknown>): boolean {
     const nonEmptyKeys = ['repository', 'head', 'branch'] as const;
     const absKeys = ['primaryRoot', 'path', 'administrationPath'] as const;
+    const checkedKeys = [...nonEmptyKeys, ...absKeys, 'gitfileContent'] as const;
+    const noControls = checkedKeys.every(
+        (key) => typeof record[key] === 'string' && !hasControlCharacters(record[key])
+    );
+    const validAbs = absKeys.every(
+        (key) => typeof record[key] === 'string' && isAbsolute(record[key]) && record[key] === resolve(record[key])
+    );
+    const adminName = typeof record.administrationPath === 'string' ? basename(record.administrationPath) : '';
     return (
+        noControls &&
+        validAbs &&
         nonEmptyKeys.every((key) => typeof record[key] === 'string' && record[key] !== '') &&
-        absKeys.every((key) => typeof record[key] === 'string' && isAbsolute(record[key])) &&
+        typeof record.head === 'string' &&
+        /^[0-9a-f]{40,64}$/.test(record.head) &&
+        adminName !== '' &&
+        adminName !== '.' &&
+        adminName !== '..' &&
         typeof record.gitfileContent === 'string' &&
-        !record.gitfileContent.includes('\0') &&
+        record.gitfileContent.length <= MAX_GITFILE_BYTES &&
         record.gitfileContent.startsWith('gitdir: ') &&
         typeof record.remainderDigest === 'string' &&
         /^[a-f0-9]{64}$/.test(record.remainderDigest) &&

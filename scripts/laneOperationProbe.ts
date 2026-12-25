@@ -22,6 +22,41 @@ const OPERATION_MARKERS = [
  */
 export class LaneSafetyRefusal extends Error {}
 
+/**
+ * Credential file-name globs: shared between git pathspecs and failed-removal ownership hashing.
+ */
+export const CREDENTIAL_GLOBS = [
+    '.env',
+    '.env.*',
+    '*.pem',
+    '*.key',
+    '*.p12',
+    '*.pfx',
+    '*.keystore',
+    '*.jks',
+    'id_rsa*',
+    'id_ed25519*',
+    'id_ecdsa*',
+    '.npmrc',
+    '.netrc',
+    '.pgpass',
+    'credentials*',
+];
+
+function globPattern(glob: string): string {
+    return glob
+        .split('*')
+        .map((literal) => literal.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*');
+}
+
+const CREDENTIAL_NAME = new RegExp(`^(?:${CREDENTIAL_GLOBS.map(globPattern).join('|')})$`, 'i');
+
+/** A credential is never regenerable output, whatever build-product directory it sits under. */
+export function credentialShaped(rawPath: string): boolean {
+    return rawPath.split('/').some((component) => CREDENTIAL_NAME.test(component));
+}
+
 export function folderIsAbsent(path: string): boolean {
     return lstatSync(path, { throwIfNoEntry: false }) === undefined;
 }

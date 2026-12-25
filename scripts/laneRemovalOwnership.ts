@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { hasNestedWorktree, isCustomCleanupPath } from './customLanePath.ts';
 import { AUTHOR_LOCK_REASON } from './githubAppIdentity.ts';
 import {
+    credentialShaped,
     folderIsAbsent,
     isCanonicalDirectory,
     safeCanonicalDestination,
@@ -28,10 +29,9 @@ import {
 } from './laneRemovalOwnershipStore.ts';
 import { containsPath } from './prContract.ts';
 
-export type { FailedRemovalOwnershipRecord, PreRemovalOwnership };
+export { sanitizeFailureReason, type FailedRemovalOwnershipRecord, type PreRemovalOwnership };
 
 const ROOT_ENTRY_KEY = '\0root';
-const DEPENDENCY_OR_BUILD_DIR = /(?:^|\/)(?:node_modules|target)(?:\/|$)/;
 
 export type OwnershipCaptureLane = {
     head: string;
@@ -42,19 +42,48 @@ export type OwnershipCaptureLane = {
 };
 
 export type FailedRemovalOwnershipPort = {
-    commonGitDir?: () => string;
+    commonGitDir: () => string;
     capture: (target: string, lane: OwnershipCaptureLane, repository: string) => PreRemovalOwnership | undefined;
     preserve: (preRemoval: PreRemovalOwnership, error: unknown) => FailedRemovalOwnershipRecord | undefined;
     hasPreserved: (target: string) => boolean;
     read: (target: string) => FailedRemovalOwnershipRecord | undefined;
-    removeRemainder: (target: string, record: FailedRemovalOwnershipRecord) => void;
+    removeRemainder: (target: string, record: FailedRemovalOwnershipRecord, beforeDelete?: () => void) => void;
     clear: (target: string) => void;
 };
 
-type TreeSnapshot = { digest: string; gitfilePresent: boolean; entries: Map<string, string> };
+type TreeSnapshot = {
+    digest: string;
+    rootIdentity: string;
+    gitfilePresent: boolean;
+    entries: Map<string, string>;
+};
 
-const registrationIsGone = (adminPath: string): boolean =>
-    folderIsAbsent(adminPath) || folderIsAbsent(join(adminPath, 'gitdir'));
+function registrationIsGone(adminPath: string): boolean {
+    if (adminPath.includes('\0')) {
+        refuseOwnership('worktree administration path is invalid');
+    }
+    const stat = lstatSync(adminPath, { throwIfNoEntry: false });
+    if (stat === undefined) {
+        return true;
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory() || realpathSync(adminPath) !== adminPath) {
+        refuseOwnership('worktree administration path is not a canonical directory');
+    }
+    return folderIsAbsent(join(adminPath, 'gitdir'));
+}
+
+function isMetadataFastPath(relPath: string): boolean {
+    if (credentialShaped(relPath)) {
+        return false;
+    }
+    if (relPath.startsWith('target/')) {
+        return true;
+    }
+    if (relPath === '.agents' || relPath.startsWith('.agents/')) {
+        return false;
+    }
+    return /(?:^|\/)node_modules\//.test(relPath);
+}
 
 function compareStrings(left: string, right: string): number {
     if (left < right) {
@@ -93,18 +122,26 @@ function verifyRootGitfile(target: string, gitfileContent: string, gitfilePresen
 
 function entryToken(entryPath: string, relPath: string, stat: Stats): string {
     if (stat.isSymbolicLink()) {
-        return `S|${relPath}|${stat.dev}|${stat.ino}|${readlinkSync(entryPath)}`;
+        return JSON.stringify(['S', relPath, stat.dev, stat.ino, readlinkSync(entryPath)]);
     }
     if (stat.isDirectory()) {
-        return `D|${relPath}|${stat.dev}|${stat.ino}|${stat.birthtimeMs}`;
+        return JSON.stringify(['D', relPath, stat.dev, stat.ino, stat.birthtimeMs]);
     }
     if (!stat.isFile()) {
         return refuseOwnership(`failed-removal remainder contains an unsupported special file: ${relPath}`);
     }
-    if (DEPENDENCY_OR_BUILD_DIR.test(relPath)) {
-        return `M|${relPath}|${stat.dev}|${stat.ino}|${stat.size}|${stat.mtimeMs}`;
+    if (isMetadataFastPath(relPath)) {
+        return JSON.stringify(['M', relPath, stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs]);
     }
-    return `F|${relPath}|${stat.dev}|${stat.ino}|${stat.size}|${stat.mtimeMs}|${hashRegularFile(entryPath, stat)}`;
+    return JSON.stringify([
+        'F',
+        relPath,
+        stat.dev,
+        stat.ino,
+        stat.size,
+        stat.mtimeMs,
+        hashRegularFile(entryPath, stat),
+    ]);
 }
 
 function walkRemainder(dirPath: string, relDir: string, entries: Map<string, string>, tokens: string[]): void {
@@ -135,22 +172,16 @@ function snapshotRemainderTree(
 ): TreeSnapshot {
     const rootStat = assertExpectedDirectory(target, directory);
     verifyRootGitfile(target, gitfileContent, gitfilePresent);
-    const rootToken = `R|${target}|${rootStat.dev}|${rootStat.ino}|${rootStat.birthtimeMs}|${gitfilePresent ? '1' : '0'}`;
+    const rootIdentity = JSON.stringify([target, rootStat.dev, rootStat.ino, rootStat.birthtimeMs]);
+    const rootToken = JSON.stringify(['R', target, rootStat.dev, rootStat.ino, rootStat.birthtimeMs, gitfilePresent]);
     const entries = new Map<string, string>([[ROOT_ENTRY_KEY, rootToken]]);
     const tokens = [rootToken];
     walkRemainder(target, '', entries, tokens);
-    return { digest: sha256(tokens.join('\0')), gitfilePresent, entries };
+    return { digest: sha256(tokens.join('\0')), rootIdentity, gitfilePresent, entries };
 }
 
 function isUnchangedSubset(before: TreeSnapshot, after: TreeSnapshot): boolean {
-    const beforeRoot = before.entries.get(ROOT_ENTRY_KEY);
-    const afterRoot = after.entries.get(ROOT_ENTRY_KEY);
-    if (
-        (!before.gitfilePresent && after.gitfilePresent) ||
-        beforeRoot === undefined ||
-        afterRoot === undefined ||
-        beforeRoot.slice(0, -1) !== afterRoot.slice(0, -1)
-    ) {
+    if ((!before.gitfilePresent && after.gitfilePresent) || before.rootIdentity !== after.rootIdentity) {
         return false;
     }
     return [...after.entries].every(([key, value]) => key === ROOT_ENTRY_KEY || before.entries.get(key) === value);
@@ -267,7 +298,12 @@ function recordPartialRemainder(
     });
 }
 
-function removeOwnedRemainder(commonGitDir: () => string, target: string, record: FailedRemovalOwnershipRecord): void {
+function removeOwnedRemainder(
+    commonGitDir: () => string,
+    target: string,
+    record: FailedRemovalOwnershipRecord,
+    beforeDelete?: () => void
+): void {
     assertExpectedDirectory(target, record.directory);
     if (!registrationIsGone(record.administrationPath)) {
         refuseOwnership('worktree registration is still active');
@@ -277,6 +313,7 @@ function removeOwnedRemainder(commonGitDir: () => string, target: string, record
         refuseOwnership('failed-removal remainder contents changed since ownership was recorded');
     }
     assertExpectedDirectory(target, record.directory);
+    beforeDelete?.();
     try {
         rmSync(target, { recursive: true, force: false });
     } catch (error) {
@@ -303,7 +340,8 @@ export function shellFailedRemovalOwnershipPort(
         preserve: (preRemoval, error) => preserveOwnership(commonGitDir, preRemoval, error),
         hasPreserved: (target) => hasOwnershipRecord(commonGitDir(), target),
         read: (target) => readOwnershipRecord(commonGitDir(), target),
-        removeRemainder: (target, record) => removeOwnedRemainder(commonGitDir, target, record),
+        removeRemainder: (target, record, beforeDelete) =>
+            removeOwnedRemainder(commonGitDir, target, record, beforeDelete),
         clear: (target) => clearOwnershipRecord(commonGitDir(), target),
     };
 }
@@ -330,6 +368,9 @@ function assertManagedRemainderPath(
     canonicalTarget: string,
     worktrees: readonly { path: string }[]
 ): void {
+    if (hasNestedWorktree(canonicalTarget, worktrees)) {
+        refuseOwnership(`${target} contains a nested registered worktree`);
+    }
     const agentRoot = join(canonicalRoot, '.agents', 'worktrees');
     if (record.customLaneId === undefined) {
         if (canonicalTarget === agentRoot || !containsPath(agentRoot, canonicalTarget)) {
@@ -337,10 +378,7 @@ function assertManagedRemainderPath(
         }
         return;
     }
-    if (
-        !isCustomCleanupPath(canonicalRoot, canonicalTarget, record.customLaneId) ||
-        hasNestedWorktree(canonicalTarget, worktrees)
-    ) {
+    if (!isCustomCleanupPath(canonicalRoot, canonicalTarget, record.customLaneId)) {
         refuseOwnership(`${target} is not a valid managed lane remainder`);
     }
 }
@@ -379,10 +417,10 @@ function assertRecordMatchesTarget<Proof>(
     if (!matchesTarget) {
         refuseOwnership('failed-removal ownership record does not match this repository or worktree');
     }
-    if (
-        ownership.commonGitDir !== undefined &&
-        dirname(record.administrationPath) !== join(ownership.commonGitDir(), 'worktrees')
-    ) {
+    if (resolve(record.path, record.gitfileContent.slice('gitdir: '.length)) !== record.administrationPath) {
+        refuseOwnership('failed-removal ownership gitfile does not match administration path');
+    }
+    if (dirname(record.administrationPath) !== join(ownership.commonGitDir(), 'worktrees')) {
         refuseOwnership('failed-removal ownership administration path is outside this repository');
     }
     if (!registrationIsGone(record.administrationPath) || canonicalTarget === canonicalRoot) {

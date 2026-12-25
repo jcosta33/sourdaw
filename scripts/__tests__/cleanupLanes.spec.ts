@@ -41,6 +41,7 @@ import { guardFailureReceiptPath, type GuardFailureReceipt } from '../prContract
 import {
     capture as nativeCapture,
     LaneSafetyRefusal,
+    removeLane,
     shellPort,
     type PullRequest,
     type ShellRunner,
@@ -2384,37 +2385,41 @@ describe('failed removal ownership retry in cleanupLanes (#5706)', () => {
         }
     });
 
-    it.each(['dirtied', 'recreated'])('protects a %s owned remainder instead of deleting it on retry', (kind) => {
-        const f = fixture();
-        try {
-            const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
-            const failingPort: CleanupPort = {
-                ...f.port,
-                removal: {
+    it.each(['dirtied', 'recreated'])(
+        'protects a %s owned remainder without checkpointing removal authority',
+        (kind) => {
+            const f = fixture();
+            try {
+                const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
+                cleanupLanes(f.port, undefined, true);
+                writeGuardFailureReceipt(f.root, guardReceipt(f.head));
+
+                const failingManualPort = {
                     ...f.port.removal,
                     remove: () => {
                         rmSync(adminPath, { recursive: true, force: true });
                         throw new Error('ENOTEMPTY: directory not empty');
                     },
-                },
-            };
-            expect(cleanupLanes(failingPort).find((o) => o.lane === f.lane)?.status).toBe('pending');
+                };
+                expect(() => removeLane(f.lane, failingManualPort)).toThrow('ENOTEMPTY: directory not empty');
+                expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
 
-            if (kind === 'dirtied') {
-                writeFileSync(join(f.lane, 'unexpected.txt'), 'new file\n');
-            } else {
-                const backup = join(f.root, 'backup-author');
-                execFileSync('cp', ['-a', f.lane, backup]);
-                rmSync(f.lane, { recursive: true, force: true });
-                execFileSync('mv', [backup, f.lane]);
+                if (kind === 'dirtied') {
+                    writeFileSync(join(f.lane, 'unexpected.txt'), 'new file\n');
+                } else {
+                    const backup = join(f.root, 'backup-author');
+                    execFileSync('cp', ['-a', f.lane, backup]);
+                    rmSync(f.lane, { recursive: true, force: true });
+                    execFileSync('mv', [backup, f.lane]);
+                }
+                const outcomes = cleanupLanes(f.port);
+                expect(outcomes.find((o) => o.lane === f.lane)?.status).toBe('protected');
+                expect(readCleanupRecords(f.root)[0]?.removal).toBeUndefined();
+                expect(existsSync(f.lane)).toBe(true);
+                expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
+            } finally {
+                f.dispose();
             }
-            f.advance();
-            const outcomes = cleanupLanes(f.port);
-            expect(outcomes.find((o) => o.lane === f.lane)?.status).toBe('protected');
-            expect(existsSync(f.lane)).toBe(true);
-            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
-        } finally {
-            f.dispose();
         }
-    });
+    );
 });

@@ -15,7 +15,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -3690,6 +3690,189 @@ describe('failed removal ownership preservation (#5706)', () => {
             } finally {
                 cleanupMove?.();
             }
+        });
+    });
+
+    it.each([
+        'mismatched gitfileContent pointing to active sibling',
+        'administrationPath with worktrees/..',
+        'administrationPath with NUL byte',
+        'regular file at administrationPath',
+        'duplicate json key',
+        'unknown json key',
+        'symlinked record file',
+    ])('refuses tampered ownership record (%s) without deleting directory', (kind) => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                'ENOTEMPTY'
+            );
+            const raw = readFileSync(f.recordPath, 'utf8');
+            const parsed: unknown = JSON.parse(raw);
+            if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+                throw new Error('expected ownership record object');
+            }
+            if (kind === 'mismatched gitfileContent pointing to active sibling') {
+                const sibling = join(repo, '.agents/worktrees/sibling');
+                git(['worktree', 'add', '-b', 'feat/sibling', sibling]);
+                const siblingAdmin = realpathSync(join(repo, '.git/worktrees/sibling'));
+                writeFileSync(f.recordPath, JSON.stringify({ ...parsed, gitfileContent: `gitdir: ${siblingAdmin}` }));
+            } else if (kind === 'administrationPath with worktrees/..') {
+                writeFileSync(
+                    f.recordPath,
+                    JSON.stringify({ ...parsed, administrationPath: join(repo, '.git/worktrees/..') })
+                );
+            } else if (kind === 'administrationPath with NUL byte') {
+                writeFileSync(f.recordPath, JSON.stringify({ ...parsed, administrationPath: `${f.adminPath}\0evil` }));
+            } else if (kind === 'regular file at administrationPath') {
+                writeFileSync(f.adminPath, 'not a directory');
+            } else if (kind === 'duplicate json key') {
+                const dup = raw.replace('"version": 1,', '"version": 1,\n  "version": 1,');
+                writeFileSync(f.recordPath, dup);
+            } else if (kind === 'unknown json key') {
+                writeFileSync(f.recordPath, JSON.stringify({ ...parsed, unexpected: true }));
+            } else if (kind === 'symlinked record file') {
+                const copy = join(repo, 'record-copy.json');
+                writeFileSync(copy, raw);
+                rmSync(f.recordPath);
+                symlinkSync(copy, f.recordPath);
+            }
+
+            expect(() => removeLane(f.lane, f.makePort())).toThrow(LaneSafetyRefusal);
+            expect(existsSync(f.lane)).toBe(true);
+        });
+    });
+
+    it.each(['node_modules/pkg/index.js', 'src/target/config.ts'])(
+        'refuses same-size same-mtimeMs in-place rewrite in %s',
+        (relPath) => {
+            withGitFixture(({ repository, git }) => {
+                const repo = realpathSync(repository);
+                mkdirSync(join(repo, 'src', 'target'), { recursive: true });
+                writeFileSync(join(repo, 'src', 'target', 'config.ts'), 'export const a = 1;\n');
+                git(['add', 'src/target/config.ts']);
+                git(['commit', '-m', 'add src/target/config.ts']);
+                const f = setupAuthorLane(repo, git);
+                expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                    'ENOTEMPTY'
+                );
+
+                const targetFile = join(f.lane, relPath);
+                const before = readFileSync(targetFile, 'utf8');
+                const stat = statSync(targetFile);
+                const rewritten = before.replace(/[a-z]/i, (ch) =>
+                    ch === ch.toLowerCase() ? ch.toUpperCase() : ch.toLowerCase()
+                );
+                expect(rewritten.length).toBe(before.length);
+                expect(rewritten).not.toBe(before);
+                writeFileSync(targetFile, rewritten);
+                utimesSync(targetFile, stat.atime, stat.mtime);
+
+                expect(() => removeLane(f.lane, f.makePort())).toThrow(LaneSafetyRefusal);
+                expect(existsSync(f.lane)).toBe(true);
+            });
+        }
+    );
+
+    it('keeps the original digest when an extra file appears during a failed partial retry', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                'ENOTEMPTY'
+            );
+            const originalRecord = readFileSync(f.recordPath, 'utf8');
+            const ownershipModule = resolve(import.meta.dirname, '..', 'laneRemovalOwnership.ts');
+            const script = `
+                import fs from 'node:fs';
+                import { execFileSync } from 'node:child_process';
+                import { syncBuiltinESMExports } from 'node:module';
+                const lane = ${JSON.stringify(f.lane)};
+                const repo = ${JSON.stringify(repo)};
+                const originalRmSync = fs.rmSync;
+                fs.rmSync = (target, opts) => {
+                    if (target === lane) {
+                        fs.writeFileSync(lane + '/injected-during-rm.txt', 'race');
+                        const err = new Error('EACCES: simulated partial failure');
+                        err.code = 'EACCES';
+                        throw err;
+                    }
+                    return originalRmSync(target, opts);
+                };
+                syncBuiltinESMExports();
+                const { shellFailedRemovalOwnershipPort } = await import(${JSON.stringify(ownershipModule)});
+                const shell = { capture: (cmd, args) => execFileSync(cmd, args, { cwd: repo, encoding: 'utf8' }).trim() };
+                const port = shellFailedRemovalOwnershipPort(shell, repo);
+                const record = port.read(lane);
+                let message = '';
+                try {
+                    port.removeRemainder(lane, record);
+                } catch (err) {
+                    message = err instanceof Error ? err.message : String(err);
+                }
+                console.log(JSON.stringify({ message }));
+            `;
+            const raw = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+                cwd: repo,
+                encoding: 'utf8',
+            }).trim();
+            expect(raw).toContain('EACCES: simulated partial failure');
+            expect(readFileSync(f.recordPath, 'utf8')).toBe(originalRecord);
+            expect(() => removeLane(f.lane, f.makePort())).toThrow(LaneSafetyRefusal);
+            expect(existsSync(f.lane)).toBe(true);
+        });
+    });
+
+    it('preserves plain Error class when preserve throws LaneSafetyRefusal and preserves LaneSafetyRefusal otherwise', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            const baseOwnership = shellPort(f.realShell, repo).ownership!;
+            const throwingOwnership = {
+                ...baseOwnership,
+                preserve: () => {
+                    throw new LaneSafetyRefusal('preserve refused tampered directory');
+                },
+            };
+
+            let plainThrown: unknown;
+            try {
+                removeLane(
+                    f.lane,
+                    f.makePort({
+                        ownership: throwingOwnership,
+                        remove: dropRegistrationAndFail(f.adminPath, 'ENOTEMPTY: directory not empty'),
+                    })
+                );
+            } catch (error) {
+                plainThrown = error;
+            }
+            expect(plainThrown).toBeInstanceOf(Error);
+            expect(plainThrown).not.toBeInstanceOf(LaneSafetyRefusal);
+            expect(plainThrown instanceof Error ? plainThrown.message : '').toContain('ENOTEMPTY: directory not empty');
+            expect(plainThrown instanceof Error ? plainThrown.message : '').toContain(
+                'preserve refused tampered directory'
+            );
+
+            const f2 = setupAuthorLane(repo, git, 'feature-two');
+            let refusalThrown: unknown;
+            try {
+                removeLane(
+                    f2.lane,
+                    f2.makePort({
+                        ownership: throwingOwnership,
+                        remove: () => {
+                            rmSync(f2.adminPath, { recursive: true, force: true });
+                            throw new LaneSafetyRefusal('git refused removal');
+                        },
+                    })
+                );
+            } catch (error) {
+                refusalThrown = error;
+            }
+            expect(refusalThrown).toBeInstanceOf(LaneSafetyRefusal);
+            expect(refusalThrown instanceof Error ? refusalThrown.message : '').toBe('git refused removal');
         });
     });
 });

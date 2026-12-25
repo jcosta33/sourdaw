@@ -24,6 +24,8 @@ import {
 import { laneIsActive } from './laneActivity.ts';
 import {
     administrationDirectory,
+    CREDENTIAL_GLOBS,
+    credentialShaped,
     folderIsAbsent,
     isCanonicalDirectory,
     isValidLaneIdentity,
@@ -38,6 +40,7 @@ import {
 import { fetchOrAcceptCompletedFetch } from './laneRemovalFetch.ts';
 import {
     retryOwnedRemainder,
+    sanitizeFailureReason,
     shellFailedRemovalOwnershipPort,
     type FailedRemovalOwnershipPort,
     type PreRemovalOwnership,
@@ -194,47 +197,11 @@ function underProtectedAgentState(rawPath: string): boolean {
     return rawPath === '.agents' || rawPath.startsWith('.agents/');
 }
 
-/**
- * Credential file-name globs: the one source for both the path-component test below and the git
- * pathspecs `listIgnored` uses to find credentials inside wholly ignored directories.
- */
-const CREDENTIAL_GLOBS = [
-    '.env',
-    '.env.*',
-    '*.pem',
-    '*.key',
-    '*.p12',
-    '*.pfx',
-    '*.keystore',
-    '*.jks',
-    'id_rsa*',
-    'id_ed25519*',
-    'id_ecdsa*',
-    '.npmrc',
-    '.netrc',
-    '.pgpass',
-    'credentials*',
-];
-
-function globPattern(glob: string): string {
-    return glob
-        .split('*')
-        .map((literal) => literal.replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&'))
-        .join('.*');
-}
-
-const CREDENTIAL_NAME = new RegExp(`^(?:${CREDENTIAL_GLOBS.map(globPattern).join('|')})$`, 'i');
-
 /** Files named like a credential, or under a directory named like one; `node_modules` is skipped. */
 const CREDENTIAL_PATHSPECS = [
     ...CREDENTIAL_GLOBS.flatMap((glob) => [`:(glob,icase)**/${glob}`, `:(glob,icase)**/${glob}/**`]),
     ':(exclude,glob)**/node_modules/**',
 ];
-
-/** A credential is never regenerable output, whatever build-product directory it sits under. */
-function credentialShaped(rawPath: string): boolean {
-    return rawPath.split('/').some((component) => CREDENTIAL_NAME.test(component));
-}
 
 /**
  * The one shared definition of ignored output that is safe to discard: regenerable build and test
@@ -748,9 +715,14 @@ function preserveFailedRemoval(
     try {
         port.ownership?.preserve(preRemoval, error);
     } catch (preserveError) {
-        if (!(error instanceof LaneSafetyRefusal)) {
-            throw preserveError;
+        if (error instanceof LaneSafetyRefusal) {
+            process.stderr.write(`failed to preserve remainder ownership: ${sanitizeFailureReason(preserveError)}\n`);
+            return;
         }
+        throw new Error(
+            `${sanitizeFailureReason(error)} (ownership preservation failed: ${sanitizeFailureReason(preserveError)})`,
+            { cause: preserveError }
+        );
     }
 }
 
