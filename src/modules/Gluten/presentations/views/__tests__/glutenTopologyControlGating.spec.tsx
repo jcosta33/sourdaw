@@ -411,7 +411,10 @@ describe('a control switched off by another control says so too', () => {
         for (const label of ['SC EQ', 'EQ Q']) {
             const knob = knobFor(label);
             expect(knob.getAttribute('aria-disabled'), label).toBe('true');
-            expect(knob.getAttribute('title') ?? '', label).toContain('Set EQ Gain first');
+            expect(knob, label).toHaveAccessibleDescription(
+                `${label} has nothing to shape while EQ Gain is 0 dB. Set EQ Gain first.`
+            );
+            expect(knob, label).not.toHaveAttribute('title');
         }
 
         // EQ Gain itself stays live — it is the way back.
