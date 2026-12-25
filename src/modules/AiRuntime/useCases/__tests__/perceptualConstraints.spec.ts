@@ -5355,3 +5355,41 @@ describe('telling tracks apart whose names differ by a leading determiner', () =
         expect(result.unsupported).toEqual([]);
     });
 });
+
+describe('bounding a purpose clause with a plural subject', () => {
+    it.each<ReadingRow>([
+        [
+            "make the vocal punchier so the drums don't get louder",
+            [measured('loudness-not-raised-v1', "the drums don't get louder", onTracks('drums'))],
+            [],
+        ],
+        [
+            "add warmth so the drums don't get louder or the vocal louder",
+            [
+                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('drums')),
+                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('vocal')),
+            ],
+            [],
+        ],
+        [
+            "add warmth so the drums don't get punchier or the vocal louder",
+            [measured('loudness-not-raised-v1', "the drums don't get punchier or the vocal louder", onTracks('vocal'))],
+            [unread("the drums don't get punchier or the vocal louder", unmeasured('punchier'))],
+        ],
+        [
+            "make the vocal punchier so the drums don't get punchier or louder",
+            [measured('loudness-not-raised-v1', "the drums don't get punchier or louder", onTracks('drums'))],
+            [unread("the drums don't get punchier or louder", unmeasured('punchier'))],
+        ],
+        [
+            'add warmth so the drums do not get louder',
+            [measured('loudness-not-raised-v1', 'the drums do not get louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            "add warmth so that the drums don't sound louder",
+            [measured('loudness-not-raised-v1', "the drums don't sound louder", onTracks('drums'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
