@@ -185,6 +185,20 @@
     }
 }
 
+/* More opened from the keyboard holds focus on its sheet. Inside the edge, so the sheet keeps its shadow. */
+.transport-bar__more-surface:focus-visible {
+    outline: 1px solid var(--color-ring);
+    outline-offset: -1px;
+}
+
+/* Forced colours: clear of the sheet's own border, which is drawn in a system colour too. */
+@media (forced-colors: active) {
+    .transport-bar__more-surface:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -4px;
+    }
+}
+
 /* The settings key's pressed area reaches this far past the column gap. */
 .transport-bar__action-right {
     padding-inline-start: 13px;

@@ -294,6 +294,17 @@ describe('TransportControls', () => {
             expect(armedRules.map(({ selector }) => key.matches(selector))).toEqual([drawn, drawn]);
         });
 
+        it('sits the armed edge on the key own edge', () => {
+            const edgeRules = stylesheetRules().filter(({ declarations }) =>
+                declarations.some(
+                    ({ property, value }) => property === 'outline' && value === '1px solid var(--color-record-outline)'
+                )
+            );
+
+            expect(edgeRules).toHaveLength(1);
+            expect(edgeRules[0]?.declarations).toContainEqual({ property: 'outline-offset', value: '-1px' });
+        });
+
         it('shows brackets on Punch and rising bars on Count-in', () => {
             renderWithTooltip(<TransportControls {...defaultProps} />);
 

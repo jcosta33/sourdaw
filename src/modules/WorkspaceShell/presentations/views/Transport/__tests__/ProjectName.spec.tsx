@@ -2,6 +2,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
 import { ProjectName } from '../ProjectName';
 
@@ -35,6 +36,22 @@ describe('ProjectName', () => {
         // jsdom lays nothing out: this pins the ellipsis class and the title, not the drawn result.
         expect(screen.getByText(name)).toHaveClass('truncate', 'min-w-8');
         expect(screen.getByText(name)).toHaveAttribute('title', name);
+    });
+
+    it('stops clipping the name wrapper while the rename field is open, so its focus ring shows', () => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+        const wrapper = screen.getByRole('textbox', { name: 'Project name' }).closest('.transport-bar__project-name');
+
+        const overflows = stylesheetRules().flatMap(({ selector, declarations }) =>
+            declarations
+                .filter(({ property }) => property === 'overflow')
+                .filter(() => wrapper?.matches(selector))
+                .map(({ value }) => value)
+        );
+
+        // In file order: the narrow bar clips the name, then lets the field's wrapper out again.
+        expect(overflows).toEqual(['hidden', 'visible']);
     });
 
     it('renders as the left segment of the project control', () => {
