@@ -6,7 +6,6 @@ import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { getKitCategoryLabel } from './kitCategory';
-import { getKitSearchId } from './kitsKey';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type PanelSectionProps = { panel: ToasterPanelModel };
@@ -48,7 +47,7 @@ function KitPresetButton({
 export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
     <div className="daw-recess flex h-full flex-col gap-2 rounded-sm p-2.5">
         <DawCompactInput
-            id={getKitSearchId(panel.deviceId)}
+            autoFocus={panel.kitsOpenedBy === 'keyboard'}
             variant="flat"
             size="sm"
             value={panel.presetQuery}

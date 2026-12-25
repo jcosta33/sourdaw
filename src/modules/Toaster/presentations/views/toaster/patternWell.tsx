@@ -8,8 +8,8 @@ import { setStepCondition } from '../../../useCases/stepModifications/setStepCon
 import { setStepMicroTiming } from '../../../useCases/stepModifications/setStepMicroTiming';
 import { setStepProbability } from '../../../useCases/stepModifications/setStepProbability';
 import { setStepRetrigger } from '../../../useCases/stepModifications/setStepRetrigger';
-import { StepSequencer } from '../../components/StepSequencer';
 import { STEP_SCROLL_PADDING_CLASS_NAME } from '../../components/stepRowGeometry';
+import { StepSequencer } from '../../components/StepSequencer';
 import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 
 import { RecessFrame } from './recessFrame';

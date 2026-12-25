@@ -7,9 +7,9 @@
 
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Grid } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import type { PadConfig } from '../../models/CrumbsTypes';
 

@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Row } from '#/components/layout';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import { type PadState, type Step } from '../../models/ToasterKit';
 
