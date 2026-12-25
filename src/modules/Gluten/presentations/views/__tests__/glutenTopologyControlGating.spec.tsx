@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TooltipProvider } from '#/components/ui/tooltip';
+
 import { DEFAULT_PATCH, type GlutenPatch, type GlutenTopology } from '../../../models/GlutenPatch';
 import { GLUTEN_TOPOLOGY_GAPS } from '../../../models/GlutenTopologyGating';
 import { type GlutenState } from '../../../stores/glutenStore';
@@ -26,6 +28,9 @@ import { GlutenPanel } from '../GlutenPanel';
  *
  */
 
+// The shared setup stubs the tooltip out; the cases about reading a reason observe the real one.
+vi.unmock('#/components/ui/tooltip');
+
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((_store: unknown, defaultValue: unknown) => {
         if (typeof defaultValue === 'object' && defaultValue !== null && 'tracks' in defaultValue) {
@@ -49,7 +54,7 @@ function renderPanel(patch: Partial<GlutenPatch>) {
     MOCKED_INSTANCES = {
         [DEVICE_ID]: { patch: { ...DEFAULT_PATCH, ...patch }, uiLevel: 1 },
     };
-    return render(<GlutenPanel deviceId={DEVICE_ID} />);
+    return render(<GlutenPanel deviceId={DEVICE_ID} />, { wrapper: TooltipProvider });
 }
 
 function openSection(name: string): void {
@@ -74,13 +79,13 @@ describe('Gluten topology control gating', () => {
 
     describe('the refusal is behaviour, not decoration', () => {
         // `aria-disabled` announces a state; it does not stop a click. The chip
-        // has to refuse the write itself, or a greyed Auto rel would still
+        // has to refuse the write itself, or a greyed Auto release would still
         // toggle project truth and record automation for a parameter the
         // engine drops.
         it('does not write when a refused chip is clicked', () => {
             renderPanel({ topology: 'diode' });
 
-            fireEvent.click(chipFor('Auto rel'));
+            fireEvent.click(chipFor('Auto release'));
 
             expect(setParam).not.toHaveBeenCalled();
         });
@@ -88,9 +93,9 @@ describe('Gluten topology control gating', () => {
         it('writes when the same chip is live', () => {
             renderPanel({ topology: 'vca' });
 
-            fireEvent.click(chipFor('Auto rel'));
+            fireEvent.click(chipFor('Auto release'));
 
-            // The default patch has Auto rel on, so the click turns it off.
+            // The default patch has Auto release on, so the click turns it off.
             expect(setParam).toHaveBeenCalledWith('gluten-gating-device', 'autoRelease', false);
         });
 
@@ -123,15 +128,22 @@ describe('Gluten topology control gating', () => {
 
             const release = knobFor('Release');
             expect(release.getAttribute('aria-disabled')).toBe('true');
-            expect(release.getAttribute('title') ?? '').toContain('Recovery');
+            expect(release).toHaveAccessibleDescription(
+                'Release comes from Recovery on Diode. Choose VCA or FET to use it.'
+            );
+            // A title as well would say the reason twice.
+            expect(release).not.toHaveAttribute('title');
         });
 
-        it('refuses the Auto rel chip and says why on the control itself', () => {
+        it('refuses the Auto release chip and says why on the control itself', () => {
             renderPanel({ topology: 'diode' });
 
-            const autoRelease = chipFor('Auto rel');
+            const autoRelease = chipFor('Auto release');
             expect(autoRelease.getAttribute('aria-disabled')).toBe('true');
-            expect(autoRelease.getAttribute('title') ?? '').toContain('Diode');
+            expect(autoRelease).toHaveAccessibleDescription(
+                "Auto release has nothing to do, as Recovery sets Diode's release. Choose VCA to use it."
+            );
+            expect(autoRelease).not.toHaveAttribute('title');
         });
 
         it('leaves Attack live, because the diode bridge does read it', () => {
@@ -144,11 +156,11 @@ describe('Gluten topology control gating', () => {
     });
 
     describe('VCA', () => {
-        it('leaves Release and Auto rel live, because the VCA reads both', () => {
+        it('leaves Release and Auto release live, because the VCA reads both', () => {
             renderPanel({ topology: 'vca' });
 
             expect(knobFor('Release').getAttribute('aria-disabled')).toBeNull();
-            expect(chipFor('Auto rel').getAttribute('aria-disabled')).toBeNull();
+            expect(chipFor('Auto release').getAttribute('aria-disabled')).toBeNull();
         });
     });
 
@@ -198,7 +210,7 @@ const CONTROL_LOCATORS: Record<string, () => HTMLElement[]> = {
     attack: () => [knobFor('Attack')],
     release: () => [knobFor('Release')],
     range: () => [knobFor('Range')],
-    autoRelease: () => [chipFor('Auto rel')],
+    autoRelease: () => [chipFor('Auto release')],
     oversampling: () => [chipFor('1×'), chipFor('2×'), chipFor('4×')],
     scHpfFreq: () => [knobFor('SC HPF')],
     scLpfFreq: () => [knobFor('SC LPF')],
@@ -212,8 +224,33 @@ const CONTROL_LOCATORS: Record<string, () => HTMLElement[]> = {
     thrust: () => [chipFor('Thrust off'), chipFor('Thrust med'), chipFor('Thrust loud')],
 };
 
-/** The controls whose reason is their description and tooltip, where the others carry a `title`. */
-const DESCRIBED_CONTROLS = new Set(['ratio', 'knee']);
+/**
+ * What each refused control of the overview says, by type. These controls give the reason as their description
+ * and tooltip, where the controls of the other tabs carry a `title`.
+ */
+const OVERVIEW_REASONS: Record<GlutenTopology, Partial<Record<string, string>>> = {
+    vca: {},
+    opto: {
+        ratio: 'Opto sets its own ratio, about 3:1 to 6:1, or up to 10:1 in Limit. Choose VCA, FET or Diode to set it yourself.',
+        attack: 'Attack is fixed at about 10 ms on Opto. Choose VCA, FET or Diode to use it.',
+        release: 'Release follows the signal on Opto, about 60 ms to 5 s. Choose VCA or FET to use it.',
+        autoRelease:
+            "Auto release has nothing to do, as Opto's release already follows the signal. Choose VCA to use it.",
+        knee: 'Opto has no Knee setting, as its ratio rises with level. Choose VCA to use it.',
+        range: "Range isn't built for Opto yet. Choose VCA to use it.",
+    },
+    fet: {
+        knee: "Knee isn't built for FET yet. Choose VCA to use it.",
+        range: "Range isn't built for FET yet. Choose VCA to use it.",
+        autoRelease: "Auto release isn't built for FET yet. Choose VCA to use it.",
+    },
+    diode: {
+        release: 'Release comes from Recovery on Diode. Choose VCA or FET to use it.',
+        autoRelease: "Auto release has nothing to do, as Recovery sets Diode's release. Choose VCA to use it.",
+        knee: "Knee isn't built for Diode yet. Choose VCA to use it.",
+        range: "Range isn't built for Diode yet. Choose VCA to use it.",
+    },
+};
 
 /**
  * A patch that has no *patch-state* gap active, so this sweep measures only the
@@ -280,10 +317,12 @@ describe('every censused control is actually refused on the screen', () => {
                 // same node — a greyed control that cannot say why is the
                 // half-fix `RotaryKnob`'s `disabled` pairing exists to
                 // prevent.
-                if (DESCRIBED_CONTROLS.has(paramKey)) {
+                if (controlSection(paramKey) === 'Dynamics') {
+                    const sentence = OVERVIEW_REASONS[gap.topology][paramKey];
+                    expect(sentence, `no sentence listed for ${paramKey} on ${gap.topology}`).toBeDefined();
                     // A title as well would say the reason twice.
                     expect(element).not.toHaveAttribute('title');
-                    expect(element).toHaveAccessibleDescription(/.{41,}/);
+                    expect(element).toHaveAccessibleDescription(sentence);
                 } else {
                     expect((element.getAttribute('title') ?? '').length).toBeGreaterThan(40);
                 }
@@ -472,20 +511,62 @@ describe('the curve says which stage it draws', () => {
 });
 
 describe('a refused control’s reason is readable without a pointer', () => {
-    it('prints one line on the card naming the refused controls and the way back', () => {
-        // `title` has no keyboard and no touch trigger, so it cannot be the
-        // only channel. The card line is the same information on the page.
-        renderPanel({ topology: 'diode', scEqGain: 6, blendTopology: 'vca' });
+    /** The events a browser sends for a tap, in its order. */
+    function tap(target: Element): void {
+        const finger = { pointerType: 'touch', pointerId: 1 };
+        fireEvent.pointerDown(target, finger);
+        fireEvent.pointerUp(target, finger);
+        fireEvent.pointerLeave(target, finger);
+        fireEvent.mouseDown(target);
+        fireEvent.focus(target);
+        fireEvent.mouseUp(target);
+        fireEvent.click(target);
+    }
 
-        const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
-        const reason = primary.getByText(/nothing here/);
-        expect(reason).toBeVisible();
-        expect(reason).toHaveTextContent('Release');
-        expect(reason).toHaveTextContent('Choose VCA');
-        // Knee stands under the curve and carries its reason itself, so the card does not repeat it.
-        expect(reason).not.toHaveTextContent('Knee');
-        const knee = within(screen.getByRole('region', { name: 'Curve' })).getByRole('slider', { name: 'Knee' });
-        expect(knee).toHaveAccessibleDescription("Knee isn't built for Diode yet. Choose VCA to use it.");
+    // The controls a Diode refuses in the overview, which a sighted player has no pointer to hover.
+    const REFUSED_ON_DIODE = [
+        ['Release', () => knobFor('Release'), OVERVIEW_REASONS.diode.release],
+        ['Auto release', () => chipFor('Auto release'), OVERVIEW_REASONS.diode.autoRelease],
+        ['Range', () => knobFor('Range'), OVERVIEW_REASONS.diode.range],
+        ['Knee', () => knobFor('Knee'), OVERVIEW_REASONS.diode.knee],
+    ] as const;
+
+    it.each(REFUSED_ON_DIODE)(
+        'shows why %s is refused when the keyboard reaches it',
+        async (_name, locate, sentence) => {
+            renderPanel({ topology: 'diode', scEqGain: 6, blendTopology: 'vca' });
+            expect(screen.queryByRole('tooltip')).toBeNull();
+
+            fireEvent.focus(locate());
+
+            expect(sentence).toBeDefined();
+            expect((await screen.findByRole('tooltip')).textContent).toBe(sentence);
+        }
+    );
+
+    it.each(REFUSED_ON_DIODE)('shows why %s is refused when a finger taps it', async (_name, locate, sentence) => {
+        renderPanel({ topology: 'diode', scEqGain: 6, blendTopology: 'vca' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+
+        tap(locate());
+
+        expect(sentence).toBeDefined();
+        expect((await screen.findByRole('tooltip')).textContent).toBe(sentence);
+    });
+
+    it.each([
+        ['Release', () => knobFor('Release')],
+        ['Auto release', () => chipFor('Auto release')],
+        ['Range', () => knobFor('Range')],
+        ['Knee', () => knobFor('Knee')],
+    ])('shows no reason for a live %s by keyboard or by touch', (_name, locate) => {
+        renderPanel({ topology: 'vca', scEqGain: 6, blendTopology: 'opto' });
+
+        fireEvent.focus(locate());
+        expect(screen.queryByRole('tooltip')).toBeNull();
+
+        tap(locate());
+        expect(screen.queryByRole('tooltip')).toBeNull();
     });
 
     it('reads Auto on the Ratio knob Opto ignores, with the reason on the knob', () => {

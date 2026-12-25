@@ -159,7 +159,7 @@ const SECTION_CONTROLS = [
     {
         name: 'Dynamics',
         sliders: ['Amount', 'Range'],
-        buttons: ['Auto rel', 'Auto gain'],
+        buttons: ['Auto release', 'Auto gain'],
     },
     { name: 'Detector', sliders: [], buttons: ['RMS', 'PEAK', 'Thrust off', 'Thrust med', 'Thrust loud'] },
     {

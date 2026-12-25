@@ -324,26 +324,6 @@ describe('a dimmed control of the row', () => {
     });
 });
 
-describe('the Dynamics tab panel', () => {
-    it('owns the overview while it is empty, and lets go of it on another tab', () => {
-        renderPanel();
-        const overview = screen.getByRole('region', { name: 'Gluten dynamics overview' });
-        const panel = screen.getByRole('tabpanel', { name: 'Dynamics' });
-
-        expect(panel).toHaveAttribute('aria-owns', overview.id);
-        expect(panel).toBeEmptyDOMElement();
-        // Out of the column, so that it adds no gap under the overview.
-        expect(panel).toHaveClass('absolute');
-
-        fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: 'Routing' }));
-
-        const routing = screen.getByRole('tabpanel', { name: 'Routing' });
-        expect(routing).not.toHaveAttribute('aria-owns');
-        expect(routing).not.toHaveClass('absolute');
-        expect(within(routing).getByRole('slider', { name: 'Link' })).toBeVisible();
-    });
-});
-
 describe('the Gluten tab panel', () => {
     function chooseTab(name: string): void {
         fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name }));
