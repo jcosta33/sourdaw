@@ -167,7 +167,7 @@ type WebGpuMockHandles = {
     passLog: PassStep[];
     draw: ReturnType<typeof vi.fn>;
     writeBuffer: ReturnType<typeof vi.fn>;
-    /** Every `fillText` call made on a rasterised label's OffscreenCanvas 2D context. */
+    /** Every `fillText` call made on a rasterised label's 2D context. */
     labelFillText: ReturnType<typeof vi.fn>;
     /** Every `createTexture` descriptor the renderer asked the device for. */
     createTexture: ReturnType<typeof vi.fn>;
@@ -194,7 +194,7 @@ type WebGpuMockHandles = {
 };
 
 /**
- * jsdom has no `OffscreenCanvas`. The label rasteriser is the conventional
+ * jsdom has no 2D rasteriser. The label rasteriser is the conventional
  * WebGPU text path (2D `fillText` → texture upload), so stubbing it lets the
  * spec observe exactly which strings the renderer rasterises for which clips.
  */
@@ -205,7 +205,7 @@ function measured_width(text: string, fixed: number): number {
 /** Set `per_char_css_px` for a case that needs names of their own lengths; 0 measures every name alike. */
 const label_metrics = { per_char_css_px: 0 };
 
-function install_offscreen_canvas_stub(
+function install_label_canvas_stub(
     labelFillText: ReturnType<typeof vi.fn>,
     measuredWidthCssPx = 10,
     inkMetrics: {
@@ -215,35 +215,29 @@ function install_offscreen_canvas_stub(
         actualBoundingBoxDescent?: number;
     } = {}
 ): void {
-    class OffscreenCanvasStub {
-        width: number;
-        height: number;
-
-        constructor(width: number, height: number) {
-            this.width = width;
-            this.height = height;
+    const labelContext = (canvas: HTMLCanvasElement) => ({
+        canvas,
+        font: '',
+        fillStyle: '',
+        textBaseline: '',
+        scale: vi.fn(),
+        clearRect: vi.fn(),
+        fillText: labelFillText,
+        measureText: vi.fn((text: string) => ({
+            width: measured_width(text, measuredWidthCssPx),
+            ...inkMetrics,
+        })),
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+        this: HTMLCanvasElement,
+        contextId: string
+    ) {
+        if (contextId !== '2d') {
+            return null;
         }
-
-        getContext(contextId: string): unknown {
-            if (contextId !== '2d') {
-                return null;
-            }
-            return {
-                canvas: this,
-                font: '',
-                fillStyle: '',
-                textBaseline: '',
-                scale: vi.fn(),
-                clearRect: vi.fn(),
-                fillText: labelFillText,
-                measureText: vi.fn((text: string) => ({
-                    width: measured_width(text, measuredWidthCssPx),
-                    ...inkMetrics,
-                })),
-            };
-        }
-    }
-    vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
+        // The double covers only the members the label cache uses.
+        return labelContext(this) as unknown as RenderingContext;
+    });
 }
 
 /** `maxBufferSize` defaults to what the WebGPU specification guarantees a device. */
@@ -402,7 +396,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         COPY_DST: 2,
         RENDER_ATTACHMENT: 16,
     });
-    install_offscreen_canvas_stub(labelFillText);
+    install_label_canvas_stub(labelFillText);
 
     return {
         draw,
@@ -449,6 +443,8 @@ afterEach(() => {
     removeTimelineTestTokens();
     Reflect.deleteProperty(navigator, 'gpu');
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
     Object.defineProperty(window, 'devicePixelRatio', {
         configurable: true,
         value: original_device_pixel_ratio,
@@ -908,7 +904,7 @@ describe('createWebGpuRenderer label quad device-pixel snapping', () => {
         canvas.width = CANVAS_W;
         canvas.height = CANVAS_H;
         const handles = install_webgpu_mocks(canvas);
-        install_offscreen_canvas_stub(vi.fn(), measuredWidthCssPx, inkMetrics);
+        install_label_canvas_stub(vi.fn(), measuredWidthCssPx, inkMetrics);
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');

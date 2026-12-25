@@ -4,11 +4,12 @@ import { CLIP_LABEL_BLOCK_HEIGHT_CSS_PX } from '../clipLabel';
 import { createClipLabelTextureCache } from '../createClipLabelTextureCache';
 
 /**
- * jsdom has no `OffscreenCanvas`. The cache measures glyph runs on a 1x1 2D
- * context, then rasterises into a second OffscreenCanvas whose pixels are
- * uploaded as a GPU texture. The stub records both `measureText` and
- * `fillText` calls so the spec can assert the exact width budget the cache
- * asks the 2D context to condense the glyph run into.
+ * jsdom has no 2D rasteriser. The cache measures glyph runs and draws them on
+ * one canvas attached to the document, whose pixels are uploaded as a GPU
+ * texture. The stub gives each canvas its own context and records the
+ * `measureText` and `fillText` calls, and which canvas each landed on, so the
+ * spec can assert the exact width budget the cache asks the 2D context to
+ * condense the glyph run into.
  */
 type LabelContext = {
     measureText: ReturnType<typeof vi.fn>;
@@ -32,46 +33,48 @@ type StubTextMetrics = {
     actualBoundingBoxDescent?: number;
 };
 
-function install_offscreen_canvas_stub(measured: (text: string) => StubTextMetrics): {
-    contexts: LabelContext[];
+function install_label_canvas_stub(measured: (text: string) => StubTextMetrics): {
     fillTextAll: ReturnType<typeof vi.fn>;
-    canvasSizes: { width: number; height: number }[];
+    measuredOn: HTMLCanvasElement[];
+    drawnOn: HTMLCanvasElement[];
 } {
-    const contexts: LabelContext[] = [];
-    const canvasSizes: { width: number; height: number }[] = [];
+    const contexts = new WeakMap<HTMLCanvasElement, LabelContext>();
+    const measuredOn: HTMLCanvasElement[] = [];
+    const drawnOn: HTMLCanvasElement[] = [];
     const fillTextAll = vi.fn();
-    class OffscreenCanvasStub {
-        width: number;
-        height: number;
-
-        constructor(width: number, height: number) {
-            this.width = width;
-            this.height = height;
-            canvasSizes.push({ width, height });
+    const contextFor = (canvas: HTMLCanvasElement): LabelContext => {
+        const existing = contexts.get(canvas);
+        if (existing) {
+            return existing;
         }
-
-        getContext(contextId: string): LabelContext | null {
-            if (contextId !== '2d') {
-                return null;
-            }
-            const ctx: LabelContext = {
-                measureText: vi.fn((text: string) => measured(text)),
-                fillText: fillTextAll,
-                scale: vi.fn(),
-                font: '',
-                textBaseline: '',
-                fillStyle: '',
-            };
-            // Each rasterise step touches its own context, but the 1x1 measuring
-            // context is created lazily and shared. Capture every instance so the
-            // spec can assert font/fillStyle settings on whichever context the
-            // cache actually painted to.
-            contexts.push(ctx);
-            return ctx;
+        const context: LabelContext = {
+            measureText: vi.fn((text: string) => {
+                measuredOn.push(canvas);
+                return measured(text);
+            }),
+            fillText: vi.fn((...args: unknown[]) => {
+                drawnOn.push(canvas);
+                fillTextAll(...args);
+            }),
+            scale: vi.fn(),
+            font: '',
+            textBaseline: '',
+            fillStyle: '',
+        };
+        contexts.set(canvas, context);
+        return context;
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+        this: HTMLCanvasElement,
+        contextId: string
+    ) {
+        if (contextId !== '2d') {
+            return null;
         }
-    }
-    vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
-    return { contexts, fillTextAll, canvasSizes };
+        // The double covers only the members the cache uses.
+        return contextFor(this) as unknown as RenderingContext;
+    });
+    return { fillTextAll, measuredOn, drawnOn };
 }
 
 type StubDevice = {
@@ -139,7 +142,7 @@ describe('createClipLabelTextureCache', () => {
         // The measuring context reports a 30px glyph run by default — narrow
         // enough that the clip budget only constrains it when the test shrinks
         // the run, wide enough to exercise `Math.min(measured, budget, ceiling)`.
-        install_offscreen_canvas_stub(() => ({ width: 30 }));
+        install_label_canvas_stub(() => ({ width: 30 }));
         vi.stubGlobal('GPUTextureUsage', {
             TEXTURE_BINDING: 4,
             COPY_DST: 2,
@@ -149,6 +152,8 @@ describe('createClipLabelTextureCache', () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        document.body.replaceChildren();
     });
 
     // The stub device satisfies the cache's real surface (limits, createTexture,
@@ -201,7 +206,7 @@ describe('createClipLabelTextureCache', () => {
     });
 
     it('keeps a name that exceeds the clip budget inside it', () => {
-        install_offscreen_canvas_stub(ten_px_per_character);
+        install_label_canvas_stub(ten_px_per_character);
         const cache = makeCache();
 
         const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 20, dpr: 1 });
@@ -221,7 +226,7 @@ describe('createClipLabelTextureCache', () => {
     });
 
     it('ends a name too long for the clip in an ellipsis rather than condensing it', () => {
-        const { fillTextAll } = install_offscreen_canvas_stub(ten_px_per_character);
+        const { fillTextAll } = install_label_canvas_stub(ten_px_per_character);
         const cache = makeCache();
 
         cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 40, dpr: 1 });
@@ -233,7 +238,7 @@ describe('createClipLabelTextureCache', () => {
     });
 
     it('cuts a name at the whole width the Canvas renderer cuts at, whatever was cached first', () => {
-        const { fillTextAll } = install_offscreen_canvas_stub(ten_px_per_character);
+        const { fillTextAll } = install_label_canvas_stub(ten_px_per_character);
         const cache = makeCache();
 
         cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 50, dpr: 1 });
@@ -435,7 +440,7 @@ describe('createClipLabelTextureCache', () => {
     });
 
     it('keys the cache so digits cannot shift between dpr and width and collide', () => {
-        install_offscreen_canvas_stub(() => ({ width: 1 }));
+        install_label_canvas_stub(() => ({ width: 1 }));
         const cache = makeCache();
 
         // With the same ink and text, concatenating dpr and width without a
@@ -446,6 +451,63 @@ describe('createClipLabelTextureCache', () => {
 
         expect(handles.device.createTexture).toHaveBeenCalledTimes(2);
         expect(new Set(handles.bindGroups).size).toBe(2);
+    });
+
+    describe('label canvas', () => {
+        it('measures and draws every label on one hidden canvas attached to the document', () => {
+            const { measuredOn, drawnOn } = install_label_canvas_stub(ten_px_per_character);
+            const cache = makeCache();
+
+            cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+            cache.acquire({ ...INK, text: 'Snare', maxWidthCssPx: 100, dpr: 1 });
+            cache.acquire({ ...INK, text: 'Hi-hat', maxWidthCssPx: 100, dpr: 1 });
+
+            const attached = document.querySelectorAll('canvas');
+            expect(attached).toHaveLength(1);
+            const canvas = attached[0];
+            expect(canvas?.getAttribute('aria-hidden')).toBe('true');
+            expect(canvas?.style.display).toBe('none');
+            expect(new Set(measuredOn)).toEqual(new Set([canvas]));
+            expect(drawnOn).toHaveLength(3);
+            expect(new Set(drawnOn)).toEqual(new Set([canvas]));
+            const sources = handles.device.queue.copyExternalImageToTexture.mock.calls.map(
+                (call) => (call[0] as { source: unknown }).source
+            );
+            expect(sources).toHaveLength(3);
+            expect(sources.every((source) => source === canvas)).toBe(true);
+        });
+
+        it('sizes the shared canvas to each raster before copying it', () => {
+            install_label_canvas_stub(ten_px_per_character);
+            const copied: { canvas: number[]; copy: number[] }[] = [];
+            handles.device.queue.copyExternalImageToTexture.mockImplementation(
+                (from: { source: HTMLCanvasElement }, _to: unknown, size: { width: number; height: number }) => {
+                    copied.push({
+                        canvas: [from.source.width, from.source.height],
+                        copy: [size.width, size.height],
+                    });
+                }
+            );
+            const cache = makeCache();
+
+            cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 100, dpr: 1 });
+            cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 2 });
+
+            expect(copied).toEqual([
+                { canvas: [90, 14], copy: [90, 14] },
+                { canvas: [80, 28], copy: [80, 28] },
+            ]);
+        });
+
+        it('removes its canvas from the document on dispose', () => {
+            const cache = makeCache();
+            cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+            expect(document.querySelectorAll('canvas')).toHaveLength(1);
+
+            cache.dispose();
+
+            expect(document.querySelectorAll('canvas')).toHaveLength(0);
+        });
     });
 
     /**
@@ -469,7 +531,7 @@ describe('createClipLabelTextureCache', () => {
         });
 
         it('contains the whole ink box in the raster, not just the advance box', () => {
-            const { fillTextAll } = install_offscreen_canvas_stub(overhanging_run);
+            const { fillTextAll } = install_label_canvas_stub(overhanging_run);
             const cache = makeCache();
 
             const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
@@ -494,7 +556,7 @@ describe('createClipLabelTextureCache', () => {
         });
 
         it('offsets the quad by the overhang so the glyphs land where the layout asked', () => {
-            install_offscreen_canvas_stub(overhanging_run);
+            install_label_canvas_stub(overhanging_run);
             const cache = makeCache();
 
             const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
@@ -510,7 +572,7 @@ describe('createClipLabelTextureCache', () => {
             // Only the device's texture ceiling still condenses a run: a 60px
             // advance held to 30px halves horizontally, so 4px of side bearing
             // becomes 2px.
-            install_offscreen_canvas_stub(() => ({
+            install_label_canvas_stub(() => ({
                 width: 60,
                 actualBoundingBoxLeft: 4,
                 actualBoundingBoxRight: 60,
@@ -530,7 +592,7 @@ describe('createClipLabelTextureCache', () => {
             // Older engines omit the actualBoundingBox* fields. The cache must
             // fall back to the advance and the shared ascent/descent constants
             // rather than producing a 1px or NaN-sized raster.
-            install_offscreen_canvas_stub(() => ({ width: 30 }));
+            install_label_canvas_stub(() => ({ width: 30 }));
             const cache = makeCache();
 
             const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 2 });

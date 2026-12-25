@@ -1,7 +1,7 @@
 /**
  * Canvas drawing hook for the PianoRoll editor.
  *
- * ## Architecture — AnimationScheduler + OffscreenCanvas grid cache
+ * ## Architecture — AnimationScheduler + cached grid canvas
  *
  * This hook previously called `draw()` inside a `useEffect`, which meant every
  * React re-render (triggered by `useStore` subscriptions on midiStore / trackStore)
@@ -15,11 +15,13 @@
  *    trackStore directly via reference equality checks. Skips the repaint when
  *    nothing has changed.
  *
- * 2. **OffscreenCanvas grid cache** — the static beat grid, ruler, and row
- *    backgrounds are drawn once to an OffscreenCanvas and bitblit-ted onto the
+ * 2. **Grid cache canvas** — the static beat grid, ruler, and row backgrounds
+ *    are drawn once to one hidden canvas per editor and bitblit-ted onto the
  *    main canvas every frame. The grid is only rebuilt when beat width, snap,
  *    scale, fold state, or canvas dimensions change — eliminating thousands of
- *    `moveTo`/`lineTo` path strokes per frame.
+ *    `moveTo`/`lineTo` path strokes per frame. The canvas is in the document so
+ *    the ruler's text weighs like page text (see `createAttachedCanvas`), and
+ *    is removed when the editor unmounts.
  *
  * 3. **Ref-based layout props** — all layout/config props are synchronously
  *    mirrored into refs each render so the rAF closure always reads the current
@@ -143,7 +145,7 @@ type PianoRollRendererCache = {
 };
 
 function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
-    const gridCacheRef = useRef<OffscreenCanvas | null>(null);
+    const gridCacheRef = useRef<HTMLCanvasElement | null>(null);
     // String key of the layout params that were used to draw the cached grid.
     const gridCacheKeyRef = useRef('');
     // Left edge of the cached window, in whole device pixels of content space.
@@ -161,6 +163,17 @@ function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
     const prevLassoLengthRef = useRef(0);
     const prevGhostRef = useRef<boolean | null>(null);
     const prevScrollRef = useRef<number | null>(null);
+
+    // The grid canvas sits in the document, so it leaves with the editor. Not
+    // part of the draw loop's effect, which also reruns when a font arrives.
+    useEffect(() => {
+        return () => {
+            gridCacheRef.current?.remove();
+            gridCacheRef.current = null;
+            gridCacheKeyRef.current = '';
+        };
+    }, []);
+
     return {
         cache: { gridCacheRef, gridCacheKeyRef, gridWindowStartRef },
         sentinels: {

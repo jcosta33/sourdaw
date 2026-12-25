@@ -357,8 +357,8 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         });
 
         // ─── Clip label (text) pipeline ───────────────────────────────────
-        // WebGPU draws no text of its own; labels are rasterised to an
-        // OffscreenCanvas 2D context, uploaded as textures and composited here
+        // WebGPU draws no text of its own; labels are rasterised to a hidden
+        // canvas's 2D context, uploaded as textures and composited here
         // as one quad each. Alpha is premultiplied by the upload, so the source
         // factor is `one` rather than `src-alpha`.
         const textShaderModule = device.createShaderModule({ code: WGSL_TEXT_SHADER });
