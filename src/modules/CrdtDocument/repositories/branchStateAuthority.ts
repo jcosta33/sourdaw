@@ -816,6 +816,23 @@ export const branchStateAuthority = {
         }
     },
 
+    /**
+     * The list this instance had before its collaboration session, which the
+     * session holds aside until it ends. Null without one, or when storage
+     * cannot be read.
+     */
+    readOwnSessionBackup(): BranchStoreState | null {
+        if (ownSession === null) {
+            return null;
+        }
+        try {
+            const session = branchStateEnvelopeStorage.read()?.session;
+            return session?.owner === ownSession.owner ? session.backup : null;
+        } catch {
+            return null;
+        }
+    },
+
     /** Idempotent: the boot recovery runs once per instance. */
     settleBoot(): Promise<BranchStateBootOutcome> {
         bootSettled ??= settleBoot();

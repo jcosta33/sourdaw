@@ -1,8 +1,10 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
+import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { pendingProjectReplacements } from '../../../useCases/projectPersistence/pendingProjectReplacements';
 import { saveProject } from '../../../useCases/projectPersistence/saveProject/saveProject';
 import { createFromTemplate } from '../../../useCases/projectTemplates/templateDefinitions/createFromTemplate';
@@ -57,6 +59,7 @@ describe('TemplateChooser', () => {
         vi.clearAllMocks();
         mocks.projectStoreValue.value = null;
         vi.mocked(confirmUser).mockResolvedValue(false);
+        branchStore.set(branchListFixture());
     });
 
     it('should render without crashing', () => {
@@ -90,6 +93,20 @@ describe('TemplateChooser', () => {
             })
         );
         expect(confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('does not create the template when the user cancels deleting the other branches', async () => {
+        mocks.projectStoreValue.value = { dirty: false };
+        branchStore.set(branchListFixture('Idea'));
+        vi.mocked(saveProject).mockResolvedValue(true);
+        const onClose = vi.fn();
+
+        render(<TemplateChooser open onClose={onClose} />);
+        fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
+
+        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+        expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }));
+        expect(createFromTemplate).not.toHaveBeenCalled();
     });
 
     // Choosing the open project's Recent entry while the template is pending

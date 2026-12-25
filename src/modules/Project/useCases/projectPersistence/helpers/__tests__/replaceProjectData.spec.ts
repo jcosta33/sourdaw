@@ -115,6 +115,8 @@ vi.mock('#/modules/Command/useCases', () => ({
     resetActionReplayAuthority: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectRootIdentity: () => 'root-identity',
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     compactProject: mockCompactProject,
     projectActionHistoryToStore: mockProjectActionHistoryToStore,
     resetCrdtProject: mockResetCrdtProject,

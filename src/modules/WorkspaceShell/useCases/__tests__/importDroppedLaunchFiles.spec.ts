@@ -47,6 +47,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 vi.mock('#/modules/Project/useCases', () => ({
     captureProjectTransitionAuthority: () => ({ isCurrent: mocks.isProjectTransitionCurrent }),
+    confirmBranchLoss: () => Promise.resolve('leave'),
     newProject: mocks.newProject,
 }));
 

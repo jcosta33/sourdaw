@@ -79,7 +79,7 @@ export const ConfirmDialog = (): ReactElement => {
                             {pending.title}
                         </DialogTitle>
                     ) : null}
-                    <DialogDescription className="text-xs text-foreground/90 leading-relaxed">
+                    <DialogDescription className="max-h-[50dvh] overflow-y-auto text-xs text-foreground/90 leading-relaxed">
                         {pending.message}
                     </DialogDescription>
                     <Row align="stretch" justify="end" gap={2} className="mt-4">

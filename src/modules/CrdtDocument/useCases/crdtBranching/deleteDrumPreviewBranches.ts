@@ -1,5 +1,6 @@
 import { type AppAction } from '#/utils/handlerContract';
 
+import { drumPreviewBranchNote } from '../../models/drumPreviewBranchNote';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore } from '../../stores/branchStore';
 
@@ -62,7 +63,7 @@ function prepareDrumPreviewBranchDeletion(
             record.name !== expected.branchName ||
             record.rootDocId !== expected.rootDocId ||
             record.sourceBranchId !== action.payload.expectedSourceBranchId ||
-            record.note !== `agent-preview:${action.payload.ownerId}` ||
+            record.note !== drumPreviewBranchNote.forOwner(action.payload.ownerId) ||
             !arraysEqual(heads, expected.expectedHeads)
         ) {
             return null;

@@ -9,8 +9,7 @@ import { isHydratableProjectData } from '../helpers/isHydratableProjectData';
 import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
 import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { pendingProjectReplacements } from '../pendingProjectReplacements';
-import { owesSaveBeforeReplacement } from '../saveProject/owesSaveBeforeReplacement';
-import { saveProjectBeforeReplacement } from '../saveProject/saveProjectBeforeReplacement';
+import { settleOutgoingProject } from '../saveProject/settleOutgoingProject';
 
 import { applyImportedProjectData } from './applyImportedProjectData';
 import { readProjectOriginalMediaArchive } from './readProjectOriginalMediaArchive';
@@ -44,12 +43,7 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
     // import, whose transaction it cannot supersede.
     const isStillChosen = pendingProjectReplacements.capture();
 
-    // Pre-save the open project before the import replaces it — otherwise
-    // unsaved edits since the last save are silently lost (audit #568 F3). A
-    // failed save, or one that resolved with the project still dirty (a plugin
-    // capture rejected before commit), asks whether to leave without saving;
-    // Cancel keeps the current project open.
-    const outgoingProject = owesSaveBeforeReplacement() ? await saveProjectBeforeReplacement() : 'save-closed-takes';
+    const outgoingProject = await settleOutgoingProject({ shouldContinue: isStillChosen });
     if (outgoingProject === 'stay' || !isStillChosen()) {
         return false;
     }

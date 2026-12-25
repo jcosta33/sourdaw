@@ -1,8 +1,10 @@
 import { type Dispatch, type DragEvent, type SetStateAction, useEffect, useRef, useState } from 'react';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { getBranchesLostOnReplacement } from '#/modules/CrdtDocument/useCases';
 import { pickAndImportDawProject } from '#/modules/DawInterchange/useCases';
 import {
+    confirmBranchLoss,
     createFromTemplate,
     getRecentProjects,
     getTemplates,
@@ -62,13 +64,30 @@ const refreshRecentProjects = (setRecentProjects: Dispatch<SetStateAction<Recent
     setRecentProjects(getRecentProjects().slice(0, RECENT_PROJECTS_LIMIT));
 };
 
+/**
+ * Start a replacement from the launch screen once the user accepts what it
+ * deletes. With nothing to delete it starts in the click handler itself, before
+ * a shortcut can run; Cancel leaves the view as it was.
+ */
+const leaveThen = (replace: () => void): void => {
+    if (getBranchesLostOnReplacement().lost.length === 0) {
+        replace();
+        return;
+    }
+    void (async () => {
+        if ((await confirmBranchLoss()) === 'leave') {
+            replace();
+        }
+    })();
+};
+
 const createLaunchProjectActions = ({
     templates,
     setView,
     setLoadingName,
     setRecentProjects,
 }: LaunchProjectActionsInput): LaunchProjectActions => {
-    const handleNewProject = (): void => {
+    const startNewProject = (): void => {
         setLoadingName('New Project');
         setView('loading');
         void (async () => {
@@ -79,7 +98,7 @@ const createLaunchProjectActions = ({
         })();
     };
 
-    const handleRecentProjectSelect = (entry: RecentProject): void => {
+    const openRecentProject = (entry: RecentProject): void => {
         setLoadingName(entry.name);
         setView('loading');
         void (async () => {
@@ -93,11 +112,7 @@ const createLaunchProjectActions = ({
         })();
     };
 
-    const handleTemplateSelect = (templateId: string): void => {
-        const template = templates.find((candidate) => candidate.id === templateId);
-        if (!template) {
-            return;
-        }
+    const startFromTemplate = (template: LaunchTemplate): void => {
         setLoadingName(template.name);
         setView('loading');
         void (async () => {
@@ -107,6 +122,22 @@ const createLaunchProjectActions = ({
                 setView('home');
             }
         })();
+    };
+
+    const handleNewProject = (): void => {
+        leaveThen(startNewProject);
+    };
+
+    const handleRecentProjectSelect = (entry: RecentProject): void => {
+        leaveThen(() => openRecentProject(entry));
+    };
+
+    const handleTemplateSelect = (templateId: string): void => {
+        const template = templates.find((candidate) => candidate.id === templateId);
+        if (!template) {
+            return;
+        }
+        leaveThen(() => startFromTemplate(template));
     };
 
     return { handleNewProject, handleRecentProjectSelect, handleTemplateSelect };
@@ -127,12 +158,25 @@ const createLaunchDropHandler = ({
         event.preventDefault();
         event.stopPropagation();
         setIsDragOver(false);
-        setLoadingName('Importing files…');
-        setView('loading');
+        const showLoading = (): void => {
+            setLoadingName('Importing files…');
+            setView('loading');
+        };
+        // With branches to lose, the loading view waits for the user's answer.
+        const asksFirst = getBranchesLostOnReplacement().lost.length > 0;
+        if (!asksFirst) {
+            showLoading();
+        }
         const files = Array.from(event.dataTransfer.files);
         void (async () => {
             await new Promise<void>((resolve) => setTimeout(resolve, 100));
-            const result = await importDroppedLaunchFiles({ files });
+            const result = await importDroppedLaunchFiles(
+                asksFirst ? { files, onReplacementApproved: showLoading } : { files }
+            );
+            if (result.status === 'kept-open') {
+                setView('home');
+                return;
+            }
             if (result.status === 'unsupported') {
                 notifyUser(UNSUPPORTED_DROP_MESSAGE, 'warning');
                 setView('home');

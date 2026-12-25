@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 
+import { branchListFixture } from '../../../../__tests__/branchListFixture';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { saveProjectBeforeReplacement } from '../saveProjectBeforeReplacement';
 
@@ -38,7 +40,28 @@ describe('saveProjectBeforeReplacement', () => {
         mocks.projectStoreValue.value = null;
         mocks.identity.value = 'identity-a';
         projectLoadFailureStore.set(null);
+        branchStore.set(branchListFixture());
         vi.mocked(confirmUser).mockResolvedValue(true);
+    });
+
+    it('asks about the other branches before saving, so Cancel leaves the last save and the unsaved mark', async () => {
+        const project = openProject();
+        mocks.projectStoreValue.value = project;
+        branchStore.set(branchListFixture('Idea'));
+        mocks.saveProject.mockImplementation(() => {
+            mocks.projectStoreValue.value = openProject({ dirty: false });
+            return Promise.resolve(true);
+        });
+        vi.mocked(confirmUser).mockResolvedValueOnce(false);
+
+        await expect(saveProjectBeforeReplacement()).resolves.toBe('stay');
+
+        expect(mocks.saveProject).not.toHaveBeenCalled();
+        expect(mocks.projectStoreValue.value).toBe(project);
+        expect(project.dirty).toBe(true);
+
+        await expect(saveProjectBeforeReplacement()).resolves.toBe('save-closed-takes');
+        expect(mocks.saveProject).toHaveBeenCalledTimes(1);
     });
 
     // After a failed load the store still names a project whose session is

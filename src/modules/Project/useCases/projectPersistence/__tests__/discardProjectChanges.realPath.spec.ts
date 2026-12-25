@@ -9,6 +9,7 @@ import {
     resetAudioGraph,
 } from '#/modules/AudioEngine/useCases';
 import { clearUndoHistory, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import {
     captureProjectIdentity,
     compactProject,
@@ -24,8 +25,10 @@ import {
 import { unloadPlugin } from '#/modules/PluginHost/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { stopPlayback } from '#/modules/Transport/useCases';
+import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { CURRENT_PROJECT_VERSION } from '../../../models/ProjectData';
 import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
 import { writeProjectJson } from '../../../repositories/project/writeProjectJson';
@@ -43,6 +46,7 @@ vi.mock('../../../repositories/project/readNamedProjectJson', () => ({ readNamed
 vi.mock('../../../repositories/project/writeProjectJson', () => ({ writeProjectJson: vi.fn() }));
 vi.mock('../../recentProjects/helpers', () => ({ getRecentProjects: () => [] }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn() }));
 // Discard/reset assertions spy through cancelPendingAudioBufferImport, getAudioContext,
 // importCachedAudioBuffers, prepareCachedAudioBuffersFromIdb, and resetAudioGraph; every other
 // AudioEngine key in this factory is an unread graph-coverage stub (`vi.fn()`).
@@ -331,6 +335,8 @@ describe('discardProjectChanges real load path', () => {
         removeCrdtDoc('root');
         createCrdtDoc('root');
         registerCrdtStorageRuntime();
+        branchStore.set(branchListFixture());
+        vi.mocked(confirmUser).mockReset();
         // Each case opens with a project that owes nothing for the takes before it.
         unsavedClosedTakes.acknowledgeAll();
         vi.mocked(saveProject).mockReset();
@@ -383,6 +389,27 @@ describe('discardProjectChanges real load path', () => {
         await vi.waitFor(() => expect(release).toBeDefined());
         return { discard, release: () => release?.() };
     }
+
+    it('keeps the project, its playback and its loading flags when the user cancels deleting branches', async () => {
+        branchStore.set(branchListFixture('Idea'));
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        vi.mocked(confirmUser).mockResolvedValue(false);
+        const leaveCollaborationSession = vi.fn(() => Promise.resolve());
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession });
+        const projectBefore = projectStore.value;
+
+        await expect(discardProjectChanges()).resolves.toBe(false);
+
+        expect(confirmUser).toHaveBeenCalledOnce();
+        expect(projectStore.value).toBe(projectBefore);
+        expect(projectStore.value).toMatchObject({ loading: false, initialized: true, dirty: true });
+        expect(transportStore.value?.isPlaying).toBe(true);
+        expect(stopPlayback).not.toHaveBeenCalled();
+        expect(leaveCollaborationSession).not.toHaveBeenCalled();
+        expect(readNamedProjectJson).not.toHaveBeenCalled();
+        expect(resetCrdtProject).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
 
     it('refuses when another project is published while the saved copy loads', async () => {
         const { discard, release } = await holdTheSavedCopyLoad();
