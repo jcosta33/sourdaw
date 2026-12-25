@@ -15,7 +15,7 @@ import {
     forEachMidiNoteRect,
     resolveMidiClipFrame,
     resolveMidiPitchWindow,
-    type InlineMidiGeometryClip,
+    type InlineMidiTimingClip,
 } from '../../../models/InlineMidiGeometry';
 import { type TakeLane } from '../../../models/TakeLane';
 import {
@@ -2398,7 +2398,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         rects_in(rects, readTimelinePalette().lane.rgba).filter((rect) => rect.x1 === 2 * 25);
 
     it('draws a lone pitch-71 note inline in the row the law assigns 71, the top row', async () => {
-        const clip: InlineMidiGeometryClip = {
+        const clip: InlineMidiTimingClip & Pick<ClipRenderModel, 'midiNotes'> = {
             startBeat: 2,
             endBeat: 10,
             midiNotes: [{ id: 'n1', pitch: 71, velocity: 100, startBeat: 0, duration: 2 }],
@@ -2421,7 +2421,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     });
 
     it('places notes of an inline clip off the grid start, offset and loop repeats the way the law does', async () => {
-        const clip: InlineMidiGeometryClip = {
+        const clip: InlineMidiTimingClip & Pick<ClipRenderModel, 'midiNotes'> = {
             startBeat: 2,
             endBeat: 10,
             midiOffsetBeats: 1,
@@ -2580,7 +2580,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     });
 
     it('places a non-inline preview note where the law puts it', async () => {
-        const clip: InlineMidiGeometryClip = {
+        const clip: InlineMidiTimingClip & Pick<ClipRenderModel, 'midiNotes'> = {
             startBeat: 2,
             endBeat: 10,
             midiNotes: [

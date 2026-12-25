@@ -52,6 +52,7 @@ const clipOf = (id: string, startBeat: number, endBeat: number): ClipRenderModel
     startBeat,
     endBeat,
     name: id,
+    color: '#446688',
     type: 'audio',
     muted: false,
     midiNotes: [],
