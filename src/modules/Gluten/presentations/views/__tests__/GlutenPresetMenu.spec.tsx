@@ -238,16 +238,16 @@ describe('the Gluten preset list', () => {
         const presets = factoryPresets(list);
 
         expect(presets).toHaveClass('relative', 'overflow-y-auto', '[scrollbar-gutter:stable]');
-        expect(presets.firstElementChild).toHaveClass('w-[min(100%,100cqi)]');
+        expect(presets.firstElementChild).toHaveClass('flex', 'flex-col', 'w-[min(100%,100cqi)]');
     });
 
-    it('is 21.5rem wide, which holds the six category keys on one line', () => {
+    it('is 21.5rem wide', () => {
         const list = renderOpenList();
 
         expect(list).toHaveClass('w-[21.5rem]');
     });
 
-    it('takes the list to the popover edge and measures the row tracks against the popover', () => {
+    it('takes the list to the popover edge and makes the popover the size its width is measured against', () => {
         const list = renderOpenList();
 
         expect(list).toHaveClass('@container', 'p-2');
