@@ -15,8 +15,8 @@ type ChordRowFocusInput = {
 export const useChordRowFocus = ({ chordIds, addRef, ownRemovalRef, onFocusLost }: ChordRowFocusInput) => {
     const [focusedChordId, setFocusedChordId] = useState<string | null>(null);
     const chordRef = useRef<string | null>(null);
-    /** Anything in the row, or in a menu or picker opened from it. */
-    const isHeldRef = useRef(false);
+    /** The last to take the focus in the row, or in a menu or picker opened from it. */
+    const lastFocusedRef = useRef<Element | null>(null);
     const onFocusLostRef = useRef(onFocusLost);
     useEffect(() => {
         onFocusLostRef.current = onFocusLost;
@@ -36,7 +36,8 @@ export const useChordRowFocus = ({ chordIds, addRef, ownRemovalRef, onFocusLost 
 
     useLayoutEffect(
         () => () => {
-            if (isHeldRef.current && !ownRemovalRef.current) {
+            // Asked of the document, since a menu that leaves takes the focus without a blur to say so.
+            if (lastFocusedRef.current === document.activeElement && !ownRemovalRef.current) {
                 onFocusLostRef.current?.();
             }
         },
@@ -51,13 +52,12 @@ export const useChordRowFocus = ({ chordIds, addRef, ownRemovalRef, onFocusLost 
     return {
         focusedChordId,
         handleFocus: (event: FocusEvent<HTMLElement>): void => {
-            isHeldRef.current = true;
+            lastFocusedRef.current = event.target;
             hold(event.target.closest('[data-chord-event-id]')?.getAttribute('data-chord-event-id') ?? null);
         },
         handleBlur: (event: FocusEvent<HTMLElement>): void => {
             // The window losing the focus blurs too, and leaves the blurred element the active one.
             if (document.activeElement !== event.target) {
-                isHeldRef.current = false;
                 hold(null);
             }
         },

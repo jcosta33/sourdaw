@@ -22,8 +22,11 @@ const removeHeld = async (
     remove: () => Promise<unknown>
 ): Promise<void> => {
     setUnrecovered(byKey ? null : itemId);
-    await remove();
-    setUnrecovered(null);
+    try {
+        await remove();
+    } finally {
+        setUnrecovered(null);
+    }
 };
 
 /** Which layer row and region hold the strip's focus, and where it goes when either goes. */
@@ -101,7 +104,12 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         removeRegion: (layerId: string, regionId: string, byKey: boolean): void => {
             void removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
                 executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
-            );
+            ).then(() => {
+                // A menu a key opened hands the focus back to the region, and the layer with it.
+                if (!byKey && !rowsRef.current.get(layerId)?.contains(document.activeElement)) {
+                    layerFocus.releaseFocus();
+                }
+            });
         },
     };
 };

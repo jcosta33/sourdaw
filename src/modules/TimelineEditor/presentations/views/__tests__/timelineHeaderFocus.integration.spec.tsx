@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
@@ -1183,7 +1183,6 @@ describe('the timeline header items against the real shortcut listener and actio
         { gone: 'alone', above: false, focused: () => ruler() },
     ])('goes on from a focused layer $gone that undo takes away', async ({ above, focused }) => {
         if (above) {
-            seedTwoLayers();
             seedLayers(layerOf('layer-1', 'Lift', []));
         } else {
             seedLayers();
@@ -1250,6 +1249,54 @@ describe('the timeline header items against the real shortcut listener and actio
         await gone();
         await act(async () => {});
         expect(document.body).toHaveFocus();
+    });
+
+    it('lets go of the layer too when the pointer removes a region from a menu a key opened', async () => {
+        seedTwoLayers();
+        renderColumn();
+        await openMenuByKey(firstRegion);
+        await activate(() => layerMenuItem('Remove Region'), 1);
+        await expect.poll(regionIds).toEqual(['r2']);
+        await act(async () => {});
+        expect(document.body).toHaveFocus();
+
+        await act(async () => {
+            await executeAppAction({ type: 'removeAdjustmentLayer', payload: { layerId: 'layer-1' } });
+        });
+
+        await expect.poll(layerIds).toEqual(['layer-2']);
+        expect(document.body).toHaveFocus();
+    });
+
+    it('moves on from a region whose removal by pointer failed, when it is removed later', async () => {
+        seedTwoLayers();
+        renderColumn();
+        vi.spyOn(getHandlerMap().removeAdjustmentRegion!, 'execute').mockImplementationOnce(() =>
+            Promise.reject(new Error('refused'))
+        );
+        const failures: unknown[] = [];
+        const record = (reason: unknown): void => {
+            failures.push(reason);
+        };
+        process.on('unhandledRejection', record);
+        try {
+            await openMenuByKey(firstRegion);
+            await activate(() => layerMenuItem('Remove Region'), 1);
+            await expect.poll(() => failures.length).toBe(1);
+        } finally {
+            process.off('unhandledRejection', record);
+        }
+        focusOn(flag);
+        focusOn(firstRegion);
+
+        await act(async () => {
+            await executeAppAction({
+                type: 'removeAdjustmentRegion',
+                payload: { layerId: 'layer-1', regionId: 'r1' },
+            });
+        });
+
+        await expect.poll(() => document.activeElement).toBe(secondRegion());
     });
 
     it('leaves the focus where it is when something is removed while it rests elsewhere', async () => {
@@ -1384,6 +1431,51 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(lane).toBeNull();
         await expect.poll(() => document.activeElement).toBe(ruler());
+    });
+
+    it.each([
+        { rest: 'on a control outside the row', move: () => focusOn(flag), left: () => flag() },
+        { rest: 'nowhere', move: () => {}, left: () => document.body },
+    ])('leaves the focus $rest after a chord was deleted from its menu', async ({ move, left }) => {
+        chordTrackStore.set({
+            ...chordTrackStore.value!,
+            events: [4, 8].map((beat) => ({
+                id: `c${String(beat)}`,
+                beat,
+                duration: 4,
+                root: 0,
+                quality: 'major',
+            })),
+        });
+        renderChordRow(false);
+        // A browser removes the chosen item while React commits, which drops the blur. jsdom blurs a
+        // disabled or removed control later, from a timer, where React would hear it.
+        const dropMenuBlur = (event: FocusEvent): void => {
+            const fromMenu = event.target instanceof Element && event.target.matches('[role^="menuitem"]');
+            if (fromMenu && event.relatedTarget === null) {
+                event.stopPropagation();
+            }
+        };
+        window.addEventListener('focusout', dropMenuBlur, true);
+        onTestFinished(() => window.removeEventListener('focusout', dropMenuBlur, true));
+        pressWithMouse(chord(), { button: 2, clientX: 50 });
+        await act(async () => {
+            fireEvent.contextMenu(chord(), { clientX: 50, clientY: 10 });
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Chord' }), { detail: 1 });
+        });
+        await expect.poll(() => chordTrackStore.value?.events.length).toBe(1);
+        move();
+        // React puts a focused control back after its commit, so the ruler taking it shows only here.
+        const taken = vi.fn();
+        ruler().addEventListener('focus', taken);
+
+        await removeChordsFromOutside([]);
+
+        await expect.poll(lane).toBeNull();
+        expect(taken).not.toHaveBeenCalled();
+        expect(left()).toHaveFocus();
     });
 
     it('leaves the focus elsewhere alone when something else takes the row', async () => {
