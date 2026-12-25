@@ -774,7 +774,7 @@
         content: '';
         position: absolute;
         inset: 1px;
-        border: 1px solid var(--color-recess-floor);
+        border: 1px solid var(--color-bg-well);
         pointer-events: none;
     }
 
