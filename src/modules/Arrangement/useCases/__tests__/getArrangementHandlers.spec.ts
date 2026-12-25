@@ -37,13 +37,6 @@ describe('getArrangementHandlers', () => {
             key.toLowerCase().includes('vca')
         );
 
-        expect(vcaHandlerKeys).toEqual([
-            'createVcaGroup',
-            'assignToVca',
-            'removeFromVca',
-            'setVcaGain',
-            'setTrackVca',
-            'restoreLegacyVcaState',
-        ]);
+        expect(vcaHandlerKeys).toEqual(['setTrackVca']);
     });
 });

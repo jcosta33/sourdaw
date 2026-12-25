@@ -37,21 +37,21 @@ function draggedSettings(
     handle: EnvelopeHandle,
     held: EnvelopeSettings,
     plot: EnvelopePlot,
-    across: number,
-    up: number
+    { across, up }: { across: number; up: number }
 ): EnvelopeSettings {
-    const next = { ...held };
-
+    let time = held[handle];
     if (across !== 0) {
         const turn = across / (ENVELOPE_STAGE_SHARE * plot.width);
-        next[handle] = movedTime(held[handle], ENVELOPE_TIME_RANGES[handle], turn);
-    }
-    if (handle === 'decay' && up !== 0) {
-        const level = clampShare(held.sustain + up / (plot.bottom - plot.top));
-        next.sustain = Math.round(level * 100) / 100;
+        time = movedTime(held[handle], ENVELOPE_TIME_RANGES[handle], turn);
     }
 
-    return next;
+    let { sustain } = held;
+    if (handle === 'decay' && up !== 0) {
+        const level = clampShare(held.sustain + up / (plot.bottom - plot.top));
+        sustain = Math.round(level * 100) / 100;
+    }
+
+    return { ...held, [handle]: time, sustain };
 }
 
 export function useEnvelopeDrag({ settings, onChange }: EnvelopeDragOptions): PictureDragHandlers {
@@ -65,7 +65,7 @@ export function useEnvelopeDrag({ settings, onChange }: EnvelopeDragOptions): Pi
 
         return {
             held: settings,
-            valuesAt: (across, up) => draggedSettings(handle, settings, plot, across, up),
+            valuesAt: (across, up) => draggedSettings(handle, settings, plot, { across, up }),
             send: (next, sent) => {
                 for (const stage of STAGES) {
                     if (next[stage] !== sent[stage]) {

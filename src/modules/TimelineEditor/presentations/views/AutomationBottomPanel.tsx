@@ -113,7 +113,8 @@ const LaneSparkline = ({
                 style={{ height: SPARKLINE_HEIGHT }}
                 className="relative block w-full bg-surface-base/20 border-b border-border/10 text-left font-normal whitespace-nowrap"
             >
-                <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10">
+                {/* The name's ground is the lane's, so the curve ends at the name instead of running through it. */}
+                <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10 rounded-micro bg-surface-base px-0.5">
                     <ChevronRight className="size-2.5 text-muted-foreground/50" />
                     <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>

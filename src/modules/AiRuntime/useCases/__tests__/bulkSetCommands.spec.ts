@@ -749,9 +749,9 @@ describe('bulk set commands across successive batches', () => {
             splitBulk(context, [
                 muteLayers,
                 {
-                    id: 'group-layers',
-                    name: 'createVcaGroup',
-                    arguments: { name: 'Layers' },
+                    id: 'gain-layers',
+                    name: 'automateTrackGainRange',
+                    arguments: { sectionName: 'Chorus', startBeat: 0, endBeat: 16, gainDb: -2 },
                     selector: matchTracks('layer', 30, 'trackIds'),
                 },
             ]).split

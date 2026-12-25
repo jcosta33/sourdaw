@@ -11,10 +11,10 @@ export type KnobScale = {
 
 /** The fraction of the sweep at which a value stands, held to the ends of the range. */
 export function knobFraction(value: number, { min, max, scale }: KnobScale): number {
-    const fraction =
-        scale === 'log' && min > 0
-            ? (Math.log(value) - Math.log(min)) / (Math.log(max) - Math.log(min))
-            : (value - min) / (max - min);
+    let fraction = (value - min) / (max - min);
+    if (scale === 'log' && min > 0) {
+        fraction = (Math.log(value) - Math.log(min)) / (Math.log(max) - Math.log(min));
+    }
 
     return Math.max(0, Math.min(1, fraction));
 }

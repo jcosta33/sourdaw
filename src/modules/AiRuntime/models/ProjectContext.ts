@@ -48,7 +48,6 @@ export type ProjectContext = {
     sidechainRoutes?: ProjectContextSidechainRoute[];
     sections?: ProjectContextSection[];
     markers?: ProjectContextMarker[];
-    vcaGroups?: ProjectContextVcaGroup[];
     tracks: ProjectContextTrack[];
     selectedTrackId: string | null;
     selectedClipId: string | null;
@@ -243,15 +242,6 @@ export type ProjectContextSidechainRoute = {
     targetDeviceId: string;
     targetParameterId: string;
     gain: number;
-};
-
-export type ProjectContextVcaGroup = {
-    id: string;
-    name: string;
-    gain: number;
-    gainDb?: number | null;
-    muted: boolean;
-    trackIds: string[];
 };
 
 export type ProjectContextClip = {

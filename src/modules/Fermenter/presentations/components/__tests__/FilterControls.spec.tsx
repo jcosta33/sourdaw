@@ -5,7 +5,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_PATCH, FERMENTER_PARAMS, type FermenterPatch } from '../../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
+import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPatch';
 import { FilterSection } from '../FilterSection';
 
 const REASON = 'Only SVF and SEM have filter types.';
@@ -66,12 +67,7 @@ describe('Filter model keys', () => {
 describe('Filter type keys', () => {
     it.each([
         ['SVF', 0, ['Low', 'High', 'Band', 'Notch'], ['Low Pass', 'High Pass', 'Band Pass', 'Notch']],
-        [
-            'SEM',
-            5,
-            ['Low', 'Low notch', 'High notch', 'High'],
-            ['Low', 'Low notch', 'High notch', 'High'],
-        ],
+        ['SEM', 5, ['Low', 'Low notch', 'High notch', 'High'], ['Low', 'Low notch', 'High notch', 'High']],
     ])('are live for %s under its own names', (_model, filterModel, printed, spoken) => {
         const writes = renderSection({ filterModel, filterMode: 2 });
         const keys = typeKeys();
@@ -121,10 +117,9 @@ describe('Filter knobs', () => {
         fireEvent.keyUp(knob, { key: 'ArrowUp' });
 
         expect(vi.mocked(writes[route]).mock.lastCall?.[0]).toBeCloseTo(DEFAULT_PATCH[id] + step, 5);
-        for (const [other, write] of Object.entries(writes)) {
-            if (other !== route) {
-                expect(write).not.toHaveBeenCalled();
-            }
+        const others = Object.entries(writes).filter(([other]) => other !== route);
+        for (const [, write] of others) {
+            expect(write).not.toHaveBeenCalled();
         }
     });
 

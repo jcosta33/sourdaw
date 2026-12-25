@@ -1047,7 +1047,7 @@ describe('lane open', () => {
 
         expect(spawned).toEqual([]);
         expect(commands.every(([command]) => command === 'git')).toBe(true);
-        expect(commands).toContainEqual(['git', 'fetch', 'origin', 'main']);
+        expect(commands).toContainEqual(['git', 'fetch', '--no-tags', 'origin', 'main']);
         expect(commands).toContainEqual([
             'git',
             'worktree',
@@ -1066,6 +1066,55 @@ describe('lane open', () => {
             'active:sourdaw-author',
             '/repo/.agents/worktrees/fix--cleanup',
         ]);
+    });
+
+    it('fetches origin main without auto-following an annotated tag on the remote commit', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-open-no-tags-')));
+        scratchRoots.push(root);
+        const remote = join(root, 'remote.git');
+        const writer = join(root, 'writer');
+        const primary = join(root, 'primary');
+        const env = {
+            ...githubAuthorizationGitEnv(),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_AUTHOR_NAME: 'Fixture',
+            GIT_AUTHOR_EMAIL: 'fixture@example.test',
+            GIT_COMMITTER_NAME: 'Fixture',
+            GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        };
+        const gitAt = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+
+        execFileSync('git', ['init', '--bare', remote], { cwd: root, env, encoding: 'utf8' });
+        gitAt(root, ['clone', remote, writer]);
+        gitAt(writer, ['checkout', '-b', 'main']);
+        writeFileSync(join(writer, 'base.txt'), 'base\n');
+        gitAt(writer, ['add', 'base.txt']);
+        gitAt(writer, ['commit', '-m', 'chore: base']);
+        gitAt(writer, ['push', '-u', 'origin', 'main']);
+        gitAt(root, ['clone', remote, primary]);
+
+        writeFileSync(join(writer, 'next.txt'), 'next\n');
+        gitAt(writer, ['add', 'next.txt']);
+        gitAt(writer, ['commit', '-m', 'chore: next']);
+        const nextMain = gitAt(writer, ['rev-parse', 'HEAD']);
+        gitAt(writer, ['tag', '-a', 'v-next', '-m', 'annotated next']);
+        const tagSha = gitAt(writer, ['rev-parse', 'refs/tags/v-next']);
+        gitAt(writer, ['push', 'origin', 'main', 'refs/tags/v-next']);
+        expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: primary, env }).status).not.toBe(0);
+
+        const port = shellPort(
+            (_command, args, options) => gitAt(options?.cwd ?? primary, args),
+            (_command, args, options) => {
+                gitAt(options?.cwd ?? primary, args);
+            },
+            primary
+        );
+        port.fetchMain();
+
+        expect(gitAt(primary, ['rev-parse', 'FETCH_HEAD'])).toBe(nextMain);
+        expect(gitAt(primary, ['for-each-ref', 'refs/tags'])).toBe('');
+        expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: primary, env }).status).not.toBe(0);
     });
 
     it('stamps the author App identity after the worktree exists and before the model and the lock', () => {

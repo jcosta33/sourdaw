@@ -6,7 +6,7 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
-type TitleMovement = Pick<
+export type TitleMovement = Pick<
     ComponentProps<'button'>,
     'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture' | 'onKeyDown'
 >;
@@ -187,7 +187,7 @@ export function DeviceTitleRow({
                 type="button"
                 aria-label={`Move ${label} panel`}
                 title="Drag or use arrow keys to move"
-                className="absolute inset-0 cursor-move touch-none select-none rounded-t-[5px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus"
+                className="absolute inset-0 cursor-move touch-none select-none rounded-t-[5px] focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus"
                 {...movement}
             />
             <DeviceName stacked={stacked} label={label} titleId={titleId} deviceColor={deviceColor} />

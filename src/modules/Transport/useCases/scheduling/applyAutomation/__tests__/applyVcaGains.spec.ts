@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { deriveVcaMultiplier, getVcaGroupsState, trackStore } from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, trackStore } from '#/modules/Arrangement/stores';
 import { setTrackGain, setTrackVcaMultiplier } from '#/modules/AudioEngine/useCases';
 
 import { applyVcaGains } from '../applyVcaGains';
@@ -10,7 +10,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     return {
         ...actual,
         trackStore: { value: { tracks: [] } },
-        getVcaGroupsState: vi.fn(() => []),
         deriveVcaMultiplier: vi.fn(actual.deriveVcaMultiplier),
     };
 });
@@ -26,7 +25,6 @@ const mutableTrackStore = trackStore as unknown as MutableTrackStore;
 describe('applyVcaGains', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(getVcaGroupsState).mockReturnValue([]);
     });
 
     it('does nothing when the track store has no tracks snapshot', () => {
@@ -85,18 +83,15 @@ describe('applyVcaGains', () => {
         expect(deriveVcaMultiplier).toHaveBeenCalledTimes(2);
     });
 
-    it('falls back to legacy vcaGroupStore when no canonical VCA track exists for the id', () => {
-        vi.mocked(getVcaGroupsState).mockReturnValue([
-            { id: 'legacy-vca', name: 'Legacy', gain: 0.4, muted: false, trackIds: ['track-1'] },
-        ]);
+    it('resolves to unity multiplier when no canonical VCA track exists for the id', () => {
         mutableTrackStore.value = {
-            tracks: [{ id: 'track-1', kind: 'audio', vcaGroupId: 'legacy-vca', muted: false, gain: 0.8 }],
+            tracks: [{ id: 'track-1', kind: 'audio', vcaGroupId: 'missing-vca', muted: false, gain: 0.8 }],
         };
 
         applyVcaGains();
 
         expect(setTrackGain).not.toHaveBeenCalled();
-        expect(setTrackVcaMultiplier).toHaveBeenCalledWith('track-1', 0.4);
+        expect(setTrackVcaMultiplier).toHaveBeenCalledWith('track-1', 1);
     });
 
     it('defers on members whose controlling VCA track is gain-automated this tick', () => {

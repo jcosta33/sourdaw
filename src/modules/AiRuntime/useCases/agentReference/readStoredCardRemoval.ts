@@ -172,10 +172,6 @@ function readSpellings(context: ProjectContext, extra: readonly ExtraName[]): Ma
         ids.add(id);
         spellings.set(key, ids);
     };
-    for (const group of context.vcaGroups ?? []) {
-        add(group.id, group.id);
-        add(group.name, group.id);
-    }
     for (const track of context.tracks) {
         add(track.id, track.id);
         add(track.name, track.id);
