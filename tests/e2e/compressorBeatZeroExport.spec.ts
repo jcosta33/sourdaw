@@ -207,7 +207,7 @@ for (const route of ['mixdown', 'stems'] as const satisfies readonly RenderRoute
                     }
 
                     const deviceDb = blockRmsDb(await renderTrack(trackId));
-                    const diffsDb = deviceDb.map((value, i) => value - baselineDb[i]!);
+                    const diffsDb = deviceDb.map((value, i) => value - baselineDb[i]);
                     const maxAbsDiffDb = Math.max(...diffsDb.map((d) => Math.abs(d)));
                     rows.push({ name: deviceCase.name, diffsDb, maxAbsDiffDb, baselineDb, deviceDb });
 

@@ -1,5 +1,4 @@
 import { COMPRESSOR_AUTO_MAKEUP_TWIN_NODE } from '../../models/DeviceParamLaws';
-import { type DeviceNodeEntry } from '../buildDeviceChain';
 
 /**
  * Duration (in seconds) prepended before beat 0 when an offline Web Audio
@@ -21,14 +20,22 @@ type TrackWithDevices = {
     devices: readonly { type: string; bypassed?: boolean }[];
 };
 
+type WarmupDeviceEntry = {
+    deviceType: string;
+    node?: {
+        nodes?: readonly unknown[];
+        namedNodes?: Readonly<Record<string, unknown>>;
+    };
+};
+
 type WarmupParam = {
     value: number;
     setValueAtTime: (value: number, startTime: number) => unknown;
 };
 
 type WarmupCompressorNode = {
-    attack?: WarmupParam;
-    release?: WarmupParam;
+    attack?: unknown;
+    release?: unknown;
 };
 
 function isWarmupParam(value: unknown): value is WarmupParam {
@@ -41,7 +48,7 @@ function isWarmupParam(value: unknown): value is WarmupParam {
 }
 
 function collectDynamicsCompressorNodes(
-    deviceEntriesByTrack: ReadonlyMap<string, DeviceNodeEntry[]>
+    deviceEntriesByTrack: ReadonlyMap<string, readonly WarmupDeviceEntry[]>
 ): WarmupCompressorNode[] {
     const nodes: WarmupCompressorNode[] = [];
     for (const entries of deviceEntriesByTrack.values()) {
@@ -56,11 +63,11 @@ function collectDynamicsCompressorNodes(
             const main =
                 entry.deviceType === 'builtin-limiter' ? (node.namedNodes?.comp ?? node.nodes?.[0]) : node.nodes?.[0];
             if (main && typeof main === 'object') {
-                nodes.push(main as unknown as WarmupCompressorNode);
+                nodes.push(main);
             }
             const twin = node.namedNodes?.[COMPRESSOR_AUTO_MAKEUP_TWIN_NODE];
             if (twin && typeof twin === 'object') {
-                nodes.push(twin as unknown as WarmupCompressorNode);
+                nodes.push(twin);
             }
         }
     }
@@ -95,7 +102,7 @@ export function resolveDynamicsWarmupFrameCount({
  * static restore when `compensationDelay === warmupSeconds`.
  */
 export function scheduleDynamicsWarmupRestore(
-    deviceEntriesByTrack: ReadonlyMap<string, DeviceNodeEntry[]>,
+    deviceEntriesByTrack: ReadonlyMap<string, readonly WarmupDeviceEntry[]>,
     warmupSeconds: number
 ): void {
     for (const comp of collectDynamicsCompressorNodes(deviceEntriesByTrack)) {
@@ -115,7 +122,7 @@ export function scheduleDynamicsWarmupRestore(
  * re-anchored at `t = 0`.
  */
 export function scheduleDynamicsWarmupAttackRelease(
-    deviceEntriesByTrack: ReadonlyMap<string, DeviceNodeEntry[]>
+    deviceEntriesByTrack: ReadonlyMap<string, readonly WarmupDeviceEntry[]>
 ): void {
     for (const comp of collectDynamicsCompressorNodes(deviceEntriesByTrack)) {
         if (isWarmupParam(comp.attack)) {

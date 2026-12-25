@@ -35,18 +35,8 @@ const mocks = vi.hoisted(() => ({
     createOfflineTrackStrip: vi.fn(),
     buffers: new Map<string, AudioBuffer>(),
     automationLanes: [] as NonNullable<AutomationStoreState>['lanes'],
-    maxOfflineFrames: null as number | null,
 }));
 
-vi.mock('../../../repositories/clampRenderFrameCount', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../../../repositories/clampRenderFrameCount')>();
-    return {
-        ...actual,
-        get MAX_OFFLINE_FRAMES() {
-            return mocks.maxOfflineFrames ?? actual.MAX_OFFLINE_FRAMES;
-        },
-    };
-});
 vi.mock('../../../stores/audioBufferCache', () => ({
     audioBufferCache: {
         get: (id: string) => mocks.buffers.get(id),
@@ -141,7 +131,7 @@ function makeFakeCompressor(attack: number, release: number) {
 type StartedSource = { buffer: AudioBuffer | null; when: number; offset: number; duration: number };
 
 const createdContextFrames: number[] = [];
-let lastCreatedContext: RecordingOfflineAudioContext | null = null;
+const startedSources: StartedSource[] = [];
 
 class RecordingOfflineAudioContext {
     readonly destination = {};
@@ -149,13 +139,11 @@ class RecordingOfflineAudioContext {
     readonly sampleRate: number;
     readonly currentTime = 0;
     private readonly frames: number;
-    readonly started: StartedSource[] = [];
 
     constructor(_channels: number, frames: number, sampleRate: number) {
         this.frames = frames;
         this.sampleRate = sampleRate;
         createdContextFrames.push(frames);
-        lastCreatedContext = this;
     }
 
     createBufferSource() {
@@ -165,7 +153,7 @@ class RecordingOfflineAudioContext {
             connect: vi.fn(),
             disconnect: vi.fn(),
             start: (when: number, offset = 0, duration = Infinity) => {
-                this.started.push({ buffer: source.buffer, when, offset, duration });
+                startedSources.push({ buffer: source.buffer, when, offset, duration });
             },
         };
         return source;
@@ -181,7 +169,7 @@ class RecordingOfflineAudioContext {
 
     startRendering(): Promise<AudioBuffer> {
         const output = new AudioBuffer({ length: this.frames, numberOfChannels: 2, sampleRate: this.sampleRate });
-        for (const { buffer, when, offset, duration } of this.started) {
+        for (const { buffer, when, offset, duration } of startedSources) {
             if (!buffer) {
                 continue;
             }
@@ -387,9 +375,8 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
             clampExternalPluginValue: ({ value }) => value,
         });
         createdContextFrames.length = 0;
-        lastCreatedContext = null;
+        startedSources.length = 0;
         mocks.automationLanes = [];
-        mocks.maxOfflineFrames = null;
         vi.stubGlobal('AudioBuffer', SnapshotAudioBuffer);
         vi.stubGlobal('OfflineAudioContext', RecordingOfflineAudioContext);
         const pcm = new AudioBuffer({ length: OUTPUT_FRAMES, numberOfChannels: 1, sampleRate: SAMPLE_RATE });
@@ -404,7 +391,6 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
 
     afterEach(() => {
         Object.assign(offlineDeviceParameterLawState, previousParameterLaw);
-        mocks.maxOfflineFrames = null;
         mocks.buffers.clear();
         vi.unstubAllGlobals();
     });
@@ -429,8 +415,8 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
 
         expect(createdContextFrames).toEqual([OUTPUT_FRAMES + COMPRESSOR_LOOKAHEAD_FRAMES + WARMUP_FRAMES]);
         expect(rendered.length).toBe(OUTPUT_FRAMES);
-        expect(lastCreatedContext?.started).toHaveLength(1);
-        expect(lastCreatedContext!.started[0]!.when).toBeCloseTo(WARMUP_SECONDS, 9);
+        expect(startedSources).toHaveLength(1);
+        expect(startedSources[0]!.when).toBeCloseTo(WARMUP_SECONDS, 9);
 
         for (const node of [comp.main, comp.twin!]) {
             const restoreAttack = node.attack.calls.find((call) => call.time === WARMUP_SECONDS);
@@ -530,8 +516,8 @@ describe('offline render warms up built-in dynamics compressors before beat 0', 
 
         expect(createdContextFrames).toEqual([OUTPUT_FRAMES + COMPRESSOR_LOOKAHEAD_FRAMES + WARMUP_FRAMES]);
         expect(rendered.length).toBe(OUTPUT_FRAMES);
-        expect(lastCreatedContext?.started).toHaveLength(1);
-        expect(lastCreatedContext!.started[0]!.when).toBeCloseTo(WARMUP_SECONDS, 9);
+        expect(startedSources).toHaveLength(1);
+        expect(startedSources[0]!.when).toBeCloseTo(WARMUP_SECONDS, 9);
         expect(lim.main.attack.calls.find((call) => call.time === 0)?.value).toBe(1);
         expect(lim.main.release.calls.find((call) => call.time === 0)?.value).toBe(0);
     });
