@@ -189,6 +189,10 @@ conventional` when it fails. Every title source is also refused when it carries 
 - **Body flags.** The body follows [`.github/pull_request_template.md`](../../../../.github/pull_request_template.md);
   the script controls format and rejects malformed bodies. A new PR requires explicit `--summary`
   and `--test`; on later runs a supplied flag replaces its section and an omitted flag preserves it.
+  Updates also preserve existing prose under `Related issues & additional notes`, and refuse
+  unsupported bodies (non-whitespace preamble before `What`, non-`None.` retired `Screenshots`
+  content, content after `Related`) or bodies exceeding 4000 bytes before any remote write — shorten
+  `--summary`/`--test`, or move lengthy notes into a PR comment and trim the PR body before retrying.
 - **Product-scope How to test.** A product-scope change — any handwritten path under
   `src/modules/`, `src/components/`, or `electron/` — refuses a `--test` in which any sentence,
   clause, or line narrates a command or names specs, suites, or CI; it must teach only
