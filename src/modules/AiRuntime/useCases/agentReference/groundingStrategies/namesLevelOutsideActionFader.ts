@@ -41,9 +41,14 @@ function getOtherThanMasterReferences(context: ProjectContext): ProjectContext {
     };
 }
 
+/** Masks every project reference other than the master itself, leaving bare "master" readable. */
+export function maskNonMasterReferences(text: string, context: ProjectContext): string {
+    return maskProjectReferences(text, getOtherThanMasterReferences(context));
+}
+
 /** Whether a clause names the master itself, outside a longer name of another project object ("Master Keys"). */
 function namesMaster(clause: PromptClause, context: ProjectContext): boolean {
-    return /\bmaster\b/iu.test(maskProjectReferences(clause.text, getOtherThanMasterReferences(context)));
+    return /\bmaster\b/iu.test(maskNonMasterReferences(clause.text, context));
 }
 
 /**

@@ -14,6 +14,7 @@ export function continuesActionFaderLevel(input: {
     actionName: string;
     clause: PromptClause;
     context: ProjectContext;
+    continuationLead?: Pick<PromptClause, 'masked'>;
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[];
     inPurePercentList: boolean;
     previousScope: ActionPromptScope | undefined;
@@ -22,7 +23,12 @@ export function continuesActionFaderLevel(input: {
     const { actionName, clause, context } = input;
     return (
         input.previousScope?.coordinatedTargets === undefined &&
-        (continuesLevelChange(clause, input.decibelLevelForms, input.previousScope, context) ||
+        (continuesLevelChange(
+            clause,
+            input.decibelLevelForms,
+            input.previousScope ?? input.continuationLead,
+            context
+        ) ||
             (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context))) &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
         !continuesOntoNonTrackObject(input.targetRules[0]?.capability, clause, context)
