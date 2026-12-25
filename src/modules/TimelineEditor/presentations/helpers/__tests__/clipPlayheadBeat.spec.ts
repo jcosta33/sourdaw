@@ -73,6 +73,9 @@ function makeTrack(clips: Clip[]): Track {
         inputId: null,
         activeAlternativeId: 'alt-1',
         alternatives: [],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
     };
 }
 
@@ -118,7 +121,7 @@ function assertRoundTripPlayback(clip: Clip, playheadBeat: number, clipBeat: num
 }
 
 describe('readClipPlayheadBeat', () => {
-    let originalTrackState: TrackStoreState;
+    let originalTrackState: TrackStoreState | null;
 
     beforeEach(() => {
         originalTrackState = trackStore.value;
@@ -127,7 +130,7 @@ describe('readClipPlayheadBeat', () => {
     });
 
     afterEach(() => {
-        trackStore.set(originalTrackState);
+        trackStore.set(originalTrackState ?? defaultTrackState);
         vi.restoreAllMocks();
     });
 
