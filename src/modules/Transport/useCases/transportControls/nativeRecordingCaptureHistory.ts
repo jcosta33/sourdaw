@@ -56,10 +56,16 @@ function hasLoopWrapsAdvanceAtOrBefore(epochs: ReadonlyMap<string, Epoch>, targe
             if (snapshot.contextSeconds < entry.earliestTime) {
                 entry.earliestTime = snapshot.contextSeconds;
                 entry.earliestWraps = baseline;
+            } else if (snapshot.contextSeconds === entry.earliestTime) {
+                entry.earliestWraps = Math.min(entry.earliestWraps, baseline);
             }
-            if (snapshot.contextSeconds <= target && snapshot.contextSeconds >= entry.latestTime) {
-                entry.latestTime = snapshot.contextSeconds;
-                entry.latestWraps = snapshot.loopWraps;
+            if (snapshot.contextSeconds <= target) {
+                if (snapshot.contextSeconds > entry.latestTime) {
+                    entry.latestTime = snapshot.contextSeconds;
+                    entry.latestWraps = snapshot.loopWraps;
+                } else if (snapshot.contextSeconds === entry.latestTime) {
+                    entry.latestWraps = Math.max(entry.latestWraps ?? -Infinity, snapshot.loopWraps);
+                }
             }
             byClock.set(snapshot.clockIdentity, entry);
         }

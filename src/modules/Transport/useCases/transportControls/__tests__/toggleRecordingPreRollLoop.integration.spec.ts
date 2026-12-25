@@ -784,12 +784,18 @@ describe('a loop recording begun inside the loop with pre-roll', () => {
             { id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' },
             { id: 'tempo-4', beat: 4, tempo: 60, curve: 'instant' },
         ];
-        tempoMapStore.set({ changes: editedChanges });
         // Adopt a tempo-edit relocation with effectiveFromContextSeconds = 0.05.
         recordingLifecycle.observeCaptureClock(4, 0, true, 0.05, 2, undefined, undefined, undefined, {
             changes: structuredClone(editedChanges),
             defaultTempo: TEMPO_BPM,
         });
+        // Second tempo edit after sampleZero (before finishCapture): beat 12 becomes 12 s.
+        const completionChanges: TempoChange[] = [
+            { id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'tempo-4', beat: 4, tempo: 60, curve: 'instant' },
+            { id: 'tempo-10', beat: 10, tempo: 30, curve: 'instant' },
+        ];
+        tempoMapStore.set({ changes: completionChanges });
         const finishCapture = mocks.startAudioRecording.mock.calls[0]?.[1];
         if (!finishCapture) {
             throw new Error('Expected the recording callback to be registered');
@@ -806,6 +812,68 @@ describe('a loop recording begun inside the loop with pre-roll', () => {
 
         const cached = cachedBufferForRecordedClip();
         expect(cached.length).toBe(Math.round((14 - 7.97) * 48_000));
+        expect(cached.getChannelData(0)[0]).toBeCloseTo(10, 5);
+        expect(recordedClip().startBeat).toBe(LOOP_START_BEAT);
+        // Re-anchored to completion-time beat 12 (12 s); beat 8 is 6 s -> -6 s -> -6 beats at 60 BPM.
+        expect(recordedClip().audioOffsetBeats).toBeCloseTo(-6, 9);
+        const scenario: TempoChangeScenario = {
+            recordPointBeat: RECORD_POINT_BEAT,
+            loop: [LOOP_START_BEAT, LOOP_END_BEAT],
+            preRollBars: 2,
+            tempoChanges: completionChanges,
+            passDepths: [0, 4],
+            captureSeconds: 14,
+        };
+        expect(fileSecondsAt(scenario, LOOP_START_BEAT)).toBeCloseTo(-6, 9);
+        expect(fileSecondsAt(scenario, RECORD_POINT_BEAT)).toBeCloseTo(0, 9);
+    });
+
+    it('preserves a browser tempo-edit snapshot when a later discontinuity lands past sample zero minus latency', async () => {
+        toggleRecording();
+        await vi.waitFor(() => expect(mocks.startPlayback).toHaveBeenCalledOnce());
+        const provisional = recordedClip();
+        for (const [name, sourceOffsetBeats] of [
+            ['Take 2', 0],
+            ['Take 3', 4],
+        ] as const) {
+            stageRecordingTake({
+                trackId: TRACK_ID,
+                clipId: provisional.id,
+                name,
+                startBeat: LOOP_START_BEAT,
+                endBeat: LOOP_END_BEAT,
+                sourceOffsetBeats,
+            });
+        }
+        const editedChanges: TempoChange[] = [
+            { id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'tempo-4', beat: 4, tempo: 60, curve: 'instant' },
+        ];
+        tempoMapStore.set({ changes: editedChanges });
+        // Tempo edit at 0.5 s IS effective at sampleZero = 1.01 s; wrap at 1.00 s has effective time 1.02 s > 1.01 s.
+        recordingLifecycle.observeCaptureClock(4, 0.5, true, 0.5, 2, undefined, undefined, undefined, {
+            changes: structuredClone(editedChanges),
+            defaultTempo: TEMPO_BPM,
+        });
+        recordingLifecycle.observeCaptureClock(LOOP_START_BEAT, 1, true, undefined, 4);
+        const finishCapture = mocks.startAudioRecording.mock.calls[0]?.[1];
+        if (!finishCapture) {
+            throw new Error('Expected the recording callback to be registered');
+        }
+        // Surviving tempo-edit snapshot: rawOriginSeconds = 2 + 1.01 - 0.5 - 0.02 = 2.49; recordPoint = 10; trim = 7.51 s.
+        const original = createMarkedCaptureBuffer(12, 2.49);
+        finishCapture({
+            kind: 'completed',
+            buffer: original,
+            sampleZeroContextFrame: Math.round(1.01 * 48_000),
+            sampleRate: 48_000,
+        });
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        flushAutomergeStorageWrites();
+
+        const cached = cachedBufferForRecordedClip();
+        expect(cached).not.toBe(original);
+        expect(cached.length).toBe(Math.round((12 - 7.51) * 48_000));
         expect(cached.getChannelData(0)[0]).toBeCloseTo(10, 5);
     });
 
@@ -826,14 +894,14 @@ describe('a loop recording begun inside the loop with pre-roll', () => {
                 sourceOffsetBeats,
             });
         }
-        // Discontinuity at 1.00 s; latency 0.02 s; sampleZero at 1.01 s -> cutoff = 0.99 < 1.00.
+        // Discontinuity at 1.00 s; latency 0.02 s; sampleZero at 1.01 s -> cutoff = 0.99 < 1.00 (effective = 1.02 > 1.01).
         recordingLifecycle.observeCaptureClock(LOOP_START_BEAT, 1, true, undefined, 4);
         const finishCapture = mocks.startAudioRecording.mock.calls[0]?.[1];
         if (!finishCapture) {
             throw new Error('Expected the recording callback to be registered');
         }
-        // rawOriginSeconds = relocation.songSeconds(4) + 1.01 - 1 - 0.02 = 3.99; trim = 6 - 3.99 = 2.01 s.
-        const original = createMarkedCaptureBuffer(8, 3.99);
+        // Post-wrap relocation at 1.00 s is NOT adopted: rawOriginSeconds = 2 - 0.02 + 1.01 = 2.99 (not 3.99); trim = 3.01 s.
+        const original = createMarkedCaptureBuffer(10, 2.99);
         finishCapture({
             kind: 'completed',
             buffer: original,
@@ -845,6 +913,7 @@ describe('a loop recording begun inside the loop with pre-roll', () => {
 
         const cached = cachedBufferForRecordedClip();
         expect(cached).not.toBe(original);
+        expect(cached.length).toBe(Math.round((10 - (6 - 2.99)) * 48_000));
         expect(cached.getChannelData(0)[0]).toBeCloseTo(6, 5);
     });
 
@@ -945,8 +1014,8 @@ describe('a loop recording begun inside the loop with pre-roll', () => {
         if (!finishCapture) {
             throw new Error('Expected the recording callback to be registered');
         }
-        // Duration 16 s stays past startBeat (12) even relative to the later wrap-2 anchor (10 s).
-        const original = createMarkedCaptureBuffer(16, 4);
+        // Pass-2 capture starting at beat 8 (4 s) after the wrap at 6.0 s.
+        const original = createMarkedCaptureBuffer(4, 4);
         finishCapture({
             kind: 'completed',
             buffer: original,

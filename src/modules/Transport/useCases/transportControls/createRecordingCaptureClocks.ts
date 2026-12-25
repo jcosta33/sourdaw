@@ -64,6 +64,10 @@ function noteDiscontinuityRelocation(clock: CaptureClock, relocation: CaptureRel
     }
 }
 
+function relocationEffectiveAt(relocation: CaptureRelocation, latencySeconds: number): number {
+    return relocation.effectiveFromContextSeconds ?? relocation.contextSeconds + latencySeconds;
+}
+
 function freezeCaptureClock(
     clock: CaptureClock,
     sampleZeroContextSeconds: number,
@@ -74,7 +78,7 @@ function freezeCaptureClock(
     const discontinuityCutoff = sampleZeroContextSeconds - clock.latencySeconds;
     for (const pending of clock.pendingRelocations) {
         if (
-            (pending.effectiveFromContextSeconds ?? pending.contextSeconds) <= sampleZeroContextSeconds &&
+            relocationEffectiveAt(pending, clock.latencySeconds) <= sampleZeroContextSeconds &&
             (!clock.relocation || pending.contextSeconds >= clock.relocation.contextSeconds)
         ) {
             clock.relocation = pending;
@@ -95,10 +99,7 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
         if (clock.nativePending) {
             return;
         }
-        if (
-            relocation &&
-            (relocation.effectiveFromContextSeconds ?? relocation.contextSeconds) <= start.contextSeconds
-        ) {
+        if (relocation && relocationEffectiveAt(relocation, clock.latencySeconds) <= start.contextSeconds) {
             clock.relocation = relocation;
             noteDiscontinuityRelocation(clock, relocation);
         }
@@ -115,12 +116,22 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
         // Keep every candidate until sample zero selects its own latest epoch.
         // Equal anchors can have different effective instants; retain their observed order.
         const latest = clock.pendingRelocations.at(-1);
-        if (!latest || relocation.contextSeconds >= latest.contextSeconds) {
+        if (
+            !latest ||
+            relocation.contextSeconds >= latest.contextSeconds ||
+            (!clock.nativeOwned && relocation.effectiveFromContextSeconds === undefined)
+        ) {
             clock.pendingRelocations.push(relocation);
         }
         return;
     }
     if (!clock.readStart || start?.status === 'pending') {
+        if (!clock.nativeOwned) {
+            // Defer browser relocations and discontinuities until freezeCaptureClock
+            // knows the exact sampleZeroContextSeconds and latency-adjusted cutoff.
+            clock.pendingRelocations.push(relocation);
+            return;
+        }
         // Before reader admission, as with a stable empty publication,
         // sample zero is still ahead of this sounded occurrence.
         clock.relocation = relocation;
