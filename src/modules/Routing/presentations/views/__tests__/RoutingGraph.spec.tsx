@@ -66,6 +66,240 @@ function send(overrides: Partial<Send> & { busId: string }): Send {
     return { level: 1, preFader: false, ...overrides };
 }
 
+type Point = { x: number; y: number };
+type Rect = { x: number; y: number; width: number; height: number };
+type ViewBox = { minX: number; minY: number; width: number; height: number };
+type EdgeVariant = 'output' | 'send' | 'sidechain';
+
+const SAMPLES_PER_SEGMENT = 32;
+const BUS_CLEARANCE_PX = 4;
+const LABEL_CLEARANCE_PX = 8;
+const PARALLEL_EDGE_SEPARATION_PX = 4;
+
+function readNumericAttr(el: Element, name: string): number {
+    const raw = el.getAttribute(name);
+    if (raw === null) {
+        throw new Error(`Missing numeric attribute "${name}" on <${el.tagName}>`);
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+        throw new TypeError(`Non-finite attribute "${name}=${raw}" on <${el.tagName}>`);
+    }
+    return value;
+}
+
+function getViewBox(svg: Element): ViewBox {
+    const raw = svg.getAttribute('viewBox');
+    if (!raw) {
+        throw new Error('Missing viewBox attribute on SVG');
+    }
+    const parts = raw.trim().split(/\s+/).map(Number);
+    if (parts.length !== 4 || parts.some((part) => !Number.isFinite(part))) {
+        throw new Error(`Invalid viewBox "${raw}"`);
+    }
+    return { minX: parts[0], minY: parts[1], width: parts[2], height: parts[3] };
+}
+
+function getNodeRect(ariaLabel: string): Rect {
+    const node = screen.getByRole('button', { name: ariaLabel });
+    const rect = node.querySelector('rect');
+    if (!rect) {
+        throw new Error(`No <rect> found inside node "${ariaLabel}"`);
+    }
+    return {
+        x: readNumericAttr(rect, 'x'),
+        y: readNumericAttr(rect, 'y'),
+        width: readNumericAttr(rect, 'width'),
+        height: readNumericAttr(rect, 'height'),
+    };
+}
+
+function sampleCubic(p0: Point, p1: Point, p2: Point, p3: Point, steps: number): Point[] {
+    const points: Point[] = [];
+    for (let i = 1; i <= steps; i += 1) {
+        const t = i / steps;
+        const mt = 1 - t;
+        points.push({
+            x: mt ** 3 * p0.x + 3 * mt ** 2 * t * p1.x + 3 * mt * t ** 2 * p2.x + t ** 3 * p3.x,
+            y: mt ** 3 * p0.y + 3 * mt ** 2 * t * p1.y + 3 * mt * t ** 2 * p2.y + t ** 3 * p3.y,
+        });
+    }
+    return points;
+}
+
+function sampleQuad(p0: Point, p1: Point, p2: Point, steps: number): Point[] {
+    const points: Point[] = [];
+    for (let i = 1; i <= steps; i += 1) {
+        const t = i / steps;
+        const mt = 1 - t;
+        points.push({
+            x: mt ** 2 * p0.x + 2 * mt * t * p1.x + t ** 2 * p2.x,
+            y: mt ** 2 * p0.y + 2 * mt * t * p1.y + t ** 2 * p2.y,
+        });
+    }
+    return points;
+}
+
+function sampleLine(p0: Point, p1: Point, steps: number): Point[] {
+    const points: Point[] = [];
+    for (let i = 1; i <= steps; i += 1) {
+        const t = i / steps;
+        points.push({
+            x: p0.x + (p1.x - p0.x) * t,
+            y: p0.y + (p1.y - p0.y) * t,
+        });
+    }
+    return points;
+}
+
+function takeCoords(tokens: string[], startIndex: number, count: number, cmd: string): number[] {
+    const values: number[] = [];
+    for (let i = 0; i < count; i += 1) {
+        const token = tokens[startIndex + i];
+        const num = Number(token);
+        if (token === undefined || !Number.isFinite(num)) {
+            throw new Error(`Invalid coordinate for SVG command "${cmd}" at token index ${startIndex + i}`);
+        }
+        values.push(num);
+    }
+    return values;
+}
+
+function samplePathPoints(d: string): Point[] {
+    const tokens = d.match(/[MLQC]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi);
+    if (!tokens || tokens.length === 0) {
+        throw new Error(`Could not parse SVG path "${d}"`);
+    }
+
+    const points: Point[] = [];
+    let current: Point = { x: 0, y: 0 };
+    let i = 0;
+
+    while (i < tokens.length) {
+        const cmd = tokens[i];
+        i += 1;
+        if (cmd === undefined) {
+            break;
+        }
+
+        if (cmd === 'M') {
+            const [x, y] = takeCoords(tokens, i, 2, cmd);
+            i += 2;
+            current = { x, y };
+            points.push(current);
+            continue;
+        }
+        if (cmd === 'L') {
+            const [x, y] = takeCoords(tokens, i, 2, cmd);
+            i += 2;
+            const end = { x, y };
+            points.push(...sampleLine(current, end, SAMPLES_PER_SEGMENT));
+            current = end;
+            continue;
+        }
+        if (cmd === 'Q') {
+            const [cx, cy, x, y] = takeCoords(tokens, i, 4, cmd);
+            i += 4;
+            const end = { x, y };
+            points.push(...sampleQuad(current, { x: cx, y: cy }, end, SAMPLES_PER_SEGMENT));
+            current = end;
+            continue;
+        }
+        if (cmd === 'C') {
+            const [c1x, c1y, c2x, c2y, x, y] = takeCoords(tokens, i, 6, cmd);
+            i += 6;
+            const end = { x, y };
+            points.push(...sampleCubic(current, { x: c1x, y: c1y }, { x: c2x, y: c2y }, end, SAMPLES_PER_SEGMENT));
+            current = end;
+            continue;
+        }
+
+        throw new Error(`Unsupported SVG path command "${cmd}" in "${d}"`);
+    }
+
+    return points;
+}
+
+function isPointInsideExpandedRect(point: Point, rect: Rect, margin: number): boolean {
+    return (
+        point.x > rect.x - margin &&
+        point.x < rect.x + rect.width + margin &&
+        point.y > rect.y - margin &&
+        point.y < rect.y + rect.height + margin
+    );
+}
+
+function minDistancePointToPath(point: Point, pathPoints: Point[]): number {
+    let minDist = Infinity;
+    for (const candidate of pathPoints) {
+        const dist = Math.hypot(point.x - candidate.x, point.y - candidate.y);
+        if (dist < minDist) {
+            minDist = dist;
+        }
+    }
+    return minDist;
+}
+
+function minDistanceInXRange(pathA: Point[], pathB: Point[], minX: number, maxX: number): number {
+    const aInRange = pathA.filter((pt) => pt.x >= minX && pt.x <= maxX);
+    const bInRange = pathB.filter((pt) => pt.x >= minX && pt.x <= maxX);
+    let minDist = Infinity;
+    for (const pt of aInRange) {
+        const dist = minDistancePointToPath(pt, bInRange);
+        if (dist < minDist) {
+            minDist = dist;
+        }
+    }
+    return minDist;
+}
+
+function getEdgeVariant(path: SVGPathElement): EdgeVariant {
+    const dash = path.getAttribute('stroke-dasharray');
+    if (dash === '4 3') {
+        return 'send';
+    }
+    if (dash === '2 3') {
+        return 'sidechain';
+    }
+    return 'output';
+}
+
+function isOnNodeEdge(point: Point, rect: Rect, side: 'left' | 'right'): boolean {
+    const expectedX = side === 'right' ? rect.x + rect.width : rect.x;
+    return Math.abs(point.x - expectedX) <= 1 && point.y >= rect.y && point.y <= rect.y + rect.height;
+}
+
+function findEdgePoints(container: HTMLElement, variant: EdgeVariant, fromRect: Rect, toRect: Rect): Point[] {
+    const paths = Array.from(container.querySelectorAll('svg path'));
+    const match = paths.find((path) => {
+        if (getEdgeVariant(path) !== variant) {
+            return false;
+        }
+        const d = path.getAttribute('d');
+        if (!d) {
+            return false;
+        }
+        const points = samplePathPoints(d);
+        const start = points[0];
+        const end = points[points.length - 1];
+        return isOnNodeEdge(start, fromRect, 'right') && isOnNodeEdge(end, toRect, 'left');
+    });
+
+    if (!match) {
+        throw new Error(`Could not find ${variant} path connecting requested nodes`);
+    }
+    return samplePathPoints(match.getAttribute('d') ?? '');
+}
+
+function expectPointsInsideViewBox(points: Point[], viewBox: ViewBox): void {
+    for (const point of points) {
+        expect(point.x).toBeGreaterThanOrEqual(viewBox.minX);
+        expect(point.x).toBeLessThanOrEqual(viewBox.minX + viewBox.width);
+        expect(point.y).toBeGreaterThanOrEqual(viewBox.minY);
+        expect(point.y).toBeLessThanOrEqual(viewBox.minY + viewBox.height);
+    }
+}
+
 describe('RoutingGraph', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -222,5 +456,170 @@ describe('RoutingGraph', () => {
         fireEvent.click(hiddenNode);
 
         expect(mocks.selectTrackRevealingHidden).toHaveBeenCalledWith('t2');
+    });
+
+    it.each(['analog-kit', 'bass'] as const)(
+        'routes direct-to-master outputs clear of Bus 1 and separates send edge and label (selected: %s)',
+        (selectedTrackId) => {
+            mocks.trackState = {
+                tracks: [
+                    track({
+                        id: 'analog-kit',
+                        name: 'Analog Kit',
+                        kind: 'midi',
+                        outputId: 'master',
+                        sends: [send({ busId: 'bus-1', level: 0.5, preFader: true })],
+                    }),
+                    track({ id: 'bass', name: 'Bass', kind: 'midi', outputId: 'master' }),
+                    track({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' }),
+                    track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+                ],
+                selectedTrackId,
+            };
+
+            const { container } = render(<RoutingGraph />);
+            const analogRect = getNodeRect('Select Analog Kit');
+            const bassRect = getNodeRect('Select Bass');
+            const bus1Rect = getNodeRect('Select Bus 1');
+            const masterRect = getNodeRect('Select Master');
+
+            const analogOut = findEdgePoints(container, 'output', analogRect, masterRect);
+            const bassOut = findEdgePoints(container, 'output', bassRect, masterRect);
+            const analogSend = findEdgePoints(container, 'send', analogRect, bus1Rect);
+
+            const hitsBusAnalog = analogOut.filter((pt) => isPointInsideExpandedRect(pt, bus1Rect, BUS_CLEARANCE_PX));
+            const hitsBusBass = bassOut.filter((pt) => isPointInsideExpandedRect(pt, bus1Rect, BUS_CLEARANCE_PX));
+            expect(hitsBusAnalog).toHaveLength(0);
+            expect(hitsBusBass).toHaveLength(0);
+
+            expect(Math.abs(analogSend[0].y - analogOut[0].y)).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
+            const gapDistance = minDistanceInXRange(analogSend, analogOut, analogRect.x + analogRect.width, bus1Rect.x);
+            expect(gapDistance).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
+
+            const sendLabel = screen.getByText('50% pre');
+            const labelAnchor: Point = {
+                x: readNumericAttr(sendLabel, 'x'),
+                y: readNumericAttr(sendLabel, 'y'),
+            };
+            expect(minDistancePointToPath(labelAnchor, analogOut)).toBeGreaterThanOrEqual(LABEL_CLEARANCE_PX);
+        }
+    );
+
+    it('routes multiple source-to-master outputs around multiple buses and stays inside viewBox', () => {
+        mocks.trackState = {
+            tracks: [
+                track({
+                    id: 's1',
+                    name: 'S1',
+                    outputId: 'master',
+                    sends: [send({ busId: 'bus-1', level: 0.4 })],
+                }),
+                track({
+                    id: 's2',
+                    name: 'S2',
+                    outputId: 'master',
+                    sends: [send({ busId: 'bus-2', level: 0.6 })],
+                }),
+                track({ id: 's3', name: 'S3', outputId: 'master' }),
+                track({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' }),
+                track({ id: 'bus-2', name: 'Bus 2', kind: 'bus', outputId: 'master' }),
+                track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+            ],
+            selectedTrackId: null,
+        };
+
+        const { container } = render(<RoutingGraph />);
+        const svg = screen.getByRole('img', { name: 'Signal routing graph' });
+        const viewBox = getViewBox(svg);
+        const masterRect = getNodeRect('Select Master');
+        const busRects = [getNodeRect('Select Bus 1'), getNodeRect('Select Bus 2')];
+        const sourceRects = [getNodeRect('Select S1'), getNodeRect('Select S2'), getNodeRect('Select S3')];
+
+        for (const sourceRect of sourceRects) {
+            const outputPoints = findEdgePoints(container, 'output', sourceRect, masterRect);
+            for (const busRect of busRects) {
+                const hits = outputPoints.filter((pt) => isPointInsideExpandedRect(pt, busRect, BUS_CLEARANCE_PX));
+                expect(hits).toHaveLength(0);
+            }
+        }
+
+        const allPaths = Array.from(container.querySelectorAll('svg path'));
+        for (const path of allPaths) {
+            expectPointsInsideViewBox(samplePathPoints(path.getAttribute('d') ?? ''), viewBox);
+        }
+    });
+
+    it('routes a sidechain spanning the bus column clear of Bus 1 and within viewBox', () => {
+        mocks.trackState = {
+            tracks: [
+                track({ id: 's1', name: 'S1', kind: 'midi', outputId: 'master' }),
+                track({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' }),
+                track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+            ],
+            selectedTrackId: null,
+        };
+        mocks.sidechainState = { routes: [{ id: 'sc-1', sourceTrackId: 's1', targetTrackId: 'master' }] };
+
+        const { container } = render(<RoutingGraph />);
+        const svg = screen.getByRole('img', { name: 'Signal routing graph' });
+        const viewBox = getViewBox(svg);
+        const s1Rect = getNodeRect('Select S1');
+        const bus1Rect = getNodeRect('Select Bus 1');
+        const masterRect = getNodeRect('Select Master');
+
+        const sidechainPoints = findEdgePoints(container, 'sidechain', s1Rect, masterRect);
+        const hits = sidechainPoints.filter((pt) => isPointInsideExpandedRect(pt, bus1Rect, BUS_CLEARANCE_PX));
+        expect(hits).toHaveLength(0);
+        expectPointsInsideViewBox(sidechainPoints, viewBox);
+    });
+
+    it('separates output and send paths vertically when a source targets and sends to the same bus', () => {
+        mocks.trackState = {
+            tracks: [
+                track({
+                    id: 'src',
+                    name: 'Source',
+                    outputId: 'bus',
+                    sends: [send({ busId: 'bus', level: 0.5 })],
+                }),
+                track({ id: 'bus', name: 'Bus', kind: 'bus', outputId: 'master' }),
+                track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+            ],
+            selectedTrackId: null,
+        };
+
+        const { container } = render(<RoutingGraph />);
+        const srcRect = getNodeRect('Select Source');
+        const busRect = getNodeRect('Select Bus');
+
+        const outputPoints = findEdgePoints(container, 'output', srcRect, busRect);
+        const sendPoints = findEdgePoints(container, 'send', srcRect, busRect);
+
+        expect(Math.abs(outputPoints[0].y - sendPoints[0].y)).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
+        const gapDistance = minDistanceInXRange(outputPoints, sendPoints, srcRect.x + srcRect.width, busRect.x);
+        expect(gapDistance).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
+    });
+
+    it('keeps viewBox compact and paths inside bounds when there are no buses', () => {
+        mocks.trackState = {
+            tracks: [
+                track({ id: 's1', name: 'S1', outputId: 'master' }),
+                track({ id: 's2', name: 'S2', outputId: 'master' }),
+                track({ id: 'master', name: 'Master', kind: 'master', outputId: 'hw_out' }),
+            ],
+            selectedTrackId: null,
+        };
+
+        const { container } = render(<RoutingGraph />);
+        const svg = screen.getByRole('img', { name: 'Signal routing graph' });
+        const viewBox = getViewBox(svg);
+
+        // Two rows (32px each) with 12px row gap and 16px top/bottom padding = 108px.
+        expect(viewBox.height).toBeLessThanOrEqual(120);
+
+        const allPaths = Array.from(container.querySelectorAll('svg path'));
+        for (const path of allPaths) {
+            expectPointsInsideViewBox(samplePathPoints(path.getAttribute('d') ?? ''), viewBox);
+        }
     });
 });
