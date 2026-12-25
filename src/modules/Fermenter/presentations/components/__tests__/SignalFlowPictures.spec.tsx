@@ -178,6 +178,7 @@ describe('Signal Flow pictures', () => {
             ],
             pulses: [],
             dot: null,
+            quiet: false,
         });
     });
 
