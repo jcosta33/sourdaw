@@ -354,7 +354,8 @@ const STRESSING_ADVERB = words([
  * Any number of stressing adverbs after a negation, modal or wish, each set off by commas or not: "never
  * really", "should absolutely", "to ever", "never, ever", "should, absolutely, never".
  */
-export const STRESSED = String.raw`(?:\s*,?\s+${STRESSING_ADVERB}(?:\s*,)?)*`;
+const STRESSED_GAP = String.raw`(?:\s+(?:,\s+)?|,\s+)`;
+export const STRESSED = String.raw`(?:${STRESSED_GAP}${STRESSING_ADVERB}(?:${STRESSED_GAP}${STRESSING_ADVERB})*(?:\s*,)?)?`;
 const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';
@@ -374,7 +375,7 @@ const MODAL = words(MODAL_WORDS);
  * "the drums should never get wider" and "the drums should really never get wider" is the modal's, and
  * the modal clause reads its subject.
  */
-export const OPENING_NEGATION = String.raw`(?<!\b${MODAL}${STRESSED}\s+)${NEGATION}`;
+export const OPENING_NEGATION = String.raw`(?=(?:${words([NEVER, WITHOUT])}|${DO_NOT}))(?<!\b${MODAL}${STRESSED}\s+)${NEGATION}`;
 /** The negations a wish is refused through: "I don't want it louder", "I wouldn't want it louder". */
 export const WANT_NEGATION = String.raw`(?:${OPENING_NEGATION}|${WOULD_NOT})`;
 /**
@@ -586,7 +587,8 @@ const UNRELEASED_NEGATION = String.raw`(?<!${UNREFUSED_RELEASE}(?:\s+${RELEASED_
  * neither, including a segment sliced after a clause mark. The enclosing lookahead keeps a later pattern
  * failure from backtracking into either cheap choice.
  */
-export const NOT_PERMITTED = String.raw`\b(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)(?<!\b${STRESSING_ADVERB}\s*,\s+)|(?<=^\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
+const PERMITTABLE_VERB = String.raw`(?:${KEEP_VERBS}|${LEAVE_VERB}|${STOPPING_WORD})${WORD_END}`;
+export const NOT_PERMITTED = String.raw`\b(?=${PERMITTABLE_VERB})(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)(?<!\b${STRESSING_ADVERB}\s*,\s+)|(?<=^\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
 /**
  * The one leading words a move clause names its move through: "sound louder", "getting any wider",
  * "going brighter". The verb is never part of the object, so "sound louder" is a louder clause.
@@ -650,7 +652,7 @@ function objectMember(word: string): string {
 }
 export const OBJECT_MEMBER = objectMember(objectWord(MATCHES_NOTHING));
 /** An object list's members join as directions do, by a comma, "and" or "or", or by an ampersand. */
-const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
+export const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
 /**
  * A list of objects. A conjunction continues it only before another member, so "the vocal and the
  * drums" is one list while "the vocal and brighten the drums" ends at "and"; "or" lists as "and" does,

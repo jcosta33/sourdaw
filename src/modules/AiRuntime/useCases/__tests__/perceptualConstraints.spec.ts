@@ -5375,3 +5375,128 @@ describe('reading make-certain assured requests', () => {
         ],
     ])('reads "%s"', readsAs);
 });
+
+describe('linear scaling on stressing adverbs and unmeasured list members', () => {
+    const VOCAL_LOUDER = measured('loudness-not-raised-v1', "don't make the vocal louder", onTracks('vocal'));
+    const VOCAL_BRIGHT = measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal'));
+
+    it.each<ReadingRow>([
+        whole("don't, really, ever, make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't , ever , make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't\t, ever\t, make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't really ever make the vocal louder", LOUDER_ON_VOCAL),
+        whole("don't  really  ever make the vocal louder", LOUDER_ON_VOCAL),
+        whole('never, ever raise the vocal', LOUDER_ON_VOCAL),
+        ["don't,really make the vocal louder", [], []],
+        ["don't really,keep the vocal bright", [VOCAL_BRIGHT], []],
+        [
+            "don't make the vocal louder, the drums and the bass punchier.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the drums and the bass punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the vocal louder, the fader warmer.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the fader warmer", unmeasured('warmer'))],
+        ],
+        [
+            "don't make the vocal louder, the vocal&the drums punchier.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the vocal&the drums punchier", unmeasured('punchier'))],
+        ],
+        ["don't make the vocal louder, the drums, harsher, or muddier.", [VOCAL_LOUDER], []],
+        [
+            "don't make the vocal louder, the drums punchier, the vocal",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the drums punchier", unmeasured('punchier'))],
+        ],
+        [
+            "don't make the vocal louder, the drums punchier, the vocal louder",
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    "don't make the vocal louder, the drums punchier, the vocal louder",
+                    onTracks('vocal')
+                ),
+            ],
+            [
+                unread(
+                    "don't make the vocal louder, the drums punchier, the vocal louder",
+                    '“the drums punchier, the vocal” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "the vocal mustn't get louder and the bass shouldn't get quieter",
+            [
+                measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal')),
+                measured('loudness-not-lowered-v1', "the bass shouldn't get quieter", onTracks('bass')),
+            ],
+            [],
+        ],
+    ])('preserves exact reading for "%s"', readsAs);
+
+    it('reads stressing-adverb chains up to 64 KB without backtracking stalls', () => {
+        const shapeA = `the vocal mustn't get louder and the drums${', really'.repeat(8_000)} qq`;
+        const shapeB = `keep the drums from${', really'.repeat(8_000)} qq`;
+        const shapeC = `don't${', ever'.repeat(10_000)} qq`;
+        const shapeG = `don't${'  really'.repeat(8_000)} qq`;
+        const shapeH = `don't${', really'.repeat(7_900)} keep the vocal bright`;
+        const shapeI = `the vocal must${', really'.repeat(7_900)} never get louder`;
+
+        expect(readOnFixture(shapeA)).toEqual({
+            constraints: [measured('loudness-not-raised-v1', "the vocal mustn't get louder", onTracks('vocal'))],
+            unsupported: [],
+        });
+        expect(readOnFixture(shapeB)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeC)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeG)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeH)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeI)).toEqual({
+            constraints: [measured('loudness-not-raised-v1', shapeI, onTracks('vocal'))],
+            unsupported: [],
+        });
+    }, 5_000);
+
+    it('reads unmeasured list tails and modal holds up to 65 KB without backtracking stalls', () => {
+        const commaItems = ', the a xer'.repeat(5_900);
+        const shapeD = `don't make the vocal louder${commaItems} qq`;
+        const shapeE = `don't make the vocal louder${' or the a xer'.repeat(5_000)} qq`;
+        const shapeF = `don't make the vocal louder${' and the a xer'.repeat(4_600)} qq`;
+        const shapeJ = `don't make the vocal louder${commaItems} and the drums mustn't get louder`;
+        const shapeK = `don't make the vocal louder${commaItems} zz mustn't get louder`;
+
+        expect(readOnFixture(shapeD)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [unread(`don't make the vocal louder${', the a xer'.repeat(5_899)}`, unmeasured('xer'))],
+        });
+        expect(readOnFixture(shapeE)).toEqual({
+            constraints: [],
+            unsupported: [unread("don't make the vocal louder", NET_REASON)],
+        });
+        expect(readOnFixture(shapeF)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [unread(`don't make the vocal louder${' and the a xer'.repeat(4_599)}`, unmeasured('xer'))],
+        });
+        expect(readOnFixture(shapeJ)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [
+                unread(`don't make the vocal louder${commaItems}`, unmeasured('xer')),
+                unread(
+                    `${commaItems.slice(2)} and the drums mustn't get louder`,
+                    `“${commaItems.slice(2)} and the drums” names no track or mix whose loudness can be measured.`
+                ),
+            ],
+        });
+        expect(readOnFixture(shapeK)).toEqual({
+            constraints: [VOCAL_LOUDER],
+            unsupported: [
+                unread(`don't make the vocal louder${', the a xer'.repeat(5_899)}`, unmeasured('xer')),
+                unread(
+                    `${commaItems.slice(2)} zz mustn't get louder`,
+                    `“${commaItems.slice(2)} zz” names no track or mix whose loudness can be measured.`
+                ),
+            ],
+        });
+    }, 5_000);
+});

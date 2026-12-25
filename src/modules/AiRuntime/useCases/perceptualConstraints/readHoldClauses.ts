@@ -7,7 +7,6 @@ import {
     AT,
     CAUSING_VERB,
     CLAUSE_END,
-    CLAUSE_HEAD,
     CLAUSE_OPENING_AHEAD,
     CLAUSE_STOP,
     COMMA_LISTED_JOIN,
@@ -24,7 +23,6 @@ import {
     LIST_JOIN,
     LIST_JOINER,
     MASK_GLYPH,
-    MODAL_NEGATION,
     MOVE_LEAD_VERB,
     NEGATION,
     NOT_PERMITTED,
@@ -67,6 +65,7 @@ import {
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
+import { createModalHoldMatcher } from './matchModalHoldClauses';
 import { normalizeObjectName } from './normalizeObjectName';
 import { nounConstraintId } from './nounConstraintId';
 import { describeUnmeasuredTerms, UNMEASURED_MEMBERS, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
@@ -147,6 +146,7 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
  * members ending the clause as a tail.
  */
 const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}(?:${DIRECTION_LIST}|${UNMEASURED_OPENING_MOVE})${DIRECTION_CLAUSE_END}`;
+const matchModalHoldClauses = createModalHoldMatcher(DIRECTION_CLAUSE);
 /**
  * A later object under the same negation, joined as every list is: "don't make the mix louder, and the
  * vocal quieter", "don't make the mix wider, or the vocal brighter", "don't make it louder, nor make the
@@ -196,7 +196,9 @@ const NOUN_CONTINUATION = new RegExp(
     'dyiu'
 );
 
-type HoldPattern = { pattern: RegExp; continuations: readonly RegExp[] };
+type HoldPattern = ({ pattern: RegExp } | { match: (masked: string) => RegExpExecArray[] }) & {
+    continuations: readonly RegExp[];
+};
 
 function holdPattern(source: string, continuations: readonly RegExp[]): HoldPattern {
     return { pattern: new RegExp(source, 'dgiu'), continuations };
@@ -249,10 +251,7 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         DIRECTION_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
-    holdPattern(
-        String.raw`${CLAUSE_HEAD}${OBJECT_LIST}\s+${MODAL_NEGATION}\s+${DIRECTION_CLAUSE}`,
-        DIRECTION_CONTINUATIONS
-    ),
+    { match: matchModalHoldClauses, continuations: DIRECTION_CONTINUATIONS },
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
     holdPattern(
         String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
@@ -578,9 +577,9 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     if (!HOLD_WORD.test(masked)) {
         return [];
     }
-    const readable = HOLD_PATTERNS.flatMap(({ pattern, continuations }) =>
-        matchesOf(pattern, masked).map((match) =>
-            readHoldMatch(withContinuations(match, continuations, masked), masked, prompt)
+    const readable = HOLD_PATTERNS.flatMap((entry) =>
+        ('match' in entry ? entry.match(masked) : matchesOf(entry.pattern, masked)).map((match) =>
+            readHoldMatch(withContinuations(match, entry.continuations, masked), masked, prompt)
         )
     );
     const unreadable = matchesOf(UNREADABLE_DIRECTION, masked).map((match) =>
