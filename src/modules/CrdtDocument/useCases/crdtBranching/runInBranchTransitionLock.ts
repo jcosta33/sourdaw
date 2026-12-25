@@ -56,13 +56,36 @@ export function hasActiveBranchTransitionHold(): boolean {
 }
 
 /**
+ * Retain this tab's active exclusive transition hold while `operation` runs,
+ * so the lock is not released before a re-entrant persistence operation settles.
+ * When no exclusive hold is granted, runs `operation` immediately.
+ */
+export async function retainActiveBranchTransitionHold<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
+    const hold = currentHold;
+    if (hold === null || !hold.isGranted) {
+        return operation();
+    }
+    hold.users += 1;
+    try {
+        return await operation();
+    } finally {
+        hold.users -= 1;
+        if (hold.users === 0) {
+            hold.isGranted = false;
+            currentHold = null;
+            hold.release();
+        }
+    }
+}
+
+/**
  * Run `operation` while holding a shared lock on the branch transition name,
  * so ordinary saves wait for another tab's in-flight switch or fork without
  * blocking each other. Re-enters immediately if this tab already holds exclusive.
  */
 export async function runWithBranchPersistenceLock<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
     if (hasActiveBranchTransitionHold()) {
-        return operation();
+        return retainActiveBranchTransitionHold(operation);
     }
     const outcome = await withBranchStateLock({
         name: BRANCH_TRANSITION_LOCK_NAME,

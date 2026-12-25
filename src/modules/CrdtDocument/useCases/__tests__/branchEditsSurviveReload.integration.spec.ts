@@ -2229,7 +2229,6 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         allowTabBWrites();
         soleRecoveredBranch(tabB);
 
-        // Another tab switches back to main? Actually let it move to a fresh recovered lineage!
         await tabA.loadCrdtProject();
         const otherRecoveredId = soleRecoveredBranch(tabA);
         await expect(tabA.storedLineage()).resolves.toBe(otherRecoveredId);
@@ -2238,14 +2237,182 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         await tabB.persistCrdtProject();
 
         const reloaded = await reloadPage({ locks: manager.locks });
-        const recoveredMatches = reloaded
+        const recoveredBranches = reloaded
             .branchState()
             .branches.filter((branch) => branch.name.startsWith('Recovered branch'));
-        expect(recoveredMatches.length).toBeGreaterThanOrEqual(1);
-        const contents = await Promise.all(
-            recoveredMatches.map((branch) => readDocEditsFromDisk(reloaded, branch.rootDocId).catch(() => ({})))
-        );
-        expect(contents.some((edits) => edits.unsavedFromFullStorageRecovered === true)).toBe(true);
+        expect(recoveredBranches).toHaveLength(2);
+        const otherBranch = recoveredBranches.find((branch) => branch.branchId === otherRecoveredId);
+        const tabBRecovery = recoveredBranches.find((branch) => branch.branchId !== otherRecoveredId);
+        expect(otherBranch).toBeDefined();
+        expect(tabBRecovery).toBeDefined();
+        await expect(readDocEditsFromDisk(reloaded, 'root')).resolves.toEqual({ shared: true, mainOnly: true });
+        await expect(readDocEditsFromDisk(reloaded, tabBRecovery!.rootDocId)).resolves.toEqual({
+            shared: true,
+            mainOnly: true,
+            unsavedFromFullStorageRecovered: true,
+        });
+    });
+
+    it('keeps detached reunion safe for other branches on later saves and compactions (HIGH-1)', async () => {
+        const manager = createControlledLockManager();
+        const tabA = await openPage({ locks: manager.locks });
+        tabA.createProject();
+        tabA.edit('shared');
+        await tabA.compactProject();
+        const tabB = await reloadPage({ locks: manager.locks });
+
+        const featureId = await tabB.forkProjectBranch('feature');
+        tabB.edit('featureEditByB');
+        await tabB.persistCrdtProject();
+
+        // Tab A saves while Tab B is on Feature, entering detached mode on branch_main.
+        tabA.edit('detachedOnMain');
+        await tabA.persistCrdtProject();
+
+        // Tab C switches back to Main so durable rootLineage is 'main' again.
+        const tabC = await reloadPage({ locks: manager.locks });
+        await tabC.switchBranch('main');
+
+        // First save reunites into durable root; second save/compaction must NOT drop branch_feature.
+        tabA.edit('reunitedE1');
+        await tabA.persistCrdtProject();
+        tabA.edit('reunitedE2');
+        await tabA.compactProject();
+
+        await expect(readDocEditsFromDisk(tabA, 'root')).resolves.toEqual({
+            shared: true,
+            detachedOnMain: true,
+            reunitedE1: true,
+            reunitedE2: true,
+        });
+        await expect(readDocEditsFromDisk(tabA, `branch_${featureId}`)).resolves.toEqual({
+            shared: true,
+            featureEditByB: true,
+        });
+    });
+
+    it('rolls back cleanly without poisoning or corrupting recovery when branching from detached recovery (HIGH-2)', async () => {
+        const manager = createControlledLockManager();
+        const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const tabB = await reloadPage({ locks: manager.locks });
+        await tabA.switchBranch('main');
+        await tabA.deleteBranch(featureId);
+
+        tabB.edit('detachedBeforeBranch');
+        const allowWrites = await tabB.blockAllWrites();
+        await expect(tabB.switchBranch('main')).rejects.toThrow('conflict');
+        allowWrites();
+
+        tabB.edit('detachedBeforeSecondSwitch');
+        await expect(tabB.switchBranch('main')).rejects.toThrow(/lineage/i);
+
+        const recovery = tabB.branchState().branches.filter((branch) => branch.name === 'feature (recovered)');
+        expect(recovery).toHaveLength(1);
+        expect(tabB.branchState().activeBranchId).toBe('main');
+        await expect(readDocEditsFromDisk(tabB, recovery[0]!.rootDocId)).resolves.toEqual({
+            shared: true,
+            featureFirst: true,
+            detachedBeforeBranch: true,
+            detachedBeforeSecondSwitch: true,
+        });
+        // Not poisoned: follow-up save on Main succeeds.
+        tabB.edit('mainAfterRecovery');
+        await expect(tabB.persistCrdtProject()).resolves.toBeUndefined();
+    });
+
+    it('reuses the existing detached recovery branch across a subsequent refused switch (HIGH-3a)', async () => {
+        const manager = createControlledLockManager();
+        const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const tabB = await reloadPage({ locks: manager.locks });
+        await tabB.switchBranch('main');
+        await tabB.deleteBranch(featureId);
+
+        tabA.edit('e1');
+        await tabA.persistCrdtProject();
+        tabA.edit('e2');
+        await tabA.persistCrdtProject();
+
+        tabA.edit('e3');
+        await expect(tabA.switchBranch('main')).rejects.toThrow(/lineage/i);
+
+        const reloaded = await reloadPage({ locks: manager.locks });
+        const recoveries = reloaded.branchState().branches.filter((branch) => branch.name === 'feature (recovered)');
+        expect(recoveries).toHaveLength(1);
+        await expect(readDocEditsFromDisk(reloaded, recoveries[0]!.rootDocId)).resolves.toEqual({
+            shared: true,
+            featureFirst: true,
+            e1: true,
+            e2: true,
+            e3: true,
+        });
+    });
+
+    it.each([false, true])(
+        'keeps one recovered branch and unsaved edit when switch fails write-failed after full-storage load (idbStillFull=%s) (HIGH-3b)',
+        async (idbStillFull) => {
+            await crashBetweenListAndRoot();
+            const page = await openPage();
+            const allowIdb = await page.blockAllWrites();
+            await expect(page.loadCrdtProject()).resolves.toBe(true);
+            const recoveredId = soleRecoveredBranch(page);
+            if (!idbStillFull) {
+                allowIdb();
+            }
+
+            page.edit('unsavedAfterFullLoad');
+            const fullList = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+                throw new DOMException('Storage is full', 'QuotaExceededError');
+            });
+            await expect(page.switchBranch('main')).rejects.toThrow('write-failed');
+            fullList.mockRestore();
+            if (idbStillFull) {
+                allowIdb();
+            }
+
+            expect(soleRecoveredBranch(page)).toBe(recoveredId);
+            expect(page.edits()).toEqual({
+                shared: true,
+                mainOnly: true,
+                unsavedAfterFullLoad: true,
+            });
+            await page.persistCrdtProject();
+            const reloaded = await reloadPage();
+            expect(soleRecoveredBranch(reloaded)).toBe(recoveredId);
+            expect(reloaded.edits()).toEqual({
+                shared: true,
+                mainOnly: true,
+                unsavedAfterFullLoad: true,
+            });
+        }
+    );
+
+    it('preserves both tabs edits when a lockless save lands between list commit and document save', async () => {
+        const manager = createControlledLockManager();
+        const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const tabB = await reloadPage({ locks: null });
+        tabA.edit('unsavedA');
+
+        const finishA = await holdAfterListCommit(tabA, () => tabA.switchBranch('main'));
+        tabB.edit('savedByB');
+        await tabB.persistCrdtProject();
+
+        const result = await finishA();
+        expect(result).not.toBe('switched');
+
+        expect(tabA.branchState().activeBranchId).toBe(featureId);
+        expect(tabA.edits()).toEqual({
+            shared: true,
+            featureFirst: true,
+            unsavedA: true,
+            savedByB: true,
+        });
+        await tabA.persistCrdtProject();
+        await expect(readDocEditsFromDisk(tabA, 'root')).resolves.toEqual({
+            shared: true,
+            featureFirst: true,
+            unsavedA: true,
+            savedByB: true,
+        });
     });
 
     it('waits for an in-flight branch transition before running another tab ordinary save', async () => {
@@ -2401,7 +2568,6 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
             soleRecoveredBranch(page);
 
             await expect(transition(page)).rejects.toThrow();
-            allowWrites();
 
             // Durable branch list must not hold the unstored recovered branch.
             const rawEnvelope = JSON.parse(window.localStorage.getItem('sourdaw-branch-state') ?? 'null') as {
@@ -2409,10 +2575,26 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
             };
             expect(rawEnvelope.current.branches.filter((branch) => branch.name === 'Recovered branch')).toHaveLength(0);
 
+            // Reload while storage is still full: still 0 durable entries and edits intact.
+            const stillFullReload = await openPage();
+            const allowStillFullWrites = await stillFullReload.blockAllWrites();
+            await expect(stillFullReload.loadCrdtProject()).resolves.toBe(true);
+            soleRecoveredBranch(stillFullReload);
+            expect(stillFullReload.edits()).toEqual({ shared: true, mainOnly: true });
+            const rawWhileFull = JSON.parse(window.localStorage.getItem('sourdaw-branch-state') ?? 'null') as {
+                current: { branches: { name: string }[] };
+            };
+            expect(rawWhileFull.current.branches.filter((branch) => branch.name === 'Recovered branch')).toHaveLength(
+                0
+            );
+            allowStillFullWrites();
+            allowWrites();
+
             // Next load once storage frees up lists exactly one recovered branch.
             const reloaded = await reloadPage();
             soleRecoveredBranch(reloaded);
             expect(reloaded.recoveredBranches()).toHaveLength(1);
+            expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true });
         }
     );
 });

@@ -126,14 +126,25 @@ export function createControlledLockManager(): ControlledLockManager {
                 // Not queued, deliberately: `ifAvailable` either takes the lock
                 // now or reports that it could not, and a caller that ends up
                 // waiting has learned nothing about the holder.
-                return Promise.resolve(callback(null));
+                try {
+                    return Promise.resolve(callback(null));
+                } catch (error) {
+                    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+                }
             }
             return new Promise<Awaited<TResult>>((resolve, reject) => {
                 const queue = queues.get(name) ?? [];
                 queues.set(name, queue);
                 queue.push({
                     mode,
-                    callback: async (lock) => Promise.resolve(callback(lock)).then(resolve, reject),
+                    callback: (lock) => {
+                        try {
+                            return Promise.resolve(callback(lock)).then(resolve, reject);
+                        } catch (error) {
+                            reject(error);
+                            return Promise.resolve(undefined);
+                        }
+                    },
                 });
                 drain(name);
             });

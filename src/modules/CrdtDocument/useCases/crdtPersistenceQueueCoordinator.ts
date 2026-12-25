@@ -27,7 +27,11 @@ import {
 } from '../repositories/crdtPersistence/saveIncrementalsToIdb';
 import { isBranchStateLockAvailable } from '../repositories/withBranchStateLock';
 
-import { hasActiveBranchTransitionHold, runWithBranchPersistenceLock } from './crdtBranching/runInBranchTransitionLock';
+import {
+    hasActiveBranchTransitionHold,
+    retainActiveBranchTransitionHold,
+    runWithBranchPersistenceLock,
+} from './crdtBranching/runInBranchTransitionLock';
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
 import { CRDT_PROJECT_COMPACTION_THRESHOLD, crdtProjectCompactionState } from './crdtProjectCompactionState';
 import { getDurableDocumentIds } from './getDurableDocumentIds';
@@ -353,8 +357,11 @@ function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): 
         return run;
     };
 
-    if (!isBranchStateLockAvailable() || hasActiveBranchTransitionHold()) {
+    if (!isBranchStateLockAvailable()) {
         return enqueue();
+    }
+    if (hasActiveBranchTransitionHold()) {
+        return retainActiveBranchTransitionHold(enqueue);
     }
     return runWithQueueLock(
         generation,
@@ -399,8 +406,11 @@ function runCrdtPersistenceOperation(
         return run;
     };
 
-    if (!isBranchStateLockAvailable() || hasActiveBranchTransitionHold()) {
+    if (!isBranchStateLockAvailable()) {
         return enqueue();
+    }
+    if (hasActiveBranchTransitionHold()) {
+        return retainActiveBranchTransitionHold(enqueue);
     }
     return runWithQueueLock(generation, enqueue, () => undefined);
 }
@@ -579,6 +589,14 @@ function beginRootLineageTransition({ from, to }: RootLineageTransitionOperation
     if (persistenceState.migrationReconciliationRequired || persistenceState.migrationMembershipConflict) {
         throw new Error('[CrdtPersistence] Persistence migration is incomplete; reload is required before branching');
     }
+    if (persistenceState.detachedTarget !== null) {
+        // Throw without poisoning so runBranchTransition rolls back via
+        // loadCrdtProject({ rollbackLocalRoot }), saving unsaved detached edits.
+        throw createCrdtPersistenceRootLineageConflictError({
+            localRootLineage: persistenceState.activeRootLineage,
+            durableRootLineage: persistenceState.authority?.rootLineage ?? '',
+        });
+    }
     if (sourceRootLineage !== persistenceState.activeRootLineage) {
         throw poisonRootLineageConflict(sourceRootLineage, persistenceState.activeRootLineage);
     }
@@ -619,6 +637,21 @@ function hasPendingRootLineage(): boolean {
         persistenceState.nextRootLineage !== null &&
         persistenceState.nextRootLineage !== persistenceState.authority?.rootLineage
     );
+}
+
+export type RollbackPersistenceContext = {
+    rootOwnerId: string;
+    pendingRelabelFrom: string | null;
+    detachedTarget: DetachedRootTarget | null;
+};
+
+/** Capture the queue's lineage context before a branch transition mutates it. */
+function captureRollbackPersistenceContext(): RollbackPersistenceContext {
+    return {
+        rootOwnerId: persistenceState.activeRootLineage,
+        pendingRelabelFrom: persistenceState.pendingRelabelFrom,
+        detachedTarget: persistenceState.detachedTarget ? { ...persistenceState.detachedTarget } : null,
+    };
 }
 
 /** Whether this tab is saving its root to a detached branch instead of durable `root`. */
@@ -690,6 +723,12 @@ async function persistDetachedRoot(
     allowDetached: boolean,
     initialSnapshot?: CrdtPersistenceSnapshot | null
 ): Promise<void> {
+    if (persistenceState.rootLineageTransitionFrom !== null) {
+        throw poisonRootLineageConflict(
+            persistenceState.activeRootLineage,
+            initialSnapshot?.authority.rootLineage ?? persistenceState.authority?.rootLineage ?? ''
+        );
+    }
     if (!allowDetached) {
         throw poisonRootLineageConflict(
             persistenceState.activeRootLineage,
@@ -727,7 +766,18 @@ async function persistDetachedRoot(
     }
 
     if (result.status === 'reunited') {
-        adoptPersistenceSnapshot({ authority: result.authority, bundle: result.bundle });
+        // Keep detachedTarget set: non-root docs in memory may be stale or missing
+        // compared to durable storage, so subsequent saves must keep merging only
+        // DOC_PREFIX_ROOT until this tab reloads or resets.
+        persistenceState.authority = result.authority;
+        if (persistenceState.detachedTarget !== null) {
+            persistenceState.detachedTarget = {
+                ...persistenceState.detachedTarget,
+                notifiedDurableLineage: result.authority.rootLineage,
+            };
+        }
+        persistenceState.nextRootLineage = null;
+        persistenceState.pendingRelabelFrom = null;
         persistenceState.pendingChunks = [];
         persistenceState.pendingFullSnapshot = null;
         persistenceState.exportFrontiers.set(DOC_PREFIX_ROOT, result.mergedHeads);
@@ -1492,6 +1542,7 @@ export const crdtPersistenceQueueCoordinator = Object.freeze({
     committedAuthority: committedPersistenceAuthority,
     currentReplacement: currentPersistenceReplacement,
     heldRootLineage,
+    captureRollbackPersistenceContext,
     hasPendingRootLineage,
     isDetachedFromDurableRoot,
 });

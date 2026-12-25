@@ -154,4 +154,33 @@ describe('createControlledLockManager shared and exclusive modes', () => {
         releaseExclusive.resolve();
         await Promise.all([activeShared, queuedExclusive]);
     });
+
+    it('rejects cleanly when a queued or ifAvailable callback throws synchronously', async () => {
+        const manager = createControlledLockManager();
+        const queuedError = new Error('queued sync boom');
+        const probeError = new Error('ifAvailable sync boom');
+
+        await expect(
+            manager.locks.request('branch', { mode: 'exclusive' }, () => {
+                throw queuedError;
+            })
+        ).rejects.toBe(queuedError);
+
+        // Lock was released after the synchronous throw.
+        const releaseHeld = Promise.withResolvers<void>();
+        const held = manager.locks.request('branch', { mode: 'exclusive' }, async () => {
+            await releaseHeld.promise;
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+
+        await expect(
+            manager.locks.request('branch', { mode: 'exclusive', ifAvailable: true }, (lock) => {
+                expect(lock).toBeNull();
+                throw probeError;
+            })
+        ).rejects.toBe(probeError);
+
+        releaseHeld.resolve();
+        await held;
+    });
 });

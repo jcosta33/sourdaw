@@ -86,6 +86,11 @@ vi.mock('../../crdtPersistenceQueueCoordinator', () => ({
         currentGeneration: () => persistenceQueue.generation,
         currentReplacement: () => persistenceQueue.replacement,
         heldRootLineage: () => 'branch-a',
+        captureRollbackPersistenceContext: () => ({
+            rootOwnerId: 'branch-a',
+            pendingRelabelFrom: null,
+            detachedTarget: null,
+        }),
         hasPendingRootLineage: () => false,
         isDetachedFromDurableRoot: () => false,
     },

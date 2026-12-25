@@ -11,13 +11,14 @@ import { DOC_PREFIX_ROOT, type DocId } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStore, type BranchStoreState } from '../../stores/branchStore';
+import { captureRollbackPersistenceContext } from '../captureRollbackPersistenceContext';
 import { compactProject } from '../compactProject';
 import { currentPersistenceReplacement } from '../currentPersistenceReplacement';
 import { hasPendingRootLineage } from '../hasPendingRootLineage';
-import { heldRootLineage } from '../heldRootLineage';
 import { isDetachedFromDurableRoot } from '../isDetachedFromDurableRoot';
 import { loadCrdtProject } from '../loadCrdtProject';
 import { projectCrdtToStores } from '../projection/projectProjection';
+import { type DetachedRootTarget } from '../saveDetachedBranchRoot';
 
 import { branchDocumentTransitionFence } from './branchDocumentTransitionFence';
 
@@ -98,6 +99,8 @@ async function recoverFailedTransition({
     committedRevision,
     capturedReplacement,
     capturedRootOwnerId,
+    capturedPendingRelabelFrom,
+    capturedDetachedTarget,
     stopTransportBeforeRollback,
 }: {
     previousState: BranchStoreState;
@@ -105,6 +108,8 @@ async function recoverFailedTransition({
     capturedRootIdentity: number;
     capturedPreTransitionRoot: Doc<unknown> | null;
     capturedRootOwnerId: string;
+    capturedPendingRelabelFrom: string | null;
+    capturedDetachedTarget: DetachedRootTarget | null;
     snapshots: DocumentSnapshot[];
     committedRevision: number | null;
     capturedReplacement: number;
@@ -146,6 +151,8 @@ async function recoverFailedTransition({
                       branchId: capturedRootOwnerId,
                       branchName: capturedRootBranchName,
                       doc: capturedPreTransitionRoot,
+                      pendingRelabelFrom: capturedPendingRelabelFrom,
+                      existingDetachedTarget: capturedDetachedTarget,
                   }
                 : undefined,
         });
@@ -173,7 +180,10 @@ async function recoverFailedTransition({
         // is not persisted durably while memory stays usable.
         const keepDurableList = hasPendingRootLineage() || isDetachedFromDurableRoot();
         const rollbackCommitState = keepDurableList ? displacedDurableState : recoveredState;
-        branchStore.set(rollbackCommitState);
+        // Keep recoveredState in memory before commit so a non-hydrating refusal
+        // (write-failed/storage-unavailable/lock-unavailable) never leaves memory
+        // showing displacedDurableState without the recovered branch.
+        branchStore.set(recoveredState);
         const rolledBack = await branchStateAuthority.commit({
             expectedRevision: committedRevision,
             next: rollbackCommitState,
@@ -205,7 +215,8 @@ export async function runBranchTransition<TResult>({
 
     // A rollback rests on what this tab knows, never on the stored list, so this
     // is read from the queue's memory before the transition moves it.
-    const capturedRootOwnerId = heldRootLineage();
+    const capturedPersistenceContext = captureRollbackPersistenceContext();
+    const capturedRootOwnerId = capturedPersistenceContext.rootOwnerId;
     flushAutomergeStorageWrites();
     const capturedRootIdentity = automergeRepository.getRootIdentityEpoch();
     const expectedRevision = branchStateAuthority.captureRevision();
@@ -268,6 +279,8 @@ export async function runBranchTransition<TResult>({
             committedRevision,
             capturedReplacement,
             capturedRootOwnerId,
+            capturedPendingRelabelFrom: capturedPersistenceContext.pendingRelabelFrom,
+            capturedDetachedTarget: capturedPersistenceContext.detachedTarget,
             stopTransportBeforeRollback,
         });
         throw error;
