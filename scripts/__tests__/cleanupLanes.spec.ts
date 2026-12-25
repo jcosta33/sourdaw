@@ -2349,3 +2349,72 @@ describe('complete lane activity proof', () => {
         }
     );
 });
+
+describe('failed removal ownership retry in cleanupLanes (#5706)', () => {
+    it('retries an exact owned remainder after native removal dropped registration', () => {
+        const f = fixture();
+        try {
+            const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
+            let first = true;
+            const failingPort: CleanupPort = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    remove: () => {
+                        if (first) {
+                            first = false;
+                            rmSync(adminPath, { recursive: true, force: true });
+                            throw new Error('ENOTEMPTY: directory not empty');
+                        }
+                    },
+                },
+            };
+            const firstOutcomes = cleanupLanes(failingPort);
+            expect(firstOutcomes.find((o) => o.lane === f.lane)?.status).toBe('pending');
+            expect(existsSync(f.lane)).toBe(true);
+            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
+
+            f.advance();
+            const secondOutcomes = cleanupLanes(f.port);
+            expect(secondOutcomes.find((o) => o.lane === f.lane)?.status).toBe('removed');
+            expect(existsSync(f.lane)).toBe(false);
+            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(false);
+        } finally {
+            f.dispose();
+        }
+    });
+
+    it.each(['dirtied', 'recreated'])('protects a %s owned remainder instead of deleting it on retry', (kind) => {
+        const f = fixture();
+        try {
+            const adminPath = realpathSync(join(f.root, '.git/worktrees/author'));
+            const failingPort: CleanupPort = {
+                ...f.port,
+                removal: {
+                    ...f.port.removal,
+                    remove: () => {
+                        rmSync(adminPath, { recursive: true, force: true });
+                        throw new Error('ENOTEMPTY: directory not empty');
+                    },
+                },
+            };
+            expect(cleanupLanes(failingPort).find((o) => o.lane === f.lane)?.status).toBe('pending');
+
+            if (kind === 'dirtied') {
+                writeFileSync(join(f.lane, 'unexpected.txt'), 'new file\n');
+            } else {
+                const backup = join(f.root, 'backup-author');
+                execFileSync('cp', ['-a', f.lane, backup]);
+                rmSync(f.lane, { recursive: true, force: true });
+                execFileSync('mv', [backup, f.lane]);
+            }
+            f.advance();
+            const outcomes = cleanupLanes(f.port);
+            expect(outcomes.find((o) => o.lane === f.lane)?.status).toBe('protected');
+            expect(existsSync(f.lane)).toBe(true);
+            expect(f.port.removal.ownership?.hasPreserved(f.lane)).toBe(true);
+        } finally {
+            f.dispose();
+        }
+    });
+});

@@ -1,12 +1,17 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
+    statSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -3301,6 +3306,390 @@ describe('shellPort worktree checkout validation', () => {
 
             expect(() => port.dirty(lane)).toThrow(LaneSafetyRefusal);
             expect(() => port.operation(lane)).toThrow(LaneSafetyRefusal);
+        });
+    });
+});
+
+describe('failed removal ownership preservation (#5706)', () => {
+    function setupAuthorLane(repo: string, git: (args: string[], cwd?: string) => string, name = 'feature') {
+        if (!existsSync(join(repo, '.gitignore'))) {
+            writeFileSync(join(repo, '.gitignore'), 'node_modules/\ndist/\n.env\n');
+            git(['add', '.gitignore']);
+            git(['commit', '-m', 'ignore build outputs']);
+        }
+        const lane = join(repo, '.agents/worktrees', name);
+        mkdirSync(join(lane, '..'), { recursive: true });
+        git(['worktree', 'add', '-b', `feat/${name}`, lane]);
+        git(['worktree', 'lock', '--reason', AUTHOR_LOCK_REASON, lane]);
+        const resolvedLane = realpathSync(lane);
+        const head = git(['rev-parse', 'HEAD'], resolvedLane);
+        const adminPath = realpathSync(join(repo, '.git/worktrees', name));
+        mkdirSync(join(resolvedLane, 'node_modules', 'pkg'), { recursive: true });
+        writeFileSync(join(resolvedLane, 'node_modules', 'pkg', 'index.js'), 'export {};\n');
+        const realShell: ShellRunner = {
+            capture: (command, args, options) => {
+                const output = execFileSync(command, args, {
+                    cwd: repo,
+                    encoding: 'utf8',
+                    maxBuffer: 64 * 1024 * 1024,
+                });
+                return options?.preserveStdout ? output : output.trim();
+            },
+            run: (command, args) => {
+                execFileSync(command, args, { cwd: repo });
+            },
+        };
+        const recordPath = join(
+            repo,
+            '.git',
+            'sourdaw-failed-removal-ownership',
+            `${createHash('sha256').update(resolvedLane).digest('hex')}.json`
+        );
+        const mergedPr = pullRequest({ headRefName: `feat/${name}`, headRefOid: head });
+        const makePort = (overrides: Partial<LaneRemovalPort> = {}): LaneRemovalPort => ({
+            ...shellPort(realShell, repo),
+            fetch: () => undefined,
+            repository: () => 'jcosta33/sourdaw',
+            currentDirectory: () => repo,
+            active: () => false,
+            remoteHead: () => undefined,
+            pullRequests: () => [mergedPr],
+            ...overrides,
+        });
+        return { lane: resolvedLane, head, adminPath, recordPath, mergedPr, makePort, realShell };
+    }
+
+    function dropRegistrationAndFail(adminPath: string, message = 'ENOTEMPTY: directory not empty') {
+        return () => {
+            rmSync(adminPath, { recursive: true, force: true });
+            throw new Error(message);
+        };
+    }
+
+    it('preserves ownership when native removal drops registration and leaves the directory behind, then retries cleanly', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            writeGuardFailureReceipt(repo, {
+                version: 1,
+                lane: 'feature',
+                branch: 'feat/feature',
+                headSha: f.head,
+                failedAt: '2026-10-28T00:00:00Z',
+                reason: 'memory',
+                command: 'pnpm',
+                args: ['test:run'],
+                profile: 'focused',
+                peakRssBytes: 10,
+                maxRssBytes: 5,
+                durationMs: 100,
+            });
+
+            expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                'ENOTEMPTY: directory not empty'
+            );
+            expect(existsSync(f.lane)).toBe(true);
+            expect(existsSync(f.recordPath)).toBe(true);
+            expect(git(['worktree', 'list', '--porcelain', '-z'])).not.toContain(f.lane);
+            expect(existsSync(guardFailureReceiptPath(repo, 'feature'))).toBe(true);
+
+            const record: unknown = JSON.parse(readFileSync(f.recordPath, 'utf8'));
+            expect(record).toMatchObject({
+                version: 1,
+                gitfilePresent: true,
+                lockReason: AUTHOR_LOCK_REASON,
+                detached: false,
+                failureReason: 'ENOTEMPTY: directory not empty',
+            });
+
+            removeLane(f.lane, f.makePort());
+
+            expect(existsSync(f.lane)).toBe(false);
+            expect(existsSync(f.recordPath)).toBe(false);
+            expect(existsSync(guardFailureReceiptPath(repo, 'feature'))).toBe(false);
+            expect(git(['branch', '--list', 'feat/feature'])).toContain('feat/feature');
+        });
+    });
+
+    it('retries an owned remainder for a superseded pull request with a merged replacement', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            const closedPr = supersededPullRequest({ headRefName: 'feat/feature', headRefOid: f.head });
+            const overrides: Partial<LaneRemovalPort> = {
+                pullRequests: () => [closedPr],
+                comments: () => [supersessionReceipt(99, {}, f.head)],
+                stateEvents: () => [stateEvent('closed')],
+                replacement: () => ({
+                    number: 99,
+                    state: 'MERGED',
+                    baseRefName: 'main',
+                    mergedAt: '2026-08-20T00:00:00Z',
+                }),
+            };
+
+            expect(() =>
+                removeLane(f.lane, f.makePort({ ...overrides, remove: dropRegistrationAndFail(f.adminPath) }))
+            ).toThrow('ENOTEMPTY');
+            expect(existsSync(f.recordPath)).toBe(true);
+
+            removeLane(f.lane, f.makePort(overrides));
+
+            expect(existsSync(f.lane)).toBe(false);
+            expect(existsSync(f.recordPath)).toBe(false);
+            expect(git(['branch', '--list', 'feat/feature'])).toContain('feat/feature');
+        });
+    });
+
+    it.each([
+        [
+            'PR is now OPEN',
+            (head: string) => ({
+                pullRequests: () => [
+                    pullRequest({ state: 'OPEN', headRefName: 'feat/feature', headRefOid: head, mergedAt: null }),
+                ],
+            }),
+            /still active/,
+        ],
+        ['remote head moved', () => ({ remoteHead: () => 'moved-head-sha' }), /head ownership is unproven/],
+    ])('enforces live PR proof on retry when %s', (_label, makeOverrides, pattern) => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                'ENOTEMPTY'
+            );
+
+            expect(() => removeLane(f.lane, f.makePort(makeOverrides(f.head)))).toThrow(pattern);
+            expect(existsSync(f.lane)).toBe(true);
+            expect(existsSync(f.recordPath)).toBe(true);
+        });
+    });
+
+    it('updates the subset digest on partial retry failure and recovers after chmod u+w', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            const lockedDir = join(f.lane, 'dist', 'readonly-dir');
+            mkdirSync(lockedDir, { recursive: true });
+            writeFileSync(join(lockedDir, 'file.txt'), 'stuck\n');
+
+            expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                'ENOTEMPTY'
+            );
+            const initialRecord: unknown = JSON.parse(readFileSync(f.recordPath, 'utf8'));
+            const initialDigest =
+                typeof initialRecord === 'object' &&
+                initialRecord !== null &&
+                'remainderDigest' in initialRecord &&
+                typeof initialRecord.remainderDigest === 'string'
+                    ? initialRecord.remainderDigest
+                    : undefined;
+            expect(initialDigest).toMatch(/^[a-f0-9]{64}$/);
+
+            chmodSync(lockedDir, 0o555);
+            try {
+                expect(() => removeLane(f.lane, f.makePort())).toThrow();
+                expect(existsSync(f.lane)).toBe(true);
+                expect(existsSync(f.recordPath)).toBe(true);
+                const updatedRecord: unknown = JSON.parse(readFileSync(f.recordPath, 'utf8'));
+                expect(updatedRecord).toMatchObject({ gitfilePresent: false });
+                expect(updatedRecord).not.toMatchObject({ remainderDigest: initialDigest });
+            } finally {
+                chmodSync(lockedDir, 0o755);
+            }
+
+            removeLane(f.lane, f.makePort());
+            expect(existsSync(f.lane)).toBe(false);
+            expect(existsSync(f.recordPath)).toBe(false);
+        });
+    });
+
+    it('does not preserve ownership for detached review lanes (#5186 exclusion)', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const reviewLane = join(repo, '.agents/worktrees/review-1976');
+            mkdirSync(join(reviewLane, '..'), { recursive: true });
+            const head = git(['rev-parse', 'HEAD']);
+            git(['worktree', 'add', '--detach', reviewLane, head]);
+            const resolvedLane = realpathSync(reviewLane);
+            const adminPath = realpathSync(join(repo, '.git/worktrees/review-1976'));
+            const realShell: ShellRunner = {
+                capture: (command, args, options) => {
+                    const output = execFileSync(command, args, { cwd: repo, encoding: 'utf8' });
+                    return options?.preserveStdout ? output : output.trim();
+                },
+                run: (command, args) => {
+                    execFileSync(command, args, { cwd: repo });
+                },
+            };
+            const pr = pullRequest({ number: 1976, headRefOid: head });
+            const port: LaneRemovalPort = {
+                ...shellPort(realShell, repo),
+                fetch: () => undefined,
+                repository: () => 'jcosta33/sourdaw',
+                currentDirectory: () => repo,
+                active: () => false,
+                remoteHead: () => undefined,
+                commitPullRequests: () => [pr],
+                pullRequests: () => [pr],
+                remove: dropRegistrationAndFail(adminPath),
+            };
+
+            expect(() => removeLane(resolvedLane, port)).toThrow('ENOTEMPTY');
+            expect(existsSync(join(repo, '.git/sourdaw-failed-removal-ownership'))).toBe(false);
+        });
+    });
+
+    it('relocks natively and writes no ownership record when registration survives failed removal', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+
+            expect(() =>
+                removeLane(
+                    f.lane,
+                    f.makePort({
+                        remove: () => {
+                            throw new Error('transient remove error');
+                        },
+                    })
+                )
+            ).toThrow('transient remove error');
+
+            expect(existsSync(f.recordPath)).toBe(false);
+            const listed = parseWorktrees(git(['worktree', 'list', '--porcelain', '-z']));
+            const survivor = listed.find((wt) => wt.path === f.lane);
+            expect(survivor?.locked).toBe(true);
+            expect(survivor?.lockReason).toBe(AUTHOR_LOCK_REASON);
+        });
+    });
+
+    it('writes no ownership record when folder was already absent before removal', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            rmSync(f.lane, { recursive: true, force: true });
+
+            expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                'ENOTEMPTY'
+            );
+            expect(existsSync(f.recordPath)).toBe(false);
+        });
+    });
+
+    it('refuses a foreign unregistered directory with no record', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const foreign = join(repo, '.agents/worktrees/foreign');
+            mkdirSync(foreign, { recursive: true });
+            const resolved = realpathSync(foreign);
+            const realShell: ShellRunner = {
+                capture: (command, args) => execFileSync(command, args, { cwd: repo, encoding: 'utf8' }).trim(),
+                run: (command, args) => {
+                    execFileSync(command, args, { cwd: repo });
+                },
+            };
+            expect(() =>
+                removeLane(resolved, {
+                    ...shellPort(realShell, repo),
+                    fetch: () => undefined,
+                    repository: () => 'jcosta33/sourdaw',
+                    currentDirectory: () => repo,
+                    active: () => false,
+                })
+            ).toThrow(`${resolved} is not a registered worktree`);
+            expect(existsSync(resolved)).toBe(true);
+            expect(git(['worktree', 'list', '--porcelain', '-z'])).not.toContain(resolved);
+        });
+    });
+
+    it.each([
+        'symlink target',
+        'regular file target',
+        'recreated directory',
+        'same-length same-ms tracked edit',
+        'new untracked file',
+        'new .env file',
+        'new dist/.env file',
+        'tampered .git dir',
+        'tampered .git symlink',
+        'tampered .git content',
+        'nested .git entry',
+        'active process',
+        'currentDirectory inside remainder',
+        'symlinked ownership dir',
+        'corrupt record json',
+    ])('refuses tampered or unsafe retry (%s) without deleting directory', (kind) => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupAuthorLane(repo, git);
+            expect(() => removeLane(f.lane, f.makePort({ remove: dropRegistrationAndFail(f.adminPath) }))).toThrow(
+                'ENOTEMPTY'
+            );
+            const decoy = join(repo, 'decoy');
+            mkdirSync(decoy, { recursive: true });
+            let portOverrides: Partial<LaneRemovalPort> = {};
+            let cleanupMove: (() => void) | undefined;
+
+            if (kind === 'symlink target') {
+                const moved = join(repo, 'moved-lane');
+                execFileSync('mv', [f.lane, moved]);
+                symlinkSync(decoy, f.lane, 'dir');
+            } else if (kind === 'regular file target') {
+                rmSync(f.lane, { recursive: true, force: true });
+                writeFileSync(f.lane, 'not a dir');
+            } else if (kind === 'recreated directory') {
+                const backup = join(repo, 'backup-lane');
+                execFileSync('cp', ['-a', f.lane, backup]);
+                rmSync(f.lane, { recursive: true, force: true });
+                execFileSync('mv', [backup, f.lane]);
+            } else if (kind === 'same-length same-ms tracked edit') {
+                const tracked = join(f.lane, 'tracked.txt');
+                const stat = statSync(tracked);
+                writeFileSync(tracked, 'FIXTURE\n');
+                utimesSync(tracked, stat.atime, stat.mtime);
+            } else if (kind === 'new untracked file') {
+                writeFileSync(join(f.lane, 'extra.txt'), 'untracked\n');
+            } else if (kind === 'new .env file') {
+                writeFileSync(join(f.lane, '.env'), 'SECRET_VALUE=1\n');
+            } else if (kind === 'new dist/.env file') {
+                mkdirSync(join(f.lane, 'dist'), { recursive: true });
+                writeFileSync(join(f.lane, 'dist', '.env'), 'SECRET_VALUE=1\n');
+            } else if (kind === 'tampered .git dir') {
+                rmSync(join(f.lane, '.git'));
+                mkdirSync(join(f.lane, '.git'));
+            } else if (kind === 'tampered .git symlink') {
+                rmSync(join(f.lane, '.git'));
+                symlinkSync(join(decoy, 'fake'), join(f.lane, '.git'));
+            } else if (kind === 'tampered .git content') {
+                writeFileSync(join(f.lane, '.git'), `gitdir: ${decoy}\n`);
+            } else if (kind === 'nested .git entry') {
+                mkdirSync(join(f.lane, 'sub', '.git'), { recursive: true });
+            } else if (kind === 'active process') {
+                portOverrides = { active: () => true };
+            } else if (kind === 'currentDirectory inside remainder') {
+                portOverrides = { currentDirectory: () => f.lane };
+            } else if (kind === 'symlinked ownership dir') {
+                const storageDir = join(repo, '.git', 'sourdaw-failed-removal-ownership');
+                const movedStorage = join(repo, 'moved-ownership');
+                execFileSync('mv', [storageDir, movedStorage]);
+                symlinkSync(movedStorage, storageDir, 'dir');
+                cleanupMove = () => {
+                    rmSync(storageDir);
+                    execFileSync('mv', [movedStorage, storageDir]);
+                };
+            } else if (kind === 'corrupt record json') {
+                writeFileSync(f.recordPath, '{not valid json');
+            }
+
+            try {
+                expect(() => removeLane(f.lane, f.makePort(portOverrides))).toThrow(LaneSafetyRefusal);
+                expect(existsSync(f.lane)).toBe(true);
+                expect(readdirSync(decoy)).toEqual([]);
+            } finally {
+                cleanupMove?.();
+            }
         });
     });
 });

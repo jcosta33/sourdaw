@@ -16,6 +16,12 @@ const OPERATION_MARKERS = [
     ['bisect', 'BISECT_LOG'],
 ] as const;
 
+/**
+ * The lane's own state forbids removal: a cadence recheck, never evidence that inspection itself is
+ * unavailable. Plain errors stay inspection failures, so callers classify by kind, not by message.
+ */
+export class LaneSafetyRefusal extends Error {}
+
 export function folderIsAbsent(path: string): boolean {
     return lstatSync(path, { throwIfNoEntry: false }) === undefined;
 }
@@ -161,7 +167,7 @@ export type LaneIdentity = {
     | { directory?: undefined; administration: AbsentLaneAdministration }
 );
 
-function isValidDirectoryStat(value: unknown): value is DirectoryStat {
+export function isValidDirectoryStat(value: unknown): value is DirectoryStat {
     if (value === null || typeof value !== 'object') {
         return false;
     }
@@ -205,7 +211,7 @@ export function isValidLaneIdentity(value: unknown): value is LaneIdentity {
     );
 }
 
-function sameDirectoryStat(left: DirectoryStat, right: DirectoryStat): boolean {
+export function sameDirectoryStat(left: DirectoryStat, right: DirectoryStat): boolean {
     return left.dev === right.dev && left.ino === right.ino && left.birthtimeMs === right.birthtimeMs;
 }
 
