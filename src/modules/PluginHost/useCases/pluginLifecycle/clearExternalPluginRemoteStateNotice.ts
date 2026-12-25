@@ -26,9 +26,10 @@ export function clearExternalPluginRemoteStateNotice(instanceId: string): void {
             return current;
         }
         const serviceMessage = externalPluginServiceMessages.get(instanceId);
-        const slot: ExternalPluginActivationStatus = serviceMessage
-            ? { status: 'active', message: serviceMessage }
-            : { status: 'active' };
+        const slot: ExternalPluginActivationStatus = { status: 'active' };
+        if (serviceMessage) {
+            slot.message = serviceMessage;
+        }
         return {
             ...current,
             byInstanceId: { ...current.byInstanceId, [instanceId]: slot },

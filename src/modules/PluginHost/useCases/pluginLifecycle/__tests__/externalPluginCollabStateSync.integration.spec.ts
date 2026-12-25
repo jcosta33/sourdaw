@@ -1,4 +1,4 @@
-import { change, clone, merge, type Doc } from '@automerge/automerge';
+import { change, clone, merge } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';

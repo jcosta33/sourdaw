@@ -50,7 +50,7 @@ import { releaseConsumedCarry } from './releaseConsumedCarry';
 import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
 import { resolveDevicePluginLoad, type DevicePluginLoad } from './resolveDevicePluginLoad';
-import { restoreCarriedState } from './restoreCarriedState';
+import { restoreCarriedForActivation } from './restoreCarriedForActivation';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
 import { settleActivationTask } from './settleActivationTask';
@@ -398,6 +398,23 @@ function settleRefusedDeviceLoad(
     return settleLoadFailure(input, attempt, error, reason);
 }
 
+function settleAdoptedInstance(
+    input: ActivateExternalPluginInput,
+    loaded: HeldPluginLoad,
+    attempt: ActivationAttempt,
+    attachment: ExternalPluginActivationResult
+): ExternalPluginActivationResult {
+    const { instanceId, stateChunk } = input;
+    attempt.restoredCarry = takeCarriedState(instanceId, input, loaded);
+    clearExternalPluginRestoreFailure(instanceId);
+    if (attempt.restoredCarry !== undefined) {
+        locallyEditedExternalInstances.add(instanceId);
+    } else if (stateChunk) {
+        recordAcceptedExternalPluginState(instanceId, stateChunk);
+    }
+    return attachment;
+}
+
 function settleInitialSavedRestoreFailure(
     { pluginId, instanceId, stateChunk }: ActivateExternalPluginInput,
     attempt: ActivationAttempt,
@@ -441,14 +458,7 @@ async function runActivation(
         recordLoadedPortableId(instanceId, loaded.portableId);
         attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
         if (instance.disposition === 'adopted') {
-            attempt.restoredCarry = takeCarriedState(instanceId, input, loaded);
-            clearExternalPluginRestoreFailure(instanceId);
-            if (attempt.restoredCarry !== undefined) {
-                locallyEditedExternalInstances.add(instanceId);
-            } else if (stateChunk) {
-                recordAcceptedExternalPluginState(instanceId, stateChunk);
-            }
-            return attachment;
+            return settleAdoptedInstance(input, loaded, attempt, attachment);
         }
     } catch (error) {
         return settleLoadFailure(input, attempt, error);
@@ -458,18 +468,9 @@ async function runActivation(
     // carry, and capture writes the same live state the carry would retain.
     const carried = takeCarriedState(instanceId, input, loaded);
     if (carried !== undefined) {
-        const result = await restoreCarriedState(instanceId, pluginId, carried, attempt);
-        if (result === 'overtaken') {
-            attempt.leftOnInstance = { left: 'accepted-carry', carried, attachment };
-            return SUPERSEDED_RESTORE;
-        }
-        if (result === 'superseded') {
-            return SUPERSEDED_RESTORE;
-        }
-        if (result === 'restored') {
-            attempt.restoredCarry = carried;
-            locallyEditedExternalInstances.add(instanceId);
-            return attachment;
+        const carriedOutcome = await restoreCarriedForActivation(input, carried, attempt, attachment);
+        if (carriedOutcome !== undefined) {
+            return carriedOutcome;
         }
     }
 
