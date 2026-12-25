@@ -1,65 +1,49 @@
-import { type ComponentProps, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 
-import { Disc3, Drum, Music, Music2, Piano, type LucideIcon } from 'lucide-react';
-
-import {
-    InstrumentCard,
-    FERMENTER_THEME,
-    TOASTER_THEME,
-    LEVAIN_THEME,
-    CRUMBS_THEME,
-    GRAND_BOULE_THEME,
-} from '../../../components/Sidebar/InstrumentCard';
+import { InstrumentCard } from '../../../components/Sidebar/InstrumentCard';
+import { type DeviceArtId } from '../../../components/Sidebar/deviceArt';
 
 import { type PremiumInstrumentId } from './catalog';
 
-type InstrumentCardTheme = ComponentProps<typeof InstrumentCard>['theme'];
-
 type PremiumInstrumentDefinition = {
-    icon: LucideIcon;
+    deviceId: DeviceArtId;
     label: string;
-    badge: string;
+    kind: string;
     description: string;
-    theme: InstrumentCardTheme;
 };
 
 export type PremiumInstrumentActions = Record<PremiumInstrumentId, () => void>;
 
 const PREMIUM_INSTRUMENTS: Record<PremiumInstrumentId, PremiumInstrumentDefinition> = {
     fermenter: {
-        icon: Music2,
+        deviceId: 'fermenter',
         label: 'Fermenter',
-        badge: 'Synth',
+        kind: 'Synth',
         description: 'Wavetable + VA oscillators · TPT filter · Mod matrix',
-        theme: FERMENTER_THEME,
     },
     toaster: {
-        icon: Drum,
+        deviceId: 'toaster',
         label: 'Toaster',
-        badge: 'Drums',
+        kind: 'Drum machine',
         description: '808/909 synth engines · Step sequencer · 16 pads',
-        theme: TOASTER_THEME,
     },
     levain: {
-        icon: Music,
+        deviceId: 'levain',
         label: 'Levain',
-        badge: 'Orchestra',
+        kind: 'Orchestra',
         description: 'Sample playback · Legato · Expression · Multi-mic',
-        theme: LEVAIN_THEME,
     },
     crumbs: {
-        icon: Disc3,
+        deviceId: 'crumbs',
         label: 'Crumbs',
-        badge: 'Sample',
+        kind: 'Sampler',
         description: 'Quick · Drum · Slice · Warp — drag & drop any audio',
-        theme: CRUMBS_THEME,
     },
     'grand-boule': {
-        icon: Piano,
+        deviceId: 'grand-boule',
         label: 'Grand Boule',
-        badge: 'Piano',
+        kind: 'Piano',
         description: 'Physical modeling · 88 keys · Modal synthesis · Pedals',
-        theme: GRAND_BOULE_THEME,
     },
 };
 
@@ -88,12 +72,11 @@ function PremiumInstrumentCard({
     const instrument = PREMIUM_INSTRUMENTS[id];
     return (
         <InstrumentCard
-            icon={instrument.icon}
+            deviceId={instrument.deviceId}
             label={instrument.label}
-            badge={instrument.badge}
+            kind={instrument.kind}
             description={instrument.description}
             onClick={actions[id]}
-            theme={instrument.theme}
         />
     );
 }
