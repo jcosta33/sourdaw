@@ -8,13 +8,6 @@ import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-} from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -30,6 +23,12 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type Macro } from '../../../models/Macro';
+import { clearHandlerRegistry } from '../../../stores/handlerRegistry';
+import { macroStore } from '../../../stores/macroStore';
+import { setActionHistoryMetadataPort } from '../../actionHistoryMetadataPort';
+import { clearUndoHistory } from '../../clearUndoHistory';
+import { registerProductionCommandHandlers } from '../../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../../resetActionReplayAuthority';
 import { playMacro } from '../playback';
 
 registerKernelPorts();

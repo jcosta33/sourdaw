@@ -38,7 +38,6 @@ import {
     stopRecording,
     takeOwnsRecordingRoot,
 } from '#/modules/Arrangement/useCases';
-import { createAudioEngine, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -76,6 +75,8 @@ import { projectPpqEndpoints } from '#/modules/Transport/useCases';
 import { resolvePianoPedalMove } from '#/utils/pianoPedalController';
 
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
+import { createAudioEngine } from '../../engineAccess/createAudioEngine';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { schedulePendingSuspends } from '../schedulePendingSuspends';
 import { scheduleTrackClips } from '../scheduleTrackClips';

@@ -22,6 +22,7 @@
 const {
     MODELS_MUST_BE_TITLE_CASE,
     MODULE_ROOT,
+    NO_INTERNAL_BARREL_IMPORT,
     SOURCE_FILE_RE,
     DESKTOP_IPC_ONLY_IN_REPOSITORIES,
 } = require('./dependency-cruiser.shared.cjs');
@@ -47,6 +48,7 @@ module.exports = {
         // excludes specs/tests from its graph.
         DESKTOP_IPC_ONLY_IN_REPOSITORIES,
         MODELS_MUST_BE_TITLE_CASE,
+        NO_INTERNAL_BARREL_IMPORT,
         {
             name: 'test-dependencies-must-resolve',
             severity: 'error',
