@@ -57,6 +57,24 @@ export function waiterFitsIdleHost(waiter: WaiterRecord, hostCapacityBytes: numb
     return waiter.memoryReserveBytes + waiter.requiredRssBytes < hostCapacityBytes;
 }
 
+// Longer than almost every guarded run, so small runs keep flowing past a big waiter; later arrivals
+// can keep that waiter out for no longer than this window plus the runs already admitted.
+export const waiterPassWindowMs = 10 * 60_000;
+
+export type AdmissionNeed = { memoryReserveBytes: number; requiredRssBytes: number };
+
+export function admissionNeedBytes(need: AdmissionNeed, activeHeadroomBytes: number): number {
+    return need.memoryReserveBytes + need.requiredRssBytes + activeHeadroomBytes;
+}
+
+export type AdmissionMoment = { availableBytes: number; activeHeadroomBytes: number; now: number };
+
+function waiterHoldsLine(waiter: WaiterRecord, moment: AdmissionMoment): boolean {
+    const couldStartNow = moment.availableBytes >= admissionNeedBytes(waiter, moment.activeHeadroomBytes);
+    const queuedForPassWindow = moment.now - waiter.enqueuedAt >= waiterPassWindowMs;
+    return couldStartNow || queuedForPassWindow;
+}
+
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
 }
@@ -169,13 +187,15 @@ export function blockingWaitersAhead(
     waiters: readonly LiveWaiter[],
     selfToken: string,
     selfWaiter: WaiterRecord | undefined,
-    hostCapacityBytes: number
+    hostCapacityBytes: number,
+    moment: AdmissionMoment
 ): LiveWaiter[] {
     return waiters.filter(
         (entry) =>
             entry.owner.token !== selfToken &&
             (selfWaiter === undefined || compareWaiters(entry.owner, selfWaiter) < 0) &&
-            waiterFitsIdleHost(entry.owner, hostCapacityBytes)
+            waiterFitsIdleHost(entry.owner, hostCapacityBytes) &&
+            waiterHoldsLine(entry.owner, moment)
     );
 }
 

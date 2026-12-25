@@ -74,6 +74,7 @@ import {
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree';
 import { storageIdentityState } from '../resourceGuardStorageProcessProof';
+import { waiterPassWindowMs } from '../resourceGuardWaiterQueue';
 import { parseArgs as parseLintArgs } from '../runLint';
 
 import { collectRelativeImportClosure, inspectModuleSpecifiers } from './fixtures/resourceGuardImportClosure';
@@ -81,6 +82,41 @@ import { readSignalAcknowledgement, startSignalFixture } from './fixtures/resour
 
 function fixtureRoot(label: string): string {
     return mkdtempSync(join(tmpdir(), `sourdaw-resource-${label}-`));
+}
+
+type QueuedRun = {
+    promise: ReturnType<typeof enterResourceSession>;
+    waits: string[];
+    samples: () => number;
+};
+
+// Starts a 2 GiB-reserve run that records its admission in admissionOrder.
+function startQueuedRun(
+    root: string,
+    label: string,
+    admissionOrder: string[],
+    input: { requiredRssBytes: number; available: () => number; activeRssSampler?: () => number }
+): QueuedRun {
+    const GiB = 1024 ** 3;
+    const waits: string[] = [];
+    let samples = 0;
+    const promise = enterResourceSession({
+        root,
+        requiredRssBytes: input.requiredRssBytes,
+        memoryReserveBytes: 2 * GiB,
+        totalMemoryBytes: 24 * GiB,
+        memorySampler: () => {
+            samples += 1;
+            return input.available();
+        },
+        activeRssSampler: input.activeRssSampler,
+        waitIntervalMs: 10,
+        onWait: (message) => waits.push(message),
+    }).then((session) => {
+        admissionOrder.push(label);
+        return session;
+    });
+    return { promise, waits, samples: () => samples };
 }
 
 const abundantMemoryBytes = 128 * 1024 ** 3;
@@ -291,75 +327,219 @@ describe('resource admission', () => {
         }
     });
 
-    it('admits waiters in FIFO arrival order so a smaller job cannot starve a larger one', async () => {
-        const root = fixtureRoot('fifo-queue');
+    it('past the pass window the older, bigger run still goes first', async () => {
+        const root = fixtureRoot('pass-window-queue');
         const GiB = 1024 ** 3;
         const queueRoot = join(root, 'sourdaw-validation.queue');
-        let availableBytes = 6 * GiB;
-        let aSamples = 0;
-        let bSamples = 0;
-        let bAdmitted = false;
-        const aWaits: string[] = [];
-        const bWaits: string[] = [];
+        const queuedAt = Date.parse('2026-12-26T10:00:00Z');
         const admissionOrder: string[] = [];
-        let promiseA: ReturnType<typeof enterResourceSession> | undefined;
-        let promiseB: ReturnType<typeof enterResourceSession> | undefined;
+        let availableBytes = 6 * GiB;
+        const runs: QueuedRun[] = [];
         try {
-            promiseA = enterResourceSession({
-                root,
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(queuedAt);
+            const runA = startQueuedRun(root, 'A', admissionOrder, {
                 requiredRssBytes: 8 * GiB,
-                memoryReserveBytes: 2 * GiB,
-                totalMemoryBytes: 24 * GiB,
-                memorySampler: () => {
-                    aSamples += 1;
-                    return availableBytes;
-                },
-                waitIntervalMs: 10,
-                onWait: (message) => aWaits.push(message),
-            }).then((session) => {
-                admissionOrder.push('A');
-                return session;
+                available: () => availableBytes,
             });
+            runs.push(runA);
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+            expect(runA.waits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
 
-            await vi.waitFor(() => expect(aSamples).toBeGreaterThanOrEqual(1));
-            await vi.waitFor(() => expect(aWaits).toHaveLength(1));
-            expect(aWaits[0]).toBe('waiting for validation capacity: need 10240 MiB, 6144 MiB available');
-
-            promiseB = enterResourceSession({
-                root,
+            // vi.waitFor advances the frozen clock, so the clock is set again right before B starts.
+            vi.setSystemTime(queuedAt + waiterPassWindowMs);
+            const runB = startQueuedRun(root, 'B', admissionOrder, {
                 requiredRssBytes: 2 * GiB,
-                memoryReserveBytes: 2 * GiB,
-                totalMemoryBytes: 24 * GiB,
-                memorySampler: () => {
-                    bSamples += 1;
-                    return availableBytes;
-                },
-                waitIntervalMs: 10,
-                onWait: (message) => bWaits.push(message),
-            }).then((session) => {
-                bAdmitted = true;
-                admissionOrder.push('B');
-                return session;
+                available: () => availableBytes,
             });
-
-            await vi.waitFor(() => expect(bSamples >= 3 || bAdmitted).toBe(true));
-            expect(bAdmitted).toBe(false);
-            expect(bWaits).toEqual([
+            runs.push(runB);
+            await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3));
+            expect(admissionOrder).toEqual([]);
+            expect(runB.waits).toEqual([
                 'waiting for validation queue: 1 older waiter(s) ahead (oldest needs 10240 MiB, 6144 MiB available)',
             ]);
 
             availableBytes = 12 * GiB;
-            const [sessionA, sessionB] = await Promise.all([promiseA, promiseB]);
+            const sessions = await Promise.all(runs.map((run) => run.promise));
             expect(admissionOrder).toEqual(['A', 'B']);
             expect(readdirSync(queueRoot)).toEqual([]);
-            sessionA.release();
-            sessionB.release();
+            sessions.forEach((session) => session.release());
+        } finally {
+            vi.useRealTimers();
+            availableBytes = 24 * GiB;
+            await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('within the pass window a younger run that fits starts while the older one cannot', async () => {
+        const root = fixtureRoot('within-window-queue');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        const admissionOrder: string[] = [];
+        let availableBytes = 6 * GiB;
+        const runs: QueuedRun[] = [];
+        try {
+            const runA = startQueuedRun(root, 'A', admissionOrder, {
+                requiredRssBytes: 8 * GiB,
+                available: () => availableBytes,
+            });
+            runs.push(runA);
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+
+            const runB = startQueuedRun(root, 'B', admissionOrder, {
+                requiredRssBytes: 2 * GiB,
+                available: () => availableBytes,
+            });
+            runs.push(runB);
+            await vi.waitFor(() => expect(admissionOrder).toEqual(['B']));
+
+            availableBytes = 12 * GiB;
+            const sessions = await Promise.all(runs.map((run) => run.promise));
+            expect(admissionOrder).toEqual(['B', 'A']);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            sessions.forEach((session) => session.release());
         } finally {
             availableBytes = 24 * GiB;
-            await Promise.allSettled([
-                promiseA?.then((session) => session.release()),
-                promiseB?.then((session) => session.release()),
-            ]);
+            await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it.each([
+        ['one millisecond inside the window', -1, true],
+        ['exactly at the window', 0, false],
+    ])('a fitting younger run passes an older waiter queued %s', async (_label, offsetMs, expectAdmitted) => {
+        const root = fixtureRoot('pass-window-boundary');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        const queuedAt = Date.parse('2026-12-26T10:00:00Z');
+        const admissionOrder: string[] = [];
+        let availableBytes = 6 * GiB;
+        const runs: QueuedRun[] = [];
+        try {
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(queuedAt);
+            const runA = startQueuedRun(root, 'A', admissionOrder, {
+                requiredRssBytes: 8 * GiB,
+                available: () => availableBytes,
+            });
+            runs.push(runA);
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+
+            vi.setSystemTime(queuedAt + waiterPassWindowMs + offsetMs);
+            const runB = startQueuedRun(root, 'B', admissionOrder, {
+                requiredRssBytes: 2 * GiB,
+                available: () => availableBytes,
+            });
+            runs.push(runB);
+            if (expectAdmitted) {
+                await vi.waitFor(() => expect(admissionOrder).toEqual(['B']));
+            } else {
+                await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3));
+                expect(admissionOrder).toEqual([]);
+            }
+
+            availableBytes = 12 * GiB;
+            const sessions = await Promise.all(runs.map((run) => run.promise));
+            expect(admissionOrder).toEqual(expectAdmitted ? ['B', 'A'] : ['A', 'B']);
+            expect(readdirSync(queueRoot)).toEqual([]);
+            sessions.forEach((session) => session.release());
+        } finally {
+            vi.useRealTimers();
+            availableBytes = 24 * GiB;
+            await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('inside the pass window an older waiter that could start now keeps its place', async () => {
+        const root = fixtureRoot('could-start-queue');
+        const GiB = 1024 ** 3;
+        const queueRoot = join(root, 'sourdaw-validation.queue');
+        const admissionOrder: string[] = [];
+        // A sees 6 GiB and stays queued; B's own view of 12 GiB is what makes A able to start.
+        let aAvailableBytes = 6 * GiB;
+        const bAvailableBytes = 12 * GiB;
+        const runs: QueuedRun[] = [];
+        try {
+            const runA = startQueuedRun(root, 'A', admissionOrder, {
+                requiredRssBytes: 8 * GiB,
+                available: () => aAvailableBytes,
+            });
+            runs.push(runA);
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+
+            const runB = startQueuedRun(root, 'B', admissionOrder, {
+                requiredRssBytes: 2 * GiB,
+                available: () => bAvailableBytes,
+            });
+            runs.push(runB);
+            await vi.waitFor(() => expect(runB.samples()).toBeGreaterThanOrEqual(3));
+            expect(admissionOrder).toEqual([]);
+            expect(runB.waits[0]).toMatch(/^waiting for validation queue: 1 older waiter\(s\) ahead/);
+
+            aAvailableBytes = 12 * GiB;
+            const sessionA = await runA.promise;
+            expect(admissionOrder).toEqual(['A']);
+            sessionA.release();
+            const sessionB = await runB.promise;
+            sessionB.release();
+            expect(readdirSync(queueRoot)).toEqual([]);
+        } finally {
+            aAvailableBytes = 24 * GiB;
+            await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('counts running commands headroom when deciding whether an older waiter could start', async () => {
+        const root = fixtureRoot('could-start-headroom');
+        const GiB = 1024 ** 3;
+        const admissionOrder: string[] = [];
+        const availableBytes = 11 * GiB;
+        const noActiveRss = () => 0;
+        let held: Awaited<ReturnType<typeof enterResourceSession>> | undefined;
+        const runs: QueuedRun[] = [];
+        try {
+            // Holds 2 GiB with zero measured RSS, so 2 GiB of headroom counts against the waiter.
+            held = await enterResourceSession({
+                root,
+                requiredRssBytes: 2 * GiB,
+                memoryReserveBytes: 2 * GiB,
+                availableMemoryBytes: 24 * GiB,
+                totalMemoryBytes: 24 * GiB,
+                activeRssSampler: noActiveRss,
+            });
+
+            // A needs 8 + 2 + 2 headroom = 12 GiB, more than the 11 GiB available, so it cannot start.
+            const runA = startQueuedRun(root, 'A', admissionOrder, {
+                requiredRssBytes: 8 * GiB,
+                available: () => availableBytes,
+                activeRssSampler: noActiveRss,
+            });
+            runs.push(runA);
+            await vi.waitFor(() => expect(runA.waits).toHaveLength(1));
+
+            // B needs 2 + 2 + 2 = 6 GiB, so it fits and passes A.
+            const runB = startQueuedRun(root, 'B', admissionOrder, {
+                requiredRssBytes: 2 * GiB,
+                available: () => availableBytes,
+                activeRssSampler: noActiveRss,
+            });
+            runs.push(runB);
+            await vi.waitFor(() => expect(admissionOrder).toEqual(['B']));
+
+            const sessionB = await runB.promise;
+            sessionB.release();
+            held.release();
+            held = undefined;
+            const sessionA = await runA.promise;
+            expect(admissionOrder).toEqual(['B', 'A']);
+            sessionA.release();
+        } finally {
+            held?.release();
+            await Promise.allSettled(runs.map((run) => run.promise.then((session) => session.release())));
             rmSync(root, { recursive: true, force: true });
         }
     });

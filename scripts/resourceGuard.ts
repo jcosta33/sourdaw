@@ -103,6 +103,7 @@ import {
     type StorageRecoveryHost,
 } from './resourceGuardStorageProcessProof.ts';
 import {
+    admissionNeedBytes,
     blockingWaitersAhead,
     formatQueueWaitMessage,
     liveWaiters,
@@ -1032,8 +1033,15 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                 const hostTotalBytes =
                     cgroupLimitBytes === undefined ? totalmem() : Math.min(totalmem(), cgroupLimitBytes);
                 const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(hostTotalBytes, availableBytes);
-                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes);
-                const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
+                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes, {
+                    availableBytes,
+                    activeHeadroomBytes,
+                    now: Date.now(),
+                });
+                const requiredAvailableBytes = admissionNeedBytes(
+                    { memoryReserveBytes: reserveBytes, requiredRssBytes },
+                    activeHeadroomBytes
+                );
                 if (blockingWaiters.length === 0 && availableBytes >= requiredAvailableBytes) {
                     writeReservation(reservationPath, owner);
                     if (selfWaiter !== undefined) {
