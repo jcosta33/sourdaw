@@ -1,7 +1,7 @@
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { AppActionAdmissionRefusedError, type AppActionConflictError } from '../../errors/AppActionExecutionError';
+import { AppActionAdmissionRefusedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
 import { undoStore } from '../../stores/undoStore';
 import { undoTreeStore, type UndoTreeStoreState } from '../../stores/undoTree';
@@ -54,76 +54,92 @@ function isSamePastIds(left: readonly UndoEntry[], right: readonly UndoEntry[]):
  * cleanly; returns a user-facing description of the rollback failure otherwise.
  */
 export async function rollbackMacroAppliedSteps(snapshot: MacroUndoSnapshot): Promise<string | null> {
-    const appliedEntries = (undoStore.value?.past ?? []).filter((entry) => !snapshot.priorPastIds.has(entry.id));
-    if (appliedEntries.length === 0) {
-        return null;
-    }
+    return runUndoRedoExclusive(async () => {
+        const appliedEntries = (undoStore.value?.past ?? []).filter((entry) => !snapshot.priorPastIds.has(entry.id));
+        if (appliedEntries.length === 0) {
+            return null;
+        }
 
-    return runUndoRedoExclusive(() =>
-        runPreparedUndoReplay({ entries: appliedEntries }, async () => {
-            const revertedEntries: UndoEntry[] = [];
-            let rollbackFailure: string | null = null;
+        try {
+            return await runPreparedUndoReplay({ entries: appliedEntries }, async () => {
+                const revertedEntries: UndoEntry[] = [];
+                let rollbackFailure: string | null = null;
 
-            for (let index = appliedEntries.length - 1; index >= 0; index -= 1) {
-                const entry = appliedEntries[index]!;
-                flushAutomergeStorageWrites();
+                for (let index = appliedEntries.length - 1; index >= 0; index -= 1) {
+                    const entry = appliedEntries[index]!;
+                    try {
+                        flushAutomergeStorageWrites();
 
-                if (entry.kind === 'callback') {
-                    if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
-                        rollbackFailure = formatRollbackEntryFailure(entry, 'project state has changed');
+                        if (entry.kind === 'callback') {
+                            if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
+                                rollbackFailure = formatRollbackEntryFailure(entry, 'project state has changed');
+                                break;
+                            }
+                            revertedEntries.unshift(entry);
+                            continue;
+                        }
+
+                        if (entry.inverseAction === null) {
+                            rollbackFailure = formatRollbackEntryFailure(entry, 'no inverse command to replay');
+                            break;
+                        }
+
+                        await executeAppAction(normalizeLegacyLoopAnchorInverse(entry.inverseAction), {
+                            undoEntryId: entry.id,
+                            skipUndo: true,
+                            skipMacroRecording: true,
+                            replaysRecordedAction: true,
+                        });
+                        revertedEntries.unshift(entry);
+                    } catch (rollbackError) {
+                        if (isAppActionCommittedError(rollbackError)) {
+                            revertedEntries.unshift(entry);
+                        }
+                        const detail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
+                        rollbackFailure = formatRollbackEntryFailure(entry, detail);
                         break;
                     }
-                    revertedEntries.unshift(entry);
-                    continue;
-                }
-
-                if (entry.inverseAction === null) {
-                    rollbackFailure = formatRollbackEntryFailure(entry, 'no inverse command to replay');
-                    break;
                 }
 
                 try {
-                    await executeAppAction(normalizeLegacyLoopAnchorInverse(entry.inverseAction), {
-                        undoEntryId: entry.id,
-                        skipUndo: true,
-                        skipMacroRecording: true,
-                        replaysRecordedAction: true,
-                    });
-                    revertedEntries.unshift(entry);
-                } catch (rollbackError) {
-                    if (isAppActionCommittedError(rollbackError)) {
-                        revertedEntries.unshift(entry);
+                    flushAutomergeStorageWrites();
+                } catch (flushError) {
+                    if (rollbackFailure === null) {
+                        rollbackFailure = flushError instanceof Error ? flushError.message : String(flushError);
                     }
-                    const detail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
-                    rollbackFailure = formatRollbackEntryFailure(entry, detail);
-                    break;
                 }
-            }
 
-            flushAutomergeStorageWrites();
-
-            const revertedIds = new Set(revertedEntries.map((entry) => entry.id));
-            const live = undoStore.value;
-            if (live) {
-                const nextPast = live.past.filter((entry) => !revertedIds.has(entry.id));
-                if (rollbackFailure === null) {
-                    undoStore.set({ past: nextPast, future: [...snapshot.priorFuture] });
-                    if (snapshot.priorUndoTree && undoTreeStore.value?.enabled) {
-                        if (isSamePastIds(nextPast, snapshot.priorPast)) {
+                const revertedIds = new Set(revertedEntries.map((entry) => entry.id));
+                const live = undoStore.value;
+                if (live) {
+                    const nextPast = live.past.filter((entry) => !revertedIds.has(entry.id));
+                    if (rollbackFailure === null) {
+                        const matchesPriorPast = isSamePastIds(nextPast, snapshot.priorPast);
+                        undoStore.set({
+                            past: nextPast,
+                            future:
+                                matchesPriorPast && live.future.length === 0 ? [...snapshot.priorFuture] : live.future,
+                        });
+                        if (snapshot.priorUndoTree?.enabled && undoTreeStore.value?.enabled && matchesPriorPast) {
                             undoTreeStore.set(snapshot.priorUndoTree);
                         } else {
                             undoTreeMoveTo(nextPast.at(-1)?.id ?? null);
                         }
+                    } else {
+                        undoStore.set({ past: nextPast, future: live.future });
+                        undoTreeMoveTo(nextPast.at(-1)?.id ?? null);
                     }
-                } else {
-                    undoStore.set({ past: nextPast, future: live.future });
-                    undoTreeMoveTo(nextPast.at(-1)?.id ?? null);
                 }
-            }
 
-            return rollbackFailure;
-        })
-    );
+                return rollbackFailure;
+            });
+        } catch (prepError) {
+            if (prepError instanceof AppActionConflictError && prepError.reason) {
+                return prepError.reason;
+            }
+            return prepError instanceof Error ? prepError.message : String(prepError);
+        }
+    });
 }
 
 export type FormatMacroStepRefusalArgs = {

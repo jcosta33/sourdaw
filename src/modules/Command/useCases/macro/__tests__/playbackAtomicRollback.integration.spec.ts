@@ -37,6 +37,7 @@ import { executeAppAction } from '../../executeAppAction';
 import { executeUserAppAction } from '../../executeUserAppAction';
 import { getMacroHandlers } from '../../getMacroHandlers';
 import { undo } from '../../undo';
+import { undoReplayPreparationPort } from '../../undoReplayPreparationPort';
 
 const noActionHistoryMetadataPort = {
     record: () => [],
@@ -259,5 +260,132 @@ describe('playMacro atomic rollback integration', () => {
                 level: 'warning',
             },
         ]);
+    });
+
+    it('partially rolls back step 2 while keeping irreversible step 1 and positioning the undo tree on step 1', async () => {
+        undoTreeStore.set({ tree: createEmptyTree(), enabled: true });
+
+        const noInverseHandler: ActionHandler<Extract<AppAction, { type: 'togglePlayback' }>> = {
+            undoable: true,
+            describe: () => ({
+                label: 'Irreversible step',
+                inverseAction: null,
+            }),
+            execute: () => undefined,
+        };
+        const conflictHandler: ActionHandler<Extract<AppAction, { type: 'toggleLoop' }>> = {
+            undoable: false,
+            describe: () => ({ label: 'Toggle loop' }),
+            execute: () => {
+                throw new AppActionConflictError('toggleLoop', 'Blocked on step 3');
+            },
+        };
+        registerHandlerMap({
+            togglePlayback: noInverseHandler,
+            toggleLoop: conflictHandler,
+        });
+
+        const macro: Macro = {
+            id: 'macro-partial-3-step',
+            name: 'Irreversible then rename then conflict',
+            actions: [
+                { type: 'togglePlayback' },
+                { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Step 2 Name' } },
+                { type: 'toggleLoop' },
+            ],
+            createdAt: 0,
+        };
+        macroStore.set({ macros: [macro], recording: false, currentRecording: [] });
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
+        flushAutomergeStorageWrites();
+
+        expect(currentTrack().name).toBe('Original');
+        expect(undoStore.value?.past).toHaveLength(1);
+        const step1Entry = undoStore.value?.past[0];
+        expect(step1Entry?.label).toBe('Irreversible step');
+        const currentNodeId = undoTreeStore.value?.tree.currentNodeId;
+        expect(currentNodeId).not.toBeNull();
+        expect(undoTreeStore.value?.tree.nodes[currentNodeId!]?.entry.id).toBe(step1Entry?.id);
+        expect(notifications).toEqual([
+            {
+                message:
+                    'Play macro was refused: Step 3 of 3 (Toggle loop) failed: Blocked on step 3; could not roll back earlier steps (Irreversible step: no inverse command to replay).',
+                level: 'warning',
+            },
+        ]);
+    });
+
+    it('rolls back a singleton step when a later macro step conflicts', async () => {
+        const priorLoopLength = currentTrack().clips[0]?.loopLength;
+        const conflictHandler: ActionHandler<Extract<AppAction, { type: 'toggleLoop' }>> = {
+            undoable: false,
+            describe: () => ({ label: 'Toggle loop' }),
+            execute: () => {
+                throw new AppActionConflictError('toggleLoop', 'Loop state is locked');
+            },
+        };
+        registerHandlerMap({ toggleLoop: conflictHandler });
+
+        const macro: Macro = {
+            id: 'macro-singleton-rollback',
+            name: 'Singleton loop length then conflict',
+            actions: [
+                { type: 'setClipLoopLength', payload: { clipId: 'clip-1', loopLength: 2 } },
+                { type: 'toggleLoop' },
+            ],
+            createdAt: 0,
+        };
+        macroStore.set({ macros: [macro], recording: false, currentRecording: [] });
+
+        await executeUserAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
+        flushAutomergeStorageWrites();
+
+        expect(currentTrack().clips[0]?.loopLength).toBe(priorLoopLength);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(notifications).toEqual([
+            {
+                message: 'Play macro was refused: Step 2 of 2 (Toggle loop) failed: Loop state is locked.',
+                level: 'warning',
+            },
+        ]);
+    });
+
+    it('reports replay preparation refusal without swallowing the step refusal when rollback preparation is blocked', async () => {
+        const conflictHandler: ActionHandler<Extract<AppAction, { type: 'toggleLoop' }>> = {
+            undoable: false,
+            describe: () => ({ label: 'Toggle loop' }),
+            execute: () => {
+                throw new AppActionConflictError('toggleLoop', 'Loop state is locked');
+            },
+        };
+        registerHandlerMap({ toggleLoop: conflictHandler });
+
+        const macro: Macro = {
+            id: 'macro-prep-refused',
+            name: 'Rename then conflict with refused rollback',
+            actions: [
+                { type: 'renameTrack', payload: { trackId: 'track-1', name: 'Step 1 Name' } },
+                { type: 'toggleLoop' },
+            ],
+            createdAt: 0,
+        };
+        macroStore.set({ macros: [macro], recording: false, currentRecording: [] });
+
+        undoReplayPreparationPort.setProvider(() =>
+            Promise.resolve({ status: 'refused', reason: 'Audio recording is active' })
+        );
+        try {
+            await executeUserAppAction({ type: 'playMacro', payload: { macroId: macro.id } });
+        } finally {
+            undoReplayPreparationPort.setProvider(() => null);
+        }
+
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(notifications).toContainEqual({
+            message:
+                'Play macro was refused: Step 2 of 2 (Toggle loop) failed: Loop state is locked; could not roll back earlier steps (Audio recording is active).',
+            level: 'warning',
+        });
     });
 });

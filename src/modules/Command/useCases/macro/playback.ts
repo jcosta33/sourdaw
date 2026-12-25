@@ -1,7 +1,7 @@
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
-import { AppActionConflictError } from '../../errors/AppActionExecutionError';
+import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { macroGeneratedIdByActionType, noGeneratedId } from '../../models/MacroGeneratedId';
 import {
     type MacroReplayCreate,
@@ -222,6 +222,7 @@ export async function playMacro(macroId: string): Promise<void> {
         } catch (error) {
             const rollbackFailure = await rollbackMacroAppliedSteps(undoSnapshot);
             if (error instanceof AppActionConflictError) {
+                // Intentionally collapse conflict subclasses so executeUserAppAction surfaces the step refusal instead of dropping reason on AppActionBlockedError.
                 throw new AppActionConflictError(
                     'playMacro',
                     formatMacroStepRefusal({
@@ -235,7 +236,13 @@ export async function playMacro(macroId: string): Promise<void> {
             }
             if (rollbackFailure !== null) {
                 const detail = error instanceof Error ? error.message : String(error);
-                throw new Error(`${detail}; could not roll back earlier steps (${rollbackFailure})`, { cause: error });
+                const wrapped = new Error(`${detail}; could not roll back earlier steps (${rollbackFailure})`, {
+                    cause: error,
+                });
+                if (error instanceof AppActionCommittedError) {
+                    throw new AppActionCommittedError('playMacro', wrapped);
+                }
+                throw wrapped;
             }
             throw error;
         }
