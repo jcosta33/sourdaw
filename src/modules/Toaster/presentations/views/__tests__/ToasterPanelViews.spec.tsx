@@ -244,16 +244,50 @@ describe('Toaster views', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('leaves an existing message when the chosen pattern is chosen again', async () => {
+    it('clears an older message when the chosen pattern is chosen again, as any pick that holds does', async () => {
         mocks.selectMorphSourcePattern.mockResolvedValue(false);
         mocks.copyMorphTargetPattern.mockResolvedValue(false);
         renderPanel();
         addPatternB();
         await act(async () => press('Copy as B'));
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not create the B copy.');
 
         await choosePattern('Pattern A1');
 
-        expect(screen.getByRole('alert')).toHaveTextContent('Could not create the B copy.');
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows no message when one pattern is picked twice before the first pick lands', async () => {
+        const first = Promise.withResolvers<boolean>();
+        const second = Promise.withResolvers<boolean>();
+        mocks.selectMorphSourcePattern.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        renderPanel();
+        addPatternB();
+        await choosePattern('Pattern B1');
+        await choosePattern('Pattern B1');
+
+        await act(async () => {
+            updateKit(DEVICE_ID, { activePatternId: 'B1' });
+            first.resolve(true);
+        });
+        await act(async () => second.resolve(false));
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows no message for a refused pick that the session keeps', async () => {
+        // As a locked project does: the write is refused and the session takes the pick all the same.
+        mocks.selectMorphSourcePattern.mockImplementation(async (deviceId, patternId) => {
+            updateKit(deviceId, { activePatternId: patternId });
+            return false;
+        });
+        renderPanel();
+        addPatternB();
+
+        await choosePattern('Pattern B1');
+
+        expect(screen.getByRole('button', { name: 'Pattern B1, choose pattern' })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('asks for a later pick while an earlier one is still being saved', async () => {
