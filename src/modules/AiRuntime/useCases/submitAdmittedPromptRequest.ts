@@ -72,6 +72,55 @@ function getPromptRunMode(_source: PromptRequestSource): AgentExecutionMode {
     return 'apply';
 }
 
+function resolvePromptBarProtections(
+    planned: PlannedPromptActions,
+    prompt: string
+): { targetIds: string[]; names: Map<string, string> } {
+    const protectedUnchanged = unionProtectedObjects(
+        getApplicationProtectedObjects({
+            actions: planned.result.actions,
+            context: planned.context,
+            prompt,
+            workflowCapabilityId: planned.result.workflowCapabilityId,
+        }),
+        planned.result.protectionFacts?.protectedUnchanged ?? []
+    );
+    return {
+        targetIds: protectedUnchanged.map((object) => object.id),
+        names: new Map(protectedUnchanged.map((object) => [object.id, object.name])),
+    };
+}
+
+function mapProtectedTargets(
+    protectedTargetIds: readonly string[],
+    protectedNames: ReadonlyMap<string, string>
+): Array<{ id: string; name: string }> {
+    return protectedTargetIds.map((id) => ({ id, name: protectedNames.get(id) ?? id }));
+}
+
+function parseCompiledBatchEnvelope(commandBatch: {
+    serialized: string;
+    authority: Parameters<typeof parseVersionedCommandBatchEnvelope>[1];
+}) {
+    const parsed = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+    if (parsed.status === 'invalid') {
+        throw new Error(parsed.reason);
+    }
+    return parsed;
+}
+
+async function finishUnrecordedPlanOutcome(
+    status: 'rejected' | 'needs-user-decision',
+    runId: string,
+    signal: AbortSignal | undefined,
+    cancelAfterAbort: () => Promise<void>
+): Promise<SubmitAdmittedPromptRequestResult> {
+    if (signal?.aborted) {
+        await cancelAfterAbort();
+    }
+    return { status, runId };
+}
+
 function transitionTerminalRun(runId: string, phase: 'completed' | 'failed' | 'cancelled'): void {
     const run = agentRunLifecycle.get(runId);
     if (run && !['completed', 'failed', 'cancelled', 'partially-completed'].includes(run.phase)) {
@@ -411,16 +460,7 @@ export async function submitAdmittedPromptRequest(
         const actionLabels = planned.result.actions.map((action) =>
             describePlannedAction({ action, context: planned.context })
         );
-        const protectedUnchanged = unionProtectedObjects(
-            getApplicationProtectedObjects({
-                actions: planned.result.actions,
-                context: planned.context,
-                prompt,
-                workflowCapabilityId: planned.result.workflowCapabilityId,
-            }),
-            planned.result.protectionFacts?.protectedUnchanged ?? []
-        );
-        const protectedNames = new Map(protectedUnchanged.map((object) => [object.id, object.name]));
+        const protections = resolvePromptBarProtections(planned, prompt);
         const compiled = compileAgentActionExecution({
             actions: planned.result.actions,
             metricGoalState: planned.result.metricGoalState,
@@ -431,18 +471,12 @@ export async function submitAdmittedPromptRequest(
             group: { groupId: `prompt-${runId}`, groupLabel: 'Prompt action' },
             intent: prompt,
             projectRevision: planned.projectRevision,
-            protectedTargetIds: protectedUnchanged.map((object) => object.id),
+            protectedTargetIds: protections.targetIds,
             runId,
             mode: 'apply',
             requiresConfirmation: planned.result.requiresConfirmation || input.requiresConfirmation === true,
         });
-        const parsed = parseVersionedCommandBatchEnvelope(
-            compiled.commandBatch.serialized,
-            compiled.commandBatch.authority
-        );
-        if (parsed.status === 'invalid') {
-            throw new Error(parsed.reason);
-        }
+        const parsed = parseCompiledBatchEnvelope(compiled.commandBatch);
         const authority = compiled.commandBatch.authority;
         const planOutcome = await planAndRecordPromptBarRun({
             runId,
@@ -459,10 +493,7 @@ export async function submitAdmittedPromptRequest(
             releasePlanOwnedStemResources,
         });
         if (planOutcome !== 'recorded') {
-            if (input.signal?.aborted) {
-                await cancelAfterAbort();
-            }
-            return { status: planOutcome, runId };
+            return finishUnrecordedPlanOutcome(planOutcome, runId, input.signal, cancelAfterAbort);
         }
 
         const execute = async (
@@ -504,10 +535,7 @@ export async function submitAdmittedPromptRequest(
                 commandBatch: compiled.commandBatch,
                 agentApproval: compiled.agentApproval,
                 affectedIds: [...authority.scope.targetIds],
-                protectedUnchanged: authority.scope.protectedTargetIds.map((id) => ({
-                    id,
-                    name: protectedNames.get(id) ?? id,
-                })),
+                protectedUnchanged: mapProtectedTargets(authority.scope.protectedTargetIds, protections.names),
                 protectionFacts: planned.result.protectionFacts,
                 matchSelectorPredicates: planned.result.matchSelectorPredicates,
                 adoptedRecipes: planned.result.adoptedRecipes,
