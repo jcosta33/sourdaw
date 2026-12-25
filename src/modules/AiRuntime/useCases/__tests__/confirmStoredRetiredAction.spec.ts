@@ -1,0 +1,727 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    compileVersionedCommandBatchEnvelope,
+    createVersionedCommandEnvelope,
+    executeVersionedCommandBatchEnvelope,
+    issueCommandApprovalBinding,
+    resetActionReplayAuthority,
+    serializeVersionedCommandEnvelope,
+} from '#/modules/Command/useCases';
+import {
+    captureProjectIdentity,
+    captureProjectRevision,
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
+
+import { chatStore } from '../../stores/chatStore';
+import {
+    clearPendingActionConfirmations,
+    getPendingActionConfirmation,
+    proposePendingActionConfirmation,
+} from '../../stores/pendingActionConfirmationStore';
+import { agentRunLifecycle } from '../agentRunLifecycle';
+import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
+import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { getAgentApprovalView } from '../getAgentApprovalView';
+import { reproposePendingChatActions } from '../reproposePendingChatActions';
+import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
+
+import {
+    configureAiWorkflowCommandPreflightFixture,
+    resetAiWorkflowCommandPreflightFixture,
+} from './aiWorkflowCommandPreflightFixture';
+import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
+import { createTrack } from './trackFixture';
+
+registerDeviceEnginePorts();
+
+type SetTrackGainAction = Extract<AppAction, { type: 'setTrackGain' }>;
+type SetCompRegionAction = Extract<AppAction, { type: 'setCompRegion' }>;
+type RemoveCompRegionAction = Extract<AppAction, { type: 'removeCompRegion' }>;
+type BounceSelectionAction = Extract<AppAction, { type: 'bounceSelection' }>;
+type ConsolidateAllTracksAction = Extract<AppAction, { type: 'consolidateAllTracks' }>;
+type LoadTrackTemplateAction = Extract<AppAction, { type: 'loadTrackTemplate' }>;
+type ZoomTracksVerticalAction = Extract<AppAction, { type: 'zoomTracksVertical' }>;
+
+const TRACK_ID = 'track-verse';
+const SET_GAIN_ACTION = {
+    type: 'setTrackGain',
+    payload: { trackId: TRACK_ID, gain: 0.75, expectedGain: 1 },
+} satisfies SetTrackGainAction;
+const SET_COMP_REGION_ACTION = {
+    type: 'setCompRegion',
+    payload: { trackId: TRACK_ID, takeId: 'take-a', startBeat: 0, endBeat: 4 },
+} satisfies SetCompRegionAction;
+const REMOVE_COMP_REGION_ACTION = {
+    type: 'removeCompRegion',
+    payload: { trackId: TRACK_ID, startBeat: 0 },
+} satisfies RemoveCompRegionAction;
+const BOUNCE_ACTION = {
+    type: 'bounceSelection',
+    payload: { trackId: TRACK_ID, startBeat: 0, endBeat: 8 },
+} satisfies BounceSelectionAction;
+const CONSOLIDATE_ALL_ACTION = { type: 'consolidateAllTracks' } satisfies ConsolidateAllTracksAction;
+const LOAD_TEMPLATE_ACTION = {
+    type: 'loadTrackTemplate',
+    payload: { templateId: 'template-lead' },
+} satisfies LoadTrackTemplateAction;
+const ZOOM_VERTICAL_ACTION = {
+    type: 'zoomTracksVertical',
+    payload: { delta: 10 },
+} satisfies ZoomTracksVerticalAction;
+
+const executeSetTrackGain = vi.fn();
+const executeSetCompRegion = vi.fn();
+const executeRemoveCompRegion = vi.fn();
+const executeBounceSelection = vi.fn();
+const executeConsolidateAllTracks = vi.fn();
+const executeLoadTrackTemplate = vi.fn();
+const executeZoomTracksVertical = vi.fn();
+
+function registerTestHandlers(): void {
+    registerHandlerMap({
+        setTrackGain: {
+            validate: () => true,
+            canReapplyAfterDivergence: () => true,
+            execute: executeSetTrackGain,
+            describe: () => ({
+                label: 'Set Verse gain',
+                inverseAction: {
+                    type: 'setTrackGain',
+                    payload: { trackId: TRACK_ID, gain: 1, expectedGain: 0.75 },
+                },
+            }),
+            undoable: true,
+        } satisfies ActionHandler<SetTrackGainAction>,
+        setCompRegion: {
+            validate: () => true,
+            validateMaterializedCommandArguments: () => true,
+            canReapplyAfterDivergence: () => true,
+            requiresAbortCompensation: false,
+            execute: executeSetCompRegion,
+            describe: () => ({ label: 'Set comp region', inverseAction: null }),
+            undoable: true,
+        } satisfies ActionHandler<SetCompRegionAction>,
+        removeCompRegion: {
+            validate: () => true,
+            validateMaterializedCommandArguments: () => true,
+            canReapplyAfterDivergence: () => true,
+            requiresAbortCompensation: false,
+            execute: executeRemoveCompRegion,
+            describe: () => ({ label: 'Remove comp region', inverseAction: REMOVE_COMP_REGION_ACTION }),
+            undoable: true,
+        } satisfies ActionHandler<RemoveCompRegionAction>,
+        bounceSelection: {
+            execute: executeBounceSelection,
+            describe: () => ({ label: 'Bounce selection to audio', inverseAction: null }),
+            undoable: false,
+        } satisfies ActionHandler<BounceSelectionAction>,
+        consolidateAllTracks: {
+            execute: executeConsolidateAllTracks,
+            describe: () => ({ label: 'Consolidate all tracks', inverseAction: null }),
+            undoable: false,
+        } satisfies ActionHandler<ConsolidateAllTracksAction>,
+        loadTrackTemplate: {
+            execute: executeLoadTrackTemplate,
+            describe: () => ({ label: 'Load track template', inverseAction: null }),
+            undoable: false,
+        } satisfies ActionHandler<LoadTrackTemplateAction>,
+        zoomTracksVertical: {
+            execute: executeZoomTracksVertical,
+            describe: () => ({ label: 'Zoom tracks vertical', inverseAction: null }),
+            undoable: false,
+        } satisfies ActionHandler<ZoomTracksVerticalAction>,
+    });
+}
+
+function buildCommandEnvelope(action: AppAction, projectRevision: string) {
+    if (action.type === 'setCompRegion') {
+        return createVersionedCommandEnvelope({
+            action,
+            availableDeviceVersions: {},
+            expectedEffect: `Execute ${action.type}.`,
+            normalizedProjectRevision: projectRevision,
+            objectReferences: [
+                { argument: 'trackId', id: action.payload.trackId, scope: 'stable' },
+                { argument: 'takeId', id: action.payload.takeId, scope: 'stable' },
+            ],
+            parameterUnits: [
+                { argument: 'startBeat', unit: 'beats' },
+                { argument: 'endBeat', unit: 'beats' },
+            ],
+            reason: `Stored proposal containing ${action.type}.`,
+            time: [
+                { argument: 'startBeat', domain: 'musical', unit: 'beats', value: action.payload.startBeat },
+                { argument: 'endBeat', domain: 'musical', unit: 'beats', value: action.payload.endBeat },
+            ],
+        });
+    }
+    if (action.type === 'removeCompRegion') {
+        return createVersionedCommandEnvelope({
+            action,
+            availableDeviceVersions: {},
+            expectedEffect: `Execute ${action.type}.`,
+            normalizedProjectRevision: projectRevision,
+            objectReferences: [{ argument: 'trackId', id: action.payload.trackId, scope: 'stable' }],
+            parameterUnits: [{ argument: 'startBeat', unit: 'beats' }],
+            reason: `Stored proposal containing ${action.type}.`,
+            time: [{ argument: 'startBeat', domain: 'musical', unit: 'beats', value: action.payload.startBeat }],
+        });
+    }
+    const objectReferences =
+        'payload' in action &&
+        action.payload &&
+        'trackId' in action.payload &&
+        typeof action.payload.trackId === 'string'
+            ? [{ argument: 'trackId', id: action.payload.trackId, scope: 'stable' as const }]
+            : [];
+    const parameterUnits =
+        action.type === 'setTrackGain'
+            ? [
+                  { argument: 'gain', unit: 'linear-gain' as const },
+                  { argument: 'expectedGain', unit: 'linear-gain' as const },
+              ]
+            : [];
+    const time =
+        action.type === 'bounceSelection'
+            ? [
+                  {
+                      argument: 'startBeat',
+                      domain: 'musical' as const,
+                      unit: 'beats' as const,
+                      value: action.payload.startBeat,
+                  },
+                  {
+                      argument: 'endBeat',
+                      domain: 'musical' as const,
+                      unit: 'beats' as const,
+                      value: action.payload.endBeat,
+                  },
+              ]
+            : [];
+    return createVersionedCommandEnvelope({
+        action,
+        availableDeviceVersions: {},
+        expectedEffect: `Execute ${action.type}.`,
+        normalizedProjectRevision: projectRevision,
+        objectReferences,
+        parameterUnits,
+        reason: `Stored proposal containing ${action.type}.`,
+        time,
+    });
+}
+
+type StoredBatch = ReturnType<typeof compileVersionedCommandBatchEnvelope>;
+type StoredApproval = ReturnType<typeof compileAgentRiskApproval>;
+
+function buildRawPreRetirementBatch(input: {
+    runId: string;
+    batchId: string;
+    projectId: string;
+    baseRevision: string;
+    actions: AppAction[];
+}): StoredBatch {
+    const commands = input.actions.map((action) => buildCommandEnvelope(action, input.baseRevision));
+    const scope = {
+        targetIds: [TRACK_ID],
+        targetRanges: [],
+        protectedTargetIds: [],
+        protectedRanges: [],
+    };
+    const grants = {
+        allowedOperationPrefixes: [...new Set(commands.map((command) => command.operation))],
+        create: false,
+        delete: false,
+        routing: false,
+        tempo: false,
+        master: false,
+        file: false,
+        audioUpload: false,
+        remoteGeneration: false,
+        autoCommit: false,
+    };
+    const budgets = {
+        maxCommands: commands.length,
+        maxCreatedTracks: 0,
+        maxDeletedObjects: 0,
+        maxAffectedTracks: 1,
+        maxAffectedClips: 0,
+        maxAutomationPoints: 0,
+        maxImportedAssets: 0,
+        maxRenderJobs: 0,
+    };
+    const envelope = {
+        schemaVersion: 1,
+        runId: input.runId,
+        batchId: input.batchId,
+        projectId: input.projectId,
+        baseRevision: input.baseRevision,
+        idempotencyKey: `${input.runId}:${input.batchId}:${input.baseRevision}`,
+        intent: 'Apply stored proposal',
+        mode: 'commit' as const,
+        scope,
+        preconditions: [{ kind: 'project-revision' as const, value: input.baseRevision }],
+        commands,
+        postconditions: [{ kind: 'project-invariants-valid' as const }, { kind: 'audio-graph-valid' as const }],
+        dependencies: [],
+        batchLocalBindings: [],
+        grants,
+        budgets,
+    };
+    return {
+        serialized: JSON.stringify(envelope),
+        authority: {
+            projectId: input.projectId,
+            baseRevision: input.baseRevision,
+            scope,
+            grants,
+            budgets,
+        },
+    };
+}
+
+function createStubApproval(baseRevision: string, metricGoalState?: string): StoredApproval {
+    return {
+        schemaVersion: 1,
+        explicitApprovalRequired: true,
+        actionHashes: [],
+        sourceRevision: baseRevision,
+        targetFingerprints: {},
+        advertisedTargetFingerprints: {},
+        consequences: {
+            audioUpload: false,
+            fileAccess: false,
+            maxImportedAssets: 0,
+            maxRenderJobs: 0,
+            remoteGeneration: false,
+        },
+        localActorId: 'standalone',
+        policy: {
+            decision: 'confirm',
+            reasons: [],
+            requiredTrustMode: 'apply-reversible',
+            risk: 'bounded-reversible',
+        },
+        ...(metricGoalState === undefined ? {} : { metricGoalState }),
+    };
+}
+
+function seedConfirmation(input: {
+    id: string;
+    runId: string;
+    batchId: string;
+    projectRevision: string;
+    declaredActions: AppAction[];
+    actionLabels: string[];
+    commandEnvelopes: string[];
+    commandBatch: StoredBatch;
+    agentApproval: StoredApproval;
+    metricGoalState?: string;
+}) {
+    const assistantMessageId = `assistant-${input.id}`;
+    chatStore.set({
+        messages: [
+            {
+                id: assistantMessageId,
+                role: 'assistant',
+                content: 'Proposed actions awaiting confirmation.',
+                timestamp: 1,
+                isCommandAction: true,
+                pendingActionConfirmationId: input.id,
+                pendingActionConfirmationStatus: 'proposed',
+            },
+        ],
+        isGenerating: false,
+        enableReasoning: true,
+        chatMode: 'prompt',
+    });
+    agentRunLifecycle.create({
+        runId: input.runId,
+        request: 'Apply stored proposal',
+        mode: 'macro',
+        createdRevision: input.projectRevision,
+    });
+    agentRunLifecycle.transitionPhase({ runId: input.runId, phase: 'planning' });
+    agentRunLifecycle.transitionPhase({ runId: input.runId, phase: 'waiting-for-approval' });
+    proposePendingActionConfirmation({
+        id: input.id,
+        runId: input.runId,
+        prompt: 'Apply stored proposal',
+        assistantMessageId,
+        actions: input.declaredActions,
+        actionLabels: input.actionLabels,
+        commandEnvelopes: input.commandEnvelopes,
+        commandBatch: input.commandBatch,
+        agentApproval: input.agentApproval,
+        ...(input.metricGoalState === undefined ? {} : { metricGoalState: input.metricGoalState }),
+        affectedIds: [TRACK_ID],
+        protectedUnchanged: [],
+        executionMode: 'atomic',
+        groupId: input.batchId,
+        groupLabel: 'Apply stored proposal',
+        projectRevision: input.projectRevision,
+    });
+
+    return {
+        assistantMessageId,
+        commandBatch: input.commandBatch,
+        agentApproval: input.agentApproval,
+        projectRevision: input.projectRevision,
+        runId: input.runId,
+        batchId: input.batchId,
+    };
+}
+
+function setupCompiledProposal(input: {
+    id: string;
+    declaredActions: AppAction[];
+    batchActions?: AppAction[];
+    actionLabels?: string[];
+}) {
+    const projectRevision = captureProjectRevision();
+    const runId = `run-${input.id}`;
+    const batchId = `batch-${input.id}`;
+    const batchActions = input.batchActions ?? input.declaredActions;
+    const commandEnvelopes = batchActions.map((action) =>
+        serializeVersionedCommandEnvelope(buildCommandEnvelope(action, projectRevision))
+    );
+    const commandBatch = compileVersionedCommandBatchEnvelope({
+        runId,
+        batchId,
+        projectId: captureProjectIdentity(),
+        baseRevision: projectRevision,
+        intent: 'Apply stored proposal',
+        commands: commandEnvelopes,
+    });
+    const metricGoalState = configuredLiteralMetricState(commandBatch);
+    const agentApproval = compileAgentRiskApproval({
+        commandBatch,
+        requireExplicitApproval: true,
+        metricGoalState,
+    });
+    const actionLabels = input.actionLabels ?? input.declaredActions.map((action) => `Run ${action.type}`);
+    return seedConfirmation({
+        id: input.id,
+        runId,
+        batchId,
+        projectRevision,
+        declaredActions: input.declaredActions,
+        actionLabels,
+        commandEnvelopes,
+        commandBatch,
+        agentApproval,
+        metricGoalState,
+    });
+}
+
+function setupRawPreRetirementProposal(input: {
+    id: string;
+    declaredActions: AppAction[];
+    batchActions?: AppAction[];
+    actionLabels?: string[];
+    metricGoalState?: string;
+}) {
+    const projectRevision = captureProjectRevision();
+    const runId = `run-${input.id}`;
+    const batchId = `batch-${input.id}`;
+    const batchActions = input.batchActions ?? input.declaredActions;
+    const commandEnvelopes = batchActions.map((action) =>
+        serializeVersionedCommandEnvelope(buildCommandEnvelope(action, projectRevision))
+    );
+    const commandBatch = buildRawPreRetirementBatch({
+        runId,
+        batchId,
+        projectId: captureProjectIdentity(),
+        baseRevision: projectRevision,
+        actions: batchActions,
+    });
+    const agentApproval = createStubApproval(projectRevision, input.metricGoalState);
+    const actionLabels = input.actionLabels ?? input.declaredActions.map((action) => `Run ${action.type}`);
+    return seedConfirmation({
+        id: input.id,
+        runId,
+        batchId,
+        projectRevision,
+        declaredActions: input.declaredActions,
+        actionLabels,
+        commandEnvelopes,
+        commandBatch,
+        agentApproval,
+        metricGoalState: input.metricGoalState,
+    });
+}
+
+describe('confirming stored proposals with retired runtime actions', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        clearPendingActionConfirmations();
+        agentRunLifecycle.clear();
+        configureAiWorkflowCommandPreflightFixture();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('stored-retired-action');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerTestHandlers();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        trackStore.set({
+            tracks: [createTrack({ id: TRACK_ID, name: 'Verse', gain: 1 })],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+    });
+
+    afterEach(() => {
+        clearPendingActionConfirmations();
+        agentRunLifecycle.clear();
+        resetAiWorkflowCommandPreflightFixture();
+        clearHandlerRegistry();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        chatStore.set(null);
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    it.each([
+        ['setCompRegion', SET_COMP_REGION_ACTION, executeSetCompRegion],
+        ['removeCompRegion', REMOVE_COMP_REGION_ACTION, executeRemoveCompRegion],
+    ] as const)(
+        'refuses stored executable-but-retired %s without executing its handler',
+        async (actionType, action, handler) => {
+            const { assistantMessageId } = setupCompiledProposal({
+                id: `confirm-compiled-${actionType}`,
+                declaredActions: [action],
+            });
+            const expectedReason = `This proposal contains an action the AI agent can no longer propose or execute: ${actionType}.`;
+
+            const result = await confirmPendingChatActions({ confirmationId: `confirm-compiled-${actionType}` });
+
+            expect(result).toEqual({ status: 'failed', reason: expectedReason });
+            expect(handler).not.toHaveBeenCalled();
+            expect(getPendingActionConfirmation(`confirm-compiled-${actionType}`)).toMatchObject({
+                status: 'failed',
+                error: expectedReason,
+            });
+            expect(chatStore.value?.messages.find((message) => message.id === assistantMessageId)?.content).toContain(
+                expectedReason
+            );
+        }
+    );
+
+    it.each([
+        ['bounceSelection', BOUNCE_ACTION, executeBounceSelection],
+        ['consolidateAllTracks', CONSOLIDATE_ALL_ACTION, executeConsolidateAllTracks],
+        ['loadTrackTemplate', LOAD_TEMPLATE_ACTION, executeLoadTrackTemplate],
+        ['zoomTracksVertical', ZOOM_VERTICAL_ACTION, executeZoomTracksVertical],
+    ] as const)(
+        'refuses stored pre-retirement %s without executing its handler',
+        async (actionType, action, handler) => {
+            const { assistantMessageId } = setupRawPreRetirementProposal({
+                id: `confirm-raw-${actionType}`,
+                declaredActions: [action],
+            });
+            const expectedReason = `This proposal contains an action the AI agent can no longer propose or execute: ${actionType}.`;
+
+            const result = await confirmPendingChatActions({ confirmationId: `confirm-raw-${actionType}` });
+
+            expect(result).toEqual({ status: 'failed', reason: expectedReason });
+            expect(handler).not.toHaveBeenCalled();
+            expect(getPendingActionConfirmation(`confirm-raw-${actionType}`)).toMatchObject({
+                status: 'failed',
+                error: expectedReason,
+            });
+            expect(chatStore.value?.messages.find((message) => message.id === assistantMessageId)?.content).toContain(
+                expectedReason
+            );
+        }
+    );
+
+    it('refuses a mixed compiled batch containing a valid and a retired action without executing either handler', async () => {
+        setupCompiledProposal({
+            id: 'confirm-mixed',
+            declaredActions: [SET_GAIN_ACTION, SET_COMP_REGION_ACTION],
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.';
+
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-mixed' });
+
+        expect(result).toEqual({ status: 'failed', reason: expectedReason });
+        expect(executeSetTrackGain).not.toHaveBeenCalled();
+        expect(executeSetCompRegion).not.toHaveBeenCalled();
+    });
+
+    it('deduplicates multiple retired actions in a plural refusal reason', async () => {
+        setupCompiledProposal({
+            id: 'confirm-plural',
+            declaredActions: [SET_COMP_REGION_ACTION, REMOVE_COMP_REGION_ACTION, SET_COMP_REGION_ACTION],
+        });
+        const expectedReason =
+            'This proposal contains actions the AI agent can no longer propose or execute: setCompRegion, removeCompRegion.';
+
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-plural' });
+
+        expect(result).toEqual({ status: 'failed', reason: expectedReason });
+        expect(executeSetCompRegion).not.toHaveBeenCalled();
+        expect(executeRemoveCompRegion).not.toHaveBeenCalled();
+    });
+
+    it('refuses a compiled proposal whose actions list is valid but whose serialized commandBatch contains a retired operation', async () => {
+        setupCompiledProposal({
+            id: 'confirm-compiled-mismatch',
+            declaredActions: [SET_GAIN_ACTION],
+            batchActions: [SET_COMP_REGION_ACTION],
+            actionLabels: ['Set Verse gain'],
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.';
+
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-compiled-mismatch' });
+
+        expect(result).toEqual({ status: 'failed', reason: expectedReason });
+        expect(executeSetTrackGain).not.toHaveBeenCalled();
+        expect(executeSetCompRegion).not.toHaveBeenCalled();
+    });
+
+    it('fails closed at schema validation when actions say setTrackGain but a raw serialized commandBatch holds bounceSelection', async () => {
+        setupRawPreRetirementProposal({
+            id: 'confirm-raw-mismatch',
+            declaredActions: [SET_GAIN_ACTION],
+            batchActions: [BOUNCE_ACTION],
+            actionLabels: ['Set Verse gain'],
+        });
+
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-raw-mismatch' });
+
+        expect(result).toEqual({ status: 'failed', reason: 'Command batch commands are malformed' });
+        expect(executeSetTrackGain).not.toHaveBeenCalled();
+        expect(executeBounceSelection).not.toHaveBeenCalled();
+    });
+
+    it('reports retired actions as mismatched and unconfirmable in getAgentApprovalView', () => {
+        setupCompiledProposal({
+            id: 'view-retired',
+            declaredActions: [SET_COMP_REGION_ACTION],
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.';
+
+        const view = getAgentApprovalView({ confirmationId: 'view-retired' });
+
+        expect(view).not.toBeNull();
+        expect(view?.canConfirm).toBe(false);
+        expect(view?.freshness).toMatchObject({ status: 'mismatched', reason: expectedReason });
+    });
+
+    it('rejects reproposePendingChatActions when a compiled commandBatch holds setCompRegion even if actions are valid', async () => {
+        setupCompiledProposal({
+            id: 'repropose-retired-compiled',
+            declaredActions: [SET_GAIN_ACTION],
+            batchActions: [SET_COMP_REGION_ACTION],
+            actionLabels: ['Set Verse gain'],
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.';
+
+        const result = await reproposePendingChatActions({ confirmationId: 'repropose-retired-compiled' });
+
+        expect(result).toEqual({ status: 'rejected', reason: expectedReason });
+    });
+
+    it('rejects reproposePendingChatActions with the retired-action reason when actions list bounceSelection', async () => {
+        const validBatch = setupCompiledProposal({
+            id: 'repropose-seed',
+            declaredActions: [SET_GAIN_ACTION],
+        });
+        const metricGoalState = validBatch.agentApproval.metricGoalState ?? undefined;
+        clearPendingActionConfirmations();
+        agentRunLifecycle.clear();
+        setupRawPreRetirementProposal({
+            id: 'repropose-retired-raw',
+            declaredActions: [BOUNCE_ACTION],
+            metricGoalState,
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: bounceSelection.';
+
+        const result = await reproposePendingChatActions({ confirmationId: 'repropose-retired-raw' });
+
+        expect(result).toEqual({ status: 'rejected', reason: expectedReason });
+    });
+
+    it('returns non-stale invalid from validateAgentRiskApproval even when the revision is stale', () => {
+        const { agentApproval, commandBatch } = setupCompiledProposal({
+            id: 'validate-retired-stale',
+            declaredActions: [SET_COMP_REGION_ACTION],
+        });
+        const expectedReason =
+            'This proposal contains an action the AI agent can no longer propose or execute: setCompRegion.';
+
+        const validation = validateAgentRiskApproval({
+            approval: agentApproval,
+            commandBatch,
+            currentRevision: 'some-other-revision',
+        });
+
+        expect(validation).toEqual({ status: 'invalid', reason: expectedReason, stale: false });
+    });
+
+    it('reconciles a proposal with a prior verified batch receipt instead of refusing it as retired', async () => {
+        const { batchId, commandBatch } = setupCompiledProposal({
+            id: 'confirm-retired-committed',
+            declaredActions: [REMOVE_COMP_REGION_ACTION],
+        });
+        const preRetirementApprovalBinding = issueCommandApprovalBinding({
+            authority: commandBatch.authority,
+            serialized: commandBatch.serialized,
+            validate: () => ({ status: 'valid' }),
+        });
+        const seedResult = await executeVersionedCommandBatchEnvelope({
+            authority: commandBatch.authority,
+            approvalBinding: preRetirementApprovalBinding,
+            serialized: commandBatch.serialized,
+            options: {
+                groupId: batchId,
+                groupLabel: 'Apply stored proposal',
+                source: 'prompt',
+            },
+        });
+        expect(seedResult).toMatchObject({ status: 'committed' });
+        executeRemoveCompRegion.mockClear();
+
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-retired-committed' });
+
+        expect(result).toEqual({ status: 'executed' });
+        expect(executeRemoveCompRegion).not.toHaveBeenCalled();
+    });
+
+    it('still confirms and executes a valid runtime action', async () => {
+        setupCompiledProposal({
+            id: 'confirm-valid',
+            declaredActions: [SET_GAIN_ACTION],
+        });
+
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-valid' });
+
+        expect(result).toEqual({ status: 'executed' });
+        expect(executeSetTrackGain).toHaveBeenCalledOnce();
+    });
+});

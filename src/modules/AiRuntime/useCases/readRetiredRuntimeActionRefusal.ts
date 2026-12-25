@@ -1,0 +1,64 @@
+import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+
+import { isRuntimeActionType } from '../models/RuntimeAction';
+
+type ActionTypeRef = { readonly type: string };
+
+type RetiredRuntimeActionRefusalInput = {
+    actions?: readonly ActionTypeRef[];
+    approvalActions?: readonly ActionTypeRef[];
+    commandBatch?: {
+        readonly serialized: string;
+        readonly authority: Parameters<typeof parseVersionedCommandBatchEnvelope>[1];
+    };
+};
+
+export function readRetiredRuntimeActionTypeRefusal(types: readonly string[]): string | null {
+    const retiredTypes: string[] = [];
+    const seen = new Set<string>();
+
+    for (const type of types) {
+        if (isRuntimeActionType(type) || seen.has(type)) {
+            continue;
+        }
+        seen.add(type);
+        retiredTypes.push(type);
+    }
+
+    if (retiredTypes.length === 0) {
+        return null;
+    }
+
+    if (retiredTypes.length === 1) {
+        return `This proposal contains an action the AI agent can no longer propose or execute: ${retiredTypes[0]}.`;
+    }
+
+    return `This proposal contains actions the AI agent can no longer propose or execute: ${retiredTypes.join(', ')}.`;
+}
+
+export function readRetiredRuntimeActionRefusal(input: RetiredRuntimeActionRefusalInput): string | null {
+    const types: string[] = [];
+
+    if (input.actions !== undefined) {
+        for (const action of input.actions) {
+            types.push(action.type);
+        }
+    }
+
+    if (input.approvalActions !== undefined) {
+        for (const action of input.approvalActions) {
+            types.push(action.type);
+        }
+    }
+
+    if (input.commandBatch !== undefined) {
+        const parsed = parseVersionedCommandBatchEnvelope(input.commandBatch.serialized, input.commandBatch.authority);
+        if (parsed.status === 'valid') {
+            for (const command of parsed.envelope.commands) {
+                types.push(command.operation);
+            }
+        }
+    }
+
+    return readRetiredRuntimeActionTypeRefusal(types);
+}

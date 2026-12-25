@@ -32,6 +32,10 @@ import { getProjectContext } from './getProjectContext';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
 import { prepareMetricGoalPreview } from './prepareMetricGoalPreview';
 import { readMidiNoteEditApprovalRefusal } from './readMidiNoteEditApprovalRefusal';
+import {
+    readRetiredRuntimeActionRefusal,
+    readRetiredRuntimeActionTypeRefusal,
+} from './readRetiredRuntimeActionRefusal';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
 type ReproposePendingChatActionsInput = {
@@ -356,9 +360,22 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     if (!agentApproval) {
         return { status: 'rejected' as const, reason: 'The confirmation has no exact risk approval binding.' };
     }
+    const retiredActionRefusal = readRetiredRuntimeActionRefusal({
+        actions: confirmation.actions,
+        approvalActions: confirmation.approvalSnapshot.actions,
+    });
+    if (retiredActionRefusal !== null) {
+        return { status: 'rejected' as const, reason: retiredActionRefusal };
+    }
     const parsedOriginal = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
     if (parsedOriginal.status === 'invalid') {
         return { status: 'rejected' as const, reason: parsedOriginal.reason };
+    }
+    const retiredCommandRefusal = readRetiredRuntimeActionTypeRefusal(
+        parsedOriginal.envelope.commands.map((command) => command.operation)
+    );
+    if (retiredCommandRefusal !== null) {
+        return { status: 'rejected' as const, reason: retiredCommandRefusal };
     }
     const originalCommandIds = parsedOriginal.envelope.commands.map((command) => command.commandId);
     const selectsSubset = selectsPartialBatch(input, originalCommandIds);

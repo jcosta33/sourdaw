@@ -10,6 +10,7 @@ import {
 import { COMMAND_BATCH_PROJECT_IDENTITY_STALE_REASON, compileAgentRiskApproval } from './compileAgentRiskApproval';
 import { evaluateMetricGoalAdmission } from './evaluateMetricGoalAdmission';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
+import { readRetiredRuntimeActionRefusal } from './readRetiredRuntimeActionRefusal';
 
 type ValidateAgentRiskApprovalInput = {
     approval: ReturnType<typeof compileAgentRiskApproval>;
@@ -91,6 +92,10 @@ function readLiveMetricGoalBinding(input: ValidateAgentRiskApprovalInput): LiveM
 }
 
 export function validateAgentRiskApproval(input: ValidateAgentRiskApprovalInput): AgentRiskApprovalValidation {
+    const retiredActionRefusal = readRetiredRuntimeActionRefusal({ commandBatch: input.commandBatch });
+    if (retiredActionRefusal !== null) {
+        return { status: 'invalid', reason: retiredActionRefusal, stale: false };
+    }
     if (input.currentRevision !== input.approval.sourceRevision) {
         return { status: 'invalid', reason: 'The approved source revision is stale.', stale: true };
     }
