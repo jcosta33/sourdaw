@@ -163,7 +163,11 @@ function applySend(
             return true;
         }
         if (!existing.soloGated) {
-            existing.gainNode.gain.setTargetAtTime(clampedLevel, readContext().currentTime, 0.01);
+            const now = readContext().currentTime;
+            const param = existing.gainNode.gain;
+            param.cancelScheduledValues(now);
+            param.setValueAtTime(param.value, now);
+            param.setTargetAtTime(clampedLevel, now, 0.01);
         }
         return busMutation.changed;
     }

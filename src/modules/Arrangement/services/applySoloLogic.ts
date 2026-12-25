@@ -126,67 +126,105 @@ export function hasActiveSoloTrack(
     );
 }
 
-function buildReverseFeederGraph(eligibleById: ReadonlyMap<string, Track>): Map<string, Set<string>> {
-    const feedersByTargetId = new Map<string, Set<string>>();
-    function addReverseEdge(targetId: string, sourceId: string): void {
-        if (!eligibleById.has(targetId)) {
-            return;
-        }
-        let feeders = feedersByTargetId.get(targetId);
-        if (!feeders) {
-            feeders = new Set<string>();
-            feedersByTargetId.set(targetId, feeders);
-        }
-        feeders.add(sourceId);
-    }
-
-    for (const track of eligibleById.values()) {
-        if (track.outputId !== 'master') {
-            addReverseEdge(track.outputId, track.id);
-        }
-        for (const send of track.sends) {
-            addReverseEdge(send.busId, track.id);
-        }
-    }
-    return feedersByTargetId;
-}
-
-function collectTracksReachingSoloed(
+function collectEligibleLiveStrips(
     tracks: readonly Track[],
-    liveStripTrackIds: ReadonlySet<string>,
-    activeVcaById: ReadonlyMap<string, Track>
-): Set<string> {
+    liveStripTrackIds: ReadonlySet<string>
+): Map<string, Track> {
     const eligibleById = new Map<string, Track>();
     for (const track of tracks) {
         if (liveStripTrackIds.has(track.id) && track.kind !== 'master' && !track.disabled) {
             eligibleById.set(track.id, track);
         }
     }
+    return eligibleById;
+}
 
-    const feedersByTargetId = buildReverseFeederGraph(eligibleById);
-    const reachesSoloedIds = new Set<string>();
-    const queue: string[] = [];
-    for (const track of eligibleById.values()) {
-        if (resolveEffectiveTrackFlags(track, activeVcaById).effectivelySoloed) {
-            reachesSoloedIds.add(track.id);
-            queue.push(track.id);
-        }
+function addAdjacencyEdge(graph: Map<string, Set<string>>, fromId: string, toId: string): void {
+    let neighbors = graph.get(fromId);
+    if (!neighbors) {
+        neighbors = new Set<string>();
+        graph.set(fromId, neighbors);
     }
+    neighbors.add(toId);
+}
 
-    for (const targetId of queue) {
-        const feeders = feedersByTargetId.get(targetId);
-        if (!feeders) {
-            continue;
+function buildReverseFeederGraph(eligibleById: ReadonlyMap<string, Track>): Map<string, Set<string>> {
+    const feedersByTargetId = new Map<string, Set<string>>();
+    for (const track of eligibleById.values()) {
+        if (track.outputId !== 'master' && eligibleById.has(track.outputId)) {
+            addAdjacencyEdge(feedersByTargetId, track.outputId, track.id);
         }
-        for (const feederId of feeders) {
-            if (!reachesSoloedIds.has(feederId)) {
-                reachesSoloedIds.add(feederId);
-                queue.push(feederId);
+        for (const send of track.sends) {
+            if (eligibleById.has(send.busId)) {
+                addAdjacencyEdge(feedersByTargetId, send.busId, track.id);
             }
         }
     }
+    return feedersByTargetId;
+}
 
-    return reachesSoloedIds;
+function buildForwardTargetGraph(eligibleById: ReadonlyMap<string, Track>): Map<string, Set<string>> {
+    const targetsBySourceId = new Map<string, Set<string>>();
+    for (const track of eligibleById.values()) {
+        if (track.outputId !== 'master' && eligibleById.has(track.outputId)) {
+            addAdjacencyEdge(targetsBySourceId, track.id, track.outputId);
+        }
+        for (const send of track.sends) {
+            if (eligibleById.has(send.busId)) {
+                addAdjacencyEdge(targetsBySourceId, track.id, send.busId);
+            }
+        }
+    }
+    return targetsBySourceId;
+}
+
+function traverseGraph(adjacency: ReadonlyMap<string, Set<string>>, seeds: readonly string[]): Set<string> {
+    const visited = new Set<string>(seeds);
+    const queue = [...seeds];
+    for (const currentId of queue) {
+        const neighbors = adjacency.get(currentId);
+        if (!neighbors) {
+            continue;
+        }
+        for (const nextId of neighbors) {
+            if (!visited.has(nextId)) {
+                visited.add(nextId);
+                queue.push(nextId);
+            }
+        }
+    }
+    return visited;
+}
+
+function collectTracksReachingSoloed(
+    eligibleById: ReadonlyMap<string, Track>,
+    activeVcaById: ReadonlyMap<string, Track>
+): Set<string> {
+    const seeds: string[] = [];
+    for (const track of eligibleById.values()) {
+        if (resolveEffectiveTrackFlags(track, activeVcaById).effectivelySoloed) {
+            seeds.push(track.id);
+        }
+    }
+    return traverseGraph(buildReverseFeederGraph(eligibleById), seeds);
+}
+
+function collectDirectForwardReachable(
+    eligibleById: ReadonlyMap<string, Track>,
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track>
+): Set<string> {
+    const seeds: string[] = [];
+    const routingContext = { allTracks: tracks, liveStripTrackIds, activeVcaById };
+    for (const track of eligibleById.values()) {
+        const { effectivelySoloed } = resolveEffectiveTrackFlags(track, activeVcaById);
+        const soloSafeSource = track.soloSafe && track.kind !== 'bus';
+        if (effectivelySoloed || soloSafeSource || isRoutedToSoloedTrack(track, routingContext)) {
+            seeds.push(track.id);
+        }
+    }
+    return traverseGraph(buildForwardTargetGraph(eligibleById), seeds);
 }
 
 type MutableSendAuditionPlan = {
@@ -220,11 +258,28 @@ type SoloTrackContext = {
     soloMode: SoloMode;
     anySoloed: boolean;
     reachesSoloedIds: ReadonlySet<string>;
+    directForwardReachableIds: ReadonlySet<string>;
     nextSavedGains: Map<string, number>;
     actions: SoloLogicAction[];
     soloGatedTrackIds: Set<string>;
     sendAudition: MutableSendAuditionPlan;
 };
+
+function handleSoloSafeUnSoloedBus(track: Track, effectivelyMuted: boolean, ctx: SoloTrackContext): void {
+    restoreSavedGain(track.id, ctx.soloMode, ctx.nextSavedGains, ctx.actions);
+    ctx.actions.push({ type: 'setMute', trackId: track.id, muted: effectivelyMuted });
+    if (track.kind !== 'bus') {
+        return;
+    }
+    const routedToSoloed = isRoutedToSoloedTrack(track, {
+        allTracks: ctx.allTracks,
+        liveStripTrackIds: ctx.liveStripTrackIds,
+        activeVcaById: ctx.activeVcaById,
+    });
+    if (!routedToSoloed && ctx.reachesSoloedIds.has(track.id) && !ctx.directForwardReachableIds.has(track.id)) {
+        recordSendAuditionFeeder(ctx.sendAudition, track, effectivelyMuted, ctx.reachesSoloedIds);
+    }
+}
 
 function planSingleTrackSolo(track: Track, ctx: SoloTrackContext): void {
     const { effectivelyMuted, effectivelySoloed } = resolveEffectiveTrackFlags(track, ctx.activeVcaById);
@@ -242,8 +297,8 @@ function planSingleTrackSolo(track: Track, ctx: SoloTrackContext): void {
         return;
     }
 
-    if (track.soloSafe) {
-        ctx.actions.push({ type: 'setMute', trackId: track.id, muted: effectivelyMuted });
+    if (track.soloSafe && !effectivelySoloed) {
+        handleSoloSafeUnSoloedBus(track, effectivelyMuted, ctx);
         return;
     }
 
@@ -289,8 +344,16 @@ export function applySoloLogic({
     const activeVcaById = buildActiveVcaById(tracks);
     const anySoloed = hasActiveSoloTrack(tracks, liveStripTrackIds, activeVcaById);
     let reachesSoloedIds = new Set<string>();
+    let directForwardReachableIds = new Set<string>();
     if (anySoloed) {
-        reachesSoloedIds = collectTracksReachingSoloed(tracks, liveStripTrackIds, activeVcaById);
+        const eligibleById = collectEligibleLiveStrips(tracks, liveStripTrackIds);
+        reachesSoloedIds = collectTracksReachingSoloed(eligibleById, activeVcaById);
+        directForwardReachableIds = collectDirectForwardReachable(
+            eligibleById,
+            tracks,
+            liveStripTrackIds,
+            activeVcaById
+        );
     }
 
     const ctx: SoloTrackContext = {
@@ -300,6 +363,7 @@ export function applySoloLogic({
         soloMode,
         anySoloed,
         reachesSoloedIds,
+        directForwardReachableIds,
         nextSavedGains: new Map(savedGains),
         actions: [],
         soloGatedTrackIds: new Set<string>(),

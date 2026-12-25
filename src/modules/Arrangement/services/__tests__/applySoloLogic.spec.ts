@@ -692,5 +692,125 @@ describe('applySoloLogic', () => {
             expect([...clearedResult.sendAudition.directOutputMutedTrackIds]).toEqual([]);
             expect([...clearedResult.sendAudition.allowedSendBusIdsByTrackId.entries()]).toEqual([]);
         });
+
+        it('applies PFL unity gain and unmute to a default soloSafe bus when soloed, and restores saved gain when solo moves', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'room',
+                    kind: 'bus',
+                    soloSafe: true,
+                    gain: 0.45,
+                    muted: true,
+                    soloed: true,
+                }),
+                TrackDummy.create({ id: 'lead', kind: 'audio', gain: 0.8, soloed: false }),
+            ];
+
+            const soloedResult = applySoloLogic({
+                tracks,
+                soloMode: 'pfl',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['room', 'lead']),
+            });
+
+            expect(soloedResult.actions).toContainEqual({ type: 'setGain', trackId: 'room', gain: 1.0 });
+            expect(soloedResult.actions).toContainEqual({ type: 'setMute', trackId: 'room', muted: false });
+            expect(soloedResult.savedGains.get('room')).toBe(0.45);
+
+            const switchedTracks = tracks.map((track) => ({
+                ...track,
+                soloed: track.id === 'lead',
+            }));
+            const switchedResult = applySoloLogic({
+                tracks: switchedTracks,
+                soloMode: 'pfl',
+                savedGains: soloedResult.savedGains,
+                liveStripTrackIds: new Set(['room', 'lead']),
+            });
+
+            expect(switchedResult.actions).toContainEqual({ type: 'setGain', trackId: 'room', gain: 0.45 });
+            expect(switchedResult.actions).toContainEqual({ type: 'setMute', trackId: 'room', muted: true });
+            expect(switchedResult.savedGains.has('room')).toBe(false);
+        });
+
+        it('direct-output-mutes default soloSafe intermediate cascaded buses without muting them under additive solo or soloSafe audio feeds', () => {
+            const tracks = [
+                TrackDummy.create({
+                    id: 'source',
+                    outputId: 'master',
+                    sends: [{ busId: 'delay', level: 0.5, preFader: false }],
+                }),
+                TrackDummy.create({
+                    id: 'delay',
+                    kind: 'bus',
+                    soloSafe: true,
+                    outputId: 'master',
+                    sends: [
+                        { busId: 'room', level: 0.6, preFader: false },
+                        { busId: 'hall', level: 0.4, preFader: false },
+                    ],
+                }),
+                TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: true, soloed: true }),
+                TrackDummy.create({ id: 'hall', kind: 'bus', soloSafe: true }),
+            ];
+
+            const result = applySoloLogic({
+                tracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'delay', 'room', 'hall']),
+            });
+
+            // Default soloSafe Delay must be direct-output-muted and restricted from sending to sibling Hall.
+            expect(result.sendAudition.ungatedFeederTrackIds).toEqual(new Set(['source', 'delay']));
+            expect(result.sendAudition.directOutputMutedTrackIds).toEqual(new Set(['source', 'delay']));
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('delay')?.has('room')).toBe(true);
+            expect(result.sendAudition.allowedSendBusIdsByTrackId.get('delay')?.has('hall')).toBe(false);
+            // Existing soloSafe actions semantics remain unchanged.
+            expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'delay', muted: false });
+
+            // Additive solo on Source + Room keeps Delay directly audible.
+            const additiveResult = applySoloLogic({
+                tracks: tracks.map((track) => (track.id === 'source' ? { ...track, soloed: true } : track)),
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'delay', 'room', 'hall']),
+            });
+
+            expect(additiveResult.sendAudition.ungatedFeederTrackIds.has('delay')).toBe(false);
+            expect(additiveResult.sendAudition.directOutputMutedTrackIds.has('delay')).toBe(false);
+
+            // Soloing Source alone leaves soloSafe Delay & Room untouched as normal soloSafe buses.
+            const sourceOnlyResult = applySoloLogic({
+                tracks: tracks.map((track) => ({ ...track, soloed: track.id === 'source' })),
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'delay', 'room', 'hall']),
+            });
+
+            expect([...sourceOnlyResult.sendAudition.ungatedFeederTrackIds]).toEqual([]);
+            expect([...sourceOnlyResult.sendAudition.directOutputMutedTrackIds]).toEqual([]);
+
+            // Explicitly soloSafe audio track (e.g. Click) stays directly audible and keeps its fed bus directly audible.
+            const clickTracks = [
+                ...tracks,
+                TrackDummy.create({
+                    id: 'click',
+                    kind: 'audio',
+                    soloSafe: true,
+                    sends: [{ busId: 'delay', level: 0.5, preFader: false }],
+                }),
+            ];
+            const clickResult = applySoloLogic({
+                tracks: clickTracks,
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: new Set(['source', 'delay', 'room', 'hall', 'click']),
+            });
+
+            expect(clickResult.sendAudition.directOutputMutedTrackIds.has('click')).toBe(false);
+            expect(clickResult.sendAudition.directOutputMutedTrackIds.has('delay')).toBe(false);
+            expect(clickResult.sendAudition.directOutputMutedTrackIds.has('source')).toBe(true);
+        });
     });
 });

@@ -439,4 +439,108 @@ describe('audition send-fed return solo integration (#8783)', () => {
         expect(sourceStrip.postFaderGain.gain.value).toBe(0);
         expect(sourceStrip.carrierGate.gain.value).toBe(1);
     });
+
+    it('supports real default soloSafe:true buses for direct and cascaded audition in both SIP and PFL', async () => {
+        for (const soloMode of ['sip', 'pfl'] as const) {
+            audioEngine.resetGraph();
+            soloModeStore.set({ ...defaultSoloModeState, soloMode });
+            applySoloLogic({ applyActions: false, resetSavedGains: true });
+
+            const master = createTrack({ id: 'master', name: 'Master', kind: 'master', withoutDefaultDevice: true });
+            master.outputId = 'hw_out';
+            const source = createTrack({
+                id: 'source',
+                name: 'Source',
+                kind: 'audio',
+                gain: 0.5,
+                outputId: 'master',
+                withoutDefaultDevice: true,
+            });
+            // Real default buses (soloSafe defaults to true in createTrack).
+            const delay = createTrack({
+                id: 'delay',
+                name: 'Delay',
+                kind: 'bus',
+                gain: 0.6,
+                outputId: 'master',
+                withoutDefaultDevice: true,
+            });
+            const room = createTrack({
+                id: 'room',
+                name: 'Room',
+                kind: 'bus',
+                gain: 0.4,
+                outputId: 'master',
+                withoutDefaultDevice: true,
+            });
+            const hall = createTrack({
+                id: 'hall',
+                name: 'Hall',
+                kind: 'bus',
+                gain: 0.7,
+                outputId: 'master',
+                withoutDefaultDevice: true,
+            });
+            expect(delay.soloSafe).toBe(true);
+            expect(room.soloSafe).toBe(true);
+            expect(hall.soloSafe).toBe(true);
+
+            restoreTrackSnapshot({ tracks: [master, source, delay, room, hall], selectedTrackId: null });
+            flushAutomergeStorageWrites();
+
+            for (const id of ['master', 'source', 'delay', 'room', 'hall']) {
+                projectTrackToLiveStrip({ trackId: id });
+            }
+
+            await executeAppAction({
+                type: 'addSend',
+                payload: { trackId: 'source', busId: 'delay', level: 0.75, preFader: false },
+            });
+            await executeAppAction({
+                type: 'addSend',
+                payload: { trackId: 'delay', busId: 'room', level: 0.55, preFader: false },
+            });
+            await executeAppAction({
+                type: 'addSend',
+                payload: { trackId: 'delay', busId: 'hall', level: 0.45, preFader: false },
+            });
+
+            await executeAppAction({
+                type: 'soloTrack',
+                payload: { trackId: 'room', soloed: true, expectedSoloed: false },
+            });
+
+            const sourceStrip = audioEngine.getTrackStrip('source');
+            const delayStrip = audioEngine.getTrackStrip('delay');
+            const roomStrip = audioEngine.getTrackStrip('room');
+            const hallStrip = audioEngine.getTrackStrip('hall');
+            if (!sourceStrip || !delayStrip || !roomStrip || !hallStrip) {
+                throw new Error('expected all strips to exist');
+            }
+
+            // Neither Source nor default soloSafe Delay leaks dry output to Master.
+            expect(sourceStrip.preFaderTap.gain.value).toBe(1);
+            expect(sourceStrip.carrierGate.gain.value).toBe(0);
+            expect(delayStrip.preFaderTap.gain.value).toBe(1);
+            expect(delayStrip.carrierGate.gain.value).toBe(0);
+            expect(findSendGainNode(sourceStrip.postFaderSendGate, delayStrip.gainNode)?.gain.value).toBe(0.75);
+            expect(findSendGainNode(delayStrip.postFaderSendGate, roomStrip.gainNode)?.gain.value).toBe(0.55);
+            // Sibling default soloSafe Hall send from Delay must be gated.
+            expect(findSendGainNode(delayStrip.postFaderSendGate, hallStrip.gainNode)?.gain.value).toBe(0);
+
+            expect(roomStrip.preFaderTap.gain.value).toBe(1);
+            expect(roomStrip.postFaderGain.gain.value).toBe(1);
+            expect(roomStrip.faderNode.gain.value).toBe(soloMode === 'pfl' ? 1 : 0.4);
+
+            await executeAppAction({
+                type: 'soloTrack',
+                payload: { trackId: 'room', soloed: false, expectedSoloed: true },
+            });
+
+            expect(sourceStrip.carrierGate.gain.value).toBe(1);
+            expect(delayStrip.carrierGate.gain.value).toBe(1);
+            expect(findSendGainNode(delayStrip.postFaderSendGate, hallStrip.gainNode)?.gain.value).toBe(0.45);
+            expect(roomStrip.faderNode.gain.value).toBe(0.4);
+        }
+    });
 });

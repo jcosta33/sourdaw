@@ -106,14 +106,24 @@ describe('createSendRouting', () => {
         expect(created[0]?.gain.value).toBe(0.5);
     });
 
-    it('glides an existing send to its new level and publishes only the bus change', () => {
+    it('glides an existing send to its new level after cancelling stale landings and publishes only the bus change', () => {
         const { routing, created, published } = createFixture();
         routing.setSend('t1', 'b1', 0.5, false);
+        const sendGain = created[0]!;
+        sendGain.gain.value = 0.5;
 
         routing.setSend('t1', 'b1', 0.25, false);
 
         expect(created).toHaveLength(1);
-        expect(created[0]?.gain.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(0.25, 4, 0.01);
+        expect(sendGain.gain.cancelScheduledValues).toHaveBeenCalledExactlyOnceWith(4);
+        expect(sendGain.gain.setValueAtTime).toHaveBeenCalledExactlyOnceWith(0.5, 4);
+        expect(sendGain.gain.setTargetAtTime).toHaveBeenCalledExactlyOnceWith(0.25, 4, 0.01);
+        expect(sendGain.gain.cancelScheduledValues.mock.invocationCallOrder[0]!).toBeLessThan(
+            sendGain.gain.setTargetAtTime.mock.invocationCallOrder[0]!
+        );
+        expect(sendGain.gain.setValueAtTime.mock.invocationCallOrder[0]!).toBeLessThan(
+            sendGain.gain.setTargetAtTime.mock.invocationCallOrder[0]!
+        );
         expect(published).toEqual([true, false]);
     });
 
