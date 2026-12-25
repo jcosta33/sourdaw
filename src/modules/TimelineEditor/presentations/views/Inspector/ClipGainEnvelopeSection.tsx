@@ -44,10 +44,51 @@ function dispatchReset(clipId: string): void {
     void executeUserAppAction({ type: 'resetClipGainEnvelope', payload: { clipId } });
 }
 
-export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSectionProps): ReactElement => {
-    const { envelopes } = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState);
+type AddBreakpointButtonProps = {
+    clipId: string;
+    midpointBeat: number;
+    hasMidpointPoint: boolean;
+};
+
+const AddBreakpointButton = ({ clipId, midpointBeat, hasMidpointPoint }: AddBreakpointButtonProps): ReactElement => {
     const [pendingAdd, setPendingAdd] = useState(false);
     const pendingAddRef = useRef(false);
+    const isAddDisabled = hasMidpointPoint || pendingAdd;
+
+    return (
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <span className="inline-flex">
+                    <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        disabled={isAddDisabled}
+                        onClick={() => {
+                            if (hasMidpointPoint || pendingAddRef.current) {
+                                return;
+                            }
+                            pendingAddRef.current = true;
+                            setPendingAdd(true);
+                            void dispatchAddPoint(clipId, midpointBeat).finally(() => {
+                                pendingAddRef.current = false;
+                                setPendingAdd(false);
+                            });
+                        }}
+                        aria-label="Add breakpoint"
+                    >
+                        <Plus className="size-3" />
+                    </Button>
+                </span>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+                {hasMidpointPoint ? 'Breakpoint already exists at midpoint' : 'Add breakpoint at midpoint'}
+            </TooltipContent>
+        </Tooltip>
+    );
+};
+
+export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSectionProps): ReactElement => {
+    const { envelopes } = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState);
 
     const storedEnvelope = envelopes[clipId];
     const envelope = getClipGainEnvelope(clipId, envelopes);
@@ -55,7 +96,6 @@ export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSe
     const hasMidpointPoint = envelope.points.some(
         (point) => Math.abs(point.beatOffset - midpointBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
     );
-    const isAddDisabled = hasMidpointPoint || pendingAdd;
 
     return (
         <section>
@@ -89,36 +129,11 @@ export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSe
                                 {envelope.enabled ? 'Disable gain envelope' : 'Enable gain envelope'}
                             </TooltipContent>
                         </Tooltip>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <span className="inline-flex">
-                                    <Button
-                                        variant="ghost"
-                                        size="icon-xs"
-                                        disabled={isAddDisabled}
-                                        onClick={() => {
-                                            if (hasMidpointPoint || pendingAddRef.current) {
-                                                return;
-                                            }
-                                            pendingAddRef.current = true;
-                                            setPendingAdd(true);
-                                            void dispatchAddPoint(clipId, midpointBeat).finally(() => {
-                                                pendingAddRef.current = false;
-                                                setPendingAdd(false);
-                                            });
-                                        }}
-                                        aria-label="Add breakpoint"
-                                    >
-                                        <Plus className="size-3" />
-                                    </Button>
-                                </span>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                                {hasMidpointPoint
-                                    ? 'Breakpoint already exists at midpoint'
-                                    : 'Add breakpoint at midpoint'}
-                            </TooltipContent>
-                        </Tooltip>
+                        <AddBreakpointButton
+                            clipId={clipId}
+                            midpointBeat={midpointBeat}
+                            hasMidpointPoint={hasMidpointPoint}
+                        />
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <Button
