@@ -221,6 +221,21 @@ test.describe('Fermenter macro arcs', () => {
             expect(await cuttingAncestors(cutoff)).toEqual([]);
             expect(await arcCollisions(cutoff)).toEqual([]);
         });
+
+        test(`draws Texture's arc whole on the warp Amount knob in a window ${width} wide`, async ({ page }) => {
+            await openWithLevelArc(page);
+            await openAt(page, width, 656);
+            await fermenter(page).getByRole('button', { name: 'Texture', exact: true }).click();
+            const amount = knob(page, 'Warp amount');
+            const arc = arcOf(amount);
+            await arc.scrollIntoViewIfNeeded();
+
+            const dial = await box(arc.locator('..'));
+            const own = await box(arc);
+            expect([own.width, own.height]).toEqual([dial.width + 2 * ARC_OFFSET, dial.height + 2 * ARC_OFFSET]);
+            expect(await cuttingAncestors(arc)).toEqual([]);
+            expect(await arcCollisions(arc)).toEqual([]);
+        });
     }
 
     test('leaves the knob’s layout and hit area as they were', async ({ page }) => {

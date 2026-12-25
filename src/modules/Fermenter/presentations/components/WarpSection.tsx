@@ -10,6 +10,7 @@ import { Button } from '#/components/ui/button';
 import { AUDIO_MOD_TARGET_NAMES, WARP_MODE_NAMES } from '../../models/FermenterPatch';
 
 import { formatPercent, speakPercent } from './knobValueText';
+import { useMacroReach } from './MacroReachContext';
 import { PartName } from './PartName';
 import { ReasonKnob } from './ReasonKnob';
 
@@ -45,10 +46,23 @@ function audioModReasons(target: number, rate: number, depth: number): { rate: s
 /** The printed names, where they are shorter than the accessible ones. */
 const SHORT_TARGET_NAMES: Partial<Record<string, string>> = { 'Pitch (FM)': 'Pitch', 'Amp (AM)': 'Amp' };
 
-// The printed name is short, and the accessible name says which part of the sound it belongs to.
-const WarpAmountKnob: RotaryKnobComponent = (props) => <RotaryKnob {...props} aria-label="Warp amount" />;
-const RateKnob: RotaryKnobComponent = (props) => <RotaryKnob {...props} aria-label="Audio-rate modulation rate" />;
-const DepthKnob: RotaryKnobComponent = (props) => <RotaryKnob {...props} aria-label="Audio-rate modulation depth" />;
+// The printed name is short, and the accessible name says which part of the sound it belongs to. A macro can
+// move all three, so each draws the chosen macro's arc.
+const WarpAmountKnob: RotaryKnobComponent = (props) => {
+    const reach = useMacroReach('warpAmount');
+
+    return <RotaryKnob {...props} reach={reach} aria-label="Warp amount" />;
+};
+const RateKnob: RotaryKnobComponent = (props) => {
+    const reach = useMacroReach('audioModRate');
+
+    return <RotaryKnob {...props} reach={reach} aria-label="Audio-rate modulation rate" />;
+};
+const DepthKnob: RotaryKnobComponent = (props) => {
+    const reach = useMacroReach('audioModDepth');
+
+    return <RotaryKnob {...props} reach={reach} aria-label="Audio-rate modulation depth" />;
+};
 
 const formatAudioModRate = (rate: number): string => {
     if (rate < 20) {
