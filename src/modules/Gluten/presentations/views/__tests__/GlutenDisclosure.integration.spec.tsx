@@ -632,6 +632,67 @@ describe('Gluten complete editor through the real project action', () => {
         expect(threshold).toHaveFocus();
     });
 
+    // FET comes in as the first stage from its card, or as the second from the menu. Either way its own group of
+    // controls appears, and undo takes the group away again.
+    const WAYS_TO_BRING_IN_FET = [
+        {
+            stage: 'first',
+            groupName: 'Primary — FET',
+            choose: () => fireEvent.click(screen.getByRole('button', { name: 'FET' })),
+            saved: { topology: 2 },
+        },
+        {
+            stage: 'second',
+            groupName: 'Stage two — FET',
+            choose: () => fireEvent.change(thenInto(), { target: { value: 'fet' } }),
+            saved: { blendTopology: 2 },
+        },
+    ];
+
+    async function bringInFetInDeviceWindow({ choose, saved }: (typeof WAYS_TO_BRING_IN_FET)[number]): Promise<void> {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 }, { wrapper: DeviceWindow });
+        openSection('Advanced');
+        await act(async () => {
+            choose();
+        });
+        await waitFor(() => expect(rawTrack().devices[0]!.parameterValues).toMatchObject(saved));
+    }
+
+    it.each(WAYS_TO_BRING_IN_FET)(
+        'hands the focus to the device window when an undo takes away the focused $stage stage’s controls',
+        async (way) => {
+            await bringInFetInDeviceWindow(way);
+            within(screen.getByRole('group', { name: way.groupName }))
+                .getByRole('slider', { name: 'Input' })
+                .focus();
+
+            await act(() => undo());
+
+            expect(screen.queryByRole('group', { name: way.groupName })).toBeNull();
+            expect(screen.getByRole('dialog', { name: 'Gluten' })).toHaveFocus();
+            // The check the window's keyboard undo and redo make on the focused element.
+            expect(isDeviceEditorControlTarget(document.activeElement)).toBe(true);
+        }
+    );
+
+    it.each(WAYS_TO_BRING_IN_FET)(
+        'leaves the focus where it is when an undo takes away $stage stage controls that do not hold it',
+        async (way) => {
+            await bringInFetInDeviceWindow(way);
+            const threshold = screen.getByRole('slider', { name: 'Threshold' });
+            threshold.focus();
+            // React puts the focus back on a control that outlives the change, so the window is watched as well.
+            const windowTookFocus = vi.fn();
+            screen.getByRole('dialog', { name: 'Gluten' }).addEventListener('focus', windowTookFocus);
+
+            await act(() => undo());
+
+            expect(screen.queryByRole('group', { name: way.groupName })).toBeNull();
+            expect(windowTookFocus).not.toHaveBeenCalled();
+            expect(threshold).toHaveFocus();
+        }
+    );
+
     it('shows a saved type at 0% as Nothing and writes nothing on opening', async () => {
         await renderWithSavedStage({ blendTopology: 3, blendAmount: 0 });
 

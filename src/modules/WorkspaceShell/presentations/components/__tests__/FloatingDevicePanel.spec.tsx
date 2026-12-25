@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, onTestFinished, vi } from 'vitest';
 
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
@@ -49,6 +49,32 @@ function openEditor() {
     trigger.focus();
     fireEvent.click(trigger);
     return screen.getByRole('dialog', { name: 'Sampler' });
+}
+
+/** A workspace whose window holds a Gluten panel, on a project that saves these settings for it. */
+function renderGlutenWorkspace(parameterValues: Record<string, number>) {
+    trackStore.set({
+        ...defaultTrackState,
+        tracks: sanitizeTrackSnapshot({
+            tracks: [
+                {
+                    id: 'track',
+                    name: 'Compressor',
+                    kind: 'audio',
+                    devices: [{ id: 'a', name: 'Gluten A', type: 'gluten', bypassed: false, parameterValues }],
+                },
+            ],
+        }).tracks,
+    });
+    onTestFinished(() => {
+        trackStore.set({ ...defaultTrackState, tracks: [] });
+        glutenStore.set({});
+    });
+    return render(
+        <Workspace>
+            <GlutenPanel deviceId="a" />
+        </Workspace>
+    );
 }
 
 function getTitleWithPointerCapture() {
@@ -113,36 +139,7 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape', code: 'Escape' })],
         ['the app', (rerender) => rerender(<Workspace closedElsewhere />)],
     ])('returns focus to the opener when %s closes it on a focused second stage amount', (_closer, close) => {
-        trackStore.set({
-            ...defaultTrackState,
-            tracks: sanitizeTrackSnapshot({
-                tracks: [
-                    {
-                        id: 'track',
-                        name: 'Compressor',
-                        kind: 'audio',
-                        devices: [
-                            {
-                                id: 'a',
-                                name: 'Gluten A',
-                                type: 'gluten',
-                                bypassed: false,
-                                parameterValues: { topology: 0, blendTopology: 2, blendAmount: 0.5 },
-                            },
-                        ],
-                    },
-                ],
-            }).tracks,
-        });
-        onTestFinished(() => {
-            trackStore.set({ ...defaultTrackState, tracks: [] });
-            glutenStore.set({});
-        });
-        const { rerender } = render(
-            <Workspace>
-                <GlutenPanel deviceId="a" />
-            </Workspace>
-        );
+        const { rerender } = renderGlutenWorkspace({ topology: 0, blendTopology: 2, blendAmount: 0.5 });
         const panel = openEditor();
         screen.getByRole('spinbutton', { name: 'Second stage amount' }).focus();
 
@@ -151,6 +148,26 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
         expect(panel).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
     });
+
+    it.each([
+        { stage: 'first', groupName: 'Primary — FET', parameterValues: { topology: 2, blendTopology: 1 } },
+        { stage: 'second', groupName: 'Stage two — FET', parameterValues: { topology: 0, blendTopology: 2 } },
+    ])(
+        'returns focus to the opener when the app closes it on a focused control of the $stage stage',
+        ({ groupName, parameterValues }) => {
+            const { rerender } = renderGlutenWorkspace(parameterValues);
+            const panel = openEditor();
+            fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
+            within(screen.getByRole('group', { name: groupName }))
+                .getByRole('slider', { name: 'Input' })
+                .focus();
+
+            rerender(<Workspace closedElsewhere />);
+
+            expect(panel).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+        }
+    );
 
     it('cancels just the active title drag on the first plain Escape and closes on the next', () => {
         vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
