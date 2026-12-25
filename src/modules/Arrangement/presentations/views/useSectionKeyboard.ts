@@ -34,12 +34,12 @@ function revealSection(section: ArrangementSection, view: SectionView): void {
 }
 
 /** Where the focus goes once no section is left to take it. */
-function focusPastSections(focusAfterCollapse: (() => void) | undefined, barElement: HTMLElement | null): void {
+function focusPastSections(focusAfterCollapse: (() => void) | undefined, barRef: RefObject<HTMLElement | null>): void {
     if (focusAfterCollapse) {
         focusAfterCollapse();
         return;
     }
-    focusWithoutTabStop(barElement);
+    focusWithoutTabStop(barRef.current);
 }
 
 type SectionKeyboardInput = {
@@ -48,7 +48,7 @@ type SectionKeyboardInput = {
     scrollX: number;
     /** Infinity while the bar is unmeasured. */
     viewWidth: number;
-    barElement: HTMLElement | null;
+    barRef: RefObject<HTMLElement | null>;
     menuRef: RefObject<HTMLDivElement | null>;
     /** Where focus goes when the last section, which held it, takes the row with it. */
     focusAfterCollapse: (() => void) | undefined;
@@ -62,7 +62,7 @@ export const useSectionKeyboard = ({
     pixelsPerBeat,
     scrollX,
     viewWidth,
-    barElement,
+    barRef,
     menuRef,
     focusAfterCollapse,
     onRename,
@@ -92,7 +92,7 @@ export const useSectionKeyboard = ({
                 focusSection(section);
             }
         },
-        focusAfterLast: () => focusPastSections(focusAfterCollapse, barElement),
+        focusAfterLast: () => focusPastSections(focusAfterCollapse, barRef),
     });
     const { announcement, moveByBeat, deleteSection } = useSectionCommands({ sections, focusSection, setUnrecovered });
 
