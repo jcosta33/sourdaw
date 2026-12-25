@@ -21,6 +21,7 @@ import { saveAllToIdb } from '../repositories/crdtPersistence/saveAllToIdb';
 import { branchStore } from '../stores/branchStore';
 
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
+import { haveSameHeads } from './haveSameHeads';
 
 export type DetachedRootTarget = {
     branchId: string;
@@ -69,15 +70,6 @@ export type SaveDetachedBranchRootResult =
     | {
           status: 'superseded';
       };
-
-export function haveSameHeads(left: readonly string[], right: readonly string[]): boolean {
-    if (left.length !== right.length) {
-        return false;
-    }
-    const sortedLeft = left.map(String).toSorted();
-    const sortedRight = right.map(String).toSorted();
-    return sortedLeft.every((head, index) => head === sortedRight[index]);
-}
 
 const INCREMENTAL_KEY_MARKER = ':incremental:';
 
@@ -218,6 +210,179 @@ function resolveDetachedTarget({
     return null;
 }
 
+type StepOutcome =
+    { kind: 'done'; result: SaveDetachedBranchRootResult } | { kind: 'retry'; snapshot: CrdtPersistenceSnapshot };
+
+function replaceDocInBundle(
+    currentBundle: DocumentBundle,
+    docId: DocId,
+    incrementalKeys: readonly string[],
+    mergedDoc: Doc<unknown>
+): DocumentBundle {
+    const nextBundle = new Map(currentBundle);
+    for (const key of incrementalKeys) {
+        nextBundle.delete(key);
+    }
+    nextBundle.set(docId, saveDoc(mergedDoc));
+    return nextBundle;
+}
+
+async function saveReunitedRootStep({
+    snapshot,
+    currentBundle,
+    localRoot,
+    signal,
+    shouldCommit,
+}: {
+    snapshot: CrdtPersistenceSnapshot;
+    currentBundle: DocumentBundle;
+    localRoot: Doc<unknown>;
+    signal?: AbortSignal;
+    shouldCommit: () => boolean;
+}): Promise<StepOutcome> {
+    const durableRoot = loadDurableDocWithIncrementals(currentBundle, DOC_PREFIX_ROOT);
+    const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
+        mergeWithDurableDoc(localRoot, durableRoot);
+    const remoteBytesToMerge = localChanged ? durableBytes : undefined;
+    if (durableUnchanged) {
+        return {
+            kind: 'done',
+            result: {
+                status: 'reunited',
+                wrote: false,
+                authority: snapshot.authority,
+                bundle: currentBundle,
+                mergedHeads,
+                remoteBytesToMerge,
+            },
+        };
+    }
+
+    const nextBundle = replaceDocInBundle(currentBundle, DOC_PREFIX_ROOT, incrementalKeys, mergedDoc);
+    const saved = await saveAllToIdb(nextBundle, {
+        expectedAuthority: snapshot.authority,
+        nextRootLineage: snapshot.authority.rootLineage,
+        signal,
+    });
+    if (!shouldCommit()) {
+        return { kind: 'done', result: { status: 'superseded' } };
+    }
+    if (saved.status === 'conflict') {
+        return { kind: 'retry', snapshot: { authority: saved.authority, bundle: saved.bundle } };
+    }
+    return {
+        kind: 'done',
+        result: {
+            status: 'reunited',
+            wrote: true,
+            authority: saved.authority,
+            bundle: nextBundle,
+            mergedHeads,
+            remoteBytesToMerge,
+        },
+    };
+}
+
+async function registerDetachedBranchIfNeeded({
+    target,
+    shouldCommit,
+    onTargetResolved,
+}: {
+    target: DetachedRootTarget;
+    shouldCommit: () => boolean;
+    onTargetResolved?: (target: DetachedRootTarget) => void;
+}): Promise<DetachedRootTarget | null> {
+    // Record the recovery target before attempting list registration so a
+    // refused registration reuses the same branch instead of minting another.
+    onTargetResolved?.(target);
+    if (!target.needsListRegistration) {
+        return target;
+    }
+
+    const registered = await branchStateAuthority.registerDetachedBranch({
+        branchId: target.branchId,
+        name: target.branchName,
+        rootDocId: target.docId,
+        sourceBranchId: null,
+        createdAt: Date.now(),
+        createdFromHeads: [],
+        note: '',
+    });
+    if (!shouldCommit()) {
+        return null;
+    }
+    if (registered.status === 'refused') {
+        throw createBranchError(
+            `Recovered branch edits were saved, but the branch list could not be updated (${registered.reason}).`
+        );
+    }
+    const finalTarget: DetachedRootTarget = { ...target, needsListRegistration: false };
+    onTargetResolved?.(finalTarget);
+    return finalTarget;
+}
+
+async function saveDetachedTargetStep({
+    snapshot,
+    currentBundle,
+    target,
+    localRoot,
+    signal,
+    shouldCommit,
+    onTargetResolved,
+}: {
+    snapshot: CrdtPersistenceSnapshot;
+    currentBundle: DocumentBundle;
+    target: DetachedRootTarget;
+    localRoot: Doc<unknown>;
+    signal?: AbortSignal;
+    shouldCommit: () => boolean;
+    onTargetResolved?: (target: DetachedRootTarget) => void;
+}): Promise<StepOutcome> {
+    const durableTarget = loadDurableDocWithIncrementals(currentBundle, target.docId);
+    const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
+        mergeWithDurableDoc(localRoot, durableTarget);
+    const remoteBytesToMerge = localChanged ? durableBytes : undefined;
+
+    let committedAuthority = snapshot.authority;
+    let committedBundle = currentBundle;
+    let wrote = false;
+
+    if (!durableUnchanged) {
+        const nextBundle = replaceDocInBundle(currentBundle, target.docId, incrementalKeys, mergedDoc);
+        const saved = await saveAllToIdb(nextBundle, {
+            expectedAuthority: snapshot.authority,
+            nextRootLineage: snapshot.authority.rootLineage,
+            signal,
+        });
+        if (!shouldCommit()) {
+            return { kind: 'done', result: { status: 'superseded' } };
+        }
+        if (saved.status === 'conflict') {
+            return { kind: 'retry', snapshot: { authority: saved.authority, bundle: saved.bundle } };
+        }
+        committedAuthority = saved.authority;
+        committedBundle = nextBundle;
+        wrote = true;
+    }
+
+    const finalTarget = await registerDetachedBranchIfNeeded({ target, shouldCommit, onTargetResolved });
+    if (!finalTarget) {
+        return { kind: 'done', result: { status: 'superseded' } };
+    }
+    return {
+        kind: 'done',
+        result: {
+            status: 'saved',
+            wrote,
+            authority: committedAuthority,
+            bundle: committedBundle,
+            target: finalTarget,
+            mergedHeads,
+            remoteBytesToMerge,
+        },
+    };
+}
+
 /**
  * Save a tab's live root document without touching the durable `root` slot
  * when another tab has moved the project to a different branch lineage.
@@ -254,45 +419,12 @@ export async function saveDetachedBranchRoot({
 
         const currentBundle = snapshot.bundle;
         if (!activeTarget?.wasCreated && snapshot.authority.rootLineage === localBranchId) {
-            const durableRoot = loadDurableDocWithIncrementals(currentBundle, DOC_PREFIX_ROOT);
-            const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
-                mergeWithDurableDoc(localRoot, durableRoot);
-            if (durableUnchanged) {
-                return {
-                    status: 'reunited',
-                    wrote: false,
-                    authority: snapshot.authority,
-                    bundle: currentBundle,
-                    mergedHeads,
-                    remoteBytesToMerge: localChanged ? durableBytes : undefined,
-                };
+            const step = await saveReunitedRootStep({ snapshot, currentBundle, localRoot, signal, shouldCommit });
+            if (step.kind === 'done') {
+                return step.result;
             }
-
-            const nextBundle = new Map(currentBundle);
-            for (const key of incrementalKeys) {
-                nextBundle.delete(key);
-            }
-            nextBundle.set(DOC_PREFIX_ROOT, saveDoc(mergedDoc));
-            const saved = await saveAllToIdb(nextBundle, {
-                expectedAuthority: snapshot.authority,
-                nextRootLineage: snapshot.authority.rootLineage,
-                signal,
-            });
-            if (!shouldCommit()) {
-                return { status: 'superseded' };
-            }
-            if (saved.status === 'conflict') {
-                snapshot = { authority: saved.authority, bundle: saved.bundle };
-                continue;
-            }
-            return {
-                status: 'reunited',
-                wrote: true,
-                authority: saved.authority,
-                bundle: nextBundle,
-                mergedHeads,
-                remoteBytesToMerge: localChanged ? durableBytes : undefined,
-            };
+            snapshot = step.snapshot;
+            continue;
         }
 
         const target = resolveDetachedTarget({
@@ -310,84 +442,19 @@ export async function saveDetachedBranchRoot({
         }
         activeTarget = target;
 
-        const durableTarget = loadDurableDocWithIncrementals(currentBundle, target.docId);
-        const { mergedDoc, mergedHeads, durableUnchanged, localChanged, durableBytes, incrementalKeys } =
-            mergeWithDurableDoc(localRoot, durableTarget);
-        if (durableUnchanged && !target.needsListRegistration) {
-            onTargetResolved?.(target);
-            return {
-                status: 'saved',
-                wrote: false,
-                authority: snapshot.authority,
-                bundle: currentBundle,
-                target,
-                mergedHeads,
-                remoteBytesToMerge: localChanged ? durableBytes : undefined,
-            };
+        const step = await saveDetachedTargetStep({
+            snapshot,
+            currentBundle,
+            target,
+            localRoot,
+            signal,
+            shouldCommit,
+            onTargetResolved,
+        });
+        if (step.kind === 'done') {
+            return step.result;
         }
-
-        let committedAuthority = snapshot.authority;
-        let committedBundle = currentBundle;
-        let wrote = false;
-        if (!durableUnchanged) {
-            const nextBundle = new Map(currentBundle);
-            for (const key of incrementalKeys) {
-                nextBundle.delete(key);
-            }
-            nextBundle.set(target.docId, saveDoc(mergedDoc));
-            const saved = await saveAllToIdb(nextBundle, {
-                expectedAuthority: snapshot.authority,
-                nextRootLineage: snapshot.authority.rootLineage,
-                signal,
-            });
-            if (!shouldCommit()) {
-                return { status: 'superseded' };
-            }
-            if (saved.status === 'conflict') {
-                snapshot = { authority: saved.authority, bundle: saved.bundle };
-                continue;
-            }
-            committedAuthority = saved.authority;
-            committedBundle = nextBundle;
-            wrote = true;
-        }
-
-        // Record the recovery target before attempting list registration so a
-        // refused registration reuses the same branch instead of minting another.
-        onTargetResolved?.(target);
-
-        let finalTarget = target;
-        if (target.needsListRegistration) {
-            const registered = await branchStateAuthority.registerDetachedBranch({
-                branchId: target.branchId,
-                name: target.branchName,
-                rootDocId: target.docId,
-                sourceBranchId: null,
-                createdAt: Date.now(),
-                createdFromHeads: [],
-                note: '',
-            });
-            if (!shouldCommit()) {
-                return { status: 'superseded' };
-            }
-            if (registered.status === 'refused') {
-                throw createBranchError(
-                    `Recovered branch edits were saved, but the branch list could not be updated (${registered.reason}).`
-                );
-            }
-            finalTarget = { ...target, needsListRegistration: false };
-            onTargetResolved?.(finalTarget);
-        }
-
-        return {
-            status: 'saved',
-            wrote,
-            authority: committedAuthority,
-            bundle: committedBundle,
-            target: finalTarget,
-            mergedHeads,
-            remoteBytesToMerge: localChanged ? durableBytes : undefined,
-        };
+        snapshot = step.snapshot;
     }
 
     return { status: 'superseded' };

@@ -18,8 +18,9 @@ import { applyLoadedRootOwner } from './reconcileLoadedRootBranch/applyLoadedRoo
 import { decideLoadedRootOwner } from './reconcileLoadedRootBranch/decideLoadedRootOwner';
 import { isRootOwnerDisputed } from './reconcileLoadedRootBranch/isRootOwnerDisputed';
 import { storeLoadedRootList } from './reconcileLoadedRootBranch/storeLoadedRootList';
+import { haveSameHeads } from './haveSameHeads';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
-import { haveSameHeads, saveDetachedBranchRoot, type DetachedRootTarget } from './saveDetachedBranchRoot';
+import { saveDetachedBranchRoot, type DetachedRootTarget } from './saveDetachedBranchRoot';
 import { trackProjectLoad } from './trackProjectLoad';
 import { whenBranchStateSettled } from './whenBranchStateSettled';
 
@@ -274,26 +275,24 @@ function buildDetachedFallbackTarget({
     };
 }
 
-async function reconcileRollbackLocalRoot(
-    owned: OwnedProject,
-    rollbackLocalRoot: RollbackLocalRoot,
-    canCommit: () => boolean
-): Promise<{ owned: OwnedProject; detachedRecovery?: DetachedRootTarget } | null> {
-    if (
-        owned.ownerId === rollbackLocalRoot.branchId ||
-        owned.storedLineageBeforeReconcile === rollbackLocalRoot.branchId
-    ) {
-        const loadedRoot = automergeRepository.getDoc(DOC_PREFIX_ROOT);
-        if (loadedRoot) {
-            const loadedHeads = getHeads(loadedRoot).map(String);
-            const merged = mergeDocs(cloneDoc(loadedRoot), cloneDoc(rollbackLocalRoot.doc));
-            if (!haveSameHeads(loadedHeads, getHeads(merged).map(String))) {
-                automergeRepository.replaceRootContentPreservingIdentity(merged);
-            }
-        }
-        return { owned };
-    }
+type RollbackReconcileOutcome = { owned: OwnedProject; detachedRecovery?: DetachedRootTarget } | null;
 
+function mergeRollbackIntoOutgoingRoot(
+    owned: OwnedProject,
+    rollbackLocalRoot: RollbackLocalRoot
+): RollbackReconcileOutcome {
+    const loadedRoot = automergeRepository.getDoc(DOC_PREFIX_ROOT);
+    if (loadedRoot) {
+        const loadedHeads = getHeads(loadedRoot).map(String);
+        const merged = mergeDocs(cloneDoc(loadedRoot), cloneDoc(rollbackLocalRoot.doc));
+        if (!haveSameHeads(loadedHeads, getHeads(merged).map(String))) {
+            automergeRepository.replaceRootContentPreservingIdentity(merged);
+        }
+    }
+    return { owned };
+}
+
+function hasMissingRollbackChanges(rollbackLocalRoot: RollbackLocalRoot): boolean {
     const storedState = branchStateAuthority.readStoredState();
     const existingBranch = storedState?.branches.find((branch) => branch.branchId === rollbackLocalRoot.branchId);
     const outgoingBackingDocId =
@@ -308,7 +307,109 @@ async function reconcileRollbackLocalRoot(
         rollbackLocalRoot.doc,
         automergeRepository.getDoc(outgoingBackingDocId)
     );
-    if (!missingFromRoot || !missingFromBacking) {
+    return missingFromRoot && missingFromBacking;
+}
+
+async function applySavedRollbackResult({
+    owned,
+    rollbackLocalRoot,
+    saved,
+    canCommit,
+}: {
+    owned: OwnedProject;
+    rollbackLocalRoot: RollbackLocalRoot;
+    saved: Extract<Awaited<ReturnType<typeof saveDetachedBranchRoot>>, { status: 'reunited' | 'saved' }>;
+    canCommit: () => boolean;
+}): Promise<RollbackReconcileOutcome> {
+    let updatedHeads: Map<string, string[]> | undefined;
+    const reloaded = await automergeRepository.loadAll({
+        bundle: saved.bundle,
+        shouldCommit: canCommit,
+        onInstalled: (heads) => {
+            updatedHeads = heads;
+        },
+    });
+    if (!reloaded || !canCommit()) {
+        return null;
+    }
+
+    if (saved.status === 'reunited') {
+        branchStateAuthority.hydrateFromDurableState();
+        return {
+            owned: {
+                ...owned,
+                authority: saved.authority,
+                bundle: saved.bundle,
+                headsByDoc: updatedHeads ?? owned.headsByDoc,
+                ownerId: null,
+            },
+        };
+    }
+
+    const lineageMoved = saved.authority.rootLineage !== owned.authority.rootLineage;
+    if (saved.target.wasCreated || lineageMoved) {
+        branchStateAuthority.hydrateFromDurableState();
+    }
+    const sourceName = rollbackLocalRoot.branchName ?? rollbackLocalRoot.branchId;
+    notifyUser(
+        `Another tab changed the active branch. Your unsaved edits from "${sourceName}" were saved to "${saved.target.branchName}".`,
+        'warning'
+    );
+    return {
+        owned: {
+            ...owned,
+            authority: saved.authority,
+            bundle: saved.bundle,
+            headsByDoc: updatedHeads ?? owned.headsByDoc,
+            ownerId: lineageMoved ? null : owned.ownerId,
+        },
+    };
+}
+
+function fallbackRollbackToDetachedMemory({
+    owned,
+    rollbackLocalRoot,
+    resolvedTarget,
+    fallbackError,
+}: {
+    owned: OwnedProject;
+    rollbackLocalRoot: RollbackLocalRoot;
+    resolvedTarget: DetachedRootTarget | null;
+    fallbackError: unknown;
+}): RollbackReconcileOutcome {
+    const detachedRecovery = buildDetachedFallbackTarget({
+        rollbackLocalRoot,
+        resolvedTarget,
+        durableLineage: owned.authority.rootLineage,
+    });
+    automergeRepository.replaceRootContentPreservingIdentity(cloneDoc(rollbackLocalRoot.doc));
+    applyLoadedRootOwner(detachedRecovery.branchId);
+    const isQuotaError = fallbackError instanceof DOMException && fallbackError.name === 'QuotaExceededError';
+    notifyUser(
+        isQuotaError
+            ? 'Storage is full and another tab changed the active branch. Your edits are kept in this tab until storage is available.'
+            : 'Another tab changed the active branch and your edits could not be saved yet. Your edits are kept in this tab until they can be saved.',
+        'warning'
+    );
+    return {
+        owned: { ...owned, ownerId: detachedRecovery.branchId },
+        detachedRecovery,
+    };
+}
+
+async function reconcileRollbackLocalRoot(
+    owned: OwnedProject,
+    rollbackLocalRoot: RollbackLocalRoot,
+    canCommit: () => boolean
+): Promise<RollbackReconcileOutcome> {
+    if (
+        owned.ownerId === rollbackLocalRoot.branchId ||
+        owned.storedLineageBeforeReconcile === rollbackLocalRoot.branchId
+    ) {
+        return mergeRollbackIntoOutgoingRoot(owned, rollbackLocalRoot);
+    }
+
+    if (!hasMissingRollbackChanges(rollbackLocalRoot)) {
         return { owned };
     }
 
@@ -331,49 +432,7 @@ async function reconcileRollbackLocalRoot(
             return null;
         }
         if (saved.status === 'reunited' || saved.status === 'saved') {
-            let updatedHeads: Map<string, string[]> | undefined;
-            const reloaded = await automergeRepository.loadAll({
-                bundle: saved.bundle,
-                shouldCommit: canCommit,
-                onInstalled: (heads) => {
-                    updatedHeads = heads;
-                },
-            });
-            if (!reloaded || !canCommit()) {
-                return null;
-            }
-
-            if (saved.status === 'reunited') {
-                branchStateAuthority.hydrateFromDurableState();
-                return {
-                    owned: {
-                        ...owned,
-                        authority: saved.authority,
-                        bundle: saved.bundle,
-                        headsByDoc: updatedHeads ?? owned.headsByDoc,
-                        ownerId: null,
-                    },
-                };
-            }
-
-            const lineageMoved = saved.authority.rootLineage !== owned.authority.rootLineage;
-            if (saved.target.wasCreated || lineageMoved) {
-                branchStateAuthority.hydrateFromDurableState();
-            }
-            const sourceName = rollbackLocalRoot.branchName ?? rollbackLocalRoot.branchId;
-            notifyUser(
-                `Another tab changed the active branch. Your unsaved edits from "${sourceName}" were saved to "${saved.target.branchName}".`,
-                'warning'
-            );
-            return {
-                owned: {
-                    ...owned,
-                    authority: saved.authority,
-                    bundle: saved.bundle,
-                    headsByDoc: updatedHeads ?? owned.headsByDoc,
-                    ownerId: lineageMoved ? null : owned.ownerId,
-                },
-            };
+            return await applySavedRollbackResult({ owned, rollbackLocalRoot, saved, canCommit });
         }
     } catch (error) {
         if (!canCommit()) {
@@ -383,24 +442,7 @@ async function reconcileRollbackLocalRoot(
         logger.warn('[loadCrdtProject] Could not save unsaved rollback edits to a detached branch:', error);
     }
 
-    const detachedRecovery = buildDetachedFallbackTarget({
-        rollbackLocalRoot,
-        resolvedTarget,
-        durableLineage: owned.authority.rootLineage,
-    });
-    automergeRepository.replaceRootContentPreservingIdentity(cloneDoc(rollbackLocalRoot.doc));
-    applyLoadedRootOwner(detachedRecovery.branchId);
-    const isQuotaError = fallbackError instanceof DOMException && fallbackError.name === 'QuotaExceededError';
-    notifyUser(
-        isQuotaError
-            ? 'Storage is full and another tab changed the active branch. Your edits are kept in this tab until storage is available.'
-            : 'Another tab changed the active branch and your edits could not be saved yet. Your edits are kept in this tab until they can be saved.',
-        'warning'
-    );
-    return {
-        owned: { ...owned, ownerId: detachedRecovery.branchId },
-        detachedRecovery,
-    };
+    return fallbackRollbackToDetachedMemory({ owned, rollbackLocalRoot, resolvedTarget, fallbackError });
 }
 
 /**

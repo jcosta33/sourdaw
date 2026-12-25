@@ -4,13 +4,10 @@ import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
 import { BRANCH_TRANSITION_LOCK_NAME, withBranchStateLock } from '../../../repositories/withBranchStateLock';
-import {
-    hasActiveBranchTransitionHold,
-    retainActiveBranchTransitionHold,
-    runInBranchTransitionLock,
-} from '../runInBranchTransitionLock';
+import { branchTransitionHold } from '../branchTransitionHold';
+import { runInBranchTransitionLock } from '../runInBranchTransitionLock';
 
-describe('retainActiveBranchTransitionHold', () => {
+describe('branchTransitionHold.retainActiveHold', () => {
     let manager: ReturnType<typeof createControlledLockManager>;
 
     beforeEach(() => {
@@ -26,8 +23,8 @@ describe('retainActiveBranchTransitionHold', () => {
         let outerDone = false;
 
         const outer = runInBranchTransitionLock(async () => {
-            expect(hasActiveBranchTransitionHold()).toBe(true);
-            innerPromise = retainActiveBranchTransitionHold(async () => {
+            expect(branchTransitionHold.hasActiveHold()).toBe(true);
+            innerPromise = branchTransitionHold.retainActiveHold(async () => {
                 await releaseInner.promise;
                 return 'persisted';
             });
@@ -36,7 +33,7 @@ describe('retainActiveBranchTransitionHold', () => {
 
         await outer;
         expect(outerDone).toBe(true);
-        expect(hasActiveBranchTransitionHold()).toBe(true);
+        expect(branchTransitionHold.hasActiveHold()).toBe(true);
 
         let waiterEntered = false;
         const waiter = manager.locks.request(BRANCH_TRANSITION_LOCK_NAME, { mode: 'shared' }, () => {
@@ -49,12 +46,12 @@ describe('retainActiveBranchTransitionHold', () => {
         await expect(innerPromise).resolves.toBe('persisted');
         await waiter;
         expect(waiterEntered).toBe(true);
-        expect(hasActiveBranchTransitionHold()).toBe(false);
+        expect(branchTransitionHold.hasActiveHold()).toBe(false);
     });
 
     it('runs immediately when no exclusive hold is granted', async () => {
-        expect(hasActiveBranchTransitionHold()).toBe(false);
-        const result = await retainActiveBranchTransitionHold(() => Promise.resolve('direct'));
+        expect(branchTransitionHold.hasActiveHold()).toBe(false);
+        const result = await branchTransitionHold.retainActiveHold(() => Promise.resolve('direct'));
         expect(result).toBe('direct');
     });
 });

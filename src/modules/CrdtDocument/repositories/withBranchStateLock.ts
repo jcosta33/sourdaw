@@ -1,5 +1,7 @@
 import { inject } from '#/infra/di/inject';
 
+import { resolveLockManager } from './resolveLockManager';
+
 /** Serializes one read-validate-decide-write over the branch-state envelope. */
 export const BRANCH_STATE_TRANSACTION_LOCK_NAME = 'sourdaw:branch-state';
 
@@ -49,18 +51,6 @@ type BranchStateLockRequest<TResult> = {
     ifAvailable?: boolean;
     run: (granted: boolean) => Promise<TResult>;
 };
-
-function resolveLockManager(): LockManager | undefined {
-    return globalThis.navigator?.locks;
-}
-
-/** Whether a Web Locks manager is available under the current (possibly injected) resolver. */
-export const isBranchStateLockAvailable = inject({ resolveLockManager })(
-    ({ resolveLockManager }) =>
-        function isBranchStateLockAvailable(): boolean {
-            return resolveLockManager() !== undefined;
-        }
-);
 
 /**
  * Run `run` under a named Web Lock (exclusive by default).

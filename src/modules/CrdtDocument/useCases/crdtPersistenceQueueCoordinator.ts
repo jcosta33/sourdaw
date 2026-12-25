@@ -25,13 +25,10 @@ import {
     saveIncrementalsToIdb,
     type SaveIncrementalsToIdbResult,
 } from '../repositories/crdtPersistence/saveIncrementalsToIdb';
-import { isBranchStateLockAvailable } from '../repositories/withBranchStateLock';
+import { isBranchStateLockAvailable } from '../repositories/isBranchStateLockAvailable';
 
-import {
-    hasActiveBranchTransitionHold,
-    retainActiveBranchTransitionHold,
-    runWithBranchPersistenceLock,
-} from './crdtBranching/runInBranchTransitionLock';
+import { branchTransitionHold } from './crdtBranching/branchTransitionHold';
+import { runWithBranchPersistenceLock } from './crdtBranching/runWithBranchPersistenceLock';
 import { DOC_PREFIX_ROOT } from './crdtDocumentTypes';
 import { CRDT_PROJECT_COMPACTION_THRESHOLD, crdtProjectCompactionState } from './crdtProjectCompactionState';
 import { getDurableDocumentIds } from './getDurableDocumentIds';
@@ -360,8 +357,8 @@ function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): 
     if (!isBranchStateLockAvailable()) {
         return enqueue();
     }
-    if (hasActiveBranchTransitionHold()) {
-        return retainActiveBranchTransitionHold(enqueue);
+    if (branchTransitionHold.hasActiveHold()) {
+        return branchTransitionHold.retainActiveHold(enqueue);
     }
     return runWithQueueLock(
         generation,
@@ -409,8 +406,8 @@ function runCrdtPersistenceOperation(
     if (!isBranchStateLockAvailable()) {
         return enqueue();
     }
-    if (hasActiveBranchTransitionHold()) {
-        return retainActiveBranchTransitionHold(enqueue);
+    if (branchTransitionHold.hasActiveHold()) {
+        return branchTransitionHold.retainActiveHold(enqueue);
     }
     return runWithQueueLock(generation, enqueue, () => undefined);
 }

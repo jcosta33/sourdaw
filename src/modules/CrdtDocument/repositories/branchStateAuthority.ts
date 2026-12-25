@@ -17,6 +17,7 @@ import {
     type BranchSessionRecord,
     type BranchStateEnvelope,
 } from './branchStateEnvelopeStorage';
+import { commitDetachedBranchRegistration } from './commitDetachedBranchRegistration';
 import { loadPersistenceSnapshotFromIdb } from './crdtPersistence/loadPersistenceSnapshotFromIdb';
 import {
     EMPTY_PERSISTENCE_AUTHORITY,
@@ -835,74 +836,21 @@ export const branchStateAuthority = {
         );
     },
 
-    /**
-     * Read the stored durable branch list without hydrating memory, or `null`
-     * when no envelope exists yet or storage is unavailable.
-     */
     readStoredState(): BranchStoreState | null {
         const observed = observeEnvelope();
-        if (observed.status !== 'read' || observed.envelope === null) {
-            return null;
-        }
-        return observed.envelope.current;
+        return observed.status === 'read' && observed.envelope !== null ? observed.envelope.current : null;
     },
 
-    /**
-     * Read the durable branch list (falling back to the unstored seed envelope
-     * when nothing has been written yet), or `null` when storage is unavailable.
-     */
     readDurableState(): BranchStoreState | null {
         const observed = observeEnvelope();
-        if (observed.status === 'storage-unavailable') {
-            return null;
-        }
-        return (observed.envelope ?? seedEnvelope()).current;
+        return observed.status === 'storage-unavailable' ? null : (observed.envelope ?? seedEnvelope()).current;
     },
 
-    /**
-     * Register a detached recovery branch in the durable list without changing
-     * `activeBranchId` and without overwriting this tab's memory projection.
-     */
     async registerDetachedBranch(
         record: BranchRecord
     ): Promise<BranchStateCommitResult<'session-active' | 'reset-pending'>> {
         await branchStateAuthority.settleBoot();
-        const outcome = await withBranchStateLock({
-            name: BRANCH_STATE_TRANSACTION_LOCK_NAME,
-            run: (): Promise<BranchStateCommitResult<'session-active' | 'reset-pending'>> => {
-                let envelope: BranchStateEnvelope;
-                try {
-                    envelope = branchStateEnvelopeStorage.read() ?? seedEnvelope();
-                } catch {
-                    return Promise.resolve({ status: 'refused', reason: 'storage-unavailable' });
-                }
-                if (envelope.reset !== null) {
-                    return Promise.resolve({ status: 'refused', reason: 'reset-pending' });
-                }
-                if (isForeignSession(envelope.session)) {
-                    return Promise.resolve({ status: 'refused', reason: 'session-active' });
-                }
-                if (envelope.current.branches.some((branch) => branch.branchId === record.branchId)) {
-                    return Promise.resolve({ status: 'committed', revision: envelope.revision });
-                }
-                const next = advance(envelope, {
-                    current: {
-                        ...envelope.current,
-                        branches: [...envelope.current.branches, record],
-                    },
-                    session: envelope.session,
-                });
-                try {
-                    branchStateEnvelopeStorage.write(next);
-                } catch {
-                    return Promise.resolve({ status: 'refused', reason: 'write-failed' });
-                }
-                return Promise.resolve({ status: 'committed', revision: next.revision });
-            },
-        });
-        return outcome.status === 'lock-unavailable'
-            ? { status: 'refused', reason: 'lock-unavailable' }
-            : outcome.value;
+        return commitDetachedBranchRegistration({ record, seedEnvelope, isForeignSession, advance });
     },
 
     /**
