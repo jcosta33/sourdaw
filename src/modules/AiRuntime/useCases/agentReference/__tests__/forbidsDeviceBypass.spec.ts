@@ -457,11 +457,81 @@ describe('forbidsDeviceBypass', () => {
                 'balance the levels, keep the Keys EQ and Drums Comp on',
                 'balance the levels, leave the Keys EQ and Drums Comp alone',
                 "balance the levels, don't touch the Keys EQ or the Drums Comp",
+                'balance the levels without bypassing the Keys EQ and Drums Comp',
+                "balance the levels, don't turn off the Keys EQ and Drums Comp",
+                "balance the levels, don't touch the Keys EQ and the Drums Comp",
+                'balance the levels, also keep the Keys EQ and Drums Comp on',
+                'balance the levels, make sure the Keys EQ and Drums Comp stay on',
             ]) {
                 expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
                 expect(checkForbids(prompt, { deviceId: 'drums-comp', bypassed: true })).toBe(true);
                 expect(checkForbids(prompt, { deviceId: 'vocals-eq', bypassed: true })).toBe(false);
             }
+        });
+
+        it('does not merge across a second protection opener', () => {
+            const prompt = 'balance the levels, keep the Keys EQ and leave Drums Comp alone';
+
+            expect(checkForbids(prompt, { deviceId: 'drums-comp', bypassed: true })).toBe(true);
+            expect(checkForbids(prompt, { deviceId: 'drums-comp', bypassed: false })).toBe(true);
+            expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(false);
+            expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: false })).toBe(false);
+        });
+
+        it('keeps "for <track>" intact in direct device prohibitions', () => {
+            for (const prompt of [
+                "balance the levels, don't touch the EQ for Keys",
+                'balance the levels without touching the EQ for Keys',
+            ]) {
+                expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
+                expect(checkForbids(prompt, { deviceId: 'vocals-eq', bypassed: true })).toBe(false);
+            }
+        });
+
+        it('ignores non-device transport controls with temporal tails', () => {
+            for (const prompt of [
+                "don't turn off the metronome throughout the song",
+                "don't turn off the metronome at all times",
+                "don't turn off the metronome for the whole song",
+            ]) {
+                expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(false);
+            }
+        });
+
+        it('skips a coordinated non-device control and still guards the device conjunct', () => {
+            const prompt = "balance the levels, don't disable the metronome and Keys EQ";
+
+            expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
+            expect(checkForbids(prompt, { deviceId: 'vocals-eq', bypassed: true })).toBe(false);
+        });
+
+        it('strips faust- prefix when matching nameless Faust device types', () => {
+            const namelessFaustContext: ProjectContext = {
+                ...context,
+                availableDeviceTypes: undefined,
+                tracks: [
+                    {
+                        ...baseTracks[0]!,
+                        devices: [{ id: 'v-spring', type: 'faust-spring-reverb', bypassed: false }],
+                    },
+                    baseTracks[1]!,
+                ],
+            };
+
+            expect(
+                checkForbids(
+                    'balance the levels, keep the spring reverb on',
+                    { deviceId: 'v-spring', bypassed: true },
+                    namelessFaustContext
+                )
+            ).toBe(true);
+            expect(
+                checkForbids(
+                    'balance the levels, keep the spring reverb on',
+                    { deviceId: 'keys-eq', bypassed: true },
+                    namelessFaustContext
+                )
+            ).toBe(false);
         });
     });
 });

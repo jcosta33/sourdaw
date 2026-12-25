@@ -54,12 +54,12 @@ const NEGATED_TURN_OFF_SPLIT_PATTERN = new RegExp(
     'giu'
 );
 
-const PROHIBITION_CUE_NAME_PATTERNS = [
+const PROHIBITION_CUE_TEST_PATTERNS = [
     NEGATED_BYPASS_ACTION_PATTERN,
     NEGATED_BYPASS_GERUND_PATTERN,
     NEGATED_TURN_OFF_ADJACENT_PATTERN,
     NEGATED_TURN_OFF_SPLIT_PATTERN,
-];
+].map((pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')));
 
 const NON_DEVICE_CONTROL_TERMS = new Set([
     'metronome',
@@ -79,9 +79,13 @@ const NON_DEVICE_CONTROL_TERMS = new Set([
     'pre roll',
 ]);
 
+const SHARED_TEMPORAL_TAIL_SOURCE = String.raw`(?:throughout\b.*|at\s+all\s+times|the\s+whole\s+time|all\s+the\s+time|for\s+(?:now|(?:the\s+)?(?:whole|entire|full|rest\s+of\s+the)\b.*)|during\b.*|while\b.*|when\b.*|please|thanks|thank\s+you|now|too)`;
+
 const LEADING_CONTROL_DETERMINER_PATTERN = /^(?:the|my|our|your|a|an|this|that)\s+/u;
-const TRAILING_CONTROL_QUALIFIER_PATTERN =
-    /\s+(?:(?:on|at|in)\s+bar\s+\d+|for\s+now|during\b.*|while\b.*|when\b.*|in\s+the\b.*|please|thanks|thank\s+you|now|too)$/u;
+const TRAILING_CONTROL_QUALIFIER_PATTERN = new RegExp(
+    String.raw`\s+(?:(?:on|at|in)\s+bar\s+\d+|in\s+the\b.*|${SHARED_TEMPORAL_TAIL_SOURCE})$`,
+    'iu'
+);
 
 const UNIVERSAL_OBJECT_WORDS = new Set([
     'anything',
@@ -145,12 +149,16 @@ const STAY_SUBJECT_BOUNDARY_PATTERN =
     /(?<![\p{L}\p{N}])(?:so(?:\s+that)?|while|where|that|making\s+sure|make\s+sure|ensuring|ensure)\s+/giu;
 
 const DIRECT_DEVICE_PROHIBITION_PATTERN = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])(?:(?:do\s+not|don['’]?t|never)\s+(?:${ADVERB_MODIFIER_SOURCE}\s+)?(?:touch|change|alter|adjust|modify|edit|affect|mess\s+with)|without\s+(?:${ADVERB_MODIFIER_SOURCE}\s+)?(?:touching|changing|altering|editing))\s+(.+?)(?=\s+(?:for|during|while|when|since|because|until|unless|to)\b|${END_FILLER_WORDS_SOURCE}${END_TAIL_BOUNDARY_SOURCE})`,
+    String.raw`(?<![\p{L}\p{N}])(?:(?:do\s+not|don['’]?t|never)\s+(?:${ADVERB_MODIFIER_SOURCE}\s+)?(?:touch|change|alter|adjust|modify|edit|affect|mess\s+with)|without\s+(?:${ADVERB_MODIFIER_SOURCE}\s+)?(?:touching|changing|altering|editing))\s+(.+?)(?=\s+(?:for\s+(?:now|(?:the\s+)?(?:whole|entire|full|rest\s+of\s+the))|during|while|when|since|because|until|unless|to)\b|${END_FILLER_WORDS_SOURCE}${END_TAIL_BOUNDARY_SOURCE})`,
     'giu'
 );
 
-const CLAUSE_OPENER_START_PATTERN =
-    /^(?:(?:please|just|always|make\s+sure\s+to|ensure\s+to|try\s+to|remember\s+to)\s+)*(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining|with)\b/iu;
+const PROTECTION_OR_PROHIBITION_OPENER_SOURCE = String.raw`(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining|with|make\s+sure|ensure|don['’]?t|do\s+not|never|without)`;
+
+const CLAUSE_OPENER_START_PATTERN = new RegExp(
+    String.raw`^(?:(?:please|just|always|also|make\s+sure\s+to|ensure\s+to|try\s+to|remember\s+to)\s+)*${PROTECTION_OR_PROHIBITION_OPENER_SOURCE}\b`,
+    'iu'
+);
 
 const CLAUSE_HAS_CLOSER_PATTERN = new RegExp(
     String.raw`(?<![\p{L}\p{N}])(?:${ACTIVE_CLOSER_SOURCE}|${LEAVE_ALONE_CLOSER_SOURCE}|${LEAVE_ONLY_BE_CLOSER_SOURCE})(?![\p{L}\p{N}])`,
@@ -160,8 +168,10 @@ const CLAUSE_HAS_CLOSER_PATTERN = new RegExp(
 const CLAUSE_ACTION_VERB_START_PATTERN =
     /^(?:turn|set|raise|lower|boost|cut|mute|unmute|solo|add|remove|delete|adjust|balance|make|pan|move|copy|rename|freeze|bounce|export)\b/iu;
 
-const OBJECT_TAIL_STOP_PATTERN =
-    /\s+(?:while|during|when|since|because|until|unless|so|to|for\s+now|please|thanks|thank\s+you|now|too)\b.*$/iu;
+const OBJECT_TAIL_STOP_PATTERN = new RegExp(
+    String.raw`\s+(?:since|because|until|unless|so|to|${SHARED_TEMPORAL_TAIL_SOURCE})(?![\p{L}\p{N}]).*$`,
+    'iu'
+);
 
 const COORDINATED_SUBJECT_SEPARATOR_PATTERN = /\s*,\s*(?:and|or)?\s*|\s+(?:and|or)\s+/iu;
 
@@ -308,10 +318,7 @@ function mapSearchToRaw(
 }
 
 function nameHasProhibitionCue(name: string): boolean {
-    return PROHIBITION_CUE_NAME_PATTERNS.some((pattern) => {
-        pattern.lastIndex = 0;
-        return pattern.test(name);
-    });
+    return PROHIBITION_CUE_TEST_PATTERNS.some((pattern) => pattern.test(name));
 }
 
 function maskProhibitionCueDeviceNames(text: string, context: ProjectContext): string {
@@ -467,7 +474,11 @@ function addEffectKindTokens(aliases: Set<string>, canonicalPhrase: string): voi
 
 function getDeviceAliases(device: ProjectContextDevice, typeNames: Map<string, string>): Set<string> {
     const aliases = new Set<string>();
-    const kindSources = [device.type, device.type.replace(/^builtin[-_]/iu, ''), ...(device.name ? [device.name] : [])];
+    const kindSources = [
+        device.type,
+        device.type.replace(/^(?:builtin|faust)[-_]/iu, ''),
+        ...(device.name ? [device.name] : []),
+    ];
     const typeDisplayName = typeNames.get(device.type.toLocaleLowerCase());
     if (typeDisplayName) {
         kindSources.push(typeDisplayName);
@@ -637,6 +648,49 @@ function category1ObjectForbidsTarget(
     return false;
 }
 
+function mergeCoordinatedClauses(
+    sourceText: string,
+    maskedText: string,
+    shouldOpenMerge: (clauseText: string) => boolean,
+    hasCloser: (clauseText: string) => boolean
+): Array<{ end: number; masked: string; start: number; text: string }> {
+    const rawClauses = getPromptClauses(sourceText, maskedText);
+    const merged: Array<{ end: number; masked: string; start: number; text: string }> = [];
+
+    for (let index = 0; index < rawClauses.length; index += 1) {
+        const current = rawClauses[index]!;
+        let text = current.text;
+        let masked = current.masked;
+        const start = current.start;
+        let end = current.end;
+
+        if (shouldOpenMerge(text) && !hasCloser(text)) {
+            while (index + 1 < rawClauses.length) {
+                const next = rawClauses[index + 1]!;
+                const nextTrimmed = next.text.trim();
+                const separator = maskedText.slice(end, next.start);
+                const isCoordSeparator = /^[\s,]*(?:and\s+)?$/iu.test(separator) && /[,\s]/u.test(separator);
+                const nextStartsNewClause =
+                    CLAUSE_ACTION_VERB_START_PATTERN.test(nextTrimmed) || CLAUSE_OPENER_START_PATTERN.test(nextTrimmed);
+                if (!isCoordSeparator || nextStartsNewClause) {
+                    break;
+                }
+                text = sourceText.slice(start, next.end);
+                masked = maskedText.slice(start, next.end);
+                end = next.end;
+                index += 1;
+                if (hasCloser(next.text)) {
+                    break;
+                }
+            }
+        }
+
+        merged.push({ end, masked, start, text });
+    }
+
+    return merged;
+}
+
 function matchesNegatedBypassCategory(input: {
     context: ProjectContext;
     maskedQuotes: string;
@@ -646,7 +700,12 @@ function matchesNegatedBypassCategory(input: {
 }): boolean {
     const overlaid = overlayMaskedQuotes(input.prompt, input.maskedQuotes, input.searchableText);
     const searchText = maskProhibitionCueDeviceNames(overlaid.text, input.context);
-    const clauses = getPromptClauses(searchText, searchText);
+    const clauses = mergeCoordinatedClauses(
+        searchText,
+        searchText,
+        (text) => CLAUSE_OPENER_START_PATTERN.test(text.trim()) || nameHasProhibitionCue(text),
+        () => false
+    );
 
     for (const clause of clauses) {
         for (const pattern of [
@@ -726,36 +785,12 @@ function preservationMatchForbidsTarget(input: {
 }
 
 function buildPreservationClauses(prompt: string, maskedQuotes: string): Array<{ start: number; text: string }> {
-    const rawClauses = getPromptClauses(prompt, maskedQuotes);
-    const merged: Array<{ start: number; text: string }> = [];
-
-    for (let index = 0; index < rawClauses.length; index += 1) {
-        const current = rawClauses[index]!;
-        let text = current.text;
-        const start = current.start;
-        let end = current.end;
-
-        if (CLAUSE_OPENER_START_PATTERN.test(text.trim()) && !CLAUSE_HAS_CLOSER_PATTERN.test(text)) {
-            while (index + 1 < rawClauses.length) {
-                const next = rawClauses[index + 1]!;
-                const separator = maskedQuotes.slice(end, next.start);
-                const isCoordSeparator = /^[\s,]*(?:and\s+)?$/iu.test(separator) && /[,\s]/u.test(separator);
-                if (!isCoordSeparator || CLAUSE_ACTION_VERB_START_PATTERN.test(next.text.trim())) {
-                    break;
-                }
-                text = prompt.slice(start, next.end);
-                end = next.end;
-                index += 1;
-                if (CLAUSE_HAS_CLOSER_PATTERN.test(next.text)) {
-                    break;
-                }
-            }
-        }
-
-        merged.push({ start, text });
-    }
-
-    return merged;
+    return mergeCoordinatedClauses(
+        prompt,
+        maskedQuotes,
+        (text) => CLAUSE_OPENER_START_PATTERN.test(text.trim()),
+        (text) => CLAUSE_HAS_CLOSER_PATTERN.test(text)
+    );
 }
 
 function clauseForbidsTarget(
