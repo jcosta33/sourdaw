@@ -14,6 +14,7 @@ import {
     THEMES,
     type Theme,
 } from '../testing/themeTokens';
+import { PAD_LIGHT_REST, padFaces, padRowGround, padTintColour } from '../testing/toasterPadColours';
 
 const signals = ['record', 'clip', 'solo', 'mute', 'play', 'selection'].map((name) => `--color-state-${name}`);
 
@@ -63,56 +64,46 @@ describe.each(THEMES)('%s signal colours', (theme) => {
     });
 });
 
-/** A chosen pad's edge: its line colour faded toward the pad's dark ground, as the shipped rule names it. */
+/** A chosen pad's edge: its line colour faded toward the pad's lower face, as the shipped rule names it. */
 function chosenPadEdge(theme: Theme, pad: string): string {
-    const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
-    const block = /@utility pad-tint \{([^}]*)\}/u.exec(stylesheet)?.[1] ?? '';
-    const declared =
-        '--pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-body-bottom-ground));';
-    if (!block.includes(declared)) {
-        throw new Error('main.css has no readable --pad-edge mix');
-    }
-    const share = Number(readThemeToken(theme, '--pad-edge-share').replace('%', ''));
-    return mixInOklab(padStep(theme, 'line', pad), readThemeToken(theme, '--pad-body-bottom-ground'), share / 100);
+    return padTintColour(theme, pad, '--pad-edge');
 }
 
-describe('chosen pad edge', () => {
-    it.each(['body-top', 'body-bottom'] as const)(
-        "keeps the dark theme's chosen edge at 3:1 or better against the pad's %s",
-        (step) => {
-            for (const pad of PAD_COLORS) {
-                const ratio = contrastRatio(chosenPadEdge('dark', pad), padStep('dark', step, pad));
-                expect(ratio, `${pad} ${step}`).toBeGreaterThanOrEqual(3);
-            }
-        }
-    );
+/** One end of a pad's face, which every pad colour shares. */
+function padFace(theme: Theme, end: 'face-top' | 'face-bottom'): string {
+    return readThemeToken(theme, `--pad-${end}`);
+}
 
-    it("fades the dark theme's weakest chosen edge no further than it needs", () => {
+describe.each(THEMES)('%s chosen pad edge', (theme) => {
+    it.each(['face-top', 'face-bottom'] as const)("keeps at 3:1 or better against the pad's %s", (end) => {
+        for (const pad of PAD_COLORS) {
+            const ratio = contrastRatio(chosenPadEdge(theme, pad), padFace(theme, end));
+            expect(ratio, `${pad} ${end}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    // The edge alone shows which pad is chosen, so it keeps 3:1 and no more.
+    it('fades its weakest edge no further than it needs', () => {
         const weakest = Math.min(
-            ...PAD_COLORS.map((pad) => contrastRatio(chosenPadEdge('dark', pad), padStep('dark', 'body-top', pad)))
+            ...PAD_COLORS.flatMap((pad) =>
+                padFaces(theme).map((face) => contrastRatio(chosenPadEdge(theme, pad), face))
+            )
         );
 
         expect(weakest).toBeLessThan(3.1);
     });
-
-    it("leaves the light theme's chosen edge as the line colour", () => {
-        for (const pad of PAD_COLORS) {
-            expect(chosenPadEdge('light', pad)).toBe(padStep('light', 'line', pad));
-        }
-    });
 });
 
-/** One step of a pad colour, mixed as the shipped `pad-tint` rule names it. */
-function padStep(theme: Theme, step: 'line' | 'body-top' | 'body-bottom', pad: string): string {
+/** A pad's line colour, mixed as the shipped `pad-tint` rule names it. */
+function padLine(theme: Theme, pad: string): string {
     const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
     const block = /@utility pad-tint \{([^}]*)\}/u.exec(stylesheet)?.[1] ?? '';
-    const mixRule = new RegExp(
-        String.raw`--pad-${step}:\s*color-mix\(in oklab, var\(--pad\) var\((--[\w-]+)\), var\((--[\w-]+)\)\);`,
-        'u'
-    ).exec(block);
+    const mixRule = /--pad-line:\s*color-mix\(in oklab, var\(--pad\) var\((--[\w-]+)\), var\((--[\w-]+)\)\);/u.exec(
+        block
+    );
     const [, shareToken, groundToken] = mixRule ?? [];
     if (shareToken === undefined || groundToken === undefined) {
-        throw new Error(`main.css has no readable --pad-${step} mix`);
+        throw new Error('main.css has no readable --pad-line mix');
     }
     const share = /^(\d+)%$/u.exec(readThemeToken(theme, shareToken))?.[1];
     if (share === undefined) {
@@ -136,26 +127,30 @@ const CRUMBS_FLASH_ALPHA = 0.4;
 describe.each(THEMES)('%s pad colours', (theme) => {
     it.each(padGrounds)('keeps the line of every pad colour at 3:1 or better on %s', (ground) => {
         for (const pad of PAD_COLORS) {
-            const ratio = contrastRatio(padStep(theme, 'line', pad), readThemeToken(theme, ground));
+            const ratio = contrastRatio(padLine(theme, pad), readThemeToken(theme, ground));
             expect(ratio, `${pad} on ${ground}`).toBeGreaterThanOrEqual(3);
         }
     });
 
-    it.each(['body-top', 'body-bottom'] as const)(
-        'keeps the text of a resting pad at 4.5:1 or better on %s',
-        (step) => {
-            const text = readThemeToken(theme, '--color-text-primary');
-            for (const pad of PAD_COLORS) {
-                const ratio = contrastRatio(text, padStep(theme, step, pad));
-                expect(ratio, `${pad} ${step}`).toBeGreaterThanOrEqual(4.5);
+    // A resting pad is its face with the still light over it: the bare face at each end, and under the rows of text
+    // nearest that end.
+    it.each([
+        ['face-top', ['firstLine']],
+        ['face-bottom', ['secondLine', 'foot']],
+    ] as const)('keeps the text of a resting pad at 4.5:1 or better on %s', (end, rows) => {
+        const text = readThemeToken(theme, '--color-text-primary');
+        for (const pad of PAD_COLORS) {
+            const lit = rows.map((row) => padRowGround(theme, pad, row, PAD_LIGHT_REST));
+            for (const ground of [padFace(theme, end), ...lit]) {
+                expect(contrastRatio(text, ground), `${pad} ${end}`).toBeGreaterThanOrEqual(4.5);
             }
         }
-    );
+    });
 
     it('keeps the text of a flashing pad at 4.5:1 or better on its line colour', () => {
         const text = readThemeToken(theme, '--color-surface-overlay');
         for (const pad of PAD_COLORS) {
-            const ratio = contrastRatio(text, padStep(theme, 'line', pad));
+            const ratio = contrastRatio(text, padLine(theme, pad));
             expect(ratio, `${pad} line`).toBeGreaterThanOrEqual(4.5);
         }
     });
@@ -164,7 +159,7 @@ describe.each(THEMES)('%s pad colours', (theme) => {
         const text = readThemeToken(theme, '--color-text-primary');
         const ground = readThemeToken(theme, '--color-bg-panelInset');
         for (const pad of PAD_COLORS) {
-            const flash = mix(padStep(theme, 'line', pad), ground, CRUMBS_FLASH_ALPHA);
+            const flash = mix(padLine(theme, pad), ground, CRUMBS_FLASH_ALPHA);
             expect(contrastRatio(text, flash), `${pad} flash`).toBeGreaterThanOrEqual(4.5);
         }
     });

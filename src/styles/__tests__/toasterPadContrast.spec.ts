@@ -20,17 +20,27 @@ function grounds(theme: Theme, pad: string, rows: PadRow[]): string[] {
     return rows.flatMap((row) => [PAD_LIGHT_REST, 1].map((heat) => padRowGround(theme, pad, row, heat)));
 }
 
+/** How far a chosen pad's element is held in from each side, in pixels. */
+function chosenElementInset(): number {
+    const clip = stylesheetRules()
+        .filter((rule) => rule.selector === ".toaster-pad[aria-pressed='true'] > .toaster-pad-element")
+        .filter((rule) => rule.conditional.length === 0)
+        .flatMap((rule) => rule.declarations)
+        .find((declaration) => declaration.property === 'clip-path');
+    return Number(/^inset\(0 (\d+)px\)$/u.exec(clip?.value ?? '')?.[1] ?? 0);
+}
+
 /**
- * The least the chosen edge stands from what lies beside it anywhere down the pad's side, both under a full hit's
- * light. Beside it is the face at that height, or the one colour given. Where an element line crosses the edge, the
- * light paints both alike; those rows are not measured.
+ * The least the chosen edge stands from what is drawn beside it anywhere down the pad's side. Beside it is the face
+ * at that height, or the one colour given, as long as the element is clipped off the 1px edge and the 1px inside
+ * it. Otherwise a hit line at full light lies there.
  */
-function litEdgeRatio(theme: Theme, pad: string, ring?: string): number {
+function drawnEdgeRatio(theme: Theme, pad: string, ring?: string): number {
     const edge = padTintColour(theme, pad, '--pad-edge');
+    const clear = chosenElementInset() >= 2;
     const ratios = padSide(theme).map(({ face, reach }) => {
-        const spot = { reach, onLine: false, heat: 1 };
-        const lit = seenOnPad(theme, pad, { ...spot, face: edge });
-        return contrastRatio(lit, seenOnPad(theme, pad, { ...spot, face: ring ?? face }));
+        const lit = seenOnPad(theme, pad, { face, reach, onLine: true, heat: 1 });
+        return contrastRatio(edge, clear ? (ring ?? face) : lit);
     });
     return worst(ratios);
 }
@@ -70,7 +80,7 @@ describe.each(THEMES)('%s Toaster pads', (theme) => {
         expect(worst(ratios)).toBeGreaterThanOrEqual(3);
         expect(worst(ratios)).toBeLessThan(3.1);
         for (const pad of PAD_COLORS) {
-            expect(litEdgeRatio(theme, pad), pad).toBeGreaterThanOrEqual(3);
+            expect(drawnEdgeRatio(theme, pad), pad).toBeGreaterThanOrEqual(3);
         }
     });
 
@@ -89,7 +99,7 @@ describe.each(THEMES)('%s Toaster pads', (theme) => {
         expect(padFaces(theme)).toContain(ring);
         for (const pad of PAD_COLORS) {
             expect(contrastRatio(padTintColour(theme, pad, '--pad-edge'), ring), pad).toBeGreaterThanOrEqual(3);
-            expect(litEdgeRatio(theme, pad, ring), pad).toBeGreaterThanOrEqual(3);
+            expect(drawnEdgeRatio(theme, pad, ring), pad).toBeGreaterThanOrEqual(3);
         }
     });
 });

@@ -931,34 +931,34 @@ test.describe('Toaster kit shelf and sequencer', () => {
     }
 
     test('keeps performance columns aligned as kit results and sections change', async ({ page }) => {
-        const row = page.getByTestId('toaster-performance-row');
-        const task = page.getByTestId('toaster-task-pane');
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        const pads = toaster.getByRole('region', { name: 'Pads', exact: true });
+        const sequence = toaster.getByRole('region', { name: 'Sequence', exact: true });
+        const footer = toaster.locator('footer');
         const assertAlignment = async () => {
             await expect
-                .poll(async () =>
-                    row.evaluate((element) => {
-                        const pad = element.children.item(0);
-                        const performance = element.children.item(1);
-                        const pane = element.nextElementSibling;
-                        if (!pad || !performance || !pane) {
-                            return false;
-                        }
-                        const left = pad.getBoundingClientRect();
-                        const right = performance.getBoundingClientRect();
-                        const taskBounds = pane.getBoundingClientRect();
-                        return (
-                            right.left >= left.right &&
-                            Math.abs(left.top - right.top) <= 1 &&
-                            Math.abs(left.bottom - right.bottom) <= 1 &&
-                            taskBounds.top >= Math.max(left.bottom, right.bottom)
-                        );
-                    })
-                )
+                .poll(async () => {
+                    const left = await pads.boundingBox();
+                    const right = await sequence.boundingBox();
+                    const below = await footer.boundingBox();
+                    if (!left || !right || !below) {
+                        return false;
+                    }
+                    const leftBottom = left.y + left.height;
+                    const rightBottom = right.y + right.height;
+                    return (
+                        right.x >= left.x + left.width &&
+                        Math.abs(left.y - right.y) <= 1 &&
+                        Math.abs(leftBottom - rightBottom) <= 1 &&
+                        below.y >= Math.max(leftBottom, rightBottom)
+                    );
+                })
                 .toBe(true);
-            await expect(task).toBeVisible();
+            await expect(footer).toBeVisible();
         };
 
         await assertAlignment();
+        await toaster.getByRole('button', { name: 'Kits', exact: true }).click();
         const search = page.getByRole('textbox', { name: 'Search Toaster kits' });
         await search.fill('no matching kit');
         await expect(page.getByRole('button', { name: 'Load kit Sourdough 808' })).toHaveCount(0);
@@ -968,13 +968,14 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await kit.click();
         await expect(kit).toHaveAttribute('aria-pressed', 'true');
         await assertAlignment();
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
         await expect(page.getByTestId('toaster-step-0-0')).toBeVisible();
         await assertAlignment();
     });
 
     test('Kick step 1 toggles on and Close dismisses Toaster', async ({ page }) => {
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
 
         const off = page.getByRole('checkbox', { name: 'Kick step 1, off', exact: true });
         await expect(off).toHaveAttribute('aria-checked', 'false');
@@ -995,7 +996,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await restoreLegacyAbsentToasterState(page, second.trackId, second.deviceId);
         const selection = { trackId: second.trackId };
         const readTarget = () => readToasterProject(page, selection);
-        await page.getByRole('button', { name: 'Pattern', exact: true }).click();
+        const toaster = page.getByRole('dialog', { name: 'Toaster', exact: true });
+        await toaster.getByRole('tab', { name: 'Pattern', exact: true }).click();
         const snare = page.getByRole('button', { name: 'Trigger Snare', exact: true });
         await snare.click();
         await expect(snare).toHaveAttribute('aria-pressed', 'true');
