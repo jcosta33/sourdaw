@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { rearmInputMonitoring } from '#/modules/Arrangement/useCases';
 import {
@@ -223,6 +224,11 @@ async function commitHydratedProjectStores(
             );
             runCommittedStep('audio buffer verification', verifyAudioBufferReferences);
             runCommittedStep('undo history reset', clearUndoHistory);
+            // Hydration and metadata publication enqueue CRDT-backed store writes.
+            // Drain them while `loading` is still true so their terminal projection
+            // cannot mark an unedited loaded project dirty when `compactProject()`
+            // or a later animation frame flushes them (#8460).
+            runCommittedStep('hydrated Automerge storage write drain', flushAutomergeStorageWrites);
         });
     } catch (error) {
         degraded = true;
