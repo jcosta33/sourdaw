@@ -89,6 +89,12 @@ describe.each(THEMES)('%s Toaster pad light', (theme) => {
         ]);
     });
 
+    it('clips what a pad holds to its corners', () => {
+        const pad = stylesheetRules().find((rule) => rule.selector === '.toaster-pad' && rule.conditional.length === 0);
+
+        expect(pad?.declarations).toContainEqual({ property: 'overflow', value: 'hidden' });
+    });
+
     it("shows every pad's colour in its resting lines", () => {
         const least = theme === 'dark' ? 15 : 20;
         for (const pad of PAD_COLORS) {

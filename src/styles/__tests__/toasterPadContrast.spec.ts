@@ -21,9 +21,11 @@ function grounds(theme: Theme, pad: string, rows: PadRow[]): string[] {
 }
 
 /**
- * The least the chosen edge stands from what lies beside it anywhere down the pad's side, both under a full hit's
- * light. Beside it is the face at that height, or the one colour given. Where an element line crosses the edge, the
- * light paints both alike; those rows are not measured.
+ * The least the chosen edge stands from what lies beside it down the pad's side, a full hit's glow laid on both,
+ * between element lines. Beside it is the face at that height, or the one colour given.
+ *
+ * The element is clipped off the edge and the ring of face, so a pad does not light its edge. An unlit edge beside
+ * a face under a fading light, on a hit line or in the brightest of the glow, comes under 3:1 and is not held here.
  */
 function litEdgeRatio(theme: Theme, pad: string, ring?: string): number {
     const edge = padTintColour(theme, pad, '--pad-edge');
