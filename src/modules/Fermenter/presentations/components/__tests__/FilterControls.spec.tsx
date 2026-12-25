@@ -37,6 +37,7 @@ function renderSection(overrides: Partial<FermenterPatch> = {}): Writes {
             envAmount={patch.filterEnvAmount}
             drive={patch.filterDrive}
             keytrack={patch.filterKeytrack}
+            readPatchValue={(key) => patch[key]}
             {...writes}
         />
     );

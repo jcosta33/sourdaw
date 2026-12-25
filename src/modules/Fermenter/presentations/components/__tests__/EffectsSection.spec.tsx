@@ -72,6 +72,7 @@ function baseProps(overrides: Record<string, unknown> = {}) {
         eqHighGain: F.eqHighGain,
         eqHighQ: F.eqHighQ,
         onParam: vi.fn(),
+        readPatchValue: () => 0,
         ...overrides,
     };
 }
@@ -410,6 +411,27 @@ describe('EffectsSection', () => {
             fireEvent.keyDown(window, { key: 'Escape' });
 
             // 10 of the plot's 180 pixels are 10/180 of the drive's 0 to 10: 0.56 up from 2, to a tenth.
+            expect(onParam.mock.calls).toEqual([
+                ['distDrive', 2.6],
+                ['distDrive', 2],
+            ]);
+        });
+
+        it('puts a value back that the store bounded when it was written', () => {
+            let stored = 2;
+            const onParam = vi.fn((_key: string, value: number) => {
+                stored = value;
+            });
+            onParam.mockImplementationOnce(() => {
+                stored = 2.4;
+            });
+            renderSection({ onParam, distDrive: 2, readPatchValue: () => stored });
+            const canvas = sizedPicture();
+
+            fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+            fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 100, clientY: 90 });
+            fireEvent.keyDown(window, { key: 'Escape' });
+
             expect(onParam.mock.calls).toEqual([
                 ['distDrive', 2.6],
                 ['distDrive', 2],

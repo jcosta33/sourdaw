@@ -28,6 +28,7 @@ function renderTab(): HTMLElement {
                 filterR={0.6}
                 onAmpChange={vi.fn()}
                 onFilterChange={vi.fn()}
+                readPatchValue={() => 0}
             />
             <LfoSection
                 rate={2}
