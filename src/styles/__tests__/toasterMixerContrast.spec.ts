@@ -86,6 +86,16 @@ describe.each(THEMES)('%s Toaster mixer contrast', (theme) => {
         expect(weakest(theme, [readThemeToken(theme, '--color-text-tertiary')])).toBeGreaterThanOrEqual(3);
     });
 
+    it("keeps a focused fader's ring at 3:1 or better on the line inside it and on the well round it", () => {
+        const border = declared('.toaster-fader:focus-visible::after', 'border') ?? '';
+        const line = /^1px solid var\((--[\w-]+)\)$/u.exec(border)?.[1] ?? '';
+        const ring = readThemeToken(theme, '--color-ring');
+
+        for (const ground of [line, '--color-recess-floor']) {
+            expect(contrastRatio(ring, readThemeToken(theme, ground)), ground).toBeGreaterThanOrEqual(3);
+        }
+    });
+
     it('keeps every strip name at 4.5:1 or better on the well, chosen or not', () => {
         const floor = readThemeToken(theme, '--color-recess-floor');
         // The chosen name lies on the choice fill, a tint over the well.
