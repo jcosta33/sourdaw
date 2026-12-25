@@ -1,5 +1,7 @@
 import { type ReactElement, type RefObject } from 'react';
 
+import { Check } from 'lucide-react';
+
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
@@ -70,10 +72,12 @@ function StripVcaOptions({ track, actions, act }: MenuOptionsProps): ReactElemen
                 <MixerPopupOption
                     key={vca.id}
                     active={track.vcaGroupId === vca.id}
-                    role="menuitem"
+                    role="menuitemcheckbox"
+                    aria-checked={track.vcaGroupId === vca.id}
+                    leadingContent={track.vcaGroupId === vca.id ? <Check className="size-3" /> : null}
                     onClick={act(() => actions.toggleVca(vca.id))}
                 >
-                    {track.vcaGroupId === vca.id ? `✓ ${vca.name}` : vca.name}
+                    {vca.name}
                 </MixerPopupOption>
             ))}
             <MixerPopupOption role="menuitem" onClick={act(actions.createVcaAndAssign)}>

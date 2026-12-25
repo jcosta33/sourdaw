@@ -70,7 +70,7 @@ const ChordOptionsContent = ({
             >
                 Harmonic following
             </DropdownMenuCheckboxItem>
-            <DropdownMenuItem inset disabled={pending} onClick={handleAddChord}>
+            <DropdownMenuItem disabled={pending} onClick={handleAddChord}>
                 Add chord
             </DropdownMenuItem>
             <DropdownMenuItem

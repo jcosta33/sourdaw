@@ -9,6 +9,7 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { cn } from '#/utils/Styles/cn';
+import { MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { menuBtnClass, menuSepClass } from '#/utils/UI/contextMenuStyles';
 
 import { type WaveformMenu, type WaveformMenuPosition } from './waveformModel';
@@ -212,7 +213,7 @@ export const WaveformContextMenu = ({
     return (
         <div
             ref={menuRef}
-            className="daw-floating-surface fixed z-50 min-w-[160px] rounded-lg py-1"
+            className={cn('daw-floating-surface fixed z-50 min-w-[160px]', MENU_PANEL_CLASS_NAME)}
             style={{ left: menu.x, top: menu.y }}
             role="menu"
         >

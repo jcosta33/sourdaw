@@ -156,13 +156,11 @@ export const TrackListOptionsMenu = ({
                 >
                     Track height: {HEIGHT_LABELS[currentHeight]}
                 </DropdownMenuItem>
-                <DropdownMenuItem inset onClick={chooseOrganize}>
-                    Auto-organize with AI
-                </DropdownMenuItem>
-                <DropdownMenuItem inset onClick={addFolder} data-testid="add-folder-button">
+                <DropdownMenuItem onClick={chooseOrganize}>Auto-organize with AI</DropdownMenuItem>
+                <DropdownMenuItem onClick={addFolder} data-testid="add-folder-button">
                     Add folder
                 </DropdownMenuItem>
-                <DropdownMenuItem inset disabled={!masterTrack} onClick={selectMaster}>
+                <DropdownMenuItem disabled={!masterTrack} onClick={selectMaster}>
                     Select master track
                 </DropdownMenuItem>
             </DropdownMenuContent>

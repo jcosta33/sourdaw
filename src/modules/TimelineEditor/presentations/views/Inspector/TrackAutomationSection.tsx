@@ -17,6 +17,8 @@ import { executeUserAppAction } from '#/modules/Command/useCases';
 import { externalPluginParameterStore, defaultExternalPluginParameterState } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
+import { cn } from '#/utils/Styles/cn';
+import { MENU_ENTRY_CLASS_NAME, MENU_PANEL_CLASS_NAME } from '#/utils/Styles/menuShape';
 import { createDeviceAutomationTargetId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 
 import { type Track } from '../../../models/TrackViewTypes';
@@ -149,7 +151,10 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                 size="bare"
                 type="button"
                 role="menuitem"
-                className="flex w-full items-center justify-start gap-2 px-3 py-1.5 text-left text-xs text-foreground hover:bg-accent/50"
+                className={cn(
+                    MENU_ENTRY_CLASS_NAME,
+                    'flex w-full items-center justify-start gap-2 text-left text-foreground hover:bg-accent/50'
+                )}
                 disabled={Boolean(existing) || Boolean(reason) || pending}
                 onClick={() => {
                     void addLane(parameterId, parameterName);
@@ -211,7 +216,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                             sideOffset={4}
                             role="menu"
                             aria-label="Add automation lane"
-                            className="daw-floating-surface w-48 p-0 py-1"
+                            className={cn('daw-floating-surface w-48 p-0', MENU_PANEL_CLASS_NAME)}
                         >
                             <DawMenuSectionLabel>Track</DawMenuSectionLabel>
                             {parameterButton('gain', 'Gain')}

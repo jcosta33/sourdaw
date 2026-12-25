@@ -1014,7 +1014,7 @@ describe('ExpandedChannelStrip', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
 
         openContextMenu();
-        fireEvent.click(screen.getByRole('menuitem', { name: 'Drums VCA' }));
+        fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Drums VCA' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
             {
                 type: 'setTrackVca',
