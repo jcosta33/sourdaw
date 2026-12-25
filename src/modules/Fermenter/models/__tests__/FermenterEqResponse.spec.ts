@@ -11,9 +11,10 @@ const values = (overrides: Partial<FermenterEffectValues>): FermenterEffectValue
 
 describe('the EQ response', () => {
     it.each(['eqLow', 'eqMid', 'eqHigh'] as const)('makes %s a bell, at its gain only around its centre', (band) => {
-        const set = values({ [`${band}Freq`]: 1000, [`${band}Gain`]: 12, [`${band}Q`]: 4 });
+        // A centre no band starts on, so that a band reading another's frequency is seen.
+        const set = values({ [`${band}Freq`]: 500, [`${band}Gain`]: 12, [`${band}Q`]: 4 });
 
-        expect(eqLevelDb(1000, set)).toBeCloseTo(12, 6);
+        expect(eqLevelDb(500, set)).toBeCloseTo(12, 6);
         expect(Math.abs(eqLevelDb(20, set))).toBeLessThan(0.1);
         expect(Math.abs(eqLevelDb(20_000, set))).toBeLessThan(0.1);
     });
