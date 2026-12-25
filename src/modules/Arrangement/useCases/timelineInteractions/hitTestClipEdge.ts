@@ -30,7 +30,8 @@ export function hitTestClipEdge(
     }
 
     // Variation lanes sit under the row and have no clip edges of their own.
-    if (contentY >= getRenderedTrackTops(model.tracks)[hit.index]! + track.height) {
+    const trackTop = getRenderedTrackTops(model.tracks)[hit.index];
+    if (trackTop === undefined || contentY >= trackTop + track.height) {
         return null;
     }
 
@@ -38,19 +39,21 @@ export function hitTestClipEdge(
     const beat = canvasX / viewState.pixelsPerBeat + viewportStartBeat;
 
     for (let i = track.clips.length - 1; i >= 0; i--) {
-        const clip = track.clips[i]!;
-        if (beat >= clip.startBeat && beat <= clip.endBeat) {
-            const clipStartPx = (clip.startBeat - viewportStartBeat) * viewState.pixelsPerBeat;
-            const clipEndPx = (clip.endBeat - viewportStartBeat) * viewState.pixelsPerBeat;
-
-            if (canvasX - clipStartPx < EDGE_THRESHOLD_PX) {
-                return { clipId: clip.id, trackId: track.id, edge: 'left' };
-            }
-            if (clipEndPx - canvasX < EDGE_THRESHOLD_PX) {
-                return { clipId: clip.id, trackId: track.id, edge: 'right' };
-            }
-            return { clipId: clip.id, trackId: track.id, edge: 'body' };
+        const clip = track.clips[i];
+        if (!clip || beat < clip.startBeat || beat > clip.endBeat) {
+            continue;
         }
+
+        const clipStartPx = (clip.startBeat - viewportStartBeat) * viewState.pixelsPerBeat;
+        const clipEndPx = (clip.endBeat - viewportStartBeat) * viewState.pixelsPerBeat;
+
+        if (canvasX - clipStartPx < EDGE_THRESHOLD_PX) {
+            return { clipId: clip.id, trackId: track.id, edge: 'left' };
+        }
+        if (clipEndPx - canvasX < EDGE_THRESHOLD_PX) {
+            return { clipId: clip.id, trackId: track.id, edge: 'right' };
+        }
+        return { clipId: clip.id, trackId: track.id, edge: 'body' };
     }
     return null;
 }
