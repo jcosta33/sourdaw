@@ -500,4 +500,36 @@ describe('ClipAudioAiSection', () => {
         fireEvent.click(analyzeButton);
         expect(screen.getByText('RMS: unavailable | Brightness: 900 Hz | Tonality: unavailable')).toBeInTheDocument();
     });
+
+    it('clamps tonality to the unit range when spectral flatness overshoots', () => {
+        vi.mocked(summarizeFeatures)
+            .mockReturnValueOnce({
+                avgRms: 0.2,
+                peakRms: 0.4,
+                avgSpectralCentroid: 1200,
+                avgSpectralFlatness: 1.0000000000001321,
+                avgZcr: 0.1,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            })
+            .mockReturnValueOnce({
+                avgRms: 0.2,
+                peakRms: 0.4,
+                avgSpectralCentroid: 1200,
+                avgSpectralFlatness: -0.001,
+                avgZcr: 0.1,
+                chromaProfile: Array.from({ length: 12 }, () => 0),
+                frameCount: 100,
+            });
+        vi.mocked(detectDominantPitch).mockReturnValue(null);
+
+        render(<ClipAudioAiSection {...defaultProps} />);
+        const analyzeButton = screen.getByRole('button', { name: /Analyze Clip/ });
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.200 | Brightness: 1200 Hz | Tonality: 0.00')).toBeInTheDocument();
+
+        fireEvent.click(analyzeButton);
+        expect(screen.getByText('RMS: 0.200 | Brightness: 1200 Hz | Tonality: 1.00')).toBeInTheDocument();
+    });
 });

@@ -32,8 +32,10 @@ function formatClipAnalysisSummary(summary: NonNullable<ReturnType<typeof summar
     const brightness = Number.isFinite(summary.avgSpectralCentroid)
         ? `${summary.avgSpectralCentroid.toFixed(0)} Hz`
         : 'unavailable';
-    const tonalityValue = 1 - summary.avgSpectralFlatness;
-    const tonality = Number.isFinite(tonalityValue) ? tonalityValue.toFixed(2) : 'unavailable';
+    let tonality = 'unavailable';
+    if (Number.isFinite(summary.avgSpectralFlatness)) {
+        tonality = Math.min(1, Math.max(0, 1 - summary.avgSpectralFlatness)).toFixed(2);
+    }
 
     return `RMS: ${rms} | Brightness: ${brightness} | Tonality: ${tonality}`;
 }
