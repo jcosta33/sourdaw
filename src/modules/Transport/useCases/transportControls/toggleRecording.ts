@@ -30,7 +30,11 @@ import { nativeRecordingEntry } from '../playheadScheduler/nativeRecordingEntry'
 import { commitManualTake } from './commitManualTake';
 import { commitRecoveredAudioRecording } from './commitRecoveredAudioRecording';
 import { createRecordingCaptureClocks } from './createRecordingCaptureClocks';
-import { prepareManualCapture } from './prepareManualCapture';
+import {
+    hasSampleZeroCrossedDiscontinuity,
+    prepareManualCapture,
+    resolveOriginRecordPointSeconds,
+} from './prepareManualCapture';
 import { readTakeTargetAudioTracks } from './readTakeTargetAudioTracks';
 import { recordingLifecycle } from './recordingLifecycle';
 import { refusesWithoutTakeTarget } from './refusesWithoutTakeTarget';
@@ -242,22 +246,6 @@ function retireFailedManualRecording({
     );
 }
 
-function hasSampleZeroWrapped(
-    captureClock: CaptureClock,
-    transportHold: TransportHold,
-    sampleZeroContextSeconds: number
-): boolean {
-    if (captureClock.nativeOwned) {
-        return captureClock.nativeHistory.hasWrappedBefore(sampleZeroContextSeconds);
-    }
-    return (
-        captureClock.lastWrapAtContextSeconds !== null &&
-        transportHold.rolledAtContextSeconds !== null &&
-        captureClock.lastWrapAtContextSeconds > transportHold.rolledAtContextSeconds &&
-        captureClock.lastWrapAtContextSeconds <= sampleZeroContextSeconds
-    );
-}
-
 function completeManualRecording(input: ManualRecordingTerminalInput): void {
     const {
         result,
@@ -324,20 +312,23 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
             rawOriginSeconds =
                 relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec;
         }
-        const sampleZeroWrapped = hasSampleZeroWrapped(captureClock, transportHold, sampleZeroContextSeconds);
-        const recordPointSeconds = secondsBetweenBeats(
-            transportHold.rollTempoChanges ?? admissionChanges,
-            0,
-            recClip.startBeat,
-            transportHold.rollDefaultTempo ?? admissionTempo
-        );
         const prepared = prepareManualCapture({
             buffer,
             clipId: recClip.id,
             recordPointBeat: recClip.startBeat,
-            recordPointSeconds,
+            originRecordPointSeconds: resolveOriginRecordPointSeconds({
+                relocation,
+                hold: transportHold,
+                admissionChanges,
+                admissionTempo,
+                recordPointBeat: recClip.startBeat,
+            }),
             rollLeadBeats,
-            sampleZeroWrapped,
+            sampleZeroDiscontinuous: hasSampleZeroCrossedDiscontinuity(
+                captureClock,
+                transportHold,
+                sampleZeroContextSeconds
+            ),
             originSeconds: rawOriginSeconds,
             tempoChanges,
             defaultTempo,

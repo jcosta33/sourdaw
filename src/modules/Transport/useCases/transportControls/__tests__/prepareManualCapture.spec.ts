@@ -86,9 +86,9 @@ describe('prepareManualCapture', () => {
             buffer,
             clipId: 'rec-1',
             recordPointBeat: 12,
-            recordPointSeconds: 6,
+            originRecordPointSeconds: 6,
             rollLeadBeats: 8,
-            sampleZeroWrapped: true,
+            sampleZeroDiscontinuous: true,
             originSeconds: 1.98,
             tempoChanges: [],
             defaultTempo: 120,
@@ -114,9 +114,9 @@ describe('prepareManualCapture', () => {
             buffer,
             clipId: 'rec-1',
             recordPointBeat: 12,
-            recordPointSeconds: 6,
+            originRecordPointSeconds: 6,
             rollLeadBeats: 8,
-            sampleZeroWrapped: false,
+            sampleZeroDiscontinuous: false,
             originSeconds: 1.98,
             tempoChanges: [],
             defaultTempo: 120,
@@ -138,9 +138,9 @@ describe('prepareManualCapture', () => {
             buffer,
             clipId: 'rec-1',
             recordPointBeat: 0,
-            recordPointSeconds: 0,
+            originRecordPointSeconds: 0,
             rollLeadBeats: 0,
-            sampleZeroWrapped: false,
+            sampleZeroDiscontinuous: false,
             originSeconds: -0.02,
             tempoChanges: [],
             defaultTempo: 120,
@@ -151,6 +151,30 @@ describe('prepareManualCapture', () => {
             kind: 'discard',
             warning:
                 'Recording discarded — the take was shorter than its latency offset, so nothing audible was captured.',
+        });
+    });
+
+    it('reports pre-roll discard when rollLeadBeats > 0 even if trimSeconds is zero', () => {
+        mocks.placeRecordingClipStart.mockReturnValue(12);
+        const buffer = createTestAudioBuffer(1, 480, 48_000);
+        const audioContext = createAudioContextMock();
+
+        const result = prepareManualCapture({
+            buffer,
+            clipId: 'rec-1',
+            recordPointBeat: 12,
+            originRecordPointSeconds: 6,
+            rollLeadBeats: 8,
+            sampleZeroDiscontinuous: true,
+            originSeconds: 5.98,
+            tempoChanges: [],
+            defaultTempo: 120,
+            audioContext,
+        });
+
+        expect(result).toEqual({
+            kind: 'discard',
+            warning: 'Recording discarded — the take was shorter than its pre-roll, so nothing audible was captured.',
         });
     });
 });
@@ -194,5 +218,13 @@ describe('NativeRecordingCaptureHistory.hasWrappedBefore', () => {
 
         expect(history.hasWrappedBefore(6.02)).toBe(true);
         expect(history.hasWrappedBefore(5.99)).toBe(false);
+    });
+
+    it('scopes loopWraps comparisons to matching clockIdentity values', () => {
+        const history = createNativeRecordingCaptureHistory('track-1', { serial: 1 }, 0.02, () => undefined);
+        history.observe(nativeSnapshot(0, 2, 0));
+        history.observe({ ...nativeSnapshot(6, 4, 2), clockIdentity: 'clock-2' });
+
+        expect(history.hasWrappedBefore(6.02)).toBe(false);
     });
 });

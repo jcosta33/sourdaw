@@ -12,9 +12,14 @@ import {
     type NativeCaptureBoundary,
     type NativeCaptureSnapshot,
 } from './nativeRecordingCaptureHistory';
-import { recordingLifecycle } from './recordingLifecycle';
+import { recordingLifecycle, type CaptureTempoSnapshot } from './recordingLifecycle';
 
-type CaptureRelocation = { contextSeconds: number; songSeconds: number; effectiveFromContextSeconds?: number };
+type CaptureRelocation = {
+    contextSeconds: number;
+    songSeconds: number;
+    effectiveFromContextSeconds?: number;
+    tempoSnapshot?: CaptureTempoSnapshot;
+};
 type CaptureClock = {
     bind: (clipId: string) => void;
     admitFirst: (sampleZeroContextSeconds: number, sourceDurationSeconds?: number) => void;
@@ -28,7 +33,8 @@ type CaptureClock = {
     readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0] | null;
     readProgress: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0] | null;
     relocation: CaptureRelocation | null;
-    lastWrapAtContextSeconds: number | null;
+    /** Context instants of loop wraps and follow-action jumps (both omit `effectiveFromContextSeconds`). */
+    discontinuityAtContextSeconds: number[];
     pendingRelocations: CaptureRelocation[];
     frozen: boolean;
     freeze: (sampleZeroContextSeconds: number, sourceDurationSeconds?: number) => void;
@@ -49,12 +55,12 @@ function observeSoundedTerminalSeam(context: Pick<AudioContext, 'currentTime'>, 
     observe(playheadClockRef.beat, context.currentTime, false);
 }
 
-function noteWrapRelocation(clock: CaptureClock, relocation: CaptureRelocation): void {
+// Both loop wraps and follow-action jumps omit `effectiveFromContextSeconds`.
+// Any such discontinuity between roll start and `sampleZero - latency` puts
+// sample zero off the continuous pre-roll trajectory and suppresses trimming.
+function noteDiscontinuityRelocation(clock: CaptureClock, relocation: CaptureRelocation): void {
     if (relocation.effectiveFromContextSeconds === undefined) {
-        clock.lastWrapAtContextSeconds = Math.max(
-            clock.lastWrapAtContextSeconds ?? -Infinity,
-            relocation.contextSeconds
-        );
+        clock.discontinuityAtContextSeconds.push(relocation.contextSeconds);
     }
 }
 
@@ -65,6 +71,7 @@ function freezeCaptureClock(
 ): void {
     clock.sampleZeroContextSeconds = sampleZeroContextSeconds;
     clock.admitFirst(sampleZeroContextSeconds, sourceDurationSeconds);
+    const discontinuityCutoff = sampleZeroContextSeconds - clock.latencySeconds;
     for (const pending of clock.pendingRelocations) {
         if (
             (pending.effectiveFromContextSeconds ?? pending.contextSeconds) <= sampleZeroContextSeconds &&
@@ -72,8 +79,8 @@ function freezeCaptureClock(
         ) {
             clock.relocation = pending;
         }
-        if (pending.contextSeconds <= sampleZeroContextSeconds) {
-            noteWrapRelocation(clock, pending);
+        if (pending.contextSeconds <= discontinuityCutoff) {
+            noteDiscontinuityRelocation(clock, pending);
         }
     }
     clock.pendingRelocations.length = 0;
@@ -93,7 +100,7 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
             (relocation.effectiveFromContextSeconds ?? relocation.contextSeconds) <= start.contextSeconds
         ) {
             clock.relocation = relocation;
-            noteWrapRelocation(clock, relocation);
+            noteDiscontinuityRelocation(clock, relocation);
         }
         clock.freeze(start.contextSeconds);
         return;
@@ -117,7 +124,7 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
         // Before reader admission, as with a stable empty publication,
         // sample zero is still ahead of this sounded occurrence.
         clock.relocation = relocation;
-        noteWrapRelocation(clock, relocation);
+        noteDiscontinuityRelocation(clock, relocation);
         clock.pendingRelocations.length = 0;
     }
 }
@@ -344,7 +351,7 @@ class RecordingCaptureClocks {
             readStart: null,
             readProgress: null,
             relocation: null,
-            lastWrapAtContextSeconds: null,
+            discontinuityAtContextSeconds: [],
             pendingRelocations: [],
             frozen: false,
             setReader: (readStart) => {
@@ -450,7 +457,8 @@ class RecordingCaptureClocks {
         songSeconds,
         nativeOutput = false,
         nativeBoundary?: NativeCaptureBoundary,
-        nativeSnapshot?: NativeCaptureSnapshot
+        nativeSnapshot?: NativeCaptureSnapshot,
+        tempoSnapshot?: CaptureTempoSnapshot
     ): void => {
         if (!this.isActiveObserver()) {
             return;
@@ -460,6 +468,9 @@ class RecordingCaptureClocks {
             relocation = { contextSeconds, songSeconds: songSeconds ?? this.songSecondsAtBeat(beat) };
             if (effectiveFromContextSeconds !== undefined) {
                 relocation.effectiveFromContextSeconds = effectiveFromContextSeconds;
+            }
+            if (tempoSnapshot !== undefined) {
+                relocation.tempoSnapshot = tempoSnapshot;
             }
         }
         for (const clock of this.clocks.values()) {

@@ -40,23 +40,31 @@ function hasWrapBoundaryAtOrBefore(boundaries: ReadonlyMap<string, NativeCapture
 }
 
 function hasLoopWrapsAdvanceAtOrBefore(epochs: ReadonlyMap<string, Epoch>, target: number): boolean {
-    let earliestWraps: number | null = null;
-    let earliestTime = Infinity;
-    let latestWraps: number | null = null;
-    let latestTime = -Infinity;
+    const byClock = new Map<
+        string,
+        { earliestTime: number; earliestWraps: number; latestTime: number; latestWraps: number | null }
+    >();
     for (const epoch of epochs.values()) {
         for (const snapshot of [epoch.first, epoch.last]) {
-            if (snapshot.contextSeconds < earliestTime) {
-                earliestTime = snapshot.contextSeconds;
-                earliestWraps = snapshot.observedFrom?.loopWraps ?? snapshot.loopWraps;
+            const baseline = snapshot.observedFrom?.loopWraps ?? snapshot.loopWraps;
+            const entry = byClock.get(snapshot.clockIdentity) ?? {
+                earliestTime: Infinity,
+                earliestWraps: baseline,
+                latestTime: -Infinity,
+                latestWraps: null,
+            };
+            if (snapshot.contextSeconds < entry.earliestTime) {
+                entry.earliestTime = snapshot.contextSeconds;
+                entry.earliestWraps = baseline;
             }
-            if (snapshot.contextSeconds <= target && snapshot.contextSeconds >= latestTime) {
-                latestTime = snapshot.contextSeconds;
-                latestWraps = snapshot.loopWraps;
+            if (snapshot.contextSeconds <= target && snapshot.contextSeconds >= entry.latestTime) {
+                entry.latestTime = snapshot.contextSeconds;
+                entry.latestWraps = snapshot.loopWraps;
             }
+            byClock.set(snapshot.clockIdentity, entry);
         }
     }
-    return earliestWraps !== null && latestWraps !== null && latestWraps > earliestWraps;
+    return [...byClock.values()].some((entry) => entry.latestWraps !== null && entry.latestWraps > entry.earliestWraps);
 }
 
 /** Confirmed native occurrences stay with the input that captured their PCM. */

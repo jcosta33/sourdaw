@@ -2,7 +2,55 @@ import { placeRecordingClipStart } from '#/modules/Arrangement/useCases';
 
 import { getTempoAtBeat, samplesToBeat, secondsBetweenBeats, type TempoChange } from '../../models/TempoMap';
 
+import { type createRecordingCaptureClocks } from './createRecordingCaptureClocks';
 import { trimPreRollHead } from './trimPreRollHead';
+
+type CaptureClock = ReturnType<ReturnType<typeof createRecordingCaptureClocks>['create']>;
+
+type OriginTempoContext = {
+    rolledAtContextSeconds: number | null;
+    rollTempoChanges: readonly TempoChange[] | null;
+    rollDefaultTempo: number | null;
+};
+
+/**
+ * True when sample zero sits after a native wrap or after a browser loop wrap
+ * or follow-action jump between roll start and `sampleZero - latencySeconds`.
+ */
+export function hasSampleZeroCrossedDiscontinuity(
+    captureClock: CaptureClock,
+    hold: Pick<OriginTempoContext, 'rolledAtContextSeconds'>,
+    sampleZeroContextSeconds: number
+): boolean {
+    if (captureClock.nativeOwned) {
+        return captureClock.nativeHistory.hasWrappedBefore(sampleZeroContextSeconds);
+    }
+    const rolledAtContextSeconds = hold.rolledAtContextSeconds;
+    if (rolledAtContextSeconds === null) {
+        return false;
+    }
+    const targetContextSeconds = sampleZeroContextSeconds - captureClock.latencySeconds;
+    return captureClock.discontinuityAtContextSeconds.some(
+        (at) => at > rolledAtContextSeconds && at <= targetContextSeconds
+    );
+}
+
+/**
+ * Record-point song time in the same tempo map that produced `rawOriginSeconds`:
+ * the adopted relocation snapshot when present, otherwise the roll/admission map.
+ */
+export function resolveOriginRecordPointSeconds(input: {
+    relocation: CaptureClock['relocation'];
+    hold: OriginTempoContext;
+    admissionChanges: readonly TempoChange[];
+    admissionTempo: number;
+    recordPointBeat: number;
+}): number {
+    const snapshot = input.relocation?.tempoSnapshot;
+    const changes = snapshot ? snapshot.changes : (input.hold.rollTempoChanges ?? input.admissionChanges);
+    const defaultTempo = snapshot ? snapshot.defaultTempo : (input.hold.rollDefaultTempo ?? input.admissionTempo);
+    return secondsBetweenBeats(changes, 0, input.recordPointBeat, defaultTempo);
+}
 
 type CapturePlacementInput = {
     originSeconds: number;
@@ -73,9 +121,9 @@ type PrepareManualCaptureInput = {
     buffer: AudioBuffer;
     clipId: string;
     recordPointBeat: number;
-    recordPointSeconds: number;
+    originRecordPointSeconds: number;
     rollLeadBeats: number;
-    sampleZeroWrapped: boolean;
+    sampleZeroDiscontinuous: boolean;
     originSeconds: number;
     tempoChanges: readonly TempoChange[];
     defaultTempo: number;
@@ -104,9 +152,9 @@ export function prepareManualCapture(input: PrepareManualCaptureInput): PrepareM
         buffer,
         clipId,
         recordPointBeat,
-        recordPointSeconds,
+        originRecordPointSeconds,
         rollLeadBeats,
-        sampleZeroWrapped,
+        sampleZeroDiscontinuous,
         tempoChanges,
         defaultTempo,
         audioContext,
@@ -115,8 +163,12 @@ export function prepareManualCapture(input: PrepareManualCaptureInput): PrepareM
     let originSeconds = input.originSeconds;
     let trimSeconds = 0;
 
-    if (!sampleZeroWrapped && rollLeadBeats > 0 && placeRecordingClipStart(clipId, recordPointBeat) < recordPointBeat) {
-        const trimmed = trimPreRollHead(buffer, recordPointSeconds - originSeconds, audioContext);
+    if (
+        !sampleZeroDiscontinuous &&
+        rollLeadBeats > 0 &&
+        placeRecordingClipStart(clipId, recordPointBeat) < recordPointBeat
+    ) {
+        const trimmed = trimPreRollHead(buffer, originRecordPointSeconds - originSeconds, audioContext);
         if (trimmed.kind === 'empty') {
             return {
                 kind: 'discard',
@@ -126,7 +178,11 @@ export function prepareManualCapture(input: PrepareManualCaptureInput): PrepareM
         }
         captureBuffer = trimmed.buffer;
         trimSeconds = trimmed.trimmedSeconds;
-        originSeconds += trimSeconds;
+        if (trimmed.kind === 'trimmed') {
+            const overshootSeconds = originSeconds + trimSeconds - originRecordPointSeconds;
+            const completionRecordPointSeconds = secondsBetweenBeats(tempoChanges, 0, recordPointBeat, defaultTempo);
+            originSeconds = completionRecordPointSeconds + overshootSeconds;
+        }
     }
 
     const { startBeat, audioOffsetBeats, capture } = placeCapture({
@@ -142,7 +198,7 @@ export function prepareManualCapture(input: PrepareManualCaptureInput): PrepareM
     // Refuse it before anything is cached or committed, matching the
     // scheduler's own `playDuration <= 0` do-not-start rule.
     if (exactEndBeat <= startBeat) {
-        const reason = trimSeconds > 0 ? 'pre-roll' : 'latency offset';
+        const reason = trimSeconds > 0 || rollLeadBeats > 0 ? 'pre-roll' : 'latency offset';
         return {
             kind: 'discard',
             warning: `Recording discarded — the take was shorter than its ${reason}, so nothing audible was captured.`,
