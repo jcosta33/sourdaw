@@ -25,6 +25,12 @@ describe('InstrumentCard', () => {
         expect(screen.getByText('Levain')).toHaveClass('text-text-primary');
     });
 
+    it('hides its art under forced colours', () => {
+        render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
+        const art = screen.getByRole('button').querySelector('svg');
+        expect(art).toHaveClass('forced-colors:hidden');
+    });
+
     it('reads its device colour from the device token', () => {
         render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
         expect(screen.getByRole('button').style.getPropertyValue('--d')).toBe('var(--color-device-levain)');

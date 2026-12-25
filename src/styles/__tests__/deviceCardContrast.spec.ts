@@ -109,7 +109,7 @@ describe('browser device cards', () => {
         expect(pointedAt).toBeGreaterThan(rest);
     });
 
-    it.each(THEMES)('keeps every device art at 3:1 on its card in %s', (theme) => {
+    it.each(THEMES)('keeps the full-strength art strokes at 3:1 on their card in %s', (theme) => {
         const shortfalls = DEVICE_IDS.flatMap((device) => {
             const art = readThemeToken(theme, `--color-device-${device}`);
             const { rest, pointedAt } = cardGrounds(theme, device);

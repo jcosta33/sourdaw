@@ -68,7 +68,7 @@ export const InstrumentCard = ({ deviceId, label, kind, description, onClick }: 
                 viewBox="0 0 160 96"
                 aria-hidden="true"
                 focusable="false"
-                className="block h-auto w-[84px] shrink-0 fill-none stroke-(--d) stroke-[1.5px] [stroke-linecap:round] [stroke-linejoin:round] text-(--d)"
+                className="forced-colors:hidden block h-auto w-[84px] shrink-0 fill-none stroke-(--d) stroke-[1.5px] [stroke-linecap:round] [stroke-linejoin:round] text-(--d)"
             >
                 {deviceArt(deviceId).map((mark, index) => (
                     <path key={index} d={mark.d} style={mark.style} />

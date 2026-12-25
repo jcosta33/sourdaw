@@ -268,6 +268,7 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
                 scrollerClassName="w-full py-[3px]"
                 size="browser"
                 tabClassName="my-0 px-[7px]"
+                equalWidth
             />
             <DawSearchInput
                 value={searchQuery}
