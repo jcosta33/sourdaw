@@ -289,6 +289,14 @@ describe('StatusBar', () => {
             expect(group?.children).toHaveLength(3);
         });
 
+        it('draws the CPU warning in the danger colour', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const alert = screen.getByTestId('status-cpu-alert');
+            expect(alert).toHaveClass('text-state-danger');
+            expect(alert).not.toHaveClass('text-state-warning');
+        });
+
         it('keeps the width of the wider of the starting and running words', () => {
             renderWithTooltip(<StatusBar />);
 

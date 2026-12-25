@@ -1,8 +1,10 @@
 import { updateTextNode } from './updateTextNode';
 
-const WARNING_PCT = 50;
-const DANGER_PCT = 80;
-/** How long the load has to stay under the warning limit before the alert leaves, so that it does not flicker. */
+/** The load the warning appears at. Below it the figure is in the Audio status card alone. */
+const SHOW_PCT = 80;
+/** A warning on the bar stays while the load is at least this. */
+const HOLD_PCT = 70;
+/** How long the load has to stay under the holding limit before the alert leaves, so that it does not flicker. */
 const CALM_MS = 2_000;
 
 /** Writes the UI CPU warning the status bar shows on its own surface while the main thread is busy. */
@@ -13,13 +15,14 @@ export function createCpuAlert(): (element: HTMLElement | null, cpuPct: number, 
         if (!element) {
             return;
         }
-        if (cpuPct >= WARNING_PCT) {
+        if (cpuPct >= SHOW_PCT) {
             calmSince = null;
             element.hidden = false;
+        } else if (element.hidden) {
+            return;
+        } else if (cpuPct >= HOLD_PCT) {
+            calmSince = null;
         } else {
-            if (element.hidden) {
-                return;
-            }
             calmSince ??= now;
             if (now - calmSince >= CALM_MS) {
                 calmSince = null;
@@ -33,7 +36,5 @@ export function createCpuAlert(): (element: HTMLElement | null, cpuPct: number, 
         if (element.title !== text) {
             element.title = text;
         }
-        element.classList.toggle('text-state-warning', cpuPct < DANGER_PCT);
-        element.classList.toggle('text-state-danger', cpuPct >= DANGER_PCT);
     };
 }
