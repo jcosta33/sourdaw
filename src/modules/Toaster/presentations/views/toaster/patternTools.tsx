@@ -141,7 +141,7 @@ function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
         <Button
             ref={buttonRef}
             type="button"
-            size="panel-sm"
+            size="panel"
             title={COPY_AS_B_HINT}
             onMouseDown={() => {
                 isMousePressedRef.current = true;

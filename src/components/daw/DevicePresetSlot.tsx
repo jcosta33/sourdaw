@@ -128,7 +128,8 @@ const ChoiceName = ({
                     aria-label={`${name}, ${choices.label}`}
                     disabled={disabled}
                 >
-                    <span title={name} className={NAME_CLASS_NAME}>
+                    {/* A list of one disables the button, but its name is a value, never drawn as unavailable. */}
+                    <span title={name} className={cn(NAME_CLASS_NAME, disabled && 'forced-colors:text-[CanvasText]')}>
                         {name}
                     </span>
                 </Button>

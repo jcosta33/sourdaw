@@ -91,13 +91,14 @@ describe.each(THEMES)('%s Toaster mixer contrast', (theme) => {
         const line = /^1px solid var\((--[\w-]+)\)$/u.exec(border)?.[1] ?? '';
         const ring = readThemeToken(theme, '--color-ring');
 
-        for (const ground of [line, '--color-recess-floor']) {
+        expect(line).toBe('--color-bg-well');
+        for (const ground of [line, '--color-bg-well']) {
             expect(contrastRatio(ring, readThemeToken(theme, ground)), ground).toBeGreaterThanOrEqual(3);
         }
     });
 
     it('keeps every strip name at 4.5:1 or better on the well, chosen or not', () => {
-        const floor = readThemeToken(theme, '--color-recess-floor');
+        const floor = readThemeToken(theme, '--color-bg-well');
         // The chosen name lies on the choice fill, a tint over the well.
         const tint = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill'));
         const [, red, green, blue, alpha] = tint ?? [];
