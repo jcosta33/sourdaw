@@ -445,6 +445,29 @@ describe('Fermenter filter picture drag', () => {
         expect(projectValues()).toEqual({ filterCutoff: 300, filterResonance: 2 });
     });
 
+    it('writes nothing into a reopened copy of the project when the held Cutoff knob moves on', async () => {
+        showFilterTab();
+        const projectId = projectStore.value?.projectId;
+        const knob = holdCutoffKnob();
+        await turnUp(knob, 85, 1000);
+        const install = await loadOtherProject({ filterCutoff: 300, filterResonance: 2 });
+
+        // Another installed root that carries the same project id, as a saved project opened again does.
+        act(() => {
+            install();
+            projectStore.set({ ...defaultProjectStoreState, projectId, loading: false });
+            flushAutomergeStorageWrites();
+        });
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+        fireEvent.pointerMove(knob, { clientY: 55, pointerId: 2 });
+        fireEvent.pointerUp(knob, { clientY: 55, pointerId: 2 });
+        cleanup();
+
+        expect(queued).not.toHaveBeenCalled();
+        expect(projectValues()).toEqual({ filterCutoff: 300, filterResonance: 2 });
+    });
+
     it('leaves what a drag sent when the tab is left, and stops watching Escape', async () => {
         startDrag();
         await expectValues(1995, 3);
