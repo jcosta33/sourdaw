@@ -209,7 +209,7 @@ function chorusPicture(values: FermenterEffectValues): EffectPicture {
     };
 }
 
-const phaserShare = (db: number): number => (db - PHASER_FOOT_DB) / (PHASER_TOP_DB - PHASER_FOOT_DB);
+export const phaserShare = (db: number): number => (db - PHASER_FOOT_DB) / (PHASER_TOP_DB - PHASER_FOOT_DB);
 
 function phaserPicture(values: FermenterEffectValues): EffectPicture {
     const on = fermenterEffectState('phaser', values).on;

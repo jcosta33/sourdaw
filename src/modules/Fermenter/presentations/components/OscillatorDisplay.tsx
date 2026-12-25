@@ -11,15 +11,13 @@ import { oscillatorEngine } from '../../models/FermenterEngineSelector';
 import { getEditedLayerIndex } from '../../models/FermenterLayerCount';
 import { playsRealOutput } from '../../models/FermenterOscillatorShape';
 import { ENGINE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
-import { effectiveUnisonVoices } from '../../models/FermenterUnisonVoices';
 import { waveLinesPatch } from '../../models/FermenterWaveLines';
 import { useElementVisible } from '../hooks/useElementVisible';
 import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
 import { useOscillatorPicture } from '../hooks/useOscillatorPicture';
 
-import { engineHasOwnControls } from './engineHasOwnControls';
-import { formatCents } from './knobValueText';
 import { oscillatorPictureName } from './oscillatorPictureName';
+import { oscillatorVoicesText } from './oscillatorVoicesText';
 import { WaveKeys } from './WaveKeys';
 
 type OscillatorDisplayProps = {
@@ -27,16 +25,6 @@ type OscillatorDisplayProps = {
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
 };
-
-/** How many unison voices play and how far apart, or nothing where a note has one. */
-function voicesText(patch: FermenterPatch): string | null {
-    if (engineHasOwnControls(patch.oscEngine)) {
-        return null;
-    }
-    const voices = effectiveUnisonVoices(patch.unisonVoices);
-    // "1 voice" would read as the number of notes sounding, which the tab row counts.
-    return voices === 1 ? null : `${voices} voices, ${formatCents(patch.unisonDetune)}`;
-}
 
 export const OscillatorDisplay = ({ deviceId, patch, onParam }: OscillatorDisplayProps): ReactElement => {
     const wellRef = useRef<HTMLDivElement>(null);
@@ -56,7 +44,7 @@ export const OscillatorDisplay = ({ deviceId, patch, onParam }: OscillatorDispla
         available,
     });
 
-    const voices = voicesText(patch);
+    const voices = oscillatorVoicesText(patch);
 
     return (
         <div

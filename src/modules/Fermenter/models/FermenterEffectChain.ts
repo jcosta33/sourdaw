@@ -30,6 +30,9 @@ export const FERMENTER_EFFECT_NAMES: Readonly<Record<FermenterEffect, string>> =
     output: 'Output',
 };
 
+/** Indexed by `reverbType`. */
+export const FERMENTER_REVERB_TYPE_NAMES = ['Plate', 'FDN'];
+
 export type FermenterEffectValues = Pick<
     FermenterPatch,
     | 'voiceDrive'

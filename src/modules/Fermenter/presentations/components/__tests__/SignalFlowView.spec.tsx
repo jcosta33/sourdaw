@@ -53,12 +53,12 @@ describe('SignalFlowView', () => {
 
         it('shows the Warp stage as "Off" when warpMode/amount are inactive', () => {
             renderFlow({ warpMode: 0, warpAmount: 0 });
-            expect(stagePrinting('Warp', 'Off')).toHaveAccessibleName('Warp, Off, open');
+            expect(stagePrinting('Warp', 'Off')).toHaveAccessibleName('Warp, Off, 0%, open');
         });
 
         it('shows the Warp stage with its mode name when active', () => {
             renderFlow({ warpMode: 2, warpAmount: 0.5 });
-            expect(stagePrinting('Warp', 'Quantize')).toHaveAccessibleName('Warp, Quantize, open');
+            expect(stagePrinting('Warp', 'Quantize')).toHaveAccessibleName('Warp, Quantize, 50%, open');
         });
 
         it.each([
@@ -66,23 +66,25 @@ describe('SignalFlowView', () => {
             [1, 'Moog'],
         ])('shows the Filter stage with the name of model %i', (filterModel, name) => {
             renderFlow({ filterModel });
-            expect(stagePrinting('Filter', name)).toHaveAccessibleName(`Filter, ${name}, open`);
+            expect(stagePrinting('Filter', name)).toHaveAccessibleName(`Filter, ${name}, 5.0 kHz, resonance 1.0, open`);
         });
 
         it.each([
-            [0, 'Off'],
-            [0.5, 'On'],
-        ])('shows Voice at drive %f as %s', (voiceDrive, state) => {
+            [0, 'Off', 'Drive 0.0'],
+            [0.5, 'On', 'Drive 0.5'],
+        ])('shows Voice at drive %f as %s', (voiceDrive, state, detail) => {
             renderFlow({ voiceDrive });
-            expect(stagePrinting('Voice', state)).toHaveAccessibleName(`Voice, ${state}, open`);
+            expect(stagePrinting('Voice', state)).toHaveAccessibleName(`Voice, ${state}, ${detail}, open`);
         });
 
         it.each([
             [0, 'Off'],
             [0.25, '25%'],
         ])('shows Distortion at mix %f as %s', (distMix, state) => {
-            renderFlow({ distMix });
-            expect(stagePrinting('Distortion', state)).toHaveAccessibleName(`Distortion, ${state}, open`);
+            renderFlow({ distMix, distDrive: 3, distTone: 0.5 });
+            expect(stagePrinting('Distortion', state)).toHaveAccessibleName(
+                `Distortion, ${state}, Drive 3.0, tone 50%, open`
+            );
         });
 
         it.each([
@@ -90,12 +92,15 @@ describe('SignalFlowView', () => {
             [0.5, '50%'],
         ])('shows Compressor at mix %f as %s', (compMix, state) => {
             renderFlow({ compMix, compRatio: 7 });
-            expect(stagePrinting('Compressor', state)).toHaveAccessibleName(`Compressor, ${state}, open`);
+            expect(stagePrinting('Compressor', state)).toHaveAccessibleName(`Compressor, ${state}, 7:1, -20 dB, open`);
         });
 
-        it.each([0, 1])('names the reverb stage Reverb for algorithm %i', (reverbType) => {
+        it.each([
+            [0, 'Plate'],
+            [1, 'FDN'],
+        ])('names the reverb stage Reverb for algorithm %i and says %s', (reverbType, algorithm) => {
             renderFlow({ reverbType, reverbMix: 0.3 });
-            expect(stagePrinting('Reverb', '30%')).toHaveAccessibleName('Reverb, 30%, open');
+            expect(stagePrinting('Reverb', '30%')).toHaveAccessibleName(`Reverb, 30%, ${algorithm}, decay 50%, open`);
         });
 
         it.each([
@@ -103,15 +108,15 @@ describe('SignalFlowView', () => {
             [0.2, '20%'],
         ])('shows Reverb at mix %f as %s', (reverbMix, state) => {
             renderFlow({ reverbMix });
-            expect(stagePrinting('Reverb', state)).toHaveAccessibleName(`Reverb, ${state}, open`);
+            expect(stagePrinting('Reverb', state)).toHaveAccessibleName(`Reverb, ${state}, Plate, decay 50%, open`);
         });
 
         it.each([
-            [0, 'Off'],
-            [3, 'On'],
-        ])('shows EQ with a high gain of %i dB as %s', (eqHighGain, state) => {
+            [0, 'Off', '0.0, 0.0, 0.0 dB'],
+            [3, 'On', '0.0, 0.0, +3.0 dB'],
+        ])('shows EQ with a high gain of %i dB as %s', (eqHighGain, state, detail) => {
             renderFlow({ eqLowGain: 0, eqMidGain: 0, eqHighGain });
-            expect(stagePrinting('EQ', state)).toHaveAccessibleName(`EQ, ${state}, open`);
+            expect(stagePrinting('EQ', state)).toHaveAccessibleName(`EQ, ${state}, ${detail}, open`);
         });
 
         it.each([
@@ -119,32 +124,51 @@ describe('SignalFlowView', () => {
             [0.5, '50%'],
         ])('shows Delay at mix %f as %s', (delayMix, state) => {
             renderFlow({ delayMix, delayTime: 420 });
-            expect(stagePrinting('Delay', state)).toHaveAccessibleName(`Delay, ${state}, open`);
+            expect(stagePrinting('Delay', state)).toHaveAccessibleName(`Delay, ${state}, 420 ms, feedback 35%, open`);
         });
 
         it('shows Chorus and Phaser mix percentages when active, else Off', () => {
             const { rerender } = renderFlow({ chorusMix: 0, phaserMix: 0 });
-            expect(stagePrinting('Chorus', 'Off')).toHaveAccessibleName('Chorus, Off, open');
-            expect(stagePrinting('Phaser', 'Off')).toHaveAccessibleName('Phaser, Off, open');
+            expect(stagePrinting('Chorus', 'Off')).toHaveAccessibleName('Chorus, Off, 1.2 Hz, depth 40%, open');
+            expect(stagePrinting('Phaser', 'Off')).toHaveAccessibleName('Phaser, Off, 0.5 Hz, depth 50%, open');
 
             rerender(<SignalFlowView patch={patch({ chorusMix: 0.4, phaserMix: 0.6 })} onOpen={vi.fn()} />);
-            expect(stagePrinting('Chorus', '40%')).toHaveAccessibleName('Chorus, 40%, open');
-            expect(stagePrinting('Phaser', '60%')).toHaveAccessibleName('Phaser, 60%, open');
+            expect(stagePrinting('Chorus', '40%')).toHaveAccessibleName('Chorus, 40%, 1.2 Hz, depth 40%, open');
+            expect(stagePrinting('Phaser', '60%')).toHaveAccessibleName('Phaser, 60%, 0.5 Hz, depth 50%, open');
         });
 
-        it('shows Output as the master gain percentage', () => {
+        it('shows Output as the master gain percentage, and its width under it', () => {
             renderFlow({ stereoWidth: 1.5, masterGain: 0.8 });
-            expect(stagePrinting('Output', '80%')).toHaveAccessibleName('Output, 80%, open');
+            expect(stagePrinting('Output', '80%')).toHaveAccessibleName('Output, 80%, Width 150%, open');
         });
 
         it.each([
-            ['a mix at the engine threshold', { distMix: 0.001 }, 'Distortion', 'Off'],
-            ['an EQ band at the engine threshold', { eqLowGain: -0.1, eqMidGain: 0, eqHighGain: 0 }, 'EQ', 'Off'],
-            ['a voice drive at the engine threshold', { voiceDrive: 0.001 }, 'Voice', 'Off'],
-            ['a warp amount at the engine threshold', { warpMode: 1, warpAmount: 0.001 }, 'Warp', 'Off'],
-        ])('leaves %s off, as the engine does', (_case, overrides, name, state) => {
+            ['a mix at the engine threshold', { distMix: 0.001 }, 'Distortion', 'Off', 'Drive 0.0, tone 50%'],
+            [
+                'an EQ band at the engine threshold',
+                { eqLowGain: -0.1, eqMidGain: 0, eqHighGain: 0 },
+                'EQ',
+                'Off',
+                '\u22120.1, 0.0, 0.0 dB',
+            ],
+            ['a voice drive at the engine threshold', { voiceDrive: 0.001 }, 'Voice', 'Off', 'Drive 0.0'],
+            ['a warp amount at the engine threshold', { warpMode: 1, warpAmount: 0.001 }, 'Warp', 'Off', '0%'],
+        ])('leaves %s off, as the engine does', (_case, overrides, name, state, detail) => {
             renderFlow(overrides);
-            expect(stagePrinting(name, state)).toHaveAccessibleName(`${name}, ${state}, open`);
+            expect(stagePrinting(name, state)).toHaveAccessibleName(`${name}, ${state}, ${detail}, open`);
+        });
+
+        it('prints each stage’s settings as words under its name', () => {
+            renderFlow({ unisonVoices: 6, unisonDetune: 40, delayTime: 1500, filterCutoff: 800 });
+
+            expect(within(stage('Oscillator')).getByText('6 voices, 40 ct')).toBeInTheDocument();
+            expect(within(stage('Filter')).getByText('800 Hz, resonance 1.0')).toBeInTheDocument();
+            expect(within(stage('Delay')).getByText('1.50 s, feedback 35%')).toBeInTheDocument();
+        });
+
+        it('says nothing under an oscillator with one voice', () => {
+            renderFlow({ unisonVoices: 1 });
+            expect(stage('Oscillator')).toHaveAccessibleName('Oscillator, Wavetable, open');
         });
     });
 
@@ -228,50 +252,39 @@ describe('SignalFlowView', () => {
     });
 
     describe('what a stage opens', () => {
-        function opened(name: string): unknown[][] {
+        it.each([
+            ['Oscillator', { section: 'osc' }],
+            ['Warp', { section: 'osc' }],
+            ['Filter', { section: 'filter' }],
+            ['Voice', { section: 'fx', effect: 'voice' }],
+            ['Distortion', { section: 'fx', effect: 'distortion' }],
+            ['Compressor', { section: 'fx', effect: 'compressor' }],
+            ['Reverb', { section: 'fx', effect: 'reverb' }],
+            ['Delay', { section: 'fx', effect: 'delay' }],
+            ['Chorus', { section: 'fx', effect: 'chorus' }],
+            ['Phaser', { section: 'fx', effect: 'phaser' }],
+            ['EQ', { section: 'fx', effect: 'eq' }],
+            ['Output', { section: 'fx', effect: 'output' }],
+        ])('opens the place of the %s stage from its whole cell, one native button', (name, destination) => {
             const onOpen = vi.fn();
             renderFlow({}, onOpen);
-            fireEvent.click(stage(name));
-            return onOpen.mock.calls;
-        }
+            const button = stage(name);
+            // A native button that can take focus is what Enter and Space press.
+            expect(button.tagName).toBe('BUTTON');
+            expect(button).toHaveAttribute('type', 'button');
+            expect(button).not.toHaveAttribute('tabindex');
 
-        it('maps the oscillator stage to the "osc" section', () => {
-            expect(opened('Oscillator')).toEqual([[{ section: 'osc' }]]);
+            fireEvent.click(button);
+
+            expect(onOpen.mock.calls).toEqual([[destination]]);
         });
 
-        it('maps the Warp stage to the "osc" section (shares the oscillator section)', () => {
-            expect(opened('Warp')).toEqual([[{ section: 'osc' }]]);
-        });
-
-        it('maps the Filter stage to the "filter" section', () => {
-            expect(opened('Filter')).toEqual([[{ section: 'filter' }]]);
-        });
-
-        it.each([
-            ['Voice', 'voice'],
-            ['Distortion', 'distortion'],
-            ['Compressor', 'compressor'],
-            ['Reverb', 'reverb'],
-            ['EQ', 'eq'],
-        ])('maps the %s stage to the "fx" section with that effect', (name, effect) => {
-            expect(opened(name)).toEqual([[{ section: 'fx', effect }]]);
-        });
-
-        it('opens nothing from a layer’s name or a line', () => {
+        it('opens nothing from a layer’s name or a line of the way', () => {
             const onOpen = vi.fn();
             const { container } = renderFlow({ numLayers: 2 }, onOpen);
             fireEvent.click(screen.getByText('Layer 2'));
-            fireEvent.click(container.querySelector('[data-flow-line]')!);
+            fireEvent.click(container.querySelector('[data-flow-way]')!);
             expect(onOpen).not.toHaveBeenCalled();
-        });
-
-        it.each([
-            ['Delay', 'delay'],
-            ['Chorus', 'chorus'],
-            ['Phaser', 'phaser'],
-            ['Output', 'output'],
-        ])('maps the %s stage on a later row to "fx" with that effect', (name, effect) => {
-            expect(opened(name)).toEqual([[{ section: 'fx', effect }]]);
         });
     });
 
@@ -279,22 +292,50 @@ describe('SignalFlowView', () => {
         it('tells a stage that is off from one that is on by its token colour, with no fade', () => {
             renderFlow({ distMix: 0, delayMix: 0.5 });
 
-            expect(stage('Distortion')).toHaveClass('text-text-tertiary');
+            expect(stage('Distortion')).toHaveClass('text-screen-label');
             expect(stage('Delay')).toHaveClass('text-text-primary');
             for (const button of screen.getAllByRole('button')) {
                 expect(Array.from(button.classList).filter((name) => name.startsWith('opacity-'))).toEqual([]);
             }
         });
 
-        it('leads into every stage with one hidden line that forced colours keep', () => {
-            const { container } = renderFlow();
-            const lines = container.querySelectorAll('[data-flow-line]');
+        it('draws the way as hidden lines that stand only where the grid has four columns', () => {
+            const { container } = renderFlow({ numLayers: 2 });
+            const lines = container.querySelectorAll('[data-flow-way]');
 
-            expect(lines).toHaveLength(screen.getAllByRole('button').length);
+            // Three across the gaps of each of the three rows, two for each of the two turns back, the other
+            // layer's line, and the two lengths of the line that adds the layers up.
+            expect(lines).toHaveLength(9 + 6 + 1 + 2);
             for (const line of lines) {
                 expect(line).toHaveAttribute('aria-hidden', 'true');
-                expect(line).toHaveClass('h-px', 'bg-control-rail-edge', 'forced-colors:bg-[CanvasText]');
-                expect(line.nextElementSibling?.tagName).toBe('BUTTON');
+                expect(line).toHaveClass('pointer-events-none', 'hidden', '@min-[28.5rem]/flow:block');
+                expect(line).toBeEmptyDOMElement();
+            }
+        });
+
+        it('lays the stages out in one, two or four columns by the width of the screen', () => {
+            renderFlow();
+
+            for (const name of ['Layer 1 stages', 'Shared effects']) {
+                expect(screen.getByRole('list', { name })).toHaveClass(
+                    'grid',
+                    'grid-cols-1',
+                    '@min-[14.75rem]/flow:grid-cols-2',
+                    '@min-[28.5rem]/flow:grid-cols-4'
+                );
+            }
+        });
+
+        it('gives up a picture, not the words or the key, in a row too low for it', () => {
+            const { container } = renderFlow();
+
+            for (const button of screen.getAllByRole('button')) {
+                expect(button).toHaveClass('min-h-10');
+            }
+            for (const canvas of container.querySelectorAll('canvas')) {
+                expect(canvas).toHaveAttribute('aria-hidden', 'true');
+                expect(canvas).toHaveClass('[@container_(height<29px)]:hidden');
+                expect(canvas.parentElement).toHaveClass('[container-type:size]');
             }
         });
 
@@ -306,6 +347,19 @@ describe('SignalFlowView', () => {
             }
         });
 
+        it('rings a focused stage with one solid line inside it', () => {
+            renderFlow();
+
+            for (const button of screen.getAllByRole('button')) {
+                expect(button).toHaveClass(
+                    'focus-visible:outline-1',
+                    'focus-visible:-outline-offset-1',
+                    'focus-visible:outline-ring',
+                    'focus-visible:outline-solid'
+                );
+            }
+        });
+
         it('keeps every layer’s line when four layers play', () => {
             renderFlow({ numLayers: 4, activeLayer: 3 });
 
@@ -314,10 +368,9 @@ describe('SignalFlowView', () => {
             expect(within(layerLines()[3]!).getAllByRole('button')).toHaveLength(4);
         });
 
-        it('takes its colours from the theme’s classes, with nothing painted by script', () => {
+        it('takes its own colours from the theme’s classes, with no inline style', () => {
             const { container } = renderFlow();
 
-            expect(container.querySelector('canvas')).toBeNull();
             expect(container.querySelector('[style]')).toBeNull();
         });
 

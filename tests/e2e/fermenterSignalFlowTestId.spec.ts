@@ -7,7 +7,9 @@ type Page = import('@playwright/test').Page;
 type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 
 const THEMES = ['dark', 'light'] as const;
+const LAYER_STAGES = ['Oscillator', 'Warp', 'Filter', 'Voice'] as const;
 const EFFECTS = ['Distortion', 'Compressor', 'Reverb', 'Delay', 'Chorus', 'Phaser', 'EQ', 'Output'] as const;
+const STAGES = [...LAYER_STAGES, ...EFFECTS] as const;
 
 function fermenter(page: Page): Locator {
     return page.getByRole('dialog', { name: 'Fermenter', exact: true });
@@ -68,9 +70,9 @@ async function openSignalFlow(page: Page, theme: (typeof THEMES)[number] = 'dark
     await expect(page.locator('html')).toHaveCSS('color-scheme', theme);
 }
 
-/** Stage words and layer names that are cut off or reach past the tab, and lists that scroll. */
+/** Stage words and layer names that are cut off or reach past the tab. */
 async function cutText(page: Page): Promise<string[]> {
-    const texts = flow(page).locator('button > span, li > span:not([aria-hidden]), p, ol');
+    const texts = flow(page).locator('button > span, li > span:not([aria-hidden]), p');
     await expect(texts.first()).toBeVisible();
     return texts.evaluateAll((elements) =>
         elements.flatMap((element) => {
@@ -80,39 +82,12 @@ async function cutText(page: Page): Promise<string[]> {
             }
             const outer = panel.getBoundingClientRect();
             const inner = element.getBoundingClientRect();
-            const isList = element.tagName === 'OL';
-            // A list reaches its line's width to the left of the box that clips it, by design.
-            const inside = (isList || inner.left >= outer.left - 0.5) && inner.right <= outer.right + 0.5;
+            const inside = inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
             // A span that is not a box of its own reports no width to overflow.
-            const whole = isList || element.clientWidth === 0 || element.scrollWidth <= element.clientWidth;
+            const whole = element.clientWidth === 0 || element.scrollWidth <= element.clientWidth;
             return inside && whole ? [] : [element.textContent ?? ''];
         })
     );
-}
-
-/** Each stage's line, and whether it shows: a line at a row's start lies outside the box that clips it. */
-async function lines(page: Page): Promise<{ stage: string; startsRow: boolean; shows: boolean }[]> {
-    return flow(page)
-        .getByRole('list', { name: 'Shared effects', exact: true })
-        .evaluate((list) => {
-            const clip = list.parentElement!.getBoundingClientRect();
-            const items = Array.from(list.children);
-            return items.map((item, index) => {
-                const line = item.querySelector('[data-flow-line]')!.getBoundingClientRect();
-                const previous = items[index - 1];
-                return {
-                    stage: item.querySelector('button')!.getAttribute('aria-label')!,
-                    startsRow: !previous || previous.getBoundingClientRect().top !== item.getBoundingClientRect().top,
-                    shows: line.right > clip.left && line.width > 0,
-                };
-            });
-        });
-}
-
-async function expectNoLineAtARowStart(page: Page): Promise<void> {
-    for (const line of await lines(page)) {
-        expect(line.shows, line.stage).toBe(!line.startsRow);
-    }
 }
 
 /** Presses Tab until the named stage has the focus. */
@@ -131,60 +106,65 @@ test.describe('Fermenter Signal Flow tab', () => {
         test.setTimeout(120000);
     });
 
-    test('puts all eight effects in one row under the layer at 1200 by 656', async ({ page }) => {
+    test('lays the stages out in four columns and three equal rows at 1200 by 656', async ({ page }) => {
         await openSignalFlow(page);
         await openAt(page, 1200, 656);
-        const origin = await box(fermenter(page));
-        const layer = await box(flow(page).getByText('Layer 1', { exact: true }));
         const oscillator = await box(stage(page, 'Oscillator'));
         const distortion = await box(stage(page, 'Distortion'));
+        const chorus = await box(stage(page, 'Chorus'));
 
-        expect(Math.abs(layer.left - origin.left - 16)).toBeLessThanOrEqual(1);
-        expect(oscillator.height).toBe(36);
-        expect(oscillator.width).toBe(72);
-        // 18px under the layer, on its left edge.
-        expect(distortion.top - oscillator.bottom).toBe(18);
-        expect(distortion.left).toBe(layer.left);
-        for (const effect of EFFECTS) {
-            const effectBox = await box(stage(page, effect));
-            expect(effectBox.top, effect).toBe(distortion.top);
-            expect(effectBox.right - origin.left, effect).toBeLessThanOrEqual(784);
+        expect(distortion.left).toBe(oscillator.left);
+        expect(chorus.left).toBe(oscillator.left);
+        expect(Math.abs(distortion.height - oscillator.height)).toBeLessThanOrEqual(1);
+        expect(Math.abs(chorus.height - oscillator.height)).toBeLessThanOrEqual(1);
+        expect(Math.abs(distortion.top - oscillator.bottom - 18)).toBeLessThanOrEqual(1);
+        for (const [index, name] of STAGES.entries()) {
+            const first = await box(stage(page, STAGES[index - (index % 4)]!));
+            expect((await box(stage(page, name))).top, name).toBe(first.top);
+            await expect(stage(page, name)).toBeInViewport({ ratio: 1 });
         }
+        await expect(flow(page).locator('[data-flow-way]').first()).toBeVisible();
         expect(await cutText(page)).toEqual([]);
-        await expectNoLineAtARowStart(page);
     });
 
-    test('wraps both rows and cuts nothing at 320 wide', async ({ page }) => {
+    test('takes two columns at 320 wide, with no way drawn and nothing cut', async ({ page }) => {
         await openSignalFlow(page);
         await openAt(page, 320, 656);
         const origin = await box(fermenter(page));
-        const layer = await box(flow(page).getByText('Layer 1', { exact: true }));
         const oscillator = await box(stage(page, 'Oscillator'));
-        const distortion = await box(stage(page, 'Distortion'));
 
-        // Under the layer's name, and the effects under the layer, on one left edge.
-        expect(oscillator.top).toBeGreaterThanOrEqual(layer.bottom);
-        expect(oscillator.left).toBe(layer.left);
-        expect(distortion.left).toBe(layer.left);
-        expect(distortion.top - (await box(stage(page, 'Voice'))).bottom).toBe(18);
-        expect((await box(stage(page, 'Output'))).top).toBeGreaterThan(distortion.top);
-        for (const effect of EFFECTS) {
-            expect((await box(stage(page, effect))).right, effect).toBeLessThanOrEqual(origin.right);
+        expect((await box(stage(page, 'Warp'))).top).toBe(oscillator.top);
+        expect((await box(stage(page, 'Filter'))).left).toBe(oscillator.left);
+        for (const name of STAGES) {
+            expect((await box(stage(page, name))).right, name).toBeLessThanOrEqual(origin.right);
+        }
+        for (const line of await flow(page).locator('[data-flow-way]').all()) {
+            await expect(line).toBeHidden();
         }
         expect(await cutText(page)).toEqual([]);
-        await expectNoLineAtARowStart(page);
         const body = fermenter(page).getByRole('region', { name: 'Fermenter editor controls', exact: true });
         expect(await body.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     });
 
+    test('brings every stage into view by scrolling at 320 by 160', async ({ page }) => {
+        await openSignalFlow(page);
+        await openAt(page, 320, 160);
+
+        for (const name of STAGES) {
+            await stage(page, name).scrollIntoViewIfNeeded();
+            await expect(stage(page, name)).toBeInViewport({ ratio: 1 });
+            expect((await box(stage(page, name))).height, name).toBeGreaterThanOrEqual(40);
+        }
+    });
+
     for (const theme of THEMES) {
-        test(`shows every stage in the ${theme} theme`, async ({ page }) => {
+        test(`draws the pictures on the screen in the ${theme} theme`, async ({ page }) => {
             await openSignalFlow(page, theme);
             await openAt(page, 1200, 656);
 
-            for (const name of ['Oscillator', 'Warp', 'Filter', 'Voice', ...EFFECTS]) {
-                await expect(stage(page, name)).toBeInViewport({ ratio: 1 });
-                await expect(stage(page, name)).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+            await expect(flow(page)).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+            for (const name of ['Oscillator', 'Filter', 'Delay', 'EQ']) {
+                await expect(stage(page, name).locator('canvas')).toBeVisible();
             }
         });
     }
@@ -217,18 +197,18 @@ test.describe('Fermenter Signal Flow tab', () => {
         });
     }
 
-    test('keeps the lines, each stage’s edge and the focus outline under forced colours', async ({ page }) => {
+    test('keeps the way, each stage’s edge and the focus outline under forced colours', async ({ page }) => {
         await openSignalFlow(page);
         await page.emulateMedia({ forcedColors: 'active' });
         await openAt(page, 1200, 656);
-        const line = flow(page).locator('[data-flow-line]').nth(1);
+        const line = flow(page).locator('[data-flow-way]').first();
 
         const colours = await line.evaluate((element) => [
             getComputedStyle(element).backgroundColor,
             getComputedStyle(element.closest('[role="tabpanel"]')!).color,
         ]);
         expect(colours[0]).toBe(colours[1]);
-        for (const name of ['Oscillator', 'Warp', 'Filter', 'Voice', ...EFFECTS]) {
+        for (const name of STAGES) {
             await expect(stage(page, name)).toHaveCSS('border-top-style', 'solid');
             await expect(stage(page, name)).toHaveCSS('border-top-width', '1px');
         }
@@ -236,6 +216,6 @@ test.describe('Fermenter Signal Flow tab', () => {
         await fermenter(page).getByRole('tab', { name: 'Signal Flow', exact: true }).focus();
         await tabTo(page, 'Oscillator');
         await expect(stage(page, 'Oscillator')).toHaveCSS('outline-style', 'solid');
-        await expect(stage(page, 'Oscillator')).toHaveCSS('outline-offset', '-2px');
+        await expect(stage(page, 'Oscillator')).toHaveCSS('outline-offset', '-1px');
     });
 });

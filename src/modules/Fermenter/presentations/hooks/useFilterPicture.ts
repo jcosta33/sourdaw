@@ -42,7 +42,7 @@ function readColors(): Pick<FilterPicture, 'stroke' | 'grid' | 'fill'> {
 }
 
 /** The curve's levels, one for each pixel column, and the level at the cutoff. */
-function curveOf(setting: FermenterFilterSetting, width: number): Pick<FilterPicture, 'levels' | 'dot'> {
+export function curveOf(setting: FermenterFilterSetting, width: number): Pick<FilterPicture, 'levels' | 'dot'> {
     const columns = Array.from({ length: width + 1 }, (_, column) => filterAxisFrequency(column / width));
     const curve = fermenterFilterResponse(setting, columns);
     const atCutoff = fermenterFilterResponse(setting, [setting.filterCutoff]);

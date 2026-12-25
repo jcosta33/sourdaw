@@ -37,6 +37,8 @@ export type EffectFrame = {
     reference: string;
     grid: string;
     headerFoot?: number;
+    /** The bands kept clear above and below a picture that has no words. */
+    margins?: { top: number; foot: number };
 };
 
 export type EffectPictureContext = Pick<
@@ -166,8 +168,10 @@ export function drawEffectPicture(
     shapes: EffectPictureShapes,
     frame: EffectFrame
 ): void {
-    const { width, height, pixelRatio } = frame;
-    const plot = effectPlot(height, frame.headerFoot ?? 0);
+    const { width, height, pixelRatio, margins } = frame;
+    const plot = margins
+        ? { top: margins.top, bottom: height - margins.foot }
+        : effectPlot(height, frame.headerFoot ?? 0);
     const surface = { width, plot };
 
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);

@@ -400,7 +400,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
     // The tabs with a picture fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight = ['osc', 'filter', 'env', 'mod', 'scene', 'fx'].includes(section) && !presetsOpen;
+    const tabFillsHeight = ['osc', 'filter', 'env', 'mod', 'scene', 'flow', 'fx'].includes(section) && !presetsOpen;
     const ownerKey = `${deviceId}:${patchOwner}`;
 
     function closePresets(): void {

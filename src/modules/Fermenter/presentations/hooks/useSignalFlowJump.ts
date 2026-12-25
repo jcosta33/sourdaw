@@ -7,7 +7,7 @@ import { useLayoutEffect, useState } from 'react';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 
 import { type FermenterEffect } from '../../models/FermenterEffectChain';
-import { type SignalFlowDestination } from '../components/SignalFlowView';
+import { type SignalFlowDestination } from '../components/signalFlowStages';
 
 /** An effect opened from the flow, for the device and patch it was opened on. */
 type OpenedEffect = { owner: string; effect: FermenterEffect };

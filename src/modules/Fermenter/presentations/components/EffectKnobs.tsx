@@ -8,7 +8,11 @@ import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 
-import { type FermenterEffect, type FermenterEffectValues } from '../../models/FermenterEffectChain';
+import {
+    FERMENTER_REVERB_TYPE_NAMES,
+    type FermenterEffect,
+    type FermenterEffectValues,
+} from '../../models/FermenterEffectChain';
 import { FERMENTER_EQ_BANDS, type FermenterEqBand } from '../../models/FermenterEqResponse';
 
 import { fermenterParamDef, fermenterParamDefault } from './fermenterParamDefault';
@@ -218,8 +222,6 @@ const CompressorKnobs = (props: KnobGroupProps): ReactElement => (
     </KnobRow>
 );
 
-const REVERB_TYPE_NAMES = ['Plate', 'FDN'];
-
 const ReverbControls = (props: KnobGroupProps): ReactElement => (
     <div className="flex min-w-0 flex-wrap items-center gap-x-[18px] gap-y-3.5">
         <KnobRow label="Reverb controls">
@@ -246,7 +248,7 @@ const ReverbControls = (props: KnobGroupProps): ReactElement => (
         </KnobRow>
         <div className="w-[140px]">
             <DawKeySlot size="panel" role="group" aria-label="Reverb type">
-                {REVERB_TYPE_NAMES.map((name, index) => (
+                {FERMENTER_REVERB_TYPE_NAMES.map((name, index) => (
                     <Button
                         key={name}
                         type="button"
