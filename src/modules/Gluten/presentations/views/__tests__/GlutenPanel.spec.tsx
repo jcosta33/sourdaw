@@ -148,7 +148,7 @@ describe('GlutenPanel', () => {
         expect(column).toHaveClass(
             'grid',
             'grid-cols-1',
-            '@[34.5rem]:grid-cols-[minmax(0,362px)_minmax(max-content,1fr)]',
+            '@[34.5rem]:grid-cols-[minmax(0,448px)_minmax(max-content,1fr)]',
             '@[34.5rem]:max-w-none',
             '@[46rem]:grid-cols-1',
             '@[46rem]:w-[362px]'
@@ -167,6 +167,25 @@ describe('GlutenPanel', () => {
                 .getAllByRole('slider')
                 .map((knob) => knobs?.contains(knob))
         ).toEqual([true, true, true]);
+    });
+
+    it.each([
+        ['under 34.5rem', ['w-full', 'max-w-[448px]', 'grid-cols-1']],
+        [
+            'from 34.5rem to 46rem',
+            [
+                '@[34.5rem]:max-w-none',
+                '@[34.5rem]:grid-cols-[minmax(0,448px)_minmax(max-content,1fr)]',
+                '@[34.5rem]:gap-0',
+            ],
+        ],
+        ['from 46rem', ['@[46rem]:w-[362px]', '@[46rem]:max-w-[362px]', '@[46rem]:grid-cols-1', '@[46rem]:gap-[33px]']],
+    ])('sizes the square screen for a panel %s', (_range, classes) => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const column = screen.getByRole('region', { name: 'Curve' });
+
+        expect(column).toHaveClass(...classes);
+        expect(column.firstElementChild).toHaveClass('aspect-square', 'w-full');
     });
 
     it('reads the knee as a width without a sign, and the threshold as a level', () => {
