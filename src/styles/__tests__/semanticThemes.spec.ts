@@ -444,11 +444,11 @@ describe('semantic light theme', () => {
         return match[2] === undefined ? foreground : composite(foreground, background, Number(match[2]) / 100);
     };
 
-    it('keeps the shared default search placeholder opaque and readable on its inset surface', () => {
+    it('keeps the shared default search placeholder opaque and readable on its recess floor', () => {
         const placeholderClass = renderedPlaceholderClass();
         expect(placeholderClass).toBe('placeholder:text-text-tertiary');
 
-        const background = readLightColor('--color-bg-panelInset');
+        const background = readLightColor('--color-recess-floor');
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
     });
 
