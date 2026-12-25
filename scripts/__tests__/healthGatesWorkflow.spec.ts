@@ -672,7 +672,8 @@ function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const indexes = setupOrder.map((name) =>
         steps.findIndex((step: unknown) => asRecord(step, 'scope step').name === name)
     );
-    if (indexes[1] !== indexes[0] + 1) {
+    const [checkoutIndex, fetchHistoryIndex] = indexes;
+    if (checkoutIndex === undefined || fetchHistoryIndex === undefined || fetchHistoryIndex !== checkoutIndex + 1) {
         throw new Error('required scope must fetch planning history immediately after Checkout');
     }
     let previous = -1;

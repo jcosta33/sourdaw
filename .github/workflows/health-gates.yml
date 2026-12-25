@@ -68,6 +68,26 @@ jobs:
               sleep 5
             done
           }
+          fetch_unshallow_with_retry() {
+            local attempt
+            local -a fetch_args
+            local is_shallow
+            for attempt in 1 2; do
+              is_shallow=$(git rev-parse --is-shallow-repository)
+              fetch_args=(--no-tags --no-recurse-submodules)
+              if [ "$is_shallow" = true ]; then
+                fetch_args+=(--unshallow)
+              fi
+              fetch_args+=("$@")
+              if git -c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 2 ]; then
+                return 1
+              fi
+              sleep 5
+            done
+          }
           checkout=$(git rev-parse HEAD)
           if [ "$checkout" != "$HEAD_SHA" ]; then
             read -r -a parents <<< "$(git rev-list --parents -n 1 "$checkout")"
@@ -88,7 +108,7 @@ jobs:
                 fetch_with_retry --deepen="$deepen" origin "$first_parent"
               done
               if [ "$(git rev-parse --is-shallow-repository)" = true ] && ! has_base_ancestry; then
-                fetch_with_retry --filter=blob:none --unshallow origin "$first_parent" "$BASE_SHA"
+                fetch_unshallow_with_retry --filter=blob:none origin "$first_parent" "$BASE_SHA"
               fi
             fi
             git cat-file -e "$BASE_SHA^{commit}"
@@ -110,11 +130,7 @@ jobs:
                 fetch_with_retry --deepen="$deepen" origin "$BASE_SHA" "$HEAD_SHA"
               done
               if ! has_merge_base; then
-                if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-                  fetch_with_retry --unshallow origin "$BASE_SHA" "$HEAD_SHA"
-                else
-                  fetch_with_retry origin "$BASE_SHA" "$HEAD_SHA"
-                fi
+                fetch_unshallow_with_retry origin "$BASE_SHA" "$HEAD_SHA"
               fi
             fi
             git cat-file -e "$BASE_SHA^{commit}"

@@ -19,7 +19,7 @@ type RepoFixture = {
     checkout: string;
 };
 
-type ShimFailMode = 'none' | 'first' | 'all';
+type ShimFailMode = 'none' | 'first' | 'all' | 'unshallow-then-fail-first';
 
 type CommandShim = {
     env: Record<string, string>;
@@ -179,7 +179,7 @@ function createFixture(options: {
 
     git(remote, ['init', '--bare', '--initial-branch=main']);
     git(remote, ['config', 'uploadpack.allowfilter', 'true']);
-    git(remote, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+    git(remote, ['config', 'uploadpack.allowReachableSHA1InWant', 'true']);
 
     git(work, ['init', '--initial-branch=main']);
     git(work, ['config', 'user.name', 'Fixture']);
@@ -278,6 +278,18 @@ function createCommandShim(failMode: ShimFailMode): CommandShim {
             '    printf "fatal: simulated transient fetch failure\\n" >&2',
             '    exit 128',
             '  fi',
+            '  if [ "${SHIM_FAIL_FETCH:-none}" = "unshallow-then-fail-first" ]; then',
+            '    case "$*" in',
+            '      *--unshallow*)',
+            '        if [ ! -f "$FETCH_LOG.unshallow_failed" ]; then',
+            '          : > "$FETCH_LOG.unshallow_failed"',
+            '          "$REAL_GIT" "$@" || exit $?',
+            '          printf "fatal: simulated failure after unshallow\\n" >&2',
+            '          exit 128',
+            '        fi',
+            '        ;;',
+            '    esac',
+            '  fi',
             'fi',
             'exec "$REAL_GIT" "$@"',
             '',
@@ -342,16 +354,19 @@ function runPlanOffline(clone: string, base: string, head: string): ScopePlanRes
         encoding: 'utf8',
         env: {
             ...process.env,
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_NO_LAZY_FETCH: '1',
             BASE_SHA: base,
             HEAD_SHA: head,
             GITHUB_OUTPUT: githubOutput,
         },
     });
     const manifestPath = join(clone, 'pr-validation-scope.json');
-    const manifest =
-        result.status === 0 && existsSync(manifestPath)
-            ? asRecord(JSON.parse(readFileSync(manifestPath, 'utf8')), 'manifest')
-            : {};
+    let manifest: UnknownRecord = {};
+    if (result.status === 0 && existsSync(manifestPath)) {
+        manifest = asRecord(JSON.parse(readFileSync(manifestPath, 'utf8')), 'manifest');
+    }
     const output = readFileSync(githubOutput, 'utf8');
     rmSync(githubOutput, { force: true });
     return { status: result.status, stdout: result.stdout, stderr: result.stderr, output, manifest };
@@ -459,8 +474,16 @@ describe('health-gates Fetch planning history step', () => {
         const plan = runPlanOffline(clone, fixture.base, fixture.head);
         expect(plan.status, plan.stderr).toBe(0);
         expect(plan.manifest.profile).toBe('broad');
-        const reasons = plan.manifest.reasons as Array<{ path: string }>;
-        expect(reasons.map((entry) => entry.path)).toEqual(['src/newName.ts', 'src/oldName.ts']);
+        expect(Array.isArray(plan.manifest.reasons)).toBe(true);
+        const reasonPaths: string[] = [];
+        for (const entry of plan.manifest.reasons as unknown[]) {
+            const record = asRecord(entry, 'reason');
+            expect(typeof record.path).toBe('string');
+            if (typeof record.path === 'string') {
+                reasonPaths.push(record.path);
+            }
+        }
+        expect(reasonPaths).toEqual(['src/newName.ts', 'src/oldName.ts']);
         expect(plan.manifest.lint).toEqual({ mode: 'full' });
     });
 
@@ -511,7 +534,7 @@ describe('health-gates Fetch planning history step', () => {
         expect(shim.readFetchCalls()).toEqual([
             `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --deepen=64 origin ${fixture.firstParent}`,
             `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --deepen=256 origin ${fixture.firstParent}`,
-            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --filter=blob:none --unshallow origin ${fixture.firstParent} ${fixture.base}`,
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow --filter=blob:none origin ${fixture.firstParent} ${fixture.base}`,
         ]);
         expect(git(clone, ['rev-parse', '--is-shallow-repository'])).toBe('false');
         expect(git(clone, ['merge-base', fixture.base, fixture.firstParent])).toBe(fixture.base);
@@ -525,6 +548,121 @@ describe('health-gates Fetch planning history step', () => {
             checkout: fixture.checkout,
             files: ['src/helpers/helper.ts'],
         });
+    });
+
+    it('handles rename and package.json edits offline after filtered unshallow (>320 commits)', () => {
+        const fixture = createFixture({
+            mainAdvanceCount: 330,
+            prChanges: {
+                'package.json': createBasePackageJson({
+                    existing: 'echo ok',
+                    'retarget:plan': 'node scripts/retargetCapabilitySnapshot.ts',
+                }),
+            },
+            prRenames: [['src/oldName.ts', 'src/newName.ts']],
+        });
+        const shim = createCommandShim('none');
+        const clone = createDepthClone(fixture, 2);
+
+        const result = runFetchHistoryStep(clone, {
+            ...shim.env,
+            BASE_SHA: fixture.base,
+            HEAD_SHA: fixture.head,
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(git(clone, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+
+        const plan = runPlanOffline(clone, fixture.base, fixture.head);
+        expect(plan.status, plan.stderr).toBe(0);
+        expect(plan.manifest.profile).toBe('broad');
+        expect(Array.isArray(plan.manifest.reasons)).toBe(true);
+        const reasonPaths: string[] = [];
+        for (const entry of plan.manifest.reasons as unknown[]) {
+            const record = asRecord(entry, 'reason');
+            expect(typeof record.path).toBe('string');
+            if (typeof record.path === 'string') {
+                reasonPaths.push(record.path);
+            }
+        }
+        expect(reasonPaths).toEqual(['package.json', 'src/newName.ts', 'src/oldName.ts']);
+        expect(plan.manifest.lint).toEqual({ mode: 'full' });
+    });
+
+    it('recomputes shallow state on retry after Branch A filtered unshallow clears .git/shallow and fails', () => {
+        const fixture = createFixture({
+            mainAdvanceCount: 330,
+            prChanges: { 'src/helpers/helper.ts': 'export function value(): number {\n    return 2;\n}\n' },
+        });
+        const shim = createCommandShim('unshallow-then-fail-first');
+        const clone = createDepthClone(fixture, 2);
+
+        const result = runFetchHistoryStep(clone, {
+            ...shim.env,
+            BASE_SHA: fixture.base,
+            HEAD_SHA: fixture.head,
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(shim.readFetchCalls()).toEqual([
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --deepen=64 origin ${fixture.firstParent}`,
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --deepen=256 origin ${fixture.firstParent}`,
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow --filter=blob:none origin ${fixture.firstParent} ${fixture.base}`,
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --filter=blob:none origin ${fixture.firstParent} ${fixture.base}`,
+        ]);
+        expect(shim.readSleepCalls()).toEqual(['5']);
+        expect(git(clone, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+        const plan = runPlanOffline(clone, fixture.base, fixture.head);
+        expect(plan.status, plan.stderr).toBe(0);
+        expect(plan.manifest.lint).toEqual({
+            mode: 'files',
+            checkout: fixture.checkout,
+            files: ['src/helpers/helper.ts'],
+        });
+    });
+
+    it('handles non-merge checkout (checkout === HEAD_SHA) when main advances >320 commits and on partial-unshallow retry', () => {
+        const fixture = createFixture({
+            mainAdvanceCount: 330,
+            mergeMode: 'direct',
+            prChanges: { 'src/helpers/helper.ts': 'export function value(): number {\n    return 2;\n}\n' },
+        });
+        const expectedCalls = [
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --deepen=64 origin ${fixture.firstParent} ${fixture.head}`,
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --deepen=256 origin ${fixture.firstParent} ${fixture.head}`,
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.firstParent} ${fixture.head}`,
+        ];
+        const shim = createCommandShim('none');
+        const clone = createDepthClone(fixture, 2, `+${fixture.head}:refs/remotes/origin/pr-branch`);
+
+        const result = runFetchHistoryStep(clone, {
+            ...shim.env,
+            BASE_SHA: fixture.firstParent,
+            HEAD_SHA: fixture.head,
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(shim.readFetchCalls()).toEqual(expectedCalls);
+        expect(git(clone, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+        expect(git(clone, ['merge-base', fixture.firstParent, fixture.head])).toBe(fixture.base);
+        const plan = runPlanOffline(clone, fixture.firstParent, fixture.head);
+        expect(plan.status, plan.stderr).toBe(0);
+        expect(plan.manifest.profile).toBe('broad');
+        expect(plan.manifest.lint).toEqual({ mode: 'full' });
+
+        const retryShim = createCommandShim('unshallow-then-fail-first');
+        const retryClone = createDepthClone(fixture, 2, `+${fixture.head}:refs/remotes/origin/pr-branch`);
+        const retryResult = runFetchHistoryStep(retryClone, {
+            ...retryShim.env,
+            BASE_SHA: fixture.firstParent,
+            HEAD_SHA: fixture.head,
+        });
+        expect(retryResult.status, retryResult.stderr).toBe(0);
+        expect(retryShim.readFetchCalls()).toEqual([
+            ...expectedCalls,
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin ${fixture.firstParent} ${fixture.head}`,
+        ]);
+        expect(retryShim.readSleepCalls()).toEqual(['5']);
     });
 
     it('handles non-merge checkout (checkout === HEAD_SHA) when main advances 5 commits', () => {
@@ -543,6 +681,9 @@ describe('health-gates Fetch planning history step', () => {
         });
 
         expect(result.status, result.stderr).toBe(0);
+        expect(shim.readFetchCalls()).toEqual([
+            `-c protocol.version=2 -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --deepen=64 origin ${fixture.firstParent} ${fixture.head}`,
+        ]);
         expect(git(clone, ['merge-base', fixture.firstParent, fixture.head])).toBe(fixture.base);
         expect(git(clone, ['for-each-ref', '--format=%(refname)'])).toBe('refs/remotes/origin/pr-branch');
 
@@ -585,6 +726,7 @@ describe('health-gates Fetch planning history step', () => {
         });
         expect(failResult.status).not.toBe(0);
         expect(failShim.readFetchCalls()).toEqual([expectedFetch, expectedFetch]);
+        expect(failShim.readSleepCalls()).toEqual(['5']);
     });
 
     it('fails closed for invalid SHAs, non-merge integration commits, and non-ancestor BASE_SHA', () => {
@@ -614,12 +756,13 @@ describe('health-gates Fetch planning history step', () => {
         expect(nonMerge.status).not.toBe(0);
         expect(nonMerge.stdout).toContain('two-parent merge');
 
-        // Unrelated commit on a separate root is not an ancestor of firstParent.
-        const unrelatedRoot = git(fixture.work, ['rev-parse', 'unrelated-branch']);
+        // Unrelated commit branches from base and is not an ancestor of firstParent.
+        const unrelatedBranchCommit = git(fixture.work, ['rev-parse', 'unrelated-branch']);
         const nonAncestor = runFetchHistoryStep(clone, {
-            BASE_SHA: unrelatedRoot,
+            BASE_SHA: unrelatedBranchCommit,
             HEAD_SHA: fixture.head,
         });
         expect(nonAncestor.status).not.toBe(0);
+        expect(nonAncestor.stdout).toContain('first parent does not descend from BASE_SHA');
     });
 });
