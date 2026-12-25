@@ -12,6 +12,7 @@ import {
     type FermenterWaveLinesPatch,
     LINE_COUNT,
     scaledTogether,
+    waveLinesLayout,
 } from '../../models/FermenterWaveLines';
 import { fermenterTelemetry } from '../../stores/fermenterTelemetryStore';
 import { drawOscillatorLines } from '../renderers/drawOscillatorLines';
@@ -39,10 +40,14 @@ type OscillatorPictureOptions = {
 /** The pieces of output received, oldest first, and a number that moves with every change to them. */
 type Pieces = { list: readonly Float32Array[]; revision: number };
 
-/** The last pieces, newest in front, with flat lines where there have not been so many. */
-function outputLines(pieces: readonly Float32Array[]): Float32Array[] {
-    const missing = Array.from({ length: LINE_COUNT - pieces.length }, () => SILENCE);
-    return scaledTogether([...missing, ...pieces]);
+/**
+ * The newest pieces, one for each line the picture has room for, newest in front, with flat lines where there
+ * have not been so many. A short picture takes the newest ones, so that each piece still travels back line by line.
+ */
+function outputLines(pieces: readonly Float32Array[], count: number): Float32Array[] {
+    const newest = pieces.slice(-count);
+    const missing = Array.from({ length: count - newest.length }, () => SILENCE);
+    return scaledTogether([...missing, ...newest]);
 }
 
 /** Setting a canvas's size clears it, so only a new size is set. */
@@ -147,7 +152,7 @@ export function useOscillatorPicture({
             if (current.patch && current.key !== null) {
                 lines = linesFor(current.patch, current.key);
             } else {
-                lines = outputLines(piecesRef.current.list);
+                lines = outputLines(piecesRef.current.list, waveLinesLayout(height).count);
             }
             drawOscillatorLines(surface, { width, height, pixelRatio, lines, ...colors });
         }

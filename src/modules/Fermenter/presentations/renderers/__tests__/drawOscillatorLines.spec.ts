@@ -1,6 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPatch';
+import { fermenterWaveLines } from '../../../models/FermenterWaveLines';
 import { drawOscillatorLines, type OscillatorPictureContext } from '../drawOscillatorLines';
+
+const EXTREME_FM = {
+    oscEngine: 2,
+    fmFeedback: 1,
+    fmModAmount: 4,
+    fmRatio1: 16,
+    fmRatio2: 11.5,
+    fmLevel1: 1,
+    fmLevel2: 1,
+    fmLevel3: 1,
+    fmLevel4: 1,
+} satisfies Partial<FermenterPatch>;
+
+const EXTREME_ADDITIVE = {
+    oscEngine: 5,
+    additivePartials: 64,
+    additiveTilt: 12,
+    additiveInharm: 0.1,
+    warpMode: 6,
+    warpAmount: 1,
+} satisfies Partial<FermenterPatch>;
 
 type Point = [number, number];
 
@@ -174,5 +197,65 @@ describe('drawOscillatorLines', () => {
 
         expect(lowest + half).toBeLessThanOrEqual(height);
         expect(highest - half).toBeGreaterThan(23);
+    });
+
+    // The labels end 23px down, the canvas is clipped 1px in, and a line paints 0.7px to each side.
+    describe.each([120, 131, 150])('on a %spx picture', (height) => {
+        it.each([
+            ['FM at full modulation', EXTREME_FM],
+            ['Additive folded all the way', EXTREME_ADDITIVE],
+        ])('keeps every line of %s below the labels and off the bottom edge', (_name, overrides) => {
+            const calculated = fermenterWaveLines({ ...DEFAULT_PATCH, ...overrides });
+            const real = calculated.kind === 'calculated' ? calculated.lines : [];
+            expect(real).toHaveLength(15);
+
+            // As the patch has them, and at the highest and lowest value a line can take.
+            for (const samples of [real, lines(1), lines(-1)]) {
+                const ys = draw(samples, { width: 700, height }).strokes.flatMap((s) => s.path.map((p) => p[1]));
+
+                expect(Math.min(...ys) - 0.7).toBeGreaterThan(23);
+                expect(Math.max(...ys) + 0.7).toBeLessThanOrEqual(height - 1);
+            }
+        });
+    });
+
+    it.each([120, 131, 150, 219])('leaves the drawn margin under a full front line at %spx', (height) => {
+        const front = draw(lines(-1), { width: 700, height }).strokes.at(-1);
+
+        expect(Math.max(...(front?.path.map((point) => point[1]) ?? []))).toBeCloseTo(height - (2 * 262) / 220, 5);
+    });
+
+    it('scales the height of the lines with a short picture', () => {
+        const front = draw(lines(1), { width: 760, height: 110 }).strokes.at(-1)?.path ?? [];
+
+        // Half the field's height, so half the front line's 54 units, which are 27px here.
+        expect((front[0]?.[1] ?? 0) - (front[7]?.[1] ?? 0)).toBeCloseTo(13.5, 5);
+    });
+
+    it.each([
+        [120, 9],
+        [131, 9],
+        [150, 11],
+        [220, 15],
+        [262, 15],
+        [600, 15],
+    ])('draws %spx pictures with %s lines', (height, count) => {
+        expect(draw(lines(0), { width: 700, height }).strokes).toHaveLength(count);
+    });
+
+    it('picks whole lines evenly and keeps the back and front ones', () => {
+        // Each line peaks at its own sample, so a drawn path tells which line it is.
+        const marked = Array.from({ length: 15 }, (_, line) => {
+            const samples = new Float32Array(29);
+            samples[line + 7] = 1;
+            return samples;
+        });
+
+        const drawn = draw(marked, { width: 700, height: 131 }).strokes.map((stroke) => {
+            const ys = stroke.path.map((point) => point[1]);
+            return ys.indexOf(Math.min(...ys)) - 7;
+        });
+
+        expect(drawn).toEqual([0, 2, 4, 5, 7, 9, 11, 12, 14]);
     });
 });
