@@ -33,6 +33,8 @@ export type MaterializationState = {
     reservedAdjustmentRegionIds: Set<string>;
     projectedAdjustmentLayers: Map<string, ProjectContextAdjustmentLayer>;
     deviceIdsByTrack: Map<string, string[]>;
+    batchParameterWrites: ReadonlyMap<string, ReadonlySet<string>>;
+    heldParameterValues: Map<string, Record<string, number>>;
 };
 
 /**
