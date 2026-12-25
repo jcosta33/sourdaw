@@ -383,6 +383,11 @@ function readUnmeasuredQualityContinuation(unread: string, prompt: string, last:
             end: read.end,
         };
     }
+    if (unmeasured !== null) {
+        const unmeasuredReason = describeUnmeasuredTerms([unmeasured]);
+        const reason = skipped === null ? unmeasuredReason : `${unmeasuredReason} ${skipped}`;
+        return { part: { kind: 'move', part: { ...read.part.part, skipped: reason } }, end: read.end };
+    }
     return read;
 }
 

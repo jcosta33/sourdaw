@@ -6271,6 +6271,22 @@ describe('keep chains past prevented or uncatalogued qualities', () => {
         ['stop the drums from getting harsher', [], []],
         ['keep the drums from getting punchier', [], [unmeasured('keep the drums from getting punchier', 'punchier')]],
         [
+            'keep the vocal from getting louder and the drums from getting harsh or louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsh or louder',
+                    'vocal'
+                ),
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and the drums from getting harsh or louder',
+                    'drums'
+                ),
+            ],
+            [unmeasured('keep the vocal from getting louder and the drums from getting harsh or louder', 'harsh')],
+        ],
+        [
             'keep the vocal from getting louder and the drums from clipping',
             [measured('loudness-not-raised-v1', 'keep the vocal from getting louder', 'vocal')],
             [],
