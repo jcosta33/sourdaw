@@ -162,6 +162,7 @@ import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
+import { groundMoveClipsPlacements } from './groundingStrategies/groundMoveClipsPlacements';
 import { groundStatedNotesRange } from './groundingStrategies/groundStatedNotesRange';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isChordValueRule } from './groundingStrategies/isChordValueRule';
@@ -5149,6 +5150,19 @@ function groundToolCall({
             continue;
         }
         if (targetRule.cardinality === 'many') {
+            if (call.name === 'moveClips' && targetRule.argument === 'moves') {
+                const res = groundMoveClipsPlacements({
+                    actionScope,
+                    assertedMoves: assertedValue,
+                    context,
+                    risk: getAppActionExecutionPolicy(call.name).risk,
+                    resolveClipIds: resolveAgentReferenceArray,
+                    resolveDestinationTrack: resolveAgentReference,
+                });
+                if (res.status === 'rejected') return rejection(index, call.name, res.reason);
+                groundedArguments[targetRule.argument] = res.moves;
+                continue;
+            }
             const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
             const result = resolveAgentReferenceArray({
                 assertedIds: assertedValue,

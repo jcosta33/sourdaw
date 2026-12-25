@@ -3328,6 +3328,207 @@ describe('bridgeGroundedLlmToolCalls', () => {
         expect(rejected.every((result) => result.rejections.length === 1)).toBe(true);
     });
 
+    it('grounds explicit multi-clip moves with preserved relative offsets (#9057)', () => {
+        const verse = {
+            id: 'clip-verse',
+            name: 'Verse',
+            type: 'midi' as const,
+            startBeat: 0,
+            endBeat: 16,
+            gain: 1,
+            locked: false,
+            noteCount: 4,
+        };
+        const hook = { ...verse, id: 'clip-hook', name: 'Hook', startBeat: 16, endBeat: 32 };
+        const outro = { ...verse, id: 'clip-outro', name: 'Outro', startBeat: 32, endBeat: 48 };
+        const lockedClip = { ...verse, id: 'clip-locked', name: 'Locked', startBeat: 48, endBeat: 56, locked: true };
+        const intro = { ...verse, id: 'clip-intro', name: 'Intro', startBeat: 0, endBeat: 8 };
+        const bass = {
+            ...createTrack({ id: 'track-bass', name: 'Bass', kind: 'midi' }),
+            clipCount: 4,
+            clips: [verse, hook, outro, lockedClip],
+        };
+        const keys = createTrack({ id: 'track-keys', name: 'Keys', kind: 'midi' });
+        const guitarTrack = {
+            ...createTrack({ id: 'track-guitar', name: 'Guitar', kind: 'midi' }),
+            clipCount: 1,
+            clips: [intro],
+        };
+        const context: ProjectContext = {
+            ...projectContext,
+            tracks: [bass, keys, guitarTrack, master],
+            selectedClipId: verse.id,
+            selectedClipIds: [verse.id, hook.id],
+        };
+        const twoMoves = [
+            { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+            { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
+        ];
+        const call = { name: 'moveClips', arguments: { moves: twoMoves } };
+        const threeCall = {
+            name: 'moveClips',
+            arguments: {
+                moves: [...twoMoves, { clipId: 'clip-outro', trackId: 'track-keys', startBeat: 64 }],
+            },
+        };
+        const accepted = bridge([call], 'move the clips Verse and Hook to Keys at beat 32', context);
+        const selected = bridge([call], 'move selected clips to Keys at beat 32', context);
+        const threeAccepted = bridge([threeCall], 'move the clips Verse, Hook, and Outro to Keys at beat 32', context);
+        const intoAccepted = bridge([call], 'move the clips Verse and Hook into Keys at beat 32', context);
+        const compoundMarker = bridge(
+            [call, { name: 'addMarker', arguments: { beat: 64, name: 'Chorus' } }],
+            'move the clips Verse and Hook to Keys at beat 32 and add a marker named Chorus at beat 64',
+            context
+        );
+        const compoundMoveClip = bridge(
+            [call, { name: 'moveClip', arguments: { clipId: 'clip-intro', trackId: 'track-guitar', startBeat: 16 } }],
+            'move the clips Verse and Hook to Keys at beat 32 and move the Intro clip to Guitar at beat 16',
+            context
+        );
+        const rejected = [
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 32 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 40 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 16 },
+                                { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 32 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-guitar', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-guitar', startBeat: 48 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-hook', trackId: 'track-guitar', startBeat: 48 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 }],
+                        },
+                    },
+                ],
+                'move the clips Verse and Hook to Keys at beat 32',
+                context
+            ),
+            bridge([threeCall], 'move the clips Verse and Hook to Keys at beat 32', context),
+            bridge(
+                [
+                    {
+                        name: 'moveClips',
+                        arguments: {
+                            moves: [
+                                { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+                                { clipId: 'clip-locked', trackId: 'track-keys', startBeat: 80 },
+                            ],
+                        },
+                    },
+                ],
+                'move the clips Verse and Locked to Keys at beat 32',
+                context
+            ),
+            bridge([call], 'move the clips Verse and Hook to Keys', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at bar 32', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at beat 32 or beat 48', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at beat 32%', context),
+            bridge([call], 'move the clips Verse and Hook to Keys at beat 32 bars', context),
+            bridge([call], 'move the clips Verse and Hook to align with Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook next to Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook through Keys at beat 32', context),
+        ];
+
+        expect(accepted.actions).toEqual([{ type: 'moveClips', payload: { moves: twoMoves, ripple: false } }]);
+        expect(accepted.rejections).toEqual([]);
+        expect(selected.actions).toEqual(accepted.actions);
+        expect(selected.rejections).toEqual([]);
+        expect(threeAccepted.actions).toEqual([
+            {
+                type: 'moveClips',
+                payload: {
+                    moves: [...twoMoves, { clipId: 'clip-outro', trackId: 'track-keys', startBeat: 64 }],
+                    ripple: false,
+                },
+            },
+        ]);
+        expect(threeAccepted.rejections).toEqual([]);
+        expect(intoAccepted.actions).toEqual(accepted.actions);
+        expect(intoAccepted.rejections).toEqual([]);
+        expect(compoundMarker.actions).toEqual([
+            { type: 'moveClips', payload: { moves: twoMoves, ripple: false } },
+            { type: 'addMarker', payload: { beat: 64, name: 'Chorus' } },
+        ]);
+        expect(compoundMarker.rejections).toEqual([]);
+        expect(compoundMoveClip.actions).toEqual([
+            { type: 'moveClips', payload: { moves: twoMoves, ripple: false } },
+            { type: 'moveClip', payload: { clipId: 'clip-intro', trackId: 'track-guitar', startBeat: 16 } },
+        ]);
+        expect(compoundMoveClip.rejections).toEqual([]);
+        expect(rejected.every((result) => result.actions.length === 0)).toBe(true);
+        expect(rejected.every((result) => result.rejections.length === 1)).toBe(true);
+    });
+
     it('grounds one explicit clip split at one absolute beat', () => {
         const context = createClipContext();
         const call = { name: 'splitClip', arguments: { clipId: 'clip-intro', beat: 4 } };
