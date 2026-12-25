@@ -239,8 +239,9 @@ export async function executePlannedActions(input: ExecutePlannedActionsInput): 
             successSummary = `${successSummary}. Executed with follow-up warning: ${executionWarning}`;
         }
         if (input.unplannedChordNotice) {
-            const separator = /[.!?]$/u.test(successSummary) ? ' ' : '. ';
-            successSummary = `${successSummary}${separator}${input.unplannedChordNotice}`;
+            const trimmedSummary = successSummary.trimEnd();
+            const separator = /[.!?]$/u.test(trimmedSummary) ? ' ' : '. ';
+            successSummary = `${trimmedSummary}${separator}${input.unplannedChordNotice}`;
         }
         notifyAiChange(
             successSummary,

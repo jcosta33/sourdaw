@@ -910,9 +910,8 @@ async function dispatchPromptPlan(input: {
         isCommandAction: true,
     });
     const declineText = describePlanningOutcome(result.planningOutcome);
-    const chordNote = declineText
-        ? ''
-        : readUnplannedChordMentionNotice({ prompt: request.userText, actions: [], context });
+    const chordNote =
+        declineText !== null ? '' : readUnplannedChordMentionNotice({ prompt: request.userText, actions: [], context });
     appendChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'assistant',

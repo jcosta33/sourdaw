@@ -1407,6 +1407,29 @@ describe('submitAdmittedPromptRequest', () => {
         });
     });
 
+    it('passes unplannedChordNotice to executePromptActionGroup only when a non-empty batch omits a chord token', async () => {
+        await submitAdmittedPromptRequest({
+            prompt: 'Add G7 at bar 2 and set tempo to 100',
+            source: 'prompt-bar',
+            actions: [{ type: 'setTempo', payload: { bpm: 100 } }],
+        });
+        expect(mocks.executePromptActionGroup).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                unplannedChordNotice:
+                    'Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            })
+        );
+
+        await submitAdmittedPromptRequest({
+            prompt: 'Set tempo to 100',
+            source: 'prompt-bar',
+            actions: [{ type: 'setTempo', payload: { bpm: 100 } }],
+        });
+        expect(mocks.executePromptActionGroup).toHaveBeenLastCalledWith(
+            expect.objectContaining({ unplannedChordNotice: null })
+        );
+    });
+
     it('refuses a batch whose plan would hold more command ids than the run persists, before any card', async () => {
         mocks.parseVersionedCommandBatchEnvelope.mockReturnValue({
             status: 'valid',

@@ -989,7 +989,7 @@ describe('executePlannedActions', () => {
         );
     });
 
-    it('does not double punctuation when appending unplannedChordNotice to a sentence summary', async () => {
+    it('does not double punctuation or leave trailing spaces before unplannedChordNotice', async () => {
         const receipt = await createReceipt(runtimeFixture, {
             status: 'executed',
             actions: [receiptAction(runtimeFixture)],
@@ -1003,13 +1003,25 @@ describe('executePlannedActions', () => {
 
         await executePlannedActions({
             commandBatch: runtimeFixture.commandBatch,
-            prompt: 'Add G7 at bar 2!',
+            prompt: 'Add G7 at bar 2!   ',
             actions: runtimeFixture.actions,
             projectRevision: 'revision-1',
             unplannedChordNotice: notice,
         });
 
         expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(`Executed: Add G7 at bar 2! ${notice}`, [
+            'Stop playback',
+        ]);
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add G7 at bar 2   ',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenLastCalledWith(`Executed: Add G7 at bar 2. ${notice}`, [
             'Stop playback',
         ]);
     });

@@ -455,10 +455,9 @@ export async function submitAdmittedPromptRequest(
             transitionTerminalRun(runId, 'completed');
             await releasePlanOwnedStemResources();
             const outcomeText = describePlanningOutcome(planned.result.planningOutcome);
-            const chordNote = outcomeText
-                ? ''
-                : readUnplannedChordMentionNotice({ prompt, actions: [], context: planned.context });
-            notifyAiChange(outcomeText ?? `${NO_PROMPT_ACTIONS_NOTICE}${chordNote ? ` ${chordNote}` : ''}`, []);
+            const ctx = { prompt, actions: [], context: planned.context };
+            const note = outcomeText !== null ? null : readUnplannedChordMentionNotice(ctx);
+            notifyAiChange(outcomeText ?? `${NO_PROMPT_ACTIONS_NOTICE}${note ? ` ${note}` : ''}`, []);
             return { status: 'no-op', runId };
         }
 

@@ -2,25 +2,75 @@ import { describe, expect, it } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
 
-import { type ProjectContext } from '../../models/ProjectContext';
+import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
 import { readUnplannedChordMentionNotice, UNPLANNED_CHORD_MENTION_NOTICE } from '../readUnplannedChordMentionNotice';
 
 function makeContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
     return {
         tempo: 120,
+        timeSignature: [4, 4],
+        isPlaying: false,
+        isRecording: false,
+        isLooping: false,
+        loopStart: 0,
+        loopEnd: 16,
+        punchInEnabled: false,
+        punchInBeat: 0,
+        punchOutBeat: 0,
+        metronomeEnabled: false,
+        metronomeVolume: 0.5,
+        masterGain: 1,
         tracks: [],
         markers: [],
         sections: [],
-        timeSignature: { numerator: 4, denominator: 4 },
+        selectedTrackId: null,
+        selectedClipId: null,
+        selectedClipIds: [],
+        activeView: 'arrange',
+        playheadPosition: 0,
         ...overrides,
     };
 }
+
+function makeTrack(overrides: Partial<ProjectContextTrack> = {}): ProjectContextTrack {
+    return {
+        id: 'track-1',
+        name: 'Track 1',
+        kind: 'midi',
+        muted: false,
+        soloed: false,
+        soloSafe: false,
+        armed: false,
+        gain: 0.8,
+        pan: 0,
+        automationMode: 'read',
+        clipCount: 0,
+        deviceCount: 0,
+        clips: [],
+        devices: [],
+        ...overrides,
+    };
+}
+
+const editGuard = {
+    trackId: 'track-1',
+    expectedNotes: [],
+    expectedNotesBucketPresent: true,
+    editWindow: { startBeat: 0, endBeat: 16 },
+    scope: {
+        allowedNoteIds: [],
+        protectedNoteIds: [],
+        protectedWindows: [],
+        insertionWindows: [{ startBeat: 0, endBeat: 16 }],
+        insertionBudget: 8,
+    },
+};
 
 const muteTrackAction: AppAction = { type: 'muteTrack', payload: { trackId: 'track-drums', muted: true } };
 const setTempoAction: AppAction = { type: 'setTempo', payload: { bpm: 100 } };
 const addChordAction: AppAction = {
     type: 'addChordEvent',
-    payload: { beat: 4, symbol: 'G7', durationBeats: 4 },
+    payload: { beat: 4, root: 7, quality: '7', duration: 4 },
 };
 const addNotesAction: AppAction = {
     type: 'addNotes',
@@ -37,6 +87,7 @@ const editInsertNoteAction: AppAction = {
     payload: {
         clipId: 'clip-1',
         operations: [{ type: 'insert', note: { pitch: 67, startBeat: 4, duration: 1, velocity: 100 } }],
+        guard: editGuard,
     },
 };
 const editDeleteNoteAction: AppAction = {
@@ -44,6 +95,7 @@ const editDeleteNoteAction: AppAction = {
     payload: {
         clipId: 'clip-1',
         operations: [{ type: 'delete', noteId: 'note-1' }],
+        guard: editGuard,
     },
 };
 
@@ -139,18 +191,7 @@ describe('readUnplannedChordMentionNotice', () => {
 
     it('returns null when the chord word refers to a project track name', () => {
         const context = makeContext({
-            tracks: [
-                {
-                    id: 'track-chords',
-                    name: 'Chords',
-                    kind: 'midi',
-                    muted: false,
-                    solo: false,
-                    volume: 0.8,
-                    devices: [],
-                    clips: [],
-                },
-            ],
+            tracks: [makeTrack({ id: 'track-chords', name: 'Chords' })],
         });
         expect(
             readUnplannedChordMentionNotice({
