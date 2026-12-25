@@ -76,6 +76,15 @@ describe('LayerStack', () => {
             expect(onNumLayersChange).toHaveBeenLastCalledWith(2);
         });
 
+        it.each(['Add layer', 'Remove layer 3'])('takes one step for one press of Enter on %s', (name) => {
+            render(<LayerStack {...defaultProps({ numLayers: 3 })} />);
+            const button = screen.getByRole('button', { name });
+
+            // False means the default, which is what presses the button, was prevented.
+            expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+            expect(fireEvent.keyDown(button, { key: 'Enter', repeat: true })).toBe(false);
+        });
+
         it('emits the incremented layer count when add is clicked', () => {
             const onNumLayersChange = vi.fn();
             render(<LayerStack {...defaultProps({ numLayers: 2, onNumLayersChange })} />);
