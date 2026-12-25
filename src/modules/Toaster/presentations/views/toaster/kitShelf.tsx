@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, useId } from 'react';
+import { type CSSProperties, type ReactElement, useId, useRef } from 'react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Row } from '#/components/layout';
@@ -101,10 +101,14 @@ function KitColumns({ panel }: PanelSectionProps): ReactElement {
 
 export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
     const found = panel.visiblePresets.length;
+    const searchRef = useRef<HTMLInputElement>(null);
     return (
         <div className="flex h-full flex-col gap-2.5">
             <Row align="center" gap={2.5}>
                 <DawSearchInput
+                    ref={searchRef}
+                    // Its clear key leaves with the text, and the next Escape still has to reach this panel.
+                    onClear={() => searchRef.current?.focus()}
                     autoFocus={panel.kitsOpenedBy === 'keyboard'}
                     type="text"
                     size="sm"

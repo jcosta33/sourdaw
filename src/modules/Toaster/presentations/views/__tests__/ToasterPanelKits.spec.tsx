@@ -116,6 +116,35 @@ describe('Toaster kit list', () => {
         expect(kitsKey()).toHaveFocus();
     });
 
+    // A click made by the keyboard counts no presses.
+    it.each([
+        { by: 'mouse', detail: 1 },
+        { by: 'keyboard', detail: 0 },
+    ])(
+        'returns to the search field when its text is cleared by $by, so Escape then closes only the list',
+        ({ detail }) => {
+            renderPanel();
+            fireEvent.click(kitsKey(), { detail });
+            fireEvent.change(screen.getByRole('textbox', { name: 'Search Toaster kits' }), {
+                target: { value: 'rye' },
+            });
+            const clear = screen.getByRole('button', { name: 'Clear search' });
+            act(() => clear.focus());
+
+            fireEvent.click(clear, { detail });
+
+            const field = screen.getByRole('textbox', { name: 'Search Toaster kits' });
+            expect(field).toHaveValue('');
+            expect(field).toHaveFocus();
+
+            const unhandled = pressEscape(document.activeElement ?? document.body);
+
+            expect(unhandled).toBe(false);
+            expect(closeWindow).not.toHaveBeenCalled();
+            expect(search()).not.toBeInTheDocument();
+        }
+    );
+
     it('leaves Escape to the window while the list is closed', () => {
         renderPanel();
 

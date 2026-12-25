@@ -47,8 +47,9 @@ category, and a description. Click a row to load it. The loaded kit stays highli
 stays open. **Find a loaf** searches names, descriptions, and tags.
 
 Close the list with **Kits** again, by clicking **Pattern** or **Mixer**, or with Escape while the
-focus is anywhere in Toaster's panel. By keyboard, Tab to a button or row and press Enter or Space.
-When you open the list with the keyboard, the focus starts in **Find a loaf**.
+focus is anywhere in Toaster's panel. With text in **Find a loaf**, the first Escape there clears it
+and the second closes the list. By keyboard, Tab to a button or row and press Enter or Space. When
+you open the list with the keyboard, the focus starts in **Find a loaf**.
 
 Loading a kit replaces the pads, patterns, and kit knobs. A fresh Toaster is **Plain Bread**.
 
