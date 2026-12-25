@@ -4582,7 +4582,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-low-gain",
-                            "value": 2
+                            "value": 1.5
                         }
                     },
                     {
@@ -5197,7 +5197,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-bass-di",
                                         "paramId": "eq-low-gain",
-                                        "value": 2
+                                        "value": 1.5
                                     }
                                 },
                                 {

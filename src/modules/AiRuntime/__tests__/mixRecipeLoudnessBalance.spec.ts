@@ -92,8 +92,9 @@ function applyBiquad(samples: Float64Array, bq: Biquad): Float64Array {
 }
 
 /**
- * Mirrors `createDistortion` (`dry*(1-mix) + mix * 10^(dist-output/20) * lowpass(tanh(max(0.1, drive)*x), dist-tone)`).
- * Checked against real Chromium `OfflineAudioContext` in scratch verification (the offline render node cannot run in Vitest).
+ * Models the zero-latency `tanh` waveshaper (`oversample: 'none'` equivalent).
+ * Chromium Blink's `WaveShaperNode` with `oversample: '4x'` adds 192 samples (4.0 ms at 48 kHz)
+ * of uncompensated wet-path latency, tracked separately as a `createDistortion` DSP defect (#9468).
  */
 function applyDistortion(signal: Stereo, params: Record<string, number>): Stereo {
     const drive = Math.max(0.1, params['dist-drive'] ?? 20);
@@ -230,6 +231,239 @@ function percussiveSource(seconds = 2): Stereo {
     return scaleToRmsDb({ left, right }, -18);
 }
 
+function serialPeakingMagnitudeDb(filters: readonly Biquad[], frequencyHz: number): number {
+    const omega = (2 * Math.PI * frequencyHz) / SAMPLE_RATE;
+    const cos1 = Math.cos(omega);
+    const sin1 = Math.sin(omega);
+    const cos2 = Math.cos(2 * omega);
+    const sin2 = Math.sin(2 * omega);
+    let totalDb = 0;
+    for (const bq of filters) {
+        const numR = bq.b0 + bq.b1 * cos1 + bq.b2 * cos2;
+        const numI = -bq.b1 * sin1 - bq.b2 * sin2;
+        const denR = 1 + bq.a1 * cos1 + bq.a2 * cos2;
+        const denI = -bq.a1 * sin1 - bq.a2 * sin2;
+        totalDb += 20 * Math.log10(Math.hypot(numR, numI) / Math.hypot(denR, denI));
+    }
+    return totalDb;
+}
+
+type IrConfig = {
+    duration: number;
+    decayT60: number;
+    earlyMs: number;
+    earlyLevel: number;
+    diffusion: number;
+    hfDamping: number;
+    lfDamping: number;
+};
+
+/** Local mirror of `IR_GENERATORS` (`small-room` and `plate`) with W3C `ConvolverNode` RMS normalization. */
+const LOCAL_IR_CONFIGS: Readonly<Record<number, IrConfig>> = {
+    0: { duration: 0.6, decayT60: 0.4, earlyMs: 15, earlyLevel: 2.0, diffusion: 0.6, hfDamping: 6000, lfDamping: 80 },
+    3: { duration: 2.5, decayT60: 2.0, earlyMs: 5, earlyLevel: 2.5, diffusion: 0.7, hfDamping: 8000, lfDamping: 100 },
+};
+
+function mulberry32(seed: number): () => number {
+    let state = seed | 0;
+    return () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function generateNormalizedIr(config: IrConfig): { channels: [Float64Array, Float64Array]; scale: number } {
+    const length = Math.ceil(SAMPLE_RATE * config.duration);
+    const decayRate = -6.9078 / (config.decayT60 * SAMPLE_RATE);
+    const earlySamples = Math.floor((config.earlyMs * SAMPLE_RATE) / 1000);
+    let seed = 2166136261;
+    for (const value of [
+        config.duration,
+        config.decayT60,
+        config.earlyMs,
+        config.earlyLevel,
+        config.diffusion,
+        config.hfDamping,
+        config.lfDamping,
+    ]) {
+        seed = Math.imul(seed ^ (Math.round(value * 1000) | 0), 16777619);
+    }
+    const baseSeed = seed >>> 0;
+    const channels: [Float64Array, Float64Array] = [new Float64Array(length), new Float64Array(length)];
+    for (let ch = 0; ch < 2; ch++) {
+        const rng = mulberry32(Math.imul(baseSeed ^ ((ch + 1) * 0x9e3779b9), 0x85ebca6b) >>> 0);
+        const data = channels[ch]!;
+        let lpState = 0;
+        let hpState = 0;
+        const lpCoeff = Math.exp((-2 * Math.PI * config.hfDamping) / SAMPLE_RATE);
+        const hpCoeff = Math.exp((-2 * Math.PI * config.lfDamping) / SAMPLE_RATE);
+        for (let index = 0; index < length; index++) {
+            let sample = rng() * 2 - 1;
+            if (index < earlySamples) {
+                const spacing = Math.floor(SAMPLE_RATE * 0.003 * (1 + ch * 0.2));
+                sample *= index % spacing < 2 ? config.earlyLevel : config.earlyLevel * config.diffusion * 0.3;
+            }
+            sample *= Math.exp(decayRate * index);
+            const effectiveLpCoeff = lpCoeff * (1 - (index / length) * 0.3);
+            lpState = lpState * effectiveLpCoeff + sample * (1 - effectiveLpCoeff);
+            sample = sample * (1 - config.diffusion) + lpState * config.diffusion;
+            if (config.lfDamping > 10) {
+                hpState = hpState * hpCoeff + sample * (1 - hpCoeff);
+                sample -= hpState * 0.5;
+            }
+            data[index] = sample;
+        }
+    }
+    let power = 0;
+    for (const channel of channels) {
+        for (let index = 0; index < length; index++) {
+            power += channel[index]! ** 2;
+        }
+    }
+    const rmsPower = Math.max(0.000125, Math.sqrt(power / (2 * length)));
+    const scale = (1 / rmsPower) * 0.00125 * (44_100 / SAMPLE_RATE);
+    return { channels, scale };
+}
+
+function fftInPlace(real: Float64Array, imag: Float64Array, inverse = false): void {
+    const size = real.length;
+    for (let i = 1, j = 0; i < size; i++) {
+        let bit = size >> 1;
+        for (; j & bit; bit >>= 1) {
+            j ^= bit;
+        }
+        j ^= bit;
+        if (i < j) {
+            const tr = real[i]!;
+            real[i] = real[j]!;
+            real[j] = tr;
+            const ti = imag[i]!;
+            imag[i] = imag[j]!;
+            imag[j] = ti;
+        }
+    }
+    const sign = inverse ? 1 : -1;
+    for (let len = 2; len <= size; len <<= 1) {
+        const angle = (sign * 2 * Math.PI) / len;
+        const wLenR = Math.cos(angle);
+        const wLenI = Math.sin(angle);
+        for (let i = 0; i < size; i += len) {
+            let wR = 1;
+            let wI = 0;
+            const half = len >> 1;
+            for (let j = 0; j < half; j++) {
+                const u = i + j;
+                const v = u + half;
+                const tr = real[v]! * wR - imag[v]! * wI;
+                const ti = real[v]! * wI + imag[v]! * wR;
+                real[v] = real[u]! - tr;
+                imag[v] = imag[u]! - ti;
+                real[u] = real[u]! + tr;
+                imag[u] = imag[u]! + ti;
+                const nextWR = wR * wLenR - wI * wLenI;
+                wI = wR * wLenI + wI * wLenR;
+                wR = nextWR;
+            }
+        }
+    }
+    if (inverse) {
+        for (let i = 0; i < size; i++) {
+            real[i] = real[i]! / size;
+            imag[i] = imag[i]! / size;
+        }
+    }
+}
+
+function convolveChannel(input: Float64Array, ir: Float64Array, scale: number): Float64Array {
+    let fftSize = 1;
+    while (fftSize < input.length + ir.length - 1) {
+        fftSize <<= 1;
+    }
+    const xr = new Float64Array(fftSize);
+    const xi = new Float64Array(fftSize);
+    const hr = new Float64Array(fftSize);
+    const hi = new Float64Array(fftSize);
+    xr.set(input);
+    for (let i = 0; i < ir.length; i++) {
+        hr[i] = ir[i]! * scale;
+    }
+    fftInPlace(xr, xi);
+    fftInPlace(hr, hi);
+    for (let i = 0; i < fftSize; i++) {
+        const tr = xr[i]! * hr[i]! - xi[i]! * hi[i]!;
+        const ti = xr[i]! * hi[i]! + xi[i]! * hr[i]!;
+        xr[i] = tr;
+        xi[i] = ti;
+    }
+    fftInPlace(xr, xi, true);
+    return xr.subarray(0, input.length);
+}
+
+/** Mirrors `createConvolutionReverb` (`predelay -> lowcut HP -> highcut LP -> ConvolverNode -> wet`, `dry = 1 - mix`). */
+function applyConvolutionReverb(signal: Stereo, params: Record<string, number>): Stereo {
+    const irConfig = LOCAL_IR_CONFIGS[Math.round(params['conv-ir'] ?? 0)];
+    if (!irConfig) {
+        throw new Error(`No local IR mirror for conv-ir=${String(params['conv-ir'])}`);
+    }
+    const ir = generateNormalizedIr(irConfig);
+    const mix = params['conv-mix'] ?? 0.4;
+    const predelaySamples = Math.round(((params['conv-predelay'] ?? 10) / 1000) * SAMPLE_RATE);
+    const hp = highpassBiquad(params['conv-lowcut'] ?? 60, 0.7);
+    const lp = lowpassBiquad(params['conv-highcut'] ?? 12_000, 0.7);
+    const prepareWetInput = (channel: Float64Array): Float64Array => {
+        const delayed = new Float64Array(channel.length);
+        for (let i = predelaySamples; i < channel.length; i++) {
+            delayed[i] = channel[i - predelaySamples]!;
+        }
+        return applyBiquad(applyBiquad(delayed, hp), lp);
+    };
+    const wetL = convolveChannel(prepareWetInput(signal.left), ir.channels[0], ir.scale);
+    const wetR = convolveChannel(prepareWetInput(signal.right), ir.channels[1], ir.scale);
+    const outL = new Float64Array(signal.left.length);
+    const outR = new Float64Array(signal.right.length);
+    for (let i = 0; i < signal.left.length; i++) {
+        outL[i] = (1 - mix) * signal.left[i]! + mix * wetL[i]!;
+        outR[i] = (1 - mix) * signal.right[i]! + mix * wetR[i]!;
+    }
+    return { left: outL, right: outR };
+}
+
+function applyConvolutionRecipe(signal: Stereo, recipe: MixRecipe): Stereo {
+    let current = signal;
+    for (const step of recipe.steps) {
+        const params = midpointParameters(step);
+        if (step.deviceType === 'builtin-convolution-reverb') {
+            current = applyConvolutionReverb(current, params);
+        } else if (step.deviceType === 'builtin-eq') {
+            current = applyEq(current, params);
+        } else if (step.deviceType === 'builtin-gain') {
+            const gain = 10 ** ((params['gain-level'] ?? 0) / 20);
+            current = {
+                left: current.left.map((sample) => sample * gain),
+                right: current.right.map((sample) => sample * gain),
+            };
+        } else {
+            throw new Error(`Unexpected device ${step.deviceType} in ${recipe.id}`);
+        }
+    }
+    return current;
+}
+
+function samplePeakDb(signal: Stereo): number {
+    let peak = 0;
+    for (const channel of [signal.left, signal.right]) {
+        for (let i = 0; i < channel.length; i++) {
+            const abs = Math.abs(channel[i]!);
+            if (abs > peak) {
+                peak = abs;
+            }
+        }
+    }
+    return 20 * Math.log10(peak);
+}
+
 function applySaturationRecipe(signal: Stereo, recipe: MixRecipe): Stereo {
     let current = signal;
     for (const step of recipe.steps) {
@@ -298,6 +532,33 @@ describe('mix recipe loudness balance (#9147)', () => {
         }
     );
 
+    it.each(['bass-warm', 'drums-warm', 'bass-thin', 'keys-thin', 'drums-thin', 'guitar-thin'])(
+        '%s keeps serial peaking response within ±2.0 dB across 20 Hz to 20 kHz at window midpoint',
+        (recipeId) => {
+            const recipe = findRecipe(recipeId);
+            const params = midpointParameters(recipe.steps[0]!);
+            const filters = [
+                peakingBiquad(params['eq-low-freq'] ?? 100, params['eq-low-gain'] ?? 0, params['eq-low-q'] ?? 1),
+                peakingBiquad(params['eq-mid-freq'] ?? 1000, params['eq-mid-gain'] ?? 0, params['eq-mid-q'] ?? 1),
+                peakingBiquad(params['eq-high-freq'] ?? 8000, params['eq-high-gain'] ?? 0, params['eq-high-q'] ?? 1),
+            ];
+            let worstDb = 0;
+            let worstHz = 20;
+            for (let step = 0; step <= 1000; step++) {
+                const frequencyHz = 20 * (20_000 / 20) ** (step / 1000);
+                const magDb = serialPeakingMagnitudeDb(filters, frequencyHz);
+                if (Math.abs(magDb) > Math.abs(worstDb)) {
+                    worstDb = magDb;
+                    worstHz = frequencyHz;
+                }
+            }
+            expect(
+                Math.abs(worstDb),
+                `${recipeId} peak ${worstDb.toFixed(3)} dB at ${Math.round(worstHz)} Hz`
+            ).toBeLessThanOrEqual(MAX_MIDPOINT_LU_SHIFT + 1e-6);
+        }
+    );
+
     const SATURATION_SOURCES: Readonly<Record<string, Stereo>> = {
         'guitar-vintage': harmonicSource([
             [165, 0.9],
@@ -347,7 +608,7 @@ describe('mix recipe loudness balance (#9147)', () => {
     );
 
     it.each(['bus-vintage', 'drums-intimate'])(
-        '%s drops the rms increase claim and compensates linear dry attenuation with builtin-gain [1.5, 3]',
+        '%s drops rms increase, compensates dry attenuation with builtin-gain [1.5, 3], and renders within ±2.0 LU at midpoint',
         (recipeId) => {
             const recipe = findRecipe(recipeId);
             expect(recipe.metrics.some((claim) => claim.metric === 'rms' && claim.direction === 'increase')).toBe(
@@ -366,6 +627,22 @@ describe('mix recipe loudness balance (#9147)', () => {
             expect(Math.abs(dryPathShiftDb), `${recipeId} compensated dry path`).toBeLessThanOrEqual(
                 MAX_MIDPOINT_LU_SHIFT
             );
+
+            const sources: readonly { name: string; signal: Stereo }[] = [
+                { name: 'broadband', signal: SATURATION_SOURCES['master-vintage']! },
+                { name: 'harmonic', signal: SATURATION_SOURCES['vocal-vintage']! },
+                { name: 'percussive', signal: percussiveSource() },
+            ];
+            for (const source of sources) {
+                const wet = applyConvolutionRecipe(source.signal, recipe);
+                const deltaLu = measureLufs(toAudioBuffer(wet)) - measureLufs(toAudioBuffer(source.signal));
+                const deltaPeakDb = samplePeakDb(wet) - samplePeakDb(source.signal);
+                expect(
+                    Math.abs(deltaLu),
+                    `${recipeId} on ${source.name} (${deltaLu.toFixed(2)} LU)`
+                ).toBeLessThanOrEqual(MAX_MIDPOINT_LU_SHIFT);
+                expect(deltaPeakDb, `${recipeId} peak on ${source.name}`).toBeLessThanOrEqual(1.5);
+            }
         }
     );
 });

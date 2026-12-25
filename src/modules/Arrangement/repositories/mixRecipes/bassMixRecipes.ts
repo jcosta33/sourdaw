@@ -295,7 +295,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-eq',
                 parameters: [
                     { paramId: 'eq-low-freq', minimum: 50, maximum: 90 },
-                    { paramId: 'eq-low-gain', minimum: 1.5, maximum: 2.5 },
+                    { paramId: 'eq-low-gain', minimum: 1, maximum: 2 },
                     { paramId: 'eq-mid-freq', minimum: 200, maximum: 300 },
                     { paramId: 'eq-mid-gain', minimum: 0.5, maximum: 1.5 },
                     { paramId: 'eq-mid-q', minimum: 0.7, maximum: 1.2 },
@@ -311,7 +311,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'bass', direction: 'increase' },
             { metric: 'truePeak', direction: 'increase' },
         ],
-        source: 'A thin bass is normally missing the fundamental rather than the body, so the shelf sits in the played octave and the broad bell above it restores the weight that follows. Both moves consume headroom quickly, which is why each stays at or under 2.5 dB.',
+        source: 'A thin bass is normally missing the fundamental rather than the body, so the low band sits in the played octave and the broad bell above it restores the weight that follows. Both moves consume headroom quickly, which is why each stays at or under 2 dB.',
     },
     {
         id: 'bass-glued',

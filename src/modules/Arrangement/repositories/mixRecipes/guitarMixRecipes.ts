@@ -292,7 +292,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'low-mid', direction: 'increase' },
             { metric: 'spectralCentroid', direction: 'decrease' },
         ],
-        source: 'A thin guitar is usually missing body around 120 Hz and fill around 400 Hz rather than either alone, so the shelf and the broad bell work together. Each stays at or under 2.5 dB because the same lift applied to every layered guitar adds up far faster than it does on one.',
+        source: 'A thin guitar is usually missing body around 120 Hz and fill around 400 Hz rather than either alone, so the low band and the broad bell work together. Each stays at or under 2.5 dB because the same lift applied to every layered guitar adds up far faster than it does on one.',
     },
     {
         id: 'guitar-glued',
@@ -388,7 +388,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             },
         ],
         prerequisites: [
-            'Level into the drive stage is already controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level.',
+            'Level into the drive stage is already controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level; high-crest transients drop further under saturation.',
         ],
         contraindications: [
             'Skip at tempi where a 100 ms repeat lands on a subdivision and reads as a rhythmic part.',

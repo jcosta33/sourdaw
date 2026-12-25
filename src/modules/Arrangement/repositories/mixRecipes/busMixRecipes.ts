@@ -391,7 +391,7 @@ export const busMixRecipes: readonly MixRecipe[] = [
             'Skip when individual sources already carry period ambience of their own.',
         ],
         metrics: [{ metric: 'spectralRolloff', direction: 'decrease' }],
-        source: 'A plate impulse has a dense onset with no discrete early reflections, which is why it binds a group without placing it in a recognisable room. Band-limiting the tail between 100 Hz and 9 kHz matches the bandwidth period plates actually had and keeps the ambience behind the dry sources. Because linear conv-mix attenuates the dry path while the normalized plate tail does not compensate it, the trailing gain step restores level without claiming an RMS rise.',
+        source: 'A plate impulse has a dense onset with no discrete early reflections, which is why it binds a group without placing it in a recognisable room. Band-limiting the tail between 100 Hz and 9 kHz matches the bandwidth period plates actually had and keeps the ambience behind the dry sources. Because linear conv-mix attenuates the dry path while the normalized plate tail does not compensate it, the trailing gain step restores level without claiming an RMS rise. At the low-mix / upper-gain corner (conv-mix 0.20, gain-level +3 dB), peak level can rise about 1 dB above dry.',
     },
     {
         id: 'bus-controlled',

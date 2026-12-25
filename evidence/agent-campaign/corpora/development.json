@@ -6336,7 +6336,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-bass-di",
                                         "paramId": "eq-low-gain",
-                                        "value": 2
+                                        "value": 1.5
                                     }
                                 },
                                 {

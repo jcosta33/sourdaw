@@ -286,7 +286,7 @@ export const keysMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'low-mid', direction: 'increase' },
             { metric: 'spectralCentroid', direction: 'decrease' },
         ],
-        source: 'A thin keyboard part is normally missing both the left-hand fundamental region and the fill just above it, so a shelf and a broad bell are used together. Each stays at or under 2 dB to avoid crossing into the buildup the corrective recipe removes.',
+        source: 'A thin keyboard part is normally missing both the left-hand fundamental region and the fill just above it, so a low band and a broad bell are used together. Each stays at or under 2 dB to avoid crossing into the buildup the corrective recipe removes.',
     },
     {
         id: 'keys-glued',

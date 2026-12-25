@@ -182,7 +182,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             'Skip when the tempo is fast enough that even a small room fills the gaps between hits.',
         ],
         metrics: [{ metric: 'spectralRolloff', direction: 'decrease' }],
-        source: 'The small-room impulse sits below the range the descriptor usually reaches because closeness is exactly what the larger spaces remove. Rolling the tail above 5 kHz and below 100 Hz stops the room adding cymbal wash or low-end rumble that would read as distance instead of proximity. Because linear conv-mix attenuates the dry path while the normalized small-room tail does not compensate it, the trailing gain step restores level without claiming an RMS rise.',
+        source: 'The small-room impulse sits below the range the descriptor usually reaches because closeness is exactly what the larger spaces remove. Rolling the tail above 5 kHz and below 100 Hz stops the room adding cymbal wash or low-end rumble that would read as distance instead of proximity. Because linear conv-mix attenuates the dry path while the normalized small-room tail does not compensate it, the trailing gain step restores level without claiming an RMS rise. At the low-mix / upper-gain corner (conv-mix 0.20, gain-level +3 dB), peak level can rise about 1 dB above dry.',
     },
     {
         id: 'drums-dark',
@@ -298,7 +298,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'bass', direction: 'increase' },
             { metric: 'rms', direction: 'increase' },
         ],
-        source: 'Kick weight sits below 100 Hz and snare body around 220 Hz, and a thin kit is normally missing both rather than one. Keeping the shelf at or under 2 dB avoids turning weight into the low-mid buildup that the corrective recipe then has to remove.',
+        source: 'Kick weight sits below 100 Hz and snare body around 220 Hz, and a thin kit is normally missing both rather than one. Keeping the low band at or under 2 dB avoids turning weight into the low-mid buildup that the corrective recipe then has to remove.',
     },
     {
         id: 'drums-glued',
@@ -394,7 +394,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             },
         ],
         prerequisites: [
-            'The level reaching the saturation stage is controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level.',
+            'The level reaching the saturation stage is controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level; high-crest transients drop further under saturation.',
         ],
         contraindications: [
             'Skip when the kit must stay clean under a dense, modern arrangement.',
