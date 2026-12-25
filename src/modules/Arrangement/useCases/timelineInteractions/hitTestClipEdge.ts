@@ -4,9 +4,34 @@ import { buildTimelineRenderModel } from '../buildTimelineRenderModel';
 
 import { getTrackAtY } from './getTrackAtY';
 
+import type { TrackRenderModel } from '../../models/TimelineRenderModel';
+
 export type ClipEdge = 'left' | 'right' | 'body';
 
 const EDGE_THRESHOLD_PX = 10;
+
+function classifyClipEdge(canvasX: number, clipStartPx: number, clipEndPx: number): ClipEdge {
+    if (canvasX - clipStartPx < EDGE_THRESHOLD_PX) {
+        return 'left';
+    }
+    if (clipEndPx - canvasX < EDGE_THRESHOLD_PX) {
+        return 'right';
+    }
+    return 'body';
+}
+
+function findTopClipAtBeat(
+    clips: TrackRenderModel['clips'],
+    beat: number
+): TrackRenderModel['clips'][number] | undefined {
+    for (let i = clips.length - 1; i >= 0; i--) {
+        const clip = clips[i];
+        if (clip && beat >= clip.startBeat && beat <= clip.endBeat) {
+            return clip;
+        }
+    }
+    return undefined;
+}
 
 export function hitTestClipEdge(
     canvasX: number,
@@ -38,22 +63,17 @@ export function hitTestClipEdge(
     const viewportStartBeat = viewState.scrollX / viewState.pixelsPerBeat;
     const beat = canvasX / viewState.pixelsPerBeat + viewportStartBeat;
 
-    for (let i = track.clips.length - 1; i >= 0; i--) {
-        const clip = track.clips[i];
-        if (!clip || beat < clip.startBeat || beat > clip.endBeat) {
-            continue;
-        }
-
-        const clipStartPx = (clip.startBeat - viewportStartBeat) * viewState.pixelsPerBeat;
-        const clipEndPx = (clip.endBeat - viewportStartBeat) * viewState.pixelsPerBeat;
-
-        if (canvasX - clipStartPx < EDGE_THRESHOLD_PX) {
-            return { clipId: clip.id, trackId: track.id, edge: 'left' };
-        }
-        if (clipEndPx - canvasX < EDGE_THRESHOLD_PX) {
-            return { clipId: clip.id, trackId: track.id, edge: 'right' };
-        }
-        return { clipId: clip.id, trackId: track.id, edge: 'body' };
+    const clip = findTopClipAtBeat(track.clips, beat);
+    if (!clip) {
+        return null;
     }
-    return null;
+
+    const clipStartPx = (clip.startBeat - viewportStartBeat) * viewState.pixelsPerBeat;
+    const clipEndPx = (clip.endBeat - viewportStartBeat) * viewState.pixelsPerBeat;
+
+    return {
+        clipId: clip.id,
+        trackId: track.id,
+        edge: classifyClipEdge(canvasX, clipStartPx, clipEndPx),
+    };
 }
