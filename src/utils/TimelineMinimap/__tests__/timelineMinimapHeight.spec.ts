@@ -4,8 +4,29 @@ import {
     TIMELINE_MINIMAP_MIN_HEIGHT,
     TIMELINE_MINIMAP_MAX_HEIGHT,
     TIMELINE_MINIMAP_DEFAULT_HEIGHT,
+    TIMELINE_MINIMAP_COMPACT_HEIGHT,
+    getTimelineMinimapDisplayHeight,
     normalizeTimelineMinimapHeight,
 } from '../timelineMinimapHeight';
+
+describe('getTimelineMinimapDisplayHeight', () => {
+    it.each([
+        { stored: 0, shown: 18 },
+        { stored: 28, shown: 18 },
+        { stored: 28.4, shown: 18 },
+        { stored: 29, shown: 29 },
+        { stored: 96, shown: 96 },
+        { stored: 500, shown: 160 },
+        { stored: Number.NaN, shown: 18 },
+    ])('shows a stored height of $stored at $shown pixels', ({ stored, shown }) => {
+        expect(getTimelineMinimapDisplayHeight(stored)).toBe(shown);
+    });
+
+    it('is compact at the 18px the strip rests at, and leaves its own answer alone', () => {
+        expect(TIMELINE_MINIMAP_COMPACT_HEIGHT).toBe(18);
+        expect(getTimelineMinimapDisplayHeight(TIMELINE_MINIMAP_COMPACT_HEIGHT)).toBe(18);
+    });
+});
 
 describe('normalizeTimelineMinimapHeight', () => {
     it('should return the value unchanged when already in range', () => {

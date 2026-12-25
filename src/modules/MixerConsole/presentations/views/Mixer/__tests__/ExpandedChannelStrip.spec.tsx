@@ -419,6 +419,15 @@ describe('ExpandedChannelStrip', () => {
         expect(screen.queryByDisplayValue('Kick In')).not.toBeInTheDocument();
     });
 
+    it('leaves 6px under the context menu’s colour swatches for the chosen ring', () => {
+        renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
+        openContextMenu();
+
+        const swatchRow = screen.getAllByRole('button', { name: 'Set color' })[0]?.parentElement;
+
+        expect(swatchRow?.parentElement).toHaveClass('px-3', 'pt-1', 'pb-1.5');
+    });
+
     it('opens a context menu at the click position and closes it after choosing Mute', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
 

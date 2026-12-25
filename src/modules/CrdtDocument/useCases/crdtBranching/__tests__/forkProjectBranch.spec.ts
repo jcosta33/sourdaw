@@ -42,6 +42,7 @@ vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) =
 vi.mock('../../../repositories/automergeRepository', () => ({
     automergeRepository: {
         getDoc: mocks.getDoc,
+        getDocumentIdentityEpoch: () => mocks.rootIdentityEpoch,
         getRootId: () => 'root',
         getRootIdentityEpoch: () => mocks.rootIdentityEpoch,
         hasDoc: mocks.hasDoc,

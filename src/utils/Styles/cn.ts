@@ -17,6 +17,7 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                 'elevation-inset',
                 'elevation-floating',
                 'elevation-modal',
+                'timeline-header',
                 'sheet-menu',
                 'sheet-dialog',
                 'sheet-tooltip',

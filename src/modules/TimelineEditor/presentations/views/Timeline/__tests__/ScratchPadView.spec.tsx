@@ -1,6 +1,9 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { liftSignalColor } from '#/utils/UI/signalInk';
+
 import { ScratchPadView } from '../ScratchPadView';
 
 let mockScratchPadState: { sections: Array<Record<string, unknown>> } = { sections: [] };
@@ -55,9 +58,16 @@ describe('ScratchPadView', () => {
         expect(screen.getAllByText('8 beats')).toHaveLength(2);
 
         const verseBlock = screen.getByText('Verse').closest('div')!;
-        expect(verseBlock).toHaveStyle({ backgroundColor: 'oklch(0.40 0.08 260)' });
+        expect(verseBlock.style.getPropertyValue('--signal')).toBe(liftSignalColor('oklch(0.40 0.08 260)'));
         const chorusBlock = screen.getByText('Chorus').closest('div')!;
-        expect(chorusBlock).toHaveStyle({ backgroundColor: 'oklch(0.55 0.12 10)' });
+        expect(chorusBlock.style.getPropertyValue('--signal')).toBe(liftSignalColor('oklch(0.55 0.12 10)'));
+    });
+
+    it('keeps an edge on a section block under forced colours', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+
+        expect(screen.getByTitle('Verse — 8 beats')).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
     });
 
     it('dispatches commitScratchPad and clearScratchPad through the command bus from the header buttons', () => {
@@ -122,6 +132,43 @@ describe('ScratchPadView', () => {
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 
+    // user-event is not a dependency. A typed character replaces the field's
+    // current selection, which a change event with a fixed value would ignore.
+    const typeCharacter = (input: HTMLInputElement, character: string): void => {
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        fireEvent.change(input, {
+            target: { value: `${input.value.slice(0, start)}${character}${input.value.slice(end)}` },
+        });
+    };
+
+    it('keeps both letters when two are typed into the name field', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.doubleClick(screen.getByText('Verse'));
+        const input = screen.getByRole<HTMLInputElement>('textbox');
+
+        typeCharacter(input, 'I');
+        typeCharacter(input, 'n');
+
+        expect(input).toHaveValue('In');
+    });
+
+    it('keeps the typed name on a double-click in the field, and still renames another section', () => {
+        mockScratchPadState = { sections: [sectionA, sectionB] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.doubleClick(screen.getByText('Verse'));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Intro' } });
+
+        fireEvent.doubleClick(screen.getByRole('textbox'));
+
+        expect(screen.getByRole('textbox')).toHaveValue('Intro');
+
+        fireEvent.doubleClick(screen.getByText('Chorus'));
+
+        expect(screen.getByRole('textbox')).toHaveValue('Chorus');
+    });
+
     it('cancels renaming on Escape without committing', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
@@ -150,8 +197,8 @@ describe('ScratchPadView', () => {
 
         expect(screen.getByText('Rename')).toBeInTheDocument();
         expect(screen.getByText('Color')).toBeInTheDocument();
-        expect(screen.getByText('Move Left')).toBeDisabled();
-        expect(screen.getByText('Move Right')).not.toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Left' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Right' })).not.toBeDisabled();
         expect(screen.getByText('Delete')).toBeInTheDocument();
     });
 
@@ -227,5 +274,57 @@ describe('ScratchPadView', () => {
         fireEvent.contextMenu(screen.getByText('Verse'));
 
         expect(screen.getByText('Delete').closest('[role="menu"]')).not.toBeNull();
+    });
+
+    const openSectionMenu = (): { opener: HTMLElement; menu: HTMLElement } => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        const opener = screen.getByRole('button', { name: 'Close scratch pad' });
+        opener.focus();
+        fireEvent.contextMenu(screen.getByText('Verse'));
+        return { opener, menu: screen.getByRole('menu') };
+    };
+
+    it('moves focus into the context menu when it opens', () => {
+        const { menu } = openSectionMenu();
+
+        expect(menu).toHaveFocus();
+    });
+
+    it('closes the context menu on Escape', () => {
+        const { menu } = openSectionMenu();
+
+        fireEvent.keyDown(menu, { key: 'Escape' });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('returns focus to where it was when the context menu closes', () => {
+        const { opener } = openSectionMenu();
+        const rename = screen.getByText('Rename').closest('button')!;
+        rename.focus();
+
+        fireEvent.keyDown(rename, { key: 'Escape' });
+
+        expect(opener).toHaveFocus();
+    });
+
+    it('closes the context menu opened from a focused control on an outside click', () => {
+        openSectionMenu();
+
+        fireEvent.mouseDown(document.body);
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('leaves focus in the name field after Rename, not on the opener', () => {
+        openSectionMenu();
+        const rename = screen.getByText('Rename').closest('button')!;
+        rename.focus();
+
+        fireEvent.click(rename);
+
+        expect(screen.getByRole('textbox')).toHaveFocus();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

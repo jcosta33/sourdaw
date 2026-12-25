@@ -31,9 +31,8 @@ export function Switch({ checked, onCheckedChange, ...props }: SwitchProps): Rea
                     'before:absolute before:top-2 before:left-[7px] before:size-1 before:rounded-full before:daw-bulb',
                 // Forced colours drop the recess. An outline of its own leaves the focus outline free.
                 'forced-colors:after:absolute forced-colors:after:inset-0 forced-colors:after:rounded-[inherit] forced-colors:after:border forced-colors:after:border-[CanvasText]',
-                // A switch that can't be used still shows what is set, so it keeps its strength: the cap lies flat and a
-                // lit bulb loses its halo.
-                'disabled:opacity-100 disabled:[--lamp-glow:0%] disabled:forced-colors:after:border-[GrayText]'
+                // A switch that can't be used still shows what is set, so it keeps its strength: the cap lies flat.
+                'disabled:opacity-100 disabled:forced-colors:after:border-[GrayText]'
             )}
         >
             <span

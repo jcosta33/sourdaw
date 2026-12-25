@@ -68,6 +68,11 @@ export function getPlatformCapabilities(): PlatformCapabilities {
     return cached;
 }
 
+/** Whether this runtime is macOS, where Ctrl+left-click opens a context menu. */
+export function isMacPlatform(): boolean {
+    return typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
+}
+
 // ── Tooltip reason messages ─────────────────────────────────────────────
 
 export const DISABLED_REASONS = {

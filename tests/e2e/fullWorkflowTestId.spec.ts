@@ -56,7 +56,10 @@ test.describe('Full workflow integration — EDM template', () => {
 
     test('open inspector, see gain/pan, close inspector', async ({ page }) => {
         const trackList = page.getByRole('grid', { name: /Track list/i }).first();
-        await trackList.getByRole('row').first().click();
+        await trackList
+            .getByRole('row')
+            .first()
+            .click({ position: { x: 8, y: 8 } });
         await page.waitForTimeout(300);
 
         const inspector = page.getByTestId('toggle-inspector');
