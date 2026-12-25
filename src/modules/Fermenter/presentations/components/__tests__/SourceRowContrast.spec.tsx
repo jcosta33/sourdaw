@@ -61,10 +61,9 @@ function textColor(element: Element, theme: Theme): string {
     return color;
 }
 
-function expectReadable(element: Element, theme: Theme, grounds: readonly string[]): void {
-    for (const ground of grounds) {
-        expect(contrastRatio(textColor(element, theme), ground), ground).toBeGreaterThanOrEqual(4.5);
-    }
+/** The element's text on whichever of the grounds it reads worst on. */
+function lowestContrast(element: Element, theme: Theme, grounds: readonly string[]): number {
+    return Math.min(...grounds.map((ground) => contrastRatio(textColor(element, theme), ground)));
 }
 
 function renderRow(patch: Partial<FermenterPatch>): void {
@@ -89,7 +88,7 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
             within(screen.getByRole('group', { name: 'Noise' })).getByText('0%'),
         ];
         for (const text of texts) {
-            expectReadable(text, theme, plates(theme));
+            expect(lowestContrast(text, theme, plates(theme)), text.textContent ?? '').toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -98,8 +97,10 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
         const keys = within(screen.getByRole('group', { name: 'Noise colour' }));
         const chosen = plates(theme).map((plate) => over(theme, '--color-choice-fill', plate));
 
-        expectReadable(keys.getByRole('button', { name: 'Pink' }), theme, chosen);
-        expectReadable(keys.getByRole('button', { name: 'White' }), theme, plates(theme));
+        const pink = keys.getByRole('button', { name: 'Pink' });
+        const white = keys.getByRole('button', { name: 'White' });
+        expect(lowestContrast(pink, theme, chosen), 'chosen key').toBeGreaterThanOrEqual(4.5);
+        expect(lowestContrast(white, theme, plates(theme)), 'unchosen key').toBeGreaterThanOrEqual(4.5);
     });
 
     it.each([
@@ -115,8 +116,12 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
         // Each knob prints a name and a value: Source's four, Noise's one and the engine's.
         expect(lines).toHaveLength((5 + engineKnobs) * 2);
         const algorithm = screen.queryByText('Algorithm');
-        for (const text of [...screen.getAllByRole('heading'), ...lines, ...(algorithm ? [algorithm] : [])]) {
-            expectReadable(text, theme, plates(theme));
+        const texts = [...screen.getAllByRole('heading'), ...lines];
+        if (algorithm) {
+            texts.push(algorithm);
+        }
+        for (const text of texts) {
+            expect(lowestContrast(text, theme, plates(theme)), text.textContent ?? '').toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -125,8 +130,10 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
         const keys = within(screen.getByRole('group', { name: 'Play mode' }));
         const chosen = plates(theme).map((plate) => over(theme, '--color-choice-fill', plate));
 
-        expectReadable(keys.getByRole('button', { name: 'Ping-pong' }), theme, chosen);
-        expectReadable(keys.getByRole('button', { name: 'Loop' }), theme, plates(theme));
+        const pingPong = keys.getByRole('button', { name: 'Ping-pong' });
+        const loop = keys.getByRole('button', { name: 'Loop' });
+        expect(lowestContrast(pingPong, theme, chosen), 'chosen key').toBeGreaterThanOrEqual(4.5);
+        expect(lowestContrast(loop, theme, plates(theme)), 'unchosen key').toBeGreaterThanOrEqual(4.5);
     });
 
     it('draws a live value arc at 3:1 on the faceplate', () => {
