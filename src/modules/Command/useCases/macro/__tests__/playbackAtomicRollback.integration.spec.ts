@@ -108,7 +108,6 @@ describe('playMacro atomic rollback integration', () => {
 
     afterEach(() => {
         unsubscribeFromNotifications();
-        setNotificationEventBus(null);
         clearUndoHistory();
         undoTreeStore.set({ tree: createEmptyTree(), enabled: false });
         clearHandlerRegistry();
