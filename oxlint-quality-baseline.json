@@ -5675,11 +5675,8 @@
         }
     },
     "src/modules/Arrangement/presentations/renderers/audioWaveformSpan.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/presentations/renderers/clipDrawing.ts": {
