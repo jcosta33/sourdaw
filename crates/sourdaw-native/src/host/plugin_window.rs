@@ -506,7 +506,6 @@ pub mod testing {
 
         /// What the host told this shell's editor window about preserving an
         /// aspect ratio, or `None` if it was never told.
-        #[allow(dead_code)]
         pub fn editor_aspect_ratio(&self) -> Option<Option<f64>> {
             *self
                 .editor_aspect_ratio

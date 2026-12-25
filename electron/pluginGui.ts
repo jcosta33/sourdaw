@@ -232,7 +232,7 @@ export type PluginWindowHost = {
     /**
      * Un-parent every live editor while its window still exists.
      *
-     * The addon's eight callbacks do not include this: it is the shell's answer
+     * The addon's nine callbacks do not include this: it is the shell's answer
      * to owner-destroy, which never raises a stoppable `close` on the children.
      * Each editor is bounded by `DETACH_DEADLINE_MS`, and they run together so
      * two open editors cannot stack that wait.

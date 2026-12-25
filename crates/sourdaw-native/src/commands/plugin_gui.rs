@@ -1875,6 +1875,11 @@ mod tests {
                 Some(editor_resizable),
                 "the window must be told the plugin's own answer"
             );
+            assert_eq!(
+                windows.editor_aspect_ratio(),
+                Some(None),
+                "the window must be told the plugin's aspect ratio answer on open"
+            );
         }
     }
 

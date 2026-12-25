@@ -1609,7 +1609,7 @@ const registeredCallbacks = (register: ReturnType<typeof vi.fn>): PluginWindowHo
 };
 
 describe('registerPluginWindowHost', () => {
-    it('hands the addon the eight callbacks under the names it reads them by', () => {
+    it('hands the addon the nine callbacks under the names it reads them by', () => {
         // Four of the callbacks share the type `(label: string) => void`, so a
         // swapped name typechecks; each field is therefore pinned to its
         // discriminating effect on the window.
