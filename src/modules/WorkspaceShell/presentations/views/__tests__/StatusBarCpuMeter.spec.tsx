@@ -130,7 +130,7 @@ describe('StatusBar UI CPU meter colour', () => {
         });
 
         expect(fill).toHaveStyle({ width: `${String(load)}%` });
-        expect([...fill.classList].filter((name) => name.startsWith('bg-'))).toEqual([
+        expect(Array.from(fill.classList).filter((name) => name.startsWith('bg-'))).toEqual([
             `bg-[var(--color-state-${colour})]`,
         ]);
     });

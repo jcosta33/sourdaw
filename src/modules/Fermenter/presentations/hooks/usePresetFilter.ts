@@ -32,15 +32,18 @@ export function filterPresets(
     userPatches: UserPatch[],
     { search, category, selectedTag }: PresetFilterState
 ): Required<SoundPreset>[] {
-    let filtered =
-        category === 'user'
-            ? userPatches.map((p) => ({ id: p.id, name: p.name, category: 'user', tags: [] as string[] }))
-            : presets.map((p) => ({
-                  id: p.id,
-                  name: p.name.replace('Fermenter — ', ''),
-                  category: p.category,
-                  tags: p.tags || [],
-              }));
+    let filtered: Required<SoundPreset>[];
+
+    if (category === 'user') {
+        filtered = userPatches.map((p) => ({ id: p.id, name: p.name, category: 'user', tags: [] }));
+    } else {
+        filtered = presets.map((p) => ({
+            id: p.id,
+            name: p.name.replace('Fermenter — ', ''),
+            category: p.category,
+            tags: p.tags || [],
+        }));
+    }
 
     if (category !== 'all' && category !== 'user') {
         filtered = filtered.filter((p) => p.category === category);

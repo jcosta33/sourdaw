@@ -197,9 +197,7 @@ describe('Source, Unison and Noise values', () => {
             );
             const faded = screen.getAllByRole('slider').filter((slider) => slider.querySelector('.opacity-45'));
             expect(faded).toEqual(described);
-            if (reason !== null) {
-                expect(knob('Pulse width')).toHaveAccessibleDescription(reason);
-            }
+            expect(knob('Pulse width')).toHaveAccessibleDescription(reason ?? '');
         }
     );
 });

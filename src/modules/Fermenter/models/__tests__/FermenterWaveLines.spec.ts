@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PATCH, type FermenterPatch } from '../FermenterPatch';
-import { fermenterWaveLines } from '../FermenterWaveLines';
 import { warpShape } from '../FermenterWarp';
+import { fermenterWaveLines } from '../FermenterWaveLines';
 
 const WAVETABLE = 0;
 const ANALOG = 1;

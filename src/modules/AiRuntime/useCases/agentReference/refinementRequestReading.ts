@@ -205,10 +205,12 @@ function collectReferenceCandidates(context: ProjectContext): ReferenceCandidate
         ids.add(id);
         byName.set(key, ids);
     };
-    for (const group of context.vcaGroups ?? []) {
-        for (const reference of [group.id, group.name]) {
-            if (!reservedVcaGroupReferenceWords.has(normalizePromptText(reference))) {
-                add(reference, group.id);
+    for (const track of context.tracks) {
+        if (track.kind === 'vca') {
+            for (const reference of [track.id, track.name]) {
+                if (!reservedVcaGroupReferenceWords.has(normalizePromptText(reference))) {
+                    add(reference, track.id);
+                }
             }
         }
     }

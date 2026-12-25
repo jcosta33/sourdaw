@@ -1,5 +1,14 @@
 import { spawn, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -834,20 +843,25 @@ function withVisibleDots(value: string): string {
     return value.replaceAll(/(^|\/)\./gu, '$1dot-');
 }
 
+// Evaluates whether `path` is claimed by `patterns` under the
+// `some-with-excludes` rule `scopeFilterPatterns` requires: a plain pattern
+// matches it and no negated pattern does.
+function isClaimedByPatterns(path: string, patterns: readonly string[]): boolean {
+    const matches = (candidate: string, pattern: string) =>
+        matchesGlob(withVisibleDots(candidate), withVisibleDots(pattern));
+    return (
+        patterns.some((pattern) => !pattern.startsWith('!') && matches(path, pattern)) &&
+        !patterns.some((pattern) => pattern.startsWith('!') && matches(path, pattern.slice(1)))
+    );
+}
+
 // The verdicts `Resolve scope` reads for a pull request changing `paths`, under
-// the `some-with-excludes` rule `scopeFilterPatterns` requires: a path counts
-// when a plain pattern matches it and no negated pattern does.
+// the `some-with-excludes` rule `scopeFilterPatterns` requires.
 function pathFilterVerdicts(paths: readonly string[]): Record<string, string> {
     return Object.fromEntries(
         PATHS_FILTER_VERDICT_ENV.map(([variable, scope]) => {
             const patterns = scopeFilterPatterns(validationWorkflow, scope);
-            const matches = (path: string, pattern: string) =>
-                matchesGlob(withVisibleDots(path), withVisibleDots(pattern));
-            const claimed = paths.some(
-                (path) =>
-                    patterns.some((pattern) => !pattern.startsWith('!') && matches(path, pattern)) &&
-                    !patterns.some((pattern) => pattern.startsWith('!') && matches(path, pattern.slice(1)))
-            );
+            const claimed = paths.some((path) => isClaimedByPatterns(path, patterns));
             return [variable, String(claimed)];
         })
     );
@@ -867,6 +881,275 @@ function assertGateScriptScopeClaims(candidate: UnknownRecord): void {
     }
     if (!scopeFilterPatterns(candidate, 'server').includes(SERVER_GATE_SCRIPT)) {
         throw new Error('the server scope must claim the collaboration server gate script');
+    }
+}
+
+type CrateExternalAsset = Readonly<{
+    path: string;
+    isDirectory: boolean;
+    sources: readonly string[];
+}>;
+
+type ExtractedStringLiteral = Readonly<{
+    value: string;
+    line: number;
+}>;
+
+const CRATE_ASSET_SCAN_EXTENSIONS = new Set(['.rs', '.mjs', '.js', '.ts', '.mts', '.cts']);
+
+function isAsciiIdentChar(ch: string | undefined): boolean {
+    return ch !== undefined && /[A-Za-z0-9_]/u.test(ch);
+}
+
+// Extracts string literals while skipping `//` and `/* ... */` comments outside
+// strings (preserving `//` inside string literals such as URLs) and without
+// treating Rust lifetimes (`'a`, `'static`) as string delimiters.
+function extractStringLiterals(source: string, isRust: boolean): ExtractedStringLiteral[] {
+    const literals: ExtractedStringLiteral[] = [];
+    let i = 0;
+    let line = 1;
+
+    while (i < source.length) {
+        const ch = source[i];
+        const next = source[i + 1];
+
+        if (ch === '\n') {
+            line += 1;
+            i += 1;
+            continue;
+        }
+
+        if (ch === '/' && next === '/') {
+            i += 2;
+            while (i < source.length && source[i] !== '\n') {
+                i += 1;
+            }
+            continue;
+        }
+
+        if (ch === '/' && next === '*') {
+            i += 2;
+            let depth = 1;
+            while (i < source.length && depth > 0) {
+                if (source[i] === '\n') {
+                    line += 1;
+                    i += 1;
+                } else if (isRust && source[i] === '/' && source[i + 1] === '*') {
+                    depth += 1;
+                    i += 2;
+                } else if (source[i] === '*' && source[i + 1] === '/') {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        if (isRust) {
+            if ((ch === 'r' || (ch === 'b' && next === 'r')) && !isAsciiIdentChar(source[i - 1])) {
+                let cursor = ch === 'b' ? i + 2 : i + 1;
+                let hashes = 0;
+                while (source[cursor] === '#') {
+                    hashes += 1;
+                    cursor += 1;
+                }
+                if (source[cursor] === '"') {
+                    const startLine = line;
+                    cursor += 1;
+                    const valueStart = cursor;
+                    const closer = `"${'#'.repeat(hashes)}`;
+                    while (cursor < source.length && !source.startsWith(closer, cursor)) {
+                        if (source[cursor] === '\n') {
+                            line += 1;
+                        }
+                        cursor += 1;
+                    }
+                    literals.push({ value: source.slice(valueStart, cursor), line: startLine });
+                    i = cursor + (source.startsWith(closer, cursor) ? closer.length : 0);
+                    continue;
+                }
+            }
+
+            if (ch === '"') {
+                const startLine = line;
+                i += 1;
+                const valueStart = i;
+                while (i < source.length && source[i] !== '"') {
+                    if (source[i] === '\\' && i + 1 < source.length) {
+                        if (source[i + 1] === '\n') {
+                            line += 1;
+                        }
+                        i += 2;
+                        continue;
+                    }
+                    if (source[i] === '\n') {
+                        line += 1;
+                    }
+                    i += 1;
+                }
+                literals.push({ value: source.slice(valueStart, i), line: startLine });
+                if (source[i] === '"') {
+                    i += 1;
+                }
+                continue;
+            }
+
+            if (ch === "'") {
+                if (next === '\\') {
+                    let cursor = i + 2;
+                    while (cursor < source.length && source[cursor] !== "'" && source[cursor] !== '\n') {
+                        if (source[cursor] === '\\' && cursor + 1 < source.length) {
+                            cursor += 2;
+                            continue;
+                        }
+                        cursor += 1;
+                    }
+                    i = source[cursor] === "'" ? cursor + 1 : i + 1;
+                    continue;
+                }
+                if (i + 2 < source.length && source[i + 2] === "'") {
+                    i += 3;
+                    continue;
+                }
+                // Rust lifetime (e.g. 'a, 'static), not a char literal.
+                i += 1;
+                continue;
+            }
+
+            i += 1;
+            continue;
+        }
+
+        if (ch === '"' || ch === "'" || ch === '`') {
+            const quote = ch;
+            const startLine = line;
+            i += 1;
+            const valueStart = i;
+            while (i < source.length && source[i] !== quote) {
+                if (source[i] === '\\' && i + 1 < source.length) {
+                    if (source[i + 1] === '\n') {
+                        line += 1;
+                    }
+                    i += 2;
+                    continue;
+                }
+                if (source[i] === '\n') {
+                    line += 1;
+                }
+                i += 1;
+            }
+            const value = source.slice(valueStart, i);
+            if (quote !== '`' || !value.includes('${')) {
+                literals.push({ value, line: startLine });
+            }
+            if (source[i] === quote) {
+                i += 1;
+            }
+            continue;
+        }
+
+        i += 1;
+    }
+
+    return literals;
+}
+
+function walkCrateSourceFiles(directory: string, files: string[]): void {
+    if (!existsSync(directory)) {
+        return;
+    }
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        const entryPath = join(directory, entry.name);
+        if (entry.isDirectory()) {
+            // crates/*/benches/ is driven by quantum-measurements.yml, not cargo test.
+            if (entry.name === 'target' || entry.name === 'benches') {
+                continue;
+            }
+            walkCrateSourceFiles(entryPath, files);
+            continue;
+        }
+        if (entry.isFile() && CRATE_ASSET_SCAN_EXTENSIONS.has(extname(entry.name))) {
+            files.push(entryPath);
+        }
+    }
+}
+
+function collectCrateExternalAssets(rootDir: string): CrateExternalAsset[] {
+    const files: string[] = [];
+    walkCrateSourceFiles(join(rootDir, 'crates'), files);
+
+    const discovered = new Map<string, { isDirectory: boolean; sources: Set<string> }>();
+
+    for (const filePath of files) {
+        const repoRelFile = relative(rootDir, filePath).split(sep).join('/');
+        const segments = repoRelFile.split('/');
+        const crateName = segments[1];
+        if (crateName === undefined) {
+            continue;
+        }
+        const crateRoot = join(rootDir, 'crates', crateName);
+        const source = readFileSync(filePath, 'utf8');
+        const literals = extractStringLiterals(source, extname(filePath) === '.rs');
+
+        for (const literal of literals) {
+            const raw = literal.value;
+            if (raw.includes('\n') || raw.includes('${')) {
+                continue;
+            }
+            if (!raw.includes('src/') && !raw.includes('public/')) {
+                continue;
+            }
+
+            const trimmed = raw.replace(/^\/+/, '');
+            const candidates: string[] = [];
+            if (trimmed.includes('../')) {
+                candidates.push(resolve(dirname(filePath), trimmed), resolve(crateRoot, trimmed));
+            } else if (trimmed.startsWith('src/') || trimmed.startsWith('public/')) {
+                candidates.push(resolve(rootDir, trimmed));
+            }
+
+            for (const candidate of candidates) {
+                if (!existsSync(candidate)) {
+                    continue;
+                }
+                const rel = relative(rootDir, candidate).split(sep).join('/');
+                if (rel.startsWith('..') || !(rel.startsWith('src/') || rel.startsWith('public/'))) {
+                    continue;
+                }
+                const existing = discovered.get(rel);
+                const citation = `${repoRelFile}:${literal.line}`;
+                if (existing !== undefined) {
+                    existing.sources.add(citation);
+                } else {
+                    discovered.set(rel, {
+                        isDirectory: statSync(candidate).isDirectory(),
+                        sources: new Set([citation]),
+                    });
+                }
+            }
+        }
+    }
+
+    return [...discovered.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([path, entry]) => ({
+            path,
+            isDirectory: entry.isDirectory,
+            sources: [...entry.sources].sort(),
+        }));
+}
+
+function assertCrateExternalPathsClaimedByRustFilter(candidate: UnknownRecord, rootDir: string): void {
+    const rustPatterns = scopeFilterPatterns(candidate, 'rust');
+    const uncovered = collectCrateExternalAssets(rootDir).filter((asset) => {
+        const probe = asset.isDirectory ? `${asset.path}/__probe__` : asset.path;
+        return !isClaimedByPatterns(probe, rustPatterns);
+    });
+    if (uncovered.length > 0) {
+        const details = uncovered.map((asset) => `- ${asset.path} (read by ${asset.sources.join(', ')})`).join('\n');
+        throw new Error(`the rust scope must claim every src/ or public/ asset read by crates/:\n${details}`);
     }
 }
 
@@ -4633,6 +4916,198 @@ describe('health gates workflow contract', () => {
             }
         }
     }, 60_000);
+
+    // Timeout: 9 spawns x SPAWN_CEILING_MS (6 discovered assets + 2 negative controls + 1 fixture).
+    it('selects the Rust and native jobs for every Rust-read asset under src/ or public/', () => {
+        const expectedAssets = [
+            'public/wasm/daw-dsp/daw_dsp_bg.wasm',
+            'src/modules/Arrangement/models/DeviceLegalParameterValues.json',
+            'src/modules/AudioEngine/services/grinderAudioParamContract.json',
+            'src/modules/AudioEngine/services/proofAppliedParameterContract.json',
+            'src/modules/AudioEngine/wasm/daw_dsp.js',
+            'src/modules/Project/services/__tests__/fixtures/scalaParity.json',
+        ];
+        const discovered = collectCrateExternalAssets(repositoryRoot);
+        expect(discovered.map((asset) => asset.path)).toEqual(expectedAssets);
+        expect(() => assertCrateExternalPathsClaimedByRustFilter(validationWorkflow, repositoryRoot)).not.toThrow();
+
+        const scopeScript = assertScopeContract(validationWorkflow);
+        for (const asset of discovered) {
+            const scope = runScopeScript(scopeScript, 'pull_request', pathFilterVerdicts([asset.path]));
+            expect(scope, asset.path).toEqual({
+                heavy: 'false',
+                rust: 'true',
+                server: 'false',
+                e2e: 'true',
+                web: 'true',
+                code: 'true',
+                tooling: 'false',
+            });
+            const jobs = selectedPrValidationJobs(scope);
+            expect(jobs, asset.path).toEqual(
+                expect.arrayContaining([
+                    'rust',
+                    'native-macos',
+                    'native-windows',
+                    'native-linux',
+                    'native-windows-crate',
+                    'static',
+                    'lint',
+                    'boundaries',
+                    'build',
+                    'dependency-review',
+                    'pr-secrets',
+                ])
+            );
+            expect(jobs, asset.path).not.toContain('tooling-unit');
+        }
+
+        // Negative controls: rust: must not widen to src/** or public/**.
+        for (const unrelated of ['src/app/bootstrap.ts', 'public/wasm/scoring/scoring_bg.wasm']) {
+            expect(runScopeScript(scopeScript, 'pull_request', pathFilterVerdicts([unrelated])), unrelated).toEqual({
+                heavy: 'false',
+                rust: 'false',
+                server: 'false',
+                e2e: 'true',
+                web: 'true',
+                code: 'true',
+                tooling: 'false',
+            });
+        }
+
+        // Unclassified fixture directory read by crates/daw-collab/src/persistence.rs still runs Rust.
+        expect(
+            runScopeScript(scopeScript, 'pull_request', pathFilterVerdicts(['tests/fixtures/sdaw/probe.sdaw']))
+        ).toMatchObject({ rust: 'true' });
+
+        // Mutation-kill: dropping any one of the six entries from validation.yml fails the guard naming that path.
+        for (const assetPath of expectedAssets) {
+            const mutated = asRecord(structuredClone(validationWorkflow), `missing ${assetPath}`);
+            const filterOptions = recordAt(
+                stepNamed(jobAt(mutated, 'decide'), PATHS_FILTER_FIRST_ATTEMPT_STEP),
+                'with'
+            );
+            const originalFilters = stringAt(filterOptions, 'filters');
+            const updatedFilters = originalFilters.replace(`  - '${assetPath}'\n`, '');
+            expect(updatedFilters, assetPath).not.toBe(originalFilters);
+            filterOptions.filters = updatedFilters;
+            expect(() => assertCrateExternalPathsClaimedByRustFilter(mutated, repositoryRoot), assetPath).toThrow(
+                assetPath
+            );
+        }
+
+        // Scanner mutation-kill fixtures in isolated temp repos.
+        const makeWorkflowWithRustFilters = (patterns: readonly string[]): UnknownRecord => {
+            const cloned = asRecord(structuredClone(validationWorkflow), 'temp workflow');
+            const filterOptions = recordAt(stepNamed(jobAt(cloned, 'decide'), PATHS_FILTER_FIRST_ATTEMPT_STEP), 'with');
+            filterOptions.filters =
+                patterns.length === 0
+                    ? 'rust: []\n'
+                    : `rust:\n${patterns.map((pattern) => `  - '${pattern}'`).join('\n')}\n`;
+            return cloned;
+        };
+
+        const positiveRoot = mkdtempSync(join(tmpdir(), 'sourdaw-rust-asset-pos-'));
+        const negativeRoot = mkdtempSync(join(tmpdir(), 'sourdaw-rust-asset-neg-'));
+        try {
+            const writeFixture = (root: string, relPath: string, content = '{}') => {
+                const fullPath = join(root, relPath);
+                mkdirSync(dirname(fullPath), { recursive: true });
+                writeFileSync(fullPath, content);
+            };
+
+            writeFixture(positiveRoot, 'src/modules/Example/contract.json');
+            writeFixture(positiveRoot, 'src/modules/Example/manifest.json');
+            writeFixture(positiveRoot, 'src/modules/Example/raw.json');
+            writeFixture(positiveRoot, 'src/modules/Example/afterLifetime.json');
+            writeFixture(positiveRoot, 'src/modules/Example/glue.js', 'export {};\n');
+            writeFixture(positiveRoot, 'public/example.wasm', '');
+            writeFixture(positiveRoot, 'src/modules/Example/fixtures/sample.json');
+
+            writeFixture(
+                positiveRoot,
+                'crates/fake-crate/tests/probe.rs',
+                [
+                    'pub const A: &str = include_str!("../../../src/modules/Example/contract.json");',
+                    'pub const B: &str = include_str!(r#"../../../src/modules/Example/raw.json"#);',
+                ].join('\n')
+            );
+            writeFixture(
+                positiveRoot,
+                'crates/fake-crate/src/lib.rs',
+                [
+                    "pub fn borrow<'a>(x: &'a str) -> &'a str { x }",
+                    'pub const URL: &str = "https://example.invalid/src/modules/Ignored/not-a-comment.json";',
+                    'pub const M: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/modules/Example/manifest.json"));',
+                    'pub const L: &str = include_str!("../../../src/modules/Example/afterLifetime.json");',
+                    'pub const D: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/modules/Example/fixtures");',
+                ].join('\n')
+            );
+            writeFixture(
+                positiveRoot,
+                'crates/fake-crate/tests/helper.mjs',
+                [
+                    "import '../../../src/modules/Example/glue.js';",
+                    "const wasmPath = '../../../public/example.wasm';",
+                    'export { wasmPath };',
+                ].join('\n')
+            );
+
+            const positivePaths = collectCrateExternalAssets(positiveRoot).map((asset) => asset.path);
+            expect(positivePaths).toEqual([
+                'public/example.wasm',
+                'src/modules/Example/afterLifetime.json',
+                'src/modules/Example/contract.json',
+                'src/modules/Example/fixtures',
+                'src/modules/Example/glue.js',
+                'src/modules/Example/manifest.json',
+                'src/modules/Example/raw.json',
+            ]);
+
+            // Directory entry is not satisfied by a bare non-glob path, and is satisfied by `/**`.
+            const nonDirPaths = positivePaths.filter((path) => path !== 'src/modules/Example/fixtures');
+            expect(() =>
+                assertCrateExternalPathsClaimedByRustFilter(
+                    makeWorkflowWithRustFilters([...nonDirPaths, 'src/modules/Example/fixtures']),
+                    positiveRoot
+                )
+            ).toThrow('src/modules/Example/fixtures');
+            expect(() =>
+                assertCrateExternalPathsClaimedByRustFilter(
+                    makeWorkflowWithRustFilters([...nonDirPaths, 'src/modules/Example/fixtures/**']),
+                    positiveRoot
+                )
+            ).not.toThrow();
+
+            // Negative fixture: all referenced files exist on disk, so only filtering suppresses them.
+            writeFixture(negativeRoot, 'src/modules/Ignored/line.json');
+            writeFixture(negativeRoot, 'src/modules/Ignored/block.json');
+            writeFixture(negativeRoot, 'src/modules/Ignored/bench.json');
+            writeFixture(negativeRoot, 'src/modules/Ignored/url.json');
+            writeFixture(
+                negativeRoot,
+                'crates/fake-crate/src/lib.rs',
+                [
+                    "pub fn f<'a>(x: &'a str) -> &'a str { x }",
+                    '// include_str!("../../../src/modules/Ignored/line.json")',
+                    '/* include_str!("../../../src/modules/Ignored/block.json") */',
+                    'pub const URL: &str = "https://example.invalid/src/modules/Ignored/url.json";',
+                ].join('\n')
+            );
+            writeFixture(
+                negativeRoot,
+                'crates/fake-crate/benches/bench.mjs',
+                "import '../../../src/modules/Ignored/bench.json';\n"
+            );
+            expect(collectCrateExternalAssets(negativeRoot)).toEqual([]);
+            expect(() =>
+                assertCrateExternalPathsClaimedByRustFilter(makeWorkflowWithRustFilters([]), negativeRoot)
+            ).not.toThrow();
+        } finally {
+            rmSync(positiveRoot, { recursive: true, force: true });
+            rmSync(negativeRoot, { recursive: true, force: true });
+        }
+    }, 90_000);
 
     // Timeout: 4 spawns x SPAWN_CEILING_MS.
     it('forces every scope for a root file no filter names, alone or beside a ledger', () => {

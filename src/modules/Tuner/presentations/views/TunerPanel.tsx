@@ -190,7 +190,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                 type="button"
                                 aria-pressed={mode === entry.id}
                                 aria-label={`${entry.label} display mode`}
-                                className="aria-pressed:border-accent-mint aria-pressed:bg-surface-raised aria-pressed:text-text-primary"
+                                className="aria-pressed:bg-surface-raised aria-pressed:text-text-primary"
                                 onClick={() => setDisplayMode(deviceId, entry.id)}
                             >
                                 {entry.label}

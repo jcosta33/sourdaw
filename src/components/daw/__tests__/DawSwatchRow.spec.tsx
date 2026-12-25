@@ -71,6 +71,17 @@ describe('DawSwatchRow', () => {
         expect(onChange).toHaveBeenCalledExactlyOnceWith('');
     });
 
+    // Chips are 16px with 4px between them. The press area reaches 3px past the padding box, which lies inside
+    // the chip's 1px line, so it is 20px across and meets its neighbour's without overlapping it.
+    it('presses over 20px while the chip is drawn at 16px', () => {
+        render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} />);
+
+        for (const chip of screen.getAllByRole('button')) {
+            expect(chip).toHaveClass('size-4', 'border', 'relative', 'after:absolute', 'after:-inset-[3px]');
+            expect(chip.parentElement).toHaveClass('gap-1');
+        }
+    });
+
     it('does not accept styling', () => {
         const props = { colors: COLORS, value: undefined, onChange: vi.fn() };
 

@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentProps, type ReactElement } from 'react';
+
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
@@ -710,16 +711,19 @@ describe('a saved macro with any number of targets', () => {
     const written = (spy: ReturnType<typeof vi.fn>) =>
         (spy.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets.map((target) => target.target);
 
-    it.each([0, 3, 4, 5])('lists all %d and adds no more from three on', (count) => {
+    it.each([3, 4, 5])('lists all %d and adds no more from three on', (count) => {
         render(<Rig mappings={mappingsOf(count)} />);
 
         expect(listed()).toBe(count);
-        if (count >= 3) {
-            expect(addKey()).toHaveAttribute('aria-disabled', 'true');
-            expect(addKey()).toHaveAccessibleDescription('You can add up to three targets.');
-        } else {
-            expect(addKey()).not.toHaveAttribute('aria-disabled');
-        }
+        expect(addKey()).toHaveAttribute('aria-disabled', 'true');
+        expect(addKey()).toHaveAccessibleDescription('You can add up to three targets.');
+    });
+
+    it.each([0])('lists all %d and can still add one below three', (count) => {
+        render(<Rig mappings={mappingsOf(count)} />);
+
+        expect(listed()).toBe(count);
+        expect(addKey()).not.toHaveAttribute('aria-disabled');
     });
 
     it.each([4, 5])('chooses, edits and removes the last of %d', (count) => {
