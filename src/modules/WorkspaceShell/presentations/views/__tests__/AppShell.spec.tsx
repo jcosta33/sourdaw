@@ -204,6 +204,11 @@ vi.mock('#/modules/AiRuntime/presentations/views', async (importOriginal) => ({
 
 vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/presentations/views')>()),
+    AllProjectsDialog: ({ open }: { open: boolean }) => (
+        <div data-testid="all-projects-dialog" data-open={String(open)}>
+            All Projects
+        </div>
+    ),
     RecentProjectsMenu: () => <div data-testid="recent-projects">Recent Projects</div>,
 }));
 
@@ -626,6 +631,38 @@ describe('AppShell', () => {
             const dialog = screen.getByTestId('preferences-dialog');
             expect(dialog).toHaveAttribute('data-open', 'true');
             expect(dialog).toHaveAttribute('data-requested-section', '');
+        });
+
+        it('opens All Projects on dialog.openAllProjects when the launch screen is hidden', () => {
+            render(<AppShell>Content</AppShell>);
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'dialog.openAllProjects'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to dialog.openAllProjects');
+            }
+            const [, handler] = subscription;
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'false');
+
+            act(() => handler(undefined));
+
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'true');
+        });
+
+        it('keeps AllProjectsDialog closed when dialog.openAllProjects fires while the launch screen is shown', () => {
+            projectState = createProjectState({ initialized: false });
+            render(<AppShell>Content</AppShell>);
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'dialog.openAllProjects'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to dialog.openAllProjects');
+            }
+            const [, handler] = subscription;
+
+            act(() => handler(undefined));
+
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'false');
         });
     });
 
