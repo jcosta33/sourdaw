@@ -113,7 +113,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
         <section>
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="AI Actions"
                 startSlot={<Sparkles className="size-3 text-[var(--color-accent-lavender)]" aria-hidden="true" />}
             />
@@ -127,6 +127,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                     <TooltipTrigger asChild>
                                         <Button
                                             variant={abMode === 'original' ? 'secondary' : 'ghost'}
+                                            aria-pressed={abMode === 'original'}
                                             size="icon-xs"
                                             className="h-5 w-7 text-[9px]"
                                             onClick={() => setAbMode('original')}
@@ -141,6 +142,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                     <TooltipTrigger asChild>
                                         <Button
                                             variant={abMode === 'processed' ? 'secondary' : 'ghost'}
+                                            aria-pressed={abMode === 'processed'}
                                             size="icon-xs"
                                             className="h-5 w-7 text-[9px]"
                                             onClick={() => setAbMode('processed')}

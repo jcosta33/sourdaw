@@ -204,6 +204,11 @@ vi.mock('#/modules/AiRuntime/presentations/views', async (importOriginal) => ({
 
 vi.mock('#/modules/Project/presentations/views', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/presentations/views')>()),
+    AllProjectsDialog: ({ open }: { open: boolean }) => (
+        <div data-testid="all-projects-dialog" data-open={String(open)}>
+            All Projects
+        </div>
+    ),
     RecentProjectsMenu: () => <div data-testid="recent-projects">Recent Projects</div>,
 }));
 
@@ -627,6 +632,38 @@ describe('AppShell', () => {
             expect(dialog).toHaveAttribute('data-open', 'true');
             expect(dialog).toHaveAttribute('data-requested-section', '');
         });
+
+        it('opens All Projects on dialog.openAllProjects when the launch screen is hidden', () => {
+            render(<AppShell>Content</AppShell>);
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'dialog.openAllProjects'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to dialog.openAllProjects');
+            }
+            const [, handler] = subscription;
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'false');
+
+            act(() => handler(undefined));
+
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'true');
+        });
+
+        it('keeps AllProjectsDialog closed when dialog.openAllProjects fires while the launch screen is shown', () => {
+            projectState = createProjectState({ initialized: false });
+            render(<AppShell>Content</AppShell>);
+            const subscription = mockWorkspaceEventBus.on.mock.calls.find(
+                ([event]) => event === 'dialog.openAllProjects'
+            );
+            if (subscription === undefined) {
+                throw new Error('AppShell did not subscribe to dialog.openAllProjects');
+            }
+            const [, handler] = subscription;
+
+            act(() => handler(undefined));
+
+            expect(screen.getByTestId('all-projects-dialog')).toHaveAttribute('data-open', 'false');
+        });
     });
 
     it('gives the sidebar a revealDevice action that shows the device in the inspector', () => {
@@ -644,7 +681,7 @@ describe('AppShell', () => {
         const shellTrackSubscriptions: string[] = [];
         let shellBodyCalls = 0;
         const recordShellCall = (store: unknown): void => {
-            if (!/at AppShell \(/.test(new Error('caller probe').stack ?? '')) {
+            if (!(new Error('caller probe').stack ?? '').includes('at AppShell (')) {
                 return;
             }
             shellBodyCalls += 1;
@@ -687,6 +724,23 @@ describe('AppShell', () => {
         workspaceState = createWorkspaceState();
         render(<AppShell>Content</AppShell>);
         expect(screen.queryByText(accessibleName)).not.toBeInTheDocument();
+    });
+
+    it('renders UndoHistoryPanel inside the workspace row below TransportBar', () => {
+        workspaceState = createWorkspaceState({ undoHistoryOpen: true });
+        render(<AppShell>Content</AppShell>);
+
+        const transportBar = screen.getByTestId('transport-bar');
+        const mainContent = document.getElementById('main-content');
+        const heading = screen.getByText('Undo History');
+        const closeButton = screen.getByRole('button', { name: 'Close undo history' });
+
+        expect(mainContent).not.toBeNull();
+        const workspaceRow = mainContent?.closest('.relative.overflow-hidden');
+        expect(workspaceRow).not.toBeNull();
+        expect(workspaceRow).toContainElement(heading);
+        expect(workspaceRow).toContainElement(closeButton);
+        expect(workspaceRow).not.toContainElement(transportBar);
     });
 
     it('should not render sidebar when closed', () => {
@@ -766,7 +820,8 @@ describe('AppShell', () => {
         const shell = screen.getByTestId('app-shell');
         expect(shell.classList.contains('flex')).toBe(true);
         expect(shell).toHaveClass('h-full', 'w-full');
-        expect(shell).not.toHaveClass('h-screen', 'w-screen');
+        expect(shell).not.toHaveClass('h-screen');
+        expect(shell).not.toHaveClass('w-screen');
     });
 
     it('shrinks default sidebar and inspector so the arrange column stays at least MIN_ARRANGE_COLUMN_WIDTH at 640px', () => {
@@ -840,8 +895,10 @@ describe('AppShell', () => {
             expect(tabs.length).toBeGreaterThanOrEqual(9);
             expect(tabs.map((t) => t.textContent)).toContain('Mixer');
             const dockHeader = screen.getByRole('button', { name: 'Close bottom dock' }).parentElement;
-            expect(dockHeader).toHaveClass('daw-header-band');
+            expect(dockHeader).toHaveClass('border-b', 'border-shadow-edge');
+            expect(dockHeader).not.toHaveClass('bg-surface-panel');
             expect(dockHeader).not.toHaveAttribute('style');
+            expect(dockHeader).toHaveAttribute('data-slot', 'header-band');
             expect(dockHeader).toContainElement(tablist);
             expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');
         });

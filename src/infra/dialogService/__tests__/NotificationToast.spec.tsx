@@ -57,6 +57,34 @@ describe('NotificationToast', () => {
         expect(dismissButton.className).toContain('pointer-events-auto');
     });
 
+    it('tints the edge of an error or warning toast with its state colour, and leaves an info toast untinted', async () => {
+        notifyHandlerRef.current = null;
+        render(<NotificationToast />);
+        await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
+
+        act(() => {
+            notifyHandlerRef.current!({ message: 'Routine note', level: 'info' });
+        });
+        expect(screen.getByTestId('notification-toast').className).not.toContain(
+            'outline-[var(--color-state-danger)]/40'
+        );
+        expect(screen.getByTestId('notification-toast').className).not.toContain(
+            'outline-[var(--color-state-warning)]/40'
+        );
+
+        act(() => {
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            notifyHandlerRef.current!({ message: 'Disk nearly full', level: 'warning' });
+        });
+        expect(screen.getByTestId('notification-toast').className).toContain('outline-[var(--color-state-warning)]/40');
+
+        act(() => {
+            fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+            notifyHandlerRef.current!({ message: 'Export failed', level: 'error' });
+        });
+        expect(screen.getByTestId('notification-toast').className).toContain('outline-[var(--color-state-danger)]/40');
+    });
+
     it('keeps separate live regions mounted and announces only the current message at its urgency', async () => {
         notifyHandlerRef.current = null;
         render(<NotificationToast />);

@@ -130,6 +130,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     // note paths, and loading the real barrel would drag in MIDI's whole
     // Project/CrdtDocument graph for two side-effect sinks.
     duplicateClipNotes: mocks.duplicateClipNotes,
+    getNotesForClip: vi.fn(() => []),
     removeMidiClipData: mocks.removeMidiClipData,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));

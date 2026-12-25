@@ -25,19 +25,22 @@ type Tone =
     | 'copper';
 
 const TONE_COLORS: Record<Tone, string> = {
-    neutral: 'rgba(255, 255, 255, 0.5)',
-    amber: 'rgba(196, 170, 95, 0.62)',
-    cyan: 'rgba(127, 184, 196, 0.62)',
-    peach: 'rgba(201, 160, 122, 0.62)',
-    lavender: 'rgba(168, 155, 196, 0.62)',
-    mint: 'rgba(125, 184, 160, 0.62)',
-    steel: 'rgba(106, 138, 168, 0.62)',
-    danger: 'rgba(192, 96, 96, 0.62)',
-    rose: 'rgba(192, 96, 112, 0.62)',
-    indigo: 'rgba(74, 96, 160, 0.62)',
-    sage: 'rgba(138, 168, 138, 0.62)',
-    copper: 'rgba(184, 136, 104, 0.62)',
+    neutral: 'var(--color-text-tertiary)',
+    amber: 'var(--color-accent-amber)',
+    cyan: 'var(--color-accent-cyan)',
+    peach: 'var(--color-accent-peach)',
+    lavender: 'var(--color-accent-lavender)',
+    mint: 'var(--color-accent-mint)',
+    steel: 'var(--color-accent-steel)',
+    danger: 'var(--color-state-danger)',
+    rose: 'var(--color-accent-rose)',
+    indigo: 'var(--color-accent-indigo)',
+    sage: 'var(--color-accent-sage)',
+    copper: 'var(--color-accent-copper)',
 };
+
+/** The unlit part of the 270 degree sweep. */
+const UNLIT_ARC = 'var(--color-knob-track)';
 
 type ModulationHalo = {
     id: string;
@@ -116,10 +119,14 @@ export type RotaryKnobProps = {
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
 
 const SIZES = { sm: 24, md: 32, lg: 40, xl: 72 } as const;
+/** The width of the ring each size's cap leaves uncovered, where the value arc shows. */
+const RING_WIDTHS = { sm: 2, md: 3, lg: 3, xl: 3 } as const;
+/** How far inside the cap the pointer starts, clear of the copper rim. */
+const POINTER_INSET = 2;
 
 /**
  * RotaryKnob
- * Skeuomorphic metallic dome with conic value arc.
+ * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
  * Vertical drag sets value. Shift for fine control. Double-click resets.
  *
  * Performance: dragging state is tracked via refs, not React state,
@@ -465,7 +472,8 @@ export const RotaryKnob = ({
     const arcColor = TONE_COLORS[tone];
     const arcBg = bipolar
         ? buildBipolarArc(normalized, arcColor)
-        : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, transparent ${arcAngleDeg}deg, transparent 270deg, transparent 270deg)`;
+        : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
+    const ringPx = RING_WIDTHS[size];
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -484,7 +492,7 @@ export const RotaryKnob = ({
             aria-disabled={disabled || undefined}
             title={title}
             className={cn(
-                'group/knob relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
+                'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
                 disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
                 label && 'min-w-fit',
                 className
@@ -505,23 +513,8 @@ export const RotaryKnob = ({
             {isMapped && !isLearning ? (
                 <div className="absolute top-0 right-0 size-2 rounded-full bg-[var(--color-accent-lavender)]/80 pointer-events-none z-10" />
             ) : null}
-            {/* Outer bezel (well) */}
-            <div
-                className={cn(
-                    'relative rounded-full bg-bg-panelInset flex items-center justify-center p-[2px] channel-inset'
-                )}
-                style={{ width: px, height: px }}
-            >
-                {/* Value arc ring */}
-                <div
-                    className="absolute inset-0 rounded-full pointer-events-none"
-                    style={{
-                        background: arcBg,
-                        mask: 'radial-gradient(circle, transparent 55%, black 57%)',
-                        WebkitMask: 'radial-gradient(circle, transparent 55%, black 57%)',
-                    }}
-                />
-
+            {/* The well: its own background is the value arc */}
+            <div className="relative rounded-full" style={{ width: px, height: px, background: arcBg }}>
                 {/* R-C1: Modulation halo arcs — one layer per connected modulator */}
                 {modulations?.map((mod, index) => {
                     const sweepDeg = Math.min(270, Math.abs(mod.amount * 270));
@@ -548,36 +541,24 @@ export const RotaryKnob = ({
                     );
                 })}
 
-                {/* Metallic dome cap — no CSS transition on transform for instant response */}
+                <div className="daw-knob-cap pointer-events-none absolute rounded-full" style={{ inset: ringPx }} />
+                {/* Only the pointer turns. No CSS transition on transform, for instant response. */}
                 <div
-                    className={cn(
-                        'relative h-full w-full rounded-full border border-border-soft transition-[filter,box-shadow] group-hover/knob:brightness-[1.03]'
-                    )}
-                    style={{
-                        background:
-                            'radial-gradient(ellipse 60% 40% at 45% 32%, rgba(255,255,255,0.18) 0%, transparent 65%), radial-gradient(circle at 50% 40%, #474747 0%, #323232 36%, #1e1e1e 78%, #1a1a1a 100%)',
-                        boxShadow:
-                            'inset 0 1px 0 rgba(255,255,255,0.09), inset 0 -1px 0 rgba(0,0,0,0.28), 0 1px 3px rgba(0,0,0,0.6)',
-                        transform: `rotate(${rotation}deg)`,
-                    }}
+                    className="pointer-events-none absolute rounded-full"
+                    style={{ inset: ringPx + POINTER_INSET, transform: `rotate(${rotation}deg)` }}
                 >
-                    {/* Position indicator line */}
                     <div
-                        className="absolute left-1/2 -translate-x-1/2 rounded-full"
+                        className="absolute top-0 left-1/2 -translate-x-1/2 bg-cap-pointer forced-colors:bg-[CanvasText]"
                         style={{
-                            top: '12%',
-                            width: px >= 72 ? 3 : 2,
-                            height: px >= 72 ? '25%' : '28%',
-                            background: 'linear-gradient(180deg, #ccc 0%, #888 100%)',
-                            boxShadow: '0 0 2px rgba(255,255,255,0.15)',
+                            width: px >= 72 ? 3 : 1.5,
+                            height: px >= 72 ? '25%' : '34%',
                         }}
                     />
                 </div>
             </div>
             {label ? (
-                <span className="mt-0.5 whitespace-nowrap text-[7px] leading-none tracking-[0.12em] text-text-tertiary uppercase">
-                    {label}
-                </span>
+                // The 9px line keeps the knob the height it was with a smaller label and a 2px gap.
+                <span className="whitespace-nowrap text-[11px] leading-[9px] text-text-tertiary">{label}</span>
             ) : null}
         </div>
     );
@@ -587,10 +568,8 @@ export const RotaryKnob = ({
 function buildBipolarArc(normalized: number, color: string): string {
     const centerDeg = 135; // 50% of 270° sweep
     const valueDeg = normalized * 270;
-    if (valueDeg >= centerDeg) {
-        // Fill from center to value (clockwise)
-        return `conic-gradient(from 225deg, transparent 0deg, transparent ${centerDeg}deg, ${color} ${centerDeg}deg, ${color} ${valueDeg}deg, transparent ${valueDeg}deg)`;
-    }
-    // Fill from value to center (counter-clockwise visual)
-    return `conic-gradient(from 225deg, transparent 0deg, transparent ${valueDeg}deg, ${color} ${valueDeg}deg, ${color} ${centerDeg}deg, transparent ${centerDeg}deg)`;
+    // Lit between the center and the value, whichever side of the center the value is on.
+    const litFrom = Math.min(centerDeg, valueDeg);
+    const litTo = Math.max(centerDeg, valueDeg);
+    return `conic-gradient(from 225deg, ${UNLIT_ARC} 0deg, ${UNLIT_ARC} ${litFrom}deg, ${color} ${litFrom}deg, ${color} ${litTo}deg, ${UNLIT_ARC} ${litTo}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
 }

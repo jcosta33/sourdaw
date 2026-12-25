@@ -111,6 +111,18 @@ describe('MixerPanel', () => {
         expect(saveMixerSnapshot).toHaveBeenCalled();
     });
 
+    it('announces whether the snapshot list is open', () => {
+        render(<MixerPanel />);
+        const recall = screen.getByLabelText('Recall mixer snapshot');
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.click(recall);
+        expect(recall).toHaveAttribute('aria-expanded', 'true');
+
+        fireEvent.click(recall);
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+    });
+
     // The global shortcut layer gates Delete / Backspace on
     // closest('[role="menu"]') (#3618): without a menu-role ancestor a Delete
     // from inside the open dropdown deletes the arrangement clips behind it.
@@ -205,6 +217,23 @@ describe('MixerPanel', () => {
 
         expect(deleteMixerSnapshot).toHaveBeenCalledWith('snap-1');
         expect(getMixerSnapshots).toHaveBeenCalledTimes(2);
+    });
+
+    it('closes the snapshot key when the last snapshot is deleted', async () => {
+        const { getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
+        vi.mocked(getMixerSnapshots)
+            .mockReturnValueOnce([{ id: 'snap-1', name: 'Snapshot 1', createdAt: 0, channels: [] }])
+            .mockReturnValueOnce([]);
+
+        render(<MixerPanel />);
+        const recall = screen.getByLabelText('Recall mixer snapshot');
+        fireEvent.click(recall);
+        fireEvent.click(screen.getByLabelText('Delete Snapshot 1'));
+
+        expect(recall).toBeDisabled();
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+        expect(recall).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     it('should commit a trimmed rename on blur and exit edit mode', async () => {

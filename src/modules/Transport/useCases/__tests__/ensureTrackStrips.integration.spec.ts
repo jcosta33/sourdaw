@@ -100,7 +100,7 @@ describe('project strip initialization before bus facade and send publication', 
         if (!source || !bus) {
             throw new Error('Required real send endpoints were not published');
         }
-        const tap = preFader ? source.preFaderSendGate : source.carrierGate;
+        const tap = preFader ? source.preFaderSendGate : source.postFaderSendGate;
         const destinations = edges.get(tap);
         if (!destinations) {
             throw new Error('The real send tap has no recorded platform connections');

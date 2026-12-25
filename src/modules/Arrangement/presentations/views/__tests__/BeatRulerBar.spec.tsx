@@ -101,6 +101,14 @@ describe('BeatRulerBar', () => {
         expect(canvas).toBeInTheDocument();
     });
 
+    it('exposes the accurate gesture tooltip', () => {
+        const { container } = render(<BeatRulerBar />);
+        expect(container.firstChild).toHaveAttribute(
+            'title',
+            'Click to seek · Drag to scrub · Shift+drag to set loop region · Double-click to disable loop'
+        );
+    });
+
     it('should call seekPlayhead on mouse down', () => {
         const { container } = render(<BeatRulerBar />);
         const surface = container.firstChild as HTMLElement;

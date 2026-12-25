@@ -1,8 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { defaultPreferences } from '../../../../models/Preferences';
+import { useStore } from '#/infra/store/useStore';
+
+import { defaultPreferences, type Preferences } from '../../../../models/Preferences';
+import { preferencesStore } from '../../../../stores/preferencesStore';
+import { resetPreferences } from '../../../../useCases/resetPreferences';
+import { updatePreferences } from '../../../../useCases/updatePreferences';
 import { GeneralSection } from '../GeneralSection';
+
+const StoredGeneralSection = () => {
+    const prefs = useStore<Preferences>(preferencesStore, defaultPreferences);
+    return <GeneralSection prefs={prefs} update={(patch) => updatePreferences({ patch })} />;
+};
 
 describe('GeneralSection', () => {
     it('marks the active track height as selected and calls update on click', () => {
@@ -147,6 +157,19 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ preRollEnabled: true });
     });
 
+    it('announces whether pre-roll is on', () => {
+        const update = vi.fn();
+        const { rerender } = render(
+            <GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: false }} update={update} />
+        );
+        const toggle = screen.getByText('Pre-roll').closest('div')?.querySelector('button');
+        expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+        rerender(<GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: true }} update={update} />);
+
+        expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('shows the pre-roll bars and calls update with the clicked bar count when pre-roll is enabled', () => {
         const update = vi.fn();
         render(
@@ -188,5 +211,49 @@ describe('GeneralSection', () => {
         fireEvent.keyDown(window, { key: 'k' });
 
         expect(update).toHaveBeenCalledWith({ voiceCommandKey: 'k' });
+    });
+
+    it('presses exactly the chosen grid snap', () => {
+        resetPreferences();
+        updatePreferences({ patch: { gridSubdivision: '1/4' } });
+        render(<StoredGeneralSection />);
+        const section = screen.getByText('Grid Snap').closest('section');
+        if (section === null) {
+            throw new Error('Grid Snap has no section');
+        }
+        const options = within(section).getAllByRole('button');
+        const pressed = () => {
+            expect(options.filter((option) => option.getAttribute('aria-pressed') === 'false')).toHaveLength(
+                options.length - 1
+            );
+            return options.filter((option) => option.getAttribute('aria-pressed') === 'true');
+        };
+        const startingOption = pressed();
+        expect(startingOption).toHaveLength(1);
+
+        const nextOption = within(section).getByRole('button', { name: '1/32' });
+        expect(startingOption).not.toContain(nextOption);
+        fireEvent.click(nextOption);
+        expect(pressed()).toEqual([nextOption]);
+
+        fireEvent.click(startingOption[0]!);
+        expect(pressed()).toEqual(startingOption);
+    });
+
+    it('presses exactly the chosen track height', () => {
+        resetPreferences();
+        updatePreferences({ patch: { trackHeight: 'compact' } });
+        render(<StoredGeneralSection />);
+        const pressed = () =>
+            ['compact', 'normal', 'large'].map((name) =>
+                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+            );
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'large' }));
+        expect(pressed()).toEqual(['false', 'false', 'true']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'normal' }));
+        expect(pressed()).toEqual(['false', 'true', 'false']);
     });
 });

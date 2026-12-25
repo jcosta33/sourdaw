@@ -6,6 +6,7 @@ import { captureProjectMutationAuthorization, captureProjectRevision } from '#/m
 import {
     hasUnresolvedExternalPluginRestoreFailure,
     readExternalPluginStateForCapture,
+    recordAcceptedExternalPluginState,
     shouldWarnExternalPluginRestoreFailure,
 } from '#/modules/PluginHost/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -60,11 +61,15 @@ function hasExactDeviceWitness(witness: DeviceWitness): boolean {
 function recordAcceptedCapture(instanceId: string, stateChunk: string, authorityToken: object): void {
     capturedNativePluginStateCache.set(instanceId, { stateChunk, authorityToken });
     warnedExternalPluginCaptureRejections.delete(instanceId);
+    recordAcceptedExternalPluginState(instanceId, stateChunk, authorityToken);
 }
 
-function wasCaptureAccepted(instanceId: string, stateChunk: string, authorityToken: object): boolean {
+function wasCaptureAccepted(read: CapturedRead, instanceId: string): boolean {
+    if (read.acceptedStateChunk === read.stateChunk) {
+        return true;
+    }
     const accepted = capturedNativePluginStateCache.get(instanceId);
-    return accepted?.stateChunk === stateChunk && accepted.authorityToken === authorityToken;
+    return accepted?.stateChunk === read.stateChunk && accepted.authorityToken === read.authorityToken;
 }
 
 function addPreservationWarning(instanceId: string, pluginName: string, preservedPlugins: string[]): void {
@@ -126,7 +131,7 @@ type CapturePayload = Extract<Extract<AppAction, { type: 'setExternalPluginState
 function acceptStoredCapture(read: CapturedRead, { instanceId, stateChunk, portableId }: DeviceWitness): boolean {
     // An unchanged host state must not replace a newer chunk, whichever id is stored beside it.
     if (read.stateChunk !== stateChunk) {
-        return wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken);
+        return wasCaptureAccepted(read, instanceId);
     }
     recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
     // An older device with unchanged state still needs the id written beside it.

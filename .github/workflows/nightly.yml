@@ -917,6 +917,39 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon
 
+  guard-storage-macos:
+    name: Guard storage census (macOS)
+    needs: decide
+    if: needs.decide.outputs.heavy == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run guard storage census specs
+        env:
+          VITEST_MAX_WORKERS: 1
+        run: pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts
+
   desktop-measure:
     name: Desktop latency measurement (macOS)
     needs: decide
@@ -1785,6 +1818,7 @@ jobs:
         native-windows,
         native-linux,
         native-windows-crate,
+        guard-storage-macos,
         desktop-measure,
         e2e,
         e2e-report,

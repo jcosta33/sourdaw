@@ -127,6 +127,19 @@ describe('GenerativeAiPanel', () => {
         fireEvent.click(aiTab);
         expect(screen.getByText('Describe the Music')).toBeInTheDocument();
     });
+
+    it('announces which sub-tab is on', () => {
+        render(<GenerativeAiPanel />);
+        const patterns = screen.getByRole('button', { name: 'Patterns' });
+        const ai = screen.getByRole('button', { name: 'AI' });
+        expect(patterns).toHaveAttribute('aria-pressed', 'true');
+        expect(ai).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(ai);
+
+        expect(patterns).toHaveAttribute('aria-pressed', 'false');
+        expect(ai).toHaveAttribute('aria-pressed', 'true');
+    });
 });
 
 describe('GenerativeAiPanel — option grid semantics', () => {

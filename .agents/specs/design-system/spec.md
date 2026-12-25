@@ -53,35 +53,40 @@ line.
 - Gap, the space behind and between sheets: flat, pure `#000` in the dark theme, with no glow,
   gradient, or tint.
 - Sheet, a panel, bar, strip, dialog, or menu: a quiet top-to-bottom tone from
-  `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel, thick frame, or
-  drop shadow. Menus and dialogs are the same metal, separated by the dark around them rather than
-  a lighter tone.
-- Raised, a header, selected row, or lip pressed up out of the same sheet: the same metal, at most
+  `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel or thick frame.
+  Only floating sheets carry a drop shadow, through `--shadow-sheet-*`. Menus and dialogs are the
+  same metal, separated by the dark around them rather than a lighter tone.
+- Raised, a header or lip pressed up out of the same sheet: the same metal, at most
   one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
   of metal colour.
-- Inlay, a screen, field, tab list, device tile, meter, or key slot: true black to
+- Inlay, a screen, field, tab list, device tile, meter, key slot, or selected row pressed in: true black to
   `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
-- Detached, knob caps and fader caps only: their own metal, lit from above, sitting in a black seat.
+- Detached, knob, fader, slider, and switch caps only: their own metal, lit from above, casting a
+  short dark shadow.
 
-A key is an inlay whose face sits level with the sheet, darkest at the top and meeting the sheet's
-tone at the bottom; it must not be lighter than its sheet at the top. The primary action is the one
-exception, a key filled with matte brass. Warmth must come from brass, lamps, readouts, cap metal,
-and text; no warmth is added to panels, gaps, or empty working areas beyond the metal's own tone.
+A key is an inlay whose face sits level with the sheet: one flat tone inside a seam, with no
+gradient or border of its own, no light line beyond the shared seam's, and no lighter than its sheet
+at the top; under forced colours it has a real border. The primary action is the one exception, a key filled with matte
+brass. Warmth must come from brass, lamps, readouts, cap metal, and text; no warmth is added to
+panels, gaps, or empty working areas beyond the metal's own tone.
 
 Older shared styles do not all meet this yet; `docs/design-system.md` lists the main groups.
 
-Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys other than the primary action are no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth beyond the metal's own tone
+Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys other than the primary action are one flat tone no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth beyond the metal's own tone
 
 ### AC-004 — Signal colors follow DAW conventions
 
 Solo, mute, record-arm, playback-active, and selection must each render from the defined
-signal tokens (solo amber to yellow, mute orange-red, record red, playback green, selection
-blue). Brass (`--color-primary`) must paint the primary action; the focused skip links and the
-error screen are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
+signal tokens (solo yellow from `--color-lamp-solo` and `--color-letter-solo`, mute pink from
+`--color-lamp-mute` and `--color-letter-mute`, record red, playback green, selection blue). Solo and
+mute must stay distinct and must not be told apart by colour alone: each key carries its own letter.
+Brass (`--color-primary`) must paint the primary action; the focused skip links and the error screen
+are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
 progress, drop target, or lit readout, and never fill a large area.
 
-The track header's Mute lights in the solo colour, and Solo lights in the cyan accent in both the
-header and the mixer strip.
+The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, the Toaster
+pad grid's Mute tag is white on black, and the clip inspector's Muted checkbox takes the orange
+accent.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 
@@ -115,8 +120,8 @@ slot, a detached cap that rides over the slot and carries a colour line, a logar
 (+12 to -∞ with 0 dB at ~70% travel), an adjacent green/yellow/red level meter, and horizontal
 sliders at 80–120px × 6px.
 
-The shared fader does not meet this yet: it draws a 5px groove, its cap takes a colour only while
-dragging, and by default it is 150px tall with a +6 dB maximum.
+The shared fader does not meet this yet: by default it is 150px tall with a +6 dB maximum and a 4px
+slot (22px asked). Nor does the shared slider: its slot is 3px wide (6px asked).
 
 Verify with: `manual` — render a fader and confirm track height, slot width, detached cap riding over the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 
@@ -179,11 +184,10 @@ Verify with: `manual` — confirm the UI and mono font stacks, the size steps, t
 
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
-done well (shared sheet and inlay edges via `@utility`), and a pointer to the not-implemented and
-needs-refactoring items. The main groups of shared styles that do not yet meet AC-003 are listed in
-`docs/design-system.md`.
+done well (shared sheet and inlay edges via `@utility`), where the code does not yet meet AC-003 (the main
+groups are listed in `docs/design-system.md`), and a pointer to the not-implemented and needs-refactoring items.
 
-Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory, and that each entry in the list in `docs/design-system.md` is still true
+Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, the AC-003 gap, and a pointer to the gap inventory, and that each entry in the list in `docs/design-system.md` is still true
 
 ### AC-016 — Level meters follow the named ballistics
 
@@ -248,20 +252,19 @@ values. Tests hold contrast and distance for the record, clip, solo, mute, play 
 colors, and distance also for the primary and lit colors. The border tiers have no contrast or
 distance test.
 
-Some components still write literal signal colours, such as the latch button's glows and the canvas
-fallbacks.
+Some components still write literal signal colours, such as the canvas fallbacks.
 
 Verify with: `manual` — confirm the border-tier and signal/state colors resolve from `tokens.css` and that the token tests pass
 
 ### AC-023 — Skeuomorphic surfaces carry the anti-banding and motion recipe details
 
 Skeuomorphic surfaces must layer a noise texture at 2–3% opacity over solid dark colors to prevent
-color banding, use a 3–5px border-radius, and apply 150–300ms easing transitions on hover
+color banding, use a 4–6px border-radius, and apply 150–300ms easing transitions on hover
 states.
 
 No shared noise layer exists yet, and not every surface uses that radius.
 
-Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 3–5px border-radius, and the 150–300ms hover transition are present
+Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 4–6px border-radius, and the 150–300ms hover transition are present
 
 ## Open questions
 

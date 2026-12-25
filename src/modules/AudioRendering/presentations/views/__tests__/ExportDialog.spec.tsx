@@ -886,6 +886,24 @@ describe('ExportDialog', () => {
         expect(screen.getByText(/The Sourdaw bakery/)).toBeInTheDocument();
     });
 
+    it('presses exactly the chosen export type', () => {
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const pressed = () =>
+            ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'].map((name) =>
+                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+            );
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stems (Slices)' }));
+        expect(pressed()).toEqual(['false', 'true', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Render to clip (Inline)' }));
+        expect(pressed()).toEqual(['false', 'false', 'true']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mixdown (Whole loaf)' }));
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+    });
+
     it.each([
         { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/ },
         { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/ },
@@ -2344,6 +2362,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld();
         });
 
@@ -2365,6 +2384,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld();
         });
 
@@ -2391,6 +2411,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld('Render to clip');
         });
 
@@ -2954,6 +2975,56 @@ describe('ExportDialog', () => {
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
         const bar = await screen.findByRole('progressbar');
         expect(bar.closest('.h-10')).not.toBeNull();
+    });
+
+    it('draws the export progress track as a recess with no glow or gradient', async () => {
+        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('disk full')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        const track = await screen.findByRole('progressbar');
+        expect(track).toHaveClass('daw-recess');
+        expect(track.className).not.toMatch(/shadow|gradient/u);
+    });
+
+    it('paints the export progress fill in forced colours, where its lit background is dropped', async () => {
+        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('disk full')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        const track = await screen.findByRole('progressbar');
+        expect(track.firstElementChild).toHaveClass('forced-colors:bg-[Highlight]');
+    });
+
+    // A caller's shadow replaces the key's own, and in light the pressed gradient equals the resting one.
+    it('leaves the Export key its own shadow, so a press shows', () => {
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        const key = screen.getByTestId('export-start');
+        const shadows = key.className.split(' ').filter((name) => /(^|:)shadow-/u.test(name));
+
+        expect(key).toBeEnabled();
+        // The pressed rule carries the deeper shadow (controlContrast.spec), and no caller class replaces it.
+        expect(key).toHaveClass('daw-brass', 'active:daw-brass-pressed');
+        expect(shadows).toEqual([]);
+    });
+
+    it("draws the Export key's flame in the label's full colour", () => {
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        const flame = screen.getByTestId('export-start').querySelector('svg');
+
+        expect(flame?.getAttribute('class')).not.toMatch(/(^|[\s:])opacity-/u);
     });
 
     it('surfaces a native destination error without rendering and allows retry', async () => {

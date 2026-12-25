@@ -312,7 +312,7 @@ export const SetlistPanel = (): ReactElement => {
                                         handleRovingRowKeyDown(event, 'vertical', () => navigate(() => goToItem(index)))
                                     }
                                     className={cn(
-                                        'group flex items-center gap-2 border-b border-border-hairline px-2 py-1.5 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70',
+                                        'group flex items-center gap-2 border-b border-border-hairline px-2 py-1.5 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
                                         isCurrent ? 'bg-surface-overlay' : 'hover:bg-surface-panel',
                                         dragOverIndex === index ? 'border-t-2 border-t-ring' : ''
                                     )}

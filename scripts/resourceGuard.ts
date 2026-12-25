@@ -17,7 +17,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { freemem, platform, tmpdir, totalmem } from 'node:os';
-import { basename, dirname, extname, join, parse, resolve } from 'node:path';
+import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { locateGuardWorktree, readCustomLaneId } from './customLanePath.ts';
@@ -45,6 +45,7 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
+import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
 import {
     darwinExternalBorrowers,
     missedProcessHeirs,
@@ -52,6 +53,12 @@ import {
     readDarwinProcessBirths,
 } from './resourceGuardDarwinFileProof.ts';
 import { isVerifiedE2eServerStop } from './resourceGuardE2eStop.ts';
+import {
+    doesBaselineAwareLintDischargeReceipt,
+    parseLintTargetReplacement,
+    resolveRecoveryLintCommand,
+    type LintTargetReplacement,
+} from './resourceGuardLintRecovery.ts';
 import { parseLsofCensus } from './resourceGuardLsofCensus.ts';
 import { classifyLsofRefusals, type LsofRefusal } from './resourceGuardLsofRefusals.ts';
 import {
@@ -90,7 +97,18 @@ import {
     storageRecoveryPorts,
     type StorageRecoveryHost,
 } from './resourceGuardStorageProcessProof.ts';
+import {
+    blockingWaitersAhead,
+    formatQueueWaitMessage,
+    liveWaiters,
+    nextWaiterSequence,
+    removeWaiter,
+    resourceQueueRoot,
+    writeWaiter,
+    type WaiterRecord,
+} from './resourceGuardWaiterQueue.ts';
 
+export { parseCgroupAvailableBytes, parseCgroupLimitBytes } from './resourceGuardCgroup.ts';
 export { readGuardFailureReceipt };
 export {
     clearGuardFailureReceipt,
@@ -229,8 +247,8 @@ const measuredScriptBudgets = new Map<string, number>([
     // A single-worker targeted browser diagnostic peaked at 7034 MiB under the guard.
     ['test:e2e', 8 * 1024 ** 3],
     ['test:e2e:browser-ai-webgpu-admission', 5.5 * 1024 ** 3],
-    // A guarded pnpm deps:validate peaked at 6660 MiB under the guard.
-    ['deps:validate', 7424 * 1024 ** 2],
+    // A guarded pnpm deps:validate peaked at 8001 MiB phys_footprint on 2026-12-25 (RSS read 4567-5438 MiB under macOS swap).
+    ['deps:validate', 9472 * 1024 ** 2],
 ]);
 
 export function pnpmScriptName(command: string, args: readonly string[]): string | undefined {
@@ -647,6 +665,7 @@ type ResourceSessionInput = {
     command?: string;
     requiredRssBytes?: number;
     availableMemoryBytes?: number;
+    totalMemoryBytes?: number;
     memorySampler?: () => number | undefined;
     activeRssSampler?: (owner: ReservationRecord) => number | undefined;
     processHost?: ProcessTreeHost;
@@ -886,6 +905,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     }
 
     const reservationsRoot = resourceReservationRoot(root);
+    const queueRoot = resourceQueueRoot(root);
     const requiredRssBytes = Math.max(
         input.requiredRssBytes ?? profiles.focused.maxRssBytes,
         minimumCommandBudgetBytes
@@ -897,6 +917,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     const waitIntervalMs = input.waitIntervalMs ?? 1_000;
     const token = randomUUID();
     const reservationPath = join(reservationsRoot, `${token}.json`);
+    const waiterPath = join(queueRoot, `${token}.json`);
     const processStart = processStartedAt(process.pid);
     if (processStart === undefined) {
         throw new Error('cannot identify the current process for validation admission');
@@ -914,83 +935,125 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
             ? {}
             : { orphanUntil: Date.now() + (input.orphanTimeoutMs ?? profiles.focused.timeoutMs) }),
     };
+    let selfWaiter: WaiterRecord | undefined;
     let waitReported = false;
     let recoveryStartedAt: number | undefined;
 
-    while (true) {
-        const previousRecoveryStartedAt = recoveryStartedAt;
-        recoveryStartedAt = undefined;
-        let lock: ResourceLock;
-        try {
-            lock = acquireResourceLock({ root, command: 'validation admission' });
-        } catch (error) {
-            if (error instanceof RecoveryContention) {
-                const now = performance.now();
-                recoveryStartedAt = previousRecoveryStartedAt ?? now;
-                if (previousRecoveryStartedAt === undefined) {
-                    input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
+    try {
+        while (true) {
+            const previousRecoveryStartedAt = recoveryStartedAt;
+            recoveryStartedAt = undefined;
+            let lock: ResourceLock;
+            try {
+                lock = acquireResourceLock({ root, command: 'validation admission' });
+            } catch (error) {
+                if (error instanceof RecoveryContention) {
+                    const now = performance.now();
+                    recoveryStartedAt = previousRecoveryStartedAt ?? now;
+                    if (previousRecoveryStartedAt === undefined) {
+                        input.onWait?.(`waiting for validation lock recovery: ${error.message}`);
+                    }
+                    if (now - recoveryStartedAt >= 30_000) {
+                        throw new Error(
+                            `timed out after 30 seconds waiting for validation lock recovery: ${error.message}`,
+                            {
+                                cause: error,
+                            }
+                        );
+                    }
+                } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
+                    throw error;
                 }
-                if (now - recoveryStartedAt >= 30_000) {
-                    throw new Error(
-                        `timed out after 30 seconds waiting for validation lock recovery: ${error.message}`,
-                        {
-                            cause: error,
+                await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
+                continue;
+            }
+            try {
+                const availableBytes = readAvailableMemory();
+                if (availableBytes === undefined) {
+                    throw new Error('available memory could not be measured');
+                }
+                const reservations = liveReservations(reservationsRoot, processHost);
+                let activeHeadroomBytes = 0;
+                for (const reservation of reservations) {
+                    const rssBytes = sampleActiveRss(reservation.owner);
+                    if (rssBytes === undefined) {
+                        if (!existsSync(reservation.path)) {
+                            continue;
                         }
-                    );
-                }
-            } else if (!(error instanceof Error) || !error.message.startsWith('validation is busy:')) {
-                throw error;
-            }
-            await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
-            continue;
-        }
-        try {
-            const availableBytes = readAvailableMemory();
-            if (availableBytes === undefined) {
-                throw new Error('available memory could not be measured');
-            }
-            const reservations = liveReservations(reservationsRoot, processHost);
-            let activeHeadroomBytes = 0;
-            for (const reservation of reservations) {
-                const rssBytes = sampleActiveRss(reservation.owner);
-                if (rssBytes === undefined) {
-                    if (!existsSync(reservation.path)) {
+                        // reservationIsLive keeps an unreadable reservation alive, so an unreadable
+                        // sample is unknown usage: hold its full reservation and keep waiting while
+                        // its owner may still run. A dead owner past its orphan grace never recovers.
+                        if (
+                            !reservationProcessesAlive(reservation.owner, processHost) &&
+                            !reservationInOrphanGrace(reservation.owner)
+                        ) {
+                            throw new Error('active validation memory could not be measured');
+                        }
+                        activeHeadroomBytes += reservation.owner.reservedRssBytes;
                         continue;
                     }
-                    // reservationIsLive keeps an unreadable reservation alive, so an unreadable
-                    // sample is unknown usage: hold its full reservation and keep waiting while
-                    // its owner may still run. A dead owner past its orphan grace never recovers.
-                    if (
-                        !reservationProcessesAlive(reservation.owner, processHost) &&
-                        !reservationInOrphanGrace(reservation.owner)
-                    ) {
-                        throw new Error('active validation memory could not be measured');
-                    }
-                    activeHeadroomBytes += reservation.owner.reservedRssBytes;
-                    continue;
+                    activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
                 }
-                activeHeadroomBytes += Math.max(0, reservation.owner.reservedRssBytes - rssBytes);
+                const waiters = liveWaiters(queueRoot, processHost);
+                const cgroupLimitBytes = cgroupMemoryLimitBytes();
+                const hostTotalBytes =
+                    cgroupLimitBytes === undefined ? totalmem() : Math.min(totalmem(), cgroupLimitBytes);
+                const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(hostTotalBytes, availableBytes);
+                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes);
+                const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
+                if (blockingWaiters.length === 0 && availableBytes >= requiredAvailableBytes) {
+                    writeReservation(reservationPath, owner);
+                    if (selfWaiter !== undefined) {
+                        removeWaiter(waiterPath);
+                        selfWaiter = undefined;
+                    }
+                    return {
+                        root,
+                        reservationPath,
+                        token,
+                        owned: true,
+                        release: () => removeReservation(reservationPath),
+                    };
+                }
+                if (selfWaiter === undefined) {
+                    const candidateWaiter: WaiterRecord = {
+                        token,
+                        pid: owner.pid,
+                        cwd: owner.cwd,
+                        command: owner.command,
+                        startedAt: owner.startedAt,
+                        processStartedAt: owner.processStartedAt,
+                        sequence: nextWaiterSequence(waiters),
+                        enqueuedAt: Date.now(),
+                        requiredRssBytes,
+                        memoryReserveBytes: reserveBytes,
+                    };
+                    mkdirSync(queueRoot, { recursive: true });
+                    writeWaiter(waiterPath, candidateWaiter);
+                    selfWaiter = candidateWaiter;
+                } else if (!waiters.some((entry) => entry.owner.token === token)) {
+                    mkdirSync(queueRoot, { recursive: true });
+                    writeWaiter(waiterPath, selfWaiter);
+                }
+                if (!waitReported) {
+                    let message: string;
+                    if (availableBytes < requiredAvailableBytes || blockingWaiters.length === 0) {
+                        message = `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`;
+                    } else {
+                        message = formatQueueWaitMessage(blockingWaiters, availableBytes);
+                    }
+                    input.onWait?.(message);
+                    waitReported = true;
+                }
+            } finally {
+                lock.release();
             }
-            const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
-            if (availableBytes >= requiredAvailableBytes) {
-                writeReservation(reservationPath, owner);
-                return {
-                    root,
-                    reservationPath,
-                    token,
-                    owned: true,
-                    release: () => removeReservation(reservationPath),
-                };
-            }
-            const message = `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`;
-            if (!waitReported) {
-                input.onWait?.(message);
-                waitReported = true;
-            }
-        } finally {
-            lock.release();
+            await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
         }
-        await new Promise((resolve) => setTimeout(resolve, waitIntervalMs));
+    } finally {
+        if (selfWaiter !== undefined) {
+            removeWaiter(waiterPath);
+        }
     }
 }
 
@@ -1032,72 +1095,6 @@ function publishTrackedProcesses(session: ResourceSession, tree: ProcessTreeStat
     } catch {
         return false;
     }
-}
-
-export function parseCgroupAvailableBytes(limit: string, usage: string): number | undefined {
-    if (limit.trim() === 'max') {
-        return undefined;
-    }
-    const limitBytes = Number(limit.trim());
-    const usageBytes = Number(usage.trim());
-    if (!Number.isFinite(limitBytes) || !Number.isFinite(usageBytes) || limitBytes <= 0 || usageBytes < 0) {
-        return undefined;
-    }
-    if (limitBytes >= 2 ** 60) {
-        return undefined;
-    }
-    return Math.max(0, limitBytes - usageBytes);
-}
-
-function cgroupAvailableMemoryBytes(): number | undefined {
-    const candidates: Array<readonly [string, string]> = [];
-    const addHierarchy = (root: string, relativePath: string, limitName: string, usageName: string) => {
-        const segments = relativePath.split('/').filter(Boolean);
-        while (true) {
-            candidates.push([join(root, ...segments, limitName), join(root, ...segments, usageName)]);
-            if (segments.length === 0) {
-                break;
-            }
-            segments.pop();
-        }
-    };
-    try {
-        for (const line of readFileSync('/proc/self/cgroup', 'utf8').trim().split('\n')) {
-            const [hierarchy, controllers, cgroupPath] = line.split(':');
-            if (cgroupPath === undefined) {
-                continue;
-            }
-            const relativePath = cgroupPath.replace(/^\/+/, '');
-            if (hierarchy === '0' && controllers === '') {
-                addHierarchy('/sys/fs/cgroup', relativePath, 'memory.max', 'memory.current');
-            } else if ((controllers ?? '').split(',').includes('memory')) {
-                addHierarchy('/sys/fs/cgroup/memory', relativePath, 'memory.limit_in_bytes', 'memory.usage_in_bytes');
-            }
-        }
-    } catch {
-        // Standard root paths remain valid outside Linux cgroup namespaces.
-    }
-    if (candidates.length === 0) {
-        candidates.push(
-            ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory.current'],
-            ['/sys/fs/cgroup/memory/memory.limit_in_bytes', '/sys/fs/cgroup/memory/memory.usage_in_bytes']
-        );
-    }
-    let minimumAvailable: number | undefined;
-    for (const [limitPath, usagePath] of candidates) {
-        try {
-            const available = parseCgroupAvailableBytes(
-                readFileSync(limitPath, 'utf8'),
-                readFileSync(usagePath, 'utf8')
-            );
-            if (available !== undefined) {
-                minimumAvailable = minimumAvailable === undefined ? available : Math.min(minimumAvailable, available);
-            }
-        } catch {
-            // Try the next cgroup layout.
-        }
-    }
-    return minimumAvailable;
 }
 
 export function availableMemoryBytes(): number | undefined {
@@ -2933,42 +2930,6 @@ type CliInput = {
     args: string[];
 };
 
-type LintTargetReplacement = {
-    oldTarget: string;
-    newTarget: string;
-};
-
-function parseLintTargetReplacement(value: string | undefined): LintTargetReplacement {
-    const separator = value?.indexOf('=') ?? -1;
-    if (value === undefined || separator <= 0 || separator === value.length - 1) {
-        throw new Error('--replace-lint-target requires OLD=NEW');
-    }
-    return {
-        oldTarget: value.slice(0, separator),
-        newTarget: value.slice(separator + 1),
-    };
-}
-
-function hasTraversal(path: string): boolean {
-    return path.split(/[\\/]/).includes('..');
-}
-
-function hasGlob(path: string): boolean {
-    return /[*?[\]{}]/.test(path);
-}
-
-function assertRecoveryTargetShape(target: string, label: 'OLD' | 'NEW'): void {
-    if (target.startsWith('-')) {
-        throw new Error(`--replace-lint-target ${label} cannot be a flag`);
-    }
-    if (hasGlob(target)) {
-        throw new Error(`--replace-lint-target ${label} cannot be a glob`);
-    }
-    if (hasTraversal(target)) {
-        throw new Error(`--replace-lint-target ${label} cannot contain path traversal`);
-    }
-}
-
 function canonicalRecoveryDirectory(path: string, invocationCwd: string, laneRoot: string, label: string): string {
     const canonicalLaneRoot = realpathSync(laneRoot);
     let canonicalDirectory: string;
@@ -3016,138 +2977,6 @@ function resolveRecoveryCwd(input: {
         throw new Error('--original-cwd conflicts with recorded cwd');
     }
     return recordedCwd;
-}
-
-const PNPM_PREFIX_MARKERS = [
-    'node_modules',
-    'package.json',
-    'package.json5',
-    'package.yaml',
-    'pnpm-workspace.yaml',
-] as const;
-
-function resolvePnpmPackageDirectory(cwd: string, laneRoot: string): string {
-    const canonicalLaneRoot = realpathSync(laneRoot);
-    let currentDirectory = realpathSync(cwd);
-
-    while (basename(currentDirectory) === 'node_modules' && currentDirectory !== canonicalLaneRoot) {
-        currentDirectory = dirname(currentDirectory);
-    }
-
-    while (containsPath(canonicalLaneRoot, currentDirectory)) {
-        const directoryEntries = new Set(readdirSync(currentDirectory));
-        const prefixMarkers = PNPM_PREFIX_MARKERS.filter((marker) => directoryEntries.has(marker));
-        if (prefixMarkers.length > 0) {
-            if (!directoryEntries.has('package.json')) {
-                throw new Error(
-                    `--replace-lint-target cannot validate pnpm package owner from prefix marker: ${prefixMarkers.join(', ')}`
-                );
-            }
-            try {
-                if (statSync(join(currentDirectory, 'package.json')).isFile()) {
-                    return currentDirectory;
-                }
-            } catch {
-                throw new Error('--replace-lint-target found a pnpm package manifest that is not a regular file');
-            }
-            throw new Error('--replace-lint-target found a pnpm package manifest that is not a regular file');
-        }
-        if (currentDirectory === canonicalLaneRoot) {
-            break;
-        }
-        currentDirectory = dirname(currentDirectory);
-    }
-
-    throw new Error('--replace-lint-target cannot resolve the pnpm package directory from the recorded cwd');
-}
-
-function resolveRecoveryLintArgs(input: {
-    receipt: GuardFailureReceipt;
-    replacements: LintTargetReplacement[];
-    cwd: string;
-    laneRoot: string;
-}): string[] {
-    if (input.replacements.length === 0) {
-        return input.receipt.args;
-    }
-    if (input.receipt.command !== 'pnpm' || input.receipt.args[0] !== 'lint') {
-        throw new Error('--replace-lint-target is only valid when recovering a recorded pnpm lint command');
-    }
-
-    const laneRoot = realpathSync(input.laneRoot);
-    const targetDirectory = resolvePnpmPackageDirectory(input.cwd, laneRoot);
-    const fileTargetIndexes = input.receipt.args
-        .map((argument, index) => ({ argument, index }))
-        .filter(({ argument, index }) => index > 0 && argument !== '--' && !argument.startsWith('-'));
-    const replacementsByIndex = new Map<number, LintTargetReplacement>();
-    const seenOldTargets = new Set<string>();
-    const seenNewTargets = new Set<string>();
-
-    for (const replacement of input.replacements) {
-        assertRecoveryTargetShape(replacement.oldTarget, 'OLD');
-        assertRecoveryTargetShape(replacement.newTarget, 'NEW');
-        const oldPath = resolve(targetDirectory, replacement.oldTarget);
-        if (!containsPath(laneRoot, oldPath)) {
-            throw new Error(`--replace-lint-target OLD is outside the author lane: ${replacement.oldTarget}`);
-        }
-        if (seenOldTargets.has(oldPath)) {
-            throw new Error(`--replace-lint-target repeats OLD: ${replacement.oldTarget}`);
-        }
-        seenOldTargets.add(oldPath);
-
-        const recordedMatches = fileTargetIndexes.filter(({ argument }) => argument === replacement.oldTarget);
-        if (recordedMatches.length !== 1) {
-            throw new Error(
-                `--replace-lint-target OLD must match exactly one recorded lint file target: ${replacement.oldTarget}`
-            );
-        }
-        if (existsSync(oldPath)) {
-            throw new Error(`--replace-lint-target OLD still exists: ${replacement.oldTarget}`);
-        }
-
-        const oldExtension = extname(replacement.oldTarget);
-        const newExtension = extname(replacement.newTarget);
-        if (oldExtension === '' || oldExtension !== newExtension) {
-            throw new Error(
-                `--replace-lint-target requires the same source extension: ${replacement.oldTarget} -> ${replacement.newTarget}`
-            );
-        }
-
-        const newPath = resolve(targetDirectory, replacement.newTarget);
-        let canonicalNewPath: string;
-        try {
-            canonicalNewPath = realpathSync(newPath);
-        } catch {
-            throw new Error(`--replace-lint-target NEW must be an existing regular file: ${replacement.newTarget}`);
-        }
-        if (!containsPath(laneRoot, canonicalNewPath)) {
-            throw new Error(`--replace-lint-target NEW is outside the author lane: ${replacement.newTarget}`);
-        }
-        if (!statSync(canonicalNewPath).isFile()) {
-            throw new Error(`--replace-lint-target NEW must be an existing regular file: ${replacement.newTarget}`);
-        }
-        if (seenNewTargets.has(canonicalNewPath)) {
-            throw new Error(`--replace-lint-target NEW duplicates another replacement: ${replacement.newTarget}`);
-        }
-        const recordedMatch = recordedMatches[0];
-        if (recordedMatch === undefined) {
-            throw new Error(`--replace-lint-target OLD is not a recorded lint target: ${replacement.oldTarget}`);
-        }
-        seenNewTargets.add(canonicalNewPath);
-        replacementsByIndex.set(recordedMatch.index, replacement);
-    }
-
-    for (const { argument, index } of fileTargetIndexes) {
-        if (replacementsByIndex.has(index)) {
-            continue;
-        }
-        const retainedPath = canonicalPath(resolve(targetDirectory, argument), realpathSync);
-        if (seenNewTargets.has(retainedPath)) {
-            throw new Error(`--replace-lint-target NEW aliases retained lint target: ${argument}`);
-        }
-    }
-
-    return input.receipt.args.map((argument, index) => replacementsByIndex.get(index)?.newTarget ?? argument);
 }
 
 export function parseCliArgs(args: string[]): CliInput {
@@ -3360,20 +3189,31 @@ export async function main(
                 hasExplicitProof || observesRecordedE2eServer
                     ? createExplicitRecoveryProof(receipt, recoveryCwd, lane.worktreePath)
                     : undefined;
-            const recoveryCommand = hasExplicitProof ? input.command : receipt.command;
-            const recoveryArgs = hasExplicitProof
-                ? input.args
-                : resolveRecoveryLintArgs({
+            const recoveryTarget = hasExplicitProof
+                ? {
+                      command: input.command,
+                      args: input.args,
+                      translatedFromRawQualityOxlint: false,
+                  }
+                : resolveRecoveryLintCommand({
                       receipt,
                       replacements: input.lintTargetReplacements,
                       cwd: recoveryCwd,
                       laneRoot: lane.worktreePath,
                   });
+            const recoveryCommand = recoveryTarget.command;
+            const recoveryArgs = recoveryTarget.args;
+            const { translatedFromRawQualityOxlint } = recoveryTarget;
             const resolvedProfile: ResourceProfile = input.explicitProfile
                 ? input.profile
                 : ((receipt.profile as ResourceProfile) ?? input.profile);
             for (const replacement of input.lintTargetReplacements) {
                 log(`guard: recovery lint target '${replacement.oldTarget}' -> '${replacement.newTarget}'`);
+            }
+            if (translatedFromRawQualityOxlint) {
+                log(
+                    `guard: translating raw quality oxlint receipt to official baseline-aware '${recoveryCommand} ${recoveryArgs.join(' ')}'`
+                );
             }
             log(
                 `guard: executing recovery for lane ${lane.laneName} (${receipt.reason} at ${receipt.headSha.slice(0, 9)} during '${receipt.command} ${receipt.args.join(' ')}'${receipt.census === undefined ? '' : `; census: ${receipt.census}`})`
@@ -3407,20 +3247,25 @@ export async function main(
             // whether the run resolves or rejects.
             let result: GuardedCommandResult;
             let observationResult: RecoveryServerObservation | undefined;
+            const defaultRecoveryMaxRssBytes = resolveDefaultMaxRssBytes({
+                profile: resolvedProfile,
+                command: recoveryCommand,
+                args: recoveryArgs,
+            });
+            let recoveryMaxRssBytes = receipt.maxRssBytes;
+            if (input.maxRssBytes !== undefined) {
+                recoveryMaxRssBytes = input.maxRssBytes;
+            } else if (hasExplicitProof) {
+                recoveryMaxRssBytes = defaultRecoveryMaxRssBytes;
+            } else if (translatedFromRawQualityOxlint) {
+                recoveryMaxRssBytes = Math.max(receipt.maxRssBytes, defaultRecoveryMaxRssBytes);
+            }
             try {
                 result = await runCommand({
                     command: recoveryCommand,
                     args: recoveryArgs,
                     profile: resolvedProfile,
-                    maxRssBytes:
-                        input.maxRssBytes ??
-                        (!hasExplicitProof
-                            ? receipt.maxRssBytes
-                            : resolveDefaultMaxRssBytes({
-                                  profile: resolvedProfile,
-                                  command: recoveryCommand,
-                                  args: recoveryArgs,
-                              })),
+                    maxRssBytes: recoveryMaxRssBytes,
                     diskReserveBytes: input.diskReserveBytes,
                     showOutput: input.showOutput,
                     cwd: recoveryCwd,
@@ -3533,7 +3378,17 @@ export async function main(
                     existingReceipt.command === input.command &&
                     existingReceipt.args.length === input.args.length &&
                     existingReceipt.args.every((arg, index) => arg === input.args[index]);
-                if (matchesExisting && existingReceipt !== undefined) {
+                const dischargesExisting =
+                    matchesExisting ||
+                    (existingReceipt !== undefined &&
+                        doesBaselineAwareLintDischargeReceipt({
+                            receipt: existingReceipt,
+                            command: input.command,
+                            args: input.args,
+                            commandCwd,
+                            laneRoot: lane.worktreePath,
+                        }));
+                if (dischargesExisting && existingReceipt !== undefined) {
                     const cleared = clearGuardFailureReceiptIfUnchanged(
                         lane.primaryRoot,
                         lane.laneName,

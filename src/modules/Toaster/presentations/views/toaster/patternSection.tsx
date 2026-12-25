@@ -197,7 +197,7 @@ function FillTools({ panel }: PanelSectionProps): ReactElement {
                 <DawPluginChip
                     tone="peach"
                     size="sm"
-                    className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]"
+                    className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)] hover:bg-[var(--color-accent-peach)]/12"
                     onClick={() =>
                         applyEuclideanToTrack(
                             panel.deviceId,
@@ -225,7 +225,7 @@ function GrooveCard({ panel }: PanelSectionProps): ReactElement {
                     value={panel.assignedGrooveTemplateId}
                     disabled={!panel.canAssignGroove}
                     onChange={(event) => panel.onGrooveTemplateChange(event.target.value)}
-                    className="toaster-window h-8 px-2 text-[10px] normal-case tracking-normal text-foreground outline-none"
+                    className="h-8 text-[10px] normal-case tracking-normal text-foreground outline-none"
                 >
                     {panel.grooveState.templates.map((template) => (
                         <option key={template.id} value={template.id}>

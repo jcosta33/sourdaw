@@ -36,7 +36,7 @@ function withholdHeldClosers(
  * closer counts as read only when no member holding a content word read nothing, else none of the slot's is consumed.
  */
 function consumeClosers(
-    slot: { closerRange: Range | null },
+    slot: { closerRange: Range | null; headlessVerbless?: boolean },
     reading: { strippedClosers: readonly Range[]; lastMemberRead: boolean; namedMemberUnread: boolean },
     slotProtectsNothing: boolean,
     masked: string
@@ -45,7 +45,7 @@ function consumeClosers(
         return { consumed: [], withheld: [] };
     }
     const closers = reading.lastMemberRead ? [slot.closerRange, ...reading.strippedClosers] : reading.strippedClosers;
-    return withholdHeldClosers(closers, masked, reading.namedMemberUnread);
+    return withholdHeldClosers(closers, masked, reading.namedMemberUnread && slot.headlessVerbless !== true);
 }
 
 const LAST_WORD = /(\p{L}+)\s*$/u;
@@ -100,7 +100,7 @@ function followsInstructionVerb(masked: string, memberStart: number, memberEnd: 
  * conjunctions, and the courtesy openers. The list is closed (any other word is content), and the longer phrases come
  * before the words they hold. `refinementCourtesy` lists whole clauses, not words, so no shared list fits.
  */
-const NO_CONTENT_WORDS = String.raw`as\s+well\s+as|along\s+with|together\s+with|the|an?|and|or|then|plus|but|so|because|with|please|ok|okay|also|now|just`;
+const NO_CONTENT_WORDS = String.raw`as\s+well\s+as|along\s+with|together\s+with|the|an?|and|or|then|plus|but|so|because|while|whilst|with|please|ok|okay|also|now|just`;
 const NO_CONTENT = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${NO_CONTENT_WORDS})(?![\p{L}\p{N}])|&`, 'giu');
 const CONTENT_CHARACTER = new RegExp(String.raw`[\p{L}\p{N}${PROJECT_REFERENCE_MASK_GLYPH}]`, 'u');
 
@@ -180,7 +180,8 @@ function isOrdinaryInstruction(lead: string): boolean {
 /** The marks that end a sentence: a lead never reaches back past one, and an ellipsis ends none. */
 const HARD_BOUNDARY = /[;:\n]|[!?](?=\s|$)|(?<!\.)\.(?=\s|$)/gu;
 /** The joiners and courtesy words an instruction may open with; unlike the action test's, it leaves a masked name be. */
-const LEADING_JOINERS = /^[\s,]*(?:(?:and|or|then|plus|but|so|because|please|ok|okay|also|now|just)\b[\s,]*)*/iu;
+const LEADING_JOINERS =
+    /^[\s,]*(?:(?:and|or|then|plus|but|so|because|while|whilst|please|ok|okay|also|now|just)\b[\s,]*)*/iu;
 
 /** Where the lead of a clause opening at `clauseStart` begins: right after the last hard boundary before it. */
 function readLeadStart(masked: string, clauseStart: number): number {
@@ -251,12 +252,12 @@ function holdsContent(
  * ("keep Drums locked then Bass stays locked"); an instruction's own words are no exemption, an accepted fail-safe.
  */
 function skippedStretchUnread(
-    input: { slot: { lead: unknown; skipped: Range | null }; masked: string },
+    input: { slot: { lead: unknown; skipped: Range | null; headlessVerbless?: boolean }; masked: string },
     quoted: readonly Range[],
     readByEarlierSlots: readonly Range[]
 ): boolean {
     const { slot, masked } = input;
-    if (slot.lead !== null || slot.skipped === null) {
+    if (slot.lead !== null || slot.skipped === null || slot.headlessVerbless === true) {
         return false;
     }
     return holdsContent(masked, slot.skipped, quoted, readByEarlierSlots);
@@ -273,7 +274,14 @@ function skippedStretchUnread(
  */
 function leadStretchUnread(
     input: {
-        slot: { lead: unknown; skipped: Range | null; clause: Range };
+        slot: {
+            lead: unknown;
+            skipped: Range | null;
+            clause: Range;
+            closerRange: Range | null;
+            letOpened?: boolean;
+            headlessVerbless?: boolean;
+        };
         masked: string;
         firstMemberStart: number | undefined;
     },
@@ -281,10 +289,19 @@ function leadStretchUnread(
     readByEarlierSlots: readonly Range[]
 ): boolean {
     const { slot, masked, firstMemberStart } = input;
-    if (slot.lead !== null || slot.skipped !== null || firstMemberStart === undefined) {
+    if (
+        slot.lead !== null ||
+        slot.skipped !== null ||
+        firstMemberStart === undefined ||
+        slot.headlessVerbless === true
+    ) {
         return false;
     }
-    const lead = { start: readLeadStart(masked, slot.clause.start), end: firstMemberStart };
+    const leadEnd =
+        slot.letOpened === true || (slot.closerRange !== null && slot.closerRange.end <= firstMemberStart)
+            ? slot.clause.start
+            : firstMemberStart;
+    const lead = { start: readLeadStart(masked, slot.clause.start), end: leadEnd };
     if (!holdsContent(masked, lead, quoted, readByEarlierSlots)) {
         return false;
     }
@@ -312,6 +329,8 @@ function createSkippedStretchReader(prompt: string, scanned: string, masked: str
                 clause: Range;
                 closerRange: Range | null;
                 strict: boolean;
+                letOpened?: boolean;
+                headlessVerbless?: boolean;
             },
             reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
         ): void {

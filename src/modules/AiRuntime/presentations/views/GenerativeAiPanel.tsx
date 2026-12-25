@@ -131,6 +131,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
             <Row align="stretch" gap={2} shrink={false} className="px-3 pt-2 pb-1">
                 <Button
                     variant={midiSubTab === 'patterns' ? 'secondary' : 'ghost'}
+                    aria-pressed={midiSubTab === 'patterns'}
                     size="xs"
                     className={
                         midiSubTab === 'patterns'
@@ -143,6 +144,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                 </Button>
                 <Button
                     variant={midiSubTab === 'ai' ? 'secondary' : 'ghost'}
+                    aria-pressed={midiSubTab === 'ai'}
                     size="xs"
                     className={
                         midiSubTab === 'ai'

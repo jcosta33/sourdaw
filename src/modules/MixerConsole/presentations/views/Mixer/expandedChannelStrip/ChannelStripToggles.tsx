@@ -21,13 +21,11 @@ function MuteToggle({ track, actions }: ToggleProps): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.muted}
+                    variant="mute"
                     size="icon-sm"
                     aria-label={track.muted ? 'Unmute' : 'Mute'}
                     data-testid={`channel-mute-${track.id}`}
-                    className={cn(
-                        'font-bold text-[10px] focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1',
-                        'data-[active=true]:bg-state-mute! data-[active=true]:bg-none! data-[active=true]:shadow-none! data-[active=true]:[&>span]:text-surface-dialog'
-                    )}
+                    className="font-bold focus-visible:[outline:1px_solid_var(--color-ring)] focus-visible:outline-offset-1"
                     onClick={(event) => {
                         event.stopPropagation();
                         actions.toggleMute();
@@ -47,11 +45,11 @@ function SoloToggle({ track, actions }: ToggleProps): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.soloed}
-                    variant="cyan"
+                    variant="solo"
                     size="icon-sm"
                     aria-label={track.soloed ? 'Unsolo' : 'Solo'}
                     data-testid={`channel-solo-${track.id}`}
-                    className="font-bold text-[10px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         actions.toggleSolo(event.metaKey || event.ctrlKey);
@@ -71,7 +69,7 @@ function ArmToggle({ track, actions }: ToggleProps): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.armed}
-                    variant="red"
+                    variant="record"
                     size="icon-sm"
                     aria-label={track.armed ? 'Disarm' : 'Arm'}
                     className=""
@@ -95,7 +93,7 @@ function MonitoringToggle({ track, actions }: ToggleProps): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={isMonitoring}
-                    variant="mint"
+                    variant="play"
                     size="icon-sm"
                     aria-label={isMonitoring ? 'Disable monitoring' : 'Enable monitoring'}
                     className=""

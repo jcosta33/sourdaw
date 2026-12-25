@@ -45,6 +45,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             key={h}
                             variant={prefs.trackHeight === h ? 'secondary' : 'outline'}
                             size="sm"
+                            aria-pressed={prefs.trackHeight === h}
                             onClick={() => update({ trackHeight: h })}
                             className="capitalize"
                         >
@@ -153,6 +154,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             <span className="text-xs text-foreground">Pre-roll</span>
                             <Button
                                 variant={prefs.preRollEnabled ? 'secondary' : 'ghost'}
+                                aria-pressed={prefs.preRollEnabled}
                                 size="xs"
                                 onClick={() => update({ preRollEnabled: !prefs.preRollEnabled })}
                             >
