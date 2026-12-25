@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,12 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { writeGuardFailureReceipt, type GuardFailureReceipt } from '../guardFailureReceipt';
 import { readGuardFailureReceipt } from '../prContract';
-import {
-    main as runGuardCli,
-    resolveDefaultMaxRssBytes,
-    type DetectedLane,
-    type GuardedCommandResult,
-} from '../resourceGuard';
+import { main as runGuardCli, type DetectedLane, type GuardedCommandResult } from '../resourceGuard';
 import {
     doesBaselineAwareLintDischargeReceipt,
     parseRawQualityOxlintCommand,
@@ -143,19 +138,31 @@ describe('resourceGuardLintRecovery unit helpers', () => {
         expect(
             parseRawQualityOxlintCommand({
                 command: 'oxlint',
-                args: ['-c', '.oxlint-quality.json', '--threads', '2'],
+                args: [
+                    '-c',
+                    '.oxlint-quality.json',
+                    '--threads',
+                    '2',
+                    '--disable-nested-config',
+                    '--no-error-on-unmatched-pattern',
+                    '--quiet',
+                    '--silent',
+                    '--type-aware',
+                ],
                 cwd: fixture.worktreePath,
                 laneRoot: fixture.worktreePath,
             })
         ).toEqual({ targets: [] });
 
-        // Rejects pnpm directory/filter shifts
+        // Rejects pnpm directory/filter shifts and all --config.* flags
         for (const badArgs of [
             ['-C', fixture.worktreePath, 'exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
             ['--dir=.', 'exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
             ['-F', 'app', 'exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
             ['--filter=app', 'exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
             ['--filter-prod', 'app', 'exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+            ['--config.script-shell=/usr/bin/true', 'exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+            ['--config.scriptShell=/usr/bin/true', 'exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
         ]) {
             expect(
                 parseRawQualityOxlintCommand({
@@ -167,13 +174,23 @@ describe('resourceGuardLintRecovery unit helpers', () => {
             ).toBeUndefined();
         }
 
-        // Rejects missing config, wrong config, mixed configs, globs, traversal
+        // Rejects missing config, wrong config, mixed configs, globs, traversal, and non-allowlisted oxlint flags
         for (const badArgs of [
             ['exec', 'oxlint', 'src/a.ts'],
             ['exec', 'oxlint', '--config', '.oxlint-plugins.json', 'src/a.ts'],
             ['exec', 'oxlint', '--config=.oxlintrc.json', 'src/a.ts'],
             ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--config', '.oxlintrc.json', 'src/a.ts'],
             ['exec', 'oxlint', '--config'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--type-check', 'src/a.ts'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '-D', 'all', 'src/a.ts'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--react-plugin', 'src/a.ts'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--no-ignore', 'src/a.ts'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--tsconfig', 'other.json', 'src/a.ts'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--print-config'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--rules'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--fix-dangerously', 'src/a.ts'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--debug', 'files'],
+            ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--debug', 'files', 'src/a.ts'],
             ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/**/*.ts'],
             ['exec', 'oxlint', '--config', '.oxlint-quality.json', '../outside.ts'],
         ]) {
@@ -289,10 +306,7 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             {
                 command: 'pnpm',
                 args: ['lint', 'src/a.ts'],
-                maxRssBytes: Math.max(
-                    receipt.maxRssBytes,
-                    resolveDefaultMaxRssBytes({ profile: 'focused', command: 'pnpm', args: ['lint', 'src/a.ts'] })
-                ),
+                maxRssBytes: 7168 * 1024 ** 2,
             },
         ]);
         expect(
@@ -301,6 +315,37 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             )
         ).toBe(true);
         expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+    });
+
+    it('preserves receipt maxRssBytes when it already exceeds the translated pnpm lint default', async () => {
+        const fixture = createLaneFixture({
+            'src/a.ts': 'export const a = 1;\n',
+        });
+        const higherBudget = 8192 * 1024 ** 2;
+        writeGuardFailureReceipt(
+            fixture.primaryRoot,
+            makeReceipt(fixture, {
+                command: 'pnpm',
+                args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+                maxRssBytes: higherBudget,
+            })
+        );
+
+        let observedMaxRssBytes: number | undefined;
+        const code = await runGuardCli(['--recover'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => fixture.lane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async (input) => {
+                observedMaxRssBytes = input.maxRssBytes;
+                return cleanResult(input.maxRssBytes);
+            },
+        });
+
+        expect(code).toBe(0);
+        expect(observedMaxRssBytes).toBe(higherBudget);
     });
 
     it('honors explicit --max-rss-mib when recovering a translated raw quality-oxlint receipt', async () => {
@@ -336,8 +381,11 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
         ['no targets', ['exec', 'oxlint', '--config=.oxlint-quality.json']],
         ['single repo-root target', ['exec', 'oxlint', '--config=.oxlint-quality.json', '.']],
         ['single repo-root trailing slash', ['exec', 'oxlint', '--config=.oxlint-quality.json', './']],
+        ['mixed repo-root and file target', ['exec', 'oxlint', '--config=.oxlint-quality.json', '.', 'src/a.ts']],
     ])('translates raw quality-oxlint receipt (%s) to pnpm lint:full on --recover', async (_label, args) => {
-        const fixture = createLaneFixture();
+        const fixture = createLaneFixture({
+            'src/a.ts': 'export const a = 1;\n',
+        });
         const receipt = makeReceipt(fixture, {
             command: 'pnpm',
             args,
@@ -363,10 +411,7 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             {
                 command: 'pnpm',
                 args: ['lint:full'],
-                maxRssBytes: Math.max(
-                    receipt.maxRssBytes,
-                    resolveDefaultMaxRssBytes({ profile: 'focused', command: 'pnpm', args: ['lint:full'] })
-                ),
+                maxRssBytes: 6500 * 1024 ** 2,
             },
         ]);
         expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
@@ -382,6 +427,7 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
         });
         writeGuardFailureReceipt(fixture.primaryRoot, receipt);
 
+        const invalidCalls: Array<{ command: string; args: string[] }> = [];
         const invalidErrors: string[] = [];
         const invalidCode = await runGuardCli(['--recover', '--replace-lint-target', 'src/missing.ts=src/new.ts'], {
             cwd: fixture.worktreePath,
@@ -389,12 +435,17 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             assertModulesPreflight: () => undefined,
             log: () => undefined,
             error: (msg) => invalidErrors.push(msg),
-            runCommand: async () => cleanResult(),
+            runCommand: async (input) => {
+                invalidCalls.push({ command: input.command, args: input.args });
+                return cleanResult();
+            },
         });
         expect(invalidCode).toBe(1);
+        expect(invalidCalls).toEqual([]);
         expect(invalidErrors[0]).toContain(
             '--replace-lint-target OLD must match exactly one recorded lint file target: src/missing.ts'
         );
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toEqual(receipt);
 
         const calls: Array<{ command: string; args: string[] }> = [];
         const okCode = await runGuardCli(['--recover', '--replace-lint-target', 'src/old.ts=src/new.ts'], {
@@ -445,13 +496,11 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
         const fixture = createLaneFixture({
             'src/a.ts': 'export const a = 1;\n',
         });
-        writeGuardFailureReceipt(
-            fixture.primaryRoot,
-            makeReceipt(fixture, {
-                command: 'pnpm',
-                args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
-            })
-        );
+        const originalReceipt = makeReceipt(fixture, {
+            command: 'pnpm',
+            args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+        });
+        writeGuardFailureReceipt(fixture.primaryRoot, originalReceipt);
 
         const exitCode = await runGuardCli(['--recover'], {
             cwd: fixture.worktreePath,
@@ -470,7 +519,7 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             }),
         });
         expect(exitCode).toBe(1);
-        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeDefined();
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toEqual(originalReceipt);
 
         const guardFailCode = await runGuardCli(['--recover'], {
             cwd: fixture.worktreePath,
@@ -482,15 +531,24 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
                 code: 1,
                 signal: 'SIGKILL',
                 reason: 'timeout',
-                peakRssBytes: 1024 ** 3,
+                peakRssBytes: 2 * 1024 ** 3,
                 maxRssBytes: 7168 * 1024 ** 2,
-                durationMs: 200,
+                durationMs: 250,
                 output: '',
                 omittedBytes: 0,
             }),
         });
         expect(guardFailCode).toBe(1);
-        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeDefined();
+        const updatedReceipt = readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName);
+        expect(updatedReceipt).toMatchObject({
+            command: originalReceipt.command,
+            args: originalReceipt.args,
+            cwd: originalReceipt.cwd,
+            reason: 'timeout',
+            peakRssBytes: 2 * 1024 ** 3,
+            maxRssBytes: 7168 * 1024 ** 2,
+            durationMs: 250,
+        });
     });
 
     it.each([
@@ -713,4 +771,279 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeDefined();
         }
     );
+
+    it('rejects --config.script-shell bypass, non-allowlisted oxlint flags, and invalid lint shapes via runGuardCli', async () => {
+        const fixture = createLaneFixture({
+            'src/a.ts': 'export const a = 1;\n',
+        });
+        const descendantLane: DetectedLane = {
+            ...fixture.lane,
+            headSha: '2222222222222222222222222222222222222222',
+        };
+        writeGuardFailureReceipt(
+            fixture.primaryRoot,
+            makeReceipt(fixture, {
+                command: 'pnpm',
+                args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+            })
+        );
+
+        for (const args of [
+            ['pnpm', '--config.script-shell=/usr/bin/true', 'lint:full'],
+            ['pnpm', '--config.scriptShell=/usr/bin/true', 'lint:full'],
+            ['pnpm', 'lint:fix', '--full'],
+            ['pnpm', 'lint'],
+            ['pnpm', 'lint', '--full', 'src/a.ts'],
+            ['pnpm', 'lint', '--format', 'json', 'src/a.ts'],
+        ]) {
+            const code = await runGuardCli(['--', ...args], {
+                cwd: fixture.worktreePath,
+                detectLane: () => descendantLane,
+                assertModulesPreflight: () => undefined,
+                log: () => undefined,
+                error: () => undefined,
+                runCommand: async () => cleanResult(),
+            });
+            expect(code).toBe(0);
+            expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeDefined();
+        }
+
+        // Semantic oxlint flag receipt is not discharged by pnpm lint
+        writeGuardFailureReceipt(
+            fixture.primaryRoot,
+            makeReceipt(fixture, {
+                command: 'pnpm',
+                args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', '--type-check', 'src/a.ts'],
+            })
+        );
+        const semanticCode = await runGuardCli(['--', 'pnpm', 'lint', 'src/a.ts'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => descendantLane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async () => cleanResult(),
+        });
+        expect(semanticCode).toBe(0);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeDefined();
+    });
+
+    it('discharges via pnpm lint:fix, pnpm run lint, and node scripts/runLint.ts --full, and rejects subdir node ../scripts/runLint.ts --full', async () => {
+        const fixture = createLaneFixture({
+            'src/a.ts': 'export const a = 1;\n',
+        });
+        const srcDir = join(fixture.worktreePath, 'src');
+        const descendantLane: DetectedLane = {
+            ...fixture.lane,
+            headSha: '2222222222222222222222222222222222222222',
+        };
+
+        for (const [cwd, cmd] of [
+            [fixture.worktreePath, ['pnpm', 'lint:fix', 'src/a.ts']],
+            [fixture.worktreePath, ['pnpm', 'run', 'lint', 'src/a.ts']],
+            [fixture.worktreePath, ['node', 'scripts/runLint.ts', '--full']],
+        ] as const) {
+            writeGuardFailureReceipt(
+                fixture.primaryRoot,
+                makeReceipt(fixture, {
+                    command: 'pnpm',
+                    args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+                })
+            );
+            const code = await runGuardCli(['--', ...cmd], {
+                cwd,
+                detectLane: () => descendantLane,
+                assertModulesPreflight: () => undefined,
+                log: () => undefined,
+                error: () => undefined,
+                runCommand: async () => cleanResult(),
+            });
+            expect(code).toBe(0);
+            expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+        }
+
+        writeGuardFailureReceipt(
+            fixture.primaryRoot,
+            makeReceipt(fixture, {
+                command: 'pnpm',
+                args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+            })
+        );
+        const subdirCode = await runGuardCli(['--', 'node', '../scripts/runLint.ts', '--full'], {
+            cwd: srcDir,
+            detectLane: () => descendantLane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async () => cleanResult(),
+        });
+        expect(subdirCode).toBe(0);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeDefined();
+    });
+
+    it('requires pnpm lint:full when all recorded targets were deleted', async () => {
+        const fixture = createLaneFixture({
+            'src/unrelated.ts': 'export const u = 1;\n',
+        });
+        const receipt = makeReceipt(fixture, {
+            command: 'pnpm',
+            args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/renamed-away.ts'],
+        });
+        writeGuardFailureReceipt(fixture.primaryRoot, receipt);
+
+        const descendantLane: DetectedLane = {
+            ...fixture.lane,
+            headSha: '2222222222222222222222222222222222222222',
+        };
+        const targetedCode = await runGuardCli(['--', 'pnpm', 'lint', 'src/unrelated.ts'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => descendantLane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async () => cleanResult(),
+        });
+        expect(targetedCode).toBe(0);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toEqual(receipt);
+
+        const fullCode = await runGuardCli(['--', 'pnpm', 'lint:full'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => descendantLane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async () => cleanResult(),
+        });
+        expect(fullCode).toBe(0);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+    });
+
+    it('hardens escaping symlink ancestors, symlinked lint targets, non-canonical receipt cwd, and nested packages', async () => {
+        const fixture = createLaneFixture({
+            'src/a.ts': 'export const a = 1;\n',
+            'server/package.json': JSON.stringify({ name: 'server' }),
+            'server/index.ts': 'export const s = 1;\n',
+        });
+        const outsideDir = mkdtempSync(join(tmpdir(), 'sourdaw-outside-'));
+        tempRoots.push(outsideDir);
+        const outsideLink = join(fixture.worktreePath, 'outside-link');
+        symlinkSync(outsideDir, outsideLink);
+        const srcLink = join(fixture.worktreePath, 'src-link');
+        symlinkSync(join(fixture.worktreePath, 'src'), srcLink);
+        const cwdLink = join(fixture.worktreePath, 'cwd-link');
+        symlinkSync(join(fixture.worktreePath, 'src'), cwdLink);
+
+        // Nonexistent path under escaping symlink rejected
+        expect(
+            parseRawQualityOxlintCommand({
+                command: 'pnpm',
+                args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'outside-link/missing.ts'],
+                cwd: fixture.worktreePath,
+                laneRoot: fixture.worktreePath,
+            })
+        ).toBeUndefined();
+
+        // Symlinked lintTarget rejected
+        const rootReceipt = makeReceipt(fixture, {
+            command: 'pnpm',
+            args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'src/a.ts'],
+        });
+        expect(
+            doesBaselineAwareLintDischargeReceipt({
+                receipt: rootReceipt,
+                command: 'pnpm',
+                args: ['lint', 'src-link'],
+                commandCwd: fixture.worktreePath,
+                laneRoot: fixture.worktreePath,
+            })
+        ).toBe(false);
+
+        // Non-canonical symlinked receipt.cwd rejected
+        expect(
+            doesBaselineAwareLintDischargeReceipt({
+                receipt: makeReceipt(fixture, {
+                    command: 'pnpm',
+                    args: ['exec', 'oxlint', '--config', '.oxlint-quality.json', 'a.ts'],
+                    cwd: cwdLink,
+                }),
+                command: 'pnpm',
+                args: ['lint', 'src/a.ts'],
+                commandCwd: fixture.worktreePath,
+                laneRoot: fixture.worktreePath,
+            })
+        ).toBe(false);
+
+        // Nested package receipt rejected for discharge and not translated on recovery
+        const nestedReceipt = makeReceipt(fixture, {
+            command: 'pnpm',
+            args: ['exec', 'oxlint', '--config', '../.oxlint-quality.json', 'index.ts'],
+            cwd: join(fixture.worktreePath, 'server'),
+        });
+        expect(
+            doesBaselineAwareLintDischargeReceipt({
+                receipt: nestedReceipt,
+                command: 'pnpm',
+                args: ['lint', 'server/index.ts'],
+                commandCwd: fixture.worktreePath,
+                laneRoot: fixture.worktreePath,
+            })
+        ).toBe(false);
+        expect(
+            resolveRecoveryLintCommand({
+                receipt: nestedReceipt,
+                replacements: [],
+                cwd: join(fixture.worktreePath, 'server'),
+                laneRoot: fixture.worktreePath,
+            })
+        ).toEqual({
+            command: 'pnpm',
+            args: nestedReceipt.args,
+            translatedFromRawQualityOxlint: false,
+        });
+    });
+
+    it('recovers and discharges a subdirectory receipt via runGuardCli', async () => {
+        const fixture = createLaneFixture({
+            'src/a.ts': 'export const a = 1;\n',
+        });
+        const srcDir = join(fixture.worktreePath, 'src');
+        const subReceipt = makeReceipt(fixture, {
+            command: 'pnpm',
+            args: ['exec', 'oxlint', '--config', '../.oxlint-quality.json', 'a.ts'],
+            cwd: srcDir,
+        });
+        writeGuardFailureReceipt(fixture.primaryRoot, subReceipt);
+
+        const recoverCalls: Array<{ command: string; args: string[] }> = [];
+        const recoverCode = await runGuardCli(['--recover'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => fixture.lane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async (input) => {
+                recoverCalls.push({ command: input.command, args: input.args });
+                return cleanResult();
+            },
+        });
+        expect(recoverCode).toBe(0);
+        expect(recoverCalls).toEqual([{ command: 'pnpm', args: ['lint', 'src/a.ts'] }]);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+
+        writeGuardFailureReceipt(fixture.primaryRoot, subReceipt);
+        const descendantLane: DetectedLane = {
+            ...fixture.lane,
+            headSha: '2222222222222222222222222222222222222222',
+        };
+        const dischargeCode = await runGuardCli(['--', 'pnpm', 'lint', 'src/a.ts'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => descendantLane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async () => cleanResult(),
+        });
+        expect(dischargeCode).toBe(0);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+    });
 });

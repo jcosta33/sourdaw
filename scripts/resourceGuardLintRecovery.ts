@@ -20,22 +20,14 @@ const REJECTED_PNPM_EQUALS_PREFIXES = ['-C=', '--dir=', '-F=', '--filter=', '--f
 const SAFE_PNPM_VALUE_FLAGS = new Set(['--reporter', '--loglevel']);
 const SAFE_PNPM_BOOLEAN_FLAGS = new Set(['--silent', '-s', '--stream', '-w', '--workspace-root']);
 
-const OXLINT_VALUE_FLAGS = new Set([
-    '-f',
-    '--format',
-    '--threads',
-    '--tsconfig',
-    '--ignore-path',
-    '--ignore-pattern',
-    '--max-warnings',
-    '-D',
-    '--deny',
-    '-W',
-    '--warn',
-    '-A',
-    '--allow',
-    '--output-file',
-    '--report-unused-disable-directives-severity',
+const INERT_OXLINT_VALUE_FLAGS = new Set(['--threads', '-f', '--format']);
+const INERT_OXLINT_VALUE_PREFIXES = ['--threads=', '-f=', '--format='] as const;
+const INERT_OXLINT_BOOLEAN_FLAGS = new Set([
+    '--disable-nested-config',
+    '--no-error-on-unmatched-pattern',
+    '--quiet',
+    '--silent',
+    '--type-aware',
 ]);
 
 export type LintTargetReplacement = {
@@ -139,10 +131,7 @@ function skipSafePnpmFlags(args: readonly string[]): number | undefined {
         if (arg === undefined || arg === '--') {
             return undefined;
         }
-        if (REJECTED_PNPM_VALUE_FLAGS.has(arg)) {
-            return undefined;
-        }
-        if (REJECTED_PNPM_EQUALS_PREFIXES.some((prefix) => arg.startsWith(prefix))) {
+        if (REJECTED_PNPM_VALUE_FLAGS.has(arg) || REJECTED_PNPM_EQUALS_PREFIXES.some((p) => arg.startsWith(p))) {
             return undefined;
         }
         if (SAFE_PNPM_VALUE_FLAGS.has(arg)) {
@@ -152,12 +141,7 @@ function skipSafePnpmFlags(args: readonly string[]): number | undefined {
             index += 2;
             continue;
         }
-        if (
-            arg.startsWith('--config.') ||
-            arg.startsWith('--reporter=') ||
-            arg.startsWith('--loglevel=') ||
-            SAFE_PNPM_BOOLEAN_FLAGS.has(arg)
-        ) {
+        if (arg.startsWith('--reporter=') || arg.startsWith('--loglevel=') || SAFE_PNPM_BOOLEAN_FLAGS.has(arg)) {
             index += 1;
             continue;
         }
@@ -199,26 +183,44 @@ function extractRawOxlintArgs(command: string, args: readonly string[]): readonl
     return undefined;
 }
 
-function parseOxlintConfigFlag(
+function canonicalizePathCheckingAncestors(targetPath: string): string {
+    const absolute = resolve(targetPath);
+    if (existsSync(absolute)) {
+        return realpathSync(absolute);
+    }
+    const trailing: string[] = [];
+    let current = absolute;
+    while (!existsSync(current)) {
+        const parent = dirname(current);
+        if (parent === current) {
+            return absolute;
+        }
+        trailing.unshift(basename(current));
+        current = parent;
+    }
+    return join(realpathSync(current), ...trailing);
+}
+
+function parseValueFlag(
     arg: string,
-    nextArg: string | undefined
+    nextArg: string | undefined,
+    valueFlags: ReadonlySet<string>,
+    equalsPrefixes: readonly string[]
 ): { value: string; advance: number } | null | undefined {
-    if (arg === '--config' || arg === '-c') {
+    if (valueFlags.has(arg)) {
         return nextArg === undefined || nextArg.length === 0 ? null : { value: nextArg, advance: 1 };
     }
-    if (arg.startsWith('--config=')) {
-        const value = arg.slice('--config='.length);
-        return value.length === 0 ? null : { value, advance: 0 };
-    }
-    if (arg.startsWith('-c=')) {
-        const value = arg.slice('-c='.length);
-        return value.length === 0 ? null : { value, advance: 0 };
-    }
-    if (arg.startsWith('-c')) {
-        return null;
+    for (const prefix of equalsPrefixes) {
+        if (arg.startsWith(prefix)) {
+            const value = arg.slice(prefix.length);
+            return value.length === 0 ? null : { value, advance: 0 };
+        }
     }
     return undefined;
 }
+
+const OXLINT_CONFIG_VALUE_FLAGS = new Set(['--config', '-c']);
+const OXLINT_CONFIG_EQUALS_PREFIXES = ['--config=', '-c='] as const;
 
 function parseRawOxlintArgs(oxlintArgs: readonly string[]): { configValues: string[]; targets: string[] } | undefined {
     const configValues: string[] = [];
@@ -238,7 +240,12 @@ function parseRawOxlintArgs(oxlintArgs: readonly string[]): { configValues: stri
             afterDoubleDash = true;
             continue;
         }
-        const configFlag = parseOxlintConfigFlag(arg, oxlintArgs[index + 1]);
+        const configFlag = parseValueFlag(
+            arg,
+            oxlintArgs[index + 1],
+            OXLINT_CONFIG_VALUE_FLAGS,
+            OXLINT_CONFIG_EQUALS_PREFIXES
+        );
         if (configFlag === null) {
             return undefined;
         }
@@ -247,15 +254,24 @@ function parseRawOxlintArgs(oxlintArgs: readonly string[]): { configValues: stri
             index += configFlag.advance;
             continue;
         }
-        if (OXLINT_VALUE_FLAGS.has(arg)) {
-            if (index + 1 >= oxlintArgs.length) {
-                return undefined;
-            }
-            index += 1;
+        const inertValueFlag = parseValueFlag(
+            arg,
+            oxlintArgs[index + 1],
+            INERT_OXLINT_VALUE_FLAGS,
+            INERT_OXLINT_VALUE_PREFIXES
+        );
+        if (inertValueFlag === null) {
+            return undefined;
+        }
+        if (inertValueFlag !== undefined) {
+            index += inertValueFlag.advance;
+            continue;
+        }
+        if (INERT_OXLINT_BOOLEAN_FLAGS.has(arg)) {
             continue;
         }
         if (arg.startsWith('-')) {
-            continue;
+            return undefined;
         }
         targets.push(arg);
     }
@@ -274,8 +290,8 @@ export function parseRawQualityOxlintCommand(input: {
         return undefined;
     }
 
-    const canonicalLaneRoot = canonicalPath(input.laneRoot, realpathSync);
-    const canonicalCwd = canonicalPath(input.cwd, realpathSync);
+    const canonicalLaneRoot = canonicalizePathCheckingAncestors(input.laneRoot);
+    const canonicalCwd = canonicalizePathCheckingAncestors(input.cwd);
     if (!containsPath(canonicalLaneRoot, canonicalCwd)) {
         return undefined;
     }
@@ -285,22 +301,19 @@ export function parseRawQualityOxlintCommand(input: {
         return undefined;
     }
 
-    const expectedQualityConfig = canonicalPath(join(canonicalLaneRoot, QUALITY_CONFIG), realpathSync);
-    for (const value of parsed.configValues) {
-        const resolvedConfig = canonicalPath(resolve(canonicalCwd, value), realpathSync);
-        if (resolvedConfig !== expectedQualityConfig) {
-            return undefined;
-        }
-    }
-
-    for (const target of parsed.targets) {
-        if (target.length === 0 || hasGlob(target) || hasTraversal(target)) {
-            return undefined;
-        }
-        const resolvedTarget = canonicalPath(resolve(canonicalCwd, target), realpathSync);
-        if (!containsPath(canonicalLaneRoot, resolvedTarget)) {
-            return undefined;
-        }
+    const expectedQualityConfig = canonicalizePathCheckingAncestors(join(canonicalLaneRoot, QUALITY_CONFIG));
+    const hasInvalidConfig = parsed.configValues.some(
+        (value) => canonicalizePathCheckingAncestors(resolve(canonicalCwd, value)) !== expectedQualityConfig
+    );
+    const hasInvalidTarget = parsed.targets.some(
+        (target) =>
+            target.length === 0 ||
+            hasGlob(target) ||
+            hasTraversal(target) ||
+            !containsPath(canonicalLaneRoot, canonicalizePathCheckingAncestors(resolve(canonicalCwd, target)))
+    );
+    if (hasInvalidConfig || hasInvalidTarget) {
+        return undefined;
     }
 
     return { targets: parsed.targets };
@@ -329,7 +342,8 @@ function applyLintTargetReplacements(input: {
         seenOldTargets.add(oldPath);
 
         const recordedMatches = input.targets.filter(({ argument }) => argument === replacement.oldTarget);
-        if (recordedMatches.length !== 1) {
+        const [recordedMatch] = recordedMatches;
+        if (recordedMatches.length !== 1 || recordedMatch === undefined) {
             throw new Error(
                 `--replace-lint-target OLD must match exactly one recorded lint file target: ${replacement.oldTarget}`
             );
@@ -353,18 +367,15 @@ function applyLintTargetReplacements(input: {
         } catch {
             throw new Error(`--replace-lint-target NEW must be an existing regular file: ${replacement.newTarget}`);
         }
-        if (!containsPath(input.laneRoot, canonicalNewPath)) {
-            throw new Error(`--replace-lint-target NEW is outside the author lane: ${replacement.newTarget}`);
-        }
-        if (!statSync(canonicalNewPath).isFile()) {
-            throw new Error(`--replace-lint-target NEW must be an existing regular file: ${replacement.newTarget}`);
+        if (!containsPath(input.laneRoot, canonicalNewPath) || !statSync(canonicalNewPath).isFile()) {
+            throw new Error(
+                containsPath(input.laneRoot, canonicalNewPath)
+                    ? `--replace-lint-target NEW must be an existing regular file: ${replacement.newTarget}`
+                    : `--replace-lint-target NEW is outside the author lane: ${replacement.newTarget}`
+            );
         }
         if (seenNewTargets.has(canonicalNewPath)) {
             throw new Error(`--replace-lint-target NEW duplicates another replacement: ${replacement.newTarget}`);
-        }
-        const recordedMatch = recordedMatches[0];
-        if (recordedMatch === undefined) {
-            throw new Error(`--replace-lint-target OLD is not a recorded lint target: ${replacement.oldTarget}`);
         }
         seenNewTargets.add(canonicalNewPath);
         replacementsByIndex.set(recordedMatch.index, replacement);
@@ -411,6 +422,10 @@ export function resolveRecoveryLintArgs(input: {
     return input.receipt.args.map((argument, index) => replacementsByIndex.get(index)?.newTarget ?? argument);
 }
 
+function targetsIncludeLaneRoot(targets: readonly string[], cwd: string, laneRoot: string): boolean {
+    return targets.some((target) => canonicalizePathCheckingAncestors(resolve(cwd, target)) === laneRoot);
+}
+
 export function resolveRecoveryLintCommand(input: {
     receipt: GuardFailureReceipt;
     replacements: LintTargetReplacement[];
@@ -442,12 +457,10 @@ export function resolveRecoveryLintCommand(input: {
     }
 
     const canonicalCwd = realpathSync(input.cwd);
-    const singleTarget = rawQualityOxlint.targets.length === 1 ? rawQualityOxlint.targets[0] : undefined;
-    const isSingleRepoRootTarget =
-        singleTarget !== undefined &&
-        canonicalPath(resolve(canonicalCwd, singleTarget), realpathSync) === canonicalLaneRoot;
-
-    if (rawQualityOxlint.targets.length === 0 || isSingleRepoRootTarget) {
+    if (
+        rawQualityOxlint.targets.length === 0 ||
+        targetsIncludeLaneRoot(rawQualityOxlint.targets, canonicalCwd, canonicalLaneRoot)
+    ) {
         if (input.replacements.length > 0) {
             throw new Error(
                 `--replace-lint-target OLD must match exactly one recorded lint file target: ${input.replacements[0]?.oldTarget ?? ''}`
@@ -514,13 +527,7 @@ function parseRunLintArgs(args: readonly string[]): ParsedRunLintOptions | undef
         files.push(argument);
     }
 
-    if (full && files.length > 0) {
-        return undefined;
-    }
-    if (!full && files.length === 0) {
-        return undefined;
-    }
-    if (fix && full) {
+    if ((full && files.length > 0) || (!full && files.length === 0) || (fix && full)) {
         return undefined;
     }
 
@@ -535,15 +542,11 @@ function parseBaselineAwareLintCommand(input: {
 }): ParsedRunLintOptions | undefined {
     if (input.command === 'node') {
         const scriptArg = input.args[0];
-        if (scriptArg === undefined) {
-            return undefined;
-        }
-        if (input.commandCwd !== input.laneRoot) {
+        if (scriptArg === undefined || input.commandCwd !== input.laneRoot) {
             return undefined;
         }
         const expectedScriptPath = canonicalPath(join(input.laneRoot, 'scripts', 'runLint.ts'), realpathSync);
-        const resolvedScriptPath = canonicalPath(resolve(input.commandCwd, scriptArg), realpathSync);
-        if (resolvedScriptPath !== expectedScriptPath) {
+        if (canonicalPath(resolve(input.commandCwd, scriptArg), realpathSync) !== expectedScriptPath) {
             return undefined;
         }
         return parseRunLintArgs(input.args.slice(1));
@@ -563,22 +566,44 @@ function parseBaselineAwareLintCommand(input: {
 
     const script = input.args[subIndex];
     const rest = input.args.slice(subIndex + 1);
-    let runLintArgs: string[];
-    if (script === 'lint') {
-        runLintArgs = [...rest];
-    } else if (script === 'lint:full') {
-        runLintArgs = ['--full', ...rest];
-    } else if (script === 'lint:fix') {
-        runLintArgs = ['--fix', ...rest];
-    } else {
+    const prefixFlags: Record<string, readonly string[]> = { lint: [], 'lint:full': ['--full'], 'lint:fix': ['--fix'] };
+    const prefix = script === undefined ? undefined : prefixFlags[script];
+    if (prefix === undefined || tryResolvePnpmPackageDirectory(input.commandCwd, input.laneRoot) !== input.laneRoot) {
         return undefined;
     }
 
-    if (tryResolvePnpmPackageDirectory(input.commandCwd, input.laneRoot) !== input.laneRoot) {
-        return undefined;
-    }
+    return parseRunLintArgs([...prefix, ...rest]);
+}
 
-    return parseRunLintArgs(runLintArgs);
+function resolveCoveredLintTargets(files: readonly string[], laneRoot: string): string[] | undefined {
+    const covered: string[] = [];
+    for (const lintTarget of files) {
+        if (lintTarget.length === 0 || hasGlob(lintTarget) || hasTraversal(lintTarget)) {
+            return undefined;
+        }
+        const resolved = resolve(laneRoot, lintTarget);
+        if (!existsSync(resolved) || realpathSync(resolved) !== resolved || !containsPath(laneRoot, resolved)) {
+            return undefined;
+        }
+        covered.push(resolved);
+    }
+    return covered;
+}
+
+function recordedTargetsAreCovered(targets: readonly string[], cwd: string, covered: readonly string[]): boolean {
+    let checked = 0;
+    for (const target of targets) {
+        const abs = resolve(cwd, target);
+        if (!existsSync(abs)) {
+            continue;
+        }
+        checked += 1;
+        const canonical = realpathSync(abs);
+        if (!covered.some((lintTarget) => containsPath(lintTarget, canonical))) {
+            return false;
+        }
+    }
+    return checked > 0;
 }
 
 export function doesBaselineAwareLintDischargeReceipt(input: {
@@ -588,83 +613,48 @@ export function doesBaselineAwareLintDischargeReceipt(input: {
     commandCwd: string;
     laneRoot: string;
 }): boolean {
-    if (input.receipt.cwd === undefined) {
-        return false;
-    }
-
-    if (!existsSync(input.laneRoot)) {
+    if (input.receipt.cwd === undefined || !existsSync(input.laneRoot) || !existsSync(input.receipt.cwd)) {
         return false;
     }
     const canonicalLaneRoot = realpathSync(input.laneRoot);
-
-    const canonicalReceiptCwd = canonicalPath(input.receipt.cwd, realpathSync);
-    if (!containsPath(canonicalLaneRoot, canonicalReceiptCwd)) {
+    const canonicalReceiptCwd = realpathSync(input.receipt.cwd);
+    if (canonicalReceiptCwd !== input.receipt.cwd || !containsPath(canonicalLaneRoot, canonicalReceiptCwd)) {
         return false;
     }
-
-    const canonicalCommandCwd = canonicalPath(input.commandCwd, realpathSync);
+    if (tryResolvePnpmPackageDirectory(canonicalReceiptCwd, canonicalLaneRoot) !== canonicalLaneRoot) {
+        return false;
+    }
+    const canonicalCommandCwd = canonicalizePathCheckingAncestors(input.commandCwd);
     if (!containsPath(canonicalLaneRoot, canonicalCommandCwd)) {
         return false;
     }
-
     const rawQualityOxlint = parseRawQualityOxlintCommand({
         command: input.receipt.command,
         args: input.receipt.args,
         cwd: canonicalReceiptCwd,
         laneRoot: canonicalLaneRoot,
     });
-    if (rawQualityOxlint === undefined) {
-        return false;
-    }
-
     const parsedLint = parseBaselineAwareLintCommand({
         command: input.command,
         args: input.args,
         commandCwd: canonicalCommandCwd,
         laneRoot: canonicalLaneRoot,
     });
-    if (parsedLint === undefined) {
+    if (rawQualityOxlint === undefined || parsedLint === undefined) {
         return false;
     }
-
     if (parsedLint.full) {
         return true;
     }
-
-    if (rawQualityOxlint.targets.length === 0) {
+    if (
+        rawQualityOxlint.targets.length === 0 ||
+        targetsIncludeLaneRoot(rawQualityOxlint.targets, canonicalReceiptCwd, canonicalLaneRoot)
+    ) {
         return false;
     }
-
-    for (const recordedTarget of rawQualityOxlint.targets) {
-        const canonicalRecorded = canonicalPath(resolve(canonicalReceiptCwd, recordedTarget), realpathSync);
-        if (canonicalRecorded === canonicalLaneRoot) {
-            return false;
-        }
+    const coveredTargets = resolveCoveredLintTargets(parsedLint.files, canonicalLaneRoot);
+    if (coveredTargets === undefined) {
+        return false;
     }
-
-    const coveredTargets: string[] = [];
-    for (const lintTarget of parsedLint.files) {
-        if (lintTarget.length === 0 || hasGlob(lintTarget) || hasTraversal(lintTarget)) {
-            return false;
-        }
-        const canonicalLintTarget = canonicalPath(resolve(canonicalLaneRoot, lintTarget), realpathSync);
-        if (!containsPath(canonicalLaneRoot, canonicalLintTarget)) {
-            return false;
-        }
-        coveredTargets.push(canonicalLintTarget);
-    }
-
-    for (const recordedTarget of rawQualityOxlint.targets) {
-        const recordedAbs = resolve(canonicalReceiptCwd, recordedTarget);
-        if (!existsSync(recordedAbs)) {
-            continue;
-        }
-        const canonicalRecorded = canonicalPath(recordedAbs, realpathSync);
-        const isCovered = coveredTargets.some((lintTarget) => containsPath(lintTarget, canonicalRecorded));
-        if (!isCovered) {
-            return false;
-        }
-    }
-
-    return true;
+    return recordedTargetsAreCovered(rawQualityOxlint.targets, canonicalReceiptCwd, coveredTargets);
 }
