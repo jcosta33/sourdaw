@@ -14,7 +14,9 @@ describe('menuShape', () => {
     });
 
     it('gives every entry the same height and label start, ticked or not', () => {
-        expect(MENU_ENTRY_CLASS_NAME).toBe('relative min-h-[26px] rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs');
+        expect(MENU_ENTRY_CLASS_NAME).toBe(
+            'relative min-h-[26px] justify-start rounded-[3px] py-[5px] pl-[26px] pr-2 text-xs'
+        );
     });
 
     it('places the tick or icon slot in the left margin, centred on both axes, 12px square', () => {
