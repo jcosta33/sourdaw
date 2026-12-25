@@ -2907,8 +2907,9 @@ describe('repeating a committed single-recipe measured preview', () => {
     });
 
     function addTestTracks(tracks: Track[]): void {
+        const current = trackStore.value?.tracks ?? [];
         trackStore.set({
-            tracks: [...(trackStore.value?.tracks ?? []), ...tracks],
+            tracks: [...current, ...tracks],
             selectedTrackId: null,
             ghostClips: [],
         });
@@ -3086,17 +3087,18 @@ describe('repeating a committed single-recipe measured preview', () => {
         const state = pendingActionConfirmationStore.value!;
         pendingActionConfirmationStore.set({
             ...state,
-            confirmations: state.confirmations.map((confirmation) =>
-                confirmation.id !== confirmationId
-                    ? confirmation
-                    : {
-                          ...confirmation,
-                          approvalSnapshot: {
-                              ...confirmation.approvalSnapshot,
-                              measuredPreview: update(confirmation.approvalSnapshot.measuredPreview),
-                          },
-                      }
-            ),
+            confirmations: state.confirmations.map((confirmation) => {
+                if (confirmation.id !== confirmationId) {
+                    return confirmation;
+                }
+                return {
+                    ...confirmation,
+                    approvalSnapshot: {
+                        ...confirmation.approvalSnapshot,
+                        measuredPreview: update(confirmation.approvalSnapshot.measuredPreview),
+                    },
+                };
+            }),
         });
     }
 
@@ -3260,11 +3262,12 @@ describe('repeating a committed single-recipe measured preview', () => {
             projectRevision: revision,
         });
         expect(planned.measuredPreview?.recipeSource).toBeDefined();
-        const actions = planned.actions.map((action) =>
-            action.type === 'setDeviceParameter' && action.payload.paramId === 'comp-threshold'
-                ? { ...action, payload: { ...action.payload, value: -20 } }
-                : action
-        );
+        const actions = planned.actions.map((action) => {
+            if (action.type === 'setDeviceParameter' && action.payload.paramId === 'comp-threshold') {
+                return { ...action, payload: { ...action.payload, value: -20 } };
+            }
+            return action;
+        });
         const confirmationId = persistForApproval({ ...planned, actions }, revision, PROMPT, true);
         expect(getAgentApprovalView({ confirmationId })).toMatchObject({ recipes: [], measuredPreview: null });
     });
