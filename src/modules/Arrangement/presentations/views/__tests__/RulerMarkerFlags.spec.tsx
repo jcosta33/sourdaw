@@ -119,6 +119,33 @@ describe('marker flags on the ruler', () => {
         expect(labels).toContainEqual(['3', 171]);
     });
 
+    it.each([20, 4, 2])(
+        'keeps every marker’s button named in full at %ipx a beat, also where the canvas draws no name',
+        (pixelsPerBeat) => {
+            const context = document.createElement('canvas').getContext('2d')!;
+            // The stand-in measures every text as empty, which would leave room for any name.
+            vi.spyOn(context, 'measureText').mockImplementation(
+                (text) =>
+                    ({ width: text.length * 6, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 3 }) as TextMetrics
+            );
+            const drawn = vi.spyOn(context, 'fillText');
+            vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(1000);
+            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+            showView(pixelsPerBeat);
+            const names = ['Intro', 'Verse', 'Build', 'Drop', 'The long outro with every string player tacet'];
+            seedMarkers(...names.map((name, index) => marker(name, 8 + index)));
+
+            render(<BeatRulerBar />);
+
+            expect(within(group()).getAllByRole('button')).toHaveLength(names.length);
+            for (const name of names) {
+                expect(flag(name)).toHaveAttribute('title', name);
+            }
+            const drawnTexts = drawn.mock.calls.map(([text]) => text);
+            expect(names.filter((name) => !drawnTexts.includes(name))).not.toEqual([]);
+        }
+    );
+
     it('stands a pole on beat times the zoom less the scroll, cloth below the loop line', () => {
         showView(12, 30);
         seedMarkers(marker('Verse', 8));

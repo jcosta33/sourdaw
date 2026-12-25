@@ -1,5 +1,13 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    addTracks,
+    expectHandleClearOfControls,
+    failMasterFreeze,
+    HANDLE_CHECK_WIDTHS,
+    scrollbarGutter,
+    setColumnWidth,
+} from './helpers/trackListColumn';
 
 async function addFirstTrack(page: import('@playwright/test').Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
@@ -64,4 +72,23 @@ test.describe('Track list header — test-id targeted', () => {
         await expect(page.getByTestId('track-height-cycle')).toBeVisible({ timeout: 10_000 });
         await expect(page.getByTestId('add-folder-button')).toBeVisible({ timeout: 10_000 });
     });
+});
+
+// This file's launch options hide scrollbars, so the list reserves no space at its right edge.
+test.describe('the track column without a scrollbar gutter', () => {
+    test.beforeEach(async ({ page }) => {
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await addTracks(page, 20);
+    });
+
+    for (const width of HANDLE_CHECK_WIDTHS) {
+        test(`leaves every control of the list clear of the resize handle at ${width}px`, async ({ page }) => {
+            await failMasterFreeze(page);
+            await setColumnWidth(page, width);
+            expect(await scrollbarGutter(page)).toBe(0);
+
+            await expectHandleClearOfControls(page);
+        });
+    }
 });

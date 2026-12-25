@@ -1099,6 +1099,8 @@ describe('ArrangeView', () => {
         const { rerender } = render(<ArrangeView />);
         fireEvent.pointerMove(screen.getByTestId('timeline-minimap-resize-handle'));
         expect(screen.getByTestId('timeline-minimap')).toHaveAttribute('data-height', '96');
+        // The overview now lies under the lanes, so the band over the track column must not count it.
+        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '43');
 
         preferencesMocks.store.value = {
             preferencesSchemaVersion: 1,
@@ -1109,6 +1111,7 @@ describe('ArrangeView', () => {
 
         expect(screen.getByTestId('timeline-minimap')).toHaveAttribute('data-height', '88');
         expect(screen.getByTestId('timeline-minimap').parentElement).toHaveStyle({ height: '88px' });
+        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '43');
     });
 
     it('keeps a positive timeline column when the arrange row is narrower than the open track list', () => {
@@ -1136,7 +1139,7 @@ describe('ArrangeView', () => {
         expect(trackListWidth).toBeGreaterThan(0);
         expect(trackListWidth).toBeLessThan(220);
         // The track list's resize handle lies over its edge and takes no width of the row.
-        expect(trackListWidth + MIN_TIMELINE_COLUMN_WIDTH).toBeLessThanOrEqual(150);
+        expect(trackListWidth + MIN_TIMELINE_COLUMN_WIDTH).toBe(150);
         expect(timelineColumn).toHaveClass('min-w-0');
         expect(timelineColumn).toHaveStyle({ minWidth: `${MIN_TIMELINE_COLUMN_WIDTH}px` });
     });

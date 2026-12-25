@@ -1,73 +1,22 @@
 /** The track column's widths and edges, which only a real layout can measure. */
 
-import { env } from 'node:process';
-
-import { type Locator, type Page } from '@playwright/test';
-
-import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
+import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-
-const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
-    ? '/e2e/persisted-hydration.js'
-    : '/tests/e2e/persistedHydrationEntry.ts';
-
-type Box = { x: number; y: number; width: number; height: number };
-
-async function boxOf(locator: Locator): Promise<Box> {
-    const box = await locator.boundingBox();
-    if (!box) {
-        throw new Error('expected the element to have a box');
-    }
-    return box;
-}
-
-const overlap = (first: Box, second: Box): boolean =>
-    first.x < second.x + second.width &&
-    second.x < first.x + first.width &&
-    first.y < second.y + second.height &&
-    second.y < first.y + first.height;
-
-const resizeHandle = (page: Page): Locator => page.getByRole('separator', { name: 'Resize track list' });
-
-const NARROWEST_COLUMN = 136;
-const WIDEST_COLUMN = 400;
-
-/** Home is the narrowest column and End the widest; an arrow press moves by 10. */
-async function setColumnWidth(page: Page, width: number): Promise<void> {
-    const handle = resizeHandle(page);
-    if (width === NARROWEST_COLUMN) {
-        await handle.press('Home');
-    } else {
-        await handle.press('End');
-        for (let step = WIDEST_COLUMN; step > width; step -= 10) {
-            await handle.press('ArrowLeft');
-        }
-    }
-    await expect(handle).toHaveAttribute('aria-valuenow', String(width));
-}
-
-async function failMasterFreeze(page: Page): Promise<string> {
-    return page.evaluate(async (entry) => {
-        const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
-        const state = arrangement.trackStore.value;
-        const master = state?.tracks.find((track) => track.kind === 'master');
-        if (!state || !master) {
-            throw new Error('expected a master track');
-        }
-        arrangement.trackStore.set({
-            ...state,
-            tracks: state.tracks.map((track) => {
-                if (track.id !== master.id) {
-                    return track;
-                }
-                return { ...track, freezeState: { status: 'error' as const, errorMessage: 'Disk full' } };
-            }),
-        });
-        return master.id;
-    }, HYDRATION_ENTRY);
-}
+import {
+    addTracks,
+    boxOf,
+    expectHandleClearOfControls,
+    failMasterFreeze,
+    HANDLE_CHECK_WIDTHS,
+    HYDRATION_ENTRY,
+    NARROWEST_COLUMN,
+    overlap,
+    resizeHandle,
+    scrollbarGutter,
+    setColumnWidth,
+} from './helpers/trackListColumn';
 
 async function selectedTrackId(page: Page): Promise<string | null> {
     return page.evaluate(async (entry) => {
@@ -101,20 +50,6 @@ async function readIsPlaying(page: Page): Promise<boolean> {
         }
         return state.isPlaying;
     }, HYDRATION_ENTRY);
-}
-
-/** The track list stands only once there is a track; this many overflow it, so it has a scrollbar. */
-async function addTracks(page: Page, count: number): Promise<void> {
-    await page.evaluate(
-        async ({ entry, total }) => {
-            const { command }: typeof import('./persistedHydrationEntry') = await import(entry);
-            for (let index = 0; index < total; index += 1) {
-                await command.executeAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
-            }
-        },
-        { entry: HYDRATION_ENTRY, total: count }
-    );
-    await expect(resizeHandle(page)).toBeVisible();
 }
 
 /** Where the track list ends and the timeline starts: the handle lies wholly left of it. */
@@ -223,6 +158,16 @@ test.describe('the track column', () => {
             expect(await readIsPlaying(page)).toBe(false);
         }
     });
+
+    for (const width of HANDLE_CHECK_WIDTHS) {
+        test(`leaves every control of the list clear of the resize handle at ${width}px`, async ({ page }) => {
+            await failMasterFreeze(page);
+            await setColumnWidth(page, width);
+            expect(await scrollbarGutter(page)).toBeGreaterThan(0);
+
+            await expectHandleClearOfControls(page);
+        });
+    }
 
     // 190 and 180 stand either side of the narrow layout's threshold.
     for (const width of [NARROWEST_COLUMN, 160, 180, 190, 246]) {

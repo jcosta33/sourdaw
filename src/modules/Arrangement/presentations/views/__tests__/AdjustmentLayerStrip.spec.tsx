@@ -2,7 +2,7 @@ import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { playheadPositionRef } from '#/modules/Transport/stores';
-import { SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
+import { SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 
 import { adjustmentLayerStore, EFFECT_PRESETS, type AdjustmentEffectType } from '../../../stores/adjustmentLayer';
@@ -1575,6 +1575,32 @@ describe('AdjustmentLayerStrip', () => {
             expect(band).toHaveClass('inset-0');
             fireEvent.contextMenu(band, { clientX: 100, clientY: 100 });
             expect(screen.getByText('Remove Region')).toBeInTheDocument();
+        });
+
+        it('gives each band its own layer’s colour for that line, through --signal', () => {
+            const colors = ['#ff0000', '#00ff00'];
+            mocks.layers = colors.map((color, index) => ({
+                ...layerWithRegion(),
+                id: `L${index + 1}`,
+                name: `Layer ${index + 1}`,
+                color,
+                regions: [{ id: `r${index + 1}`, startBeat: 2, endBeat: 8, blend: 1, fadeInBeats: 1, fadeOutBeats: 1 }],
+            }));
+            renderStrip();
+
+            /** What `var(--signal)` resolves to on an element: its own value, else the nearest ancestor's. */
+            const inheritedSignal = (start: HTMLElement): string => {
+                let element: HTMLElement | null = start;
+                while (element && element.style.getPropertyValue('--signal') === '') {
+                    element = element.parentElement;
+                }
+                return element?.style.getPropertyValue('--signal') ?? '';
+            };
+            const signals = screen.getAllByRole('button', { name: /^Adjustment region/ }).map(inheritedSignal);
+
+            const expected = colors.map((color) => signalColorStyle(color)['--signal']);
+            expect(signals).toEqual(expected);
+            expect(expected[0]).not.toBe(expected[1]);
         });
 
         it('opens the region menu, not the layer menu, on a right-click of a region edge', () => {
