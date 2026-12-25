@@ -5,8 +5,9 @@ export type FermenterFilterGain = (frequency: number) => number;
 
 /**
  * What a filter does with a quiet signal. A ladder whose feedback reaches its critical value has no such
- * response: it sounds by itself. Its gain is then the one just below that point, so the peak stands at the
- * frequency that sounds. Where one stage is already unstable there is nothing to show.
+ * response: it sounds by itself. Its gain is then the one just below that point, whose peak stands where the
+ * ladder starts to ring. The Moog ladder settles there too; the diode ladder, driven far past its critical
+ * feedback, settles lower. Where one stage is already unstable there is nothing to show.
  */
 export type FermenterFilterBehaviour =
     | { kind: 'response'; gain: FermenterFilterGain }

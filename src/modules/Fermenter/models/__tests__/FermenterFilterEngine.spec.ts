@@ -77,7 +77,7 @@ describe('the calculated ladder states against the sound engine', () => {
     );
 
     it.each(fixture.ringing)(
-        'model $filterModel at $filterCutoff Hz peaks where the engine rings, $frequency Hz',
+        'model $filterModel at $filterCutoff Hz peaks where the engine starts to ring, $frequency Hz',
         ({ frequency, ...setting }) => {
             const response = calculated(setting, PEAK_GRID);
             if (response.kind !== 'selfOscillating') {

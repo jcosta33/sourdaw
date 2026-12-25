@@ -3,7 +3,7 @@ import { type FermenterFilterBehaviour, type FermenterFilterGain } from './Ferme
 import { FILTER_MODEL, filterModelOf } from './FermenterFilterType';
 import { formantGain } from './FermenterFormantGain';
 import { diodeBehaviour, moogBehaviour } from './FermenterLadderGain';
-import { FERMENTER_PARAMS, FILTER_MODE_NAMES, type FermenterPatch } from './FermenterPatch';
+import { DEFAULT_PATCH, FILTER_MODE_NAMES, type FermenterPatch } from './FermenterPatch';
 import { ms20Gain, semGain, svfGain } from './FermenterSvfGain';
 
 export type FermenterFilterSetting = Pick<
@@ -24,7 +24,7 @@ function readable(setting: FermenterFilterSetting, id: keyof FermenterFilterSett
     if (Number.isFinite(stored)) {
         return stored;
     }
-    return FERMENTER_PARAMS.find((parameter) => parameter.id === id)!.default;
+    return DEFAULT_PATCH[id];
 }
 
 function linear(gain: FermenterFilterGain): FermenterFilterBehaviour {
