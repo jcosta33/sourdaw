@@ -173,11 +173,10 @@ function addEffectKindTokens(aliases: Set<string>, canonicalPhrase: string): voi
 
 function getDeviceAliases(device: ProjectContextDevice, typeNames: Map<string, string>): Set<string> {
     const aliases = new Set<string>();
-    const kindSources = [
-        device.type,
-        device.type.replace(/^(?:builtin|faust)[-_]/iu, ''),
-        ...(device.name ? [device.name] : []),
-    ];
+    const kindSources = [device.type, device.type.replace(/^(?:builtin|faust)[-_]/iu, '')];
+    if (device.name) {
+        kindSources.push(device.name);
+    }
     const typeDisplayName = typeNames.get(device.type.toLocaleLowerCase());
     if (typeDisplayName) {
         kindSources.push(typeDisplayName);
@@ -256,11 +255,14 @@ function resolveDeviceSubject(rawSubject: string, context: ProjectContext): Devi
 
     const suffixMatch = TRACK_QUALIFIER_SUFFIX_PATTERN.exec(normalized);
     if (suffixMatch) {
-        const trackIds = resolveTrackIds(suffixMatch[2]!, context);
-        if (trackIds !== null) {
-            const qualifiedScope = resolveDeviceHead(suffixMatch[1]!, trackIds, context, typeNames);
-            if (qualifiedScope !== null) {
-                return qualifiedScope;
+        const [, headPart, trackPart] = suffixMatch;
+        if (headPart !== undefined && trackPart !== undefined) {
+            const trackIds = resolveTrackIds(trackPart, context);
+            if (trackIds !== null) {
+                const qualifiedScope = resolveDeviceHead(headPart, trackIds, context, typeNames);
+                if (qualifiedScope !== null) {
+                    return qualifiedScope;
+                }
             }
         }
     }

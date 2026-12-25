@@ -207,10 +207,10 @@ function buildCodePointMap(prompt: string, searchableText: string): CodePointEnt
     let searchIndex = 0;
     for (const rawChar of prompt) {
         const rawEnd = rawIndex + rawChar.length;
-        const step =
-            searchableText[searchIndex] === PROJECT_REFERENCE_MASK_GLYPH
-                ? rawChar.length
-                : rawChar.toLocaleLowerCase().length;
+        let step = rawChar.toLocaleLowerCase().length;
+        if (searchableText[searchIndex] === PROJECT_REFERENCE_MASK_GLYPH) {
+            step = rawChar.length;
+        }
         const searchEnd = searchIndex + step;
         if (searchEnd > searchableText.length) {
             return null;
@@ -357,39 +357,56 @@ function category1ObjectForbidsTarget(
     return false;
 }
 
-function mergeCoordinatedClauses(
-    sourceText: string,
-    maskedText: string,
-    shouldOpenMerge: (clauseText: string) => boolean,
-    hasCloser: (clauseText: string) => boolean,
-    canMergeNext?: (nextClause: { end: number; masked: string; start: number; text: string }) => boolean
-): Array<{ end: number; masked: string; start: number; text: string }> {
-    const rawClauses = getPromptClauses(sourceText, maskedText);
-    const merged: Array<{ end: number; masked: string; start: number; text: string }> = [];
+type ClauseSpan = {
+    end: number;
+    masked: string;
+    start: number;
+    text: string;
+};
+
+function mergeCoordinatedClauses(input: {
+    canMergeNext?: (nextClause: ClauseSpan) => boolean;
+    hasCloser: (clauseText: string) => boolean;
+    maskedText: string;
+    shouldOpenMerge: (clauseText: string) => boolean;
+    sourceText: string;
+}): ClauseSpan[] {
+    const rawClauses = getPromptClauses(input.sourceText, input.maskedText);
+    const merged: ClauseSpan[] = [];
 
     for (let index = 0; index < rawClauses.length; index += 1) {
-        const current = rawClauses[index]!;
+        const current = rawClauses[index];
+        if (current === undefined) {
+            continue;
+        }
         let text = current.text;
         let masked = current.masked;
         const start = current.start;
         let end = current.end;
 
-        if (shouldOpenMerge(text) && !hasCloser(text)) {
+        if (input.shouldOpenMerge(text) && !input.hasCloser(text)) {
             while (index + 1 < rawClauses.length) {
-                const next = rawClauses[index + 1]!;
+                const next = rawClauses[index + 1];
+                if (next === undefined) {
+                    break;
+                }
                 const nextTrimmed = next.text.trim();
-                const separator = maskedText.slice(end, next.start);
+                const separator = input.maskedText.slice(end, next.start);
                 const isCoordSeparator = /^[\s,]*(?:and\s+)?$/iu.test(separator) && /[,\s]/u.test(separator);
                 const nextStartsNewClause =
                     CLAUSE_ACTION_VERB_START_PATTERN.test(nextTrimmed) || CLAUSE_OPENER_START_PATTERN.test(nextTrimmed);
-                if (!isCoordSeparator || nextStartsNewClause || (canMergeNext !== undefined && !canMergeNext(next))) {
+                if (
+                    !isCoordSeparator ||
+                    nextStartsNewClause ||
+                    (input.canMergeNext !== undefined && !input.canMergeNext(next))
+                ) {
                     break;
                 }
-                text = sourceText.slice(start, next.end);
-                masked = maskedText.slice(start, next.end);
+                text = input.sourceText.slice(start, next.end);
+                masked = input.maskedText.slice(start, next.end);
                 end = next.end;
                 index += 1;
-                if (hasCloser(next.text)) {
+                if (input.hasCloser(next.text)) {
                     break;
                 }
             }
@@ -410,7 +427,7 @@ function matchesNegatedBypassCategory(input: {
 }): boolean {
     const overlaid = overlayMaskedQuotes(input.prompt, input.maskedQuotes, input.searchableText);
     const searchText = maskProhibitionCueDeviceNames(overlaid.text, input.context);
-    function canMergeNext(next: { end: number; masked: string; start: number; text: string }): boolean {
+    function canMergeNext(next: ClauseSpan): boolean {
         const rawStart = mapSearchToRaw(next.start, overlaid.map, input.prompt.length, false);
         const rawEnd = mapSearchToRaw(next.end, overlaid.map, input.prompt.length, true);
         const stripped = stripCategory1ObjectTails(input.prompt.slice(rawStart, rawEnd))
@@ -428,13 +445,13 @@ function matchesNegatedBypassCategory(input: {
             );
         });
     }
-    const clauses = mergeCoordinatedClauses(
-        searchText,
-        searchText,
-        (text) => nameHasProhibitionCue(text) || NEGATED_TURN_VERB_OPEN_PATTERN.test(text),
-        () => false,
-        canMergeNext
-    );
+    const clauses = mergeCoordinatedClauses({
+        canMergeNext,
+        hasCloser: () => false,
+        maskedText: searchText,
+        shouldOpenMerge: (text) => nameHasProhibitionCue(text) || NEGATED_TURN_VERB_OPEN_PATTERN.test(text),
+        sourceText: searchText,
+    });
 
     for (const clause of clauses) {
         for (const pattern of [
@@ -454,10 +471,14 @@ function matchesNegatedBypassCategory(input: {
         }
 
         for (const match of clause.masked.matchAll(NEGATED_TURN_OFF_SPLIT_PATTERN)) {
+            const objectText = match[1];
+            if (objectText === undefined) {
+                continue;
+            }
             const matchStart = clause.start + match.index;
-            const objectOffset = match[0].indexOf(match[1]!);
+            const objectOffset = match[0].indexOf(objectText);
             const objectSearchStart = matchStart + objectOffset;
-            const objectSearchEnd = objectSearchStart + match[1]!.length;
+            const objectSearchEnd = objectSearchStart + objectText.length;
             const rawStart = mapSearchToRaw(objectSearchStart, overlaid.map, input.prompt.length, false);
             const rawEnd = mapSearchToRaw(objectSearchEnd, overlaid.map, input.prompt.length, true);
             const rawObject = input.prompt.slice(rawStart, rawEnd);
@@ -514,87 +535,105 @@ function preservationMatchForbidsTarget(input: {
 }
 
 function buildPreservationClauses(prompt: string, maskedQuotes: string): Array<{ start: number; text: string }> {
-    return mergeCoordinatedClauses(
-        prompt,
-        maskedQuotes,
-        (text) => CLAUSE_OPENER_START_PATTERN.test(text.trim()),
-        (text) => CLAUSE_HAS_CLOSER_PATTERN.test(text)
-    );
+    return mergeCoordinatedClauses({
+        hasCloser: (text) => CLAUSE_HAS_CLOSER_PATTERN.test(text),
+        maskedText: maskedQuotes,
+        shouldOpenMerge: (text) => CLAUSE_OPENER_START_PATTERN.test(text.trim()),
+        sourceText: prompt,
+    });
 }
 
-function clauseForbidsTarget(
-    clause: { start: number; text: string },
-    quotedSpans: readonly TextSpan[],
-    bypasses: boolean,
-    target: TargetDevice | null,
-    context: ProjectContext
-): boolean {
-    for (const match of clause.text.matchAll(PROTECTION_VERB_OPEN_PATTERN)) {
-        if (
-            preservationMatchForbidsTarget({
-                bypasses,
-                clauseStart: clause.start,
-                closer: match[3]!,
-                context,
-                fullMatch: match[0],
-                matchIndex: match.index,
-                quotedSpans,
-                subject: match[2]!,
-                target,
-                verb: match[1]!.toLocaleLowerCase(),
-            })
-        ) {
+type ClauseCheckContext = {
+    bypasses: boolean;
+    clause: { start: number; text: string };
+    context: ProjectContext;
+    quotedSpans: readonly TextSpan[];
+    target: TargetDevice | null;
+};
+
+function matchesPreservationPattern(input: ClauseCheckContext, pattern: RegExp, hasVerb: boolean): boolean {
+    for (const match of input.clause.text.matchAll(pattern)) {
+        const verb = hasVerb ? match[1] : undefined;
+        const subject = hasVerb ? match[2] : match[1];
+        const closer = hasVerb ? match[3] : match[2];
+        if (subject === undefined || closer === undefined) {
+            continue;
+        }
+        const matchInput: Parameters<typeof preservationMatchForbidsTarget>[0] = {
+            bypasses: input.bypasses,
+            clauseStart: input.clause.start,
+            closer,
+            context: input.context,
+            fullMatch: match[0],
+            matchIndex: match.index,
+            quotedSpans: input.quotedSpans,
+            subject,
+            target: input.target,
+        };
+        if (verb !== undefined) {
+            matchInput.verb = verb.toLocaleLowerCase();
+        }
+        if (preservationMatchForbidsTarget(matchInput)) {
             return true;
         }
     }
+    return false;
+}
 
-    for (const match of clause.text.matchAll(WITH_PRESERVATION_PATTERN)) {
+function matchesStayVerbPreservation(input: ClauseCheckContext): boolean {
+    for (const match of input.clause.text.matchAll(STAY_VERB_PRESERVATION_PATTERN)) {
+        const closer = match[1];
+        if (closer === undefined) {
+            continue;
+        }
         if (
-            preservationMatchForbidsTarget({
-                bypasses,
-                clauseStart: clause.start,
-                closer: match[2]!,
-                context,
-                fullMatch: match[0],
-                matchIndex: match.index,
-                quotedSpans,
-                subject: match[1]!,
-                target,
-            })
+            overlapsQuotedSpan(
+                input.clause.start + match.index,
+                input.clause.start + match.index + match[0].length,
+                input.quotedSpans
+            )
         ) {
-            return true;
-        }
-    }
-
-    for (const match of clause.text.matchAll(STAY_VERB_PRESERVATION_PATTERN)) {
-        const closer = match[1]!;
-        if (overlapsQuotedSpan(clause.start + match.index, clause.start + match.index + match[0].length, quotedSpans)) {
             continue;
         }
-        if (!isLeaveAloneCloser(closer) && !bypasses) {
+        if (!isLeaveAloneCloser(closer) && !input.bypasses) {
             continue;
         }
-        const prefix = clause.text.slice(0, match.index);
+        const prefix = input.clause.text.slice(0, match.index);
         const subjects = [prefix];
         for (const boundary of prefix.matchAll(STAY_SUBJECT_BOUNDARY_PATTERN)) {
             subjects.push(prefix.slice(boundary.index + boundary[0].length));
         }
-        if (subjects.some((subject) => subjectListForbidsTarget(subject, target, context))) {
+        if (subjects.some((subject) => subjectListForbidsTarget(subject, input.target, input.context))) {
             return true;
         }
     }
+    return false;
+}
 
-    for (const match of clause.text.matchAll(DIRECT_DEVICE_PROHIBITION_PATTERN)) {
-        const verbEnd = match.index + match[0].length - match[1]!.length;
-        if (overlapsQuotedSpan(clause.start + match.index, clause.start + verbEnd, quotedSpans)) {
+function matchesDirectDeviceProhibition(input: ClauseCheckContext): boolean {
+    for (const match of input.clause.text.matchAll(DIRECT_DEVICE_PROHIBITION_PATTERN)) {
+        const subject = match[1];
+        if (subject === undefined) {
             continue;
         }
-        if (subjectListForbidsTarget(match[1]!, target, context)) {
+        const verbEnd = match.index + match[0].length - subject.length;
+        if (overlapsQuotedSpan(input.clause.start + match.index, input.clause.start + verbEnd, input.quotedSpans)) {
+            continue;
+        }
+        if (subjectListForbidsTarget(subject, input.target, input.context)) {
             return true;
         }
     }
-
     return false;
+}
+
+function clauseForbidsTarget(input: ClauseCheckContext): boolean {
+    return (
+        matchesPreservationPattern(input, PROTECTION_VERB_OPEN_PATTERN, true) ||
+        matchesPreservationPattern(input, WITH_PRESERVATION_PATTERN, false) ||
+        matchesStayVerbPreservation(input) ||
+        matchesDirectDeviceProhibition(input)
+    );
 }
 
 /**
@@ -630,6 +669,6 @@ export function forbidsDeviceBypass(input: {
 
     const quotedSpans = collectQuotedSpans(input.prompt, maskedQuotes);
     return buildPreservationClauses(input.prompt, maskedQuotes).some((clause) =>
-        clauseForbidsTarget(clause, quotedSpans, bypasses, target, input.context)
+        clauseForbidsTarget({ bypasses, clause, context: input.context, quotedSpans, target })
     );
 }

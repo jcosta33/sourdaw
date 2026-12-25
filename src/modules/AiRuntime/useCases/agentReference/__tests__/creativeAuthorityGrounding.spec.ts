@@ -1404,23 +1404,24 @@ describe('device bypass prohibitions in open-ended requests (#8949)', () => {
     it('admits bypassDevice on Keys EQ when only Vocals EQ is protected', () => {
         const vocalsEqContext: ProjectContext = {
             ...mixingContext,
-            tracks: mixingTracks.map((track) =>
-                track.id === 'vocals'
-                    ? {
-                          ...track,
-                          deviceCount: 1,
-                          devices: [
-                              {
-                                  id: 'vocals-eq',
-                                  name: 'Vocals EQ',
-                                  type: 'builtin-eq',
-                                  bypassed: false,
-                                  parameters: [],
-                              },
-                          ],
-                      }
-                    : track
-            ),
+            tracks: mixingTracks.map((track) => {
+                if (track.id !== 'vocals') {
+                    return track;
+                }
+                return {
+                    ...track,
+                    deviceCount: 1,
+                    devices: [
+                        {
+                            id: 'vocals-eq',
+                            name: 'Vocals EQ',
+                            type: 'builtin-eq',
+                            bypassed: false,
+                            parameters: [],
+                        },
+                    ],
+                };
+            }),
         };
         const result = bridge({
             calls: [bypassKeysEqCall],
