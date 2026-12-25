@@ -8420,16 +8420,13 @@ describe('shared admission root', () => {
                 runCommand: async (input) => {
                     seenAdmissionRoot = input.admissionRoot;
                     return {
-                        status: 0,
+                        code: 0,
                         signal: null,
-                        reason: 'ok',
                         durationMs: 1,
                         peakRssBytes: 0,
                         maxRssBytes: input.maxRssBytes ?? 0,
-                        stdout: '',
-                        stderr: '',
-                        omittedStdoutBytes: 0,
-                        omittedStderrBytes: 0,
+                        output: '',
+                        omittedBytes: 0,
                     };
                 },
                 log: () => undefined,
@@ -8493,8 +8490,8 @@ describe('shared admission root', () => {
                 maxRssBytes: 512 * 1024 ** 2,
                 showOutput: false,
             });
-            expect(result.status, `stderr: ${result.stderr}\nstdout: ${result.stdout}`).toBe(0);
-            const lines = result.stdout
+            expect(result.code, `output: ${result.output}`).toBe(0);
+            const lines = result.output
                 .split('\n')
                 .map((line) => line.trim())
                 .filter((line) => line.startsWith('{'));
