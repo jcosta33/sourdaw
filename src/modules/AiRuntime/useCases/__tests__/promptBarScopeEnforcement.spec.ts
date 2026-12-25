@@ -636,6 +636,7 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
                     actions: [stemAction],
                     rawText: 'Import stems',
                     requiresConfirmation: true,
+                    planningOutcome: { kind: 'proposal' },
                     executionMode: 'atomic',
                     providerProposal: planWith({
                         objective: 'Import stems',

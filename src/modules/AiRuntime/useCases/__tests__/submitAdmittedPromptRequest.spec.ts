@@ -15,6 +15,7 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
+import { type AgentRunScope } from '../../models/AgentRun';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { aiBackendPreferenceStore } from '../../stores/aiBackendPreferenceStore';
@@ -189,7 +190,7 @@ const compiled = {
 
 function compiledForPrefixes(
     prefixes: readonly string[],
-    overrides: Partial<typeof compiled> & { scope?: typeof authority.scope } = {}
+    overrides: Partial<typeof compiled> & { scope?: AgentRunScope } = {}
 ) {
     const nextAuthority = {
         ...authority,
