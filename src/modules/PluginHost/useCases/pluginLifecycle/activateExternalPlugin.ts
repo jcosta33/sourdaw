@@ -15,6 +15,7 @@ import { reviseExternalPluginTail, writeExternalPluginTail } from '../../stores/
 import { activationFailureMessage } from './activationFailureMessage';
 import { type CarriedExternalPluginState } from './carriedExternalPluginStates';
 import { clearExternalPluginRestoreFailure } from './clearExternalPluginRestoreFailure';
+import { clearExternalPluginSyncTracking } from './clearExternalPluginSyncTracking';
 import { dropUnpublishedLoad } from './dropUnpublishedLoad';
 import { externalLatencyReporters } from './externalLatencyReporters';
 import {
@@ -26,6 +27,8 @@ import {
     type HostedAdoptionWitness,
     type OvertakenExternalPluginActivation,
 } from './externalPluginActivationTasks';
+import { NO_ENGINE_MESSAGE } from './externalPluginNoEngineMessage';
+import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { failureText } from './failureText';
@@ -41,6 +44,7 @@ import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFai
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
 import { pluginNotScannedMessage } from './pluginNotScannedMessage';
+import { recordAcceptedExternalPluginState } from './recordAcceptedExternalPluginState';
 import { releaseConsumedCarry } from './releaseConsumedCarry';
 import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
@@ -81,8 +85,6 @@ type ActivateExternalPluginInput = {
      */
     onLatencyMs?: (latencyMs: number) => void;
 };
-
-const NO_ENGINE_MESSAGE = 'Loaded without a running native engine — this plugin processes no audio yet.';
 
 function isRestoreFailure(outcome: ExternalPluginActivationResult | undefined): boolean {
     return outcome?.status === 'failed' && outcome.stage === 'restore';
@@ -154,7 +156,9 @@ function writeActivationSlot(instanceId: string, slot: ExternalPluginActivationS
 function setActivationStatus(instanceId: string, status: 'loading' | 'active' | 'error', message?: string): void {
     // A plain 'active' must not erase the out-of-service message the host raised
     // while this load was in flight: each change is published once.
-    const shown = message ?? (status === 'active' ? externalPluginServiceMessages.get(instanceId) : undefined);
+    const activeMessage =
+        externalPluginServiceMessages.get(instanceId) ?? externalPluginRemoteStateMessages.get(instanceId)?.message;
+    const shown = message ?? (status === 'active' ? activeMessage : undefined);
     writeActivationSlot(instanceId, shown ? { status, message: shown } : { status });
 }
 
@@ -186,8 +190,9 @@ function loadedInstanceSlot(instanceId: string): ExternalPluginActivationStatus 
     if (externalPluginParameterStore.value?.byInstanceId[instanceId]?.engineAttached === false) {
         return { status: 'active', message: NO_ENGINE_MESSAGE };
     }
-    const serviceMessage = externalPluginServiceMessages.get(instanceId);
-    return serviceMessage ? { status: 'active', message: serviceMessage } : { status: 'active' };
+    const message =
+        externalPluginServiceMessages.get(instanceId) ?? externalPluginRemoteStateMessages.get(instanceId)?.message;
+    return message ? { status: 'active', message } : { status: 'active' };
 }
 
 /**
@@ -251,14 +256,15 @@ type ActivationAttempt = {
 function reportSavedRestoreFailure(
     pluginId: string,
     instanceId: string,
-    error: unknown
+    error: unknown,
+    stateChunk?: string
 ): ExternalPluginActivationResult {
     const reason = failureText(error);
     const pluginName = loadedExternalInstancePluginNames.get(instanceId);
     setActivationStatus(instanceId, 'error', activationFailureMessage(pluginName, reason));
     // Rejected bytes must remain in the project. The runtime's defaults are
     // not authoritative until it accepts a restore.
-    markExternalPluginRestoreFailure(instanceId);
+    markExternalPluginRestoreFailure(instanceId, stateChunk);
     logger.warn(`Failed to restore state for external plugin ${pluginId} instance ${instanceId}: ${reason}`, error);
     return { status: 'failed', stage: 'restore', reason };
 }
@@ -281,13 +287,14 @@ function retryLoadedRestore(
             }
             setActivationStatus(instanceId, 'active');
             clearExternalPluginRestoreFailure(instanceId);
+            recordAcceptedExternalPluginState(instanceId, stateChunk);
             return { status: 'active' };
         })
         .catch((error: unknown): ExternalPluginActivationResult => {
             if (!retryHoldsInstance()) {
                 return SUPERSEDED_RESTORE;
             }
-            return reportSavedRestoreFailure(pluginId, instanceId, error);
+            return reportSavedRestoreFailure(pluginId, instanceId, error, stateChunk);
         })
         .then((outcome) => {
             settleActivationTask(instanceId, activationEpoch, outcome, restoreTask);
@@ -311,6 +318,7 @@ function prepareActivationProjection({
         loadedExternalInstancePluginNames.set(instanceId, pluginName);
     }
     loadedExternalInstancePortableIds.delete(instanceId);
+    clearExternalPluginSyncTracking(instanceId);
     setActivationStatus(instanceId, 'loading');
 
     // A plugin can emit parameter, tail, service or latency changes during its
@@ -410,14 +418,14 @@ function settleCarriedRestore(
 }
 
 function settleInitialSavedRestoreFailure(
-    { pluginId, instanceId }: ActivateExternalPluginInput,
+    { pluginId, instanceId, stateChunk }: ActivateExternalPluginInput,
     attempt: ActivationAttempt,
     error: unknown
 ): ExternalPluginActivationResult {
     if (!attempt.holdsInstance()) {
         return SUPERSEDED_RESTORE;
     }
-    return reportSavedRestoreFailure(pluginId, instanceId, error);
+    return reportSavedRestoreFailure(pluginId, instanceId, error, stateChunk);
 }
 
 async function runActivation(
@@ -454,6 +462,9 @@ async function runActivation(
         if (instance.disposition === 'adopted') {
             attempt.restoredCarry = takeCarriedState(instanceId, input, loaded);
             clearExternalPluginRestoreFailure(instanceId);
+            if (attempt.restoredCarry === undefined && stateChunk) {
+                recordAcceptedExternalPluginState(instanceId, stateChunk);
+            }
             return attachment;
         }
     } catch (error) {
@@ -484,6 +495,7 @@ async function runActivation(
             return SUPERSEDED_RESTORE;
         }
         clearExternalPluginRestoreFailure(instanceId);
+        recordAcceptedExternalPluginState(instanceId, stateChunk);
         return attachment;
     } catch (error) {
         return settleInitialSavedRestoreFailure(input, attempt, error);
