@@ -30,9 +30,10 @@ const findLayerTracks: OwnerReader = (context, layerId) => {
     if (layer === undefined) {
         return [];
     }
-    return layer.affectedTrackIds.length === 0
-        ? context.tracks.map((track) => track.id)
-        : Array.from(layer.affectedTrackIds);
+    if (layer.affectedTrackIds.length === 0) {
+        return context.tracks.map((track) => track.id);
+    }
+    return Array.from(layer.affectedTrackIds);
 };
 
 const findVcaMembers: OwnerReader = (context, vcaTrackId) => {
@@ -47,9 +48,7 @@ const findTrackOrVcaMembers: OwnerReader = (context, targetId) => {
     return findVcaMembers(context, targetId);
 };
 
-const findRemovableTrackAffectedIds: OwnerReader = (context, targetId) => {
-    const affectedIds = new Set<string>(findTrackOrVcaMembers(context, targetId));
-
+function collectModulatorTargetTrackIds(context: ProjectContext, targetId: string, affectedIds: Set<string>): void {
     for (const modulator of context.modulators ?? []) {
         if (modulator.trackId !== targetId) {
             continue;
@@ -60,7 +59,9 @@ const findRemovableTrackAffectedIds: OwnerReader = (context, targetId) => {
             }
         }
     }
+}
 
+function collectLinkedLaneFollowerTrackIds(context: ProjectContext, targetId: string, affectedIds: Set<string>): void {
     const lanes = context.automationLanes ?? [];
     const visitedLaneIds = new Set<string>();
     const queue: string[] = [];
@@ -70,8 +71,8 @@ const findRemovableTrackAffectedIds: OwnerReader = (context, targetId) => {
             queue.push(lane.id);
         }
     }
-    while (queue.length > 0) {
-        const sourceLaneId = queue.shift()!;
+    for (let index = 0; index < queue.length; index++) {
+        const sourceLaneId = queue[index];
         for (const lane of lanes) {
             if (lane.linkedLaneId !== sourceLaneId || visitedLaneIds.has(lane.id)) {
                 continue;
@@ -83,7 +84,12 @@ const findRemovableTrackAffectedIds: OwnerReader = (context, targetId) => {
             }
         }
     }
+}
 
+const findRemovableTrackAffectedIds: OwnerReader = (context, targetId) => {
+    const affectedIds = new Set<string>(findTrackOrVcaMembers(context, targetId));
+    collectModulatorTargetTrackIds(context, targetId, affectedIds);
+    collectLinkedLaneFollowerTrackIds(context, targetId, affectedIds);
     return [...affectedIds];
 };
 

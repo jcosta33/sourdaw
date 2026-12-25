@@ -184,8 +184,8 @@ function hasLinkedLaneFollower(
             queue.push(lane.id);
         }
     }
-    while (queue.length > 0) {
-        const sourceLaneId = queue.shift()!;
+    for (let index = 0; index < queue.length; index++) {
+        const sourceLaneId = queue[index];
         for (const lane of lanes) {
             if (lane.linkedLaneId !== sourceLaneId || visitedLaneIds.has(lane.id)) {
                 continue;
@@ -222,6 +222,29 @@ function indirectlyMutatesTrack(
         return protectedTrack?.followChordTrack === true;
     }
     return false;
+}
+
+function doesProductionBriefAllowTrackScope(
+    trackId: string,
+    projectActions: readonly AppAction[],
+    actionStrings: ReadonlySet<string>,
+    footprint: ProductionBriefActionFootprint
+): boolean {
+    if (
+        projectActions.some(
+            (action) => ownValue(productionBriefRefusalByActionType, action.type, 'none') === 'track-scope'
+        )
+    ) {
+        return false;
+    }
+    if (projectActions.some((action) => ownValue(globalTimeMutatesTrackByActionType, action.type, false))) {
+        return false;
+    }
+    const ownedIds = trackOwnedIds(trackId, footprint);
+    return (
+        [...ownedIds].every((id) => !actionStrings.has(id)) &&
+        projectActions.every((action) => !indirectlyMutatesTrack(action, trackId, footprint))
+    );
 }
 
 function referencedClipOverlapsRange(
@@ -293,21 +316,7 @@ function doesProductionBriefAllowActionFootprint(footprint: ProductionBriefActio
             return projectActions.every((action) => !actionOverlapsRange(action, scope, footprint));
         }
         if (scope.kind === 'track') {
-            if (
-                projectActions.some(
-                    (action) => ownValue(productionBriefRefusalByActionType, action.type, 'none') === 'track-scope'
-                )
-            ) {
-                return false;
-            }
-            if (projectActions.some((action) => ownValue(globalTimeMutatesTrackByActionType, action.type, false))) {
-                return false;
-            }
-            const ownedIds = trackOwnedIds(scope.trackId, footprint);
-            return (
-                [...ownedIds].every((id) => !actionStrings.has(id)) &&
-                projectActions.every((action) => !indirectlyMutatesTrack(action, scope.trackId, footprint))
-            );
+            return doesProductionBriefAllowTrackScope(scope.trackId, projectActions, actionStrings, footprint);
         }
         if (scope.kind === 'section') {
             if (actionStrings.has(scope.sectionId)) {

@@ -386,10 +386,11 @@ describe('a command reaching Bass', () => {
 describe('indirect edits that change a protected track', () => {
     it('refuses adding a region to an all-tracks adjustment layer, and allows one targeting only Vocals', () => {
         const base = projectContext();
+        const existingLayers = base.adjustmentLayers ?? [];
         const context: ProjectContext = {
             ...base,
             adjustmentLayers: [
-                ...(base.adjustmentLayers ?? []),
+                ...existingLayers,
                 {
                     id: 'layer-all',
                     name: 'All Tracks Shelf',

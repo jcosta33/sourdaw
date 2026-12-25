@@ -407,10 +407,11 @@ function getProjectChordEffectObjectIds(actionType: string, context: ProjectCont
         if (track.followChordTrack !== true) {
             return [];
         }
+        const alternativeClipIds = track.alternativeClipIds ?? [];
         return [
             track.id,
             ...track.clips.filter((clip) => clip.type === 'midi').map((clip) => clip.id),
-            ...(track.alternativeClipIds ?? []),
+            ...alternativeClipIds,
         ];
     });
 }
