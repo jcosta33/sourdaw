@@ -565,6 +565,110 @@ describe('scheduleBuiltinSynthNote envelope note-off interruption', () => {
     });
 });
 
+describe('scheduleBuiltinSynthNote every layer', () => {
+    class FakeAudioBuffer {
+        readonly sampleRate = 48000;
+        getChannelData(): Float32Array {
+            return new Float32Array(4800);
+        }
+    }
+
+    /** The options each stereo panner was built with, in build order. */
+    function stubWebAudioConstructors(): { pan: number }[] {
+        const pannerOptions: { pan: number }[] = [];
+        class FakeStereoPanner {
+            constructor(_context: unknown, options: { pan: number }) {
+                pannerOptions.push(options);
+            }
+            connect() {}
+            disconnect() {}
+        }
+        vi.stubGlobal('StereoPannerNode', FakeStereoPanner);
+        vi.stubGlobal('AudioBuffer', FakeAudioBuffer);
+        return pannerOptions;
+    }
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    const richParams = {
+        ...baseBuiltinSynthParams,
+        attack: 0.2,
+        decay: 0.3,
+        sustain: 0.5,
+        release: 0.4,
+        filterCutoff: 2000,
+        filterEnvAmount: 3000,
+        filterResonance: 7,
+        gain: 0.4,
+        osc2Mix: 0.5,
+        subOscLevel: 0.25,
+        noiseLevel: 0.4,
+        vibratoRate: 5,
+        vibratoDepth: 25,
+        vibratoDelay: 0.3,
+        stereoSpread: 0.4,
+        filterVelocitySensitivity: 1,
+    };
+
+    function scheduleRichNote(ctx: BaseAudioContext) {
+        scheduleBuiltinSynthNote({
+            ctx,
+            destination,
+            pitch: 69,
+            startTime: 2,
+            duration: 1,
+            velocity: 127,
+            params: richParams,
+            clipGain: 0.5,
+        });
+    }
+
+    it('builds the first oscillator left of centre and the second right of it by the stereo spread', () => {
+        const pannerOptions = stubWebAudioConstructors();
+
+        scheduleRichNote(makeFakeContext().ctx);
+
+        expect(pannerOptions).toEqual([{ pan: -0.4 }, { pan: 0.4 }]);
+    });
+
+    it('schedules exactly these AudioParam calls for one note', () => {
+        stubWebAudioConstructors();
+        const { ctx, events } = makeFakeContext();
+
+        scheduleRichNote(ctx);
+
+        // Velocity 127 halves the attack to 0.1 s and leaves the cutoff at its setting. Peak gain is
+        // 0.4 * 0.5 = 0.2, sustain half of that. The filter holds its peak, 2000 + 3000, for the unscaled
+        // 0.2 s attack. Vibrato fades in over 0.1 s from 0.3 s after the amplitude attack.
+        const at = (method: string, value: number, time: number, param?: string) => {
+            const call = { method, value: expect.closeTo(value, 9), time: expect.closeTo(time, 9) };
+            return param ? { ...call, param } : call;
+        };
+        expect(events).toEqual([
+            at('setValueAtTime', 440, 2),
+            at('setValueAtTime', 440, 2),
+            at('setValueAtTime', 220, 2),
+            at('setValueAtTime', 0.2, 2, 'gain'),
+            at('exponentialRampToValueAtTime', 0.001, 2.05, 'gain'),
+            at('setValueAtTime', 5000, 2, 'filterFrequency'),
+            at('setValueAtTime', 5000, 2.2, 'filterFrequency'),
+            at('exponentialRampToValueAtTime', 2000, 2.5, 'filterFrequency'),
+            at('setValueAtTime', 7, 2),
+            at('setValueAtTime', 0, 2, 'gain'),
+            at('linearRampToValueAtTime', 0.2, 2.1, 'gain'),
+            at('linearRampToValueAtTime', 0.1, 2.4, 'gain'),
+            at('setValueAtTime', 0.1, 3, 'gain'),
+            at('linearRampToValueAtTime', 0, 3.4, 'gain'),
+            at('setValueAtTime', 5, 2),
+            at('setValueAtTime', 0, 2, 'gain'),
+            at('linearRampToValueAtTime', 0, 2.4, 'gain'),
+            at('linearRampToValueAtTime', 25, 2.5, 'gain'),
+        ]);
+    });
+});
+
 // Exports build a fresh context per render, and a new session a fresh module
 // graph. The noise layer must draw the same samples each time, or two exports
 // of one project differ.

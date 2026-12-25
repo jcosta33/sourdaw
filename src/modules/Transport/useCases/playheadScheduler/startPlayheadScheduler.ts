@@ -33,6 +33,7 @@ import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { discardStaleStoredMoves } from '../scheduling/discardStaleStoredMoves';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 import { scheduleAudioClips } from '../scheduling/scheduleAudioClips';
 import { scheduleMetronome } from '../scheduling/scheduleMetronome';
@@ -611,6 +612,7 @@ export function startPlayheadScheduler(
             stopAllScheduled();
             // The notes it silenced are over: the re-emitted window carries none of them on.
             forgetHeldNoteExpression();
+            forgetHeldSynthVoices();
             // The teardown stops notes, not pedals or controllers (a controller
             // is state), so the stored moves still queued for the cut look-ahead
             // would apply at their old frames after the re-emitted window: drop
@@ -864,6 +866,7 @@ export function startPlayheadScheduler(
             // The notes it silenced are over: the window opening at the loop start
             // carries none of them on.
             forgetHeldNoteExpression();
+            forgetHeldSynthVoices();
             // Stops notes, not pedals or controllers: drop the stored moves still
             // queued for the old position, as the edit teardown above does; the
             // window opening at the loop start restores what is in force there.
@@ -1036,6 +1039,7 @@ export function startPlayheadScheduler(
             // The notes it silenced are over: the window opening at the destination
             // carries none of them on.
             forgetHeldNoteExpression();
+            forgetHeldSynthVoices();
             // Stops notes, not pedals or controllers: drop the stored moves still
             // queued for the old position, as the edit teardown above does; the
             // window opening at the destination restores what is in force there.
@@ -2141,6 +2145,7 @@ export function startPlayheadScheduler(
             loopAudioSchedule.reset();
             stopActiveSources(schedulerSession.activeAudioSources, ctx);
             stopAllScheduled();
+            forgetHeldSynthVoices();
         }
     };
     // Opened just before the emission so nothing between can strand it open.

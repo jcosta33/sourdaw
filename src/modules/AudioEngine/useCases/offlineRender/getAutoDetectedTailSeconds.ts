@@ -4,13 +4,13 @@ import { resolveFrozenBufferTail } from '#/utils/frozenBufferTail';
 import { estimateRenderTailSeconds, type TailDeclarationLike } from '../../services/estimateRenderTailSeconds';
 
 import { type HostedTailSamplesByInstanceId } from './hostedPluginTail';
-import { projectDeviceTails } from './projectDeviceTails';
+import { projectDeviceTails, type TailAutomationLane } from './projectDeviceTails';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
 type DeviceTailLookup = (deviceType: string) => TailDeclarationLike | undefined;
 /** What a hosted device's tail is read from: the instances' reports and the rate they are in. */
 type HostedTails = Pick<GetAutoDetectedTailSecondsInput, 'hostedTailSamplesByInstanceId' | 'engineSampleRate'>;
-type TailAutomationLane = { trackId: string; parameterId: string; enabled?: boolean };
+type TrackTailAutomationLane = TailAutomationLane & { trackId: string };
 
 type GetAutoDetectedTailSecondsInput = {
     /**
@@ -40,7 +40,7 @@ type GetAutoDetectedTailSecondsInput = {
     /** Explicit solo mode paired with `tracks`; defaults to the live workspace. */
     soloMode?: Parameters<typeof deriveEffectiveAudibility>[0]['soloMode'];
     /** Enabled automation lanes that can turn a state-backed effect on during this render. */
-    automationLanes?: readonly TailAutomationLane[];
+    automationLanes?: readonly TrackTailAutomationLane[];
 };
 
 /**
@@ -58,7 +58,7 @@ function projectDevices(
     track: Track,
     tailForDeviceType: DeviceTailLookup,
     hostedTails: HostedTails,
-    automationLanes: readonly TailAutomationLane[]
+    automationLanes: readonly TrackTailAutomationLane[]
 ) {
     return projectDeviceTails({
         devices: track.devices,
@@ -87,7 +87,7 @@ function projectTrack(
     track: Track,
     tailForDeviceType: DeviceTailLookup,
     hostedTails: HostedTails,
-    automationLanes: readonly TailAutomationLane[]
+    automationLanes: readonly TrackTailAutomationLane[]
 ) {
     if (track.freezeState.status !== 'frozen') {
         return {

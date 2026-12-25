@@ -87,9 +87,9 @@ type FreshModules = Awaited<ReturnType<typeof loadFreshModules>>;
 
 let modules: FreshModules;
 
-// The first load transforms many whole module barrels, which can outlast the
-// default hook timeout on a cold cache; each later fresh load reuses that work.
-const WARM_UP_TIMEOUT_MS = 60_000;
+// The first load transforms many whole module barrels: it took from 40 s to more
+// than 60 s on a loaded Mac. Each later fresh load reuses that work.
+const WARM_UP_TIMEOUT_MS = 180_000;
 
 beforeAll(async () => {
     await loadFreshModules();
@@ -591,6 +591,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         const { audioEngine, synth } = modules;
         const voice = audioEngine.builtinSynthVoice.read('spec');
 
+        expect(voice.scheduleAutomatedNote).toBe(synth.scheduleAutomatedNote);
         expect(voice.scheduleNote).toBe(synth.scheduleNote);
         expect(voice.scheduleNoteOffline).toBe(synth.scheduleNoteOffline);
         expect(voice.scheduleKitNote).toBe(synth.scheduleKitNote);
@@ -711,6 +712,12 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(() => audioEngine.builtinSynthVoice.configure({ ...voice, getDrumKitDefByIndex: () => null })).toThrow(
             /builtinSynthVoice\.configure: .*differs/
         );
+        expect(() =>
+            audioEngine.builtinSynthVoice.configure({
+                ...voice,
+                scheduleAutomatedNote: (input) => voice.scheduleAutomatedNote(input),
+            })
+        ).toThrow(/builtinSynthVoice\.configure: .*differs/);
         expect(audioEngine.builtinSynthVoice.read('spec')).toBe(voice);
     });
 

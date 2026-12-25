@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { holdSynthVoice } from '../../../__tests__/holdSynthVoice';
 import { defaultTransportState } from '../../../models/TransportState';
 import { forgetStoredControllerEngagements } from '../../../services/storedControllerEngagement';
 import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
@@ -154,6 +155,11 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     captureRecordingCommitRetirement: () => {
         throw new Error('This playback fixture must not admit a recording commit');
     },
@@ -184,6 +190,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
@@ -258,6 +265,7 @@ const synthVoices = vi.hoisted(() => ({
 vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/PluginHost/useCases')>();
     return {
+        registerFaustDSP: actual.registerFaustDSP,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
@@ -438,6 +446,21 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
     const pedalLane = () => [pedal('up-0', 0, 0), pedal('down', 127, 3.5), pedal('up-6', 0, 6)];
 
     describe('scheduled loop seam', () => {
+        it('keeps advancing a held synth voice through the seam, which leaves its sources sounding', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState({ isLooping: true, loopStart: 2, loopEnd: 4 });
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+
+            await runTicksUntil(() => schedulerSession.pendingSeam !== null);
+            await runTicksUntil(() => schedulerSession.pendingSeam === null);
+            const advancesAtSeam = advance.mock.calls.length;
+            await runTick();
+
+            expect(advancesAtSeam).toBeGreaterThan(0);
+            expect(advance).toHaveBeenCalledTimes(advancesAtSeam + 1);
+        });
+
         it('restores the value in force at the loop start for the incoming pass, then presses again at 3.5', async () => {
             loadClip(pedalLane());
             transportStoreState.value = playingState({ isLooping: true, loopStart: 2, loopEnd: 4 });
@@ -616,6 +639,27 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
             expect(secondPress!.frame!).toBeGreaterThan(restore!.frame!);
         });
 
+        it('forgets a held synth voice when it stops the scheduled sources', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState({ playheadPosition: 3.3, isLooping: true, ...SHORT_LOOP });
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+            const wrapped = hasWrapped({ beat: 3.3 });
+            let advancesBeforeTick = 0;
+
+            await runTicksUntil(() => {
+                if (wrapped()) {
+                    return true;
+                }
+                advancesBeforeTick = advance.mock.calls.length;
+                return false;
+            });
+            await runTick();
+
+            expect(advancesBeforeTick).toBeGreaterThan(0);
+            expect(advance).toHaveBeenCalledTimes(advancesBeforeTick);
+        });
+
         it('lifts and does not restore when no row of the lane is in force at the loop start', async () => {
             loadClip([pedal('down', 127, 3.5)]);
             transportStoreState.value = playingState({ playheadPosition: 3.3, isLooping: true, ...SHORT_LOOP });
@@ -671,6 +715,22 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
         async function playUntilPedalDown(): Promise<void> {
             await runTicksUntil(() => pedalCalls.some((call) => call.position === 1), 50);
         }
+
+        it('forgets a held synth voice when it stops the scheduled sources', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState({ playheadPosition: 3.2 });
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+            await runTick();
+            expect(advance).toHaveBeenCalled();
+            advance.mockClear();
+
+            evaluateFollowActionsMock.mockImplementationOnce(() => ({ jumpToPosition: 2, shouldStop: false }));
+            await runTick();
+            await runTick();
+
+            expect(advance).not.toHaveBeenCalled();
+        });
 
         it('restores the value in force at the jump destination at the jump frame', async () => {
             loadClip(pedalLane());
@@ -728,6 +788,24 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
 
             // Only the row: a carried up sent beside it, in the same frame, could win over it.
             expect(framedCalls()).toEqual([{ position: 1, frame: frameOf(ctxTime.now) }]);
+        });
+    });
+
+    describe('session disposal', () => {
+        it('forgets a held synth voice, so the next session writes nothing to it', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState();
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+            await runTick();
+            expect(advance).toHaveBeenCalled();
+            advance.mockClear();
+
+            disposePlayheadScheduler();
+            startPlayheadScheduler();
+            await runTick();
+
+            expect(advance).not.toHaveBeenCalled();
         });
     });
 

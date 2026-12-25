@@ -15,6 +15,7 @@ export { deviceRuntimeParameterWriters } from './scheduling/applyAutomation/devi
 // swing and note panic participants device modules own.
 export { liveMidiProcessor } from './scheduling/liveMidiProcessor';
 export { kitSwing } from './scheduling/kitSwing';
+export { forgetHeldSynthVoices } from './scheduling/forgetHeldSynthVoices';
 export { notePanicParticipants } from './transportControls/notePanicParticipants';
 export { resolvePlaybackNoteReceiver } from './scheduling/resolvePlaybackNoteReceiver';
 export { selectMidiNotesForLoopWindow } from './scheduling/selectMidiNotesForLoopWindow';

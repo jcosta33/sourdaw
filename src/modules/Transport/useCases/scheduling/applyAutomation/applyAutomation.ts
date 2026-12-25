@@ -1,12 +1,5 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import {
-    acceptsExternalPluginAutomationParameter,
-    clampDeviceParameterValue,
-    clampExternalPluginAutomationValue,
-    getAutomationDeviceDescriptor,
-    isDeviceParameterAutomatable,
-    quantiseDeviceParameterValue,
-} from '#/modules/Arrangement/useCases';
+import { quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
     getCompensationDelay,
     getCurrentTime,
@@ -25,6 +18,7 @@ import {
 } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { fromStereoPan } from '#/utils/audioLevelLaw';
+import { automationCurveCoversNoSpan } from '#/utils/automationCurveCoversNoSpan';
 import {
     getDeviceAutomationParameterId,
     resolveDeviceAutomationTargetIndex,
@@ -40,6 +34,8 @@ import { beatAtSecondsFromAnchor } from '../../playheadScheduler/beatAtSecondsFr
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
 import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
+import { clampToDeclaredParameterRange } from './clampToDeclaredParameterRange';
+import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { clearDeviceReadBeatByTrack, deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
@@ -47,94 +43,7 @@ import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
 import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
 
-/**
- * Whether a lane is allowed to drive this parameter on this device.
- *
- * Key presence alone used to be the whole test, and the key is present for any
- * parameter a panel has ever written — so a lane the picker would refuse to
- * create drove the parameter at full range once it arrived from a preset, a
- * project file or a model action. The declared flag is now read here, where the
- * decision is actually made, rather than only where lanes are offered.
- *
- * An external plugin device is decided by its instance instead. Key presence
- * cannot decide it: such a device is created with an empty `parameterValues`
- * and gains a key only once something writes that parameter by hand, so this
- * rule would refuse every plugin lane until its parameter had already been
- * moved — and would then accept ids the plugin never declared, because no
- * descriptor answers for `external-plugin`.
- */
-function deviceAcceptsAutomationParameter(
-    device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
-    parameterId: string
-): boolean {
-    if (device.externalInstanceId !== undefined) {
-        return acceptsExternalPluginAutomationParameter(device.externalInstanceId, parameterId);
-    }
-
-    if (device.parameterValues[parameterId] === undefined) {
-        return false;
-    }
-
-    if (!isDeviceParameterAutomatable({ deviceType: device.type, paramId: parameterId })) {
-        return false;
-    }
-    const descriptor = getAutomationDeviceDescriptor(device.type);
-    return (
-        descriptor === undefined ||
-        descriptor.parameters.some((parameter) => parameter.id === parameterId && parameter.automatable)
-    );
-}
-
-/**
- * Hold the value about to be delivered inside the range its owner declared.
- *
- * Which side declares it is the whole of the split: a builtin device's range
- * lives in its static descriptor, and a hosted plugin instance publishes its
- * own. `clampDeviceParameterValue` reads descriptors only, so handing it an
- * external plugin device returns the value untouched — the family has no
- * descriptor to resolve — and the lane would deliver whatever the curve asked
- * for.
- */
-function clampToDeclaredParameterRange(
-    device: { type: string; externalInstanceId?: string },
-    paramId: string,
-    value: number
-): number {
-    if (device.externalInstanceId !== undefined) {
-        return clampExternalPluginAutomationValue({
-            externalInstanceId: device.externalInstanceId,
-            parameterId: paramId,
-            value,
-        });
-    }
-
-    return clampDeviceParameterValue({ deviceType: device.type, paramId, value });
-}
-
 type SchedulerAutomationLane = NonNullable<typeof automationStore.value>['lanes'][number];
-
-/**
- * Whether a track-level lane's curve normalizes to a single point — the
- * zero-material shape the export compile produces (sort by beat, collapse
- * same-beat points, emit the held seed, add no segment). Such a lane compiles
- * to a lone zero-length terminator covering no span, wherever its point sits.
- */
-function laneCurveCoversNoSpan(points: SchedulerAutomationLane['points']): boolean {
-    if (points.length === 0) {
-        return false;
-    }
-    let firstBeat = points[0]!.beat;
-    let lastBeat = firstBeat;
-    for (const point of points) {
-        if (point.beat < firstBeat) {
-            firstBeat = point.beat;
-        }
-        if (point.beat > lastBeat) {
-            lastBeat = point.beat;
-        }
-    }
-    return firstBeat === lastBeat;
-}
 
 /**
  * Which export merge group a track-level lane competes under — the group key
@@ -231,7 +140,7 @@ function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationL
         if (sourcePoints.length === 0) {
             continue;
         }
-        if (laneCurveCoversNoSpan(sourcePoints)) {
+        if (automationCurveCoversNoSpan(sourcePoints)) {
             const groupIds = noSpanLaneIdsByGroup.get(groupKey);
             if (groupIds) {
                 groupIds.push(lane.id);

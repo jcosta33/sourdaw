@@ -54,6 +54,8 @@ import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineDeviceAutomationLaw } from './createOfflineDeviceAutomationLaw';
+import { createOfflineSynthAutomation } from './createOfflineSynthAutomation';
 import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
@@ -307,6 +309,9 @@ export async function scheduleTrackClips({
     const automationLanes = includeMixerAutomation
         ? allAutomationLanes
         : allAutomationLanes.filter((lane) => !drivesTrackMixer(lane, track.id));
+    // Arrangement's own law, injected at the composition root — the audio engine may not import it (see
+    // `offlineDeviceParameterLawState`). Device lanes and the built-in synth's lanes share it.
+    const deviceParameterLaw = createOfflineDeviceAutomationLaw(track.devices, parameterLaw);
     let deviceEntries: DeviceNodeEntry[] = [];
 
     const playedFrozenBufferId = readPlayedFrozenBufferId(track);
@@ -392,30 +397,7 @@ export async function scheduleTrackClips({
                     transportStore.value?.scheduleGrainMs ??
                     defaultTransportState.scheduleGrainMs
             ),
-            // Arrangement's own law, injected at the composition root — the audio
-            // engine may not import it (see `offlineDeviceParameterLawState`).
-            deviceParameterLaw: {
-                acceptsAutomation: ({ deviceId, deviceType, parameterId }) => {
-                    const isAutomatable = parameterLaw.isAutomatable;
-                    if (!isAutomatable) {
-                        return false;
-                    }
-                    const device = track.devices.find((candidate) => candidate.id === deviceId);
-                    if (!device || device.parameterValues[parameterId] === undefined) {
-                        return false;
-                    }
-                    return isAutomatable({ deviceType, paramId: parameterId });
-                },
-                clampValue: ({ deviceType, paramId, value }) =>
-                    parameterLaw.clampValue?.({ deviceType, paramId, value }) ?? value,
-                // The declared *type*, applied to the emitted value only. Without
-                // it the bounce rendered the slew's continuous filter state for a
-                // parameter the monitor delivers as an integer — a lane on
-                // `bacteria/bitDepth` played 16, 14, 13, 12 and bounced 14.4,
-                // 13.44, 12.864.
-                quantiseValue: ({ deviceType, paramId, value }) =>
-                    parameterLaw.quantiseValue?.({ deviceType, paramId, value }) ?? value,
-            },
+            deviceParameterLaw,
             regionStartSeconds: regionStartSec,
             regionStartBeat,
             projectBeatToSeconds,
@@ -502,6 +484,8 @@ export async function scheduleTrackClips({
         pitchBendRangeSemitones?: number;
         /** The note's projected start, from which its recorded expression curves are placed. */
         startBeat: number;
+        /** The note's projected end as written, past any cut the render region makes. */
+        endBeat: number;
         /** How far into the note `startBeat` is when a clip cut took its head off; the curves count from the note's start. */
         beatsIntoNote?: number;
         recordedOwnBendBeat?: number;
@@ -564,6 +548,20 @@ export async function scheduleTrackClips({
     const drumKit = receivesOnDrumKit && !kitDef ? resolveDrumKit(track.devices) : null;
     const drumKitGain = resolveDrumKitOutputGain(track.devices);
     const synthParams = drumKit || kitDef || instrumentControls ? null : voice.getSynthParamsFromDevices(track.devices);
+    const followSynthNote = createOfflineSynthAutomation({
+        track,
+        lanes: automationLanes,
+        params: synthParams,
+        includeAutomation,
+        deviceParameterLaw,
+        evaluateAutomationValue,
+        beatAtSecondsFromAnchor,
+        changes,
+        defaultTempo,
+        regionStartSeconds: regionStartSec,
+        compensationDelaySeconds: compensationDelay,
+        sampleRate: offlineCtx.sampleRate,
+    });
     function projectPitch({
         pitch,
         referenceBeat,
@@ -812,20 +810,42 @@ export async function scheduleTrackClips({
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                createVoiceNear(startTime, () =>
-                    voice.scheduleNoteOffline(
-                        offlineCtx,
-                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
-                        note.pitch,
+                const followed = followSynthNote(note.startBeat, note.endBeat);
+                createVoiceNear(startTime, () => {
+                    const leaf = createOfflineVoiceLeaf(offlineCtx, trackInputNode);
+                    const connectSum = offlineDeterministicSum(offlineCtx).connect;
+                    const synthSettings = synthParams!;
+                    if (!followed) {
+                        voice.scheduleNoteOffline(
+                            offlineCtx,
+                            leaf,
+                            note.pitch,
+                            startTime,
+                            duration,
+                            note.velocity,
+                            synthSettings,
+                            mpe,
+                            note.clipGain,
+                            connectSum
+                        );
+                        return;
+                    }
+                    const { advance } = voice.scheduleAutomatedNote({
+                        ctx: offlineCtx,
+                        destination: leaf,
+                        pitch: note.pitch,
                         startTime,
                         duration,
-                        note.velocity,
-                        synthParams!,
+                        velocity: note.velocity,
+                        params: synthSettings,
                         mpe,
-                        note.clipGain,
-                        offlineDeterministicSum(offlineCtx).connect
-                    )
-                );
+                        clipGain: note.clipGain,
+                        connectSum,
+                        followedParams: followed.followedParams,
+                    });
+                    // Nothing changes under a render, so the whole note is written at once, release included.
+                    advance({ valueAt: followed.valueAt, untilTime: Number.POSITIVE_INFINITY });
+                });
             }
 
             noteCount++;
@@ -1218,6 +1238,7 @@ export async function scheduleTrackClips({
                         pitchBend: note.pitchBend,
                         pitchBendRangeSemitones: note.pitchBendRangeSemitones,
                         startBeat: note.startBeat,
+                        endBeat: note.startBeat + note.duration,
                         beatsIntoNote: note.beatsIntoNote,
                         recordedOwnBendBeat:
                             'recordedOwnBendBeat' in note && typeof note.recordedOwnBendBeat === 'number'

@@ -1,0 +1,312 @@
+import { automationCurveCoversNoSpan } from './automationCurveCoversNoSpan';
+import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from './automationDeviceTarget';
+import { resolveLinkedLane } from './automationLaneLink';
+
+type BuiltinSynthAutomationDevice = {
+    id: string;
+    type: string;
+    parameterValues: Record<string, number>;
+    externalInstanceId?: string;
+    bypassed?: boolean;
+};
+
+type BuiltinSynthAutomationClip = {
+    id: string;
+    startBeat: number;
+    endBeat: number;
+};
+
+type BuiltinSynthAutomationLane = {
+    id: string;
+    trackId: string;
+    parameterId: string;
+    enabled: boolean;
+    clipId?: string;
+    linkedLaneId?: string;
+    linkScale?: number;
+    points: readonly { beat: number }[];
+};
+
+type ProjectBuiltinSynthAutomationInput<Device extends BuiltinSynthAutomationDevice> = {
+    trackId: string;
+    automationMode: string;
+    devices: readonly Device[];
+    synthDeviceId: string;
+    clips: readonly BuiltinSynthAutomationClip[];
+    lanes: readonly BuiltinSynthAutomationLane[];
+    evaluateAutomationValue: (laneId: string, beat: number) => number | null;
+    acceptsParameter: (device: Device, parameterId: string) => boolean;
+    clampValue: (parameterId: string, value: number) => number;
+    isAutomationRecording?: (trackId: string, parameterId: string) => boolean;
+    baseValue: (parameterId: string) => number;
+};
+
+export type BuiltinSynthAutomation = {
+    /**
+     * The parameters some lane drives during a note spanning these beats. A lane
+     * with no source points drives none; a clip lane drives only a note that
+     * strictly overlaps its clip.
+     */
+    parametersDrivenDuring: (startBeat: number, endBeat: number) => ReadonlySet<string>;
+    valueAtBeat: (parameterId: string, beat: number) => number;
+    /** `held` is what a sounding voice read last, kept while the clip lane that supplied it still lies ahead. */
+    readAtBeat: (
+        parameterId: string,
+        beat: number,
+        held?: BuiltinSynthAutomationReading
+    ) => BuiltinSynthAutomationReading;
+};
+
+/** A parameter's value, and the clip lane that supplied it when one did. */
+type BuiltinSynthAutomationReading = { value: number; clipLaneId?: string };
+
+/** `gain`, `pan` and `send:*` address the track strip, never a device on it. */
+function isTrackParameter(parameterId: string): boolean {
+    return parameterId === 'gain' || parameterId === 'pan' || parameterId.startsWith('send:');
+}
+
+type CurveSpan = 'empty' | 'single-beat' | 'material';
+
+function resolveCurveSpan(
+    lane: BuiltinSynthAutomationLane,
+    laneById: ReadonlyMap<string, BuiltinSynthAutomationLane>
+): CurveSpan {
+    const link = resolveLinkedLane(lane.id, (id) => laneById.get(id));
+    const points = link ? (laneById.get(link.sourceLaneId)?.points ?? []) : [];
+    if (points.length === 0) {
+        return 'empty';
+    }
+    return automationCurveCoversNoSpan(points) ? 'single-beat' : 'material';
+}
+
+/** A track lane covering no span stands down for a track lane with material, as it does live and on export. */
+function dropZeroSpanDuplicates(
+    lanes: BuiltinSynthAutomationLane[],
+    laneById: ReadonlyMap<string, BuiltinSynthAutomationLane>
+): BuiltinSynthAutomationLane[] {
+    const hasMaterial = lanes.some(
+        (lane) => lane.clipId === undefined && resolveCurveSpan(lane, laneById) === 'material'
+    );
+    if (!hasMaterial) {
+        return lanes;
+    }
+    return lanes.filter((lane) => lane.clipId !== undefined || resolveCurveSpan(lane, laneById) !== 'single-beat');
+}
+
+/** A lane of this track that can drive a device: enabled, with points of its own or a link's. */
+function isTrackDeviceLane(lane: BuiltinSynthAutomationLane, trackId: string): boolean {
+    const holdsNothing = lane.points.length === 0 && !lane.linkedLaneId;
+    return lane.trackId === trackId && lane.enabled !== false && !holdsNothing && !isTrackParameter(lane.parameterId);
+}
+
+type GroupSynthLanesInput<Device extends BuiltinSynthAutomationDevice> = Pick<
+    ProjectBuiltinSynthAutomationInput<Device>,
+    'trackId' | 'devices' | 'synthDeviceId' | 'lanes' | 'acceptsParameter'
+> & { laneById: ReadonlyMap<string, BuiltinSynthAutomationLane> };
+
+/** The lanes driving the synth, by the parameter each one drives. */
+function groupSynthLanesByParameter<Device extends BuiltinSynthAutomationDevice>({
+    trackId,
+    devices,
+    synthDeviceId,
+    lanes,
+    acceptsParameter,
+    laneById,
+}: GroupSynthLanesInput<Device>): ReadonlyMap<string, BuiltinSynthAutomationLane[]> {
+    const lanesByParameter = new Map<string, BuiltinSynthAutomationLane[]>();
+    for (const lane of lanes) {
+        if (!isTrackDeviceLane(lane, trackId)) {
+            continue;
+        }
+        const deviceIndex = resolveDeviceAutomationTargetIndex(lane.parameterId, devices, acceptsParameter);
+        const parameterId = getDeviceAutomationParameterId(lane.parameterId);
+        if (deviceIndex < 0 || devices[deviceIndex]?.id !== synthDeviceId || !parameterId) {
+            continue;
+        }
+        const parameterLanes = lanesByParameter.get(parameterId);
+        if (parameterLanes) {
+            parameterLanes.push(lane);
+        } else {
+            lanesByParameter.set(parameterId, [lane]);
+        }
+    }
+    for (const [parameterId, parameterLanes] of lanesByParameter) {
+        lanesByParameter.set(parameterId, dropZeroSpanDuplicates(parameterLanes, laneById));
+    }
+    return lanesByParameter;
+}
+
+/** What one parameter's lanes leave at a beat, gathered lane by lane. */
+type LaneStandings = {
+    covering: BuiltinSynthAutomationReading | null;
+    trackValue: number | null;
+    ended: { endBeat: number; reading: BuiltinSynthAutomationReading } | null;
+    heldLaneAhead: boolean;
+};
+
+type ReadLaneAtBeat = (lane: BuiltinSynthAutomationLane, beat: number) => number | null;
+
+type StandClipLaneInput = {
+    standings: LaneStandings;
+    lane: BuiltinSynthAutomationLane;
+    clip: BuiltinSynthAutomationClip;
+    beat: number;
+    held: BuiltinSynthAutomationReading | undefined;
+    readLane: ReadLaneAtBeat;
+};
+
+function standClipLane({ standings, lane, clip, beat, held, readLane }: StandClipLaneInput): void {
+    if (beat < clip.startBeat) {
+        standings.heldLaneAhead ||= lane.id === held?.clipLaneId && readLane(lane, clip.startBeat) !== null;
+        return;
+    }
+    if (beat <= clip.endBeat) {
+        const value = readLane(lane, beat);
+        if (value !== null) {
+            standings.covering = { value, clipLaneId: lane.id };
+        }
+        return;
+    }
+    const value = readLane(lane, clip.endBeat);
+    if (value !== null && (standings.ended === null || clip.endBeat >= standings.ended.endBeat)) {
+        standings.ended = { endBeat: clip.endBeat, reading: { value, clipLaneId: lane.id } };
+    }
+}
+
+type ReadParameterLanesInput = {
+    lanes: readonly BuiltinSynthAutomationLane[];
+    clips: readonly BuiltinSynthAutomationClip[];
+    beat: number;
+    held: BuiltinSynthAutomationReading | undefined;
+    readLane: ReadLaneAtBeat;
+    storedValue: () => number;
+};
+
+/**
+ * A lane of a clip covering the beat, else a track lane, else what the last clip to end left, as a
+ * clip lane's value stays on any other device; the stored value before any of them. A sounding voice
+ * that a loop wrap has taken back ahead of the clip lane it last read keeps `held` instead of the
+ * stored value.
+ */
+function readParameterLanes({
+    lanes,
+    clips,
+    beat,
+    held,
+    readLane,
+    storedValue,
+}: ReadParameterLanesInput): BuiltinSynthAutomationReading {
+    const standings: LaneStandings = { covering: null, trackValue: null, ended: null, heldLaneAhead: false };
+    for (const lane of lanes) {
+        if (lane.clipId === undefined) {
+            standings.trackValue = readLane(lane, beat) ?? standings.trackValue;
+            continue;
+        }
+        const clip = clips.find((candidate) => candidate.id === lane.clipId);
+        if (clip) {
+            standClipLane({ standings, lane, clip, beat, held, readLane });
+        }
+    }
+    const { covering, trackValue, ended, heldLaneAhead } = standings;
+    if (covering) {
+        return covering;
+    }
+    if (trackValue !== null) {
+        return { value: trackValue };
+    }
+    if (ended) {
+        return ended.reading;
+    }
+    return heldLaneAhead && held ? held : { value: storedValue() };
+}
+
+/**
+ * The automation driving one built-in synth, as the live apply path decides it
+ * for a device parameter, without its slew. Null when no lane targets the synth,
+ * or the synth is bypassed.
+ */
+export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomationDevice>({
+    trackId,
+    automationMode,
+    devices,
+    synthDeviceId,
+    clips,
+    lanes,
+    evaluateAutomationValue,
+    acceptsParameter,
+    clampValue,
+    isAutomationRecording,
+    baseValue,
+}: ProjectBuiltinSynthAutomationInput<Device>): BuiltinSynthAutomation | null {
+    const synthBypassed = devices.some((device) => device.id === synthDeviceId && device.bypassed);
+    if (automationMode === 'off' || synthBypassed) {
+        return null;
+    }
+
+    const laneById = new Map(lanes.map((lane) => [lane.id, lane]));
+    const lanesByParameter = groupSynthLanesByParameter({
+        trackId,
+        devices,
+        synthDeviceId,
+        lanes,
+        acceptsParameter,
+        laneById,
+    });
+    if (lanesByParameter.size === 0) {
+        return null;
+    }
+
+    function readLane(lane: BuiltinSynthAutomationLane, parameterId: string, beat: number): number | null {
+        if (isAutomationRecording?.(lane.trackId, lane.parameterId)) {
+            return null;
+        }
+        const raw = evaluateAutomationValue(lane.id, beat);
+        if (raw === null || !Number.isFinite(raw)) {
+            return null;
+        }
+        const clamped = clampValue(parameterId, raw);
+        return Number.isFinite(clamped) ? clamped : null;
+    }
+
+    function readAtBeat(
+        parameterId: string,
+        beat: number,
+        held?: BuiltinSynthAutomationReading
+    ): BuiltinSynthAutomationReading {
+        return readParameterLanes({
+            lanes: lanesByParameter.get(parameterId) ?? [],
+            clips,
+            beat,
+            held,
+            readLane: (lane, at) => readLane(lane, parameterId, at),
+            storedValue: () => baseValue(parameterId),
+        });
+    }
+
+    function valueAtBeat(parameterId: string, beat: number): number {
+        return readAtBeat(parameterId, beat).value;
+    }
+
+    function drivesNote(lane: BuiltinSynthAutomationLane, startBeat: number, endBeat: number): boolean {
+        if (resolveCurveSpan(lane, laneById) === 'empty') {
+            return false;
+        }
+        if (lane.clipId === undefined) {
+            return true;
+        }
+        const clip = clips.find((candidate) => candidate.id === lane.clipId);
+        return clip !== undefined && clip.startBeat < endBeat && clip.endBeat > startBeat;
+    }
+
+    function parametersDrivenDuring(startBeat: number, endBeat: number): ReadonlySet<string> {
+        const driven = new Set<string>();
+        for (const [parameterId, parameterLanes] of lanesByParameter) {
+            if (parameterLanes.some((lane) => drivesNote(lane, startBeat, endBeat))) {
+                driven.add(parameterId);
+            }
+        }
+        return driven;
+    }
+
+    return { parametersDrivenDuring, valueAtBeat, readAtBeat };
+}
