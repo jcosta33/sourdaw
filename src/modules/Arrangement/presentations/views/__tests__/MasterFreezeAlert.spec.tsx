@@ -30,33 +30,34 @@ const showTracks = (...tracks: ReturnType<typeof normalizeTrack>[]): void => {
     vi.mocked(useTracks).mockReturnValue({ tracks, selectedTrackId: null });
 };
 
-const alert = (
-    <TooltipProvider delayDuration={0}>
-        <MasterFreezeAlert />
-        <button type="button">Outside control</button>
-    </TooltipProvider>
-);
+const TOOLTIP_DELAY_MS = 0;
 
 // A new element each time: `rerender` skips the very element it already holds.
 const freshAlert = () => (
-    <TooltipProvider delayDuration={0}>
+    <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
         <MasterFreezeAlert />
         <button type="button">Outside control</button>
     </TooltipProvider>
 );
+const alert = freshAlert();
 
 const readAlert = (): HTMLElement => screen.getByRole('button', { name: ALERT_NAME });
 
-/** Changes the tracks and lets everything that sets pending run, so a reason that opens late is seen. */
+/**
+ * Changes the tracks, waits for the key to come or go with the master's failure, then lets what is
+ * pending and the tooltip's delay pass, so that a reason which opens late is seen.
+ */
 const changeTracks = async (
     rerender: (element: ReturnType<typeof freshAlert>) => void,
     ...tracks: ReturnType<typeof normalizeTrack>[]
 ): Promise<void> => {
     showTracks(...tracks);
+    const hasFailed = tracks.some((track) => track.freezeState.status === 'error');
     vi.useFakeTimers();
     try {
         rerender(freshAlert());
-        await act(() => vi.runAllTimersAsync());
+        await vi.waitFor(() => expect(screen.queryByRole('button', { name: ALERT_NAME }) !== null).toBe(hasFailed));
+        await act(() => vi.advanceTimersByTimeAsync(TOOLTIP_DELAY_MS));
     } finally {
         vi.useRealTimers();
     }
