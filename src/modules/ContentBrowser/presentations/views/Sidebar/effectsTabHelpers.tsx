@@ -22,9 +22,11 @@ import {
 import { type LucideIcon } from 'lucide-react';
 
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { PLUGIN_DRAG_MIME_TYPE } from '#/utils/dragMimeTypes';
+import { cn } from '#/utils/Styles/cn';
 
 import { type PluginDescriptorView as PluginDescriptor } from '../../../models/PluginDescriptorViewTypes';
 
@@ -161,7 +163,10 @@ export const NavCard = ({
     <button
         type="button"
         title={description}
-        className="group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors"
+        className={cn(
+            'group flex h-[42px] w-full min-w-0 items-center gap-2.5 rounded-[4px] py-0 pr-2.5 pl-2 text-left daw-recess hover:bg-[var(--color-browser-row-hover)] transition-colors',
+            FOCUS_ROW_CLASS_NAME
+        )}
         onClick={onClick}
     >
         <span className="flex size-7 shrink-0 items-center justify-center text-[var(--color-browser-row-glyph)] group-hover:text-[var(--color-browser-row-glyph-hover)]">

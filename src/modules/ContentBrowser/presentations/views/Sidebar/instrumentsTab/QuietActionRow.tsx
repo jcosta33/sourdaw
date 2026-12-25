@@ -2,6 +2,9 @@ import { type ReactElement } from 'react';
 
 import { type LucideIcon } from 'lucide-react';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { cn } from '#/utils/Styles/cn';
+
 type QuietActionRowProps = {
     icon: LucideIcon;
     label: string;
@@ -17,7 +20,10 @@ export const QuietActionRow = ({ icon: Icon, label, title, ariaLabel, onClick }:
         type="button"
         title={title}
         aria-label={ariaLabel}
-        className="flex h-7 w-full items-center gap-2 rounded-[4px] py-0 pr-2 pl-1 text-left text-compact text-text-secondary hover:bg-[var(--color-browser-row-hover)] hover:text-foreground"
+        className={cn(
+            'flex h-7 w-full items-center gap-2 rounded-[4px] py-0 pr-2 pl-1 text-left text-compact text-text-secondary hover:bg-[var(--color-browser-row-hover)] hover:text-foreground',
+            FOCUS_ROW_CLASS_NAME
+        )}
         onClick={onClick}
     >
         <Icon className="size-4 shrink-0" strokeWidth={1.2} aria-hidden="true" />

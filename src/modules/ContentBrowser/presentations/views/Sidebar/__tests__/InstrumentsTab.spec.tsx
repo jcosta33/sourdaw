@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { type PreviewHandle } from '../../../hooks/usePreviewAudio';
@@ -204,6 +205,22 @@ describe('InstrumentsTab', () => {
             type: 'addTrack',
             payload: { kind: 'midi' },
         });
+    });
+
+    it('draws the shared keyboard focus ring on the quiet action rows', () => {
+        renderWithTooltip(
+            <InstrumentsTab
+                selectedTrackId={mockTrack.id}
+                searchQuery=""
+                selectedTrack={mockTrack}
+                favorites={new Set()}
+                onToggleFavorite={vi.fn()}
+                preview={mockPreview}
+                currentRoute={mockRoute}
+                pushRoute={vi.fn()}
+            />
+        );
+        expect(screen.getByRole('button', { name: 'Add Blank MIDI Track' }).className).toContain(FOCUS_ROW_CLASS_NAME);
     });
 
     it('should render with useCase bindings', () => {

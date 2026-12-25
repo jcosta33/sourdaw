@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Music2 } from 'lucide-react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+
 import { NavCard, EffectItem, UnimplementedBadge, SoonBadge } from '../effectsTabHelpers';
 
 import type { PluginDescriptorView as PluginDescriptor } from '../../../../models/PluginDescriptorViewTypes';
@@ -73,6 +75,13 @@ describe('effectsTabHelpers components', () => {
             );
             expect(screen.getByRole('button')).toHaveAttribute('title', 'Test Description');
             expect(container.querySelector('.lucide-chevron-right')).toBeNull();
+        });
+
+        it('draws the shared keyboard focus ring on its button', () => {
+            render(
+                <NavCard icon={Music2} label="Test Card" description="Test Description" count={5} onClick={vi.fn()} />
+            );
+            expect(screen.getByRole('button').className).toContain(FOCUS_ROW_CLASS_NAME);
         });
     });
 

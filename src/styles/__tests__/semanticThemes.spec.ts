@@ -460,6 +460,7 @@ describe('semantic light theme', () => {
             'utf8'
         );
         const searchRoute = /<DawSearchInput\b[^>]*placeholder="Search"[^>]*\/>/u.exec(browserSource)?.[0] ?? '';
+        expect(searchRoute).toContain('placeholder="Search"');
         expect(searchRoute).not.toContain('variant="ghost"');
         const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
         const placeholderClass = renderedPlaceholderClass({ inputClassName: routeInputClass });

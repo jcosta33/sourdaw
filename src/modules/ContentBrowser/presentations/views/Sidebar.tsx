@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, type RefObject, useLayoutEffect, useState, useRef } from 'react';
+import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
 import { Upload } from 'lucide-react';
 
@@ -46,24 +46,6 @@ type SidebarProps = {
     panelActions?: SidebarPanelActions;
 };
 
-const BROWSER_TOGGLE_SELECTOR = '[data-testid="toggle-browser"]';
-
-/**
- * Closing the browser unmounts it. When focus was inside, it goes to the top bar's Browser toggle
- * instead of falling back to the body. The layout cleanup runs while the panel is still in the DOM.
- */
-const useFocusToggleWhenClosed = (panelRef: RefObject<HTMLElement | null>): void => {
-    useLayoutEffect(() => {
-        const panel = panelRef.current;
-        return () => {
-            if (panel === null || !panel.contains(document.activeElement)) {
-                return;
-            }
-            document.querySelector<HTMLElement>(BROWSER_TOGGLE_SELECTOR)?.focus();
-        };
-    }, [panelRef]);
-};
-
 /** User-imported samples only — no placeholder data */
 const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
 
@@ -85,8 +67,6 @@ const LIBRARY_SUB_TAB_ITEMS = [
 ] as const;
 
 const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => {
-    const panelRef = useRef<HTMLDivElement>(null);
-    useFocusToggleWhenClosed(panelRef);
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
@@ -268,7 +248,6 @@ const SidebarContent = ({ style, panelActions }: SidebarProps): ReactElement => 
     return (
         <Stack
             as="aside"
-            ref={panelRef}
             shrink={false}
             gap={3}
             className="contain-strict border-r border-border-hairline bg-surface-tray p-2.5 shadow-[inset_-1px_0_0_rgba(255,255,255,0.02)]"
