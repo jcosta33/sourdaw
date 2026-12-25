@@ -12,7 +12,7 @@ import { lfoShapeOf } from '../../models/FermenterLfoWave';
 import { LFO_SHAPE_NAMES } from '../../models/FermenterPatch';
 
 import { fermenterParamDefault } from './fermenterParamDefault';
-import { formatSignedPercent, formatTenth, speakSignedPercent, speakTenth } from './knobValueText';
+import { formatRate, formatSignedPercent, speakRate, speakSignedPercent } from './knobValueText';
 import { LfoDisplay } from './LfoDisplay';
 import { namedKnob, NamedKnobBase } from './namedKnob';
 import { PartGroove, PartGroup } from './PartGroup';
@@ -63,8 +63,8 @@ const LfoKnobs = ({
                 rotaryKnob={RateKnob}
                 paramId="lfoRate"
                 name="Rate"
-                valueText={`${formatTenth(hertz)} Hz`}
-                spokenText={`${speakTenth(hertz)} Hz`}
+                valueText={formatRate(hertz)}
+                spokenText={speakRate(hertz)}
                 value={hertz}
                 onChange={onRateChange}
                 min={0}

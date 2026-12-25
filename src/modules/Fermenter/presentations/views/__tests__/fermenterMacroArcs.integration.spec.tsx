@@ -219,6 +219,33 @@ describe('Fermenter macro arcs', () => {
         expect(spanOf('Fine')).toEqual([68, 203]);
     });
 
+    it('draws an arc on every Modulation knob the chosen macro moves', () => {
+        const targets = (
+            [
+                'msegToFilter',
+                'seqRate',
+                'seqToPitch',
+                'chaosAmount',
+                'chaosSpeed',
+                'oscDrift',
+                'portamentoTime',
+            ] as const
+        ).map((target) => targetOf({ target, center: 0.5, depth: 0.3, max: 10 }));
+        renderPanel({ macroMappings: MACRO_LABELS.map((_, index) => ({ targets: index === 0 ? targets : [] })) });
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Modulation' }));
+
+        expect(arcedKnobs()).toEqual([
+            'MSEG to filter',
+            'Step sequencer rate',
+            'Step sequencer to pitch',
+            'Chaos amount',
+            'Chaos speed',
+            'Oscillator drift',
+            'Portamento time',
+        ]);
+    });
+
     it('gives the macro knobs no arc, even where a macro names its own parameter', () => {
         renderPanel(MAPPED);
 

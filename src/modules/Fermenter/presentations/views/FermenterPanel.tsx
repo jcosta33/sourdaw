@@ -15,7 +15,6 @@ import { X } from 'lucide-react';
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { cn } from '#/utils/Styles/cn';
@@ -148,6 +147,7 @@ function SectionContent({
     if (section === 'layers') {
         return (
             <LayerStack
+                rotaryKnob={MacroReachKnob}
                 numLayers={patch.numLayers}
                 activeLayer={patch.activeLayer}
                 layerLevel={patch.layerLevel}
@@ -255,41 +255,7 @@ function SectionContent({
     }
 
     if (section === 'mod') {
-        return (
-            <Row align="start" wrap gap={6}>
-                <ModulationSection
-                    msegToFilter={patch.msegToFilter}
-                    seqRate={patch.seqRate}
-                    seqToPitch={patch.seqToPitch}
-                    onParam={onParam}
-                />
-                <Stack gap={2} className="border-l border-border/20 pl-4">
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Glide</div>
-                    <Row gap={3} className="fermenter-window px-3 py-2">
-                        <Stack gap={1}>
-                            <div className="text-[8px] uppercase tracking-[0.22em] text-muted-foreground/55">Time</div>
-                            <div className="font-mono text-[12px] text-foreground">
-                                {patch.portamentoTime === 0 ? 'Off' : `${(patch.portamentoTime * 1000).toFixed(0)} ms`}
-                            </div>
-                        </Stack>
-                        <Slider
-                            value={[patch.portamentoTime]}
-                            min={0}
-                            max={2}
-                            step={0.01}
-                            className="flex-1"
-                            aria-label="Portamento time"
-                            onValueChange={(values) => {
-                                const nextValue = values[0];
-                                if (nextValue !== undefined) {
-                                    onParam('portamentoTime', nextValue);
-                                }
-                            }}
-                        />
-                    </Row>
-                </Stack>
-            </Row>
-        );
+        return <ModulationSection rotaryKnob={MacroReachKnob} patch={patch} onParam={onParam} />;
     }
 
     return <EffectsSection key={`${deviceId}:${patchOwner}`} rotaryKnob={MacroReachKnob} {...patch} onParam={onParam} />;
@@ -431,8 +397,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
     // The tabs with a picture fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight =
-        (section === 'osc' || section === 'filter' || section === 'env' || section === 'fx') && !presetsOpen;
+    const tabFillsHeight = ['osc', 'filter', 'env', 'mod', 'scene', 'fx'].includes(section) && !presetsOpen;
+    const ownerKey = `${deviceId}:${patchOwner}`;
 
     function closePresets(): void {
         setLeftView('section');
@@ -696,9 +662,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                             }}
                                         />
                                     </MacroReachContext>
-                                    <div hidden={section !== 'scene'}>
-                                        <TransformPad key={deviceId} deviceId={deviceId} />
-                                    </div>
+                                    <TransformPad key={ownerKey} deviceId={deviceId} hidden={section !== 'scene'} />
                                 </div>
                             </section>
 
