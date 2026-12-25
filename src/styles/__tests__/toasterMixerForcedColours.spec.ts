@@ -70,6 +70,7 @@ describe('the Toaster mixer under forced colours', () => {
         expect(reach).toBe(3);
         expect(mixer.get('padding-bottom')).toBe(`${reach}px`);
         expect(mixer.get('height')).toBe(`calc(100% + ${reach}px)`);
+        expect(mixer.get('margin-bottom')).toBe(`-${reach}px`);
         expect(mixer.has('padding')).toBe(false);
         for (const end of ['first', 'last']) {
             const name = forced(`.toaster-strip:${end}-child .toaster-strip-name`);
