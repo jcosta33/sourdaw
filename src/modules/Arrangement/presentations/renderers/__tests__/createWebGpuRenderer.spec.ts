@@ -3061,7 +3061,7 @@ describe('createWebGpuRenderer frame composition', () => {
         let next = 0;
         for (const [, vertices, first] of rectDraws) {
             expect(first).toBe(next);
-            next += vertices as number;
+            next += vertices;
         }
         expect(next).toBe(rects.length * 6);
         // Take names are rasterised first, to be measured before the clips.
@@ -3133,7 +3133,7 @@ describe('createWebGpuRenderer frame composition', () => {
             });
 
         afterEach(() => {
-            transportStore.set(previous_transport!);
+            transportStore.set(previous_transport);
         });
 
         it('draws nothing in the canvas for the loop range of a looping project', async () => {

@@ -261,6 +261,9 @@ async function expectNothingPressedAbove(row: Locator, above: Locator): Promise<
 async function expectRenameFieldInside(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
     // The field replaces the name `row` was found by, so hold the row by its id while it is open.
     const id = await row.getAttribute('data-track-id');
+    if (id === null) {
+        throw new Error('the row carries no track id');
+    }
     const held = app.locator(`[data-track-id="${id}"]`);
     await row.getByText(trackName, { exact: true }).dblclick({ position: { x: 4, y: 4 } });
     const editor = app.getByRole('textbox', { name: `Rename track ${trackName}`, exact: true });

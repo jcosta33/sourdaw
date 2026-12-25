@@ -449,7 +449,7 @@ function placeBefore(row: Row, firstCycle: number, lastCycle: number, beat: numb
     }
 
     let hitAt = Number.NaN;
-    while (true) {
+    for (;;) {
         index -= 1;
         if (index < from) {
             cycle -= 1;
