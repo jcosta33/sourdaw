@@ -1,5 +1,5 @@
 import { CLAUSE_HEAD, CLAUSE_SEPARATOR, MEMBER_JOIN, MODAL_NEGATION, OBJECT_MEMBER } from './constraintClauseWords';
-import { objectMemberEnds } from './matchUnmeasuredMembers';
+import { objectMemberEnds } from './objectMemberEnds';
 
 const FULL_OBJECT_MEMBER = String.raw`${OBJECT_MEMBER}(?=${MEMBER_JOIN}|$)`;
 const MEMBER_JOIN_Y = new RegExp(MEMBER_JOIN, 'dyiu');
@@ -17,6 +17,15 @@ function resetSubjectPatterns(): void {
     MAXIMAL_OBJECT_LIST.lastIndex = 0;
 }
 
+function pushUnseen(stack: number[], ends: readonly number[], failedMember: Uint8Array): void {
+    for (let index = ends.length - 1; index >= 0; index--) {
+        const end = ends[index];
+        if (end !== undefined && failedMember[end] === 0) {
+            stack.push(end);
+        }
+    }
+}
+
 /**
  * Matches an `OBJECT_LIST` starting at `start` that ends exactly at `prefix.length`, using
  * `objectMemberEnds` so multi-word members spanning `—or\n` match identically to the regex while
@@ -29,16 +38,13 @@ function matchObjectListToEnd(prefix: string, start: number, failedMember: Uint8
     }
 
     const stack: number[] = [];
-    const initialEnds = objectMemberEnds(prefix, start);
-    for (let index = initialEnds.length - 1; index >= 0; index--) {
-        const objEnd = initialEnds[index]!;
-        if (failedMember[objEnd] === 0) {
-            stack.push(objEnd);
-        }
-    }
+    pushUnseen(stack, objectMemberEnds(prefix, start), failedMember);
 
     while (stack.length > 0) {
-        const objEnd = stack.pop()!;
+        const objEnd = stack.pop();
+        if (objEnd === undefined) {
+            break;
+        }
         if (objEnd === prefix.length) {
             return start;
         }
@@ -49,16 +55,32 @@ function matchObjectListToEnd(prefix: string, start: number, failedMember: Uint8
         MEMBER_JOIN_Y.lastIndex = objEnd;
         const join = MEMBER_JOIN_Y.exec(prefix);
         if (join !== null) {
-            const nextEnds = objectMemberEnds(prefix, join.index + join[0].length);
-            for (let index = nextEnds.length - 1; index >= 0; index--) {
-                const nextEnd = nextEnds[index]!;
-                if (failedMember[nextEnd] === 0) {
-                    stack.push(nextEnd);
-                }
-            }
+            pushUnseen(stack, objectMemberEnds(prefix, join.index + join[0].length), failedMember);
         }
     }
 
+    return null;
+}
+
+// Probe inner separators embedded inside the matched `OBJECT_WORD+` run (e.g. `tighter—the a`).
+function probeInnerSeparators(
+    prefix: string,
+    matchStart: number,
+    matchEnd: number,
+    failedMember: Uint8Array
+): number | null {
+    CLAUSE_SEP_G.lastIndex = matchStart + 1;
+    for (let sep = CLAUSE_SEP_G.exec(prefix); sep !== null && sep.index < matchEnd; sep = CLAUSE_SEP_G.exec(prefix)) {
+        let candidate = sep.index + sep[0].length;
+        while (candidate < prefix.length && /\s/u.test(prefix[candidate] ?? '')) {
+            candidate++;
+        }
+        if (candidate < prefix.length && failedMember[candidate] === 0) {
+            if (matchObjectListToEnd(prefix, candidate, failedMember) !== null) {
+                return candidate;
+            }
+        }
+    }
     return null;
 }
 
@@ -81,23 +103,9 @@ function findSubjectStart(prefix: string, searchStart: number, failedMember: Uin
         if (failedMember[matchStart] === 0 && matchObjectListToEnd(prefix, matchStart, failedMember) !== null) {
             return matchStart;
         }
-
-        // Probe inner separators embedded inside the matched `OBJECT_WORD+` run (e.g. `tighter—the a`).
-        CLAUSE_SEP_G.lastIndex = matchStart + 1;
-        for (
-            let sep = CLAUSE_SEP_G.exec(prefix);
-            sep !== null && sep.index < matchEnd;
-            sep = CLAUSE_SEP_G.exec(prefix)
-        ) {
-            let candidate = sep.index + sep[0].length;
-            while (candidate < prefix.length && /\s/u.test(prefix[candidate]!)) {
-                candidate++;
-            }
-            if (candidate < prefix.length && failedMember[candidate] === 0) {
-                if (matchObjectListToEnd(prefix, candidate, failedMember) !== null) {
-                    return candidate;
-                }
-            }
+        const innerStart = probeInnerSeparators(prefix, matchStart, matchEnd, failedMember);
+        if (innerStart !== null) {
+            return innerStart;
         }
         failedMember[matchStart] = 1;
     }

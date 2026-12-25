@@ -55,7 +55,7 @@ import {
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
-import { matchUnmeasuredMembers, trimToValidDirectionEnd, UNMEASURED_START } from './matchUnmeasuredMembers';
+import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
@@ -66,6 +66,7 @@ import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedT
 import { readUnmeasuredTerms } from './readUnmeasuredTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
+import { trimToValidDirectionEnd } from './trimToValidDirectionEnd';
 import { HYPHEN_OR_SPACE, words } from './words';
 
 type ClauseMatch = { clause: string; object: string | null; start: number; end: number };
@@ -415,44 +416,24 @@ function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart |
 }
 
 function isValidMoveEnd(text: string, end: number): boolean {
-    return matchUnmeasuredMembers(text, end) !== null || hasJoinedClauseEnd(text, end);
+    return createUnmeasuredMatcher(text)(end) !== null || hasJoinedClauseEnd(text, end);
 }
 
-function readMovePart(
-    match: RegExpExecArray,
-    unread: string,
-    prompt: string,
-    before: KeepPart | undefined
-): ReadKeepPart | null {
+function readMovePart(match: RegExpExecArray, unread: string, prompt: string, before?: KeepPart): ReadKeepPart | null {
     const valid = trimToValidDirectionEnd(match, unread, isValidMoveEnd);
     if (valid === null) {
         return null;
     }
     const baseEnd = valid.index + valid[0].length;
-    const skippedEnd = matchUnmeasuredMembers(unread, baseEnd);
+    const skippedEnd = createUnmeasuredMatcher(unread)(baseEnd);
     const object = moveObjectOf(valid, prompt, before);
-    const constraintIds = directionConstraintIds(valid.groups?.direction ?? '');
-    const skipped =
-        skippedEnd === null ? null : describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
-    return {
-        part: { kind: 'move', part: { start: valid.index, object, constraintIds, unmeasured: null, skipped } },
-        end: skippedEnd ?? baseEnd,
-    };
-}
-
-function readUnmeasuredMovePart(match: RegExpExecArray, unread: string, prompt: string): ReadKeepPart | null {
-    const valid = trimToValidDirectionEnd(match, unread, isValidMoveEnd);
-    if (valid === null) {
-        return null;
-    }
-    const baseEnd = valid.index + valid[0].length;
-    const skippedEnd = matchUnmeasuredMembers(unread, baseEnd);
-    const object = moveObjectOf(valid, prompt, undefined);
-    const trailing = valid.groups?.trailing;
-    const constraintIds = trailing === undefined ? [] : directionConstraintIds(trailing);
-    const skipped =
-        skippedEnd === null ? null : describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
     const unmeasured = valid.groups?.unmeasured ?? null;
+    const direction = unmeasured === null ? valid.groups?.direction : valid.groups?.trailing;
+    const constraintIds = direction === undefined ? [] : directionConstraintIds(direction);
+    let skipped: string | null = null;
+    if (skippedEnd !== null) {
+        skipped = describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
+    }
     return {
         part: { kind: 'move', part: { start: valid.index, object, constraintIds, unmeasured, skipped } },
         end: skippedEnd ?? baseEnd,
@@ -544,7 +525,7 @@ function readKeepOpenings(
         return read === null ? [] : [read];
     });
     const unmeasuredMoves = matchesOf(UNMEASURED_KEPT_MOVE, unread).flatMap((match) => {
-        const read = readUnmeasuredMovePart(match, unread, prompt);
+        const read = readMovePart(match, unread, prompt);
         return read === null ? [] : [read];
     });
     return [...qualities, ...preventedQualities, ...moves, ...unmeasuredMoves].toSorted(

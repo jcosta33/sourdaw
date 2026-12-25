@@ -65,9 +65,10 @@ import {
     UNMEASURED_COMPARATIVE,
     WORD_END,
 } from './constraintDirections';
+import { createDirectionBoundary } from './createDirectionBoundary';
 import { matchesOf } from './matchesOf';
 import { createModalHoldMatcher } from './matchModalHoldClauses';
-import { createDirectionBoundary, matchUnmeasuredMembers, UNMEASURED_START } from './matchUnmeasuredMembers';
+import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { normalizeObjectName } from './normalizeObjectName';
 import { nounConstraintId } from './nounConstraintId';
 import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
@@ -497,7 +498,7 @@ function nextContinuation(continuations: readonly RegExp[], end: number, masked:
     if (direct !== null) {
         return direct;
     }
-    const afterTail = matchUnmeasuredMembers(masked, end) ?? end;
+    const afterTail = createUnmeasuredMatcher(masked)(end) ?? end;
     return afterTail === end ? null : continuationAt(continuations, afterTail, masked);
 }
 
@@ -514,22 +515,22 @@ function readUnmeasuredMembers(
 ): SkippedMembers | null {
     const terms: string[] = [];
     let end = 0;
+    const unmeasured = createUnmeasuredMatcher(masked);
     for (const [index, match] of matches.entries()) {
         const own = parts[index]?.unmeasured ?? null;
         if (own !== null) {
             terms.push(own);
         }
         end = match.index + match[0].length;
-        const following = matches[index + 1]?.index ?? matchUnmeasuredMembers(masked, end) ?? end;
+        const following = matches[index + 1]?.index ?? unmeasured(end) ?? end;
         terms.push(...readUnmeasuredTerms(masked.slice(end, following)));
     }
-    const listsMoreThanOne = terms.length > 1;
     const statesMeasuredMove = parts.some((part) => part.unmeasured === null || part.constraintIds.length > 0);
-    if (terms.length === 0 || !(listsMoreThanOne || statesMeasuredMove)) {
+    if (terms.length === 0 || !(terms.length > 1 || statesMeasuredMove)) {
         return null;
     }
     // A later object that takes the move before it repeats that move's term.
-    return { reason: describeUnmeasuredTerms([...new Set(terms)]), end: matchUnmeasuredMembers(masked, end) ?? end };
+    return { reason: describeUnmeasuredTerms([...new Set(terms)]), end: unmeasured(end) ?? end };
 }
 
 /**
