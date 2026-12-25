@@ -1065,6 +1065,38 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         expect(decode_waveform_rect_left_edges(handles, canvas)).toEqual([102, 125, 150]);
     });
 
+    it('moves a loaded waveform by the scrolled distance without reading the tempo map again', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+        mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.1, 0.5, 0.25]));
+        const model = create_test_model();
+        Object.assign(model.tracks[0]!.clips[0]!, { startBeat: 4, endBeat: 8 });
+        // The tempo halves at beat 6, inside the clip.
+        const beatAtSeconds = vi.fn((seconds: number) => (seconds <= 3 ? seconds * 2 : 6 + (seconds - 3)));
+        model.sourceTimeline = {
+            secondsAtBeat: (beat) => (beat <= 6 ? beat / 2 : 3 + (beat - 6)),
+            beatAtSeconds,
+        };
+
+        renderer.render(model);
+        const first = decode_waveform_rect_left_edges(handles, canvas);
+        expect(first).toHaveLength(3);
+        expect(beatAtSeconds).toHaveBeenCalled();
+        beatAtSeconds.mockClear();
+
+        renderer.render({ ...model, viewportStartBeat: 2, viewportEndBeat: model.viewportEndBeat + 2 });
+
+        expect(decode_waveform_rect_left_edges(handles, canvas)).toEqual(first.map((x) => x - 50));
+        expect(beatAtSeconds).not.toHaveBeenCalled();
+    });
+
     it('draws the pre-roll as leading silence and shortens the material for a negative offset (#2519)', async () => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;

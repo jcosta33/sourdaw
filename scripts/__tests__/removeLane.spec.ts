@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { AUTHOR_BOT_NODE_ID, AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
+import { administrationDirectory } from '../laneOperationProbe.ts';
 import { guardFailureReceiptPath, supersessionCommentBody, type GuardFailureReceipt } from '../prContract.ts';
 import { prunableEntries } from '../pruneLane.ts';
 import {
@@ -23,12 +24,15 @@ import {
     inside,
     isExpectedReviewLaneName,
     isExpectedReviewLanePath,
+    isValidLaneIdentity,
+    laneIdentity,
     LaneSafetyRefusal,
     parseReviewLanePrNumber,
     parseStrandArgs,
     parseWorktrees,
     removeLane,
     resolveLaneTarget,
+    sameLaneIdentity,
     shellPort,
     strandLane,
     STRAND_RECEIPTS_DIR,
@@ -2855,6 +2859,323 @@ describe('a registered lane whose folder is gone', () => {
                 expect(registration(git, sibling)).toBeDefined();
                 expect(git(['for-each-ref', 'refs/sourdaw/strands'])).toBe('');
             }, options);
+        });
+    });
+
+    it('refuses a plain directory recreated without .git at the registered lane path', () => {
+        withMissingLane(({ repository, lane, git, port }) => {
+            mkdirSync(lane);
+            writeFileSync(join(lane, 'notes.txt'), 'recreated\n');
+
+            let thrown: unknown;
+            try {
+                removeLane(resolveLaneTarget(lane, repository), port());
+            } catch (error) {
+                thrown = error;
+            }
+
+            expect(thrown).toBeInstanceOf(LaneSafetyRefusal);
+            expect((thrown as Error).message).toBe('worktree folder is missing .git');
+            expectStillRegisteredAndLocked(git, lane);
+            expect(readFileSync(join(lane, 'notes.txt'), 'utf8')).toBe('recreated\n');
+        });
+    });
+});
+
+describe('laneIdentity, sameLaneIdentity, and isValidLaneIdentity', () => {
+    it('distinguishes present folders from absent administration identities and detects recreated entries', () => {
+        withGitFixture(({ repository, git }) => {
+            const lanePath = join(repository, '.agents/worktrees/feature');
+            mkdirSync(join(lanePath, '..'), { recursive: true });
+            git(['worktree', 'add', '-b', 'feat/id', lanePath]);
+            const canonicalLane = realpathSync(lanePath);
+            const registered = parseWorktrees(git(['worktree', 'list', '--porcelain', '-z'])).find(
+                (entry) => entry.path === canonicalLane
+            );
+            expect(registered).toBeDefined();
+            const shell: ShellRunner = {
+                capture: (command, args) => execFileSync(command, args, { cwd: repository, encoding: 'utf8' }).trim(),
+                run: (command, args) => {
+                    execFileSync(command, args, { cwd: repository });
+                },
+            };
+            const locate = (path: string) => administrationDirectory(path, shell, realpathSync(repository));
+
+            const present = laneIdentity(registered!, undefined, locate);
+            expect(isValidLaneIdentity(present)).toBe(true);
+            expect(present.directory).toBeDefined();
+            expect(present.administration).toBeUndefined();
+
+            rmSync(canonicalLane, { recursive: true });
+            const absent = laneIdentity(registered!, undefined, locate);
+            expect(isValidLaneIdentity(absent)).toBe(true);
+            expect(absent.directory).toBeUndefined();
+            expect(absent.administration).toBeDefined();
+            if (absent.administration === undefined) {
+                throw new Error('expected absent lane identity to record administration metadata');
+            }
+            expect(sameLaneIdentity(present, absent)).toBe(false);
+            expect(sameLaneIdentity(absent, laneIdentity(registered!, undefined, locate))).toBe(true);
+            expect(
+                sameLaneIdentity(absent, {
+                    path: absent.path,
+                    head: absent.head,
+                    branch: absent.branch,
+                    detached: absent.detached,
+                    customLaneId: absent.customLaneId,
+                    administration: {
+                        path: `${absent.administration.path}-other`,
+                        directory: absent.administration.directory,
+                    },
+                })
+            ).toBe(false);
+
+            git(['worktree', 'remove', canonicalLane]);
+            git(['worktree', 'add', canonicalLane, 'feat/id']);
+            const recreatedPresent = laneIdentity(registered!, undefined, locate);
+            expect(sameLaneIdentity(present, recreatedPresent)).toBe(false);
+
+            rmSync(canonicalLane, { recursive: true });
+            const recreatedAbsent = laneIdentity(registered!, undefined, locate);
+            expect(sameLaneIdentity(absent, recreatedAbsent)).toBe(false);
+        });
+    });
+
+    it('covers laneIdentity refusal and error paths for non-canonical, symlinked, and missing lookup entries', () => {
+        withGitFixture(({ repository }) => {
+            const repo = realpathSync(repository);
+            const targetPath = join(repo, '.agents/worktrees/feature');
+            mkdirSync(join(targetPath, '..'), { recursive: true });
+            const fileEntry = worktree({ path: targetPath });
+
+            writeFileSync(targetPath, 'not a directory');
+            expect(() => laneIdentity(fileEntry)).toThrow(LaneSafetyRefusal);
+            rmSync(targetPath);
+
+            const outside = join(repo, 'real-dir');
+            mkdirSync(outside);
+            symlinkSync(outside, targetPath, 'dir');
+            expect(() => laneIdentity(fileEntry)).toThrow(LaneSafetyRefusal);
+            rmSync(targetPath);
+
+            expect(() => laneIdentity(fileEntry)).toThrow(
+                'cannot identify absent worktree without administration directory lookup'
+            );
+
+            const linkAdmin = join(repo, 'link-admin');
+            symlinkSync(outside, linkAdmin, 'dir');
+            expect(() => laneIdentity(fileEntry, undefined, () => linkAdmin)).toThrow(LaneSafetyRefusal);
+        });
+    });
+
+    it.each([
+        ['null', null],
+        ['empty path', { path: '', head: 'h', detached: false, directory: { dev: 1, ino: 2, birthtimeMs: 3 } }],
+        ['empty head', { path: '/a', head: '', detached: false, directory: { dev: 1, ino: 2, birthtimeMs: 3 } }],
+        ['missing both directory and administration', { path: '/a', head: 'h', detached: false }],
+        [
+            'both directory and administration',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                directory: { dev: 1, ino: 2, birthtimeMs: 3 },
+                administration: { path: '/g', directory: { dev: 1, ino: 2, birthtimeMs: 3 } },
+            },
+        ],
+        [
+            'negative stat field',
+            { path: '/a', head: 'h', detached: false, directory: { dev: -1, ino: 2, birthtimeMs: 3 } },
+        ],
+        [
+            'NaN stat field',
+            { path: '/a', head: 'h', detached: false, directory: { dev: Number.NaN, ino: 2, birthtimeMs: 3 } },
+        ],
+        [
+            'Infinity stat field',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                directory: { dev: 1, ino: Number.POSITIVE_INFINITY, birthtimeMs: 3 },
+            },
+        ],
+        [
+            'empty administration path',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                administration: { path: '', directory: { dev: 1, ino: 2, birthtimeMs: 3 } },
+            },
+        ],
+        [
+            'relative administration path',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                administration: { path: 'relative/admin', directory: { dev: 1, ino: 2, birthtimeMs: 3 } },
+            },
+        ],
+        [
+            'invalid customLaneId',
+            {
+                path: '/a',
+                head: 'h',
+                detached: false,
+                customLaneId: 'not-a-custom-id',
+                directory: { dev: 1, ino: 2, birthtimeMs: 3 },
+            },
+        ],
+    ])('rejects invalid identity shape: %s', (_label, value) => {
+        expect(isValidLaneIdentity(value)).toBe(false);
+    });
+});
+
+describe('administrationDirectory hardening', () => {
+    it('refuses symlinked worktrees registry, skips symlinked entries/gitdir, ignores dangling unrelated gitdir, and canonicalizes common dir', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const lane = join(repo, '.agents/worktrees/feature');
+            mkdirSync(join(lane, '..'), { recursive: true });
+            git(['worktree', 'add', '-b', 'feat/admin', lane]);
+            const canonicalLane = realpathSync(lane);
+            rmSync(canonicalLane, { recursive: true });
+
+            const repoAlias = join(repo, 'repo-alias');
+            symlinkSync(repo, repoAlias, 'dir');
+            const realShell: ShellRunner = {
+                capture: (command, args) => execFileSync(command, args, { cwd: repo, encoding: 'utf8' }).trim(),
+                run: (command, args) => {
+                    execFileSync(command, args, { cwd: repo });
+                },
+            };
+
+            const expectedAdmin = realpathSync(join(repo, '.git/worktrees/feature'));
+            const aliasedCommonShell: ShellRunner = {
+                capture: () => join(repoAlias, '.git'),
+                run: () => undefined,
+            };
+            expect(administrationDirectory(canonicalLane, aliasedCommonShell, repoAlias)).toBe(expectedAdmin);
+
+            const danglingAdmin = join(repo, '.git/worktrees/dangling-other');
+            const danglingLink = join(repo, 'dangling-target');
+            symlinkSync(join(repo, 'does-not-exist'), danglingLink);
+            mkdirSync(danglingAdmin);
+            writeFileSync(join(danglingAdmin, 'gitdir'), `${join(danglingLink, '.git')}\n`);
+            const loopA = join(repo, 'loop-a');
+            const loopB = join(repo, 'loop-b');
+            symlinkSync(loopB, loopA);
+            symlinkSync(loopA, loopB);
+            const loopAdmin = join(repo, '.git/worktrees/loop-other');
+            mkdirSync(loopAdmin);
+            writeFileSync(join(loopAdmin, 'gitdir'), `${join(loopA, '.git')}\n`);
+            const nulAdmin = join(repo, '.git/worktrees/nul-other');
+            mkdirSync(nulAdmin);
+            writeFileSync(join(nulAdmin, 'gitdir'), `${join(repo, 'x')}\0y\n`);
+            const symlinkEntry = join(repo, '.git/worktrees/symlink-entry');
+            symlinkSync(expectedAdmin, symlinkEntry, 'dir');
+            expect(administrationDirectory(canonicalLane, realShell, repo)).toBe(expectedAdmin);
+
+            const gitdirFile = join(expectedAdmin, 'gitdir');
+            const gitdirBackup = join(repo, 'saved-gitdir');
+            writeFileSync(gitdirBackup, readFileSync(gitdirFile));
+            rmSync(gitdirFile);
+            symlinkSync(gitdirBackup, gitdirFile);
+            expect(() => administrationDirectory(canonicalLane, realShell, repo)).toThrow(
+                'cannot locate the administration directory'
+            );
+            rmSync(gitdirFile);
+            writeFileSync(gitdirFile, readFileSync(gitdirBackup));
+
+            const registry = join(repo, '.git/worktrees');
+            const movedRegistry = join(repo, 'moved-worktrees');
+            execFileSync('mv', [registry, movedRegistry]);
+            symlinkSync(movedRegistry, registry, 'dir');
+            expect(() => administrationDirectory(canonicalLane, realShell, repo)).toThrow(
+                'cannot locate the administration directory'
+            );
+            rmSync(registry);
+            execFileSync('mv', [movedRegistry, registry]);
+        });
+    });
+});
+
+describe('shellPort worktree checkout validation', () => {
+    it.each([
+        'missing .git',
+        'dangling .git symlink',
+        'fake gitdir pointing to primary',
+        'empty .git file',
+        'regular file at path',
+        'gitdir through regular file',
+        'gitdir symlink loop',
+        'gitdir with NUL byte',
+        'sibling worktree admin dir',
+    ])('refuses %s as LaneSafetyRefusal', (kind) => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const lane = join(repo, '.agents/worktrees/recreated');
+            mkdirSync(join(lane, '..'), { recursive: true });
+            if (kind === 'regular file at path') {
+                writeFileSync(lane, 'not a dir');
+            } else {
+                mkdirSync(lane);
+                if (kind === 'dangling .git symlink') {
+                    symlinkSync(join(repo, 'missing-git-target'), join(lane, '.git'));
+                } else if (kind === 'fake gitdir pointing to primary') {
+                    writeFileSync(join(lane, '.git'), `gitdir: ${join(repo, '.git')}\n`);
+                } else if (kind === 'empty .git file') {
+                    writeFileSync(join(lane, '.git'), '');
+                } else if (kind === 'gitdir through regular file') {
+                    const blocker = join(repo, 'blocker-file');
+                    writeFileSync(blocker, 'not a dir');
+                    writeFileSync(join(lane, '.git'), `gitdir: ${join(blocker, 'child')}\n`);
+                } else if (kind === 'gitdir symlink loop') {
+                    const loopA = join(repo, 'loop-a');
+                    const loopB = join(repo, 'loop-b');
+                    symlinkSync(loopB, loopA);
+                    symlinkSync(loopA, loopB);
+                    writeFileSync(join(lane, '.git'), `gitdir: ${loopA}\n`);
+                } else if (kind === 'gitdir with NUL byte') {
+                    writeFileSync(join(lane, '.git'), `gitdir: ${join(repo, '.git/worktrees/x')}\0y\n`);
+                } else if (kind === 'sibling worktree admin dir') {
+                    const sibling = join(repo, '.agents/worktrees/sibling');
+                    git(['worktree', 'add', '-b', 'feat/sibling', sibling]);
+                    writeFileSync(join(lane, '.git'), `gitdir: ${join(repo, '.git/worktrees/sibling')}\n`);
+                }
+            }
+            const realShell: ShellRunner = {
+                capture: (command, args) => execFileSync(command, args, { cwd: repo, encoding: 'utf8' }).trim(),
+                run: (command, args) => {
+                    execFileSync(command, args, { cwd: repo });
+                },
+            };
+            const port = shellPort(realShell, repo);
+
+            expect(() => port.dirty(lane)).toThrow(LaneSafetyRefusal);
+            expect(() => port.operation(lane)).toThrow(LaneSafetyRefusal);
+            expect(() => port.ignored(lane)).toThrow(LaneSafetyRefusal);
+        });
+    });
+
+    it('refuses nested git init on dirty and operation as LaneSafetyRefusal', () => {
+        withGitFixture(({ repository }) => {
+            const repo = realpathSync(repository);
+            const lane = join(repo, '.agents/worktrees/recreated');
+            mkdirSync(lane, { recursive: true });
+            execFileSync('git', ['-C', lane, 'init', '-b', 'main']);
+            const realShell: ShellRunner = {
+                capture: (command, args) => execFileSync(command, args, { cwd: repo, encoding: 'utf8' }).trim(),
+                run: (command, args) => {
+                    execFileSync(command, args, { cwd: repo });
+                },
+            };
+            const port = shellPort(realShell, repo);
+
+            expect(() => port.dirty(lane)).toThrow(LaneSafetyRefusal);
+            expect(() => port.operation(lane)).toThrow(LaneSafetyRefusal);
         });
     });
 });

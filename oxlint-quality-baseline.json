@@ -916,7 +916,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 16
+            "count": 14
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 4
@@ -5656,11 +5656,8 @@
         }
     },
     "src/modules/Arrangement/presentations/renderers/audioWaveformSpan.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts": {
