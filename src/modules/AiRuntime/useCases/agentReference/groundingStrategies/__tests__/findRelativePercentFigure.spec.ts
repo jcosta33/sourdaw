@@ -69,12 +69,41 @@ describe('findRelativePercentFigure', () => {
         expect(findRelativePercentFigure(`lower ${TRACK} volume 80% to about 60%`)?.raw).toBe('80%');
     });
 
-    it.each([[`lower ${TRACK} by up to 5%`], [`lower ${TRACK} to about 5% quieter`]])(
+    it.each([[`lower ${TRACK} by up to 5%`], [`lower ${TRACK} to about 5% quieter`], [`lower ${TRACK} to 5% quieter`]])(
         'reads "%s" as a change of 5%%, no landing standing apart from it',
         (scope) => {
             expect(findRelativePercentFigure(scope)?.raw).toBe('5%');
         }
     );
+
+    it.each([
+        [`set ${TRACK} volume 5% down`, '5%'],
+        [`set ${TRACK} volume 5% down to make room`, '5%'],
+        [`set ${TRACK} volume 5% down to taste`, '5%'],
+        [`set ${TRACK} volume 5% down to the 2nd chorus`, '5%'],
+        [`set ${TRACK} volume 5% down to 4 bars`, '5%'],
+        [`set ${TRACK} volume 5% up to balance it`, '5%'],
+        [`set master volume 5% down`, '5%'],
+        [`lower ${TRACK} so that it is 5% down`, '5%'],
+        [`lower ${TRACK} to 5% down`, '5%'],
+        [`lower ${TRACK} to about 5% down`, '5%'],
+        [`${TRACK} volume should end up 5% down`, '5%'],
+        [`set ${TRACK} volume to 10% extra`, '10%'],
+        [`set ${TRACK} volume to an additional 5% cut`, '5%'],
+        [`send ${TRACK} to ${REVERB} with 10% extra level`, '10%'],
+        [`set ${TRACK} volume 5% up`, '5%'],
+        [`send ${TRACK} to ${REVERB} with 10% additional level`, '10%'],
+        [`set ${TRACK} volume 5% further`, '5%'],
+        [`set ${TRACK} volume 5% cut`, '5%'],
+        [`set ${TRACK} volume 5% boost`, '5%'],
+        [`set ${TRACK} volume 5% drop`, '5%'],
+        [`set ${TRACK} volume 5% reduction`, '5%'],
+        [`set ${TRACK} volume 5% decrease`, '5%'],
+        [`set ${TRACK} volume 5% increase`, '5%'],
+        [`set ${TRACK} volume 5% off`, '5%'],
+    ])('reads "%s" as a change of %s stated after the unit', (scope, raw) => {
+        expect(findRelativePercentFigure(scope)?.raw).toBe(raw);
+    });
 
     it.each([
         [`bring ${TRACK} down to 60%`],
@@ -84,10 +113,24 @@ describe('findRelativePercentFigure', () => {
         [`${TRACK} volume 60% to cut through`],
         [`set ${TRACK} volume to 60% now`],
         [`set ${TRACK} volume 80% down to 60%`],
+        [`set ${TRACK} volume from 80% down to 60%`],
+        [`set ${TRACK} volume from 80% down to about 60%`],
+        [`set ${TRACK} volume 80% down to about 60%`],
+        [`set ${TRACK} volume 80% down to no more than 60%`],
+        [`set ${TRACK} volume 80% down to somewhere near 60%`],
+        [`set ${TRACK} volume 30% up to 60%`],
+        [`set ${TRACK} volume 30% up to about 60%`],
         [`set ${TRACK} volume to 60% up front`],
         [`set ${TRACK} volume to 60% cut through the mix`],
         [`set ${TRACK} volume 60% up front`],
+        [`set ${TRACK} volume 60% up-front`],
+        [`set ${TRACK} volume 60% up in the mix`],
+        [`set ${TRACK} level 60% up in the mix`],
+        [`set ${TRACK} volume 60% cut through the mix`],
+        [`set ${TRACK} volume 60% cut-through`],
         [`set ${TRACK} volume to roughly 60% cut through the mix`],
+        [`set ${TRACK} volume to about 60% up in the mix`],
+        [`send ${TRACK} to ${REVERB} at 60% up front`],
         [`${TRACK} volume down toward 60%`],
         [`${TRACK} volume should end up around 60%`],
         [`set up ${TRACK} volume 60%`],
