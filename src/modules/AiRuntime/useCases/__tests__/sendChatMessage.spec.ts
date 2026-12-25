@@ -533,14 +533,22 @@ function configurePromptPlanning(
                 }
             }
         }
+        const result: {
+            actions: (typeof action)[];
+            rawText: string;
+            requiresConfirmation: boolean;
+            providerProposal?: typeof providerProposal;
+        } = {
+            actions: [action],
+            rawText: 'fixture plan',
+            requiresConfirmation: true,
+        };
+        if (providerProposal !== undefined) {
+            result.providerProposal = providerProposal;
+        }
         return {
             context: {},
-            result: {
-                actions: [action],
-                rawText: 'fixture plan',
-                requiresConfirmation: true,
-                ...(providerProposal === undefined ? {} : { providerProposal }),
-            },
+            result,
             projectRevision: 'revision-fixture',
         };
     });
@@ -1515,17 +1523,24 @@ describe('sendChatMessage retained-provider selection', () => {
             }
             const rejectionReason =
                 'Provider planning rejected: Provider mixed the creative interpretation with other tool calls in one turn.';
+            const result: {
+                actions: [];
+                rawText: string;
+                requiresConfirmation: false;
+                rejectionReason: string;
+                planningOutcome?: { kind: 'denied'; reason: string };
+            } = {
+                actions: [],
+                rawText: 'Make the bass warmer',
+                requiresConfirmation: false,
+                rejectionReason,
+            };
+            if (mode === 'explain') {
+                result.planningOutcome = { kind: 'denied', reason: rejectionReason };
+            }
             mocks.planPromptActions.mockResolvedValue({
                 context: {},
-                result: {
-                    actions: [],
-                    rawText: 'Make the bass warmer',
-                    requiresConfirmation: false,
-                    rejectionReason,
-                    ...(mode === 'explain'
-                        ? { planningOutcome: { kind: 'denied' as const, reason: rejectionReason } }
-                        : {}),
-                },
+                result,
                 projectRevision: 'revision-fixture',
             });
 

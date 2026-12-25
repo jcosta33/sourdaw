@@ -218,6 +218,7 @@ describe('single-call whole-request intake directive and recovery', () => {
     ])('recovers a mixed first turn with selectCreativeInterpretation and $label', async ({ secondCall }) => {
         const admit = vi.fn(() => admittedMetricIntake);
         const turn2Snapshots: Array<{ receiptContext: string; history: unknown[] }> = [];
+        let admitCountAtTurn2 = -1;
 
         const result = await runApplicationOwnedToolLoop({
             loopId: `loop-recover-${secondCall.id}`,
@@ -234,7 +235,7 @@ describe('single-call whole-request intake directive and recovery', () => {
                 }
                 if (turn === 2) {
                     turn2Snapshots.push({ receiptContext, history: [...history] });
-                    expect(admit).not.toHaveBeenCalled();
+                    admitCountAtTurn2 = admit.mock.calls.length;
                     return {
                         status: 'complete',
                         toolCalls: [interpretationCall('intake-2')],
@@ -261,37 +262,34 @@ describe('single-call whole-request intake directive and recovery', () => {
 
         expect(result.status).toBe('complete');
         expect(result.turns).toBe(4);
+        expect(admitCountAtTurn2).toBe(0);
         expect(admit).toHaveBeenCalledTimes(1);
         expect(turn2Snapshots).toHaveLength(1);
-        const parsedContext = JSON.parse(turn2Snapshots[0]!.receiptContext.split('\n').at(-1)!) as {
-            receipts: Array<{
-                callId: string;
-                toolName: string;
-                status: string;
-                error: { code: string; retryable: boolean; safeMessage: string } | null;
-            }>;
-        };
-        expect(parsedContext.receipts).toHaveLength(2);
-        for (const [index, expected] of [
-            { callId: 'intake-1', toolName: 'selectCreativeInterpretation' },
-            { callId: secondCall.id, toolName: secondCall.name },
-        ].entries()) {
-            expect(parsedContext.receipts[index]).toMatchObject({
-                callId: expected.callId,
-                toolName: expected.toolName,
-                status: 'failure',
-                error: { code: 'single-call-intake-required', retryable: true },
-            });
-        }
-        const firstHistory = turn2Snapshots[0]!.history[0] as {
-            turn: number;
-            receipts: Array<{ callId: string; error: { code: string; retryable: boolean } | null }>;
-        };
-        expect(firstHistory.turn).toBe(1);
-        expect(firstHistory.receipts.map((receipt) => receipt.error?.code)).toEqual([
-            'single-call-intake-required',
-            'single-call-intake-required',
-        ]);
+        const parsedRaw: unknown = JSON.parse(turn2Snapshots[0]!.receiptContext.split('\n').at(-1)!);
+        expect(parsedRaw).toMatchObject({
+            receipts: [
+                {
+                    callId: 'intake-1',
+                    toolName: 'selectCreativeInterpretation',
+                    status: 'failure',
+                    error: { code: 'single-call-intake-required', retryable: true },
+                },
+                {
+                    callId: secondCall.id,
+                    toolName: secondCall.name,
+                    status: 'failure',
+                    error: { code: 'single-call-intake-required', retryable: true },
+                },
+            ],
+        });
+        const firstHistory = turn2Snapshots[0]!.history[0];
+        expect(firstHistory).toMatchObject({
+            turn: 1,
+            receipts: [
+                { error: { code: 'single-call-intake-required', retryable: true } },
+                { error: { code: 'single-call-intake-required', retryable: true } },
+            ],
+        });
         expect(result.receipts.filter((receipt) => receipt.error?.code === 'single-call-intake-required')).toHaveLength(
             2
         );
