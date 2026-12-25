@@ -3,7 +3,10 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
+import { isOpenProjectKey } from '../../recentProjects/isOpenProjectKey';
+import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
+import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
 
 import { saveProject } from './saveProject';
 
@@ -12,6 +15,8 @@ type PreReplacementDisposition = OutgoingProjectDisposition | 'stay';
 
 type SaveProjectBeforeReplacementOptions = {
     shouldContinue?: () => boolean;
+    targetRecentKey?: string;
+    targetRecentProjectId?: string;
 };
 
 /**
@@ -80,7 +85,24 @@ async function confirmLeavingUnsavedProject(
  */
 export async function saveProjectBeforeReplacement({
     shouldContinue,
+    targetRecentKey,
+    targetRecentProjectId,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
+    const collidesWithDistinctRecent =
+        targetRecentKey !== undefined &&
+        projectStore.value !== null &&
+        getProjectSnapshotKey(projectStore.value.createdAt) === targetRecentKey &&
+        !isOpenProjectKey(targetRecentKey, targetRecentProjectId);
+    if (collidesWithDistinctRecent) {
+        if ((shouldContinue && !shouldContinue()) || !hasLeavableProject()) {
+            return 'stay';
+        }
+        if (projectStore.value?.dirty !== true && !unsavedClosedTakes.hasUnsaved()) {
+            return 'discard';
+        }
+        return confirmLeavingUnsavedProject(shouldContinue);
+    }
+
     const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
     if (shouldContinue && !shouldContinue()) {
         return 'stay';

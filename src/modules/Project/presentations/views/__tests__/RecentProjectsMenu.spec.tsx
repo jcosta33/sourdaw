@@ -15,7 +15,8 @@ import { removeFromRecentProjects } from '../../../useCases/recentProjects/remov
 import { RecentProjectsMenu } from '../RecentProjectsMenu';
 
 const mocks = vi.hoisted(() => ({
-    projectStoreValue: { value: null as { dirty: boolean; createdAt?: number } | null },
+    projectStoreValue: { value: null as { dirty: boolean; createdAt?: number; projectId?: string } | null },
+    recentEntries: [] as { key: string; name: string; updatedAt: number; projectId?: string }[],
 }));
 
 vi.mock('../../../stores/projectStore', async (importOriginal) => ({
@@ -46,11 +47,7 @@ vi.mock('../../../useCases/recentProjects/removeFromRecentProjects', () => ({
 }));
 
 vi.mock('../../../useCases/recentProjects/helpers', () => ({
-    getRecentProjects: vi.fn(() => [
-        { key: 'proj-1', name: 'Project One', updatedAt: Date.now() - 100000 },
-        { key: 'proj-2', name: 'Project Two', updatedAt: Date.now() - 200000 },
-        { key: 'sourdaw:project:1700000000000', name: 'Open Project', updatedAt: Date.now() - 300000 },
-    ]),
+    getRecentProjects: vi.fn(() => mocks.recentEntries),
 }));
 
 vi.mock('../../../useCases/projectPersistence/newProject', () => ({
@@ -127,6 +124,11 @@ describe('RecentProjectsMenu', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.projectStoreValue.value = null;
+        mocks.recentEntries = [
+            { key: 'proj-1', name: 'Project One', updatedAt: Date.now() - 100000 },
+            { key: 'proj-2', name: 'Project Two', updatedAt: Date.now() - 200000 },
+            { key: 'sourdaw:project:1700000000000', name: 'Open Project', updatedAt: Date.now() - 300000 },
+        ];
         vi.mocked(confirmUser).mockResolvedValue(false);
     });
 
@@ -469,6 +471,35 @@ describe('RecentProjectsMenu', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
         expect(loadRecentProject).not.toHaveBeenCalled();
         expect(saveProject).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens a distinct saved project sharing createdAt without saving over it (#8460)', async () => {
+        mocks.projectStoreValue.value = {
+            dirty: false,
+            createdAt: 1_700_000_000_000,
+            projectId: '11111111-1111-4111-8111-111111111111',
+        };
+        mocks.recentEntries = [
+            {
+                key: 'sourdaw:project:1700000000000',
+                name: 'Saved Collision Project',
+                updatedAt: Date.now() - 1000,
+                projectId: '22222222-2222-4222-8222-222222222222',
+            },
+        ];
+        vi.mocked(loadRecentProject).mockResolvedValue('committed');
+
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+        fireEvent.click(screen.getByText('Saved Collision Project'));
+
+        await waitFor(() =>
+            expect(loadRecentProject).toHaveBeenCalledWith(
+                'sourdaw:project:1700000000000',
+                expect.objectContaining({ outgoingProject: 'discard' })
+            )
+        );
+        expect(saveProject).not.toHaveBeenCalled();
     });
 
     it('withdraws a replacement already reading its project when the open project is chosen', async () => {

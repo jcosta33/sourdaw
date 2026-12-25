@@ -455,7 +455,11 @@ describe('Project Persistence Use Cases', () => {
             // The recent-projects entry is recorded once persistence resolves, keyed
             // by the stable per-project createdAt (sourdaw:project:<createdAt>), not
             // the mutable display name.
-            expect(mocks.addToRecentProjects).toHaveBeenCalledWith('My Song', 'sourdaw:project:1700000000000');
+            expect(mocks.addToRecentProjects).toHaveBeenCalledWith(
+                'My Song',
+                'sourdaw:project:1700000000000',
+                undefined
+            );
         });
 
         // Regression companion (issue 3694): a capture rejected before commit

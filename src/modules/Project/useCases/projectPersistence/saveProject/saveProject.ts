@@ -14,11 +14,13 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { projectDirectory } from '../../../repositories/project/projectDirectory';
 import { projectDirectoryBinding } from '../../../repositories/project/projectDirectoryBinding';
+import { readNamedProjectJson } from '../../../repositories/project/readNamedProjectJson';
 import { writeNamedProjectJsonByKey } from '../../../repositories/project/writeNamedProjectJsonByKey';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { isNativeProjectRuntimeAvailable } from '../../isNativeProjectRuntimeAvailable';
 import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
+import { getRecentProjects } from '../../recentProjects/helpers';
 import { type buildProjectData } from '../fileIO/buildProjectData';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFreezeOnlyBufferIds';
@@ -43,6 +45,25 @@ type AudioDurabilityReceipt = {
     isCurrent: () => boolean;
     release: () => void;
 };
+
+function readNamedSnapshotProjectId(raw: string | null): string | undefined {
+    if (raw === null) {
+        return undefined;
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (typeof parsed !== 'object' || parsed === null || !('meta' in parsed)) {
+            return undefined;
+        }
+        const meta = parsed.meta;
+        if (typeof meta !== 'object' || meta === null || !('projectId' in meta)) {
+            return undefined;
+        }
+        return typeof meta.projectId === 'string' && meta.projectId.length > 0 ? meta.projectId : undefined;
+    } catch {
+        return undefined;
+    }
+}
 
 /**
  * A later edit moved the project revision while this snapshot was being
@@ -404,6 +425,15 @@ async function persistProjectSnapshot(
     }
 
     try {
+        const existingRecentBeforeMigration = getRecentProjects().find((entry) => entry.key === recentKey);
+        if (
+            existingRecentBeforeMigration?.projectId !== undefined &&
+            project.projectId !== undefined &&
+            existingRecentBeforeMigration.projectId !== project.projectId
+        ) {
+            throw new Error('[saveProject] Named snapshot key belongs to a different project');
+        }
+
         await migrateActiveProjectIdentity();
         if (!isCurrent()) {
             return false;
@@ -425,6 +455,10 @@ async function persistProjectSnapshot(
             throw new Error('[saveProject] Active project changed before persistence');
         }
         const persistedProject = current;
+        const existingRecent = getRecentProjects().find((entry) => entry.key === recentKey);
+        if (existingRecent?.projectId !== undefined && existingRecent.projectId !== persistedProject.projectId) {
+            throw new Error('[saveProject] Named snapshot key belongs to a different project');
+        }
 
         // Write a flat-JSON ProjectData snapshot under the SAME key the
         // recent entry uses, so loadRecentProject can reopen it. The
@@ -482,6 +516,22 @@ async function persistProjectSnapshot(
                     audioDurabilityReceipt = audioDurability;
                     assertSnapshotContinuation(audioDurabilityReceipt);
 
+                    const existingRecent = getRecentProjects().find((entry) => entry.key === recentKey);
+                    if (
+                        existingRecent?.projectId !== undefined &&
+                        existingRecent.projectId !== persistedProject.projectId
+                    ) {
+                        throw new Error('[saveProject] Named snapshot key belongs to a different project');
+                    }
+                    const existingSnapshotProjectId = readNamedSnapshotProjectId(await readNamedProjectJson(recentKey));
+                    assertSnapshotContinuation(audioDurabilityReceipt);
+                    if (
+                        existingSnapshotProjectId !== undefined &&
+                        existingSnapshotProjectId !== persistedProject.projectId
+                    ) {
+                        throw new Error('[saveProject] Named snapshot key belongs to a different project');
+                    }
+
                     await persistCrdtProject();
                     assertSnapshotContinuation(audioDurabilityReceipt);
 
@@ -504,7 +554,7 @@ async function persistProjectSnapshot(
 
                     // Only record the recent-projects entry once the snapshot
                     // write committed for the exact revision it serialized.
-                    addToRecentProjects(built.data.meta.name, recentKey);
+                    addToRecentProjects(built.data.meta.name, recentKey, built.data.meta.projectId);
                     assertSnapshotContinuation(audioDurabilityReceipt);
 
                     // The CRDT snapshot and named project file establish the same
