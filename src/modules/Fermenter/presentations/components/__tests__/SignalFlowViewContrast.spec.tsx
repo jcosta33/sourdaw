@@ -1,6 +1,6 @@
 /**
  * The Signal Flow tab's text and lines, measured from the classes it renders and the shipped tokens, on both ends
- * of the faceplate's gradient and on a stage under the pointer.
+ * of the faceplate's gradient, and on a stage's own ground at rest and under the pointer.
  */
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,10 +15,12 @@ const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
 
 const color = (theme: Theme, token: string) => readThemeToken(theme, `--color-${token}`);
 const plates = (theme: Theme): string[] => PLATE_ENDS.map((end) => readThemeToken(theme, end));
-const grounds = (theme: Theme): string[] => [
-    ...plates(theme),
-    ...plates(theme).map((plate) => tintOver(theme, '--color-choice-fill-hover', plate)),
-];
+const restingStages = (theme: Theme): string[] =>
+    plates(theme).map((plate) => tintOver(theme, '--color-choice-fill', plate));
+/** The pointer lays the hover fill over the resting one. */
+const hoveredStages = (theme: Theme): string[] =>
+    restingStages(theme).map((ground) => tintOver(theme, '--color-choice-fill-hover', ground));
+const HOVER_CLASS = 'hover:bg-[linear-gradient(var(--color-choice-fill-hover),var(--color-choice-fill-hover))]';
 
 function expectReadable(element: Element, theme: Theme, token: string, on: readonly string[]): void {
     expect(element).toHaveClass(`text-${token}`);
@@ -43,7 +45,10 @@ describe.each(THEMES)('Signal Flow contrast in the %s theme', (theme) => {
         ['off', /^Distortion,/u, 'text-tertiary'],
     ])('keeps a stage that is %s at 4.5:1, at rest and under the pointer', (_case, name, token) => {
         renderFlow();
-        expectReadable(screen.getByRole('button', { name }), theme, token, grounds(theme));
+        const button = screen.getByRole('button', { name });
+
+        expect(button).toHaveClass('bg-choice-fill', HOVER_CLASS);
+        expectReadable(button, theme, token, [...restingStages(theme), ...hoveredStages(theme)]);
     });
 
     it.each([

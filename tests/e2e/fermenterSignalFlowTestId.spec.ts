@@ -131,7 +131,7 @@ test.describe('Fermenter Signal Flow tab', () => {
         test.setTimeout(120000);
     });
 
-    test('lays the layer and the effects on one left edge at 1200 by 656', async ({ page }) => {
+    test('puts all eight effects in one row under the layer at 1200 by 656', async ({ page }) => {
         await openSignalFlow(page);
         await openAt(page, 1200, 656);
         const origin = await box(fermenter(page));
@@ -142,11 +142,13 @@ test.describe('Fermenter Signal Flow tab', () => {
         expect(Math.abs(layer.left - origin.left - 16)).toBeLessThanOrEqual(1);
         expect(oscillator.height).toBe(36);
         expect(oscillator.width).toBe(72);
-        // Beside the layer, on the same top line.
-        expect(distortion.top).toBe(oscillator.top);
-        expect(distortion.left).toBeGreaterThan((await box(stage(page, 'Voice'))).right);
+        // 18px under the layer, on its left edge.
+        expect(distortion.top - oscillator.bottom).toBe(18);
+        expect(distortion.left).toBe(layer.left);
         for (const effect of EFFECTS) {
-            expect((await box(stage(page, effect))).right - origin.left, effect).toBeLessThanOrEqual(784);
+            const effectBox = await box(stage(page, effect));
+            expect(effectBox.top, effect).toBe(distortion.top);
+            expect(effectBox.right - origin.left, effect).toBeLessThanOrEqual(784);
         }
         expect(await cutText(page)).toEqual([]);
         await expectNoLineAtARowStart(page);
@@ -164,7 +166,7 @@ test.describe('Fermenter Signal Flow tab', () => {
         expect(oscillator.top).toBeGreaterThanOrEqual(layer.bottom);
         expect(oscillator.left).toBe(layer.left);
         expect(distortion.left).toBe(layer.left);
-        expect(distortion.top).toBeGreaterThan((await box(stage(page, 'Voice'))).top);
+        expect(distortion.top - (await box(stage(page, 'Voice'))).bottom).toBe(18);
         expect((await box(stage(page, 'Output'))).top).toBeGreaterThan(distortion.top);
         for (const effect of EFFECTS) {
             expect((await box(stage(page, effect))).right, effect).toBeLessThanOrEqual(origin.right);
@@ -182,6 +184,7 @@ test.describe('Fermenter Signal Flow tab', () => {
 
             for (const name of ['Oscillator', 'Warp', 'Filter', 'Voice', ...EFFECTS]) {
                 await expect(stage(page, name)).toBeInViewport({ ratio: 1 });
+                await expect(stage(page, name)).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
             }
         });
     }
@@ -214,7 +217,7 @@ test.describe('Fermenter Signal Flow tab', () => {
         });
     }
 
-    test('keeps the lines and the focus outline under forced colours', async ({ page }) => {
+    test('keeps the lines, each stage’s edge and the focus outline under forced colours', async ({ page }) => {
         await openSignalFlow(page);
         await page.emulateMedia({ forcedColors: 'active' });
         await openAt(page, 1200, 656);
@@ -225,6 +228,10 @@ test.describe('Fermenter Signal Flow tab', () => {
             getComputedStyle(element.closest('[role="tabpanel"]')!).color,
         ]);
         expect(colours[0]).toBe(colours[1]);
+        for (const name of ['Oscillator', 'Warp', 'Filter', 'Voice', ...EFFECTS]) {
+            await expect(stage(page, name)).toHaveCSS('border-top-style', 'solid');
+            await expect(stage(page, name)).toHaveCSS('border-top-width', '1px');
+        }
 
         await fermenter(page).getByRole('tab', { name: 'Signal Flow', exact: true }).focus();
         await tabTo(page, 'Oscillator');

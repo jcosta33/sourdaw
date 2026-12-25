@@ -62,7 +62,6 @@ function sharedStages(patch: FermenterPatch): Stage[] {
 type StageRowProps = {
     label: string;
     stages: readonly Stage[];
-    className: string;
     onOpen: (destination: SignalFlowDestination) => void;
 };
 
@@ -70,8 +69,8 @@ type StageRowProps = {
  * Stages left to right, wrapping onto further rows. Every stage carries the line that leads into it, and the list
  * starts that line's width outside the clipped box, so the first stage of each row shows none.
  */
-const StageRow = ({ label, stages, className, onOpen }: StageRowProps): ReactElement => (
-    <div className={cn('-m-0.5 overflow-clip p-0.5', className)}>
+const StageRow = ({ label, stages, onOpen }: StageRowProps): ReactElement => (
+    <div className="-m-0.5 min-w-0 overflow-clip p-0.5">
         <ol aria-label={label} className="-ml-2.5 flex flex-wrap gap-y-1.5">
             {stages.map((stage) => (
                 <li key={stage.name} className="flex items-center">
@@ -87,7 +86,10 @@ const StageRow = ({ label, stages, className, onOpen }: StageRowProps): ReactEle
                         aria-label={`${stage.name}, ${stage.state}, open`}
                         onClick={() => onOpen(stage.destination)}
                         className={cn(
-                            'h-9 w-[72px] flex-col gap-0 rounded-[3px] px-1 font-[450] hover:bg-choice-fill-hover forced-colors:focus-visible:-outline-offset-2',
+                            // A quiet block at rest; the pointer lays the hover fill over it.
+                            'h-9 w-[72px] flex-col gap-0 rounded-[3px] px-1 font-[450]',
+                            'bg-choice-fill hover:bg-[linear-gradient(var(--color-choice-fill-hover),var(--color-choice-fill-hover))]',
+                            'forced-colors:border forced-colors:border-[ButtonBorder] forced-colors:focus-visible:-outline-offset-2',
                             stage.on ? 'text-text-primary' : 'text-text-tertiary'
                         )}
                     >
@@ -114,7 +116,7 @@ const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
     const layersMayDiffer = layerCount > 1 || patch.activeLayer >= layerCount;
 
     return (
-        <div className="flex max-w-full min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5">
             <ol aria-label="Layers" className="flex min-w-0 flex-col gap-1.5">
                 {Array.from({ length: layerCount }, (_, index) => {
                     const name = `Layer ${index + 1}`;
@@ -122,12 +124,7 @@ const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
                     return index === patch.activeLayer ? (
                         <li key={name} aria-current="true" className="flex min-h-7 flex-wrap items-center gap-x-2">
                             <span className="w-12 shrink-0 text-[11px] text-text-primary">{name}</span>
-                            <StageRow
-                                label={`${name} stages`}
-                                stages={layerStages(patch)}
-                                className="min-w-0"
-                                onOpen={onOpen}
-                            />
+                            <StageRow label={`${name} stages`} stages={layerStages(patch)} onOpen={onOpen} />
                         </li>
                     ) : (
                         <li key={name} className="flex min-h-7 items-center text-[11px] text-text-tertiary">
@@ -151,14 +148,8 @@ type SignalFlowViewProps = {
 };
 
 export const SignalFlowView = ({ patch, onOpen }: SignalFlowViewProps): ReactElement => (
-    <div role="group" aria-label="Signal flow" className="flex min-w-0 flex-wrap items-start gap-x-[18px] gap-y-3.5">
+    <div role="group" aria-label="Signal flow" className="flex min-w-0 flex-col gap-[18px]">
         <LayerLines patch={patch} onOpen={onOpen} />
-        {/* Beside the layers while four stages fit there, under them otherwise. */}
-        <StageRow
-            label="Shared effects"
-            stages={sharedStages(patch)}
-            className="min-w-[min(100%,322px)] flex-1"
-            onOpen={onOpen}
-        />
+        <StageRow label="Shared effects" stages={sharedStages(patch)} onOpen={onOpen} />
     </div>
 );

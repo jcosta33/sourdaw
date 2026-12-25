@@ -273,6 +273,14 @@ describe('SignalFlowView', () => {
             }
         });
 
+        it('gives every stage an edge of its own under forced colours', () => {
+            renderFlow();
+
+            for (const button of screen.getAllByRole('button')) {
+                expect(button).toHaveClass('forced-colors:border', 'forced-colors:border-[ButtonBorder]');
+            }
+        });
+
         it('keeps every layer’s line when four layers play', () => {
             renderFlow({ numLayers: 4, activeLayer: 3 });
 
