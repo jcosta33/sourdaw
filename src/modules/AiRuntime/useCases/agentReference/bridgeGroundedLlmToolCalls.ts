@@ -174,7 +174,6 @@ import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
 import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
-import { matchesEmbeddedTrackGainClause } from './groundingStrategies/matchesEmbeddedTrackGainClause';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
 import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
@@ -201,6 +200,7 @@ import { refusesPurePercentList } from './groundingStrategies/refusesPurePercent
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { resolveOtherIntentLevelStep } from './groundingStrategies/resolveOtherIntentLevelStep';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
@@ -1799,32 +1799,28 @@ function resolveActionPromptScope({
                     intentPhrase: intent.phrase,
                     sameActionAssertedArguments,
                 });
-                if (sendSetScope !== null) {
-                    matchingScopes.push(sendSetScope);
-                    continue;
-                }
                 const adjusted = readTrailingLevelScopeAdjustment(actionName, clauses, clauseIndex, {
                     clause,
+                    decibelLevelFormCount: decibelLevelForms.length,
                     intent,
                     maskedPrompt,
+                    sendSetScope,
                 });
                 skipThroughClauseIndex = adjusted.consumedLastIndex;
                 matchingScopes.push(adjusted.scope);
-                takesContinuation = decibelLevelForms.length > 0;
-            } else if (matchesEmbeddedTrackGainClause(actionName, intent.actionType, clause.masked)) {
-                matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: intent.phrase });
+                takesContinuation = adjusted.takesContinuation;
             } else {
-                ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.resolveCrossFaderContinuation({
+                ({ takesContinuation, continuationLead } = resolveOtherIntentLevelStep({
                     actionName,
                     catalog,
                     clause,
                     context,
-                    continuesScope: false,
                     decibelLevelForms,
                     intentActionType: intent.actionType,
+                    intentPhrase: intent.phrase,
+                    matchingScopes,
                     previousClause: clauses[clauseIndex - 1],
                     previousContinuationLead,
-                    previousScope: undefined,
                     trackDeclaresRange,
                 }));
             }

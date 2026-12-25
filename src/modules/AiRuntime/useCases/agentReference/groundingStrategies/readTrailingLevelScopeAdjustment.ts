@@ -14,6 +14,7 @@ export type AdjustedLevelScope = {
     consumedLastIndex: number;
     end: number;
     scope: ActionPromptScope & { end: number; start: number };
+    takesContinuation: boolean;
 };
 
 /**
@@ -22,14 +23,31 @@ export type AdjustedLevelScope = {
  *    which replaces the withdrawn figure in place and consumes the correction clauses; or
  * 2. When the scope itself carries no figure, a comma-cut bare or relative percent amount (`, 5%`,
  *    `, not Drums, by 5%`), which records `trailingRelativePercent` so linear levels refuse it.
+ *
+ * When a `sendSetScope` was already resolved, it is returned directly with `takesContinuation: false`.
  */
 export function readTrailingLevelScopeAdjustment(
     actionName: string,
     clauses: readonly PromptClauseSpan[],
     clauseIndex: number,
-    options: { clause: PromptClauseSpan; intent: MatchedLevelIntent; maskedPrompt: string }
+    options: {
+        clause: PromptClauseSpan;
+        decibelLevelFormCount: number;
+        intent: MatchedLevelIntent;
+        maskedPrompt: string;
+        sendSetScope?: (ActionPromptScope & { end: number; start: number }) | null;
+    }
 ): AdjustedLevelScope {
-    const { clause, intent, maskedPrompt } = options;
+    const { clause, decibelLevelFormCount, intent, maskedPrompt, sendSetScope } = options;
+    if (sendSetScope !== undefined && sendSetScope !== null) {
+        return {
+            consumedLastIndex: clauseIndex,
+            end: sendSetScope.end,
+            scope: sendSetScope,
+            takesContinuation: false,
+        };
+    }
+    const takesContinuation = decibelLevelFormCount > 0;
     const baseScope: ActionPromptScope & { end: number; start: number } = {
         ...clause,
         directional: false,
@@ -49,6 +67,7 @@ export function readTrailingLevelScopeAdjustment(
             consumedLastIndex: correction.consumedLastIndex,
             end: correction.end,
             scope: { ...baseScope, end: correction.end, masked: correction.masked },
+            takesContinuation,
         };
     }
     if (findPromptNumbers(clause.masked).length === 0) {
@@ -58,8 +77,9 @@ export function readTrailingLevelScopeAdjustment(
                 consumedLastIndex: clauseIndex,
                 end: clause.end,
                 scope: { ...baseScope, trailingRelativePercent },
+                takesContinuation,
             };
         }
     }
-    return { consumedLastIndex: clauseIndex, end: clause.end, scope: baseScope };
+    return { consumedLastIndex: clauseIndex, end: clause.end, scope: baseScope, takesContinuation };
 }
