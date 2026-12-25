@@ -5100,9 +5100,6 @@
     "src/modules/Arrangement/handlers/clip/handleRestoreTrackClipStates.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
@@ -6270,11 +6267,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 5
-        }
-    },
-    "src/modules/Arrangement/useCases/captureTrackClipStates.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/captureTrackRemovalSnapshot.ts": {

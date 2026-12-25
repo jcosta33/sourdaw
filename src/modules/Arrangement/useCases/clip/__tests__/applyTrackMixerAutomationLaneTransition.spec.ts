@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type AutomationPointSnapshot } from '#/modules/Automation/events';
 import { automationStore } from '#/modules/Automation/stores';
 import { createAutomationLane } from '#/modules/Automation/useCases';
 
@@ -11,7 +10,7 @@ type AutomationLane = ReturnType<typeof createAutomationLane>;
 function lane(
     id: string,
     overrides: Partial<AutomationLane> = {},
-    points: readonly AutomationPointSnapshot[] = [{ id: 'p1', beat: 0, value: 0.5, curve: 'linear', tension: 0 }]
+    points: AutomationLane['points'] = [{ id: 'p1', beat: 0, value: 0.5, curve: 'linear', tension: 0 }]
 ): AutomationLane {
     const base = createAutomationLane(
         overrides.trackId ?? 'track-1',
@@ -24,12 +23,7 @@ function lane(
     const result: AutomationLane = {
         ...base,
         id,
-        points: points.map((point) => ({
-            beat: point.beat,
-            value: point.value,
-            curve: point.curve,
-            tension: point.tension,
-        })),
+        points: structuredClone(points),
         ...overrides,
     };
     if (result.clipId === undefined) {
