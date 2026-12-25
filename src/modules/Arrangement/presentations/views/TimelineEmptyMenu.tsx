@@ -46,7 +46,7 @@ const NearbyMarkerColorMenu = ({ beat, onClose }: NearbyMarkerColorMenuProps): R
                 <div key={marker.id}>
                     <DawMenuSeparator className="border-border/50" />
                     <DawMenuMutedRow>Marker: {marker.name}</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-3 py-1">
+                    <Row align="stretch" gap={1} className="px-3 pt-1 pb-1.5">
                         {MARKER_COLOR_PRESETS.map((context) => (
                             <DawSwatchButton
                                 key={context}

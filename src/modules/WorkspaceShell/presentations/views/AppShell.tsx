@@ -5,6 +5,7 @@ import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { aiStore } from '#/modules/AiGeneration/stores';
 import { clipSelectionStore, defaultClipSelectionState } from '#/modules/Arrangement/stores';
+import { UndoHistoryPanel } from '#/modules/Command/presentations/views';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import { defaultOnboardingState, onboardingStore } from '#/modules/Onboarding/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
@@ -12,6 +13,8 @@ import { defaultPreferences } from '#/modules/Preferences/useCases';
 import { repairProjectData, unlockProjectScopedBrief } from '#/modules/Project/useCases';
 import { useArrangementMinimumHeight } from '#/modules/TimelineEditor/presentations/views';
 import { MIN_ARRANGE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
+import { cn } from '#/utils/Styles/cn';
+import { SURFACE_FOCUS_CLASS_NAME } from '#/utils/UI/focusOutline';
 
 import { alphaNoticeStore } from '../../stores/alphaNoticeStore';
 import { EngineFallbackNotice } from '../components/EngineFallbackNotice';
@@ -140,7 +143,7 @@ const ShellCenterColumn = ({
             id="main-content"
             tabIndex={-1}
             data-focus-landmark=""
-            className="contain-content flex-1 min-h-0 overflow-hidden"
+            className={cn('contain-content flex-1 min-h-0 overflow-hidden', SURFACE_FOCUS_CLASS_NAME)}
             style={{ minHeight: shell.arrangementMinimumHeight }}
         >
             {children}
@@ -226,6 +229,7 @@ const AppShellFrame = ({
                     </ShellCenterColumn>
                     <ShellSidePanels side="right" {...sidePanels} />
                     <ActiveDeviceEditor panel={shell.activePanel} onClose={shell.closeActivePanel} />
+                    <UndoHistoryPanel />
                 </Row>
 
                 <StatusBar />

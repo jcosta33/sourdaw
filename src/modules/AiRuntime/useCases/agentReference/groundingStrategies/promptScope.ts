@@ -53,4 +53,6 @@ export type ActionPromptScope = PromptClause & {
     sendSet?: true;
     /** Set on a chord add's scope: what the chord's own clause of the request states, for the chord value rules. */
     chordReading?: ChordClauseReading;
+    /** Set when a figure-less level clause is followed by a comma-cut bare or relative percent amount. */
+    trailingRelativePercent?: string;
 };

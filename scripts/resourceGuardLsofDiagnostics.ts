@@ -6,8 +6,17 @@ export function lsofInspectionMatch(name: string | undefined, type: string | und
     if (operation !== undefined) {
         return operation.toLowerCase();
     }
-    // Darwin libproc separates vnode paths from unrooted errno messages, so path words are not errors.
-    if ((type === 'REG' || type === 'DIR' || type === 'LINK') && name.startsWith('/')) {
+    // Darwin libproc separates absolute filesystem-node paths from unrooted errno messages, so path words are not errors.
+    if (
+        (type === 'REG' ||
+            type === 'DIR' ||
+            type === 'LINK' ||
+            type === 'FIFO' ||
+            type === 'unix' ||
+            type === 'CHR' ||
+            type === 'BLK') &&
+        name.startsWith('/')
+    ) {
         return undefined;
     }
     return /Permission denied|Operation not permitted|no info/i.exec(name)?.[0].toLowerCase().replaceAll(' ', '-');

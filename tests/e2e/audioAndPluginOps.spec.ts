@@ -21,7 +21,10 @@ test.describe('Audio clip operations', () => {
         await launch_from_template({ page, template_name: /EDM/i });
 
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list.getByRole('row').first().click();
+        await track_list
+            .getByRole('row')
+            .first()
+            .click({ position: { x: 8, y: 8 } });
         await page.waitForTimeout(500);
 
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
@@ -42,7 +45,10 @@ test.describe('Plugin browser and scan', () => {
 
     test('Add device menu lists the built-in effects', async ({ page }) => {
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list.getByRole('row').first().click();
+        await track_list
+            .getByRole('row')
+            .first()
+            .click({ position: { x: 8, y: 8 } });
         const inspector = page.getByRole('complementary', { name: 'Inspector panel' });
 
         await inspector.getByRole('button', { name: 'Add device' }).click();

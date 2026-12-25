@@ -12,6 +12,7 @@ export function keepRecordedPayload(action: AppAction): AppAction {
 function dropSlipRestorationHints(action: ActionOf<'slipClipContent'>): AppAction {
     delete action.payload.midiRowCoordinates;
     delete action.payload.rowLiftBeats;
+    delete action.payload.loopOriginBeat;
     return action;
 }
 

@@ -7,11 +7,12 @@ import { Row } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { setAutomationMode } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { addAutomationLane, getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { cn } from '#/utils/Styles/cn';
 
 import { type AutomationLane } from '../../../models/AutomationViewTypes';
 import { type AutomationMode } from '../../../models/TrackViewTypes';
+import { addAutomationLaneWithBaseValue } from '../../helpers/addBuiltinAutomationLane';
 import { getAutomatableParams } from '../../helpers/automationViewHelpers';
 
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationControls';
@@ -110,7 +111,7 @@ export const TrackAutomationSection = ({
     const unusedParams = availableParams.filter((param) => !trackLanes.some((lane) => lane.parameterId === param.id));
 
     const handleAddLane = (paramId: string, paramName: string) => {
-        addAutomationLane(trackId, paramId, paramName);
+        addAutomationLaneWithBaseValue(trackId, paramId, paramName);
     };
 
     return (
