@@ -22,14 +22,28 @@ type OfflineSubgraphRoutesParams = {
     latency: LatencyCompensationInput;
 };
 
+function resolveOutputRouteDelaySeconds(
+    params: OfflineSubgraphRoutesParams,
+    track: Track,
+    destination: AudioNode
+): number {
+    const isTargetToDestination = track.id === params.targetTrackId && destination === params.offlineCtx.destination;
+    const skipTargetDelay =
+        isTargetToDestination &&
+        (params.keepLiveTargetMixer || (!params.includeSends && params.printTrackIds.length === 0));
+    if (skipTargetDelay) {
+        return 0;
+    }
+    return getOutputRouteDelaySeconds(track.id, params.offlineCtx.sampleRate, { input: params.latency });
+}
+
 function connectTrackOutput(
     params: OfflineSubgraphRoutesParams,
     track: Track,
     strip: OfflineTrackStrip,
     sum: ReturnType<typeof offlineDeterministicSum>
 ): void {
-    const { offlineCtx, trackStripsById, adjustmentBusesByTrackId, targetTrackId, printTrackIds, keepLiveTargetMixer } =
-        params;
+    const { offlineCtx, trackStripsById, adjustmentBusesByTrackId, targetTrackId, printTrackIds } = params;
     let destination: AudioNode | null = trackStripsById.get(track.outputId)?.inputNode ?? null;
     if (track.id === targetTrackId || printTrackIds.includes(track.id)) {
         destination = offlineCtx.destination;
@@ -37,13 +51,7 @@ function connectTrackOutput(
     if (!destination) {
         return;
     }
-    let delaySeconds = 0;
-    const isTargetToDestination = track.id === targetTrackId && destination === offlineCtx.destination;
-    const skipTargetDelay =
-        isTargetToDestination && (keepLiveTargetMixer || (!params.includeSends && printTrackIds.length === 0));
-    if (!skipTargetDelay) {
-        delaySeconds = getOutputRouteDelaySeconds(track.id, offlineCtx.sampleRate, { input: params.latency });
-    }
+    const delaySeconds = resolveOutputRouteDelaySeconds(params, track, destination);
     const buses = adjustmentBusesByTrackId.get(track.id);
     if (!buses) {
         connectOfflineRouteWithDelay({
