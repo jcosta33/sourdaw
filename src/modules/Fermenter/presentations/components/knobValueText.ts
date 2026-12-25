@@ -80,6 +80,26 @@ export function speakDecibels(value: number): string {
     return `${signed(Number(digits), digits)} dB`;
 }
 
+/** A glide time in seconds: off, in milliseconds, or from a second up in seconds. */
+export function formatGlide(seconds: number): string {
+    if (seconds === 0) {
+        return 'Off';
+    }
+    const milliseconds = Math.round(seconds * 1000);
+    return milliseconds < 1000 ? `${milliseconds} ms` : `${seconds.toFixed(2)} s`;
+}
+/** The knob's Shift step is a millisecond. */
+export function speakGlide(seconds: number): string {
+    if (seconds === 0) {
+        return 'Off';
+    }
+    if (Math.round(seconds * 1000) < 1000) {
+        return speakMilliseconds(seconds * 1000);
+    }
+    const spoken = Number(seconds.toFixed(3));
+    return spoken === twoDecimals(seconds) ? formatGlide(seconds) : `${spoken} s`;
+}
+
 /** A fraction too small to read in whole percent. */
 export const formatFinePercent = (value: number): string => `${(value * 100).toFixed(1)}%`;
 export const speakFinePercent = (value: number): string => `${twoDecimals(value * 100)}%`;

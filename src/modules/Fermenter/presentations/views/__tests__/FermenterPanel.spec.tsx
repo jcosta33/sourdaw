@@ -294,11 +294,12 @@ describe('FermenterPanel', () => {
         it('shows the modulation controls when the Modulation tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            expect(
-                within(screen.getByRole('tabpanel', { name: 'Modulation' })).getByRole('slider', {
-                    name: 'MSEG to filter',
-                })
-            ).toBeInTheDocument();
+            const panel = within(screen.getByRole('tabpanel', { name: 'Modulation' }));
+            expect(panel.getByRole('img', { name: /^Contour:/u })).toBeInTheDocument();
+            expect(within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')).toHaveAttribute(
+                'data-paramid',
+                'msegToFilter'
+            );
         });
 
         it('shows the effect controls when the Effects tab is clicked', () => {
@@ -558,14 +559,34 @@ describe('FermenterPanel', () => {
             expectRouted('lfoFilterAmount', 1.3);
         });
 
-        it('renders the portamento slider and its zero-state readout', () => {
+        it('renders the portamento knob and its zero-state readout', () => {
             storeState.value = makeState({ portamentoTime: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            // The Slider has an accessible name via aria-label.
-            expect(screen.getByLabelText('Portamento time')).toBeInTheDocument();
-            // portamentoTime 0 → "Off" readout (the falsy branch of the ternary).
+            expect(
+                within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')
+            ).toHaveAttribute('data-paramid', 'portamentoTime');
             expect(screen.getByText('Off')).toBeInTheDocument();
+        });
+
+        it('routes the modulation knobs and glide keys to their param keys', () => {
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
+            const emitted = [
+                ['msegToFilter', 1],
+                ['seqRate', 5],
+                ['seqToPitch', 1],
+                ['chaosAmount', 1],
+                ['chaosSpeed', 2],
+                ['oscDrift', 1],
+                ['portamentoTime', 1],
+            ] as const;
+            for (const [paramId, value] of emitted) {
+                clickKnobByParamId(paramId);
+                expectRouted(paramId, value);
+            }
+            fireEvent.click(screen.getByRole('button', { name: 'Legato' }));
+            expectRouted('portamentoMode', 1);
         });
 
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {
