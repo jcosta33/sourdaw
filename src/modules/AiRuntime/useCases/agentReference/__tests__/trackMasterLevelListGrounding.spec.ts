@@ -104,7 +104,9 @@ const projectWithMasterParameter: ProjectContext = {
                     id: 'device-vocals-synth',
                     type: 'synth',
                     bypassed: false,
-                    parameters: [{ id: 'master', name: 'Master', type: 'float', value: 0.8 }],
+                    parameters: [
+                        { id: 'master', name: 'Master', type: 'float', value: 0.8, minValue: 0, maxValue: 2, unit: '' },
+                    ],
                 },
             ],
         }),
@@ -141,7 +143,7 @@ const projectWithDrumTakeClip: ProjectContext = {
         createTrack({
             id: 'track-drums',
             name: 'Drums',
-            clips: [{ id: 'clip-drum-take', name: 'Drum Take', type: 'audio', startBeat: 0, durationBeats: 4 }],
+            clips: [{ id: 'clip-drum-take', name: 'Drum Take', type: 'audio', startBeat: 0, endBeat: 4, noteCount: 0 }],
         }),
         master,
     ],
@@ -153,7 +155,9 @@ const projectWithVocalTakeClip: ProjectContext = {
         createTrack({
             id: 'track-vocals',
             name: 'Vocals',
-            clips: [{ id: 'clip-vocal-take', name: 'Vocal Take', type: 'audio', startBeat: 0, durationBeats: 4 }],
+            clips: [
+                { id: 'clip-vocal-take', name: 'Vocal Take', type: 'audio', startBeat: 0, endBeat: 4, noteCount: 0 },
+            ],
         }),
         master,
     ],
@@ -189,7 +193,7 @@ const projectWithMasterClip: ProjectContext = {
         createTrack({
             id: 'track-vocals',
             name: 'Vocals',
-            clips: [{ id: 'clip-master', name: 'Master', type: 'audio', startBeat: 0, durationBeats: 4 }],
+            clips: [{ id: 'clip-master', name: 'Master', type: 'audio', startBeat: 0, endBeat: 4, noteCount: 0 }],
         }),
         master,
     ],
