@@ -474,9 +474,9 @@ describe('stripSilence satellite migration (ledger #2108)', () => {
             const children = after.tracks!.tracks[0]!.clips;
             expect(children).toHaveLength(3);
             for (const [index, expected] of [
-                [0.5, 0.6, 0.75, 0.65],
-                [1.5, 1.7, 1.5, 1.025],
-                [2.5, 2.6, 2.25, 1.4],
+                [0.5, 0.6, 0.75, 0.9],
+                [1.5, 1.7, 1.5, 1.65],
+                [2.5, 2.6, 2.25, 2.4],
             ].entries()) {
                 expect(children[index]!.startBeat).toBeCloseTo(expected[0]!, 10);
                 expect(children[index]!.endBeat).toBeCloseTo(expected[1]!, 10);

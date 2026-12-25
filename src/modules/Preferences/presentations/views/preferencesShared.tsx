@@ -15,9 +15,9 @@ import { CaptureKeyButton } from '../components/CaptureKeyButton';
 // ── SectionTitle ──────────────────────────────────────────────────────
 
 export const SectionTitle = ({ icon, title }: { icon: ReactElement; title: string }): ReactElement => (
-    <Row gap={2} className="pb-2 mb-1 pr-8">
-        <span className="text-muted-foreground">{icon}</span>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+    <Row gap={2}>
+        <span className="shrink-0 text-muted-foreground">{icon}</span>
+        <h2 className="truncate text-sm font-semibold text-foreground">{title}</h2>
     </Row>
 );
 
@@ -100,7 +100,7 @@ export const VoiceKeyEditor = ({
                 >
                     {listening ? 'Press a key...' : currentKey.toUpperCase()}
                 </CaptureKeyButton>
-                <span className="text-caption text-muted-foreground">
+                <span className="text-caption text-text-tertiary">
                     {listening ? 'Listening for keypress' : VOICE_KEY_IDLE_HINT}
                 </span>
             </Row>
@@ -132,7 +132,7 @@ export const GridSubdivisionSection = ({
             {GRID_GROUPS.map((group) => (
                 <Row gap={1} key={group.label}>
                     <span className="text-[11px] text-muted-foreground w-12 shrink-0">{group.label}</span>
-                    <DawKeySlot>
+                    <DawKeySlot outlined={false}>
                         {group.options.map((opt) => (
                             <Button
                                 key={opt}

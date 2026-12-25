@@ -91,7 +91,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     getGainEnvelopeSeries: vi.fn(),
     getStoredWarpState: vi.fn(),
     getTrackEligibility: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     getWarpState: vi.fn(),
     setWarpState: vi.fn(),
     shouldCreateLiveTrackStrip: vi.fn(),

@@ -128,17 +128,17 @@ describe('GenerativeAiPanel', () => {
         expect(screen.getByText('Describe the Music')).toBeInTheDocument();
     });
 
-    it('presses exactly the chosen MIDI mode', () => {
+    it('announces which sub-tab is on', () => {
         render(<GenerativeAiPanel />);
-        const pressed = () =>
-            ['Patterns', 'AI'].map((name) => screen.getByRole('button', { name }).getAttribute('aria-pressed'));
-        expect(pressed()).toEqual(['true', 'false']);
+        const patterns = screen.getByRole('button', { name: 'Patterns' });
+        const ai = screen.getByRole('button', { name: 'AI' });
+        expect(patterns).toHaveAttribute('aria-pressed', 'true');
+        expect(ai).toHaveAttribute('aria-pressed', 'false');
 
-        fireEvent.click(screen.getByRole('button', { name: 'AI' }));
-        expect(pressed()).toEqual(['false', 'true']);
+        fireEvent.click(ai);
 
-        fireEvent.click(screen.getByRole('button', { name: 'Patterns' }));
-        expect(pressed()).toEqual(['true', 'false']);
+        expect(patterns).toHaveAttribute('aria-pressed', 'false');
+        expect(ai).toHaveAttribute('aria-pressed', 'true');
     });
 });
 

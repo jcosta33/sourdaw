@@ -27,7 +27,8 @@ describe('LatchButton — active vs inactive styling', () => {
         render(<LatchButton active>Test</LatchButton>);
         const btn = screen.getByRole('button', { name: 'Test' });
         expect(btn).toHaveClass('daw-key-on');
-        expect(btn).not.toHaveClass('daw-key', 'hover:daw-key-hover');
+        expect(btn).not.toHaveClass('daw-key');
+        expect(btn).not.toHaveClass('hover:daw-key-hover');
         expect(btn.getAttribute('style')).toBeNull();
         expect(btn.className).not.toContain('translate');
     });
@@ -175,7 +176,8 @@ describe('LatchButton — meaning of the light', () => {
             </LatchButton>
         );
         expect(btn).toHaveAttribute('data-active', 'true');
-        expect(btn).not.toHaveClass('daw-key', 'daw-key-on');
+        expect(btn).not.toHaveClass('daw-key');
+        expect(btn).not.toHaveClass('daw-key-on');
     });
 
     // primaryColourUse.spec allows this file as a whole, so the other variants are held to it here.

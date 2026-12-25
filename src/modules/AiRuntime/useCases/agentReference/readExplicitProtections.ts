@@ -26,6 +26,7 @@ import { slotReferences, type NamedRange } from './readSlotReferences';
 import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { refinementRequestReading } from './refinementRequestReading';
+import { resolveCompletedTrackClauseRange } from './resolveCompletedTrackClauseRange';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
@@ -214,13 +215,15 @@ function fullyStatesTrackMember(tokens: readonly Token[]): boolean {
     return words.length > 0 && (words.every(isControl) || owner(words.slice(0, trailingControl + 1)));
 }
 
+type TrackOwnerSets = { trackIds: ReadonlySet<string>; vcaTrackIds: ReadonlySet<string> };
+
 /** Track candidates named in full, with mixed object candidates kept outside consumed track-only spans. */
 function readBoundTrackMember(
     member: MemberReading,
     references: readonly NamedRange[],
     range: Range,
-    trackIds: ReadonlySet<string>
-): { member: BoundMember; complete: boolean; uniqueOwner: boolean } | null {
+    ownerSets: TrackOwnerSets
+): { member: BoundMember | null; complete: boolean; uniqueOwner: boolean } | null {
     if (member.kind !== 'bound' || !member.onlyNames) {
         return null;
     }
@@ -233,8 +236,11 @@ function readBoundTrackMember(
     if (memberReferences.length !== 1 || only === undefined) {
         return null;
     }
-    const owners = Array.from(only.denotes).filter((id) => trackIds.has(id));
+    const owners = Array.from(only.denotes).filter((id) => ownerSets.trackIds.has(id));
     if (owners.length === 0) {
+        if (slotReferences.isUniqueVcaReference(only, ownerSets.vcaTrackIds)) {
+            return { member: null, complete: true, uniqueOwner: true };
+        }
         return null;
     }
     const complete = owners.length === only.denotes.size;
@@ -289,7 +295,7 @@ function applySlotMember(
     range: MemberRange,
     parsed: ReturnType<typeof parseSlotMember>,
     references: readonly NamedRange[],
-    trackIds: ReadonlySet<string>
+    ownerSets: TrackOwnerSets
 ): void {
     const { member, tokens, complete } = parsed;
     state.reading.complete &&= complete;
@@ -315,7 +321,7 @@ function applySlotMember(
         state.lastOwner = adoptControls(selection, state.pendingControls);
         state.pendingControls = [];
     } else {
-        applyOwnerMember(state, member, (bound) => readBoundTrackMember(bound, references, range, trackIds));
+        applyOwnerMember(state, member, (bound) => readBoundTrackMember(bound, references, range, ownerSets));
     }
     state.namedBefore ||= tokens.some(isBoundToken);
 }
@@ -342,8 +348,10 @@ function applyOwnerMember(
         state.reading.complete &&= owner !== null && owner.complete;
         if (owner !== null) {
             state.reading.uniqueTrackOwners &&= owner.uniqueOwner;
-            state.reading.bound.push(owner.member);
-            state.lastOwner = adoptControls(owner.member, pending);
+            if (owner.member !== null) {
+                state.reading.bound.push(owner.member);
+                state.lastOwner = adoptControls(owner.member, pending);
+            }
         }
     }
 }
@@ -406,11 +414,14 @@ function readSlotMembers(input: {
     familyTrackIds: RoleTrackIds;
 }): SlotReading {
     const { prompt, blanked, masked, slot, references, context, objects, familyTrackIds } = input;
-    const trackIds = new Set(context.tracks.map((track) => track.id));
+    const ownerSets: TrackOwnerSets = {
+        trackIds: new Set(context.tracks.filter((track) => track.kind !== 'vca').map((track) => track.id)),
+        vcaTrackIds: new Set(context.tracks.filter((track) => track.kind === 'vca').map((track) => track.id)),
+    };
     const reading: SlotReading = {
         complete: true,
         uniqueTrackOwners: true,
-        nonTrackReferences: slotReferences.readNonTrackReferences(slot, references, trackIds, context),
+        nonTrackReferences: slotReferences.readNonTrackReferences(slot, references, ownerSets.trackIds, context),
         unreadContinuations: [],
         strippedClosers: [],
         lastMemberRead: true,
@@ -439,7 +450,7 @@ function readSlotMembers(input: {
         const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
-        applySlotMember(state, range, parsed, references, trackIds);
+        applySlotMember(state, range, parsed, references, ownerSets);
         // A member parked as an unread continuation after `then` changes the signature but protects nothing.
         const parked = reading.unreadContinuations.length > parkedBefore;
         recordMemberClosers({
@@ -522,12 +533,6 @@ function readSelectionMembers(
     }
 }
 
-function hasResolvedTrackOwners(reading: SlotReading, requireUniqueTrackOwners: boolean | undefined): boolean {
-    return (
-        reading.complete && (!requireUniqueTrackOwners || reading.uniqueTrackOwners) && reading.unresolved.length === 0
-    );
-}
-
 /**
  * Reads every explicit protection clause of the request. A protection that names a project object by
  * an object form and binds to none is reported unresolved; one that binds reports what it keeps: a
@@ -584,7 +589,7 @@ function readProtectionClauses(
         .split('')
         .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
         .join('');
-    const vcaGroups = new Map((context.vcaGroups ?? []).map((group) => [group.id, group.trackIds]));
+    const vcaGroups = slotReferences.buildVcaGroupMemberMap(context);
     // Keep each protection separate until its own carve-out is read, so it cannot relax an earlier clause.
     const readings: Accumulator[] = [];
     const resolvedTrackClauses: Range[] = [];
@@ -641,14 +646,15 @@ function readProtectionClauses(
                 wholeBeforeCarveOut = [...found.wholeTrackIds];
             }
         }
-        const resolvesOwner = found.wholeTrackIds.size > 0 || found.controls.size > 0 || carvesOutTrack;
-        if (
-            slot.completeRange !== null &&
-            hasResolvedTrackOwners(reading, options.requireUniqueTrackOwners) &&
-            resolvesOwner &&
-            (reading.controls.length === 0 || carvesOutTrack)
-        ) {
-            resolvedTrackClauses.push(slot.completeRange);
+        const completedClauseRange = resolveCompletedTrackClauseRange({
+            slot,
+            reading,
+            found,
+            carvesOutTrack,
+            requireUniqueTrackOwners: options.requireUniqueTrackOwners,
+        });
+        if (completedClauseRange !== null) {
+            resolvedTrackClauses.push(completedClauseRange);
         }
         if (slotProtectsNothing) {
             inertClauses.push(slot.clause);

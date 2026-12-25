@@ -15,7 +15,6 @@ const expectedByFlag = {
         'quantizeTransients',
         'stripSilence',
         'extractGroove',
-        'createVcaGroup',
         'addDevice',
         'addSend',
         'addSidechainRoute',
