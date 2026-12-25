@@ -35,7 +35,8 @@ function warpShapes(patch: FermenterWaveLinesPatch, on: boolean): EffectPictureS
     const last = front.length - 1;
     const points = Array.from(front, (sample, index) => ({ x: index / last, y: 0.5 + sample / 2 }));
 
-    return { grid: { across: [], up: [] }, lines: [{ points, reference: !on }], pulses: [], dot: null };
+    const lines = [{ points, reference: !on }];
+    return { grid: { across: [], up: [] }, lines, pulses: [], dot: null, quiet: false };
 }
 
 function drawStagePicture(context: CanvasRenderingContext2D, picture: StagePicture, frame: PictureFrame): void {

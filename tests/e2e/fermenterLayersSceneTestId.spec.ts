@@ -156,6 +156,23 @@ for (const theme of THEMES) {
                     expect(corner.top).toBeGreaterThanOrEqual(outer.top);
                     expect(corner.top + corner.height).toBeLessThanOrEqual(outer.top + outer.height);
                 }
+                // The resting pad says it is not applied, clear of every name, and a press reaches the pad through it.
+                const words = await box(pad.getByText('Not applied', { exact: true }));
+                expect(Math.abs(words.left + words.width / 2 - (outer.left + outer.width / 2))).toBeLessThanOrEqual(1);
+                for (const name of CORNERS) {
+                    const corner = await box(pad.locator(`[data-scene-corner="${name}"]`));
+                    const apart =
+                        words.left + words.width <= corner.left ||
+                        corner.left + corner.width <= words.left ||
+                        words.top + words.height <= corner.top ||
+                        corner.top + corner.height <= words.top;
+                    expect(apart, `the words over ${name} at ${width} by ${height}`).toBe(true);
+                }
+                const covered = await pad.getByText('Not applied', { exact: true }).evaluate((element) => {
+                    const { left, top, width: across, height: down } = element.getBoundingClientRect();
+                    return document.elementFromPoint(left + across / 2, top + down / 2) === element;
+                });
+                expect(covered).toBe(false);
                 expect(await unreachable(page, pad)).toEqual([]);
             }
         });

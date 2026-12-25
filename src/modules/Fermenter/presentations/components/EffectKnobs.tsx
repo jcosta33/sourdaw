@@ -1,12 +1,13 @@
 /**
  * The knobs under the chain, for the chosen effect. Each knob prints its own name and says the effect's too.
  */
-import { use, type ReactElement } from 'react';
+import { Fragment, use, type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
+import { cn } from '#/utils/Styles/cn';
 
 import {
     FERMENTER_REVERB_TYPE_NAMES,
@@ -38,7 +39,7 @@ import {
     speakWidth,
 } from './knobValueText';
 import { namedKnob, NamedKnobBase } from './namedKnob';
-import { PartGroup } from './PartGroup';
+import { PartGroove, PartGroup } from './PartGroup';
 
 const NAMED_KNOBS = {
     voiceDrive: namedKnob('Voice drive'),
@@ -377,8 +378,8 @@ const definedTravel = (paramId: EffectParam) => {
 };
 
 const EqBandKnobs = ({ band, ...props }: KnobGroupProps & { band: FermenterEqBand }): ReactElement => (
-    <PartGroup name={band.name} className="items-start">
-        <div className={COLUMNS_CLASS_NAME}>
+    <PartGroup name={band.name} className="">
+        <div className="grid grid-cols-3 justify-items-center">
             <EffectKnob
                 {...props}
                 {...definedTravel(band.frequencyKey)}
@@ -407,11 +408,23 @@ const EqBandKnobs = ({ band, ...props }: KnobGroupProps & { band: FermenterEqBan
     </PartGroup>
 );
 
-/** The three bands side by side. A band wraps as a whole where they do not fit. */
+// The three bands stand on one line, in equal parts, from 40rem. Below that each has its own.
+const EQ_LAYOUT = {
+    grid: '@min-[40rem]/inspector:grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)_2px_minmax(0,1fr)]',
+    groove: '@min-[40rem]/inspector:daw-groove-y @min-[40rem]/inspector:h-auto',
+};
+
 const EqKnobs = (props: KnobGroupProps): ReactElement => (
-    <div role="group" aria-label="EQ controls" className="flex min-w-0 flex-wrap gap-x-[18px] gap-y-3.5">
-        {FERMENTER_EQ_BANDS.map((band) => (
-            <EqBandKnobs key={band.name} {...props} band={band} />
+    <div
+        role="group"
+        aria-label="EQ controls"
+        className={cn('grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5', EQ_LAYOUT.grid)}
+    >
+        {FERMENTER_EQ_BANDS.map((band, index) => (
+            <Fragment key={band.name}>
+                {index > 0 ? <PartGroove className={EQ_LAYOUT.groove} /> : null}
+                <EqBandKnobs {...props} band={band} />
+            </Fragment>
         ))}
     </div>
 );

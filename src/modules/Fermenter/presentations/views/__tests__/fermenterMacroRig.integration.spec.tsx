@@ -12,7 +12,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, type Track, trackStore } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     createTrack,
@@ -24,6 +24,7 @@ import { clearUndoHistory } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
+    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -37,6 +38,7 @@ import { fermenterStore, getFermenterState } from '../../../stores/fermenterStor
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
 import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
+import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { FermenterPanel } from '../FermenterPanel';
 
 const DEVICE = 'fermenter-macro-rig';
@@ -314,6 +316,39 @@ describe('Fermenter macro rig writes', () => {
 
         await waitFor(() => {
             expect(writes).toEqual(['5910 at 0.9,0.8', '1000 at 0.9,0.8']);
+        });
+    });
+
+    it('keeps a target’s typed text while its track is moved, and saves it when the field is left', async () => {
+        const tracks = trackStore.value!;
+        trackStore.set({ ...tracks, tracks: [...tracks.tracks, createTrack({ id: 'b', name: 'B', kind: 'midi' })] });
+        flushAutomergeStorageWrites();
+        renderPanel();
+        const depth = screen.getByRole<HTMLInputElement>('textbox', { name: 'Depth' });
+        depth.focus();
+        fireEvent.change(depth, { target: { value: '+1000 Hz' } });
+        const owner = readFermenterPatchOwner(DEVICE);
+
+        act(() => {
+            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    // A row already in a document cannot be inserted again, so the move inserts a copy.
+                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
+                    doc.tracks.tracks.splice(0, 1);
+                    doc.tracks.tracks.push(row);
+                },
+            });
+            trackStore.hydrate();
+        });
+
+        expect(readFermenterPatchOwner(DEVICE)).not.toBe(owner);
+        expect(screen.getByRole('textbox', { name: 'Depth' })).toBe(depth);
+        expect(depth).toHaveFocus();
+        expect(depth).toHaveValue('+1000 Hz');
+        act(() => depth.blur());
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[0]?.targets[0]?.depth).toBe(1000);
         });
     });
 

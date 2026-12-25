@@ -1,14 +1,32 @@
 /**
- * The names beside a picture's handles. The layer covers the plot and measures itself, because where a name has
- * room depends on how far apart the dots are in pixels.
+ * The names by a picture's handles. The layer covers the plot and measures itself, because where a name has
+ * room depends on how far apart the dots are, and where the lines run, in pixels.
  */
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { handlePlace, PLOT_FOOT, PLOT_TOP, type PictureHandle } from '../renderers/drawEffectPicture';
+import {
+    handlePlace,
+    PLOT_FOOT,
+    PLOT_TOP,
+    type EffectPictureShapes,
+    type PictureHandle,
+} from '../renderers/drawEffectPicture';
 
 import { placeHandleLabels } from './placeHandleLabels';
 
-export const HandleLabels = ({ handles }: { handles: readonly PictureHandle[] }): ReactElement => {
+/**
+ * The display's own ground, 2px round the text, hiding the line behind a name that found no clear place. The
+ * negative margin leaves the text where it stands without it.
+ */
+const PATCH_CLASS_NAME = 'inline-block -my-0.5 bg-screen p-0.5 align-top forced-colors:bg-[Canvas]';
+
+type HandleLabelsProps = {
+    handles: readonly PictureHandle[];
+    /** The picture's lines, which the names stand clear of. */
+    lines: EffectPictureShapes['lines'];
+};
+
+export const HandleLabels = ({ handles, lines }: HandleLabelsProps): ReactElement => {
     const layerRef = useRef<HTMLDivElement>(null);
     const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -30,7 +48,9 @@ export const HandleLabels = ({ handles }: { handles: readonly PictureHandle[] })
     if (measured) {
         places = placeHandleLabels(
             handles.map((handle) => handlePlace(handle, size.width, plot)),
-            size
+            size,
+            // The layer covers the plot, so a share of the picture is a share of the layer, counted from its foot.
+            lines.map(({ points }) => points.map(({ x, y }) => ({ x: x * size.width, y: (1 - y) * size.height })))
         );
     }
 
@@ -40,13 +60,13 @@ export const HandleLabels = ({ handles }: { handles: readonly PictureHandle[] })
             className="pointer-events-none absolute inset-x-0"
             style={{ top: PLOT_TOP, bottom: PLOT_FOOT }}
         >
-            {places.map(({ left, top, width }, index) => (
+            {places.map(({ left, top, width, onLine }, index) => (
                 <span
                     key={handles[index]?.name}
                     className="absolute text-center text-[11px] leading-[14px] whitespace-nowrap text-screen-label"
                     style={{ left, top, width }}
                 >
-                    {handles[index]?.name}
+                    {onLine ? <span className={PATCH_CLASS_NAME}>{handles[index]?.name}</span> : handles[index]?.name}
                 </span>
             ))}
         </div>

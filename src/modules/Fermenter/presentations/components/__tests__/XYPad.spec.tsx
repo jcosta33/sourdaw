@@ -63,6 +63,17 @@ function partOf(selector: string): HTMLElement {
     return part;
 }
 
+const PAGE_LEAVES = [
+    { leaving: 'the window loses focus', leave: () => fireEvent.blur(window) },
+    {
+        leaving: 'the page is hidden',
+        leave: () => {
+            vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+            fireEvent(document, new Event('visibilitychange'));
+        },
+    },
+];
+
 describe('XYPad', () => {
     afterEach(() => {
         vi.restoreAllMocks();
@@ -145,17 +156,6 @@ describe('XYPad', () => {
     });
 
     describe('leaving the page during a drag', () => {
-        const PAGE_LEAVES = [
-            { leaving: 'the window loses focus', leave: () => fireEvent.blur(window) },
-            {
-                leaving: 'the page is hidden',
-                leave: () => {
-                    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-                    fireEvent(document, new Event('visibilitychange'));
-                },
-            },
-        ];
-
         it.each(PAGE_LEAVES)('releases the drag, once, when $leaving', ({ leave }) => {
             patchRect(100, 100);
             const onPointerChange = vi.fn(() => true);
@@ -682,7 +682,15 @@ describe('XYPad', () => {
          * A pad whose owner follows the drag, as the panel does. `Turn knob` changes a value from outside the
          * pad, and a refusing owner takes its values back at the release.
          */
-        function LivePad({ refuses = false }: { refuses?: boolean }) {
+        function LivePad({
+            refuses = false,
+            onSample = () => undefined,
+            onRelease = () => undefined,
+        }: {
+            refuses?: boolean;
+            onSample?: (x: number, y: number) => void;
+            onRelease?: () => void;
+        }) {
             const [pair, setPair] = useState({ x: 0.4, y: 0.3 });
             const heldRef = useRef(pair);
             return (
@@ -698,10 +706,12 @@ describe('XYPad', () => {
                                 return true;
                             },
                             onPointerChange: (x, y) => {
+                                onSample(x, y);
                                 setPair({ x, y });
                                 return true;
                             },
                             onGestureEnd: () => {
+                                onRelease();
                                 if (refuses) {
                                     setPair({ x: 0.4, y: 0.3 });
                                 }
@@ -730,7 +740,7 @@ describe('XYPad', () => {
         }
 
         /** Starts a drag to (0.8, 0.9) on a pad at rest. */
-        function drag(pad: { refuses?: boolean } = {}) {
+        function drag(pad: Parameters<typeof LivePad>[0] = {}) {
             patchRect(100, 100);
             const { unmount } = render(<LivePad {...pad} />);
             const watched = watchReadout();
@@ -742,6 +752,55 @@ describe('XYPad', () => {
         function release() {
             fireEvent.pointerUp(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
         }
+
+        /** What the browser may still send a pad whose drag has already ended. */
+        function laterPointerEnds() {
+            fireEvent.pointerUp(padOf(), { clientX: 20, clientY: 50, pointerId: 1 });
+            fireEvent.lostPointerCapture(padOf(), { pointerId: 1 });
+        }
+
+        it.each(PAGE_LEAVES)('says a moved drag’s release once when $leaving', ({ leave }) => {
+            vi.useFakeTimers();
+            const onRelease = vi.fn();
+            const { readout, changes } = drag({ onRelease });
+
+            leave();
+
+            expect(onRelease).toHaveBeenCalledTimes(1);
+            expect(readout.textContent).toBe('Cutoff 80%, Reso 90%');
+            expect(changes()).toHaveLength(1);
+
+            laterPointerEnds();
+            act(() => vi.advanceTimersByTime(999));
+            expect(changes()).toHaveLength(1);
+            act(() => vi.advanceTimersByTime(1));
+            laterPointerEnds();
+
+            expect(onRelease).toHaveBeenCalledTimes(1);
+            expect(changes()).toHaveLength(2);
+            expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 80%, Reso 90%');
+        });
+
+        it.each(PAGE_LEAVES)('stays silent after a drag that moved nothing when $leaving', ({ leave }) => {
+            patchRect(100, 100);
+            const onSample = vi.fn();
+            const onRelease = vi.fn();
+            render(<LivePad onSample={onSample} onRelease={onRelease} />);
+            const { readout, changes } = watchReadout();
+            fireEvent.pointerDown(padOf(), { clientX: 40, clientY: 70, pointerId: 1 });
+            expect(isDragGestureActive()).toBe(true);
+
+            leave();
+            laterPointerEnds();
+
+            // The pad reports any release; its owner has only the held pair, so it writes nothing.
+            expect(onRelease).toHaveBeenCalledTimes(1);
+            expect(onSample.mock.calls).toEqual([[0.4, 0.3]]);
+            expect(changes()).toEqual([]);
+            expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 40%, Reso 30%');
+        });
 
         it('is one sentence, read whole', () => {
             const { readout } = drag();

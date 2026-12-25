@@ -75,6 +75,8 @@ function passing(from: number, to: number): EffectPictureShapes {
         ],
         pulses: [],
         dot: null,
+        // This is the signal as it passes, not what turning the effect on would do, so it is not drawn quietly.
+        quiet: false,
     };
 }
 
@@ -93,7 +95,7 @@ function effectShapes(effect: PicturedEffect, patch: FermenterPatch, on: boolean
         return PASSING[effect];
     }
     const { lines, pulses, dot } = effectPicture(effect, patch).shapes;
-    return { grid: { across: [], up: [] }, lines, pulses, dot };
+    return { grid: { across: [], up: [] }, lines, pulses, dot, quiet: false };
 }
 
 function effectStage(effect: FermenterEffect, patch: FermenterPatch): SignalFlowStage {

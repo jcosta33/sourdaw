@@ -201,7 +201,7 @@ describe('LayerStack', () => {
         });
 
         it.each([
-            [0, 'Centre', 'Centre'],
+            [0, 'C', 'Centre'],
             [-0.25, 'L 25%', 'Left 25%'],
             [0.25, 'R 25%', 'Right 25%'],
             [1, 'R 100%', 'Right 100%'],

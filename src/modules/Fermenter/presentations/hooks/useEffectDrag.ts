@@ -1,17 +1,18 @@
 /**
  * What a drag on an effect's picture sets, always counted from the values held at the press. Distortion: up and
  * down is the drive, its whole range over the plot's height. Compressor: up and down is the threshold, on the
- * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down. EQ: the
- * press takes the nearest band, whose frequency moves across and gain up and down. Every one of them also has a
- * knob, which is the keyboard's way.
+ * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down, near the
+ * height the first repeat is drawn to. EQ: the press takes the nearest band, whose frequency moves across and
+ * gain up and down. Every one of them also has a knob, which is the keyboard's way.
  */
-import { type RefObject } from 'react';
+import { type PointerEvent, type RefObject } from 'react';
 
 import { type FermenterEffectValues } from '../../models/FermenterEffectChain';
 import { FERMENTER_EQ_BANDS, type FermenterEqBand } from '../../models/FermenterEqResponse';
 import {
     COMPRESSOR_RANGE_DB,
     DELAY_SPAN_MS,
+    drawnEffectValues,
     EQ_RANGE_DB,
     eqHandle,
     type PicturedEffect,
@@ -96,7 +97,7 @@ function eqTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): 
 function delayTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): DragTarget {
     const height = plot.bottom - plot.top;
     const across = Math.abs(x - (values.delayTime / DELAY_SPAN_MS) * width);
-    const down = Math.abs(y - (plot.bottom - values.delayMix * height));
+    const down = Math.abs(y - (plot.bottom - drawnEffectValues('delay', values).delayMix * height));
     const takesTime = across <= GRAB_PIXELS || (down > GRAB_PIXELS && across < down);
 
     if (takesTime) {
@@ -152,7 +153,10 @@ export function useEffectDrag({
     readPatchValue,
     headerRef,
 }: EffectDragOptions): PictureDragHandlers {
-    return usePictureDrag((event, bounds): PictureGesture<DraggedValues> | null => {
+    const begin = (
+        event: PointerEvent,
+        bounds: DOMRect
+    ): PictureGesture<DraggedValues, EffectDragOptions['onParam']> | null => {
         const header = headerRef.current;
         const headerFoot = header ? header.offsetTop + header.offsetHeight : 0;
         const target = dragTarget(effect, values, {
@@ -169,14 +173,16 @@ export function useEffectDrag({
             held: valuesOf(target.keys, (key) => values[key]),
             valuesAt: target.valuesAt,
             read: () => valuesOf(target.keys, readPatchValue),
-            send: (next, sent) => {
+            send: (next, sent, write) => {
                 for (const key of target.keys) {
                     const value = next[key];
                     if (value !== undefined && value !== sent[key]) {
-                        onParam(key, value);
+                        write(key, value);
                     }
                 }
             },
         };
-    });
+    };
+
+    return usePictureDrag(begin, onParam);
 }

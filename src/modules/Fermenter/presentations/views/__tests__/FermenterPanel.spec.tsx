@@ -974,6 +974,21 @@ describe('FermenterPanel', () => {
             expectListClosed();
         });
 
+        // Safari ends a composition before the key press that cancelled it, so that press carries only the code.
+        it('stays open on the Escape that cancels a composition in the name field, as Safari reports it', () => {
+            renderPanel();
+            openList();
+            fireEvent.click(screen.getByRole('button', { name: 'Open save preset dialog' }));
+            const field = screen.getByRole('textbox', { name: 'Preset name' });
+            field.focus();
+
+            const unclaimed = fireEvent.keyDown(field, { key: 'Escape', keyCode: 229, isComposing: false });
+
+            expect(unclaimed).toBe(true);
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(field).toHaveFocus();
+        });
+
         it.each(['Filter', 'Oscillator'])('closes when the %s tab is chosen and leaves focus on the tab', (name) => {
             renderPanel();
             openList();

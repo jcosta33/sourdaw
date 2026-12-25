@@ -4,8 +4,12 @@
  * back, save the picture going away, and save a value changed elsewhere since the drag wrote it. The window
  * losing focus or the page being hidden ends it too, keeping the values reached. What a press takes and what a
  * movement means are the picture's own.
+ *
+ * A moved track leaves only the writers of the last render accepted, so those write while the store holds what
+ * the drag last stored. Otherwise those of the press do, which the panel refuses once the device under the drag
+ * is another. A write refused while the track moves ends the drag's writing until release.
  */
-import { type PointerEvent, useLayoutEffect, useRef } from 'react';
+import { type PointerEvent, type RefObject, useLayoutEffect, useRef } from 'react';
 
 import { watchDragEscape } from './watchDragEscape';
 import { watchPageLeave } from './watchPageLeave';
@@ -13,27 +17,34 @@ import { watchPageLeave } from './watchPageLeave';
 /** The values one drag can move, each under its own name. */
 type DragValues = Record<string, number>;
 
-export type PictureGesture<Values extends DragValues> = {
+export type PictureGesture<Values extends DragValues, Write> = {
     held: Values;
     /** The values with the pointer this far from the press, in CSS pixels; `up` counts upwards. */
     valuesAt: (across: number, up: number) => Values;
-    /** Writes what differs between the two. It keeps to the device the drag started on. */
-    send: (next: Values, sent: Values) => void;
+    /** Writes what differs between the two, with the writers it is given. */
+    send: (next: Values, sent: Values, write: Write) => void;
     /** The same values as the store holds them at the moment of asking. */
     read: () => Values;
 };
 
 /** Takes a press, or answers `null` where the press is on nothing that can be dragged. */
-export type BeginPictureGesture<Values extends DragValues> = (
+export type BeginPictureGesture<Values extends DragValues, Write> = (
     event: PointerEvent<HTMLElement>,
     bounds: DOMRect
-) => PictureGesture<Values> | null;
+) => PictureGesture<Values, Write> | null;
 
-type Drag<Values extends DragValues> = {
+type DragWriters<Write> = {
+    /** The writers as they were at the press. */
+    pressWrite: Write;
+    /** The writers of the last render. */
+    latestWrite: RefObject<Write>;
+};
+
+type Drag<Values extends DragValues, Write> = DragWriters<Write> & {
     pointerId: number;
     pointerX: number;
     pointerY: number;
-    gesture: PictureGesture<Values>;
+    gesture: PictureGesture<Values, Write>;
     sent: Values;
     /** What the store held right after the drag last wrote each value: a write can be bounded. */
     stored: Values;
@@ -63,30 +74,43 @@ function replaceWhere<Values extends DragValues>(
     return result;
 }
 
-function send<Values extends DragValues>(drag: Drag<Values>, next: Values): void {
-    const { sent } = drag;
-    drag.gesture.send(next, sent);
+/** Whether every value in `current` is still the one the drag stored. */
+function holds<Values extends DragValues>(current: Values, stored: Values): boolean {
+    for (const key in stored) {
+        if (current[key] !== stored[key]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function send<Values extends DragValues, Write>(drag: Drag<Values, Write>, next: Values): void {
+    const { gesture, sent, pressWrite, latestWrite } = drag;
+    const before = gesture.read();
+    gesture.send(next, sent, holds(before, drag.stored) ? latestWrite.current : pressWrite);
+    const after = gesture.read();
     drag.sent = next;
-    drag.stored = replaceWhere(drag.stored, drag.gesture.read(), (key) => next[key] !== sent[key]);
+    // A refused write stores nothing.
+    drag.stored = replaceWhere(drag.stored, after, (key) => next[key] !== sent[key] && after[key] !== before[key]);
 }
 
 /** The held value where the store still holds what the drag wrote; a value changed elsewhere since is left. */
-function restoredValues<Values extends DragValues>({ gesture, sent, stored }: Drag<Values>): Values {
+function restoredValues<Values extends DragValues, Write>({ gesture, sent, stored }: Drag<Values, Write>): Values {
     const current = gesture.read();
     return replaceWhere(sent, gesture.held, (key) => current[key] === stored[key]);
 }
 
-function follow<Values extends DragValues>(drag: Drag<Values>, event: PointerEvent<HTMLElement>): void {
+function follow<Values extends DragValues, Write>(drag: Drag<Values, Write>, event: PointerEvent<HTMLElement>): void {
     send(drag, drag.gesture.valuesAt(event.clientX - drag.pointerX, drag.pointerY - event.clientY));
 }
 
 /** Captures the pointer on the picture and notes where the drag starts from. */
-function beginDrag<Values extends DragValues>(
+function beginDrag<Values extends DragValues, Write>(
     event: PointerEvent<HTMLElement>,
-    gesture: PictureGesture<Values>,
-    onEscape: () => void,
-    onLeave: () => void
-): Drag<Values> {
+    gesture: PictureGesture<Values, Write>,
+    writers: DragWriters<Write>,
+    { onEscape, onLeave }: { onEscape: () => void; onLeave: () => void }
+): Drag<Values, Write> {
     const target = event.currentTarget;
     const pointerId = event.pointerId;
     target.setPointerCapture(pointerId);
@@ -104,6 +128,7 @@ function beginDrag<Values extends DragValues>(
     };
 
     return {
+        ...writers,
         pointerId,
         pointerX: event.clientX,
         pointerY: event.clientY,
@@ -114,11 +139,19 @@ function beginDrag<Values extends DragValues>(
     };
 }
 
-export function usePictureDrag<Values extends DragValues>(begin: BeginPictureGesture<Values>): PictureDragHandlers {
-    const dragRef = useRef<Drag<Values> | null>(null);
+export function usePictureDrag<Values extends DragValues, Write>(
+    begin: BeginPictureGesture<Values, Write>,
+    write: Write
+): PictureDragHandlers {
+    const dragRef = useRef<Drag<Values, Write> | null>(null);
+    const latestWrite = useRef(write);
+
+    useLayoutEffect(() => {
+        latestWrite.current = write;
+    });
 
     /** Ends the drag, and gives it back to the caller. */
-    function release(): Drag<Values> | null {
+    function release(): Drag<Values, Write> | null {
         const drag = dragRef.current;
         dragRef.current = null;
         drag?.stopWatching();
@@ -157,7 +190,8 @@ export function usePictureDrag<Values extends DragValues>(begin: BeginPictureGes
         event.preventDefault();
 
         // The drag's values are already written, so releasing it keeps them.
-        dragRef.current = beginDrag(event, gesture, cancel, release);
+        const writers = { pressWrite: write, latestWrite };
+        dragRef.current = beginDrag(event, gesture, writers, { onEscape: cancel, onLeave: release });
     }
 
     function onPointerMove(event: PointerEvent<HTMLElement>): void {

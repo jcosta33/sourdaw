@@ -22,12 +22,16 @@ const LEVEL_KNOBS = LAYER_INDEXES.map((index) => namedKnob(`Layer ${index + 1} l
 const PAN_KNOBS = LAYER_INDEXES.map((index) => namedKnob(`Layer ${index + 1} pan`));
 
 /** How far a pan stands from the centre, on the side it stands on. */
-function panText(pan: number, sides: { left: string; right: string }, share: (value: number) => string): string {
+function panText(
+    pan: number,
+    words: { left: string; right: string; centre: string },
+    share: (value: number) => string
+): string {
     const shown = share(Math.abs(pan));
     if (shown === '0%') {
-        return 'Centre';
+        return words.centre;
     }
-    return `${pan < 0 ? sides.left : sides.right} ${shown}`;
+    return `${pan < 0 ? words.left : words.right} ${shown}`;
 }
 
 type ActionButtonProps = {
@@ -147,8 +151,8 @@ const MixGroup = ({ activeLayer, layerLevel, layerPan, onLevelChange, onPanChang
                     rotaryKnob={PAN_KNOBS[activeLayer] ?? Knob}
                     paramId="layerPan"
                     name="Pan"
-                    valueText={panText(layerPan, { left: 'L', right: 'R' }, formatPercent)}
-                    spokenText={panText(layerPan, { left: 'Left', right: 'Right' }, speakPercent)}
+                    valueText={panText(layerPan, { left: 'L', right: 'R', centre: 'C' }, formatPercent)}
+                    spokenText={panText(layerPan, { left: 'Left', right: 'Right', centre: 'Centre' }, speakPercent)}
                     value={layerPan}
                     onChange={onPanChange}
                     min={-1}
