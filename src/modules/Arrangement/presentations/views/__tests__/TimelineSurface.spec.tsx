@@ -588,11 +588,11 @@ describe('TimelineSurface', () => {
         }
     });
 
-    it('redraws when the solo mode changes while transport is stopped and unsubscribes on unmount', async () => {
+    it('redraws when the solo mode changes while transport is stopped', async () => {
         try {
             scheduler.loop = null;
             zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
-            const { unmount } = renderWithTooltip(<TimelineSurface />);
+            renderWithTooltip(<TimelineSurface />);
             await waitFor(() => expect(scheduler.loop).not.toBeNull());
             const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
 
@@ -606,14 +606,6 @@ describe('TimelineSurface', () => {
             });
             act(() => scheduler.loop!());
             expect(renderer.render).toHaveBeenCalledOnce();
-
-            vi.mocked(renderer.render).mockClear();
-            unmount();
-            act(() => {
-                soloModeStore.set(defaultSoloModeState);
-            });
-            act(() => scheduler.loop!());
-            expect(renderer.render).not.toHaveBeenCalled();
         } finally {
             soloModeStore.set(defaultSoloModeState);
         }

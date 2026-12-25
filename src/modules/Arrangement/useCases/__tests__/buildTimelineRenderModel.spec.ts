@@ -1820,7 +1820,7 @@ describe('buildTimelineRenderModel — solo dimming', () => {
             ],
         });
 
-        expect(drawnMuted()['member']).toBe(false);
+        expect(drawnMuted().member).toBe(false);
     });
 
     it('rebuilds the model when only the solo mode changes', () => {
