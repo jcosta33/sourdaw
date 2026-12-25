@@ -135,12 +135,19 @@ describe('SpectrumAnalyzer (Fermenter)', () => {
         expect(screen.queryByText('100 Hz')).not.toBeInTheDocument();
     });
 
-    it('stays empty for an empty piece and for one below the scale', () => {
+    it('stays empty for an empty piece', () => {
         renderSpectrum();
-        const instrument = startInstrument();
 
-        instrument.send(new Float32Array(0));
-        instrument.send(tone(0.00001));
+        startInstrument().send(new Float32Array(0));
+
+        expect(picture('Spectrum, no sound')).toBeInTheDocument();
+        expect(pictures().every((drawn) => drawn.levels === null)).toBe(true);
+    });
+
+    it('stays empty for a piece below the scale', () => {
+        renderSpectrum();
+
+        startInstrument().send(tone(0.00001));
 
         expect(picture('Spectrum, no sound')).toBeInTheDocument();
         expect(pictures().every((drawn) => drawn.levels === null)).toBe(true);
