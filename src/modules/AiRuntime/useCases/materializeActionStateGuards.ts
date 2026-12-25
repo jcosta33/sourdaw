@@ -219,10 +219,11 @@ const materializerByActionType: { readonly [Type in RuntimeActionType]: ActionMa
     saveTrackTemplate: passThrough,
     deleteTrackTemplate: passThrough,
     setProductionBrief: passThrough,
-    createVcaGroup: passThrough,
-    assignToVca: passThrough,
-    removeFromVca: passThrough,
-    setVcaGain: passThrough,
+    setTrackVca: (action, state) =>
+        guardTrackAction(state, action.payload.trackId, (track) => ({
+            type: 'setTrackVca',
+            payload: { ...action.payload, expectedVcaTrackId: track.vcaGroupId ?? null },
+        })),
     addNotes: passThrough,
     addChordEvent: passThrough,
     toggleChordTrack: passThrough,

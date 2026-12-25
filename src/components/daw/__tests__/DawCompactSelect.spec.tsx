@@ -1,8 +1,25 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 
-import { stylesheetRules } from '../../../styles/testing/mainStylesheetRules';
+import { parseStylesheet, type StylesheetRule } from '../../../styles/testing/mainStylesheetRules';
 import { DawCompactSelect } from '../DawCompactSelect';
+
+const chevronUtilityBody = (): string => {
+    const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    return /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
+};
+
+// The stylesheet scanner reads no utility, so the utility's block is rewritten as the two rules it compiles to.
+const chevronRules = (): readonly StylesheetRule[] => {
+    const [base = '', forced = ''] = chevronUtilityBody().split('@media (forced-colors: active) {');
+    return parseStylesheet(
+        `.daw-select-chevron {${base}}
+        @media (forced-colors: active) { .daw-select-chevron {${forced.replace(/\}\s*$/u, '')}} }`
+    );
+};
 
 describe('DawCompactSelect', () => {
     it('should render options', () => {
@@ -15,7 +32,7 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
     });
 
-    it('draws the panel size 28px high with its own chevron, and only that size', () => {
+    it('draws the panel size 28px high with its own chevron and lighter text, the text only on that size', () => {
         render(
             <>
                 <DawCompactSelect size="panel" aria-label="Panel">
@@ -30,18 +47,19 @@ describe('DawCompactSelect', () => {
         expect(screen.getByRole('combobox', { name: 'Panel' })).toHaveClass(
             'daw-select-chevron',
             'h-7',
-            'pl-[9px]',
-            'pr-6',
+            'px-[9px]',
+            'pr-[24px]',
+            '[--select-chevron-inset:10px]',
             'text-xs',
             'font-normal',
             'leading-[1.3]'
         );
-        expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('daw-select-chevron');
         expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('leading-[1.3]');
+        expect(screen.getByRole('combobox', { name: 'Small' })).not.toHaveClass('font-normal');
     });
 
     it('draws the chevron from a theme token, and hands forced colours back to the system arrow', () => {
-        const rules = stylesheetRules().filter((rule) => rule.selector === '.daw-select-chevron');
+        const rules = chevronRules();
         const declared = (conditional: boolean): Map<string, string> =>
             new Map(
                 rules
@@ -52,17 +70,17 @@ describe('DawCompactSelect', () => {
         expect(declared(false).get('appearance')).toBe('none');
         expect(declared(false).get('background-image')).toContain('var(--color-text-tertiary)');
         expect(declared(false).get('background-image')).not.toMatch(/#|rgb|url\(/u);
-        expect(rules.flatMap((rule) => rule.conditional)).toEqual(['@media (forced-colors: active)']);
+        expect(chevronUtilityBody().match(/@[a-z-]+[^{;]*(?=\{)/gu)).toEqual(['@media (forced-colors: active) ']);
         expect(declared(true).get('appearance')).toBe('auto');
         expect(declared(true).get('background-image')).toBe('none');
     });
 
     it('draws the chevron as two halves of one triangle pointing down', () => {
-        const declarations = stylesheetRules()
-            .filter((rule) => rule.selector === '.daw-select-chevron' && rule.conditional.length === 0)
+        const declarations = chevronRules()
+            .filter((rule) => rule.conditional.length === 0)
             .flatMap((rule) => rule.declarations);
         const declared = (name: string): string | undefined =>
-            declarations.find(({ property }) => property === name)?.value.replace(/\s+/gu, ' ');
+            declarations.find(({ property }) => property === name)?.value.replaceAll(/\s+/gu, ' ');
 
         // The left half fills its top right, the right half its top left.
         expect(declared('background-image')).toBe(
@@ -70,8 +88,75 @@ describe('DawCompactSelect', () => {
                 'linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0)'
         );
         // Two 4px halves side by side, once each.
-        expect(declared('background-position')).toBe('right 14px center, right 10px center');
+        expect(declared('background-position')).toBe(
+            'right calc(var(--select-chevron-inset, 10px) + 4px) center, right var(--select-chevron-inset, 10px) center'
+        );
         expect(declared('background-size')).toBe('4px 4px');
         expect(declared('background-repeat')).toBe('no-repeat');
+    });
+
+    it('draws the dialog size 28px high with 9px before its label and the chevron lane after it', () => {
+        render(
+            <DawCompactSelect size="md" aria-label="Shape">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(select).toHaveClass('h-7', 'px-[9px]', 'rounded-sm', 'text-xs');
+        expect(select).not.toHaveClass('h-6');
+        expect(select).toHaveClass('daw-select-chevron', 'pr-[24px]', '[--select-chevron-inset:10px]');
+    });
+
+    it('draws its own chevron in a 24px lane 10px from the edge on the default size', () => {
+        render(
+            <DawCompactSelect aria-label="Shape">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(select).toHaveClass('daw-select-chevron');
+        expect(select).toHaveClass('pr-[24px]');
+        expect(select).toHaveClass('[--select-chevron-inset:10px]');
+    });
+
+    it('draws the micro chevron in an 18px lane 6px from the edge', () => {
+        render(
+            <DawCompactSelect aria-label="Shape" size="micro">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(select).toHaveClass('daw-select-chevron');
+        expect(select).toHaveClass('pr-[18px]');
+        expect(select).toHaveClass('[--select-chevron-inset:6px]');
+        expect(select).not.toHaveClass('pr-[24px]');
+    });
+
+    it('keeps the lane when a caller pads the select, on either size', () => {
+        const { unmount } = render(
+            <DawCompactSelect aria-label="Shape" className="px-4 pr-0">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(select).toHaveClass('px-4');
+        expect(select).toHaveClass('pr-[24px]');
+        expect(select).not.toHaveClass('pr-0');
+        unmount();
+
+        render(
+            <DawCompactSelect aria-label="Shape" size="micro" className="px-0.5 pr-2">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const micro = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(micro).toHaveClass('px-0.5');
+        expect(micro).toHaveClass('pr-[18px]');
+        expect(micro).not.toHaveClass('pr-2');
     });
 });

@@ -150,12 +150,12 @@ describe('Fermenter scene morph drag', () => {
         return { pad, held };
     }
 
-    async function expectPatch(held: ReturnType<typeof projectPatch>): Promise<void> {
-        await waitFor(() => {
-            expect(fermenterPatchesEqual(projectPatch(), held)).toBe(true);
-            expect(fermenterPatchesEqual(getFermenterState(DEVICE).patch, held)).toBe(true);
-        });
-    }
+    /** Whether the saved project and the live panel each hold this patch. */
+    const holdersOf = (patch: ReturnType<typeof projectPatch>) => ({
+        project: fermenterPatchesEqual(projectPatch(), patch),
+        panel: fermenterPatchesEqual(getFermenterState(DEVICE).patch, patch),
+    });
+    const BOTH = { project: true, panel: true };
 
     it('writes nothing when the tab is opened', () => {
         openPad();
@@ -196,7 +196,7 @@ describe('Fermenter scene morph drag', () => {
         fireEvent.pointerUp(pad, { clientX: 0, clientY: 200, pointerId: 1 });
         fireEvent.lostPointerCapture(pad, { pointerId: 1 });
 
-        await expectPatch(reached);
+        await waitFor(() => expect(holdersOf(reached)).toEqual(BOTH));
     });
 
     it('puts the held patch back on Escape', async () => {
@@ -204,7 +204,7 @@ describe('Fermenter scene morph drag', () => {
 
         fireEvent.keyDown(window, { key: 'Escape' });
 
-        await expectPatch(held);
+        await waitFor(() => expect(holdersOf(held)).toEqual(BOTH));
         expect(isDragGestureActive()).toBe(false);
     });
 
@@ -213,7 +213,7 @@ describe('Fermenter scene morph drag', () => {
 
         fireEvent.lostPointerCapture(pad, { pointerId: 1 });
 
-        await expectPatch(held);
+        await waitFor(() => expect(holdersOf(held)).toEqual(BOTH));
     });
 
     it('writes a key’s move to the project, without an undo entry', async () => {

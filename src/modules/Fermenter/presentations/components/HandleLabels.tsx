@@ -26,12 +26,13 @@ export const HandleLabels = ({ handles }: { handles: readonly PictureHandle[] })
 
     const measured = size.width > 0 && size.height > 0;
     const plot = { top: 0, bottom: size.height };
-    const places = measured
-        ? placeHandleLabels(
-              handles.map((handle) => handlePlace(handle, size.width, plot)),
-              size
-          )
-        : [];
+    let places: ReturnType<typeof placeHandleLabels> = [];
+    if (measured) {
+        places = placeHandleLabels(
+            handles.map((handle) => handlePlace(handle, size.width, plot)),
+            size
+        );
+    }
 
     return (
         <div

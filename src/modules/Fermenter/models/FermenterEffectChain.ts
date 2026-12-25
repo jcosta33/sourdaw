@@ -95,6 +95,10 @@ export function fermenterEqBandAtWork(gainDb: number): boolean {
     return Math.abs(gainDb) > ENGINE_EQ_GAIN_THRESHOLD_DB;
 }
 
+function mixEffectState(mix: number): FermenterEffectState {
+    return mix > ENGINE_AMOUNT_THRESHOLD ? { label: percent(mix), on: true } : OFF;
+}
+
 export function fermenterEffectState(effect: FermenterEffect, values: FermenterEffectValues): FermenterEffectState {
     switch (effect) {
         case 'voice':
@@ -110,9 +114,7 @@ export function fermenterEffectState(effect: FermenterEffect, values: FermenterE
         case 'reverb':
         case 'delay':
         case 'chorus':
-        case 'phaser': {
-            const mix = values[MIX_KEYS[effect]];
-            return mix > ENGINE_AMOUNT_THRESHOLD ? { label: percent(mix), on: true } : OFF;
-        }
+        case 'phaser':
+            return mixEffectState(values[MIX_KEYS[effect]]);
     }
 }

@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { contrastRatio, readThemeToken, THEMES } from '#/styles/testing/themeTokens';
 
 import { TransformPad } from '../TransformPad';
@@ -64,7 +65,12 @@ const cornerTexts = (pad: HTMLElement) => NAMES.map((name) => corner(pad, name).
 const spoken = (pad: HTMLElement) => part(pad, '[aria-live="polite"]').textContent;
 
 describe('TransformPad', () => {
-    beforeEach(() => {
+    // The pad writes only into an open project, so each case opens one.
+    beforeEach(async () => {
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
         vi.clearAllMocks();
         bilinearPatchMock.mockReturnValue({ name: 'Morphed', cutoff: 800 });
     });

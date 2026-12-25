@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
@@ -92,11 +93,12 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
             <p>Hear the measured proposal before confirming</p>
             <label>
                 <span>Audition target</span>
-                <select
+                <DawCompactSelect
                     aria-label="Audition target"
                     value={selected?.targetId ?? ''}
                     disabled={view.targets.length === 0}
                     onChange={(event) => selectTarget(event.currentTarget.value)}
+                    className="min-w-0 max-w-full"
                 >
                     {view.targets.length === 0 ? <option value="">No retained audio</option> : null}
                     {view.targets.map((target) => (
@@ -104,7 +106,7 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
                             {target.targetName}
                         </option>
                     ))}
-                </select>
+                </DawCompactSelect>
             </label>
             {selected?.available === true ? (
                 <p>{`Loudness matched at ${selected.matchedLufs.toFixed(1)} LUFS`}</p>

@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { utilityBody } from '#/styles/testing/controlSurfaces';
+
 import { MechanicalSwitch } from '../MechanicalSwitch';
 
 describe('MechanicalSwitch', () => {
@@ -79,10 +81,11 @@ describe('MechanicalSwitch', () => {
 
         expect(track).toHaveClass('forced-colors:after:border', 'forced-colors:after:border-[CanvasText]');
         expect(track.firstElementChild).toHaveClass(
-            '[--cap-line-turn:180deg]',
+            'daw-cap-line-lying',
             'forced-colors:bg-[Canvas]',
             'forced-colors:after:bg-[CanvasText]',
             'forced-colors:after:h-px'
         );
+        expect(utilityBody('daw-cap-line-lying')).toContain('--cap-line-turn: 180deg;');
     });
 });

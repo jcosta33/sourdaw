@@ -5,6 +5,7 @@ import { type ReactElement } from 'react';
 
 import { HardDrive, RefreshCw, X, ShieldAlert } from 'lucide-react';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Button } from '#/components/ui/button';
 
 import { type LibraryRoot } from '../../models/LibraryTypes';
@@ -46,8 +47,10 @@ export const LibraryRootCard = ({
             tabIndex={0}
             aria-pressed={isActive}
             aria-label={`Library folder ${root.name}, ${statusText}`}
-            className={`flex items-center gap-2 px-2 py-1.5 rounded-md border cursor-pointer transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan/60 ${
-                isActive ? 'border-white/10 bg-white/[0.06]' : 'border-transparent hover:bg-white/[0.03]'
+            className={`flex items-center gap-2 px-2 py-1.5 rounded-md border cursor-pointer transition-colors ${FOCUS_ROW_CLASS_NAME} ${
+                isActive
+                    ? 'border-transparent bg-choice-fill daw-forced-on'
+                    : 'border-transparent hover:bg-choice-fill-hover'
             }`}
             onClick={onSelect}
             onKeyDown={(e) => {
@@ -59,7 +62,9 @@ export const LibraryRootCard = ({
         >
             <HardDrive className={`size-3.5 shrink-0 ${statusIconClass}`} aria-hidden="true" />
             <div className="flex-1 min-w-0">
-                <div className="text-[10px] font-medium text-foreground truncate">{root.name}</div>
+                <div className={`text-[10px] font-medium truncate ${isActive ? 'text-choice' : 'text-foreground'}`}>
+                    {root.name}
+                </div>
                 <div className="text-[8px] text-muted-foreground/50">{statusText}</div>
             </div>
 

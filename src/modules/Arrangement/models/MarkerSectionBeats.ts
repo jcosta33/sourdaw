@@ -2,9 +2,45 @@ import { type ArrangementSection } from './Marker';
 
 export type SectionBeats = { sectionId: string; startBeat: number; endBeat: number; index: number };
 
+export type SectionReorderResolution = {
+    index: number;
+    targetIndex: number;
+    current: ArrangementSection;
+    neighbor: ArrangementSection;
+};
+
 type SectionSpan = { startBeat: number; endBeat: number };
 
 const MIN_SECTION_DURATION = 4;
+
+export function resolveSectionReorderPair(
+    sections: readonly ArrangementSection[],
+    sectionId: string,
+    direction: 'left' | 'right'
+): SectionReorderResolution | null {
+    const ordered = sections
+        .map((section, index) => ({ section, index }))
+        .sort((a, b) => a.section.startBeat - b.section.startBeat || a.index - b.index);
+
+    const orderedIndex = ordered.findIndex((entry) => entry.section.id === sectionId);
+    if (orderedIndex < 0) {
+        return null;
+    }
+
+    const orderedTargetIndex = direction === 'left' ? orderedIndex - 1 : orderedIndex + 1;
+    const currentEntry = ordered[orderedIndex];
+    const neighborEntry = ordered[orderedTargetIndex];
+    if (!currentEntry || !neighborEntry) {
+        return null;
+    }
+
+    return {
+        index: currentEntry.index,
+        targetIndex: neighborEntry.index,
+        current: currentEntry.section,
+        neighbor: neighborEntry.section,
+    };
+}
 
 export function clampMarkerBeat(beat: number): number {
     return Math.max(0, beat);

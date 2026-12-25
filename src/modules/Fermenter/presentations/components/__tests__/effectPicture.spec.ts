@@ -14,7 +14,9 @@ describe('the effect pictures', () => {
     it.each(['voice', 'distortion', 'compressor'] as const)(
         'draws the untouched signal for %s while the engine skips it',
         (effect) => {
-            const [reference, curve] = shapes(effect, { distDrive: 8, compRatio: 20 }).lines;
+            // The engine also skips a mix this small, though its law alone would still bend the line.
+            const skipped = { distDrive: 8, distMix: 0.001, compRatio: 20, compMix: 0.001 };
+            const [reference, curve] = shapes(effect, skipped).lines;
             const [from, to] = reference!.points;
 
             for (const point of curve!.points) {
@@ -79,7 +81,7 @@ describe('the effect pictures', () => {
 
         expect(off.name).toMatch(/^EQ curve, off, low 100 Hz /u);
         expect(off.words).toEqual([{ text: 'Off', accent: false }]);
-        expect(on.name).toContain('mid 2.5 kHz -3.0 dB Q 1.4,');
+        expect(on.name).toContain('mid 2.5 kHz −3.0 dB Q 1.4,');
         expect(on.words).toEqual([]);
     });
 

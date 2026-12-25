@@ -1,4 +1,4 @@
-import { FERMENTER_PARAMS, type FermenterParamDef } from '../../models/FermenterPatch';
+import { FERMENTER_PARAMS, type FermenterParamDef } from '../../models/FermenterParams';
 
 /** The parameter's one definition: its travel, its scale and where it returns to on a reset. */
 export function fermenterParamDef(paramId: string): FermenterParamDef {

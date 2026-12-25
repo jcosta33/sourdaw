@@ -25,7 +25,7 @@ export const ProjectTab = (): ReactElement => {
         <Stack gap={4} className="p-3">
             <div>
                 <SectionHeader title="Project Meta" />
-                <Stack gap={1} className="mt-2 px-1">
+                <Stack gap={1} className="px-1">
                     <Row align="stretch" justify="between" className="text-[11px]">
                         <span className="text-muted-foreground">Name</span>
                         <span className="font-medium">{project.name}</span>
@@ -39,7 +39,7 @@ export const ProjectTab = (): ReactElement => {
 
             <div>
                 <SectionHeader title="Tuning & Scale" />
-                <Stack gap={3} className="mt-2">
+                <Stack gap={3}>
                     <ChoiceCard className="flex flex-col gap-2 p-2.5">
                         <Row justify="between">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-accent-orange)]">

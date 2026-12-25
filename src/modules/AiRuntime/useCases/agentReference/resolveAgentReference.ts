@@ -20,6 +20,7 @@ import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
 import { type AgentReferenceCapability } from './isAgentReferenceCapabilityCandidate';
 import { levenshteinDistance } from './levenshteinDistance';
 import { listAgentReferenceCandidateNames } from './listAgentReferenceCandidateNames';
+import { narrowAmbiguousTracksByKindNoun } from './narrowAmbiguousTracksByKindNoun';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
 import { resolveTrackOwnerReference } from './resolveTrackOwnerReference';
 
@@ -540,7 +541,16 @@ export function resolveAgentReference(input: ResolveAgentReferenceInput): Resolv
             candidates = candidates.filter((candidate) => candidate.id === selectedReferenceId);
         }
     }
-    const evidenceById = readNameEvidence(input.prompt, input.capability, candidates, input.naming ?? 'exact');
+    const forms = input.naming ?? 'exact';
+    const evidenceById = readNameEvidence(input.prompt, input.capability, candidates, forms);
+    narrowAmbiguousTracksByKindNoun({
+        prompt: input.prompt,
+        capability: input.capability,
+        context: input.context,
+        candidates,
+        evidenceById,
+        forms,
+    });
     if (selectedReferenceId !== null && selectedReferenceId !== undefined) {
         const selected = candidates.find((candidate) => candidate.id === selectedReferenceId);
         if (selected && !evidenceById.has(selected.id)) {

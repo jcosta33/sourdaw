@@ -142,34 +142,28 @@ describe('ModulationSection, controls without effect', () => {
     const RATE = 'Rate has no effect while Pitch is at 0%.';
     const SPEED = 'Speed has no effect while Amount is at 0%.';
 
-    it.each([
-        [0, RATE],
-        [0.001, RATE],
-        [-0.001, RATE],
-        [0.002, null],
-        [-0.002, null],
-    ])('explains Rate with Pitch at %s', (seqToPitch, reason) => {
+    it.each([0, 0.001, -0.001])('explains Rate with Pitch at %s', (seqToPitch) => {
         renderSection({ seqToPitch });
 
-        if (reason === null) {
-            expect(knob('Step sequencer rate')).not.toHaveAttribute('aria-describedby');
-        } else {
-            expect(knob('Step sequencer rate')).toHaveAccessibleDescription(reason);
-        }
+        expect(knob('Step sequencer rate')).toHaveAccessibleDescription(RATE);
     });
 
-    it.each([
-        [0, SPEED],
-        [0.001, SPEED],
-        [0.002, null],
-    ])('explains Speed with Amount at %s', (chaosAmount, reason) => {
+    it.each([0.002, -0.002])('says nothing about Rate with Pitch at %s', (seqToPitch) => {
+        renderSection({ seqToPitch });
+
+        expect(knob('Step sequencer rate')).not.toHaveAttribute('aria-describedby');
+    });
+
+    it.each([0, 0.001])('explains Speed with Amount at %s', (chaosAmount) => {
         renderSection({ chaosAmount });
 
-        if (reason === null) {
-            expect(knob('Chaos speed')).not.toHaveAttribute('aria-describedby');
-        } else {
-            expect(knob('Chaos speed')).toHaveAccessibleDescription(reason);
-        }
+        expect(knob('Chaos speed')).toHaveAccessibleDescription(SPEED);
+    });
+
+    it('says nothing about Speed with Amount at 0.002', () => {
+        renderSection({ chaosAmount: 0.002 });
+
+        expect(knob('Chaos speed')).not.toHaveAttribute('aria-describedby');
     });
 
     it('keeps a knob without effect adjustable', () => {

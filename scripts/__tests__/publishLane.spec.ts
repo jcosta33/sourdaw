@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import {
     chmodSync,
@@ -6164,6 +6164,55 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
             const wRef = fixtureGit(primary, ['rev-parse', 'refs/remotes/origin/main']);
             expect(wRef).not.toBe(baseSha);
             expect(readFileSync(join(primary, '.git', 'FETCH_HEAD'), 'utf8')).toContain(baseSha);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
+    it('fetches baseSha via fetchPublishBaseSha without auto-following an annotated tag into the shared object store', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-publish-base-no-tags-'));
+        const primary = join(fixtureRoot, 'primary');
+        const writer = join(fixtureRoot, 'writer');
+        const remote = join(fixtureRoot, 'remote.git');
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+
+        try {
+            execFileSync(systemGit, ['init', '--bare', remote], {
+                cwd: fixtureRoot,
+                env: fixtureGitEnv(),
+                encoding: 'utf8',
+            });
+            fixtureGit(fixtureRoot, ['clone', remote, writer]);
+            fixtureGit(writer, ['config', 'user.name', 'Fixture']);
+            fixtureGit(writer, ['config', 'user.email', 'fixture@example.com']);
+            fixtureGit(writer, ['checkout', '-b', 'main']);
+            writeFileSync(join(writer, 'base.txt'), 'base\n');
+            fixtureGit(writer, ['add', 'base.txt']);
+            fixtureGit(writer, ['commit', '--no-gpg-sign', '-m', 'chore: base']);
+            fixtureGit(writer, ['push', '-u', 'origin', 'main']);
+            fixtureGit(fixtureRoot, ['clone', remote, primary]);
+
+            writeFileSync(join(writer, 'm2.txt'), 'm2\n');
+            fixtureGit(writer, ['add', 'm2.txt']);
+            fixtureGit(writer, ['commit', '--no-gpg-sign', '-m', 'chore: m2']);
+            const m2 = fixtureGit(writer, ['rev-parse', 'HEAD']);
+            fixtureGit(writer, ['tag', '-a', 'v-m2', '-m', 'annotated m2']);
+            const tagSha = fixtureGit(writer, ['rev-parse', 'refs/tags/v-m2']);
+            fixtureGit(writer, ['push', 'origin', 'main', 'refs/tags/v-m2']);
+
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', m2], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', tagSha], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+
+            const hook = fetchHookGit(fixtureRoot, remote);
+            expect(fetchPublishBaseSha(hook.wrapper, primary, fixtureGitEnv())).toBe(m2);
+            expect(fixtureGit(primary, ['for-each-ref', 'refs/tags'])).toBe('');
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', tagSha], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
         } finally {
             rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
         }

@@ -10,15 +10,17 @@ vi.mock('#/components/daw/DawCompactSelect', () => ({
         onChange,
         children,
         size,
+        className,
         'aria-label': ariaLabel,
     }: {
         value: string | number;
         onChange: (e: { target: { value: string } }) => void;
         children: React.ReactNode;
         size: string;
+        className?: string;
         'aria-label'?: string;
     }) => (
-        <select value={value} onChange={onChange} data-size={size} aria-label={ariaLabel}>
+        <select value={value} onChange={onChange} data-size={size} className={className} aria-label={ariaLabel}>
             {children}
         </select>
     ),
@@ -197,6 +199,11 @@ describe('PianoRollToolbar', () => {
         render(<PianoRollToolbar {...defaultProps} />);
         expect(screen.getByLabelText('Scale root note')).toBeInTheDocument();
         expect(screen.getByLabelText('Scale type')).toBeInTheDocument();
+    });
+
+    it('gives the scale type select the classes that let its text truncate', () => {
+        render(<PianoRollToolbar {...defaultProps} />);
+        expect(screen.getByLabelText('Scale type')).toHaveClass('min-w-0', 'max-w-full', 'truncate');
     });
 
     it('shows scale names as words while keeping the identifiers as option values', () => {

@@ -16,9 +16,11 @@ async function committedMacros(page: import('@playwright/test').Page): Promise<n
         const device = root?.tracks.tracks
             .flatMap((track) => [...track.devices])
             .find((candidate) => candidate.type === 'fermenter');
-        const saved: { macros?: number[] } | undefined =
-            device && JSON.parse(JSON.stringify(device)).deviceState?.data?.patch;
-        return saved?.macros?.slice(0, 2) ?? null;
+        const patch = device?.deviceState?.data.patch;
+        if (patch && typeof patch === 'object' && 'macros' in patch && Array.isArray(patch.macros)) {
+            return patch.macros.slice(0, 2).map(Number);
+        }
+        return null;
     }, ENTRY);
 }
 
