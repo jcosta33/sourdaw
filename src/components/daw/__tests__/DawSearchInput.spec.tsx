@@ -1,3 +1,5 @@
+import { createRef, useState } from 'react';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -53,6 +55,78 @@ describe('DawSearchInput', () => {
         expect(onChange).toHaveBeenCalledTimes(1);
         expect(onChange).toHaveBeenCalledWith('');
         expect(onClear).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns focus to the input when clicking clear removes the button', () => {
+        const ControlledSearch = () => {
+            const [value, setValue] = useState('ferment');
+            return <DawSearchInput value={value} onChange={setValue} aria-label="Search" />;
+        };
+
+        render(<ControlledSearch />);
+
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        const clearButton = screen.getByRole('button', { name: 'Clear search' });
+        clearButton.focus();
+        expect(clearButton).toHaveFocus();
+
+        fireEvent.click(clearButton);
+
+        expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
+        expect(input).toHaveFocus();
+    });
+
+    it('forwards an object ref to the input and still focuses it when clicking clear', () => {
+        const inputRef = createRef<HTMLInputElement>();
+
+        render(<DawSearchInput ref={inputRef} value="ferment" onChange={vi.fn()} aria-label="Search" />);
+
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        expect(inputRef.current).toBe(input);
+
+        const clearButton = screen.getByRole('button', { name: 'Clear search' });
+        clearButton.focus();
+        fireEvent.click(clearButton);
+
+        expect(input).toHaveFocus();
+    });
+
+    it('forwards a callback ref to the input and still focuses it when clicking clear', () => {
+        const callbackRef = vi.fn();
+
+        render(<DawSearchInput ref={callbackRef} value="ferment" onChange={vi.fn()} aria-label="Search" />);
+
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        expect(callbackRef).toHaveBeenCalledWith(input);
+
+        const clearButton = screen.getByRole('button', { name: 'Clear search' });
+        clearButton.focus();
+        fireEvent.click(clearButton);
+
+        expect(input).toHaveFocus();
+    });
+
+    it('does not call input.focus when Escape clears a non-empty value', () => {
+        const onChange = vi.fn();
+        const onClear = vi.fn();
+
+        render(<DawSearchInput value="starter" onChange={onChange} onClear={onClear} aria-label="Search" />);
+
+        const input = screen.getByRole('searchbox', { name: 'Search' });
+        const focusSpy = vi.spyOn(input, 'focus');
+
+        fireEvent.keyDown(input, { key: 'Escape' });
+
+        expect(onChange).toHaveBeenCalledWith('');
+        expect(onClear).toHaveBeenCalledTimes(1);
+        expect(focusSpy).not.toHaveBeenCalled();
+    });
+
+    it('enlarges the clear button hit area to at least 24x24 without expanding layout', () => {
+        render(<DawSearchInput value="ferment" onChange={vi.fn()} aria-label="Search" />);
+
+        const clearButton = screen.getByRole('button', { name: 'Clear search' });
+        expect(clearButton).toHaveClass('relative', 'after:absolute', 'after:-inset-1', "after:content-['']");
     });
 
     it('pressing Escape when focused and non-empty calls onChange("") and onClear', () => {
