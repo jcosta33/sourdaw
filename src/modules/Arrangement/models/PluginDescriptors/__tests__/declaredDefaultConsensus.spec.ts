@@ -1214,7 +1214,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Fermenter/presentations/components/UnisonSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Gluten/presentations/views/GlutenCurveColumn.tsx', declared: 4, readable: 2 },
-    { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 22, readable: 20 },
+    { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 21, readable: 19 },
     { file: 'src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/MorphPanel.tsx', readable: 0 },
     { file: 'src/modules/GrandBoule/presentations/components/PerNoteEditor.tsx', readable: 0 },
