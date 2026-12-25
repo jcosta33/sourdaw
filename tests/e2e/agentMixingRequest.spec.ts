@@ -506,13 +506,14 @@ async function installOutputProbe(page: Page, confirmationId: string) {
         }
         const proof = raw.proofs.at(-1);
         const target = proof?.preview.targets.find((entry) => entry.targetKind === 'track');
-        const baseline = rendering.getAgentMeasurementArtifact(
-            target?.audition?.baseline.artifact.contentAddress ?? ''
-        );
-        const proposal = rendering.getAgentMeasurementArtifact(target?.audition?.preview.artifact.contentAddress ?? '');
-        if (baseline === null || proposal === null) {
+        const retained = rendering.getAgentAuditionPair({
+            baselineAddress: target?.audition?.baseline.artifact.contentAddress ?? '',
+            previewAddress: target?.audition?.preview.artifact.contentAddress ?? '',
+        });
+        if (retained === null) {
             throw new Error('The current exact retained pair is unavailable.');
         }
+        const { baseline, preview: proposal } = retained;
         const baselineLufs = target?.audition?.baselineIntegratedLoudness;
         const proposedLufs = target?.audition?.previewIntegratedLoudness;
         if (

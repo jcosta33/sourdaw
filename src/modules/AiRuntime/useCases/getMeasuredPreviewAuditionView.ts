@@ -27,6 +27,7 @@ export function getMeasuredPreviewAuditionView(input: {
             baselineLufs: resolved.baseline.lufs,
             proposalLufs: resolved.preview.lufs,
             matchedLufs: resolved.matchLufs,
+            excerptSeconds: resolved.excerptSeconds,
         };
     });
     const state = measuredPreviewAuditionStore.value;

@@ -701,7 +701,7 @@ describe('analysis.measure', () => {
         });
     });
 
-    it('retains one artifact for the same audio measured twice', async () => {
+    it('cites one content address for the same audio measured twice and keeps none of it', async () => {
         const buffer = fourClicksBuffer();
         engine.renderOffline.mockResolvedValue(buffer);
 
@@ -711,6 +711,7 @@ describe('analysis.measure', () => {
         const contentAddress = await getAudioBufferContentAddress(buffer);
         expect(first.receipt.data).toMatchObject({ targets: [{ artifact: { contentAddress } }] });
         expect(second.receipt.data).toMatchObject({ targets: [{ artifact: { contentAddress } }] });
-        expect(getAgentMeasurementArtifacts().map((artifact) => artifact.contentAddress)).toEqual([contentAddress]);
+        // Nothing plays a project measurement's audio, so none of it may displace a card's comparison.
+        expect(getAgentMeasurementArtifacts()).toEqual([]);
     });
 });

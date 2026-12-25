@@ -18,7 +18,7 @@ import { endExportCancellationScope } from '#/modules/AudioEngine/useCases';
 import {
     clearAgentMeasurementArtifacts,
     getAgentMeasurementArtifacts,
-    retainAgentMeasurementRenders,
+    retainAgentAuditionPair,
 } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -920,35 +920,45 @@ function retainedAddresses(): string[] {
         .toSorted();
 }
 
-function tinyBuffer(): AudioBuffer {
+/** The store's byte limit, so `FULL_STORE_SHARES` seeded renders fill it. */
+const FULL_STORE_BYTES = 256 * 1024 * 1024;
+const FULL_STORE_SHARES = 16;
+
+/** A kept render of one sixteenth of the store's limit; only its size is ever read. */
+function shareOfStoreBuffer(): AudioBuffer {
+    const length = FULL_STORE_BYTES / FULL_STORE_SHARES / Float32Array.BYTES_PER_ELEMENT;
     return {
         sampleRate: SAMPLE_RATE,
-        length: 4,
+        length,
         numberOfChannels: 1,
-        duration: 4 / SAMPLE_RATE,
-        getChannelData: () => new Float32Array(4),
+        duration: length / SAMPLE_RATE,
     } as unknown as AudioBuffer;
 }
 
-/** Fills the store with `count` renders of earlier measurements, as many as it holds when `count` is 16. */
+/** Fills `count` sixteenths of the store with renders earlier previews kept. */
 function seedArtifacts(count: number): string[] {
     const addresses = Array.from(
         { length: count },
         (_unused, index) => `seed-render-${String(index).padStart(2, '0')}`
     );
-    retainAgentMeasurementRenders({
-        renders: addresses.map((contentAddress) => ({ contentAddress, buffer: tinyBuffer() })),
-        sourceRevision: 'seed-revision',
-    });
+    for (const contentAddress of addresses) {
+        const render = { contentAddress, buffer: shareOfStoreBuffer() };
+        retainAgentAuditionPair({
+            candidates: [{ baseline: render, preview: render }],
+            sourceRevision: 'seed-revision',
+            pairsSharing: FULL_STORE_SHARES,
+            readLoudness: () => null,
+        });
+    }
     return addresses;
 }
 
 describe('a measurement that does not report leaves the shared state as it found it', () => {
-    // Red when renders are retained before they are reported, or a stop discards what an earlier receipt cites.
+    // Red when renders are retained before they are reported, or a stop discards what an earlier preview kept.
     it.each(['project', 'preview'] as const)(
-        'keeps the renders an earlier %s receipt cites when the same measurement is cancelled in its first reduction',
+        'keeps the pairs an earlier preview kept when a %s measurement is cancelled in its first reduction',
         async (subject) => {
-            const first = await measure(subject, DRUMS_AND_BASS, SHORT_RANGE, { callId: 'measure-1' });
+            const first = await measure('preview', DRUMS_AND_BASS, SHORT_RANGE, { callId: 'measure-1' });
             const cited = retainedAddresses();
             const controller = new AbortController();
             await abortInFirstReduction(controller);
@@ -967,9 +977,9 @@ describe('a measurement that does not report leaves the shared state as it found
 
     // Red when a stopped measurement on a full store evicts older renders it never reports.
     it.each(['project', 'preview'] as const)(
-        'leaves all 16 retained renders when a 2-target %s measurement is cancelled on a full store',
+        'leaves every retained render when a 2-target %s measurement is cancelled on a full store',
         async (subject) => {
-            const seeded = seedArtifacts(16);
+            const seeded = seedArtifacts(FULL_STORE_SHARES);
             const controller = new AbortController();
             await abortInFirstReduction(controller);
 
@@ -999,9 +1009,10 @@ describe('a measurement that does not report leaves the shared state as it found
         }
     );
 
-    // Red when a measurement that reports stops retaining its renders against the revision it measured.
+    // Red when a preview that reports stops keeping the pair a card plays, or a project measurement starts keeping
+    // audio nothing plays.
     it.each(['project', 'preview'] as const)(
-        'retains the renders a reporting %s measurement cites, against the revision it measured',
+        'keeps of a reporting %s measurement only what can be played, against the revision it measured',
         async (subject) => {
             const revision = captureProjectRevision();
 
@@ -1013,9 +1024,10 @@ describe('a measurement that does not report leaves the shared state as it found
             ).toSorted();
             expect(read.receipt.error).toBeNull();
             expect(cited).toHaveLength(subject === 'preview' ? 2 : 1);
-            expect(retainedAddresses()).toEqual(cited);
+            const kept = subject === 'preview' ? cited : [];
+            expect(retainedAddresses()).toEqual(kept);
             expect(getAgentMeasurementArtifacts().map((artifact) => artifact.sourceRevision)).toEqual(
-                cited.map(() => revision)
+                kept.map(() => revision)
             );
         }
     );
@@ -1052,8 +1064,6 @@ describe('a measurement that does not report leaves the shared state as it found
 
 /** Frames of a mono render that alone exceed the retention byte limit (280 MB against 256 MB). */
 const OVERSIZED_FRAMES = 70_000_000;
-/** Frames of a mono render that fit alone (160 MB) but not as a pair. */
-const PAIR_FRAMES = 40_000_000;
 
 type TaggedBuffer = AudioBuffer & { address: string };
 
@@ -1098,29 +1108,10 @@ function citedAddresses(read: AnalysisMeasureRead): string[] {
     );
 }
 
-describe('every render a successful receipt cites is kept or named', () => {
-    // Red when a retention line is the one the warning cap cuts, or retention stops naming an oversized render.
-    it('names an oversized render beside the warnings the renderers already filled the cap with', async () => {
-        renderClaimedBuffers(
-            [
-                claimedBuffer('oversized-baseline', OVERSIZED_FRAMES),
-                claimedBuffer('baseline-bass', 1_000),
-                claimedBuffer('preview-drums', 1_000),
-                claimedBuffer('preview-bass', 1_000),
-            ],
-            2
-        );
-
-        const read = await measure('preview', DRUMS_AND_BASS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(read.receipt.warnings).toHaveLength(8);
-        expect(read.receipt.warnings.some((warning) => warning.includes('oversized-baseline'))).toBe(true);
-        expect(retainedAddresses()).not.toContain('oversized-baseline');
-    });
-
-    // Red when the project path puts its retention lines after the renderer warnings the cap cuts from.
-    it('names an oversized render of a four-target project measurement whose renderers filled the cap', async () => {
+describe('a project measurement reports every render and keeps none', () => {
+    // Red when a render too large to keep fails the measurement, adds a line beside the renderer
+    // warnings, or a project measurement starts retaining audio again.
+    it('reports a four-target measurement with an oversized render under the renderer warnings alone', async () => {
         trackStore.set({
             tracks: [
                 createTrack({ id: 'master', name: 'Master', kind: 'master' }),
@@ -1142,46 +1133,10 @@ describe('every render a successful receipt cites is kept or named', () => {
         const read = await measure('project', { kind: 'tracks', ids: ['drums', 'bass', 'keys', 'pad'] }, SHORT_RANGE);
 
         expect(read.receipt.error).toBeNull();
+        expect(citedAddresses(read)).toEqual(['oversized-drums', 'bass', 'keys', 'pad']);
         expect(read.receipt.warnings).toHaveLength(8);
-        expect(read.receipt.warnings.some((warning) => warning.includes('oversized-drums'))).toBe(true);
-    });
-
-    // Red when one render cited twice is named twice, spending a warning slot on a repeat.
-    it('names a render cited by both documents of a preview once', async () => {
-        const shared = claimedBuffer('shared-oversized', OVERSIZED_FRAMES);
-        renderClaimedBuffers([shared, shared], 0);
-
-        const read = await measure('preview', DRUMS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(citedAddresses(read)).toEqual(['shared-oversized', 'shared-oversized']);
-        expect(read.receipt.warnings).toEqual([expect.stringContaining('shared-oversized')]);
-    });
-
-    // Red when retention stops naming a render too large to keep, which no row observed before.
-    it('names a plain oversized render and does not retain it', async () => {
-        renderClaimedBuffers([claimedBuffer('oversized-render', OVERSIZED_FRAMES)], 0);
-
-        const read = await measure('project', DRUMS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(read.receipt.warnings).toEqual([expect.stringContaining('oversized-render')]);
+        expect(read.receipt.warnings.every((warning) => warning.includes('renderer warning'))).toBe(true);
         expect(retainedAddresses()).toEqual([]);
-    });
-
-    // Red when a batch over the byte limit evicts its own earlier render without naming it.
-    it('names the earlier render of a pair that together exceeds the byte limit', async () => {
-        renderClaimedBuffers(
-            [claimedBuffer('pair-baseline', PAIR_FRAMES), claimedBuffer('pair-preview', PAIR_FRAMES)],
-            0
-        );
-
-        const read = await measure('preview', DRUMS, SHORT_RANGE);
-
-        expect(read.receipt.error).toBeNull();
-        expect(citedAddresses(read).toSorted()).toEqual(['pair-baseline', 'pair-preview']);
-        expect(retainedAddresses()).toEqual(['pair-preview']);
-        expect(read.receipt.warnings).toEqual([expect.stringContaining('pair-baseline')]);
     });
 });
 

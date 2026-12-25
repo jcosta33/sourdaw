@@ -9714,11 +9714,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioRendering/useCases/retainAgentMeasurementArtifacts.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/AudioRendering/workers/oggCodecWorker.ts": {
         "eslint/complexity": {
             "count": 1

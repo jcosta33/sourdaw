@@ -73,6 +73,21 @@ function useAuditionControls(input: AuditionProps) {
     };
 }
 
+/** What the selected comparison is matched at and, for an excerpt, how much of the part it plays. */
+function ComparisonNotes({ target }: { target: ReturnType<typeof useAuditionControls>['selected'] }) {
+    if (target?.available !== true) {
+        return null;
+    }
+    return (
+        <>
+            <p>{`Loudness matched at ${target.matchedLufs.toFixed(1)} LUFS`}</p>
+            {target.excerptSeconds === null ? null : (
+                <p>{`Plays the loudest ${String(Math.round(target.excerptSeconds))} seconds of the measured part`}</p>
+            )}
+        </>
+    );
+}
+
 /** The shared approval's only audible comparison; Confirm remains with its existing owner. */
 export function MeasuredPreviewAudition(input: AuditionProps) {
     const { view, selected, notice, available, stop, play, selectTarget } = useAuditionControls(input);
@@ -106,9 +121,7 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
                     ))}
                 </select>
             </label>
-            {selected?.available === true ? (
-                <p>{`Loudness matched at ${selected.matchedLufs.toFixed(1)} LUFS`}</p>
-            ) : null}
+            <ComparisonNotes target={selected} />
             <div className="flex gap-1">
                 <Button
                     type="button"

@@ -323,6 +323,12 @@ function readEachPrefixTimelineOnce(
     };
 }
 
+/** How many targets this preview keeps a whole-batch pair for, which share the artifact store's bytes. */
+function countAuditionPairs(units: ReturnType<typeof planMetricMeasurementUnits>, batchContentHash: string): number {
+    const measured = units.filter((unit) => unit.reads.some((read) => read.prefix === batchContentHash));
+    return Math.max(1, measured.length);
+}
+
 /**
  * Renders the requests one target at a time (`planMetricMeasurementUnits`), each target's live render
  * shared by every prefix and range it is read at, then reports each request as the one
@@ -336,7 +342,8 @@ async function measurePreviewRequests(
     requests: PreviewRequest[],
     priorBytes: number,
     signal: AbortSignal,
-    onProgress: ((progress: MeasurementUnitProgress) => void) | undefined
+    onProgress: ((progress: MeasurementUnitProgress) => void) | undefined,
+    batchContentHash: string
 ) {
     const outcomes: RequestOutcome[] = requests.map(() => ({ failure: null, reads: new Map() }));
     const envelopes = new Map(requests.map((request) => [request.hash, request.envelope]));
@@ -352,6 +359,7 @@ async function measurePreviewRequests(
         subject: 'preview',
         readPrefixTimeline: readEachPrefixTimelineOnce(envelopes, envelope.baseRevision, preview),
     });
+    const audition = { batchContentHash, pairsSharing: countAuditionPairs(units, batchContentHash) };
     const measuredRequests = new Set<number>();
     for (const unit of units) {
         if (signal.aborted || !projectRevisionMatchesLiveIgnoringSaveWrites(envelope.baseRevision)) {
@@ -366,6 +374,7 @@ async function measurePreviewRequests(
             admit: agentWorkBudget.admitMeasurement(input.runId),
             preview,
             onProgress,
+            audition,
         });
         for (const read of unit.reads) {
             measuredRequests.add(read.requestIndex);
@@ -497,7 +506,8 @@ export async function prepareMetricGoalPreview(
             requests,
             priorBytes,
             controller.signal,
-            readStepProgress(input.onProgress, binding)
+            readStepProgress(input.onProgress, binding),
+            binding.contentHash
         );
         if (previewInvalidated(input, run, snapshot, controller.signal, parsed.envelope.baseRevision)) {
             terminalState = 'cancelled';

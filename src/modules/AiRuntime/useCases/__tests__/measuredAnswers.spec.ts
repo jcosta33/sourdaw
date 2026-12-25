@@ -24,7 +24,7 @@ registerDeviceEnginePorts();
 vi.mock('#/modules/AudioRendering/useCases', async (original) => ({
     ...(await original<typeof import('#/modules/AudioRendering/useCases')>()),
     renderAgentMeasurementScope: vi.fn(),
-    retainAgentMeasurementRenders: vi.fn(() => []),
+    retainAgentAuditionPair: vi.fn(),
 }));
 
 const terminalToolNames = new Set(['answer.respond', 'command.batch.decline', 'command.batch.propose']);

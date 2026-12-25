@@ -1,4 +1,4 @@
-import { renderAgentPreviewMeasurementWindows, retainAgentMeasurementRenders } from '#/modules/AudioRendering/useCases';
+import { renderAgentPreviewMeasurementWindows, retainAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import { previewVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 
 import { ANALYSIS_MEASURE_MAX_WARNING_LENGTH, ANALYSIS_MEASURE_MAX_WARNINGS } from '../models/AnalysisMeasureLimits';
@@ -11,12 +11,14 @@ import {
 import { type ProjectContextSection } from '../models/ProjectContext';
 import { type RetainedCommand } from '../models/RetainedCompilation';
 import { readAgentResourceLimits } from '../stores/agentResourceLimitsStore';
+import { hasAuditionLoudness } from '../validators/auditionProofValues';
 
 import { artifactOf } from './artifactOf';
 import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewPrefix, type CompiledPrefix } from './compilePreviewPrefix';
 import { countMeasurementUnitWork } from './countMeasurementUnitWork';
 import { type ExecutePreviewMeasurementInput } from './executePreviewMeasurement';
+import { measureAuditionLoudness } from './measureAuditionLoudness';
 import { measurePreviewTarget, type RenderedPreviewTarget } from './measurePreviewTarget';
 import { type MeasurementUnitProgress } from './measureProjectUnit';
 import { type MeasurementRenderGroup, type MeasurementUnit } from './planMetricMeasurementRequests';
@@ -61,7 +63,11 @@ type PreviewUnitInput = {
     admit?: MeasurementAdmitter;
     preview: Pick<ExecutePreviewMeasurementInput['preview'], 'context' | 'prompt' | 'runId' | 'readCreativeAuthority'>;
     onProgress?: (progress: MeasurementUnitProgress) => void;
+    /** The whole batch the card auditions, and how many targets must fit the artifact store with this one. */
+    audition: { batchContentHash: string; pairsSharing: number };
 };
+
+type AuditionCandidate = Parameters<typeof retainAgentAuditionPair>[0]['candidates'][number];
 
 function compilePrefixes(input: PreviewUnitInput): Map<string, CompiledPrefix> | MeasurementFailure {
     const compiled = new Map<string, CompiledPrefix>();
@@ -117,19 +123,6 @@ function boundedWarnings(warnings: readonly string[]): string[] {
     return warnings
         .slice(0, ANALYSIS_MEASURE_MAX_WARNINGS)
         .map((warning) => warning.slice(0, ANALYSIS_MEASURE_MAX_WARNING_LENGTH));
-}
-
-function windowRenders(rendered: readonly RenderedWindows[]) {
-    return rendered.flatMap((render) =>
-        [render.baseline, ...render.previews].flatMap((subject) =>
-            subject.targets.flatMap((target) =>
-                target.windows.map((window) => ({
-                    contentAddress: window.artifact.contentAddress,
-                    buffer: window.buffer,
-                }))
-            )
-        )
-    );
 }
 
 /** Renders the group in every opened workspace, releasing each on every outcome, as one preview measurement does. */
@@ -233,11 +226,35 @@ function readPairResult(
     };
 }
 
+/** The reads an audition could play: the whole batch beside the live project, both sides loudness matchable. */
+function auditionCandidates(
+    pairs: readonly GroupPair[],
+    targets: readonly PreviewUnitRead['target'][],
+    batchContentHash: string
+): AuditionCandidate[] {
+    return pairs.flatMap((pair, index) => {
+        const audition = targets[index]?.audition;
+        if (pair.read.prefix !== batchContentHash || audition === undefined || !hasAuditionLoudness(audition)) {
+            return [];
+        }
+        const { baselineTarget, previewTarget } = pair;
+        return [
+            {
+                baseline: {
+                    contentAddress: baselineTarget.artifact.contentAddress,
+                    buffer: baselineTarget.buffer,
+                },
+                preview: { contentAddress: previewTarget.artifact.contentAddress, buffer: previewTarget.buffer },
+            },
+        ];
+    });
+}
+
 /**
  * Measure one preview unit: one target in the live project and in every prefix document it is read
  * at. Its planned renders and reductions are admitted before anything renders; each range group
  * renders the live project once and each prefix document read there once, and every (prefix,
- * range) read is reduced from the two windows of that range. The renders are retained only once
+ * range) read is reduced from the two windows of that range. One audition pair is retained only once
  * every reduction succeeded, and the budget settles to what ran on every outcome.
  */
 export async function measurePreviewUnit(input: PreviewUnitInput): Promise<PreviewUnitResult> {
@@ -263,7 +280,7 @@ export async function measurePreviewUnit(input: PreviewUnitInput): Promise<Previ
     const { run } = started;
     const { measurementMeasuredSeconds, measurementRenderedSeconds } = readAgentResourceLimits();
     try {
-        const rendered: RenderedWindows[] = [];
+        const candidates: AuditionCandidate[] = [];
         const results: PreviewUnitRead[] = [];
         for (const [groupIndex, group] of unit.groups.entries()) {
             const prefixes = readGroupPrefixes(unit, group);
@@ -298,7 +315,6 @@ export async function measurePreviewUnit(input: PreviewUnitInput): Promise<Previ
             if (render.status === 'refused') {
                 return { status: 'failed', failure: previewRefusalFailure(render) };
             }
-            rendered.push(render);
             const pairs = pairGroupReads(reads, group, prefixes, render);
             if (!Array.isArray(pairs)) {
                 return { status: 'failed', failure: pairs };
@@ -317,18 +333,18 @@ export async function measurePreviewUnit(input: PreviewUnitInput): Promise<Previ
                     readPairResult(pair, reduction.reduced[index]!, compiled, render.baseline, warnings)
                 )
             );
+            candidates.push(...auditionCandidates(pairs, reduction.reduced, input.audition.batchContentHash));
         }
         // Retained only now every reduction succeeded, so a unit that stops or throws first leaves the store as it was.
-        const retentionWarnings = retainAgentMeasurementRenders({
-            renders: windowRenders(rendered),
+        retainAgentAuditionPair({
+            candidates,
             sourceRevision: input.projectRevision,
+            pairsSharing: input.audition.pairsSharing,
+            readLoudness: measureAuditionLoudness,
         });
         return {
             status: 'measured',
-            reads: results.map((result) => ({
-                ...result,
-                warnings: boundedWarnings([...retentionWarnings, ...result.warnings]),
-            })),
+            reads: results.map((result) => ({ ...result, warnings: boundedWarnings(result.warnings) })),
         };
     } finally {
         run.settle();
