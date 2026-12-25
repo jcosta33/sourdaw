@@ -3,15 +3,16 @@
  * reaches the class. A token Light overrides has to be read with `var()`, as the `daw-*` utilities do.
  */
 
-import { readdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { lightDeclarations } from '../testing/themeTokens';
 
 const sourceRoot = resolve(process.cwd(), 'src');
+const repoRoot = resolve(sourceRoot, '..');
 
 const themedShadows = [...lightDeclarations.keys()].flatMap((name) =>
     name.startsWith('--shadow-') ? [name.slice('--'.length)] : []
@@ -19,40 +20,31 @@ const themedShadows = [...lightDeclarations.keys()].flatMap((name) =>
 
 const themedShadowClass = new RegExp(`(?<![\\w-])(?:${themedShadows.join('|')})(?![\\w-])`, 'u');
 
-const styledEntries = readdirSync(sourceRoot, { recursive: true, withFileTypes: true }).filter(
-    (entry) => entry.isFile() && /\.(?:css|tsx?)$/u.test(entry.name)
-);
+/** The source files that mention `shadow-`, from one git search over the tree instead of a walk that reads every file. */
+const sourceFilesMentioningShadow = (): string[] => {
+    const listing = execFileSync('git', ['grep', '-l', '-F', '--untracked', '-e', 'shadow-', '--', 'src'], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+    });
+    return listing
+        .split('\n')
+        .filter((path) => /\.(?:css|tsx?)$/u.test(path) && !path.includes('__tests__'))
+        .map((path) => resolve(repoRoot, path));
+};
 
-const sourceFiles = styledEntries
-    .map((entry) => join(entry.parentPath, entry.name))
-    .filter((path) => !path.includes('__tests__'));
+const sourceFiles = sourceFilesMentioningShadow();
 
-// Reading is what takes the time here, so the files are read this many at a time.
-const READS_AT_ONCE = 64;
-
-/** The path, if its text uses a themed shadow class. Every such class holds `shadow-`, which bytes can show. */
-async function userOfThemedShadow(path: string): Promise<string[]> {
-    const bytes = await readFile(path);
-    return bytes.includes('shadow-') && themedShadowClass.test(bytes.toString('utf8')) ? [path] : [];
-}
-
-async function usersOfThemedShadows(): Promise<string[]> {
-    const users: string[] = [];
-    for (let start = 0; start < sourceFiles.length; start += READS_AT_ONCE) {
-        const batch = sourceFiles.slice(start, start + READS_AT_ONCE);
-        const found = await Promise.all(batch.map(userOfThemedShadow));
-        users.push(...found.flat());
-    }
-    return users;
-}
+/** The path, if its text uses a themed shadow class. */
+const userOfThemedShadow = (path: string): string[] =>
+    themedShadowClass.test(readFileSync(path, 'utf8')) ? [path] : [];
 
 describe('shadow classes', () => {
     it('reads the shadow tokens Light overrides', () => {
         expect(themedShadows).toContain('shadow-recess');
     });
 
-    it('are not used for a token Light overrides', async () => {
-        const users = await usersOfThemedShadows();
+    it('are not used for a token Light overrides', () => {
+        const users = sourceFiles.flatMap(userOfThemedShadow);
 
         expect(users.map((path) => path.slice(sourceRoot.length + 1))).toEqual([]);
     });
