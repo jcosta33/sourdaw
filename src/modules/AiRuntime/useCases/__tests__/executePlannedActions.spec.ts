@@ -444,7 +444,7 @@ describe('executePlannedActions', () => {
         expect(result).not.toHaveProperty('committedRevision');
         expect(notifyAiChange).toHaveBeenCalledWith(
             'The project change is durably committed, but its finalization evidence is unavailable: revision capture failed at commit. Do not replay these actions. Inspect the current project state before further automation.',
-            ['muteTrack']
+            ['Mute vocals']
         );
         expect(notifyAiChange).toHaveBeenCalledTimes(1);
         expect(notifyAiChange).not.toHaveBeenCalledWith('Executed: Mute vocals', expect.anything());
@@ -545,7 +545,7 @@ describe('executePlannedActions', () => {
             executionKind: 'project',
             actions: [{ kind: 'appAction', actionType: 'muteTrack', label: 'Mute track' }],
         });
-        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['muteTrack']);
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['Mute track']);
         expect(result).toEqual({
             status: 'committed',
             actions: [{ actionType: 'muteTrack', label: 'Mute track' }],
@@ -628,7 +628,7 @@ describe('executePlannedActions', () => {
             executionKind: 'runtime',
             actions: [{ kind: 'appAction', actionType: 'stopPlayback', label: 'Stop playback' }],
         });
-        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Stop playback', ['stopPlayback']);
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Stop playback', ['Stop playback']);
         expect(result).toEqual({
             status: 'executed',
             actions: [{ actionType: 'stopPlayback', label: 'Stop playback' }],
@@ -674,7 +674,7 @@ describe('executePlannedActions', () => {
         });
         expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(
             `Executed: Stop playback. Executed with follow-up warning: ${warning}`,
-            ['stopPlayback']
+            ['Stop playback']
         );
     });
 
@@ -895,7 +895,7 @@ describe('executePlannedActions', () => {
             receipt,
             reportingWarning: 'history: history unavailable',
         });
-        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['muteTrack']);
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith('Executed: Mute vocals', ['Mute track']);
         expect(vi.mocked(logger.error)).toHaveBeenCalled();
     });
 
@@ -931,7 +931,7 @@ describe('executePlannedActions', () => {
         });
         expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(
             `Executed: Mute vocals. Committed with follow-up warning: ${warning}`,
-            ['muteTrack']
+            ['Mute track']
         );
     });
 
@@ -961,5 +961,56 @@ describe('executePlannedActions', () => {
         });
         expect(vi.mocked(recordAiActionGroup)).toHaveBeenCalled();
         expect(vi.mocked(logger.error)).toHaveBeenCalled();
+    });
+
+    it('passes human-readable labels for multi-action batches and appends unplannedChordNotice cleanly', async () => {
+        const receipt = await committedReceipt(projectFixture);
+        const notice = 'Note: the request mentions a chord-like term, and this batch did not add a chord.';
+        vi.mocked(executeVersionedCommandBatchEnvelope).mockResolvedValue({
+            status: 'committed',
+            actions: [
+                { ...receiptAction(projectFixture), label: 'Mute Drums' },
+                { ...receiptAction(runtimeFixture), label: 'Stop playback' },
+            ],
+            receipt,
+        });
+
+        await executePlannedActions({
+            commandBatch: projectFixture.commandBatch,
+            prompt: 'Add G chord at beat 4 and mute Drums',
+            actions: projectFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(
+            `Executed: Add G chord at beat 4 and mute Drums. ${notice}`,
+            ['Mute Drums', 'Stop playback']
+        );
+    });
+
+    it('does not double punctuation when appending unplannedChordNotice to a sentence summary', async () => {
+        const receipt = await createReceipt(runtimeFixture, {
+            status: 'executed',
+            actions: [receiptAction(runtimeFixture)],
+        });
+        const notice = 'Note: the request mentions a chord-like term, and this batch did not add a chord.';
+        vi.mocked(executeVersionedCommandBatchEnvelope).mockResolvedValue({
+            status: 'executed',
+            actions: [{ ...receiptAction(runtimeFixture), label: 'Stop playback' }],
+            receipt,
+        });
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add G7 at bar 2!',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenCalledWith(`Executed: Add G7 at bar 2! ${notice}`, [
+            'Stop playback',
+        ]);
     });
 });

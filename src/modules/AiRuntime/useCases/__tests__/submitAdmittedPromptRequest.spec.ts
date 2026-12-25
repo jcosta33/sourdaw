@@ -543,6 +543,17 @@ describe('submitAdmittedPromptRequest', () => {
         );
     });
 
+    it('appends the chord-omission notice on an empty unmatched batch that mentions a chord token', async () => {
+        await expect(submitAdmittedPromptRequest({ prompt: 'Add G7 at bar 2', source: 'prompt-bar' })).resolves.toEqual(
+            { status: 'no-op', runId: RUN_ID }
+        );
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
+            'No actions matched. Try rephrasing, or use the AI Chat panel for open-ended help. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+            []
+        );
+    });
+
     it('reports the real planning-rejection notification from the admitted use case', async () => {
         mocks.planPromptActions.mockResolvedValue({
             context: { tracks: [] },
@@ -672,6 +683,30 @@ describe('submitAdmittedPromptRequest', () => {
         expect(mocks.notifyAiAnswer).not.toHaveBeenCalled();
         expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
             'No actions matched. Try rephrasing, or use the AI Chat panel for open-ended help.',
+            []
+        );
+    });
+
+    it('leaves clarify outcomes untouched even when the prompt mentions a chord token', async () => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [] },
+            result: {
+                actions: [],
+                rawText: 'Add G7 at bar 2',
+                requiresConfirmation: false,
+                planningOutcome: {
+                    kind: 'clarify',
+                    reason: 'Which bar should receive the chord?',
+                    questions: ['Bar 2 of the verse or chorus?'],
+                },
+            },
+            projectRevision: 'revision-1',
+        });
+
+        await submitAdmittedPromptRequest({ prompt: 'Add G7 at bar 2', source: 'prompt-bar' });
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
+            'Which bar should receive the chord? 1. Bar 2 of the verse or chorus?',
             []
         );
     });

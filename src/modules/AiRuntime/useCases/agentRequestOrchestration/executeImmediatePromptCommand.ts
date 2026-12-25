@@ -32,6 +32,7 @@ type ExecuteImmediatePromptCommandInput = {
     projectRevision: string;
     executionMode: ExecuteInput['executionMode'];
     group: ReturnType<typeof generateGroupId>;
+    unplannedChordNotice?: string | null;
     agentApproval?: AgentApproval | null;
     commandBatch: CommandExecutionInput['commandBatch'];
     parsedCommandBatch: ParsedCommandBatch;
@@ -149,6 +150,7 @@ export async function executeImmediatePromptCommand(
             executionMode,
             signal: abortController.signal,
             commandBatch: boundCommandBatch,
+            ...(input.unplannedChordNotice ? { unplannedChordNotice: input.unplannedChordNotice } : {}),
             getApprovalBindingRejection: () => approvalBindingRejectionRef.current,
         });
         if (execution.status === 'invalidated' || execution.status === 'cancelled') {
@@ -244,9 +246,12 @@ export async function executeImmediatePromptCommand(
             .map((entry) => `- **${entry.actionType.replaceAll('_', ' ')}**: ${entry.label}`)
             .join('\n');
         const warningSummary = receiptWarnings.join(' ');
-        const content = warningSummary
+        let content = warningSummary
             ? `Applied:\n\n${actionSummary}\n\n${warningSummary} The project change committed. Do not retry automatically; inspect the current project state.`
             : `Executed:\n\n${actionSummary}`;
+        if (input.unplannedChordNotice) {
+            content = `${content}\n\n${input.unplannedChordNotice}`;
+        }
         // Only a batch that committed a project change names its batch on the message: a
         // runtime-only batch changed nothing the thread can report as its last commit.
         updateChatMessage(assistantMessageId, {
@@ -290,6 +295,9 @@ export async function executeImmediatePromptCommand(
         let content = `Executed:\n\n${actionSummary}`;
         if (warningSummary) {
             content = `${content}\n\n${warningSummary} The runtime command executed. Do not retry automatically; inspect the current runtime state.`;
+        }
+        if (input.unplannedChordNotice) {
+            content = `${content}\n\n${input.unplannedChordNotice}`;
         }
         updateChatMessage(assistantMessageId, {
             isStreaming: false,

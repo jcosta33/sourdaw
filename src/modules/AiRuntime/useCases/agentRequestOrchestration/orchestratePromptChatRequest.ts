@@ -45,6 +45,7 @@ import { getProjectContext } from '../getProjectContext';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
 import { readChatThreadContext } from '../readChatThreadContext';
+import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
 
@@ -852,6 +853,7 @@ async function dispatchPromptPlan(input: {
             }
             return undefined;
         }
+        const notice = readUnplannedChordMentionNotice({ prompt: request.userText, actions: result.actions, context });
         const receipt = await executeImmediatePromptCommand({
             runId: admission.runId,
             prompt: request.userText,
@@ -861,6 +863,7 @@ async function dispatchPromptPlan(input: {
             projectRevision,
             executionMode: result.executionMode,
             group: commandGroup,
+            unplannedChordNotice: notice,
             agentApproval: compiledActionExecution.allowApproval,
             commandBatch,
             parsedCommandBatch,
@@ -907,10 +910,14 @@ async function dispatchPromptPlan(input: {
         isCommandAction: true,
     });
     const declineText = describePlanningOutcome(result.planningOutcome);
+    const chordNote = declineText
+        ? ''
+        : readUnplannedChordMentionNotice({ prompt: request.userText, actions: [], context });
     appendChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'assistant',
-        content: declineText ?? 'No actions were matched or executed for your command.',
+        content:
+            declineText ?? `No actions were matched or executed for your command.${chordNote ? ` ${chordNote}` : ''}`,
         timestamp: Date.now(),
         error: declineText ?? 'No actions matched',
     });

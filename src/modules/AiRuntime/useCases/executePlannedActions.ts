@@ -35,6 +35,7 @@ type ExecutePlannedActionsInput = CommandBatchInput & {
     executionMode?: 'atomic';
     signal?: AbortSignal;
     successVerb?: 'Executed' | 'Confirmed';
+    unplannedChordNotice?: string | null;
     group?: ReturnType<typeof generateGroupId>;
     onProjectCommitPrepared?: () => void;
     getApprovalBindingRejection?: () => { reason: string; stale: boolean } | null;
@@ -237,9 +238,13 @@ export async function executePlannedActions(input: ExecutePlannedActionsInput): 
         if (executionWarning) {
             successSummary = `${successSummary}. Executed with follow-up warning: ${executionWarning}`;
         }
+        if (input.unplannedChordNotice) {
+            const separator = /[.!?]$/u.test(successSummary) ? ' ' : '. ';
+            successSummary = `${successSummary}${separator}${input.unplannedChordNotice}`;
+        }
         notifyAiChange(
             successSummary,
-            actions.map((entry) => entry.actionType)
+            actions.map((entry) => entry.label)
         );
     } catch (error) {
         reportingFailures.push(`notification: ${failureReason(error)}`);
