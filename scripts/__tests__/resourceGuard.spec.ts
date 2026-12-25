@@ -4376,6 +4376,30 @@ describe('pnpmScriptName', () => {
         { command: 'C:\\tools\\pnpm.sh', args: ['test:e2e'], expected: undefined },
         { command: 'C:\\tools\\pnpm.bat', args: ['test:e2e'], expected: undefined },
         { command: 'C:\\tools\\pnpm.cjs', args: ['test:e2e'], expected: undefined },
+        // Windows forward-slash UNC and extended-length paths
+        { command: '//server/share/pnpm.cmd', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '//server/share/pnpm.exe', args: ['lint'], expected: 'lint' },
+        { command: '//server/share/pnpm', args: ['deps:validate'], expected: 'deps:validate' },
+        { command: '//?/C:/tools/pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\?\\C:\\tools\\pnpm.exe', args: ['test:e2e'], expected: 'test:e2e' },
+        { command: '\\\\?\\UNC\\server\\share\\pnpm.cmd', args: ['lint'], expected: 'lint' },
+        { command: '//?/UNC/server/share/pnpm.exe', args: ['cargo:test'], expected: 'cargo:test' },
+        // Windows device, malformed UNC, and traversal negative controls
+        { command: '\\\\.\\pipe\\pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\pipe\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//./pipe/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\pipe\\pnpm.exe', args: ['test:e2e'], expected: undefined },
+        { command: '//?/pipe/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\C:\\tools\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//./C:/tools/pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\UNC\\server\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '//?/UNC/server/pnpm', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\?\\UNC\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\..\\share\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\.\\..\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\..\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\\\server\\.\\pnpm.cmd', args: ['test:e2e'], expected: undefined },
+        { command: '\\/server/share/pnpm.cmd', args: ['test:e2e'], expected: undefined },
     ])('resolves script name for $command with $args to $expected', ({ command, args, expected }) => {
         expect(pnpmScriptName(command, args)).toBe(expected);
     });

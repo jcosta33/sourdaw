@@ -260,7 +260,9 @@ const measuredScriptBudgets = new Map<string, number>([
     ['deps:validate', 9472 * 1024 ** 2],
 ]);
 
-const WINDOWS_ABSOLUTE_PATH = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])/;
+const WINDOWS_DRIVE_PATH = /^(?:(?:\\\\|\/\/)\?[\\/])?[A-Za-z]:[\\/]/;
+const WINDOWS_UNC_PATH =
+    /^(?:\\\\|\/\/)(?:\?[\\/]UNC[\\/])?(?![.?][\\/])(?!\.\.[\\/])[^\\/]+[\\/](?!\.\.?[\\/])[^\\/]+[\\/]/i;
 const WINDOWS_PNPM_LAUNCHERS = new Set(['pnpm', 'pnpm.cmd', 'pnpm.exe']);
 
 function isPnpmLauncher(command: string): boolean {
@@ -270,10 +272,10 @@ function isPnpmLauncher(command: string): boolean {
     if (command.length === 0 || command.endsWith('/') || command.endsWith('\\')) {
         return false;
     }
-    if (WINDOWS_ABSOLUTE_PATH.test(command)) {
+    if (WINDOWS_DRIVE_PATH.test(command) || WINDOWS_UNC_PATH.test(command)) {
         return WINDOWS_PNPM_LAUNCHERS.has(win32.basename(command).toLowerCase());
     }
-    if (posix.isAbsolute(command)) {
+    if (!command.startsWith('//') && posix.isAbsolute(command)) {
         return posix.basename(command) === 'pnpm';
     }
     return false;
