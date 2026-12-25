@@ -6,7 +6,6 @@ import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { Grid, Row } from '#/components/layout';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 import { ArrangeEmptyStateShell } from '../ArrangeEmptyStateShell';
 
@@ -29,7 +28,6 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         startSlot={<Headphones className="size-4 text-text-secondary" aria-hidden="true" />}
                         title="Audio"
                         description="Record or import"
-                        className={FORCED_EDGE_CLASS_NAME}
                         onClick={() => {
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'audio' } });
                         }}
@@ -38,7 +36,6 @@ export const EmptyArrangeOverlay = (): ReactElement => {
                         startSlot={<Piano className="size-4 text-text-secondary" aria-hidden="true" />}
                         title="MIDI"
                         description="Keys & synths"
-                        className={FORCED_EDGE_CLASS_NAME}
                         onClick={() => {
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
                         }}
