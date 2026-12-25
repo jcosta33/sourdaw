@@ -107,6 +107,9 @@ const PROJECT_OBJECT_NAMES: ObjectNameCensus<ProjectContext> = {
     adjustmentLayers: { names: readNamedObjects },
     availableDeviceTypes: { notAName: "the device catalog is the app's vocabulary for what a request adds" },
     automationLanes: { notAName: "a lane is named after the parameter it draws, the app's own word" },
+    modulators: {
+        notAName: 'a modulator is read only for which tracks its mappings reach when its host track is removed',
+    },
     sidechainRoutes: { notAName: 'a route has no name; it joins tracks, devices and parameters read elsewhere' },
     selectedClipIds: { notAName: 'the selection repeats clip ids the tracks already read' },
     glueEligibleClipPairs: { notAName: 'a glue pair repeats clip ids the tracks already read' },

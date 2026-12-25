@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 // Undoing removeMarker re-adds the marker through `addMarker`. Marker array order is
-// project truth (MarkerLane renders and hit-tests in array order), so undo must put the
+// project truth (flags on one beat stack in array order), so undo must put the
 // marker back between its original neighbours, also after a collaborator edited the list.
 // Real handlers, stores, dispatch.
 

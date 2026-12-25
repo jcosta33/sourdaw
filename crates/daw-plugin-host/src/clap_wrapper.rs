@@ -307,6 +307,13 @@ struct EngineOwnedCommandFixture {
     /// is a contract for the same reason teardown is, and the only way to prove
     /// it is to be told what the installing thread was holding at the time.
     notifier_install_observer: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Run when this fixture's `latency_samples()` is read while active.
+    ///
+    /// Querying latency calls into the plugin (`clap_plugin_latency.get`), so a
+    /// host that reads it under a lock stalls everything behind that lock for
+    /// as long as the plugin takes. An observer that waits on a channel lets a
+    /// test hold the call inside the getter and check what else still runs.
+    latency_read_observer: Option<Box<dyn Fn() + Send + Sync>>,
     /// Run at the top of `set_parameter`, `get_parameters`, `get_state`,
     /// `set_state`, `open_gui` and `close_gui`, standing in for the vendor code
     /// each of them reaches.
@@ -1735,6 +1742,7 @@ impl ClapWrapper {
                 editor_support_threads: Arc::new(Mutex::new(Vec::new())),
                 teardown_observer: None,
                 notifier_install_observer: None,
+                latency_read_observer: None,
                 vendor_call_observer: None,
             }),
             _module: None,
@@ -1861,6 +1869,23 @@ impl ClapWrapper {
     ) {
         if let Some(fixture) = self.command_fixture.as_mut() {
             fixture.notifier_install_observer = Some(observe);
+        }
+    }
+
+    /// Be told — and held up, if the observer blocks — when this fixture's
+    /// `latency_samples()` is read while active.
+    ///
+    /// A real plugin's `clap_plugin_latency.get` is vendor code of unbounded
+    /// duration; an observer that waits on a channel is how a host test holds a
+    /// read inside the getter and checks whether a shared lock is still free.
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn observe_engine_owned_command_fixture_latency_read(
+        &mut self,
+        observe: Box<dyn Fn() + Send + Sync>,
+    ) {
+        if let Some(fixture) = self.command_fixture.as_mut() {
+            fixture.latency_read_observer = Some(observe);
         }
     }
 
@@ -4003,6 +4028,12 @@ impl ClapWrapper {
     pub fn latency_samples(&self) -> u32 {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
+            if !self.activated {
+                return 0;
+            }
+            if let Some(observe) = fixture.latency_read_observer.as_ref() {
+                observe();
+            }
             return fixture.latency_samples;
         }
 

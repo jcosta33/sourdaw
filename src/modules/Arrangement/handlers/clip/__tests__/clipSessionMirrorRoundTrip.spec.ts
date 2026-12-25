@@ -3682,7 +3682,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
             expect(result).toMatchObject({ status: 'committed' });
             const forward = heights();
-            expect(forward['track-created']).toBe(120);
+            expect(forward['track-created']).toBe(80);
 
             expect((await undo()).headConsumed).toBe(true);
             expect(heights()['track-created']).toBeUndefined();
@@ -3699,14 +3699,14 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             ]);
 
             expect(result).toMatchObject({ status: 'committed' });
-            expect(heights()['track-created']).toBe(100);
+            expect(heights()['track-created']).toBe(60);
 
             expect((await undo()).headConsumed).toBe(true);
             expect(heights()['track-created']).toBeUndefined();
             expect(undoStore.value?.past ?? []).toEqual([]);
 
             await redo();
-            expect(heights()['track-created']).toBe(100);
+            expect(heights()['track-created']).toBe(60);
             expect(undoStore.value?.future ?? []).toEqual([]);
         });
 
@@ -3836,7 +3836,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 expect(await runAsAgent([structuredClone(duplicate)])).toMatchObject({ status: 'committed' });
 
                 const executed = trackNamed('track-copy');
-                expect(executed).toMatchObject({ hidden: false, height: 80, muted: false });
+                expect(executed).toMatchObject({ hidden: false, height: 40, muted: false });
                 expect(withoutMintedIds(planned!)).toEqual(withoutMintedIds(executed));
                 expect(planned!.clips.map((clip) => clip.trackId)).toEqual(['track-copy']);
                 const plannedIds = [

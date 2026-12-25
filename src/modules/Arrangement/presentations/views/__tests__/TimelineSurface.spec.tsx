@@ -520,6 +520,32 @@ describe('TimelineSurface', () => {
         }
     });
 
+    it('repaints a paused timeline when the document theme changes', async () => {
+        const root = document.documentElement;
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                root.classList.add('light');
+            });
+
+            await waitFor(() => {
+                act(() => scheduler.loop!());
+                expect(renderer.render).toHaveBeenCalled();
+            });
+        } finally {
+            root.classList.remove('light');
+        }
+    });
+
     it('redraws when warpStateStore updates while transport is stopped and unsubscribes on unmount', async () => {
         try {
             scheduler.loop = null;
@@ -747,6 +773,30 @@ describe('TimelineSurface — marquee selection box', () => {
         } finally {
             act(toggleInlineAutomation);
         }
+    });
+
+    it.each([
+        { view: 'fully in view', scrollX: 0, frame: { left: '48px', width: '48px' } },
+        { view: 'its start scrolled off', scrollX: 72, frame: { left: '0px', width: '24px' } },
+        { view: 'scrolled away completely', scrollX: 96, frame: null },
+    ])('ends the marquee box at its last beat: $view', ({ scrollX, frame }) => {
+        renderModelRef.tracks = [{ id: 'a', height: 40 }];
+        zoomHandlers.timelineViewStoreRef.current?.set({
+            scrollX,
+            scrollY: 0,
+            pixelsPerBeat: 12,
+            autoScrollEnabled: true,
+        });
+        clipSelectionStore.set({
+            selectedClipId: null,
+            selectedClipIds: [],
+            marqueeSelection: { startBeat: 4, endBeat: 8, trackIds: ['a'] },
+        });
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const marquee = container.querySelector<HTMLElement>('.border-dashed');
+
+        expect(marquee && { left: marquee.style.left, width: marquee.style.width }).toEqual(frame);
     });
 
     it('renders no marquee box when the selection trackIds match no rendered track', () => {

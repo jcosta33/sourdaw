@@ -56,6 +56,9 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
     const { runBranchDocumentTransition } = await import('../crdtBranching/runBranchDocumentTransition');
     const { resetCrdtProjectAuthority } = await import('../resetCrdtProjectAuthority');
     const { compactProject } = await import('../compactProject');
+    const { hasPendingRootLineage } = await import('../hasPendingRootLineage');
+    const { heldRootLineage } = await import('../heldRootLineage');
+    const { isDetachedFromDurableRoot } = await import('../isDetachedFromDurableRoot');
     const { loadCrdtProject } = await import('../loadCrdtProject');
     const { persistCrdtProject } = await import('../persistCrdtProject');
     const { pushUndoEntry, captureUndoHistory } = await import('#/modules/Command/useCases');
@@ -116,7 +119,11 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
     return {
         compactProject,
         forkProjectBranch,
+        hasPendingRootLineage,
+        heldRootLineage,
+        isDetachedFromDurableRoot,
         loadCrdtProject,
+        onRootInstallation: (listener: () => void) => automergeRepository.onRootInstallation(listener),
         persistCrdtProject,
         switchBranch,
         mergeBranch,
@@ -244,6 +251,21 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
                 }
                 return original(...args);
             });
+        },
+        /** Make this page's next IndexedDB read fail, as a storage error would. */
+        async failNextRead(): Promise<void> {
+            const opened = await database();
+            const original = opened.transaction.bind(opened);
+            const spy = vi.spyOn(opened, 'transaction').mockImplementation((...args) => {
+                if (args[1] === 'readonly') {
+                    spy.mockRestore();
+                    throw new DOMException('Storage read failed', 'UnknownError');
+                }
+                return original(...args);
+            });
+        },
+        async clearRecords(): Promise<void> {
+            await writeRecords((store) => store.clear());
         },
         /** Make every IndexedDB write fail until the returned function is called. */
         async blockAllWrites(): Promise<() => void> {
@@ -2659,4 +2681,362 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
             expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true });
         }
     );
+
+    it('preserves fork root lineage across a withdrawn load', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        notifyUser.mockClear();
+
+        await expect(page.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
+
+        expect(page.heldRootLineage()).toBe(featureId);
+        page.edit('afterWithdrawnLoad');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        expect(notifyUser).not.toHaveBeenCalled();
+        await expect(readDocEditsFromDisk(page, 'branch_main')).resolves.toEqual({ shared: true });
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterWithdrawnLoad: true });
+    });
+
+    it('preserves fork root lineage across a failed load read', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        notifyUser.mockClear();
+        await page.failNextRead();
+
+        await expect(page.loadCrdtProject()).rejects.toThrow('Storage read failed');
+
+        expect(page.heldRootLineage()).toBe(featureId);
+        page.edit('afterFailedLoad');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        expect(notifyUser).not.toHaveBeenCalled();
+        await expect(readDocEditsFromDisk(page, 'branch_main')).resolves.toEqual({ shared: true });
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterFailedLoad: true });
+    });
+
+    it('adopts the installed fork lineage synchronously before observers and post-install settle run', async () => {
+        const { featureId } = await saveEditOnForkedBranch();
+        const page = await openPage();
+        let lineageInObserver: string | undefined;
+        let lineageInSettle: string | undefined;
+        const unsubscribe = page.onRootInstallation(() => {
+            lineageInObserver = page.heldRootLineage();
+        });
+        const originalWhenSettled = page.branchStateAuthority.whenSettled.bind(page.branchStateAuthority);
+        const settleSpy = vi.spyOn(page.branchStateAuthority, 'whenSettled').mockImplementation(async () => {
+            lineageInSettle = page.heldRootLineage();
+            await originalWhenSettled();
+        });
+
+        try {
+            await expect(page.loadCrdtProject()).resolves.toBe(true);
+        } finally {
+            settleSpy.mockRestore();
+            unsubscribe();
+        }
+
+        expect(lineageInObserver).toBe(featureId);
+        expect(lineageInSettle).toBe(featureId);
+        expect(page.heldRootLineage()).toBe(featureId);
+    });
+
+    it('keeps the installed fork lineage when shouldCommit flips false after loadAll installs it', async () => {
+        const { featureId } = await saveEditOnForkedBranch();
+        const page = await openPage();
+        notifyUser.mockClear();
+        let allowCommit = true;
+        const unsubscribe = page.onRootInstallation(() => {
+            allowCommit = false;
+        });
+
+        try {
+            await expect(page.loadCrdtProject({ shouldCommit: () => allowCommit })).resolves.toBe(false);
+        } finally {
+            unsubscribe();
+        }
+
+        expect(page.heldRootLineage()).toBe(featureId);
+        page.edit('afterPostInstallWithdraw');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        expect(notifyUser).not.toHaveBeenCalled();
+        await expect(readDocEditsFromDisk(page, 'branch_main')).resolves.toEqual({ shared: true });
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterPostInstallWithdraw: true });
+    });
+
+    it.each<[string, (page: Page) => Promise<void>]>([
+        [
+            'withdrawn',
+            async (tabA) => {
+                await expect(tabA.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
+            },
+        ],
+        [
+            'failed',
+            async (tabA) => {
+                await tabA.failNextRead();
+                await expect(tabA.loadCrdtProject()).rejects.toThrow('Storage read failed');
+            },
+        ],
+    ])(
+        'preserves detached recovery target across a %s load without duplicating recovery branches',
+        async (_mode, runUncommittedLoad) => {
+            const manager = createControlledLockManager();
+            const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+            const tabB = await reloadPage({ locks: manager.locks });
+            await tabB.switchBranch('main');
+            await tabB.deleteBranch(featureId);
+
+            tabA.edit('detachedFirst');
+            await tabA.persistCrdtProject();
+            expect(tabA.isDetachedFromDurableRoot()).toBe(true);
+
+            await runUncommittedLoad(tabA);
+
+            expect(tabA.isDetachedFromDurableRoot()).toBe(true);
+            expect(tabA.heldRootLineage()).toBe(featureId);
+            tabA.edit('detachedSecond');
+            await tabA.persistCrdtProject();
+
+            const reloaded = await reloadPage({ locks: manager.locks });
+            const recoveries = reloaded
+                .branchState()
+                .branches.filter((branch) => branch.name === 'feature (recovered)');
+            expect(recoveries).toHaveLength(1);
+            await expect(readDocEditsFromDisk(reloaded, recoveries[0]!.rootDocId)).resolves.toEqual({
+                shared: true,
+                featureFirst: true,
+                detachedFirst: true,
+                detachedSecond: true,
+            });
+        }
+    );
+
+    it.each<[string, (page: Page) => Promise<void>]>([
+        [
+            'withdrawn',
+            async (page) => {
+                await expect(page.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
+            },
+        ],
+        [
+            'failed',
+            async (page) => {
+                await page.failNextRead();
+                await expect(page.loadCrdtProject()).rejects.toThrow('Storage read failed');
+            },
+        ],
+    ])(
+        'preserves pending root lineage relabel across a %s load until storage recovers',
+        async (_mode, runUncommittedLoad) => {
+            await crashBetweenListAndRoot();
+            const page = await openPage();
+            const allowWrites = await page.blockAllWrites();
+            await expect(page.loadCrdtProject()).resolves.toBe(true);
+            const recoveredId = soleRecoveredBranch(page);
+            expect(page.hasPendingRootLineage()).toBe(true);
+            expect(page.heldRootLineage()).toBe(recoveredId);
+
+            await runUncommittedLoad(page);
+
+            expect(page.hasPendingRootLineage()).toBe(true);
+            expect(page.heldRootLineage()).toBe(recoveredId);
+            allowWrites();
+
+            await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+            expect(page.hasPendingRootLineage()).toBe(false);
+            await expect(page.storedLineage()).resolves.toBe(recoveredId);
+
+            const reloaded = await reloadPage();
+            expect(soleRecoveredBranch(reloaded)).toBe(recoveredId);
+            expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true });
+        }
+    );
+
+    it('preserves fork root lineage across an empty-IDB load', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.clearRecords();
+
+        await expect(page.loadCrdtProject()).resolves.toBe(false);
+
+        expect(page.heldRootLineage()).toBe(featureId);
+        page.edit('afterEmptyIdbLoad');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        await expect(page.storedLineage()).resolves.toBe(featureId);
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterEmptyIdbLoad: true });
+    });
+
+    it('restores fork lineage when switchBranch write fails and rollback IDB read also throws', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.failNextWrite();
+        await page.failNextRead();
+
+        await expect(page.switchBranch('main')).rejects.toThrow();
+
+        expect(page.heldRootLineage()).toBe(featureId);
+        page.edit('afterDoubleFailureRollback');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        await expect(page.storedLineage()).resolves.toBe(featureId);
+        await expect(readDocEditsFromDisk(page, 'branch_main')).resolves.toEqual({ shared: true });
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterDoubleFailureRollback: true });
+    });
+
+    it('restores fork lineage when switchBranch fails after IDB records are cleared', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.clearRecords();
+        await page.loadCrdtProject();
+        await page.failNextWrite();
+
+        await expect(page.switchBranch('main')).rejects.toThrow();
+
+        expect(page.heldRootLineage()).toBe(featureId);
+        page.edit('afterEmptyRollback');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        await expect(page.storedLineage()).resolves.toBe(featureId);
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true, afterEmptyRollback: true });
+    });
+
+    it('keeps detached state and fork lineage across an empty-IDB load', async () => {
+        const manager = createControlledLockManager();
+        const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const tabB = await reloadPage({ locks: manager.locks });
+        await tabB.switchBranch('main');
+        await tabB.deleteBranch(featureId);
+
+        tabA.edit('detachedBeforeEmpty');
+        await tabA.persistCrdtProject();
+        expect(tabA.isDetachedFromDurableRoot()).toBe(true);
+
+        await tabA.clearRecords();
+        await expect(tabA.loadCrdtProject()).resolves.toBe(false);
+
+        expect(tabA.isDetachedFromDurableRoot()).toBe(true);
+        expect(tabA.heldRootLineage()).toBe(featureId);
+    });
+
+    it('keeps the committed owner lineage when shouldCommit flips false during storeLoadedRootList', async () => {
+        await crashBetweenListAndRoot();
+        const page = await openPage();
+        let allowCommit = true;
+        const originalCommit = page.branchStateAuthority.commit.bind(page.branchStateAuthority);
+        const commitSpy = vi.spyOn(page.branchStateAuthority, 'commit').mockImplementation(async (input) => {
+            commitSpy.mockRestore();
+            allowCommit = false;
+            return originalCommit(input);
+        });
+
+        await expect(page.loadCrdtProject({ shouldCommit: () => allowCommit })).resolves.toBe(false);
+
+        const recoveredId = soleRecoveredBranch(page);
+        expect(page.heldRootLineage()).toBe(recoveredId);
+        page.edit('afterStoreRootOwnerWithdraw');
+        await expect(page.persistCrdtProject()).resolves.toBeUndefined();
+
+        await expect(page.storedLineage()).resolves.toBe(recoveredId);
+        const reloaded = await reloadPage();
+        expect(soleRecoveredBranch(reloaded)).toBe(recoveredId);
+        expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true, afterStoreRootOwnerWithdraw: true });
+    });
+
+    it('keeps a branch forked during a collaboration session when leaving the session (#9149)', async () => {
+        const page = await openPage();
+        page.createProject();
+        page.edit('mainBase');
+        await page.compactProject();
+
+        const begun = await page.beginBranchSession();
+        if (begun.status !== 'begun') {
+            throw new Error(`Expected session to begin, got ${begun.reason}`);
+        }
+
+        const ideaId = await page.forkProjectBranch('Idea');
+        page.edit('ideaEdit');
+        await page.persistCrdtProject();
+
+        await expect(page.endBranchSession(begun.handle)).resolves.toBe('restored');
+
+        const state = page.branchState();
+        const mainRecord = state.branches.find(({ branchId }) => branchId === 'main');
+        const ideaRecord = state.branches.find(({ branchId }) => branchId === ideaId);
+        expect(mainRecord?.name).toBe('Main');
+        expect(mainRecord?.rootDocId).toBe('branch_main');
+        expect(ideaRecord?.name).toBe('Idea');
+        expect(ideaRecord?.rootDocId).toBe(`branch_${ideaId}`);
+        expect(state.activeBranchId).toBe(ideaId);
+        expect(page.heldRootLineage()).toBe(ideaId);
+
+        await expect(page.switchAndRead('main')).resolves.toEqual({ mainBase: true });
+
+        // Subsequent fork, delete, and reload keep every branch with zero recovered branches.
+        const secondId = await page.forkProjectBranch('Second');
+        page.edit('secondEdit');
+        await page.persistCrdtProject();
+        await page.deleteBranch(ideaId);
+        await page.persistCrdtProject();
+
+        const reloaded = await reloadPage();
+        expect(reloaded.recoveredBranches()).toEqual([]);
+        expect(reloaded.branchState().branches.map(({ branchId }) => branchId)).toEqual(['main', secondId]);
+        expect(reloaded.edits()).toEqual({ mainBase: true, secondEdit: true });
+        await expect(reloaded.switchAndRead('main')).resolves.toEqual({ mainBase: true });
+    });
+
+    it('keeps a branch switch made during a collaboration session across leave and reload (#9149)', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.switchBranch('main');
+        page.edit('mainOnly');
+        await page.persistCrdtProject();
+
+        const begun = await page.beginBranchSession();
+        if (begun.status !== 'begun') {
+            throw new Error(`Expected session to begin, got ${begun.reason}`);
+        }
+
+        await expect(page.switchAndRead(featureId)).resolves.toEqual({ shared: true, featureFirst: true });
+        await expect(page.endBranchSession(begun.handle)).resolves.toBe('restored');
+
+        expect(page.branchState().activeBranchId).toBe(featureId);
+        expect(page.heldRootLineage()).toBe(featureId);
+        expect(page.edits()).toEqual({ shared: true, featureFirst: true });
+
+        const reloaded = await reloadPage();
+        expect(reloaded.recoveredBranches()).toEqual([]);
+        expect(reloaded.branchState().activeBranchId).toBe(featureId);
+        expect(reloaded.edits()).toEqual({ shared: true, featureFirst: true });
+    });
+
+    it('keeps a branch deletion made during a collaboration session across leave and reload (#9149)', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await page.switchBranch('main');
+        page.edit('mainOnly');
+        await page.persistCrdtProject();
+
+        const begun = await page.beginBranchSession();
+        if (begun.status !== 'begun') {
+            throw new Error(`Expected session to begin, got ${begun.reason}`);
+        }
+
+        await page.deleteBranch(featureId);
+        await expect(page.endBranchSession(begun.handle)).resolves.toBe('restored');
+
+        expect(listedIds(page)).toEqual(['main']);
+        const reloaded = await reloadPage();
+        expect(reloaded.recoveredBranches()).toEqual([]);
+        expect(listedIds(reloaded)).toEqual(['main']);
+        expect(reloaded.edits()).toEqual({ shared: true, mainOnly: true });
+    });
 });

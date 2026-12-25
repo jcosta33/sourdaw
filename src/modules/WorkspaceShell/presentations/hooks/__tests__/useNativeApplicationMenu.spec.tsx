@@ -146,6 +146,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     zoomTimelineBy: arrangement.zoomTimelineBy,
 }));
 const workspace = vi.hoisted(() => ({
+    openAllProjectsDialog: vi.fn(),
     openExportDialog: vi.fn(),
     openPreferencesDialog: vi.fn(),
     toggleInspector: vi.fn(),
@@ -171,6 +172,9 @@ const workspace = vi.hoisted(() => ({
         sessionQuiesced: desktop.sessionQuiesced,
         sessionQuiesceStarted: desktop.sessionQuiesceStarted,
     })),
+}));
+vi.mock('../../../useCases/dialogs/openAllProjectsDialog', () => ({
+    openAllProjectsDialog: workspace.openAllProjectsDialog,
 }));
 vi.mock('../../../useCases/dialogs/openExportDialog', () => ({ openExportDialog: workspace.openExportDialog }));
 vi.mock('../../../useCases/dialogs/openPreferencesDialog', () => ({
@@ -1678,6 +1682,7 @@ describe('useNativeApplicationMenu', () => {
         desktop.listener?.({ action: 'project:import-audio' });
         desktop.listener?.({ action: 'project:import-midi' });
         desktop.listener?.({ action: 'project:import-project' });
+        desktop.listener?.({ action: 'project:open-all' });
         desktop.listener?.({ action: 'project:export-audio' });
         desktop.listener?.({ action: 'project:export-file' });
         desktop.listener?.({ action: 'view:preferences' });
@@ -1700,6 +1705,7 @@ describe('useNativeApplicationMenu', () => {
         expect(arrangement.clearClipSelection).toHaveBeenCalledTimes(1);
         expect(projectActions.pickAndImportProjectFile).toHaveBeenCalledTimes(1);
         expect(projectActions.exportProjectFile).toHaveBeenCalledTimes(1);
+        expect(workspace.openAllProjectsDialog).toHaveBeenCalledTimes(1);
         expect(workspace.openExportDialog).toHaveBeenCalledTimes(1);
         expect(workspace.openPreferencesDialog).toHaveBeenCalledTimes(1);
         expect(workspace.toggleSidebar).toHaveBeenCalledTimes(1);

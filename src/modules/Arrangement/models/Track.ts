@@ -1,4 +1,4 @@
-import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { DEFAULT_NEW_TRACK_HEIGHT, MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
 import { TRACK_COLOR_PALETTE } from './ColorPalette';
 
@@ -354,7 +354,7 @@ export function createTrack(input: {
         inputMonitoring: 'auto',
         hidden: false,
         disabled: false,
-        height: 80,
+        height: DEFAULT_NEW_TRACK_HEIGHT,
         outputId: input.outputId ?? (input.kind === 'master' ? 'hw_out' : 'master'),
         automationMode: 'read',
         groupId: null,
