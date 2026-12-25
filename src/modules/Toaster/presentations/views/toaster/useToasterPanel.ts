@@ -418,10 +418,9 @@ function cancelGroovePreview(context: ToasterActionContext): void {
     context.ui.setGrooveAmountPreview(null);
 }
 
-async function copyMorphTarget(context: ToasterActionContext): Promise<boolean> {
+async function copyMorphTarget(context: ToasterActionContext): Promise<void> {
     const committed = await copyMorphTargetPattern(context.deviceId);
     context.ui.setMorphFailure(committed ? null : 'Could not create the B copy.');
-    return committed;
 }
 
 async function selectMorphTarget(context: ToasterActionContext, targetPatternId: string | null): Promise<void> {
