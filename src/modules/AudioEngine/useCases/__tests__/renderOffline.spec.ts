@@ -131,13 +131,9 @@ vi.mock('../offlineRender/webCompensationHeadFrames', () => ({
     webCompensationHeadFrames: () => 0,
 }));
 
-vi.mock('../offlineRender/dynamicsCompressorWarmup', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../offlineRender/dynamicsCompressorWarmup')>();
-    return {
-        ...actual,
-        resolveDynamicsWarmupFrameCount: () => 0,
-    };
-});
+vi.mock('../offlineRender/resolveDynamicsWarmupFrameCount', () => ({
+    resolveDynamicsWarmupFrameCount: () => 0,
+}));
 
 vi.mock('../offlineRender/scheduleTrackClips', () => ({
     scheduleTrackClips: offlineRenderMocks.scheduleTrackClips,

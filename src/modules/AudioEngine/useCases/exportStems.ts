@@ -34,19 +34,17 @@ import { createOfflineTrackStrip } from './offlineRender/createOfflineTrackStrip
 import { createRenderCancelSource } from './offlineRender/createRenderCancelSource';
 import { cropHistoryFromRenderedBuffer } from './offlineRender/cropHistoryFromRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './offlineRender/destroyOfflineDeviceStrategies';
-import {
-    resolveDynamicsWarmupFrameCount,
-    scheduleDynamicsWarmupAttackRelease,
-    scheduleDynamicsWarmupRestore,
-} from './offlineRender/dynamicsCompressorWarmup';
 import { endExportCancellationScope } from './offlineRender/endExportCancellationScope';
 import { isCancelRequested } from './offlineRender/isCancelRequested';
 import { planPrintedLatencyFrames } from './offlineRender/planPrintedLatencyFrames';
 import { prepareOfflineContext } from './offlineRender/prepareOfflineContext';
 import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupportedClapAuxReturn';
 import { renderInSegments } from './offlineRender/renderInSegments';
+import { resolveDynamicsWarmupFrameCount } from './offlineRender/resolveDynamicsWarmupFrameCount';
 import { resolveHistoryAwareRenderContext } from './offlineRender/resolveHistoryAwareRenderContext';
 import { resolveOfflineDeviceLatency } from './offlineRender/resolveOfflineDeviceLatency';
+import { scheduleDynamicsWarmupAttackRelease } from './offlineRender/scheduleDynamicsWarmupAttackRelease';
+import { scheduleDynamicsWarmupRestore } from './offlineRender/scheduleDynamicsWarmupRestore';
 import { scheduleOfflineTracksVcaAutomation } from './offlineRender/scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './offlineRender/schedulePendingSuspends';
 import { scheduleTrackClips } from './offlineRender/scheduleTrackClips';

@@ -6,7 +6,7 @@ import { clampRenderFrameCount, MAX_OFFLINE_FRAMES } from '../../repositories/cl
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
-import { resolveDynamicsWarmupFrameCount } from './dynamicsCompressorWarmup';
+import { resolveDynamicsWarmupFrameCount } from './resolveDynamicsWarmupFrameCount';
 import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { resolveOfflineMixAudibility } from './resolveOfflineMixAudibility';
 import { resolveOutputTarget } from './resolveOutputTarget';

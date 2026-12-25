@@ -5,11 +5,10 @@ import { type DeviceNodeEntry } from '../../buildDeviceChain';
 import {
     DYNAMICS_COMPRESSOR_DEVICE_TYPES,
     DYNAMICS_COMPRESSOR_WARMUP_SECONDS,
-    hasActiveDynamicsCompressorDevice,
     resolveDynamicsWarmupFrameCount,
-    scheduleDynamicsWarmupAttackRelease,
-    scheduleDynamicsWarmupRestore,
-} from '../dynamicsCompressorWarmup';
+} from '../resolveDynamicsWarmupFrameCount';
+import { scheduleDynamicsWarmupAttackRelease } from '../scheduleDynamicsWarmupAttackRelease';
+import { scheduleDynamicsWarmupRestore } from '../scheduleDynamicsWarmupRestore';
 
 function makeParam(initialValue: number) {
     return {
@@ -45,38 +44,35 @@ describe('dynamicsCompressorWarmup', () => {
         expect(DYNAMICS_COMPRESSOR_DEVICE_TYPES).toContain('builtin-limiter');
     });
 
-    describe('hasActiveDynamicsCompressorDevice', () => {
-        it('returns false when no tracks have dynamics devices', () => {
-            expect(hasActiveDynamicsCompressorDevice([{ devices: [{ type: 'builtin-gain' }] }])).toBe(false);
-            expect(hasActiveDynamicsCompressorDevice([])).toBe(false);
-        });
-
-        it('returns false when dynamics devices are bypassed', () => {
-            expect(
-                hasActiveDynamicsCompressorDevice([
-                    {
-                        devices: [
-                            { type: 'builtin-compressor', bypassed: true },
-                            { type: 'builtin-limiter', bypassed: true },
-                        ],
-                    },
-                ])
-            ).toBe(false);
-        });
-
-        it('returns true when a track has a non-bypassed builtin-compressor or builtin-limiter', () => {
-            expect(
-                hasActiveDynamicsCompressorDevice([{ devices: [{ type: 'builtin-compressor', bypassed: false }] }])
-            ).toBe(true);
-            expect(hasActiveDynamicsCompressorDevice([{ devices: [{ type: 'builtin-limiter' }] }])).toBe(true);
-        });
-    });
-
     describe('resolveDynamicsWarmupFrameCount', () => {
         const activeTracks = [{ devices: [{ type: 'builtin-compressor', bypassed: false }] }];
 
-        it('returns 0 when inactive or when roomFrames is non-positive', () => {
+        it('returns 0 when no tracks have active dynamics devices', () => {
             expect(resolveDynamicsWarmupFrameCount({ tracks: [], sampleRate: 48_000, roomFrames: 48_000 })).toBe(0);
+            expect(
+                resolveDynamicsWarmupFrameCount({
+                    tracks: [{ devices: [{ type: 'builtin-gain' }] }],
+                    sampleRate: 48_000,
+                    roomFrames: 48_000,
+                })
+            ).toBe(0);
+            expect(
+                resolveDynamicsWarmupFrameCount({
+                    tracks: [
+                        {
+                            devices: [
+                                { type: 'builtin-compressor', bypassed: true },
+                                { type: 'builtin-limiter', bypassed: true },
+                            ],
+                        },
+                    ],
+                    sampleRate: 48_000,
+                    roomFrames: 48_000,
+                })
+            ).toBe(0);
+        });
+
+        it('returns 0 when roomFrames is non-positive even with an active device', () => {
             expect(resolveDynamicsWarmupFrameCount({ tracks: activeTracks, sampleRate: 48_000, roomFrames: 0 })).toBe(
                 0
             );
@@ -85,12 +81,16 @@ describe('dynamicsCompressorWarmup', () => {
             );
         });
 
-        it('returns rounded 100 ms in frames when enough room exists', () => {
+        it('returns rounded 100 ms in frames for active compressor or limiter when enough room exists', () => {
             expect(
                 resolveDynamicsWarmupFrameCount({ tracks: activeTracks, sampleRate: 48_000, roomFrames: 100_000 })
             ).toBe(4_800);
             expect(
-                resolveDynamicsWarmupFrameCount({ tracks: activeTracks, sampleRate: 44_100, roomFrames: 100_000 })
+                resolveDynamicsWarmupFrameCount({
+                    tracks: [{ devices: [{ type: 'builtin-limiter' }] }],
+                    sampleRate: 44_100,
+                    roomFrames: 100_000,
+                })
             ).toBe(4_410);
         });
 
