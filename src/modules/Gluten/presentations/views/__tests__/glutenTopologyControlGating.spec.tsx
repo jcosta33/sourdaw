@@ -600,6 +600,10 @@ describe('a refused control’s reason is readable without a pointer', () => {
         const knee = within(screen.getByRole('region', { name: 'Curve' })).getByRole('slider', { name: 'Knee' });
         expect(knee).not.toHaveAttribute('aria-disabled');
         expect(knee).not.toHaveAttribute('aria-describedby');
-        expect(primary.queryByText(/nothing here/)).toBeNull();
+        for (const control of [...primary.getAllByRole('slider'), ...primary.getAllByRole('button')]) {
+            const name = control.getAttribute('aria-label') ?? control.textContent ?? '';
+            expect(control, name).not.toHaveAttribute('aria-disabled');
+            expect(control, name).not.toHaveAttribute('aria-describedby');
+        }
     });
 });
