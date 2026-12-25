@@ -33,6 +33,15 @@ function revealSection(section: ArrangementSection, view: SectionView): void {
     setScrollX(Math.min(startX - REVEAL_MARGIN_PX, endInViewScroll));
 }
 
+/** Where the focus goes once no section is left to take it. */
+function focusPastSections(focusAfterCollapse: (() => void) | undefined, barElement: HTMLElement | null): void {
+    if (focusAfterCollapse) {
+        focusAfterCollapse();
+        return;
+    }
+    focusWithoutTabStop(barElement);
+}
+
 type SectionKeyboardInput = {
     sections: readonly ArrangementSection[];
     pixelsPerBeat: number;
@@ -83,13 +92,7 @@ export const useSectionKeyboard = ({
                 focusSection(section);
             }
         },
-        focusAfterLast: () => {
-            if (focusAfterCollapse) {
-                focusAfterCollapse();
-                return;
-            }
-            focusWithoutTabStop(barElement);
-        },
+        focusAfterLast: () => focusPastSections(focusAfterCollapse, barElement),
     });
     const { announcement, moveByBeat, deleteSection } = useSectionCommands({ sections, focusSection, setUnrecovered });
 
