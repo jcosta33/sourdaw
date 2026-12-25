@@ -57,10 +57,11 @@ function shownFade(drag: FadeDrag | null, stored: number): number {
 type ClipInspectorProps = {
     clip: Clip;
     trackId: string;
+    trackName: string;
     onBack: () => void;
 };
 
-export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): ReactElement => {
+export const ClipInspector = ({ clip, trackId, trackName, onBack }: ClipInspectorProps): ReactElement => {
     const duration = clip.endBeat - clip.startBeat;
     const meter = useMeterInput();
     const [editingName, setEditingName] = useState(false);
@@ -450,7 +451,13 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
                 <DawHeaderBand compact placement="inPanel" title="Properties" />
                 <InsetPanel className="space-y-1.5">
                     <DawReadoutRow label="Type" value={clip.type} valueClassName="text-foreground capitalize" />
-                    <DawReadoutRow label="Track" value={clip.trackId} valueClassName="text-foreground" />
+                    <DawReadoutRow
+                        label="Track"
+                        value={trackName}
+                        labelClassName="shrink-0"
+                        valueClassName="min-w-0 truncate text-foreground"
+                        title={trackName}
+                    />
                     <Row justify="between">
                         <label className="text-[10px] text-muted-foreground" htmlFor="follow-action-select">
                             Follow Action

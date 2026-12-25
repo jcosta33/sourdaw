@@ -1,6 +1,6 @@
 import { type ReactElement, useId, useState } from 'react';
 
-import { AlertTriangle, Bell, Check, Info, X, type LucideIcon } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Bell, CheckCircle2, Info, type LucideIcon, X } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
@@ -14,13 +14,6 @@ import { type AppNotification, useNotificationQueue } from './useNotificationQue
 export { notifyUser } from '#/utils/Notification/notifyUser';
 
 type SeverityFilter = AppNotification['level'] | 'all';
-
-const NOTICE_MARKS: Record<AppNotification['level'], { Icon: LucideIcon; tone: string }> = {
-    error: { Icon: AlertTriangle, tone: 'text-[var(--color-state-danger)]' },
-    warning: { Icon: AlertTriangle, tone: 'text-[var(--color-state-warning)]' },
-    success: { Icon: Check, tone: 'text-[var(--color-state-success)]' },
-    info: { Icon: Info, tone: 'text-text-secondary' },
-};
 
 type NotificationHistoryProps = {
     history: AppNotification[];
@@ -187,6 +180,18 @@ const NotificationHistory = ({
     );
 };
 
+const LEVEL_ICON: Record<AppNotification['level'], { Icon: LucideIcon; className: string }> = {
+    error: { Icon: AlertCircle, className: 'text-[var(--color-state-danger)]' },
+    warning: { Icon: AlertTriangle, className: 'text-[var(--color-state-warning)]' },
+    success: { Icon: CheckCircle2, className: 'text-[var(--color-state-success)]' },
+    info: { Icon: Info, className: 'text-[var(--color-accent-cyan)]' },
+};
+
+const NotificationLevelIcon = ({ level }: { level: AppNotification['level'] }): ReactElement => {
+    const { Icon, className } = LEVEL_ICON[level];
+    return <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', className)} />;
+};
+
 const NotificationLiveRegions = ({ current }: { current: AppNotification | undefined }): ReactElement => (
     <>
         <div role="status" className="sr-only">
@@ -204,7 +209,6 @@ export const NotificationToast = (): ReactElement | null => {
     const current = items[0];
     // Only the history copy of a notice follows how its action went.
     const currentEntry = history.find((entry) => entry.id === current?.id);
-    const mark = current ? NOTICE_MARKS[current.level] : undefined;
     // The sheet is solid for every level; the level only tints its edge.
     let levelEdge = '';
     if (current?.level === 'error') {
@@ -223,7 +227,7 @@ export const NotificationToast = (): ReactElement | null => {
                 runAction={runAction}
             />
             <NotificationLiveRegions current={current} />
-            {current && mark ? (
+            {current ? (
                 <div
                     data-testid="notification-toast"
                     className={cn(
@@ -233,7 +237,7 @@ export const NotificationToast = (): ReactElement | null => {
                     )}
                 >
                     <Row align="start" gap={2}>
-                        <mark.Icon className={cn('mt-0.5 size-4 shrink-0', mark.tone)} />
+                        <NotificationLevelIcon level={current.level} />
                         <p aria-hidden="true" className="flex-1 text-xs text-foreground">
                             {current.message}
                         </p>

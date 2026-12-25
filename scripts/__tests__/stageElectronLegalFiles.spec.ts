@@ -49,28 +49,28 @@ function fixture(): { root: string; context: AfterPackContext; contract: Electro
                 arch: 'arm64',
                 archive: 'electron-v1.2.3-darwin-arm64.zip',
                 sha256: digest('archive'),
-                noticesSha256: digest('notices'),
+                noticesSha256: digest('darwin-arm64-notices'),
             },
             {
                 platform: 'linux',
                 arch: 'x64',
                 archive: 'electron-v1.2.3-linux-x64.zip',
                 sha256: digest('linux-archive'),
-                noticesSha256: digest('notices'),
+                noticesSha256: digest('linux-x64-notices'),
             },
             {
                 platform: 'linux',
                 arch: 'arm64',
                 archive: 'electron-v1.2.3-linux-arm64.zip',
                 sha256: digest('linux-arm64-archive'),
-                noticesSha256: digest('notices'),
+                noticesSha256: digest('linux-arm64-notices'),
             },
             {
                 platform: 'win32',
                 arch: 'x64',
                 archive: 'electron-v1.2.3-win32-x64.zip',
                 sha256: digest('windows-archive'),
-                noticesSha256: digest('notices'),
+                noticesSha256: digest('win32-x64-notices'),
             },
         ],
     };
@@ -93,11 +93,11 @@ function postCleanupSourceRoot(context: AfterPackContext): string {
     return context.appOutDir;
 }
 
-function writePostCleanupFiles(context: AfterPackContext): string {
+function writePostCleanupFiles(context: AfterPackContext, notices = 'darwin-arm64-notices'): string {
     const source = postCleanupSourceRoot(context);
     mkdirSync(source, { recursive: true });
     writeFileSync(join(source, 'LICENSE.electron.txt'), 'license');
-    writeFileSync(join(source, 'LICENSES.chromium.html'), 'notices');
+    writeFileSync(join(source, 'LICENSES.chromium.html'), notices);
     return source;
 }
 
@@ -114,20 +114,21 @@ describe('Electron legal-file staging', () => {
             arch: 3,
             source: 'Electron.app/Contents/Resources',
             final: 'Sourdaw.app/Contents/Resources',
+            notices: 'darwin-arm64-notices',
         },
-        { platform: 'win32', arch: 1, source: 'resources', final: 'resources' },
-        { platform: 'linux', arch: 1, source: 'resources', final: 'resources' },
-        { platform: 'linux', arch: 3, source: 'resources', final: 'resources' },
-    ])('stages and verifies post-cleanup files for $platform', async ({ platform, arch, source, final }) => {
+        { platform: 'win32', arch: 1, source: 'resources', final: 'resources', notices: 'win32-x64-notices' },
+        { platform: 'linux', arch: 1, source: 'resources', final: 'resources', notices: 'linux-x64-notices' },
+        { platform: 'linux', arch: 3, source: 'resources', final: 'resources', notices: 'linux-arm64-notices' },
+    ])('stages and verifies post-cleanup files for $platform', async ({ platform, arch, source, final, notices }) => {
         const { context, contract } = fixture();
         const target = { ...context, electronPlatformName: platform, arch };
-        writePostCleanupFiles(target);
+        writePostCleanupFiles(target, notices);
 
         await createAfterExtract(contract)(target);
 
         const legal = join(target.appOutDir, source, 'legal');
         expect(readFileSync(join(legal, 'electron-LICENSE.txt'), 'utf8')).toBe('license');
-        expect(readFileSync(join(legal, 'electron-LICENSES.chromium.html'), 'utf8')).toBe('notices');
+        expect(readFileSync(join(legal, 'electron-LICENSES.chromium.html'), 'utf8')).toBe(notices);
         if (platform === 'darwin') {
             renameSync(join(target.appOutDir, 'Electron.app'), join(target.appOutDir, 'Sourdaw.app'));
         }
