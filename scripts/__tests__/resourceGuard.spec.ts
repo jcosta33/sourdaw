@@ -8413,7 +8413,8 @@ describe('shared admission root', () => {
             process.env.TEMP = dirA;
 
             let seenAdmissionRoot: string | undefined = 'sentinel';
-            const code = await runGuardCli(['--', 'node', '-e', '0'], {
+            const errors: string[] = [];
+            const code = await runGuardCli(['--', 'pnpm', 'test:run', 'x.spec.ts'], {
                 detectLane: () => undefined,
                 assertModulesPreflight: () => undefined,
                 runCommand: async (input) => {
@@ -8432,9 +8433,9 @@ describe('shared admission root', () => {
                     };
                 },
                 log: () => undefined,
-                error: () => undefined,
+                error: (line) => errors.push(line),
             });
-            expect(code).toBe(0);
+            expect(code, errors.join('\n')).toBe(0);
             expect(seenAdmissionRoot).toBeUndefined();
             expect(readdirSync(dirA)).toEqual([]);
         } finally {
@@ -8486,6 +8487,7 @@ describe('shared admission root', () => {
             const result = await runGuardedCommand({
                 command: process.execPath,
                 args: ['-e', probe],
+                profile: 'focused',
                 storageRoot: join(sharedDir, 'storage'),
                 availableMemoryBytes: abundantMemoryBytes,
                 maxRssBytes: 512 * 1024 ** 2,
