@@ -20,10 +20,13 @@ const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/inde
 const tokensSource = readFileSync(resolve(stylesDirectory, 'tokens.css'), 'utf8');
 
 // Every `--text-<name>: <n>rem` size token, in source order. Weight variants (`--text-<name>--font-weight`) do not match.
-const sizeTokens = [...tokensSource.matchAll(/^\s*--text-(\w+):\s*([\d.]+)rem;/gmu)].map(([, name, rem]) => ({
-    name,
-    px: Number(rem) * 16,
-}));
+const sizeTokens = Array.from(
+    tokensSource.matchAll(/^\s*--text-(\w+):\s*([\d.]+)rem;/gmu),
+    ([, name = '', rem = '']) => ({
+        name,
+        px: Number(rem) * 16,
+    })
+);
 
 const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
     base: stylesDirectory,
@@ -113,11 +116,11 @@ function innermostLayerAt(index: number): string | undefined {
 }
 
 describe('text weight utilities', () => {
-    it.each(['font-medium', 'font-semibold', 'font-bold'])('emits no rule for %s', (utility) => {
+    it.each<string>(['font-medium', 'font-semibold', 'font-bold'])('emits no rule for %s', (utility) => {
         expect(ruleBodyFor(utility)).toBeUndefined();
     });
 
-    it.each([
+    it.each<[string, string]>([
         ['text-xs', '500'],
         ['text-sm', '400'],
         ['text-base', '400'],
@@ -163,9 +166,10 @@ describe('arbitrary pixel sizes', () => {
     });
 
     it('lists no size of 14px or more in that rule', () => {
-        const pixelSizes = [...sizeRuleSelector.matchAll(/text-\[(\d+)px\]/gu)].map(([, px]) => Number(px));
-        const tokenNames = [...sizeRuleSelector.matchAll(/text-\[length:var\(--text-(\w+)\)\]/gu)].map(
-            ([, name]) => name
+        const pixelSizes = Array.from(sizeRuleSelector.matchAll(/text-\[(\d+)px\]/gu), ([, px = '']) => Number(px));
+        const tokenNames = Array.from(
+            sizeRuleSelector.matchAll(/text-\[length:var\(--text-(\w+)\)\]/gu),
+            ([, name = '']) => name
         );
         const tokenSizes = tokenNames.map((name) => sizeTokens.find((token) => token.name === name)?.px);
 

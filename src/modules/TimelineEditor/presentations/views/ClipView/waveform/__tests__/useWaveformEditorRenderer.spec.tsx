@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react';
+import { type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
@@ -19,7 +20,7 @@ const stubFonts = (): EventTarget => {
     return fonts;
 };
 
-function WaveformHost(): JSX.Element {
+function WaveformHost(): ReactElement {
     const canvasRef = { current: null as HTMLCanvasElement | null };
     const containerRef = { current: null as HTMLDivElement | null };
     useWaveformEditorRenderer({

@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react';
+import { type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
@@ -19,7 +20,7 @@ const stubFonts = (): EventTarget => {
     return fonts;
 };
 
-function LaneHost(): JSX.Element {
+function LaneHost(): ReactElement {
     const scrollRef = { current: null as HTMLElement | null };
     const refs = useNotePropertyLaneRenderer({
         scrollRef,

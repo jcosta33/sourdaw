@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react';
+import { type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTransportState } from '#/modules/Transport/stores';
@@ -32,7 +33,7 @@ const renderState: KneadEditorRenderState = {
     windowDurationSeconds: 2,
 };
 
-function KneadHost(): JSX.Element {
+function KneadHost(): ReactElement {
     const canvasRef = { current: null as HTMLCanvasElement | null };
     useKneadEditorRenderer({
         canvasRef,
