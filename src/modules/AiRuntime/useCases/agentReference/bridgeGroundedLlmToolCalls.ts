@@ -159,10 +159,7 @@ import { getReferencedCancellationAction } from './groundingStrategies/getRefere
 import { getReferenceRanges, type ReferenceRange } from './groundingStrategies/getReferenceRanges';
 import { getSectionNameInFullReason } from './groundingStrategies/getSectionNameInFullReason';
 import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
-import {
-    getSectionNewNameFromPrompt,
-    parseExplicitSectionName,
-} from './groundingStrategies/getSectionNewNameFromPrompt';
+import { getSectionNewNameFromPrompt } from './groundingStrategies/getSectionNewNameFromPrompt';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
@@ -182,6 +179,7 @@ import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
 import { namesSectionByRange } from './groundingStrategies/namesSectionByRange';
+import { parseExplicitSectionName } from './groundingStrategies/parseExplicitSectionName';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { omitsUnstatedNumber } from './groundingStrategies/omitsUnstatedNumber';
 import { orderByRequestMention } from './groundingStrategies/orderByRequestMention';
