@@ -54,9 +54,8 @@ function styleOf(element: Element, pseudo: '' | '::after', condition = ''): Reco
         if (conditional.some((query) => query !== condition)) {
             return [];
         }
-        const matching = selector
-            .split(',')
-            .map((part) => part.trim())
+        const parts = selector.split(',').map((part) => part.trim());
+        const matching = parts
             .filter((part) => part.endsWith('::after') === (pseudo === '::after'))
             .filter((part) => element.matches(part.replace('::after', '')));
         return matching.length === 0 ? [] : [{ declarations, weight: Math.max(...matching.map(specificity)) }];

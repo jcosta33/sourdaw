@@ -29,9 +29,8 @@ async function controlsUnderCloseButton(dialog: Locator): Promise<string[]> {
         if (!close || !column) {
             throw new Error('the dialog has no close button or no page column');
         }
-        const scroller = column.matches('.overflow-y-auto')
-            ? column
-            : column.querySelector(':scope > .overflow-y-auto');
+        const innerScroller = column.querySelector(':scope > .overflow-y-auto');
+        const scroller = column.matches('.overflow-y-auto') ? column : innerScroller;
         if (!scroller) {
             throw new Error('the page column has no scrolling body');
         }
@@ -60,7 +59,7 @@ async function controlsUnderCloseButton(dialog: Locator): Promise<string[]> {
             scroller.scrollTop = Math.min(offset, end);
             for (const control of column.querySelectorAll('button, a[href], input, select, textarea')) {
                 if (paintedUnderClose(control)) {
-                    found.add(control.getAttribute('aria-label') ?? control.textContent ?? control.tagName);
+                    found.add(control.getAttribute('aria-label') ?? control.textContent);
                 }
             }
         }
