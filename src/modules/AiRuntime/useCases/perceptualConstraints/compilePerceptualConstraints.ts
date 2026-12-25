@@ -55,13 +55,14 @@ import {
     WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
+import { matchUnmeasuredMembers, trimToValidDirectionEnd, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
-import { describeUnmeasuredTerms, UNMEASURED_MEMBER_TAIL } from './readSkippedTerms';
+import { describeUnmeasuredTerms } from './readSkippedTerms';
 import { readUnmeasuredTerms } from './readUnmeasuredTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
@@ -371,14 +372,23 @@ type KeepPart =
     | { kind: 'prevented-quality'; part: QualityPart }
     | { kind: 'move'; part: MovePart };
 
+const JOINED_CLAUSE_END_Y = new RegExp(JOINED_CLAUSE_END, 'dyiu');
+
+function hasJoinedClauseEnd(text: string, index: number): boolean {
+    JOINED_CLAUSE_END_Y.lastIndex = index;
+    const matched = JOINED_CLAUSE_END_Y.exec(text) !== null;
+    JOINED_CLAUSE_END_Y.lastIndex = 0;
+    return matched;
+}
+
 /** "keep the mix from getting louder": a keep, stop or prevent naming the move it prevents. */
 const KEPT_MOVE = new RegExp(
-    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dgiu'
 );
 /** A later move under the same keep, its object its own or the one before: "and the drums from getting louder", ", from getting brighter". */
 const KEPT_MOVE_CONTINUATION = new RegExp(
-    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:${UNMEASURED_MEMBER_TAIL}|${JOINED_CLAUSE_END})`,
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
 
@@ -391,12 +401,30 @@ function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart |
     return before?.part.object ?? null;
 }
 
-function readMovePart(match: RegExpExecArray, prompt: string, before: KeepPart | undefined): KeepPart {
-    const object = moveObjectOf(match, prompt, before);
-    const constraintIds = directionConstraintIds(match.groups?.direction ?? '');
-    const tail = match.groups?.skipped;
-    const skipped = tail === undefined ? null : describeUnmeasuredTerms(readUnmeasuredTerms(tail));
-    return { kind: 'move', part: { start: match.index, object, constraintIds, skipped } };
+function isValidMoveEnd(text: string, end: number): boolean {
+    return matchUnmeasuredMembers(text, end) !== null || hasJoinedClauseEnd(text, end);
+}
+
+function readMovePart(
+    match: RegExpExecArray,
+    unread: string,
+    prompt: string,
+    before: KeepPart | undefined
+): ReadKeepPart | null {
+    const valid = trimToValidDirectionEnd(match, unread, isValidMoveEnd);
+    if (valid === null) {
+        return null;
+    }
+    const baseEnd = valid.index + valid[0].length;
+    const skippedEnd = matchUnmeasuredMembers(unread, baseEnd);
+    const object = moveObjectOf(valid, prompt, before);
+    const constraintIds = directionConstraintIds(valid.groups?.direction ?? '');
+    const skipped =
+        skippedEnd === null ? null : describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
+    return {
+        part: { kind: 'move', part: { start: valid.index, object, constraintIds, skipped } },
+        end: skippedEnd ?? baseEnd,
+    };
 }
 
 /** A keep part and where it ends in the text. */
@@ -417,7 +445,7 @@ function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | nu
     KEPT_MOVE_CONTINUATION.lastIndex = last.end;
     const move = KEPT_MOVE_CONTINUATION.exec(unread);
     if (move !== null) {
-        return { part: readMovePart(move, prompt, last.part), end: move.index + move[0].length };
+        return readMovePart(move, unread, prompt, last.part);
     }
     return null;
 }
@@ -474,10 +502,10 @@ function readKeepOpenings(
         part: { kind: 'prevented-quality', part: readQualityPart(match, prompt, termPattern) } satisfies KeepPart,
         end: match.index + match[0].length,
     }));
-    const moves = matchesOf(KEPT_MOVE, unread).map((match) => ({
-        part: readMovePart(match, prompt, undefined),
-        end: match.index + match[0].length,
-    }));
+    const moves = matchesOf(KEPT_MOVE, unread).flatMap((match) => {
+        const read = readMovePart(match, unread, prompt, undefined);
+        return read === null ? [] : [read];
+    });
     return [...qualities, ...preventedQualities, ...moves].toSorted(
         (left, right) => left.part.part.start - right.part.part.start
     );

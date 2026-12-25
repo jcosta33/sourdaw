@@ -5546,6 +5546,31 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
             [measured('loudness-not-raised-v1', "the drums shouldn't get louder", onTracks('drums'))],
             [],
         ],
+        [
+            "don't make the a b wider or master\nharsher plus the bass darker and brighten the drums",
+            [],
+            [unread("don't make the a b wider", NET_REASON)],
+        ],
+        [
+            "don't make the vocal louder, the a xer\nwarmer, the bass boomier.",
+            [VOCAL_LOUDER],
+            [unread("don't make the vocal louder, the a xer", unmeasured('xer'))],
+        ],
+        [
+            "the mix mustn't get narrower & it  xer plus the b warmer\nfader as well as fader.",
+            [measured('stereo-width-not-narrowed-v1', "the mix mustn't get narrower", MIX)],
+            [
+                unread(
+                    "the mix mustn't get narrower & it  xer plus the b warmer",
+                    'No measurement the application takes shows that “xer” and “warmer” holds.'
+                ),
+            ],
+        ],
+        [
+            "don't make vocal wider or the drums master master and master\r\nfader as well as the fader except the bass",
+            [],
+            [unread("don't make vocal wider", NET_REASON)],
+        ],
     ])('preserves exact reading for "%s"', readsAs);
 
     it('reads stressing-adverb chains up to 64 KB without backtracking stalls', () => {

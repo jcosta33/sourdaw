@@ -647,11 +647,13 @@ function objectWord(excluded: string): string {
 }
 /** What matches no word, for an object member that excludes nothing beyond what every member excludes. */
 const MATCHES_NOTHING = '(?!)';
+export const OBJECT_WORD = objectWord(MATCHES_NOTHING);
+export const NON_DET_OBJECT_MEMBER = String.raw`(?:${MASK_GLYPH}+|(?:${SCOPE_WORD}|${MIX_PRONOUN}|${PLURAL_PRONOUN})\b)`;
 /** A masked track name, a role or mix word, a pronoun, or a determiner and a short noun phrase. */
 function objectMember(word: string): string {
-    return String.raw`(?:${DETERMINER}(?:\s+${word}){1,3}?|${MASK_GLYPH}+|(?:${SCOPE_WORD}|${MIX_PRONOUN}|${PLURAL_PRONOUN})\b)`;
+    return String.raw`(?:${DETERMINER}(?:\s+${word}){1,3}?|${NON_DET_OBJECT_MEMBER})`;
 }
-export const OBJECT_MEMBER = objectMember(objectWord(MATCHES_NOTHING));
+export const OBJECT_MEMBER = objectMember(OBJECT_WORD);
 /** An object list's members join as directions do, by a comma, "and" or "or", or by an ampersand. */
 export const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
 /**
