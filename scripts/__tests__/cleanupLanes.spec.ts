@@ -1529,21 +1529,19 @@ describe('complete lane activity proof', () => {
                     ],
                     { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] }
                 );
-                const closed = once(parentProc, 'close').catch(() => undefined);
+                const closed = new Promise<void>((_resolve) => {
+                    parentProc.once('close', () => _resolve());
+                    parentProc.once('error', () => _resolve());
+                });
                 try {
                     const [chunk] = await once(parentProc.stdout, 'data', { signal: AbortSignal.timeout(5_000) });
                     const zombiePid = Number(String(chunk).trim());
-                    let stat = '';
-                    for (let attempt = 0; attempt < 50; attempt++) {
-                        stat = execFileSync('ps', ['-p', String(zombiePid), '-o', 'stat='], {
+                    await vi.waitFor(() => {
+                        const stat = execFileSync('ps', ['-p', String(zombiePid), '-o', 'stat='], {
                             encoding: 'utf8',
                         }).trim();
-                        if (stat.startsWith('Z')) {
-                            break;
-                        }
-                        await new Promise((_resolve) => setTimeout(_resolve, 20));
-                    }
-                    expect(stat.startsWith('Z')).toBe(true);
+                        expect(stat.startsWith('Z')).toBe(true);
+                    });
                     expect(laneIsActive(lane, { capture: nativeCapture })).toBe(false);
                 } finally {
                     if (
@@ -1579,8 +1577,11 @@ describe('complete lane activity proof', () => {
                     for (let wait = 0; wait < 500; wait++) {
                         try {
                             process.kill(pid, 0);
-                        } catch {
-                            return;
+                        } catch (error) {
+                            if (error instanceof Error && 'code' in error && error.code === 'ESRCH') {
+                                return;
+                            }
+                            throw error;
                         }
                         Atomics.wait(pause, 0, 0, 10);
                     }
