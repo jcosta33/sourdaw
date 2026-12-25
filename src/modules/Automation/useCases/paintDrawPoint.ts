@@ -16,6 +16,17 @@ export function paintDrawPoint(beat: number, value: number): void {
         return;
     }
 
+    const liveLane = automationStore.value?.lanes.find((candidate) => candidate.id === activeSession.laneId);
+    if (liveLane?.linkedLaneId) {
+        if (activeSession.rafId !== null) {
+            cancelAnimationFrame(activeSession.rafId);
+            activeSession.rafId = null;
+        }
+        activeSession.pendingState = null;
+        automationDrawModeState.activeSession = null;
+        return;
+    }
+
     const snappedBeat = snapDrawBeatToGrid(beat, activeSession.gridResolution);
 
     if (activeSession.initialValue === null) {

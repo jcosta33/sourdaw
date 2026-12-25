@@ -22,6 +22,7 @@ import { resolveAutomationCurveSplit } from '#/utils/resolveAutomationCurveSplit
 import { type AutomationLane, type AutomationCurveType } from '../../models/AutomationViewTypes';
 
 import { startMouseDrag } from './mouseDrag';
+import { refuseLinkedAutomationLaneEdit } from './refuseLinkedAutomationLaneEdit';
 
 type SetStateFn<State> = (updater: State | ((prev: State) => State)) => void;
 
@@ -49,9 +50,14 @@ export const onDrawMouseDown = (
     if (!rect) {
         return noopCancel;
     }
+    if (refuseLinkedAutomationLaneEdit(lane.id)) {
+        return noopCancel;
+    }
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    beginDrawSession(lane.id, snapValue, event.shiftKey);
+    if (!beginDrawSession(lane.id, snapValue, event.shiftKey)) {
+        return noopCancel;
+    }
     paintDrawPoint(Math.max(0, coords.xToBeat(x)), coords.yToValue(y));
     return startMouseDrag(
         (me) => {
@@ -144,7 +150,7 @@ export const onRubberBandStart = (
                 } else {
                     setSelectedPoints(found);
                 }
-            } else if (!isShift) {
+            } else if (!isShift && !refuseLinkedAutomationLaneEdit(lane.id)) {
                 void insertAutomationLanePoints(lane, {
                     kind: 'point',
                     point: {
@@ -177,6 +183,9 @@ export const onTensionMouseDown = (
     event.stopPropagation();
     const point = lane.points.find((param) => param.beat === pointBeat);
     if (!point) {
+        return noopCancel;
+    }
+    if (refuseLinkedAutomationLaneEdit(lane.id)) {
         return noopCancel;
     }
     const initialTension = point.tension ?? 0;
@@ -221,6 +230,9 @@ export const onPointMouseDown = (
         setSelectedPoints((prev) =>
             prev.includes(pointBeat) ? prev.filter((b) => b !== pointBeat) : [...prev, pointBeat]
         );
+        return noopCancel;
+    }
+    if (refuseLinkedAutomationLaneEdit(lane.id)) {
         return noopCancel;
     }
 
@@ -277,14 +289,23 @@ export const onPointMouseDown = (
             const hasMoved =
                 finalPoint !== undefined && (finalPoint.beat !== origBeat || finalPoint.value !== origValue);
             if (hasMoved) {
+                if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                    return;
+                }
                 const finalBeat = finalPoint.beat;
                 const finalValue = finalPoint.value;
                 pushUndoEntry(
                     'Move automation point',
                     () => {
+                        if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                            return;
+                        }
                         updateAutomationPoint(lane.id, finalBeat, origValue, origBeat, capturedId);
                     },
                     () => {
+                        if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                            return;
+                        }
                         updateAutomationPoint(lane.id, origBeat, finalValue, finalBeat, capturedId);
                     }
                 );
@@ -305,5 +326,8 @@ export const onPointMouseDown = (
 // ── Curve select (from context menu) ─────────────────────────────────────────
 
 export const applyCurveSelect = (laneId: string, beat: number, curve: AutomationCurveType): void => {
+    if (refuseLinkedAutomationLaneEdit(laneId)) {
+        return;
+    }
     setAutomationPointCurve(laneId, beat, curve, 0.5);
 };

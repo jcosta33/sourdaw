@@ -121,6 +121,7 @@ describe('automationDrag', () => {
         vi.clearAllMocks();
         mocks.automationState = { lanes: [] };
         mocks.selectPointsInRange.mockReturnValue([]);
+        mocks.beginDrawSession.mockReturnValue(true);
         mocks.updateAutomationPoint.mockReset();
         mocks.updateAutomationPoint.mockReturnValue(true);
     });
