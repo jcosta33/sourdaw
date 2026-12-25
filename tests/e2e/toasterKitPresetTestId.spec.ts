@@ -958,7 +958,6 @@ test.describe('Toaster kit shelf and sequencer', () => {
         };
 
         await assertAlignment();
-        await toaster.getByRole('button', { name: 'Kits', exact: true }).click();
         const search = page.getByRole('textbox', { name: 'Search Toaster kits' });
         await search.fill('no matching kit');
         await expect(page.getByRole('button', { name: 'Load kit Sourdough 808' })).toHaveCount(0);
