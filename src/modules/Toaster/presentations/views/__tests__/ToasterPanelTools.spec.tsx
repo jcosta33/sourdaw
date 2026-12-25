@@ -624,8 +624,10 @@ describe('Toaster footer tools', () => {
         renderPanel();
         const button = copyButton();
         fireEvent.pointerDown(button);
+        fireEvent.mouseDown(button);
         button.focus();
         fireEvent.pointerUp(button);
+        fireEvent.mouseUp(button);
         await act(async () => {
             fireEvent.click(button);
         });
@@ -640,7 +642,42 @@ describe('Toaster footer tools', () => {
         const button = copyButton();
         button.focus();
         fireEvent.pointerDown(button);
+        fireEvent.mouseDown(button);
         fireEvent.pointerUp(button);
+        fireEvent.mouseUp(button);
+        await act(async () => {
+            fireEvent.click(button);
+        });
+
+        addMorphTarget();
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).toHaveFocus();
+    });
+
+    // A touch tap lifts the pointer before the browser sends the mouse events that come with the focus.
+    it('leaves the B list alone when a touch tap gave the copy button its focus', async () => {
+        renderPanel();
+        const button = copyButton();
+        fireEvent.pointerDown(button);
+        fireEvent.pointerUp(button);
+        fireEvent.mouseDown(button);
+        button.focus();
+        fireEvent.mouseUp(button);
+        await act(async () => {
+            fireEvent.click(button);
+        });
+
+        addMorphTarget();
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).not.toHaveFocus();
+    });
+
+    it('hands on keyboard focus that follows a cancelled touch on the copy button', async () => {
+        renderPanel();
+        const button = copyButton();
+        fireEvent.pointerDown(button);
+        fireEvent.pointerCancel(button);
+        button.focus();
         await act(async () => {
             fireEvent.click(button);
         });
