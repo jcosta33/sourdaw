@@ -385,10 +385,11 @@ describe('Fermenter scene morph drag', () => {
             ring: pad.querySelector('[data-pad-puck]')?.classList.contains('border-2'),
             notApplied: valueText?.endsWith(', not applied'),
             shares: pad.querySelectorAll('[data-scene-corner] > span').length > 4,
+            words: screen.queryByText('Not applied') !== null,
         };
     }
-    const APPLIED = { ring: false, notApplied: false, shares: true };
-    const NOT_APPLIED = { ring: true, notApplied: true, shares: false };
+    const APPLIED = { ring: false, notApplied: false, shares: true, words: false };
+    const NOT_APPLIED = { ring: true, notApplied: true, shares: false, words: true };
 
     const spokenByPad = () =>
         screen.getByRole('group', { name: 'Scene morph' }).querySelector('[aria-live="polite"]')?.textContent;
