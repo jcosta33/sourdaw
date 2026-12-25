@@ -1,8 +1,9 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { continuesLevelChange, isMasterLevelContinuationClause } from './continuesLevelChange';
+import { continuesLevelChange } from './continuesLevelChange';
 import { continuesOntoNonTrackObject } from './continuesOntoNonTrackObject';
 import { continuesPurePercentList } from './continuesPurePercentList';
+import { isMasterLevelContinuationClause } from './isMasterLevelContinuationClause';
 import { namesLevelOutsideActionFader } from './namesLevelOutsideActionFader';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 

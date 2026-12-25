@@ -5,15 +5,17 @@ import { words } from '../../perceptualConstraints/words';
 import { LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { retainsCourtesyLevelContinuation } from '../retainsCourtesyLevelContinuation';
 
-import { continuesLevelChange, isMasterLevelContinuationClause } from './continuesLevelChange';
+import { continuesLevelChange } from './continuesLevelChange';
 import { continuesOntoNonTrackObject } from './continuesOntoNonTrackObject';
 import { findPromptNumbers } from './findPromptNumbers';
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
 import { isGenericDeviceIntent } from './isGenericDeviceIntent';
 import { isLevelContinuationClause } from './isLevelContinuationClause';
+import { isMasterLevelContinuationClause } from './isMasterLevelContinuationClause';
 import { maskActionPrompt } from './maskActionPrompt';
+import { maskNonMasterReferences } from './maskNonMasterReferences';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
-import { maskNonMasterReferences, namesLevelOutsideActionFader } from './namesLevelOutsideActionFader';
+import { namesLevelOutsideActionFader } from './namesLevelOutsideActionFader';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 import { readsAsLevelClause } from './readsAsLevelClause';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
@@ -208,7 +210,7 @@ function readSkippedOtherFaderContinuation(input: {
  * Computes the continuation state when `namesLevelOutsideActionFader` matches on the current
  * action's own intent: only a plain master lead opens a track continuation.
  */
-export function openOutsideFaderContinuation(input: {
+function openOutsideFaderContinuation(input: {
     actionName: string;
     catalog: GroundingCatalog;
     clause: PromptClause;
@@ -229,7 +231,7 @@ export function openOutsideFaderContinuation(input: {
  * scope, or starts a fresh scope when the list began on or crossed the other fader. Advances
  * `continuationLead` when a decibel continuation switches away from a percent lead.
  */
-export function applyMatchedLevelContinuation<TScope extends ActionPromptScope>(input: {
+function applyMatchedLevelContinuation<TScope extends ActionPromptScope>(input: {
     actionName: string;
     clause: PromptClause;
     context: ProjectContext;
@@ -268,7 +270,7 @@ export function applyMatchedLevelContinuation<TScope extends ActionPromptScope>(
  * other fader (advancing to that clause if it switched units to decibels), or retains it across
  * standalone strict courtesy.
  */
-export function resolveCrossFaderContinuation(input: {
+function resolveCrossFaderContinuation(input: {
     actionName: string;
     catalog: GroundingCatalog;
     clause: PromptClause;
@@ -306,3 +308,10 @@ export function resolveCrossFaderContinuation(input: {
     }
     return { takesContinuation: false, continuationLead: undefined };
 }
+
+/** Continuation state helpers for level lists that span `setTrackGain` and `setMasterGain`. */
+export const crossFaderLevelContinuation = {
+    openOutsideFaderContinuation,
+    applyMatchedLevelContinuation,
+    resolveCrossFaderContinuation,
+};

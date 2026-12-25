@@ -138,11 +138,7 @@ import {
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesActionFaderLevel } from './groundingStrategies/continuesActionFaderLevel';
-import {
-    applyMatchedLevelContinuation,
-    openOutsideFaderContinuation,
-    resolveCrossFaderContinuation,
-} from './groundingStrategies/crossFaderLevelContinuation';
+import { crossFaderLevelContinuation } from './groundingStrategies/crossFaderLevelContinuation';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
@@ -1773,13 +1769,15 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (namesLevelOutsideActionFader(actionName, clause, context)) {
-                    ({ takesContinuation, continuationLead } = openOutsideFaderContinuation({
-                        actionName,
-                        catalog,
-                        clause,
-                        context,
-                        decibelLevelForms,
-                    }));
+                    ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.openOutsideFaderContinuation(
+                        {
+                            actionName,
+                            catalog,
+                            clause,
+                            context,
+                            decibelLevelForms,
+                        }
+                    ));
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
@@ -1808,7 +1806,7 @@ function resolveActionPromptScope({
                 });
                 takesContinuation = decibelLevelForms.length > 0;
             } else {
-                ({ takesContinuation, continuationLead } = resolveCrossFaderContinuation({
+                ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.resolveCrossFaderContinuation({
                     actionName,
                     catalog,
                     clause,
@@ -1838,7 +1836,7 @@ function resolveActionPromptScope({
                 targetRules: groundingRules.targetRules,
             })
         ) {
-            ({ takesContinuation, continuationLead } = applyMatchedLevelContinuation({
+            ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.applyMatchedLevelContinuation({
                 actionName,
                 clause,
                 context,
@@ -1861,7 +1859,7 @@ function resolveActionPromptScope({
             matchingScopes.push({ ...clause, directional: true, matchedIntentPhrase: directionalIntentPhrase });
             continue;
         }
-        ({ takesContinuation, continuationLead } = resolveCrossFaderContinuation({
+        ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.resolveCrossFaderContinuation({
             actionName,
             catalog,
             clause,

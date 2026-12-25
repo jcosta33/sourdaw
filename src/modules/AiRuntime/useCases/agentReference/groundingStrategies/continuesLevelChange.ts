@@ -1,28 +1,18 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
 import { getNamedReferenceSpans } from './getNamedReferenceSpans';
-import { getStatedDecibelLevelForms } from './getStatedDecibelLevelForms';
-import { DECIBEL_LEVEL_CONTINUATION_TAIL_SOURCE, isLevelContinuationClause } from './isLevelContinuationClause';
+import { isLevelContinuationClause } from './isLevelContinuationClause';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
-import { maskNonMasterReferences } from './namesLevelOutsideActionFader';
 import { PERCENT_FIGURE_SOURCE } from './percentFigureSource';
 import { type ActionPromptScope, type PromptClause } from './promptScope';
 
 const PERCENT_FIGURE = new RegExp(PERCENT_FIGURE_SOURCE, 'u');
-const PERCENT_LEVEL_CONTINUATION_TAIL_SOURCE = String.raw`(?:at|to)\s+${PERCENT_FIGURE_SOURCE}`;
+
+/** Connector and percent figure ending a level continuation clause: "to 60%", "at 75%". */
+export const PERCENT_LEVEL_CONTINUATION_TAIL_SOURCE = String.raw`(?:at|to)\s+${PERCENT_FIGURE_SOURCE}`;
 
 const TRACK_PERCENT_CONTINUATION_PATTERN = new RegExp(
     String.raw`^(\s*(?:(?:the|a|an)\s+)?)(${PROJECT_REFERENCE_MASK_GLYPH}+)\s+${PERCENT_LEVEL_CONTINUATION_TAIL_SOURCE}\s*$`,
-    'iu'
-);
-
-const MASTER_DECIBEL_CONTINUATION_PATTERN = new RegExp(
-    String.raw`^\s*(?:the\s+)?master\s+${DECIBEL_LEVEL_CONTINUATION_TAIL_SOURCE}\s*$`,
-    'iu'
-);
-
-const MASTER_PERCENT_CONTINUATION_PATTERN = new RegExp(
-    String.raw`^\s*(?:the\s+)?master\s+${PERCENT_LEVEL_CONTINUATION_TAIL_SOURCE}\s*$`,
     'iu'
 );
 
@@ -47,28 +37,6 @@ function isPercentLevelContinuationClause(
     const start = continuation.index + lead.length;
     const end = start + reference.length;
     return getNamedReferenceSpans(clause.text, context.tracks).some((span) => span.start === start && span.end === end);
-}
-
-/**
- * Whether the clause continues a level change onto the master fader itself: "and the master to -3 dB"
- * or "and the master to 60%" after a percent lead, ignoring longer non-master names ("Master Vox").
- */
-export function isMasterLevelContinuationClause(
-    clause: PromptClause,
-    decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[],
-    previousScope: Pick<ActionPromptScope, 'masked'> | undefined,
-    context: ProjectContext
-): boolean {
-    const otherMasked = maskNonMasterReferences(clause.text, context);
-    if (MASTER_DECIBEL_CONTINUATION_PATTERN.test(otherMasked)) {
-        const statedLevelForms = getStatedDecibelLevelForms(otherMasked);
-        return decibelLevelForms.some((form) => statedLevelForms.has(form));
-    }
-    return (
-        previousScope !== undefined &&
-        PERCENT_FIGURE.test(previousScope.masked) &&
-        MASTER_PERCENT_CONTINUATION_PATTERN.test(otherMasked)
-    );
 }
 
 /** Whether the clause continues the level change before it in decibels or in percent onto another track. */
