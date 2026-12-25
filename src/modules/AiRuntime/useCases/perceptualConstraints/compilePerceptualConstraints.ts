@@ -48,15 +48,15 @@ import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
-import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
-import { readUnmeasuredTerms } from './readUnmeasuredTerms';
-import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import {
     CONTINUATION_OBJECT_CHARACTER,
     PREVENTING_VERB,
     type QualityPattern,
     readQualityPattern,
 } from './readQualityPattern';
+import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
+import { readUnmeasuredTerms } from './readUnmeasuredTerms';
+import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
 import { trimToValidDirectionEnd } from './trimToValidDirectionEnd';
 
