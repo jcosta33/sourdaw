@@ -146,10 +146,23 @@ export function useOscillatorPicture({
         }
     }, [patch, patchKey]);
 
-    const showsOutput = patch === null;
+    useOutputPieces({ deviceId, engine, taking: patch === null && visible, piecesRef, requestRef });
+}
 
+type OutputPiecesOptions = {
+    deviceId: string;
+    engine: number;
+    /** True while the picture shows real output and can be seen. */
+    taking: boolean;
+    piecesRef: RefObject<Pieces>;
+    /** Asks for a drawing, while there is a painter. */
+    requestRef: RefObject<(() => void) | null>;
+};
+
+/** Keeps the latest pieces of the instrument's output, and drops them when its source or engine changes. */
+function useOutputPieces({ deviceId, engine, taking, piecesRef, requestRef }: OutputPiecesOptions): void {
     useEffect(() => {
-        if (!showsOutput || !visible) {
+        if (!taking) {
             return undefined;
         }
 
@@ -182,5 +195,5 @@ export function useOscillatorPicture({
             window.clearTimeout(staleTimer);
             show([]);
         };
-    }, [deviceId, engine, showsOutput, visible]);
+    }, [deviceId, engine, taking, piecesRef, requestRef]);
 }

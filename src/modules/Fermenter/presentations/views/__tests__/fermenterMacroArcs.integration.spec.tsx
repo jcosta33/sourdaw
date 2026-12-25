@@ -69,11 +69,19 @@ function targetOf(overrides: Partial<FermenterMacroTarget>): FermenterMacroTarge
     return { target: 'oscLevel', center: 0.5, depth: 0.3, min: 0, max: 1, curve: 'linear', ...overrides };
 }
 
-/** The first macro moves Level and Width, the second Noise level, the third Fine. */
+/** The first macro moves Level and Width, the second Noise level, the third Fine, the seventh the warp row. */
 const MOVES: FermenterMacroTarget[][] = [
     [targetOf({}), targetOf({ target: 'pulseWidth', center: 0.5, depth: 0.45 })],
     [targetOf({ target: 'noiseLevel', center: 0.4, depth: 0.2 })],
     [targetOf({ target: 'oscFine', center: 0, depth: 50, min: -100, max: 100 })],
+    [],
+    [],
+    [],
+    [
+        targetOf({ target: 'warpAmount', center: 0.5, depth: 0.25 }),
+        targetOf({ target: 'audioModRate', center: 2500, depth: 1250, max: 5000 }),
+        targetOf({ target: 'audioModDepth', center: 0.4, depth: 0.2 }),
+    ],
 ];
 // A saved patch keeps its mappings only with one for every macro.
 const MAPPED: Partial<FermenterPatch> = {
@@ -275,6 +283,45 @@ describe('Fermenter macro arcs', () => {
 
         // 180 Hz and 12 kHz on a logarithmic 20 Hz to 20 kHz sweep.
         expect(spanOf('Cutoff')).toEqual([86, 250]);
+    });
+
+    it('draws the default warp move on Amount for the seventh macro and nothing for the first', () => {
+        renderPanel({ macroMappings: undefined });
+        expect(arcOf('Warp amount')).toBeNull();
+
+        fireEvent.click(rig().getByRole('button', { name: MACRO_LABELS[6] }));
+
+        expect(spanOf('Warp amount')).toEqual([0, 270]);
+    });
+
+    it.each([
+        ['Warp amount', [68, 203]],
+        ['Audio-rate modulation rate', [68, 203]],
+        ['Audio-rate modulation depth', [54, 162]],
+    ])('draws the chosen macro’s arc on %s', (name, span) => {
+        renderPanel(MAPPED);
+
+        fireEvent.click(rig().getByRole('button', { name: MACRO_LABELS[6] }));
+
+        expect(spanOf(name)).toEqual(span);
+    });
+
+    it('keeps the arc on Amount while Warp is off and Amount is dimmed', () => {
+        renderPanel({ macroMappings: undefined, warpMode: 0 });
+
+        fireEvent.click(rig().getByRole('button', { name: MACRO_LABELS[6] }));
+
+        expect(arcOf('Warp amount')?.parentElement).toHaveClass('opacity-45');
+    });
+
+    it('adds no MIDI learn to Amount with its arc', () => {
+        renderPanel(MAPPED);
+        fireEvent.click(rig().getByRole('button', { name: MACRO_LABELS[6] }));
+
+        fireEvent.contextMenu(knob('Warp amount'));
+
+        expect(midiLearnStore.value?.isLearning ?? false).toBe(false);
+        expect(arcOf('Warp amount')).not.toBeNull();
     });
 
     it('keeps MIDI learn on a knob that has an arc', () => {

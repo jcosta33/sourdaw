@@ -590,8 +590,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 unresolved: [],
             },
             // The 105-row parameter table, re-exported through
-            // `useCases/fermenterQueries/` and read by `MacroMatrixEditor`. A
-            // fourth declaration of every Fermenter default, invisible to this
+            // `useCases/fermenterQueries/` and read by the macro targets and
+            // the parameter writers. A fourth declaration of every Fermenter default, invisible to this
             // census until the scanner learned to read arrays.
             {
                 file: 'src/modules/Fermenter/models/FermenterPatch.ts',
@@ -1209,9 +1209,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/MacroStrip.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', declared: 3, readable: 3 },
-    { file: 'src/modules/Fermenter/presentations/components/NoiseSection.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 4, readable: 4 },
-    { file: 'src/modules/Fermenter/presentations/components/UnisonSection.tsx', declared: 3, readable: 3 },
+    { file: 'src/modules/Fermenter/presentations/components/SourceRow.tsx', declared: 8, readable: 8 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 25, readable: 22 },
     { file: 'src/modules/GrandBoule/presentations/components/MidiCalibrationPanel.tsx', readable: 0 },
