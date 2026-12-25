@@ -800,7 +800,7 @@ describe('check-dependency-boundaries', () => {
                     validate: true,
                 },
                 undefined,
-                extractTSConfig(tsConfigPath)
+                { tsConfig: extractTSConfig(tsConfigPath) }
             );
 
             if (typeof result.output !== 'string') {
