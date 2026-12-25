@@ -275,7 +275,7 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
             aria-label={`Scroll tabs ${direction}`}
             tabIndex={visible ? 0 : -1}
         >
-            <Chevron className="size-3 text-muted-foreground" strokeWidth={2.5} aria-hidden="true" />
+            <Chevron className="size-3 text-muted-foreground" aria-hidden="true" />
         </Button>
     );
 };

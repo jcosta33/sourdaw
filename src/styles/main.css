@@ -11,6 +11,19 @@
         @apply border-border;
     }
 
+    :root {
+        --icon-stroke-width: 1.2px;
+    }
+
+    /* Lucide sets its stroke width on the svg as a presentation attribute, which a rule on the shape overrides.
+       The shapes take the stroke width directly, and non-scaling-stroke keeps it at 1.2px on the drawn size.
+       `icon-line` is the opt-in for an app-drawn icon in a 16x16 viewBox. */
+    svg.lucide :is(path, line, polyline, polygon, rect, circle, ellipse),
+    svg.icon-line :is(path, line, polyline, polygon, rect, circle, ellipse) {
+        stroke-width: var(--icon-stroke-width);
+        vector-effect: non-scaling-stroke;
+    }
+
     body {
         @apply bg-background text-foreground;
         font-weight: var(--weight-small);
