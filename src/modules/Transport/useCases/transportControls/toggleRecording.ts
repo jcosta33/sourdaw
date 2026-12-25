@@ -301,9 +301,11 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
             captureClock.freeze(sampleZeroContextSeconds);
         }
         const relocation = captureClock.relocation;
-        const rawOriginSeconds = relocation
-            ? relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec
-            : captureStartSeconds - offsetSeconds;
+        let rawOriginSeconds = captureStartSeconds - offsetSeconds;
+        if (relocation) {
+            rawOriginSeconds =
+                relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec;
+        }
         const prepared = prepareManualCapture({
             buffer,
             clipId: recClip.id,

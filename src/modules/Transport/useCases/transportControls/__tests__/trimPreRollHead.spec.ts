@@ -54,9 +54,10 @@ describe('trimPreRollHead', () => {
             const result = trimPreRollHead(buffer, trimSeconds, ctx);
 
             expect(result).toEqual({ kind: 'unchanged', buffer, trimmedSeconds: 0 });
-            if (result.kind === 'unchanged') {
-                expect(result.buffer).toBe(buffer);
+            if (result.kind !== 'unchanged') {
+                throw new Error(`Expected unchanged result, got ${result.kind}`);
             }
+            expect(result.buffer).toBe(buffer);
             expect(ctx.createBuffer).not.toHaveBeenCalled();
         }
     );
@@ -68,9 +69,10 @@ describe('trimPreRollHead', () => {
         const result = trimPreRollHead(buffer, 1e-15, ctx);
 
         expect(result).toEqual({ kind: 'unchanged', buffer, trimmedSeconds: 0 });
-        if (result.kind === 'unchanged') {
-            expect(result.buffer).toBe(buffer);
+        if (result.kind !== 'unchanged') {
+            throw new Error(`Expected unchanged result, got ${result.kind}`);
         }
+        expect(result.buffer).toBe(buffer);
         expect(ctx.createBuffer).not.toHaveBeenCalled();
     });
 
@@ -87,14 +89,15 @@ describe('trimPreRollHead', () => {
         const result = trimPreRollHead(buffer, 2 / 48_000, ctx);
 
         expect(result.kind).toBe('trimmed');
-        if (result.kind === 'trimmed') {
-            expect(result.buffer.length).toBe(3);
-            expect(result.buffer.numberOfChannels).toBe(2);
-            expect(result.buffer.sampleRate).toBe(48_000);
-            expect(Array.from(result.buffer.getChannelData(0))).toEqual([12, 13, 14]);
-            expect(Array.from(result.buffer.getChannelData(1))).toEqual([22, 23, 24]);
-            expect(result.trimmedSeconds).toBe(2 / 48_000);
+        if (result.kind !== 'trimmed') {
+            throw new Error(`Expected trimmed result, got ${result.kind}`);
         }
+        expect(result.buffer.length).toBe(3);
+        expect(result.buffer.numberOfChannels).toBe(2);
+        expect(result.buffer.sampleRate).toBe(48_000);
+        expect(Array.from(result.buffer.getChannelData(0))).toEqual([12, 13, 14]);
+        expect(Array.from(result.buffer.getChannelData(1))).toEqual([22, 23, 24]);
+        expect(result.trimmedSeconds).toBe(2 / 48_000);
         expect(ctx.createBuffer).toHaveBeenCalledExactlyOnceWith(2, 3, 48_000);
     });
 
@@ -108,11 +111,12 @@ describe('trimPreRollHead', () => {
         const result = trimPreRollHead(buffer, 96_960 / sampleRate + 1e-12, ctx);
 
         expect(result.kind).toBe('trimmed');
-        if (result.kind === 'trimmed') {
-            expect(result.buffer.length).toBe(length - 96_960);
-            expect(result.buffer.getChannelData(0)[0]).toBe(96_960);
-            expect(result.trimmedSeconds).toBe(96_960 / sampleRate);
+        if (result.kind !== 'trimmed') {
+            throw new Error(`Expected trimmed result, got ${result.kind}`);
         }
+        expect(result.buffer.length).toBe(length - 96_960);
+        expect(result.buffer.getChannelData(0)[0]).toBe(96_960);
+        expect(result.trimmedSeconds).toBe(96_960 / sampleRate);
     });
 
     it('rounds up a sub-sample remainder so no partial pre-roll frame remains', () => {
@@ -125,11 +129,12 @@ describe('trimPreRollHead', () => {
         const result = trimPreRollHead(buffer, 96_959.4 / sampleRate, ctx);
 
         expect(result.kind).toBe('trimmed');
-        if (result.kind === 'trimmed') {
-            expect(result.buffer.length).toBe(length - 96_960);
-            expect(result.buffer.getChannelData(0)[0]).toBe(96_960);
-            expect(result.trimmedSeconds).toBe(96_960 / sampleRate);
+        if (result.kind !== 'trimmed') {
+            throw new Error(`Expected trimmed result, got ${result.kind}`);
         }
+        expect(result.buffer.length).toBe(length - 96_960);
+        expect(result.buffer.getChannelData(0)[0]).toBe(96_960);
+        expect(result.trimmedSeconds).toBe(96_960 / sampleRate);
     });
 
     it.each([
