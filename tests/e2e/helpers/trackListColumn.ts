@@ -86,7 +86,28 @@ export async function addTracks(page: Page, count: number): Promise<void> {
 /** The widths the resize handle is checked against the list's controls at. */
 export const HANDLE_CHECK_WIDTHS = [NARROWEST_COLUMN, 160, 250, WIDEST_COLUMN];
 
-/** The width the list's scrollbar takes from its rows: 0 where scrollbars are hidden. */
+const SCROLLER = ':has(> [role="grid"][aria-label="Track list"])';
+
+// Only the standard properties' `auto` lets the `::-webkit-scrollbar` rules apply.
+const SCROLLBAR_STYLES = {
+    shown: `
+        ${SCROLLER} { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+        ${SCROLLER}::-webkit-scrollbar { width: 11px; }
+        ${SCROLLER}::-webkit-scrollbar-thumb { background: #888; }
+        ${SCROLLER}::-webkit-scrollbar-track { background: #333; }
+    `,
+    hidden: `${SCROLLER} { scrollbar-width: none !important; }`,
+};
+
+/**
+ * Gives the list a scrollbar that takes room, or none. Left to itself the choice is the machine's: macOS
+ * draws this one over the rows while no mouse is connected, and beside them once one is.
+ */
+export async function setTrackListScrollbar(page: Page, mode: keyof typeof SCROLLBAR_STYLES): Promise<void> {
+    await page.addStyleTag({ content: SCROLLBAR_STYLES[mode] });
+}
+
+/** The width the list's scrollbar takes from its rows: 0 where there is none. */
 export async function scrollbarGutter(page: Page): Promise<number> {
     const scroller = page.getByRole('grid', { name: 'Track list' }).locator('..');
     return scroller.evaluate((element: HTMLElement) => element.offsetWidth - element.clientWidth);

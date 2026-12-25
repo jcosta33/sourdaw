@@ -7,6 +7,7 @@ import {
     HANDLE_CHECK_WIDTHS,
     scrollbarGutter,
     setColumnWidth,
+    setTrackListScrollbar,
 } from './helpers/trackListColumn';
 
 async function addFirstTrack(page: import('@playwright/test').Page): Promise<void> {
@@ -74,12 +75,12 @@ test.describe('Track list header — test-id targeted', () => {
     });
 });
 
-// Headless Chromium hides scrollbars by default, so the list reserves no space at its right edge.
 test.describe('the track column without a scrollbar gutter', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await addTracks(page, 20);
+        await setTrackListScrollbar(page, 'hidden');
     });
 
     for (const width of HANDLE_CHECK_WIDTHS) {
