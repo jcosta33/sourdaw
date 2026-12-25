@@ -70,14 +70,14 @@ describe('handleToggleClipGainEnvelope', () => {
         expect(toggleClipGainEnvelope).toHaveBeenCalledWith('clip-vox');
     });
 
-    it('toggles when no envelope exists yet and expectedEnabled matches the default true state', async () => {
+    it('conflicts instead of resurrecting a deleted envelope when no envelope exists yet and expectedEnabled is true', () => {
         mockedGetEnvelope.mockReturnValue(undefined);
-        const result = await handleToggleClipGainEnvelope.execute({
+        const result = handleToggleClipGainEnvelope.execute({
             type: 'toggleClipGainEnvelope',
             payload: { clipId: 'clip-vox', expectedEnabled: true },
         });
-        expect(result).toBeUndefined();
-        expect(toggleClipGainEnvelope).toHaveBeenCalledWith('clip-vox');
+        expect(result).toEqual({ status: 'conflict' });
+        expect(toggleClipGainEnvelope).not.toHaveBeenCalled();
     });
 
     it('conflicts when no envelope exists yet and expectedEnabled is false', () => {

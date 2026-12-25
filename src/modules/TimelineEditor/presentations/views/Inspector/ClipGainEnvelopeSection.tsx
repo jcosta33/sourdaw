@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef, useState } from 'react';
 
 import { Activity, Plus, RotateCcw } from 'lucide-react';
 
@@ -23,12 +23,17 @@ type ClipGainEnvelopeSectionProps = {
 
 // The envelope edits dispatch through the command path (#4617); the guarded
 // inverses live beside their siblings in Arrangement's handlers.
-function dispatchToggle(clipId: string, enabled: boolean): void {
-    void executeUserAppAction({ type: 'toggleClipGainEnvelope', payload: { clipId, expectedEnabled: enabled } });
+function dispatchToggle(clipId: string, expectedEnabled: boolean | undefined): void {
+    void executeUserAppAction({
+        type: 'toggleClipGainEnvelope',
+        payload: expectedEnabled === undefined ? { clipId } : { clipId, expectedEnabled },
+    });
 }
 
-function dispatchAddPoint(clipId: string, beatOffset: number): void {
-    void executeUserAppAction({ type: 'addGainEnvelopePoint', payload: { clipId, beatOffset, gainDb: 0 } });
+function dispatchAddPoint(clipId: string, beatOffset: number): Promise<void> {
+    return Promise.resolve(
+        executeUserAppAction({ type: 'addGainEnvelopePoint', payload: { clipId, beatOffset, gainDb: 0 } })
+    );
 }
 
 function dispatchRemovePoint(clipId: string, pointId: string): void {
@@ -41,12 +46,16 @@ function dispatchReset(clipId: string): void {
 
 export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSectionProps): ReactElement => {
     const { envelopes } = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState);
+    const [pendingAdd, setPendingAdd] = useState(false);
+    const pendingAddRef = useRef(false);
 
+    const storedEnvelope = envelopes[clipId];
     const envelope = getClipGainEnvelope(clipId, envelopes);
     const midpointBeat = Math.max(0, duration / 2);
     const hasMidpointPoint = envelope.points.some(
         (point) => Math.abs(point.beatOffset - midpointBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
     );
+    const isAddDisabled = hasMidpointPoint || pendingAdd;
 
     return (
         <section>
@@ -68,7 +77,7 @@ export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSe
                                 <Button
                                     variant="ghost"
                                     size="icon-xs"
-                                    onClick={() => dispatchToggle(clipId, envelope.enabled)}
+                                    onClick={() => dispatchToggle(clipId, storedEnvelope?.enabled)}
                                     aria-label={envelope.enabled ? 'Disable gain envelope' : 'Enable gain envelope'}
                                 >
                                     <Activity
@@ -86,11 +95,17 @@ export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSe
                                     <Button
                                         variant="ghost"
                                         size="icon-xs"
-                                        disabled={hasMidpointPoint}
+                                        disabled={isAddDisabled}
                                         onClick={() => {
-                                            if (!hasMidpointPoint) {
-                                                dispatchAddPoint(clipId, midpointBeat);
+                                            if (hasMidpointPoint || pendingAddRef.current) {
+                                                return;
                                             }
+                                            pendingAddRef.current = true;
+                                            setPendingAdd(true);
+                                            void dispatchAddPoint(clipId, midpointBeat).finally(() => {
+                                                pendingAddRef.current = false;
+                                                setPendingAdd(false);
+                                            });
                                         }}
                                         aria-label="Add breakpoint"
                                     >

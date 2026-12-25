@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { gainEnvelopeStore } from '#/modules/Arrangement/stores';
@@ -23,8 +23,16 @@ const renderSection = (clipId: string, duration = 8) =>
         </TooltipProvider>
     );
 
+const createdClipIds: string[] = [];
+
+function trackClipId(clipId: string): string {
+    createdClipIds.push(clipId);
+    return clipId;
+}
+
 describe('ClipGainEnvelopeSection (integration)', () => {
     beforeEach(() => {
+        vi.mocked(executeUserAppAction).mockClear();
         vi.mocked(executeUserAppAction).mockImplementation((action) => {
             const handlers = getArrangementHandlers();
             switch (action.type) {
@@ -46,14 +54,28 @@ describe('ClipGainEnvelopeSection (integration)', () => {
             return Promise.resolve(undefined);
         });
     });
-    it('adds a midpoint breakpoint, refreshes immediately, disables Add breakpoint, and ignores repeat clicks', () => {
-        const clipId = 'clip-8779-add-midpoint';
+
+    afterEach(() => {
+        const handlers = getArrangementHandlers();
+        while (createdClipIds.length > 0) {
+            const clipId = createdClipIds.pop()!;
+            handlers.setClipGainEnvelope.execute({
+                type: 'setClipGainEnvelope',
+                payload: { clipId, envelope: null },
+            });
+        }
+    });
+
+    it('adds a midpoint breakpoint, refreshes immediately, disables Add breakpoint, and ignores repeat clicks', async () => {
+        const clipId = trackClipId('clip-8779-add-midpoint');
         renderSection(clipId, 8);
 
         expect(screen.getByText('Enabled · 1 point')).toBeInTheDocument();
         expect(screen.getByLabelText('Add breakpoint')).toBeEnabled();
 
-        fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        await act(async () => {
+            fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        });
 
         expect(screen.getByText('Enabled · 2 points')).toBeInTheDocument();
         expect(screen.getByText('@4.0')).toBeInTheDocument();
@@ -66,11 +88,13 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         expect(gainEnvelopeStore.value?.envelopes[clipId]?.points).toHaveLength(2);
     });
 
-    it('removes a midpoint breakpoint, refreshes immediately, and re-enables Add breakpoint', () => {
-        const clipId = 'clip-8779-remove-midpoint';
+    it('removes a midpoint breakpoint, refreshes immediately, and re-enables Add breakpoint', async () => {
+        const clipId = trackClipId('clip-8779-remove-midpoint');
         renderSection(clipId, 8);
 
-        fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        await act(async () => {
+            fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        });
         expect(screen.getByText('Enabled · 2 points')).toBeInTheDocument();
         expect(screen.getByLabelText('Add breakpoint')).toBeDisabled();
 
@@ -82,7 +106,7 @@ describe('ClipGainEnvelopeSection (integration)', () => {
     });
 
     it('toggles envelope enabled state and updates label and aria-label immediately', () => {
-        const clipId = 'clip-8779-toggle';
+        const clipId = trackClipId('clip-8779-toggle');
         renderSection(clipId, 8);
 
         expect(screen.getByText('Enabled · 1 point')).toBeInTheDocument();
@@ -90,17 +114,25 @@ describe('ClipGainEnvelopeSection (integration)', () => {
 
         fireEvent.click(screen.getByLabelText('Disable gain envelope'));
 
+        expect(executeUserAppAction).toHaveBeenNthCalledWith(1, {
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId },
+        });
         expect(screen.getByText('Disabled · 1 point')).toBeInTheDocument();
         expect(screen.getByLabelText('Enable gain envelope')).toBeInTheDocument();
 
         fireEvent.click(screen.getByLabelText('Enable gain envelope'));
 
+        expect(executeUserAppAction).toHaveBeenNthCalledWith(2, {
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId, expectedEnabled: false },
+        });
         expect(screen.getByText('Enabled · 1 point')).toBeInTheDocument();
         expect(screen.getByLabelText('Disable gain envelope')).toBeInTheDocument();
     });
 
     it('refreshes list, count, and Add breakpoint disabled state on undo/redo replay via setClipGainEnvelope', () => {
-        const clipId = 'clip-8779-undo-redo';
+        const clipId = trackClipId('clip-8779-undo-redo');
         const handlers = getArrangementHandlers();
         renderSection(clipId, 8);
 
@@ -144,11 +176,13 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         expect(screen.getByLabelText('Add breakpoint')).toBeEnabled();
     });
 
-    it('resets the envelope back to Enabled · 1 point and re-enables Add breakpoint', () => {
-        const clipId = 'clip-8779-reset';
+    it('resets the envelope back to Enabled · 1 point and re-enables Add breakpoint', async () => {
+        const clipId = trackClipId('clip-8779-reset');
         renderSection(clipId, 8);
 
-        fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        await act(async () => {
+            fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        });
         expect(screen.getByText('Enabled · 2 points')).toBeInTheDocument();
         expect(screen.getByLabelText('Add breakpoint')).toBeDisabled();
 

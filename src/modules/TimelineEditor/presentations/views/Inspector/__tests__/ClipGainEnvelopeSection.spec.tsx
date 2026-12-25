@@ -1,5 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { gainEnvelopeStore } from '#/modules/Arrangement/stores';
@@ -136,6 +136,10 @@ describe('ClipGainEnvelopeSection', () => {
         vi.clearAllMocks();
     });
 
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it('should render without crashing', () => {
         renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
         expect(screen.getByText('Gain Envelope')).toBeInTheDocument();
@@ -168,6 +172,11 @@ describe('ClipGainEnvelopeSection', () => {
     });
 
     it('dispatches a guarded toggle with the pre-toggle enabled value', () => {
+        vi.spyOn(gainEnvelopeStore, 'getSnapshot').mockReturnValue({
+            envelopes: {
+                'clip-1': { clipId: 'clip-1', enabled: false, points: [] },
+            },
+        });
         renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
         fireEvent.click(screen.getByLabelText('Enable gain envelope'));
         expect(executeUserAppAction).toHaveBeenCalledWith({
@@ -176,9 +185,26 @@ describe('ClipGainEnvelopeSection', () => {
         });
     });
 
-    it('dispatches an add breakpoint at the midpoint', () => {
+    it('omits expectedEnabled when toggling a clip with no stored envelope yet', () => {
+        vi.spyOn(gainEnvelopeStore, 'getSnapshot').mockReturnValue({ envelopes: {} });
+        vi.mocked(getClipGainEnvelope).mockReturnValue({
+            clipId: 'clip-1',
+            enabled: true,
+            points: [],
+        });
         renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
-        fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        fireEvent.click(screen.getByLabelText('Disable gain envelope'));
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId: 'clip-1' },
+        });
+    });
+
+    it('dispatches an add breakpoint at the midpoint', async () => {
+        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        await act(async () => {
+            fireEvent.click(screen.getByLabelText('Add breakpoint'));
+        });
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'addGainEnvelopePoint',
             payload: { clipId: 'clip-1', beatOffset: 4, gainDb: 0 },
@@ -278,5 +304,34 @@ describe('ClipGainEnvelopeSection', () => {
         renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
 
         expect(screen.getByText(/Breakpoint already exists at midpoint/)).toBeInTheDocument();
+    });
+
+    it('ignores a second rapid Add breakpoint click while the first action is still in flight', async () => {
+        let resolveAction!: () => void;
+        const deferred = new Promise<void>((resolve) => {
+            resolveAction = resolve;
+        });
+        vi.mocked(getClipGainEnvelope).mockReturnValue({
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'gep-default', beatOffset: 0, gainDb: 0 }],
+        });
+        vi.mocked(executeUserAppAction).mockReturnValue(deferred);
+
+        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+
+        const addButton = screen.getByLabelText('Add breakpoint');
+        fireEvent.click(addButton);
+        fireEvent.click(addButton);
+
+        expect(executeUserAppAction).toHaveBeenCalledTimes(1);
+        expect(addButton).toBeDisabled();
+
+        await act(async () => {
+            resolveAction();
+            await deferred;
+        });
+
+        expect(addButton).toBeEnabled();
     });
 });

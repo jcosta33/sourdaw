@@ -12,12 +12,8 @@ export const handleToggleClipGainEnvelope = createHandler<'toggleClipGainEnvelop
         // `expectedEnabled` is the pre-toggle value the surface read: when the
         // live envelope no longer matches it the flip would land on the wrong
         // side, so it reports the conflict instead of toggling blind.
-        // An absent envelope defaults to enabled: true (matching getClipGainEnvelope and ensureClipGainEnvelope).
         const current = getEnvelope(action.payload.clipId);
-        if (
-            action.payload.expectedEnabled !== undefined &&
-            (current?.enabled ?? true) !== action.payload.expectedEnabled
-        ) {
+        if (action.payload.expectedEnabled !== undefined && current?.enabled !== action.payload.expectedEnabled) {
             return { status: 'conflict' };
         }
         toggleClipGainEnvelope(action.payload.clipId);
