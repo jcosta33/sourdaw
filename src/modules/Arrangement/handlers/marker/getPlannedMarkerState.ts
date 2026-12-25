@@ -8,6 +8,7 @@ import {
     clampSectionStartBeat,
     computeReorderedSectionPair,
     computeResizedSectionSpan,
+    resolveSectionReorderPair,
 } from '../../models/MarkerSectionBeats';
 import { type MarkerStoreState } from '../../stores/markerStore';
 import { getMarkerState } from '../../useCases/timelineQueries';
@@ -17,13 +18,11 @@ function applyReorderSection(
     sectionId: string,
     direction: 'left' | 'right'
 ): MarkerStoreState['sections'] {
-    const index = sections.findIndex((section) => section.id === sectionId);
-    const targetIndex = direction === 'left' ? index - 1 : index + 1;
-    const current = sections[index];
-    const neighbor = sections[targetIndex];
-    if (!current || !neighbor) {
+    const resolution = resolveSectionReorderPair(sections, sectionId, direction);
+    if (!resolution) {
         return sections;
     }
+    const { index, targetIndex, current, neighbor } = resolution;
     const reordered = computeReorderedSectionPair(current, neighbor, direction);
     const nextSections = [...sections];
     nextSections[targetIndex] = { ...current, ...reordered.current };
