@@ -99,6 +99,8 @@ async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId
         const sections = body.getByRole('group', { name: 'Toaster sections', exact: true });
         await exactButton(sections, 'Pattern').click();
     } else if (row.device === 'Gluten') {
+        // The preset list proves nothing about the editor, so wait for one of the editor's own controls first.
+        await body.getByRole('slider', { name: 'Threshold', exact: true }).waitFor({ state: 'visible' });
         await exactButton(dialog, 'Presets').click();
     }
     // Gluten's preset list opens over the page, outside the editor.
