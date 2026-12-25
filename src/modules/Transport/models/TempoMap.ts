@@ -579,8 +579,9 @@ function bisectRampSegment(
     targetSeconds: number
 ): number {
     const [baseBeat, nextBeat] = range;
-    const secondsAt = (beat: number): number =>
-        advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, beat)).seconds;
+    function secondsAt(beat: number): number {
+        return advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, beat)).seconds;
+    }
     let lowerBeat = baseBeat;
     let upperBeat = Math.min(nextBeat, baseBeat + 1);
     let step = 1;
