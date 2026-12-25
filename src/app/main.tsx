@@ -103,7 +103,8 @@ async function renderApplication(): Promise<void> {
     const [, { createRoot }, { ApplicationFirstPaint }, { registerNotificationEventBus }] = renderingModules;
     registerNotificationEventBus();
     const reactRoot = createRoot(root);
-    // Fonts are not essential to the first paint, so a failed load is logged and the paint goes ahead.
+    // The first render waits for the fonts for at most one second (see loadAppFonts).
+    // A failed load is logged and the paint goes ahead.
     await loadAppFonts().catch((error: unknown) => {
         logger.error(new Error('The application fonts failed to load', { cause: error }));
     });

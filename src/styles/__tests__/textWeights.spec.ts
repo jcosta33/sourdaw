@@ -13,6 +13,8 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { textWeightForSizePx } from '#/utils/UI/canvasFont';
+
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
 const tokensSource = readFileSync(resolve(stylesDirectory, 'tokens.css'), 'utf8');
@@ -185,5 +187,29 @@ describe('arbitrary pixel sizes', () => {
 
         expect(body, 'no rule for text-[10px]').toBeDefined();
         expect(body).not.toContain('font-weight');
+    });
+});
+
+// The tier boundaries and the sizes either side of them, which no size token covers.
+const tierBoundarySizesPx = [13, 14, 17, 18];
+
+// The weight the stylesheet's tiers give an on-screen size, read from the --weight-* values it declares.
+function stylesheetWeightForPx(px: number): number {
+    if (px <= 13) {
+        return Number(declaredValue('--weight-small'));
+    }
+    if (px < 18) {
+        return Number(declaredValue('--weight-medium'));
+    }
+    return Number(declaredValue('--weight-large'));
+}
+
+describe('canvas text weight agrees with the stylesheet', () => {
+    it.each(sizeTokens)('gives canvas text at $px px (--text-$name) the weight the stylesheet sets', ({ name, px }) => {
+        expect(textWeightForSizePx(px)).toBe(Number(weightOfClass(`text-${name}`)));
+    });
+
+    it.each(tierBoundarySizesPx)('gives canvas text at %i px the weight of its stylesheet tier', (px) => {
+        expect(textWeightForSizePx(px)).toBe(stylesheetWeightForPx(px));
     });
 });

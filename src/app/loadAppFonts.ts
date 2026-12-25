@@ -55,8 +55,9 @@ const startFontWarmUp = (): void => {
 };
 
 /**
- * Resolves once the first-screen fonts settle or after a bounded wait, so a slow or
- * failed font never blocks the first paint. A failed face falls back to the system font.
+ * Resolves once the first-screen fonts settle or after FONT_LOAD_TIMEOUT_MS, whichever comes first.
+ * The first render therefore waits for the fonts for at most one second. A failed face falls back
+ * to the system font.
  */
 export async function loadAppFonts(): Promise<void> {
     if (!('fonts' in document)) {

@@ -336,13 +336,12 @@ describe('CrustWaveformDisplay', () => {
                 deltaListen: false,
                 scrollSpeed: 'fast',
             });
-            // The label is drawn one character at a time (tabular digits), so the drawn characters, in order,
-            // spell the gr value with one decimal.
-            const drawn = ctx.calls
-                .filter((c) => c.method === 'fillText')
-                .map((c) => String(c.args[0]))
-                .join('');
-            expect(drawn).toContain((-8).toFixed(1));
+            // The label is drawn one glyph at a time (tabular digits) on its baseline at y=28, so the glyphs drawn
+            // on that line, in order, spell the gr value with one decimal.
+            const labelGlyphs = ctx.calls
+                .filter((c) => c.method === 'fillText' && c.args[2] === 28)
+                .map((c) => c.args[0]);
+            expect(labelGlyphs).toEqual(['-', '8', '.', '0']);
         });
 
         it('does not emit a peak label when gain reduction is below the threshold', () => {
