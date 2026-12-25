@@ -219,6 +219,12 @@ function compileAndBridge(
         context,
         projectRevision: REVISION,
         prompt,
+        sectionSignatures: (context.sections ?? []).map((section) => ({
+            sectionId: section.id,
+            name: section.name,
+            startBeat: section.startBeat,
+            endBeat: section.endBeat,
+        })),
     };
     if (requestProtections !== undefined) {
         input.requestProtections = requestProtections;
@@ -367,13 +373,13 @@ describe('a compiled selector cannot replace a target the request names', () => 
     });
 });
 
-function audioTrackGroupItem(): CompiledItem {
+function audioTrackVcaAssignItem(): CompiledItem {
     return {
-        id: 'group-audio-tracks',
-        name: 'createVcaGroup',
-        arguments: { name: 'Rhythm' },
+        id: 'assign-audio-tracks',
+        name: 'setTrackVca',
+        arguments: { vcaTrackId: 'vca-rhythm' },
         selector: {
-            targetArgument: 'trackIds',
+            targetArgument: 'trackId',
             entity: 'track',
             where: { kind: 'audio' },
             quantity: { unit: 'targets', exactly: 3 },
@@ -382,16 +388,21 @@ function audioTrackGroupItem(): CompiledItem {
 }
 
 describe('a compiled set selector cannot widen the tracks the request names', () => {
+    const vcaContext: ProjectContext = {
+        ...projectContext,
+        tracks: [vocals, keys, drums, bass, createTrack({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca' }), master],
+    };
+
     it('refuses a set selector reaching by name a track the request does not name', () => {
         const result = compileAndBridge(
-            'create VCA group for Vocals and Drums named Rhythm',
+            'assign Vocals and Drums to Rhythm',
             [
                 {
-                    id: 'group-named-tracks',
-                    name: 'createVcaGroup',
-                    arguments: { name: 'Rhythm' },
+                    id: 'assign-named-tracks',
+                    name: 'setTrackVca',
+                    arguments: { vcaTrackId: 'vca-rhythm' },
                     selector: {
-                        targetArgument: 'trackIds',
+                        targetArgument: 'trackId',
                         entity: 'track',
                         match: {
                             any: [{ nameIncludes: 'Vocals' }, { nameIncludes: 'Drums' }, { nameIncludes: 'Bass' }],
@@ -400,23 +411,30 @@ describe('a compiled set selector cannot widen the tracks the request names', ()
                     },
                 },
             ],
-            [vocals.id, drums.id, bass.id]
+            [vocals.id, drums.id, bass.id, 'vca-rhythm'],
+            vcaContext
         );
 
-        expect(result.actions).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'setTrackVca', payload: { trackId: vocals.id, vcaTrackId: 'vca-rhythm' } },
+            { type: 'setTrackVca', payload: { trackId: drums.id, vcaTrackId: 'vca-rhythm' } },
+        ]);
         expect(result.rejections).not.toEqual([]);
     });
 
     it('grounds a set selector resolving exactly the tracks the request names', () => {
         const result = compileAndBridge(
-            'create VCA group for Vocals, Drums and Bass named Rhythm',
-            [audioTrackGroupItem()],
-            [vocals.id, drums.id, bass.id]
+            'assign Vocals, Drums and Bass to Rhythm',
+            [audioTrackVcaAssignItem()],
+            [vocals.id, drums.id, bass.id, 'vca-rhythm'],
+            vcaContext
         );
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([
-            { type: 'createVcaGroup', payload: { name: 'Rhythm', trackIds: [vocals.id, drums.id, bass.id] } },
+            { type: 'setTrackVca', payload: { trackId: vocals.id, vcaTrackId: 'vca-rhythm' } },
+            { type: 'setTrackVca', payload: { trackId: drums.id, vcaTrackId: 'vca-rhythm' } },
+            { type: 'setTrackVca', payload: { trackId: bass.id, vcaTrackId: 'vca-rhythm' } },
         ]);
     });
 });
@@ -933,12 +951,12 @@ describe('a name stated only inside a protection picks no target', () => {
     it('refuses a set member picked by a name the request states only inside a track it protects', () => {
         const bassDiTrack = createTrack({ id: 'track-bass-di', name: 'Bass DI' });
         const result = compileAndBridge(
-            'create VCA group named Low but leave Bass DI alone',
+            'automate gain to -2 dB in Chorus but leave Bass DI alone',
             [
                 {
-                    id: 'group-bass',
-                    name: 'createVcaGroup',
-                    arguments: { name: 'Low' },
+                    id: 'gain-bass',
+                    name: 'automateTrackGainRange',
+                    arguments: { sectionName: 'Chorus', startBeat: 0, endBeat: 16, gainDb: -2 },
                     selector: {
                         targetArgument: 'trackIds',
                         entity: 'track',
@@ -5122,13 +5140,13 @@ describe('an instruction naming no track reads the leading clause of its sentenc
     });
 });
 
-function namedTrackGroupItem(names: readonly string[]): CompiledItem {
+function namedTrackVcaAssignItem(names: readonly string[]): CompiledItem {
     return {
-        id: 'group-named-tracks',
-        name: 'createVcaGroup',
-        arguments: { name: 'Rhythm' },
+        id: 'assign-named-tracks',
+        name: 'setTrackVca',
+        arguments: { vcaTrackId: 'vca-rhythm' },
         selector: {
-            targetArgument: 'trackIds',
+            targetArgument: 'trackId',
             entity: 'track',
             match: { any: names.map((name) => ({ nameIncludes: name })) },
             quantity: { unit: 'targets', exactly: names.length },
@@ -5137,27 +5155,37 @@ function namedTrackGroupItem(names: readonly string[]): CompiledItem {
 }
 
 describe('a compiled set is stated only by the instruction that asks for it', () => {
-    it('refuses Keys in the group for "create VCA group for Vocals named Rhythm and mute Keys"', () => {
+    const vcaContext: ProjectContext = {
+        ...projectContext,
+        tracks: [vocals, keys, drums, bass, createTrack({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca' }), master],
+    };
+
+    it('refuses Keys in the VCA assignment for "assign Vocals to Rhythm and mute Keys"', () => {
         const result = compileAndBridge(
-            'create VCA group for Vocals named Rhythm and mute Keys',
-            [namedTrackGroupItem(['Vocals', 'Keys'])],
-            [vocals.id, keys.id]
+            'assign Vocals to Rhythm and mute Keys',
+            [namedTrackVcaAssignItem(['Vocals', 'Keys'])],
+            [vocals.id, keys.id, 'vca-rhythm'],
+            vcaContext
         );
 
-        expect(result.actions).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'setTrackVca', payload: { trackId: vocals.id, vcaTrackId: 'vca-rhythm' } },
+        ]);
         expect(authorityRefusals(result)).not.toEqual([]);
     });
 
-    it('grounds the correctly named "create VCA group for Vocals and Drums named Rhythm and mute Keys"', () => {
+    it('grounds the correctly named "assign Vocals and Drums to Rhythm and mute Keys"', () => {
         const result = compileAndBridge(
-            'create VCA group for Vocals and Drums named Rhythm and mute Keys',
-            [namedTrackGroupItem(['Vocals', 'Drums']), trackItem('muteTrack', keys, { muted: true })],
-            [vocals.id, drums.id, keys.id]
+            'assign Vocals and Drums to Rhythm and mute Keys',
+            [namedTrackVcaAssignItem(['Vocals', 'Drums']), trackItem('muteTrack', keys, { muted: true })],
+            [vocals.id, drums.id, keys.id, 'vca-rhythm'],
+            vcaContext
         );
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([
-            { type: 'createVcaGroup', payload: { name: 'Rhythm', trackIds: [vocals.id, drums.id] } },
+            { type: 'setTrackVca', payload: { trackId: vocals.id, vcaTrackId: 'vca-rhythm' } },
+            { type: 'setTrackVca', payload: { trackId: drums.id, vcaTrackId: 'vca-rhythm' } },
             expect.objectContaining({ type: 'muteTrack', payload: expect.objectContaining({ trackId: keys.id }) }),
         ]);
     });

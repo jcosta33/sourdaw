@@ -129,6 +129,23 @@ async function hitArea(control: Locator) {
     });
 }
 
+/**
+ * A key may be drawn lower than what it takes the pointer over, so this asks the page who is hit just inside
+ * the top and the bottom of an area `size` px high round the key's middle: at each side and in the centre.
+ */
+async function edgesHit(control: Locator, size: number): Promise<boolean[]> {
+    return control.evaluate((element, side) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        const middle = (top + bottom) / 2;
+        const reach = side / 2 - 0.5;
+        return [middle - reach, middle + reach].map((pointY) =>
+            [left + 1, (left + right) / 2, right - 1].every((pointX) =>
+                element.contains(document.elementFromPoint(pointX, pointY))
+            )
+        );
+    }, size);
+}
+
 async function expectSelectedAudioControlsHit(row: Locator): Promise<void> {
     for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
         expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} accepts pointer input`).toBe(true);
@@ -159,11 +176,22 @@ async function checkInlineHeader(row: Locator, trackName: string) {
     expect(metrics.scroll).toBeGreaterThan(metrics.client);
     const controlLefts = [];
     for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
-        const target = await hitArea(trackControl(row, kind));
-        expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
+        const control = trackControl(row, kind);
+        const target = await hitArea(control);
+        expect([target.width, target.hitTest]).toEqual([20, true]);
+        expect(await edgesHit(control, 20), `${kind} takes the pointer over 20px of height`).toEqual([true, true]);
         expect(Math.abs((target.top + target.bottom) / 2 - metrics.centerY)).toBeLessThanOrEqual(1);
         controlLefts.push(target.left);
     }
+
+    // Half a pixel inside the top of the 20px area, above the drawn key.
+    const mute = trackControl(row, 'mute');
+    const { height } = await hitArea(mute);
+    const nearTopEdge = { position: { x: 10, y: (height - 20) / 2 + 0.5 } };
+    await mute.click(nearTopEdge);
+    await expect(mute).toHaveAccessibleName(`Unmute ${trackName}`);
+    await mute.click(nearTopEdge);
+    await expect(mute).toHaveAccessibleName(`Mute ${trackName}`);
     return { nameWidth: metrics.client, controlLefts };
 }
 

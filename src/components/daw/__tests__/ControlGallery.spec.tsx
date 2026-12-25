@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { ControlGallery } from '../ControlGallery';
@@ -9,6 +10,27 @@ import { ControlGallery } from '../ControlGallery';
 import { EXPECTED_GALLERY_TOKENS } from './controlGalleryExpectedTokens';
 
 const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+
+/** The keys of the object a component names `name`, read from its source: the sizes it can be asked for. */
+function objectKeys(path: string, name: string): string[] {
+    const source = readFileSync(resolve(process.cwd(), path), 'utf8');
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const keys: string[] = [];
+    const visit = (node: ts.Node): void => {
+        ts.forEachChild(node, visit);
+        if (!ts.isPropertyAssignment(node) && !ts.isVariableDeclaration(node)) {
+            return;
+        }
+        if (node.name.getText() !== name || !node.initializer || !ts.isObjectLiteralExpression(node.initializer)) {
+            return;
+        }
+        for (const property of node.initializer.properties) {
+            keys.push(property.name?.getText().replaceAll("'", '') ?? '');
+        }
+    };
+    visit(file);
+    return keys;
+}
 
 describe('ControlGallery', () => {
     it('renders every unique CSS token declaration from the source', () => {
@@ -20,7 +42,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(302);
+        expect(rows).toHaveLength(303);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -201,6 +223,33 @@ describe('ControlGallery', () => {
         for (const size of ['panel-xs', 'panel-sm', 'panel-lg']) {
             expect(region('Knob').getByRole('slider', { name: size })).toBeInTheDocument();
         }
+    });
+
+    it('shows every Button size that exists', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const buttons = within(screen.getByRole('region', { name: 'Button' })).getAllByRole('button');
+        // A panel's segment is one choice in a slot, so the gallery shows that size in the panel key slot.
+        const segments = within(screen.getByRole('region', { name: 'Panel key slot' }))
+            .getAllByRole('button')
+            .filter((button) => button.getAttribute('data-size') === 'panel-segment');
+        const shown = new Set([...buttons, ...segments].map((button) => button.getAttribute('data-size')));
+        // `bare` leaves the size to the caller, so there is nothing to show.
+        const existing = objectKeys('src/components/ui/button.tsx', 'size').filter((size) => size !== 'bare');
+
+        expect(Array.from(shown).toSorted()).toEqual(existing.toSorted());
+    });
+
+    it('shows every LatchButton size that exists', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const latches = ['Latch sizes', 'Transport latches'].flatMap((name) =>
+            within(screen.getByRole('group', { name })).getAllByRole('button')
+        );
+        const existing = objectKeys('src/components/daw/LatchButton.tsx', 'sizeStyles');
+
+        const titles = latches.map((latch) => latch.title);
+        const expected = existing.map((size) => `size ${size}`);
+
+        expect(titles.toSorted()).toEqual(expected.toSorted());
     });
 
     it('keeps interactions local and exposes visible state changes', () => {
