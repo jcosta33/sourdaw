@@ -7,6 +7,7 @@ import {
     credentialShaped,
     folderIsAbsent,
     isCanonicalDirectory,
+    isCanonicalReviewLanePath,
     safeCanonicalDestination,
     sameDirectoryStat,
     type DirectoryStat,
@@ -187,6 +188,18 @@ function isUnchangedSubset(before: TreeSnapshot, after: TreeSnapshot): boolean {
     return [...after.entries].every(([key, value]) => key === ROOT_ENTRY_KEY || before.entries.get(key) === value);
 }
 
+function isCapturableOwnershipLane(target: string, canonicalPrimaryRoot: string, lane: OwnershipCaptureLane): boolean {
+    if (lane.detached) {
+        return (
+            lane.branch === undefined &&
+            lane.customLane === undefined &&
+            (lane.lockReason === undefined || lane.lockReason === AUTHOR_LOCK_REASON) &&
+            isCanonicalReviewLanePath(target, canonicalPrimaryRoot)
+        );
+    }
+    return lane.lockReason === AUTHOR_LOCK_REASON && lane.branch !== undefined;
+}
+
 function captureOwnership(
     commonGitDir: () => string,
     primaryRoot: string,
@@ -194,13 +207,11 @@ function captureOwnership(
     lane: OwnershipCaptureLane,
     repository: string
 ): PreRemovalOwnership | undefined {
-    if (
-        lane.lockReason !== AUTHOR_LOCK_REASON ||
-        lane.detached ||
-        lane.branch === undefined ||
-        folderIsAbsent(target) ||
-        !isCanonicalDirectory(target)
-    ) {
+    if (folderIsAbsent(target) || !isCanonicalDirectory(target)) {
+        return undefined;
+    }
+    const canonicalPrimaryRoot = realpathSync(primaryRoot);
+    if (!isCapturableOwnershipLane(target, canonicalPrimaryRoot, lane)) {
         return undefined;
     }
     const dotGitPath = join(target, '.git');
@@ -224,18 +235,30 @@ function captureOwnership(
         return undefined;
     }
     const stat = lstatSync(target);
-    return {
+    const shared = {
         repository,
-        primaryRoot: realpathSync(primaryRoot),
+        primaryRoot: canonicalPrimaryRoot,
         path: target,
         head: lane.head,
+        directory: { dev: stat.dev, ino: stat.ino, birthtimeMs: stat.birthtimeMs },
+        administrationPath,
+        gitfileContent,
+    };
+    if (lane.detached) {
+        if (lane.lockReason === AUTHOR_LOCK_REASON) {
+            return { ...shared, detached: true, lockReason: AUTHOR_LOCK_REASON };
+        }
+        return { ...shared, detached: true };
+    }
+    if (lane.branch === undefined) {
+        return undefined;
+    }
+    return {
+        ...shared,
         branch: lane.branch,
         detached: false,
         lockReason: AUTHOR_LOCK_REASON,
         customLaneId: lane.customLane?.id,
-        directory: { dev: stat.dev, ino: stat.ino, birthtimeMs: stat.birthtimeMs },
-        administrationPath,
-        gitfileContent,
     };
 }
 
@@ -359,6 +382,7 @@ export type RetryOwnedRemainderOptions<Proof> = {
     clearGuardFailure: (laneName: string) => void;
     expected?: LaneIdentity;
     validateBranchOwnership: (branch: string, head: string, repository: string) => Proof;
+    validateDetachedReviewOwnership: (target: string, head: string, repository: string) => Proof;
 };
 
 function assertManagedRemainderPath(
@@ -370,6 +394,12 @@ function assertManagedRemainderPath(
 ): void {
     if (hasNestedWorktree(canonicalTarget, worktrees)) {
         refuseOwnership(`${target} contains a nested registered worktree`);
+    }
+    if (record.detached) {
+        if (!isCanonicalReviewLanePath(canonicalTarget, canonicalRoot)) {
+            refuseOwnership(`${target} is not a valid managed lane remainder`);
+        }
+        return;
     }
     const agentRoot = join(canonicalRoot, '.agents', 'worktrees');
     if (record.customLaneId === undefined) {
@@ -394,7 +424,7 @@ function assertExpectedRemainderIdentity(
         expected.path === record.path &&
         expected.head === record.head &&
         expected.branch === record.branch &&
-        !expected.detached &&
+        expected.detached === record.detached &&
         expected.customLaneId === record.customLaneId &&
         expected.directory !== undefined &&
         sameDirectoryStat(expected.directory, record.directory);
@@ -408,11 +438,12 @@ function assertRecordMatchesTarget<Proof>(
     options: RetryOwnedRemainderOptions<Proof>
 ): void {
     const { target, canonicalRoot, canonicalTarget, repository, worktrees, ownership, expected } = options;
+    const validBranch = record.detached || record.branch !== '';
     const matchesTarget =
         record.repository.toLowerCase() === repository.toLowerCase() &&
         record.primaryRoot === canonicalRoot &&
         record.path === canonicalTarget &&
-        record.branch !== '' &&
+        validBranch &&
         record.head !== '';
     if (!matchesTarget) {
         refuseOwnership('failed-removal ownership record does not match this repository or worktree');
@@ -440,8 +471,14 @@ export function retryOwnedRemainder<Proof>(options: RetryOwnedRemainderOptions<P
     if (containsPath(canonicalTarget, options.currentDirectory()) || options.active(target)) {
         refuseOwnership('worktree is active in this or another process');
     }
-    const initial = options.validateBranchOwnership(record.branch, record.head, repository);
-    const final = options.validateBranchOwnership(record.branch, record.head, repository);
+    const validate = () => {
+        if (record.detached) {
+            return options.validateDetachedReviewOwnership(target, record.head, repository);
+        }
+        return options.validateBranchOwnership(record.branch, record.head, repository);
+    };
+    const initial = validate();
+    const final = validate();
     if (JSON.stringify(initial) !== JSON.stringify(final) || options.hasRegisteredMatch()) {
         refuseOwnership('worktree authority or registration changed during removal');
     }
