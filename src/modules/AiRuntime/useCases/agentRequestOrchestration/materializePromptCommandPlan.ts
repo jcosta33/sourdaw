@@ -48,7 +48,7 @@ function assertResumedProposalIdentity(
 }
 
 /** The ids this batch mints for objects that did not exist when the provider answered. */
-export function getApplicationAssignedTargetIds(
+function getApplicationAssignedTargetIds(
     envelope: Extract<ReturnType<typeof parseVersionedCommandBatchEnvelope>, { status: 'valid' }>['envelope']
 ): string[] {
     return envelope.preconditions.flatMap((precondition) =>
@@ -56,7 +56,7 @@ export function getApplicationAssignedTargetIds(
     );
 }
 
-export function getProviderKnownScope(
+function getProviderKnownScope(
     scope: ProviderKnownScopeInput,
     providerKnownTargetIds: readonly string[] | undefined
 ): AgentRunScope | undefined {
@@ -73,10 +73,7 @@ export function getProviderKnownScope(
 
 const SELECTED_STEM_ASSETS_READY_ID = 'selected-stem-assets';
 
-export function getApplicationReadyAssetIdsForPlan(
-    runId: string,
-    actions: readonly ExecutableRuntimeAction[]
-): string[] {
+function getApplicationReadyAssetIdsForPlan(runId: string, actions: readonly ExecutableRuntimeAction[]): string[] {
     const selectedStems = actions.flatMap((action) => (action.type === 'importStemSet' ? action.payload.stems : []));
     const selectedStemAssetIds = selectedStems.map((stem) => stem.audioBufferId);
     if (selectedStemAssetIds.length === 0) {
@@ -100,7 +97,7 @@ export function getApplicationReadyAssetIdsForPlan(
     return [SELECTED_STEM_ASSETS_READY_ID, ...new Set(selectedStems.map((stem) => stem.stemId))];
 }
 
-export function cloneScope(scope: CompiledCommandBatchAuthority['scope']): AgentRunScope {
+function cloneScope(scope: CompiledCommandBatchAuthority['scope']): AgentRunScope {
     return {
         targetIds: [...scope.targetIds],
         targetRanges: scope.targetRanges.map((range) => ({ ...range })),
@@ -109,12 +106,20 @@ export function cloneScope(scope: CompiledCommandBatchAuthority['scope']): Agent
     };
 }
 
-export function cloneGrants(grants: CompiledCommandBatchAuthority['grants']): AgentRunDecisionResume['grants'] {
+function cloneGrants(grants: CompiledCommandBatchAuthority['grants']): AgentRunDecisionResume['grants'] {
     return {
         ...grants,
         allowedOperationPrefixes: [...grants.allowedOperationPrefixes],
     };
 }
+
+export const promptCommandPlanHelpers = {
+    getApplicationAssignedTargetIds,
+    getProviderKnownScope,
+    getApplicationReadyAssetIdsForPlan,
+    cloneScope,
+    cloneGrants,
+} as const;
 
 /**
  * Binds a planned schedule to the mode and ceiling this run was admitted under, so every later batch

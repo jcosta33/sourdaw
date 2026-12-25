@@ -37,8 +37,8 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 
-import { type AgentPlanProposal } from '../../models/AgentRun';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
+import { type AgentPlanProposal } from '../../models/AgentRun';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore, clearChatMessages } from '../../stores/chatStore';
@@ -47,8 +47,8 @@ import {
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
 import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
-import { type AiChangeNotification } from '../aiChangeNotificationState';
 import { agentRunLifecycle } from '../agentRunLifecycle';
+import { type AiChangeNotification } from '../aiChangeNotificationState';
 import { agentRunControls } from '../getAgentRunControlProjection';
 import { getProjectContext } from '../getProjectContext';
 import { planPromptActions } from '../planPromptActions';
@@ -664,18 +664,20 @@ describe('Prompt Bar planAgentRun scope enforcement', () => {
         let finishDiscard: () => void = () => {
             throw new Error('Expected discard to be called');
         };
+        let markDiscardStarted: () => void = () => undefined;
         const discardStarted = new Promise<void>((resolve) => {
-            vi.spyOn(preparedStemImportResources, 'discard').mockImplementationOnce(
-                () =>
-                    new Promise<void>((resolveDiscard) => {
-                        finishDiscard = () => {
-                            preparedStemImportResources.release({ runId: admittedRunId, stems });
-                            resolveDiscard();
-                        };
-                        resolve();
-                    })
-            );
+            markDiscardStarted = resolve;
         });
+        vi.spyOn(preparedStemImportResources, 'discard').mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    finishDiscard = () => {
+                        preparedStemImportResources.release({ runId: admittedRunId, stems });
+                        resolve();
+                    };
+                    markDiscardStarted();
+                })
+        );
 
         const pending = submitAdmittedPromptRequest({
             prompt: 'Import stems',

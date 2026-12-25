@@ -38,9 +38,9 @@ import { handPromptRequestToChat } from './handPromptRequestToChat';
 import { notifyAiAnswer } from './notifyAiAnswer';
 import { notifyAiChange } from './notifyAiChange';
 import { parsePromptToActions } from './parsePromptToActions';
+import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
-import { planAndRecordPromptBarRun } from './recordPromptBarRunPlan';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
 
