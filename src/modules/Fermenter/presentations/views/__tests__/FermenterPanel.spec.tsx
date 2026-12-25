@@ -329,7 +329,7 @@ describe('FermenterPanel', () => {
 
                 expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
                 expect(openTask('Signal Flow').getByText(/Signal flow/i)).toBeInTheDocument();
-                expect(openTask('Scene Morph').getByText('Scene morph')).toBeInTheDocument();
+                expect(openTask('Scene Morph').getByRole('group', { name: 'Scene morph' })).toBeInTheDocument();
                 expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum analyzer' })).toBeInTheDocument();
 
                 expect({
@@ -790,15 +790,16 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
             const scenePanel = screen.getByRole('tabpanel', { name: 'Scene Morph' });
-            const transformCanvas = within(scenePanel)
-                .getByText('Scene morph')
-                .parentElement?.parentElement?.querySelector('canvas');
-            expect(transformCanvas).not.toBeNull();
+            const morphPad = within(scenePanel).getByRole('group', { name: 'Scene morph' });
 
             fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
-            expect(transformCanvas?.closest('[hidden]')).toHaveAttribute('hidden');
+            expect(morphPad.closest('[hidden]')).toHaveAttribute('hidden');
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
-            expect(screen.getByRole('tabpanel', { name: 'Scene Morph' }).querySelector('canvas')).toBe(transformCanvas);
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Scene Morph' })).getByRole('group', {
+                    name: 'Scene morph',
+                })
+            ).toBe(morphPad);
         });
     });
 

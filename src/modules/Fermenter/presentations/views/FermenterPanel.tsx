@@ -148,6 +148,7 @@ function SectionContent({
     if (section === 'layers') {
         return (
             <LayerStack
+                rotaryKnob={MacroReachKnob}
                 numLayers={patch.numLayers}
                 activeLayer={patch.activeLayer}
                 layerLevel={patch.layerLevel}
@@ -467,8 +468,9 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }, [leftView]);
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
-    // The Oscillator and Filter tabs fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight = (section === 'osc' || section === 'filter') && !presetsOpen;
+    // The Oscillator, Filter and Scene Morph tabs fill the editor's height, so each box down to them hands it on.
+    const tabFillsHeight = ['osc', 'filter', 'scene'].includes(section) && !presetsOpen;
+    const ownerKey = `${deviceId}:${patchOwner}`;
 
     function closePresets(): void {
         setLeftView('section');
@@ -732,9 +734,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                             }}
                                         />
                                     </MacroReachContext>
-                                    <div hidden={section !== 'scene'}>
-                                        <TransformPad key={deviceId} deviceId={deviceId} />
-                                    </div>
+                                    <TransformPad key={ownerKey} deviceId={deviceId} hidden={section !== 'scene'} />
                                 </div>
                             </section>
 

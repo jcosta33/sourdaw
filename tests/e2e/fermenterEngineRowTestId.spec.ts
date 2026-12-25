@@ -152,7 +152,7 @@ test.describe('Fermenter engine row and warp section', () => {
 
         const chosen = dialog.getByRole('button', { name: /^Layer 2/ });
         await expect(chosen).toHaveAttribute('aria-pressed', 'true');
-        await expect(chosen).toContainText('Patch engine: FM');
+        await expect(chosen).toContainText('FM');
         await expect(dialog.getByRole('button', { name: /^Layer 1/ })).toHaveAttribute('aria-pressed', 'false');
     });
 

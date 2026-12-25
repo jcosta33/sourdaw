@@ -35,7 +35,7 @@ test.describe('Fermenter oscillator waveform', () => {
         const layer2 = dialog.getByRole('button', { name: /^Layer 2/u });
         await layer2.click();
         await expect(layer2).toHaveAttribute('aria-pressed', 'true');
-        await expect(layer2).toContainText('Patch engine: Wavetable');
+        await expect(layer2).toContainText('Wavetable');
         await dialog.getByRole('tab', { name: 'Oscillator', exact: true }).click();
         await expectEdited(2);
         await expect(dialog.getByText('Patch settings may differ from individual layers')).toBeVisible();

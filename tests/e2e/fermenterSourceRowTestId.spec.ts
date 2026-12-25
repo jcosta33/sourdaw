@@ -559,12 +559,10 @@ test.describe('Fermenter Source, Unison and Noise', () => {
         await openAt(page, 1200);
         const dialog = fermenter(page);
         await dialog.getByRole('tab', { name: 'Scene Morph', exact: true }).click();
-        // The corners hold 1, 8, 6 and 1 voices. Three fifths across and a quarter down that 160px pad stores
-        // about 4.65.
-        await dialog
-            .getByRole('tabpanel', { name: 'Scene Morph' })
-            .locator('canvas')
-            .click({ position: { x: 96, y: 40 } });
+        // The corners hold 1, 8, 6 and 1 voices. Three fifths across and a quarter down the pad stores about 4.65.
+        const morphPad = dialog.getByRole('group', { name: 'Scene morph', exact: true });
+        const size = await box(morphPad);
+        await morphPad.click({ position: { x: size.width * 0.6, y: size.height * 0.25 } });
         await dialog.getByRole('tab', { name: 'Oscillator', exact: true }).click();
         const voices = dialog.getByRole('slider', { name: 'Voices', exact: true });
 

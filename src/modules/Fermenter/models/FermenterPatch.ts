@@ -716,7 +716,16 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     // Layer
     { id: 'activeLayer', label: 'Active Layer', min: 0, max: 3, default: 0, unit: '', step: 1, group: 'layer' },
     { id: 'numLayers', label: 'Layers', min: 1, max: 4, default: 1, unit: '', step: 1, group: 'layer' },
-    { id: 'layerLevel', label: 'Layer Level', min: 0, max: 1, default: 1, unit: '', group: 'layer' },
+    {
+        id: 'layerLevel',
+        label: 'Layer Level',
+        min: 0,
+        max: 1,
+        default: 1,
+        unit: '',
+        group: 'layer',
+        shownAs: 'percent',
+    },
     { id: 'layerPan', label: 'Layer Pan', min: -1, max: 1, default: 0, unit: '', group: 'layer' },
 
     // Chaos

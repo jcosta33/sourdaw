@@ -61,6 +61,7 @@ describe('the amount a macro moves its target by', () => {
                 'grainSpray',
                 'ksBrightness',
                 'ksDamping',
+                'layerLevel',
                 'masterGain',
                 'noiseLevel',
                 'oscLevel',

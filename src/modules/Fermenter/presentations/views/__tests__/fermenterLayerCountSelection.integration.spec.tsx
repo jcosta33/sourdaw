@@ -190,7 +190,7 @@ describe('Fermenter layer count selection', () => {
 
         const layer1Button = screen.getByRole('button', { name: /Layer 1/ });
         expect(layer1Button).toHaveAttribute('aria-pressed', 'true');
-        expect(layer1Button).toHaveTextContent(/Patch engine:/);
+        expect(layer1Button).toHaveTextContent('Layer 1Wavetable');
         expect(screen.getByRole('slider', { name: 'Layer 1 level' })).toBeVisible();
         expect(screen.getByRole('slider', { name: 'Layer 1 pan' })).toBeVisible();
         expect(screen.queryByRole('slider', { name: 'Layer 2 level' })).toBeNull();

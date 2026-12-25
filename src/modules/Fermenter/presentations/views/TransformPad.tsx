@@ -1,16 +1,42 @@
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+/**
+ * The Scene Morph tab: a pad between four sounds. The pad's place is not stored in the patch, so until it is
+ * first moved it says nothing about what is heard: the dot is a ring and no shares are shown.
+ */
+import { type ReactElement, useId, useRef, useState } from 'react';
 
-import { Row, Stack } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type FermenterPatch, DEFAULT_PATCH } from '../../models/FermenterPatch';
+import { beginFermenterMorphGesture } from '../../useCases/beginFermenterMorphGesture';
 import { FERMENTER_PRESETS } from '../../useCases/fermenterQueries/helpers';
-import { applyMorphedPatch } from '../../useCases/presetMorph/applyMorphedPatch';
 import { bilinearPatch } from '../../useCases/presetMorph/bilinearPatch';
+import { formatPercent } from '../components/knobValueText';
+import { PAD_SCREEN_CLASS_NAME, PadArtwork } from '../components/PadArtwork';
+import { usePadDrag } from '../hooks/usePadDrag';
 
-type TransformPadProps = { deviceId: string };
+type TransformPadProps = { deviceId: string; hidden?: boolean };
 
-const PAD_SIZE = 160;
+/** Top left, top right, bottom left, bottom right. */
 const CORNER_PRESETS = ['fermenter-init', 'fermenter-supersaw', 'fermenter-dark-drone', 'fermenter-acid-bass'];
+const CORNER_CLASS_NAMES = [
+    'top-[7px] left-2.5 items-start',
+    'top-[7px] right-2.5 items-end',
+    'bottom-[7px] left-2.5 items-start',
+    'right-2.5 bottom-[7px] items-end',
+];
+
+/** A place on the pad, each axis 0 to 1, `y` counted upwards. */
+type Position = { x: number; y: number };
+
+const MIDDLE: Position = { x: 0.5, y: 0.5 };
+
+type Drag = {
+    morph: ReturnType<typeof beginFermenterMorphGesture>;
+    /** Where the pad stood at the press. */
+    held: Position | null;
+    moved: boolean;
+};
 
 function presetToPatch(presetId: string): FermenterPatch {
     const preset = FERMENTER_PRESETS.find((entry) => entry.id === presetId);
@@ -38,164 +64,121 @@ function presetToPatch(presetId: string): FermenterPatch {
     return patch;
 }
 
-function getCornerWeights(x: number, y: number): [number, number, number, number] {
-    return [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y];
+/** Each corner's share of the sound, in the corners' order. */
+function cornerWeights({ x, y }: Position): [number, number, number, number] {
+    const down = 1 - y;
+    return [(1 - x) * (1 - down), x * (1 - down), (1 - x) * down, x * down];
 }
 
-export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [puck, setPuck] = useState({ x: 0.5, y: 0.5 });
-    const [dragging, setDragging] = useState(false);
+type CornerProps = {
+    className: string;
+    name: string;
+    /** Null until the pad has been moved. */
+    share: string | null;
+    strongest: boolean;
+};
+
+const Corner = ({ className, name, share, strongest }: CornerProps): ReactElement => (
+    <span
+        data-scene-corner={name}
+        className={cn(
+            'absolute flex flex-col text-[11px] leading-[14px] tabular-nums',
+            strongest ? 'text-text-primary' : 'text-screen-label',
+            className
+        )}
+    >
+        <span>{name}</span>
+        {share === null ? null : <span>{share}</span>}
+    </span>
+);
+
+export const TransformPad = ({ deviceId, hidden = false }: TransformPadProps): ReactElement => {
+    const descriptionId = useId();
+    const [position, setPosition] = useState<Position | null>(null);
+    const dragRef = useRef<Drag | null>(null);
     const [corners] = useState(() => CORNER_PRESETS.map(presetToPatch));
 
-    function applyPosition(x: number, y: number): void {
-        const morphed = bilinearPatch(corners[0]!, corners[1]!, corners[2]!, corners[3]!, x, y);
+    const at = position ?? MIDDLE;
+    const names = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
+    const weights = cornerWeights(at);
+    const shares = position === null ? null : weights.map(formatPercent);
+    const strongest = Math.max(...weights);
+    const sentence = shares === null ? '' : names.map((name, index) => `${name} ${shares[index]}`).join(', ');
+
+    function start(): boolean {
+        dragRef.current = { morph: beginFermenterMorphGesture(deviceId), held: position, moved: false };
+        return true;
+    }
+
+    function move(x: number, y: number): boolean {
+        const drag = dragRef.current;
+        if (!drag) {
+            return false;
+        }
+        // A press that takes hold of the dot leaves the sound as it is until the pointer moves.
+        if (!drag.moved && x === at.x && y === at.y) {
+            return true;
+        }
+        const [topLeft, topRight, bottomLeft, bottomRight] = corners;
+        const morphed = bilinearPatch(topLeft!, topRight!, bottomLeft!, bottomRight!, x, 1 - y);
         morphed.name = 'Transform';
-        applyMorphedPatch(deviceId, morphed);
+        if (!drag.morph.apply(morphed)) {
+            return false;
+        }
+        drag.moved = true;
+        setPosition({ x, y });
+        return true;
     }
 
-    function updateFromPointer(event: React.PointerEvent<HTMLCanvasElement>): void {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const nextX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-        const nextY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-
-        setPuck({ x: nextX, y: nextY });
-        applyPosition(nextX, nextY);
+    function cancel(): void {
+        const drag = dragRef.current;
+        dragRef.current = null;
+        if (drag) {
+            setPosition(drag.held);
+            drag.morph.revert();
+        }
     }
 
-    useEffect(() => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
-        }
-
-        const context = canvas.getContext('2d');
-        if (!context) {
-            return;
-        }
-
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = PAD_SIZE * dpr;
-        canvas.height = PAD_SIZE * dpr;
-
-        context.setTransform(1, 0, 0, 1, 0, 0);
-        context.scale(dpr, dpr);
-        context.clearRect(0, 0, PAD_SIZE, PAD_SIZE);
-
-        context.fillStyle = '#101218';
-        context.fillRect(0, 0, PAD_SIZE, PAD_SIZE);
-
-        const gradient = context.createLinearGradient(0, 0, PAD_SIZE, PAD_SIZE);
-        gradient.addColorStop(0, 'rgba(127,184,196,0.22)');
-        gradient.addColorStop(0.5, 'rgba(16,18,24,0.0)');
-        gradient.addColorStop(1, 'rgba(168,155,196,0.22)');
-        context.fillStyle = gradient;
-        context.fillRect(0, 0, PAD_SIZE, PAD_SIZE);
-
-        context.strokeStyle = 'rgba(255,255,255,0.08)';
-        context.lineWidth = 1;
-        for (let index = 1; index < 4; index += 1) {
-            const offset = (index / 4) * PAD_SIZE;
-            context.beginPath();
-            context.moveTo(offset, 0);
-            context.lineTo(offset, PAD_SIZE);
-            context.moveTo(0, offset);
-            context.lineTo(PAD_SIZE, offset);
-            context.stroke();
-        }
-
-        const puckX = puck.x * PAD_SIZE;
-        const puckY = puck.y * PAD_SIZE;
-
-        const glow = context.createRadialGradient(puckX, puckY, 0, puckX, puckY, 20);
-        glow.addColorStop(0, 'rgba(127,184,196,0.36)');
-        glow.addColorStop(1, 'rgba(127,184,196,0)');
-        context.fillStyle = glow;
-        context.fillRect(puckX - 20, puckY - 20, 40, 40);
-
-        context.fillStyle = '#7fb8c4';
-        context.beginPath();
-        context.arc(puckX, puckY, 5, 0, Math.PI * 2);
-        context.fill();
-        context.strokeStyle = 'rgba(255,255,255,0.7)';
-        context.lineWidth = 1;
-        context.stroke();
-
-        const labels = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
-        const pad = 5;
-        const pillHeight = 14;
-        const drawCornerLabel = (label: string, x: number, y: number, align: 'left' | 'right'): void => {
-            context.font = '500 10px system-ui';
-            const pillWidth = context.measureText(label).width + 6;
-            const pillX = align === 'left' ? x : x - pillWidth;
-            context.fillStyle = 'rgba(10, 12, 16, 0.82)';
-            context.fillRect(pillX, y, pillWidth, pillHeight);
-            context.fillStyle = '#f1f5f9';
-            context.textAlign = align;
-            context.fillText(label, align === 'left' ? pillX + 3 : pillX + pillWidth - 3, y + 10.5);
-        };
-
-        drawCornerLabel(labels[0] ?? '', pad, pad, 'left');
-        drawCornerLabel(labels[1] ?? '', PAD_SIZE - pad, pad, 'right');
-        drawCornerLabel(labels[2] ?? '', pad, PAD_SIZE - pad - pillHeight, 'left');
-        drawCornerLabel(labels[3] ?? '', PAD_SIZE - pad, PAD_SIZE - pad - pillHeight, 'right');
-    }, [corners, puck]);
-
-    const cornerLabels = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
-    const weights = getCornerWeights(puck.x, puck.y);
-    const maxWeight = Math.max(...weights);
+    const pointer = usePadDrag({
+        xValue: at.x,
+        yValue: at.y,
+        spoken: sentence,
+        onGestureStart: start,
+        onPointerChange: move,
+        onGestureEnd: () => {
+            dragRef.current = null;
+        },
+        onGestureCancel: cancel,
+    });
 
     return (
-        <Stack gap={1.5}>
-            <Row justify="between" className="px-1">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                    Scene morph
-                </div>
-                <div className="text-[10px] text-muted-foreground">Four corners</div>
-            </Row>
-            <canvas
-                ref={canvasRef}
-                className="rounded-[16px] border border-border/40"
-                style={{
-                    width: PAD_SIZE,
-                    height: PAD_SIZE,
-                    cursor: dragging ? 'grabbing' : 'grab',
-                    touchAction: 'none',
-                }}
-                onPointerDown={(event) => {
-                    setDragging(true);
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    updateFromPointer(event);
-                }}
-                onPointerMove={(event) => {
-                    if (dragging) {
-                        updateFromPointer(event);
-                    }
-                }}
-                onPointerUp={() => {
-                    setDragging(false);
-                }}
-                onPointerCancel={() => {
-                    setDragging(false);
-                }}
-            />
-            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 px-1 text-[10px] tabular-nums" aria-live="polite">
-                {cornerLabels.map((label, index) => {
-                    const weight = weights[index] ?? 0;
-                    const isDominant = weight === maxWeight;
-                    return (
-                        <div
-                            key={label}
-                            className={`flex items-center justify-between gap-1 ${
-                                isDominant ? 'font-semibold text-foreground' : 'text-muted-foreground'
-                            }`}
-                        >
-                            <span className="truncate">{label}</span>
-                            <span>{Math.round(weight * 100)}%</span>
-                        </div>
-                    );
-                })}
+        <div hidden={hidden} className="flex min-w-0 flex-1 flex-col">
+            <div
+                role="group"
+                aria-label="Scene morph"
+                aria-describedby={descriptionId}
+                className={cn(PAD_SCREEN_CLASS_NAME, 'min-h-[200px] flex-1', FORCED_EDGE_CLASS_NAME)}
+                style={{ cursor: 'crosshair', touchAction: 'none' }}
+                {...pointer.handlers}
+            >
+                <PadArtwork x={at.x} y={at.y} hollow={position === null}>
+                    {names.map((name, index) => (
+                        <Corner
+                            key={name}
+                            className={CORNER_CLASS_NAMES[index] ?? ''}
+                            name={name}
+                            share={shares?.[index] ?? null}
+                            strongest={shares !== null && weights[index] === strongest}
+                        />
+                    ))}
+                </PadArtwork>
+                <span id={descriptionId} hidden>
+                    {`Pointer control. From the top left, the corners are ${names.join(', ')}.`}
+                </span>
+                <span className="sr-only" aria-live="polite" aria-atomic="true">
+                    {pointer.heldSpoken ?? sentence}
+                </span>
             </div>
-        </Stack>
+        </div>
     );
 };
