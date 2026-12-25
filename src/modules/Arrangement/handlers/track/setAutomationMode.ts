@@ -5,12 +5,21 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setAutomationMode } from '../../useCases/toggleTrackState/setAutomationMode';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
+import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
+
 function readTrackForDescribe(trackId: string, context: HandlerValidationContext | undefined) {
     if (context) {
         return getPlannedTrackState(context, trackId);
     }
     return getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId) ?? null;
 }
+
+const isSetAutomationModeSessionEntry = createGuardedTrackPropertySessionEntryValidator({
+    readPayload: (action) => (action?.type === 'setAutomationMode' ? action.payload : null),
+    readValue: (payload) => payload.mode,
+    readExpected: (payload) => payload.expectedMode,
+    forbidForwardGuard: false,
+});
 
 export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
     // Conflicts when `expectedMode` no longer matches the live track. Proven by
@@ -24,6 +33,7 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
             (action.payload.expectedMode === undefined || currentMode === action.payload.expectedMode)
         );
     },
+    validateSessionEntry: isSetAutomationModeSessionEntry,
     execute: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         if (action.payload.expectedMode !== undefined && track?.automationMode !== action.payload.expectedMode) {

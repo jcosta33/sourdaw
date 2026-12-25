@@ -417,7 +417,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-pad-step-now-bottom', darkValue: '#ffb871', lightValue: '#dd7a1c' },
     {
         name: '--pad-step-shadow-now',
-        darkValue: '0 0 9px rgb(255 140 60 / 0.55)',
+        darkValue: 'var(--pad-step-shadow-hit)',
         lightValue: 'inset 0 0 0 1px #6b3209',
     },
     { name: '--radius-micro', darkValue: '2px', lightValue: null },
