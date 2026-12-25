@@ -3,8 +3,8 @@ import { type ReactElement } from 'react';
 import {
     CURVE_MAX_DB,
     CURVE_MIN_DB,
-    curveX,
-    curveY,
+    curvePercentX,
+    curvePercentY,
     type GlutenCurveSettings,
     glutenOutputDb,
 } from '../helpers/glutenTransferCurve';
@@ -28,8 +28,8 @@ export const GlutenLevelDot = ({
     return (
         <circle
             data-slot="curve-level"
-            cx={curveX(level)}
-            cy={curveY(glutenOutputDb(level, settings))}
+            cx={curvePercentX(level)}
+            cy={curvePercentY(glutenOutputDb(level, settings))}
             r={5}
             className="fill-lit forced-colors:fill-[Highlight]"
         />

@@ -7,6 +7,7 @@ import {
     CURVE_MAX_DB,
     CURVE_MIN_DB,
     CURVE_SIZE,
+    curvePercentX,
     curveX,
     curveY,
     type GlutenCurveSettings,
@@ -21,7 +22,7 @@ type GlutenCurveProps = {
     onThresholdChange?: (value: number, isTransient: boolean) => void;
     /** The first stage's name while a second one runs, which the curve does not include. Otherwise null. */
     onlyType?: string | null;
-    /** Marks drawn over the curve, in its coordinates. */
+    /** Marks drawn over the curve, placed by `curvePercentX` and `curvePercentY`. */
     children?: ReactNode;
 };
 
@@ -47,7 +48,10 @@ function curvePath(settings: GlutenCurveSettings): string {
     return `M${points.join('L')}`;
 }
 
-/** The grid, the 1:1 line, the threshold and the curve itself. */
+/**
+ * The grid, the 1:1 line, the threshold and the curve itself. Their geometry scales with the screen; their
+ * strokes and dashes do not.
+ */
 const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactElement => {
     const line = curvePath(settings);
 
@@ -57,12 +61,14 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
                 data-slot="curve-grid"
                 d={GRID_PATH}
                 fill="none"
+                vectorEffect="non-scaling-stroke"
                 className={cn('stroke-screen-grid', GRID_FORCED_CLASS_NAME)}
             />
             <path
                 data-slot="curve-reference"
                 d={`M0 ${CURVE_SIZE}L${CURVE_SIZE} 0`}
                 fill="none"
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray="2 5"
                 className={cn('stroke-screen-reference', GUIDE_FORCED_CLASS_NAME)}
             />
@@ -76,6 +82,7 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
                 data-slot="curve-threshold"
                 d={`M${curveX(settings.threshold).toFixed(1)} 0V${CURVE_SIZE}`}
                 fill="none"
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray="3 4"
                 strokeOpacity={0.45}
                 className={cn('stroke-device-gluten', GUIDE_FORCED_CLASS_NAME)}
@@ -84,6 +91,7 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
                 data-slot="curve-line"
                 d={line}
                 fill="none"
+                vectorEffect="non-scaling-stroke"
                 strokeWidth={2.2}
                 strokeLinejoin="round"
                 className="stroke-device-gluten forced-colors:stroke-[CanvasText]"
@@ -92,16 +100,24 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
     );
 };
 
+// Text and its distance from the edge are CSS pixels at every size of the screen.
 const CurveLabels = ({ onlyType }: { onlyType: string | null }): ReactElement => (
     <>
         <text x={10} y={18} className={LABEL_CLASS_NAME}>
             {onlyType === null ? 'Out' : `Out, ${onlyType}`}
         </text>
-        <text x={CURVE_SIZE - 10} y={CURVE_SIZE - 10} textAnchor="end" className={LABEL_CLASS_NAME}>
+        <text x="100%" dx={-10} y="100%" dy={-10} textAnchor="end" className={LABEL_CLASS_NAME}>
             In, dB
         </text>
         {LEVEL_TICKS.map((level) => (
-            <text key={level} x={curveX(level)} y={CURVE_SIZE - 10} textAnchor="middle" className={LABEL_CLASS_NAME}>
+            <text
+                key={level}
+                x={curvePercentX(level)}
+                y="100%"
+                dy={-10}
+                textAnchor="middle"
+                className={LABEL_CLASS_NAME}
+            >
                 {`−${-level}`}
             </text>
         ))}
@@ -119,7 +135,6 @@ export const GlutenCurve = ({
     return (
         <div className={cn('daw-screen aspect-square w-full overflow-hidden rounded-[3px]', FORCED_EDGE_CLASS_NAME)}>
             <svg
-                viewBox={`0 0 ${CURVE_SIZE} ${CURVE_SIZE}`}
                 role="img"
                 aria-label={
                     onlyType === null
@@ -131,7 +146,9 @@ export const GlutenCurve = ({
                 style={{ cursor: onThresholdChange ? 'grab' : undefined }}
                 {...dragHandlers}
             >
-                <CurveMarks settings={settings} />
+                <svg viewBox={`0 0 ${CURVE_SIZE} ${CURVE_SIZE}`} width="100%" height="100%">
+                    <CurveMarks settings={settings} />
+                </svg>
                 {children}
                 <CurveLabels onlyType={onlyType} />
             </svg>
