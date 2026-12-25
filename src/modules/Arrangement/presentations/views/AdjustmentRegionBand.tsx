@@ -118,7 +118,7 @@ export const AdjustmentRegionBand = ({
 const EDGE_CLASS = cn(
     'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-timeline-edge-grip',
     'focus-visible:outline-hidden focus-visible:-outline-offset-2',
-    'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus'
+    'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
 );
 
 type RegionEdgesProps = Pick<

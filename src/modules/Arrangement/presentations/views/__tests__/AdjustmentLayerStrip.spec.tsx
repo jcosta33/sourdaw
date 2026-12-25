@@ -1624,7 +1624,7 @@ describe('AdjustmentLayerStrip', () => {
             mocks.layers = [layerWithRegion()];
             renderStrip();
 
-            expect(getLayerRow('EQ Layer')).toHaveClass('focus-visible:after:ring-1', 'after:ring-border-focus');
+            expect(getLayerRow('EQ Layer')).toHaveClass('focus-visible:after:ring-1', 'after:ring-ring');
         });
 
         it('draws the focus ring of each region edge in the focus colour', () => {
@@ -1632,7 +1632,7 @@ describe('AdjustmentLayerStrip', () => {
             renderStrip();
 
             for (const edge of [getEdge('Region start'), getEdge('Region end')]) {
-                expect(edge).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-border-focus');
+                expect(edge).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
             }
         });
 
