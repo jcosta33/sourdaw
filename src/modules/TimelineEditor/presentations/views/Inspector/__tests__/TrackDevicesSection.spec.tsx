@@ -186,8 +186,11 @@ vi.mock('#/components/daw/DawMenuParts', () => ({
     DawMenuSectionLabel: ({ children }: { children: React.ReactNode }) => (
         <div data-testid="menu-label">{children}</div>
     ),
-    DawMenuDisabledRow: ({ children }: { children: React.ReactNode }) => (
-        <div data-testid="menu-disabled-row">{children}</div>
+    DawMenuDisabledRow: ({ icon, children }: { icon?: React.ReactNode; children: React.ReactNode }) => (
+        <div data-testid="menu-disabled-row">
+            {icon}
+            {children}
+        </div>
     ),
     DawMenuSeparator: () => <hr data-testid="menu-separator" />,
 }));
@@ -411,6 +414,18 @@ describe('TrackDevicesSection', () => {
         expect(mockExecuteAddDeviceAction).toHaveBeenCalledWith('track-1', 'chorus');
         expect(mockAddDevice).not.toHaveBeenCalled();
         expect(screen.queryByRole('menuitem', { name: 'Chorus' })).not.toBeInTheDocument();
+    });
+
+    it('draws the disabled desktop-only entry icon in the unavailable colour, not muted', () => {
+        mockGetPlatformPlugins.mockReturnValue([]);
+        mockGetPlatformCapabilities.mockReturnValue({ hasNativePlugins: false });
+
+        render(<TrackDevicesSection track={mockTrack} onSelectDevice={mockOnSelectDevice} />);
+        fireEvent.click(screen.getByLabelText('Add device'));
+
+        const icon = screen.getByTestId('menu-disabled-row').querySelector('svg');
+        expect(icon).not.toHaveClass('text-muted-foreground');
+        expect(icon).toHaveClass('text-label-unavailable');
     });
 
     it('offers only the plugin formats the host can load from stale scan state', () => {

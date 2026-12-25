@@ -332,7 +332,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                         <DawMenuDisabledRow
                                             icon={
                                                 <Monitor
-                                                    className="size-3 shrink-0 text-muted-foreground"
+                                                    className="size-3 shrink-0 text-label-unavailable"
                                                     aria-hidden="true"
                                                 />
                                             }
