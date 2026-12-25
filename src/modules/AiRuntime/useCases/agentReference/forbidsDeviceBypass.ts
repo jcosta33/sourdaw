@@ -1,11 +1,25 @@
 import { type ProjectContext, type ProjectContextDevice, type ProjectContextTrack } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
+import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { getPromptClauses } from './groundingStrategies/getPromptClauses';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 
 type TargetDevice = {
     device: ProjectContextDevice;
     track: ProjectContextTrack;
+};
+
+type TextSpan = {
+    end: number;
+    start: number;
+};
+
+type CodePointEntry = {
+    rawEnd: number;
+    rawStart: number;
+    searchEnd: number;
+    searchStart: number;
 };
 
 type DeviceMatchScope =
@@ -13,30 +27,48 @@ type DeviceMatchScope =
     | { kind: 'devices'; deviceIds: ReadonlySet<string> }
     | { kind: 'kind'; kindToken: string; trackIds: ReadonlySet<string> | null };
 
-const NEGATION_SOURCE = String.raw`(?:without|with\s+no|no|avoid|do\s+not|don['’]?t|never|not)`;
+const ADVERB_MODIFIER_SOURCE = String.raw`(?:ever|even|just|really|actually|accidentally|mistakenly|inadvertently)`;
+const OBJECT_MODIFIER_SOURCE = String.raw`(?:any|the|all|our|my|a|an|this|that|device|devices|effect|effects|plugin|plugins|plug-ins?|insert|inserts)`;
 
-const NEGATED_BYPASS_VERB_PATTERN = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])${NEGATION_SOURCE}(?:\s+(?:ever|even|just|really|actually|any|the|all|our|my|a|an|this|that|device|devices|effect|effects|plugin|plugins|plug-ins?|insert|inserts)){0,3}\s+(?:bypass(?:ing|ed)?|disabl(?:e|ing|ed)|deactivat(?:e|ing|ed)|disengag(?:e|ing|ed))(?![\p{L}\p{N}])`,
-    'iu'
-);
-
+const ACTION_NEGATION_SOURCE = String.raw`(?:without|avoid|avoiding|do\s+not|don['’]?t|never)`;
+const NO_GERUND_NEGATION_SOURCE = String.raw`(?:with\s+no|no)`;
 const TURN_VERB_SOURCE = String.raw`(?:turn|turning|switch|switching|shut|shutting)`;
 
+const NEGATED_BYPASS_ACTION_PATTERN = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])${ACTION_NEGATION_SOURCE}(?:\s+(?:${ADVERB_MODIFIER_SOURCE}|${OBJECT_MODIFIER_SOURCE})){0,4}\s+(?:bypass(?:ing)?|disabl(?:e|ing)|deactivat(?:e|ing)|disengag(?:e|ing))(?![\p{L}\p{N}])`,
+    'giu'
+);
+
+const NEGATED_BYPASS_GERUND_PATTERN = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:${NO_GERUND_NEGATION_SOURCE}|not)(?:\s+(?:${ADVERB_MODIFIER_SOURCE}|${OBJECT_MODIFIER_SOURCE})){0,4}\s+(?:bypassing|disabling|deactivating|disengaging)(?![\p{L}\p{N}])`,
+    'giu'
+);
+
 const NEGATED_TURN_OFF_ADJACENT_PATTERN = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])${NEGATION_SOURCE}(?:\s+(?:ever|even|just|really|actually)){0,2}\s+${TURN_VERB_SOURCE}\s+off(?:\s+([^\s.!?,;]+(?:\s+[^\s.!?,;]+){0,5}))?(?![\p{L}\p{N}])`,
+    String.raw`(?<![\p{L}\p{N}])${ACTION_NEGATION_SOURCE}(?:\s+${ADVERB_MODIFIER_SOURCE}){0,3}\s+${TURN_VERB_SOURCE}\s+off(?![\p{L}\p{N}])`,
     'giu'
 );
 
 const NEGATED_TURN_OFF_SPLIT_PATTERN = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])${NEGATION_SOURCE}(?:\s+(?:ever|even|just|really|actually)){0,2}\s+${TURN_VERB_SOURCE}\s+([^\s.!?,;]+(?:\s+[^\s.!?,;]+){0,5})\s+off(?![\p{L}\p{N}])`,
+    String.raw`(?<![\p{L}\p{N}])${ACTION_NEGATION_SOURCE}(?:\s+${ADVERB_MODIFIER_SOURCE}){0,3}\s+${TURN_VERB_SOURCE}\s+([^\s.!?,;]+(?:\s+[^\s.!?,;]+){0,6}?)\s+off(?![\p{L}\p{N}])`,
     'giu'
 );
+
+const PROHIBITION_CUE_NAME_PATTERNS = [
+    NEGATED_BYPASS_ACTION_PATTERN,
+    NEGATED_BYPASS_GERUND_PATTERN,
+    NEGATED_TURN_OFF_ADJACENT_PATTERN,
+    NEGATED_TURN_OFF_SPLIT_PATTERN,
+];
 
 const NON_DEVICE_CONTROL_TERMS = new Set([
     'metronome',
     'click',
+    'click track',
     'loop',
     'looping',
+    'loop mode',
+    'snap',
     'punch',
     'punch in',
     'punch out',
@@ -48,14 +80,51 @@ const NON_DEVICE_CONTROL_TERMS = new Set([
 ]);
 
 const LEADING_CONTROL_DETERMINER_PATTERN = /^(?:the|my|our|your|a|an|this|that)\s+/u;
+const TRAILING_CONTROL_QUALIFIER_PATTERN =
+    /\s+(?:(?:on|at|in)\s+bar\s+\d+|for\s+now|during\b.*|while\b.*|when\b.*|in\s+the\b.*|please|thanks|thank\s+you|now|too)$/u;
 
-const TRAILING_FILLER_SOURCE = String.raw`(?:\s+(?:please|thanks|thank\s+you|for\s+now|now|too))*[.!?]*\s*$`;
+const UNIVERSAL_OBJECT_WORDS = new Set([
+    'anything',
+    'nothing',
+    'everything',
+    'it',
+    'them',
+    'all',
+    'any',
+    'one',
+    'ones',
+    'this',
+    'that',
+    'these',
+    'those',
+]);
 
-const ACTIVE_CLOSER_SOURCE = String.raw`(?:on(?=${TRAILING_FILLER_SOURCE})|active|enabled|engaged|unbypassed|not\s+bypassed|turned\s+on|switched\s+on|running)`;
+const END_FILLER_WORDS_SOURCE = String.raw`(?:\s+(?:please|thanks|thank\s+you|for\s+now|now|too|throughout|at\s+all\s+times|the\s+whole\s+time|all\s+the\s+time|as\s+is|as\s+it\s+is|as\s+they\s+are))*`;
 
-const LEAVE_ALONE_CLOSER_SOURCE = String.raw`(?:alone|unchanged|untouched|as\s+it\s+is|as\s+they\s+are|as\s+is|intact|the\s+same|locked|fixed)`;
+const END_TAIL_BOUNDARY_SOURCE = String.raw`(?:\s+(?:throughout|while|during|for\s+(?:the\s+)?(?:whole|entire|full|rest\s+of\s+the))\b|\s*\([^)]*\)|\s+[\u2013\u2014-]\s|[.!?]*\s*$)`;
 
-const LEAVE_ONLY_BE_CLOSER_SOURCE = String.raw`be(?=${TRAILING_FILLER_SOURCE})`;
+const END_OR_TAIL_SOURCE = String.raw`${END_FILLER_WORDS_SOURCE}(?=${END_TAIL_BOUNDARY_SOURCE})`;
+
+const LEAVE_ALONE_CLOSERS = [
+    'as they are',
+    'as it is',
+    'the same',
+    'unchanged',
+    'untouched',
+    'as is',
+    'intact',
+    'locked',
+    'fixed',
+    'alone',
+] as const;
+
+const LEAVE_ALONE_CLOSER_SET: ReadonlySet<string> = new Set([...LEAVE_ALONE_CLOSERS, 'be']);
+
+const LEAVE_ALONE_CLOSER_SOURCE = `(?:${LEAVE_ALONE_CLOSERS.map((phrase) => phrase.replaceAll(' ', String.raw`\s+`)).join('|')})`;
+
+const ACTIVE_CLOSER_SOURCE = String.raw`(?:on(?=${END_OR_TAIL_SOURCE})|from\s+(?:being|getting)\s+(?:bypassed|disabled|deactivated|disengaged|turned\s+off|switched\s+off|shut\s+off)|powered\s+on|turned\s+on|switched\s+on|not\s+bypassed|unbypassed|active|enabled|engaged|running)`;
+
+const LEAVE_ONLY_BE_CLOSER_SOURCE = String.raw`be(?=${END_OR_TAIL_SOURCE})`;
 
 const PROTECTION_VERB_OPEN_PATTERN = new RegExp(
     String.raw`(?<![\p{L}\p{N}])(keep|keeping|leave|leaving|preserve|preserving|retain|retaining)\s+(.+?)\s+(${ACTIVE_CLOSER_SOURCE}|${LEAVE_ALONE_CLOSER_SOURCE}|${LEAVE_ONLY_BE_CLOSER_SOURCE})(?![\p{L}\p{N}])`,
@@ -73,18 +142,33 @@ const STAY_VERB_PRESERVATION_PATTERN = new RegExp(
 );
 
 const STAY_SUBJECT_BOUNDARY_PATTERN =
-    /(?<![\p{L}\p{N}])(?:so(?:\s+that)?|while|where|that|making\s+sure|ensuring)\s+/giu;
+    /(?<![\p{L}\p{N}])(?:so(?:\s+that)?|while|where|that|making\s+sure|make\s+sure|ensuring|ensure)\s+/giu;
 
 const DIRECT_DEVICE_PROHIBITION_PATTERN = new RegExp(
-    String.raw`(?<![\p{L}\p{N}])(?:(?:do\s+not|don['’]?t|never)\s+(?:touch|change|alter|adjust|modify|edit|affect|mess\s+with)|without\s+(?:touching|changing|altering|editing))\s+(.+?)(?=\s+(?:for|during|while|when|since|because|until|unless)\b|${TRAILING_FILLER_SOURCE})`,
+    String.raw`(?<![\p{L}\p{N}])(?:(?:do\s+not|don['’]?t|never)\s+(?:${ADVERB_MODIFIER_SOURCE}\s+)?(?:touch|change|alter|adjust|modify|edit|affect|mess\s+with)|without\s+(?:${ADVERB_MODIFIER_SOURCE}\s+)?(?:touching|changing|altering|editing))\s+(.+?)(?=\s+(?:for|during|while|when|since|because|until|unless|to)\b|${END_FILLER_WORDS_SOURCE}${END_TAIL_BOUNDARY_SOURCE})`,
     'giu'
 );
+
+const CLAUSE_OPENER_START_PATTERN =
+    /^(?:(?:please|just|always|make\s+sure\s+to|ensure\s+to|try\s+to|remember\s+to)\s+)*(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining|with)\b/iu;
+
+const CLAUSE_HAS_CLOSER_PATTERN = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])(?:${ACTIVE_CLOSER_SOURCE}|${LEAVE_ALONE_CLOSER_SOURCE}|${LEAVE_ONLY_BE_CLOSER_SOURCE})(?![\p{L}\p{N}])`,
+    'iu'
+);
+
+const CLAUSE_ACTION_VERB_START_PATTERN =
+    /^(?:turn|set|raise|lower|boost|cut|mute|unmute|solo|add|remove|delete|adjust|balance|make|pan|move|copy|rename|freeze|bounce|export)\b/iu;
+
+const OBJECT_TAIL_STOP_PATTERN =
+    /\s+(?:while|during|when|since|because|until|unless|so|to|for\s+now|please|thanks|thank\s+you|now|too)\b.*$/iu;
+
+const COORDINATED_SUBJECT_SEPARATOR_PATTERN = /\s*,\s*(?:and|or)?\s*|\s+(?:and|or)\s+/iu;
 
 const LEADING_QUANTIFIER_PATTERN =
     /^(?:(?:all\s+of\s+the|all\s+the|all|every|any\s+of\s+the|any|each|both|the|my|our|your|this|that|these|those|existing|current|other|remaining|rest\s+of\s+the)\s+)+/u;
 
 const TRACK_SUFFIX_PATTERN = /\s+(?:track|bus|channel)$/u;
-
 const TRACK_QUALIFIER_SUFFIX_PATTERN = /^(.+?)\s+(?:on|for|in)\s+(.+)$/u;
 
 const GENERIC_DEVICE_NOUNS = new Set([
@@ -142,66 +226,138 @@ const TOKEN_CANONICAL_FORMS: Readonly<Record<string, string>> = {
     chains: 'chain',
 };
 
-function overlayMaskedQuotes(prompt: string, maskedQuotes: string, searchableText: string): string {
-    if (prompt.length !== maskedQuotes.length || prompt.length !== searchableText.length) {
-        return searchableText;
-    }
-    const chars = searchableText.split('');
+function collectQuotedSpans(prompt: string, maskedQuotes: string): TextSpan[] {
+    const spans: TextSpan[] = [];
+    let start: number | null = null;
     for (let index = 0; index < prompt.length; index += 1) {
-        if (maskedQuotes[index] !== prompt[index]) {
-            chars[index] = maskedQuotes[index]!;
+        const isMasked = maskedQuotes[index] !== prompt[index];
+        if (isMasked && start === null) {
+            start = index;
+        } else if (!isMasked && start !== null) {
+            spans.push({ start, end: index });
+            start = null;
         }
     }
-    return chars.join('');
+    if (start !== null) {
+        spans.push({ start, end: prompt.length });
+    }
+    return spans;
 }
 
-const TRAILING_CONTROL_FILLER_PATTERN = /(?:\s+(?:please|thanks|thank\s+you|for\s+now|now|too))+$/u;
+function overlapsQuotedSpan(start: number, end: number, quotedSpans: readonly TextSpan[]): boolean {
+    return quotedSpans.some((span) => start < span.end && span.start < end);
+}
+
+function buildCodePointMap(prompt: string, searchableText: string): CodePointEntry[] | null {
+    const entries: CodePointEntry[] = [];
+    let rawIndex = 0;
+    let searchIndex = 0;
+    for (const rawChar of prompt) {
+        const rawEnd = rawIndex + rawChar.length;
+        const step =
+            searchableText[searchIndex] === PROJECT_REFERENCE_MASK_GLYPH
+                ? rawChar.length
+                : rawChar.toLocaleLowerCase().length;
+        const searchEnd = searchIndex + step;
+        if (searchEnd > searchableText.length) {
+            return null;
+        }
+        entries.push({ rawStart: rawIndex, rawEnd, searchStart: searchIndex, searchEnd });
+        rawIndex = rawEnd;
+        searchIndex = searchEnd;
+    }
+    return searchIndex === searchableText.length ? entries : null;
+}
+
+function overlayMaskedQuotes(
+    prompt: string,
+    maskedQuotes: string,
+    searchableText: string
+): { map: CodePointEntry[]; text: string } {
+    const rawMap = buildCodePointMap(prompt, searchableText);
+    if (rawMap === null) {
+        const fallbackText = maskedQuotes.toLocaleLowerCase();
+        const fallbackMap = buildCodePointMap(maskedQuotes, fallbackText) ?? [];
+        return { map: fallbackMap, text: fallbackText };
+    }
+    let text = '';
+    for (const entry of rawMap) {
+        const rawSlice = prompt.slice(entry.rawStart, entry.rawEnd);
+        const quoteSlice = maskedQuotes.slice(entry.rawStart, entry.rawEnd);
+        const searchSlice = searchableText.slice(entry.searchStart, entry.searchEnd);
+        text += quoteSlice !== rawSlice ? quoteSlice : searchSlice;
+    }
+    return { map: rawMap, text };
+}
+
+function mapSearchToRaw(
+    searchIndex: number,
+    map: readonly CodePointEntry[],
+    rawLength: number,
+    isEnd: boolean
+): number {
+    for (const entry of map) {
+        if (!isEnd && searchIndex < entry.searchEnd) {
+            return entry.rawStart;
+        }
+        if (isEnd && searchIndex <= entry.searchEnd) {
+            return entry.rawEnd;
+        }
+    }
+    return rawLength;
+}
+
+function nameHasProhibitionCue(name: string): boolean {
+    return PROHIBITION_CUE_NAME_PATTERNS.some((pattern) => {
+        pattern.lastIndex = 0;
+        return pattern.test(name);
+    });
+}
+
+function maskProhibitionCueDeviceNames(text: string, context: ProjectContext): string {
+    const names = Array.from(
+        new Set(
+            context.tracks
+                .flatMap((track) => track.devices.flatMap((device) => device.name ?? []))
+                .filter((name) => name.length > 0 && nameHasProhibitionCue(name))
+        )
+    ).toSorted((left, right) => right.length - left.length);
+
+    if (names.length === 0) {
+        return text;
+    }
+    let result = text;
+    for (const name of names) {
+        const pattern = new RegExp(
+            `(?<![\\p{L}\\p{N}])${escapeRegExp(name.toLocaleLowerCase())}(?![\\p{L}\\p{N}])`,
+            'giu'
+        );
+        result = result.replaceAll(pattern, (match) => PROJECT_REFERENCE_MASK_GLYPH.repeat(match.length));
+    }
+    return result;
+}
 
 function normalizeControlPhrase(value: string): string {
-    return value
+    let normalized = value
         .normalize('NFC')
         .toLocaleLowerCase()
         .replaceAll(/[-_]+/gu, ' ')
         .replaceAll(/[^\p{L}\p{N}\s]+/gu, ' ')
         .replaceAll(/\s+/gu, ' ')
         .trim()
-        .replace(LEADING_CONTROL_DETERMINER_PATTERN, '')
-        .replace(TRAILING_CONTROL_FILLER_PATTERN, '');
+        .replace(LEADING_CONTROL_DETERMINER_PATTERN, '');
+
+    let previous = '';
+    while (normalized !== previous) {
+        previous = normalized;
+        normalized = normalized.replace(TRAILING_CONTROL_QUALIFIER_PATTERN, '').trim();
+    }
+    return normalized;
 }
 
-function isNonDeviceControlOnly(objectPhrase: string | undefined): boolean {
-    if (objectPhrase === undefined) {
-        return false;
-    }
+function isNonDeviceControlOnly(objectPhrase: string): boolean {
     const normalized = normalizeControlPhrase(objectPhrase);
-    if (normalized.length === 0) {
-        return false;
-    }
-    return NON_DEVICE_CONTROL_TERMS.has(normalized);
-}
-
-function hasNegatedTurnOff(clauseText: string): boolean {
-    for (const match of clauseText.matchAll(NEGATED_TURN_OFF_ADJACENT_PATTERN)) {
-        if (!isNonDeviceControlOnly(match[1])) {
-            return true;
-        }
-    }
-    for (const match of clauseText.matchAll(NEGATED_TURN_OFF_SPLIT_PATTERN)) {
-        if (!isNonDeviceControlOnly(match[1])) {
-            return true;
-        }
-    }
-    return false;
-}
-
-function matchesNegatedBypassCategory(prompt: string, maskedQuotes: string, searchableText: string): boolean {
-    const unquotedSearchable = overlayMaskedQuotes(prompt, maskedQuotes, searchableText);
-    return getPromptClauses(unquotedSearchable, unquotedSearchable).some((clause) => {
-        if (NEGATED_BYPASS_VERB_PATTERN.test(clause.masked)) {
-            return true;
-        }
-        return hasNegatedTurnOff(clause.masked);
-    });
+    return normalized.length > 0 && NON_DEVICE_CONTROL_TERMS.has(normalized);
 }
 
 function normalizeSubjectPhrase(value: string): string {
@@ -232,20 +388,7 @@ function stripLeadingQuantifiers(phrase: string): string {
 }
 
 function isLeaveAloneCloser(closerText: string): boolean {
-    const normalized = normalizeSubjectPhrase(closerText);
-    return (
-        normalized === 'alone' ||
-        normalized === 'unchanged' ||
-        normalized === 'untouched' ||
-        normalized === 'as is' ||
-        normalized === 'as it is' ||
-        normalized === 'as they are' ||
-        normalized === 'intact' ||
-        normalized === 'be' ||
-        normalized === 'the same' ||
-        normalized === 'locked' ||
-        normalized === 'fixed'
-    );
+    return LEAVE_ALONE_CLOSER_SET.has(normalizeSubjectPhrase(closerText));
 }
 
 function getTrackAliases(track: ProjectContextTrack): string[] {
@@ -314,23 +457,34 @@ function getDeviceTypeNameMap(context: ProjectContext): Map<string, string> {
     return typeNames;
 }
 
+function addEffectKindTokens(aliases: Set<string>, canonicalPhrase: string): void {
+    for (const token of canonicalPhrase.split(' ')) {
+        if (EFFECT_KIND_NOUNS.has(token)) {
+            aliases.add(token);
+        }
+    }
+}
+
 function getDeviceAliases(device: ProjectContextDevice, typeNames: Map<string, string>): Set<string> {
     const aliases = new Set<string>();
-    const rawValues = [
-        device.id,
-        device.type,
-        device.type.replace(/^builtin[-_]/iu, ''),
-        ...(device.name ? [device.name] : []),
-    ];
+    const kindSources = [device.type, device.type.replace(/^builtin[-_]/iu, ''), ...(device.name ? [device.name] : [])];
     const typeDisplayName = typeNames.get(device.type.toLocaleLowerCase());
     if (typeDisplayName) {
-        rawValues.push(typeDisplayName);
+        kindSources.push(typeDisplayName);
     }
-    for (const raw of rawValues) {
+
+    const idCanonical = canonicalizePhrase(device.id);
+    if (idCanonical.length > 0) {
+        aliases.add(idCanonical);
+    }
+
+    for (const raw of kindSources) {
         const canonical = canonicalizePhrase(raw);
-        if (canonical.length > 0) {
-            aliases.add(canonical);
+        if (canonical.length === 0) {
+            continue;
         }
+        aliases.add(canonical);
+        addEffectKindTokens(aliases, canonical);
     }
     return aliases;
 }
@@ -440,65 +594,238 @@ function findTargetDevice(context: ProjectContext, deviceId: string | undefined)
     return null;
 }
 
-function clauseForbidsTarget(
-    clauseText: string,
-    bypasses: boolean,
+function splitSubjectItems(rawSubject: string): string[] {
+    const items = rawSubject
+        .split(COORDINATED_SUBJECT_SEPARATOR_PATTERN)
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+    return items.length > 1 ? items : [rawSubject.trim()];
+}
+
+function category1ObjectForbidsTarget(
+    rawObject: string,
     target: TargetDevice | null,
     context: ProjectContext
 ): boolean {
-    for (const match of clauseText.matchAll(PROTECTION_VERB_OPEN_PATTERN)) {
-        const verb = match[1]!.toLocaleLowerCase();
-        const subject = match[2]!;
-        const closer = match[3]!;
-        if (normalizeSubjectPhrase(closer) === 'be' && verb !== 'leave' && verb !== 'leaving') {
+    const trimmed = rawObject
+        .replace(OBJECT_TAIL_STOP_PATTERN, '')
+        .replace(/[.!?]+$/u, '')
+        .trim();
+    if (trimmed.length === 0) {
+        return true;
+    }
+
+    const items = splitSubjectItems(trimmed);
+
+    for (const item of items) {
+        if (isNonDeviceControlOnly(item)) {
             continue;
         }
-        const appliesToPolarity = isLeaveAloneCloser(closer) || bypasses;
-        if (!appliesToPolarity) {
-            continue;
+        const canonical = stripLeadingQuantifiers(canonicalizePhrase(item));
+        if (canonical.length === 0 || UNIVERSAL_OBJECT_WORDS.has(canonical)) {
+            return true;
         }
-        const scope = resolveDeviceSubject(subject, context);
-        if (scope !== null && scopeCoversTarget(scope, target, context)) {
+        const scope = resolveDeviceSubject(item, context);
+        if (scope === null) {
+            return true;
+        }
+        if (scopeCoversTarget(scope, target, context)) {
             return true;
         }
     }
 
-    for (const match of clauseText.matchAll(WITH_PRESERVATION_PATTERN)) {
-        const subject = match[1]!;
-        const closer = match[2]!;
-        const appliesToPolarity = isLeaveAloneCloser(closer) || bypasses;
-        if (!appliesToPolarity) {
-            continue;
-        }
-        const scope = resolveDeviceSubject(subject, context);
-        if (scope !== null && scopeCoversTarget(scope, target, context)) {
-            return true;
-        }
-    }
+    return false;
+}
 
-    for (const match of clauseText.matchAll(STAY_VERB_PRESERVATION_PATTERN)) {
-        const closer = match[1]!;
-        const appliesToPolarity = isLeaveAloneCloser(closer) || bypasses;
-        if (!appliesToPolarity) {
-            continue;
+function matchesNegatedBypassCategory(input: {
+    context: ProjectContext;
+    maskedQuotes: string;
+    prompt: string;
+    searchableText: string;
+    target: TargetDevice | null;
+}): boolean {
+    const overlaid = overlayMaskedQuotes(input.prompt, input.maskedQuotes, input.searchableText);
+    const searchText = maskProhibitionCueDeviceNames(overlaid.text, input.context);
+    const clauses = getPromptClauses(searchText, searchText);
+
+    for (const clause of clauses) {
+        for (const pattern of [
+            NEGATED_BYPASS_ACTION_PATTERN,
+            NEGATED_BYPASS_GERUND_PATTERN,
+            NEGATED_TURN_OFF_ADJACENT_PATTERN,
+        ]) {
+            for (const match of clause.masked.matchAll(pattern)) {
+                const afterSearchIndex = clause.start + match.index + match[0].length;
+                const clauseRawEnd = mapSearchToRaw(clause.end, overlaid.map, input.prompt.length, true);
+                const afterRawIndex = mapSearchToRaw(afterSearchIndex, overlaid.map, input.prompt.length, false);
+                const rawObject = input.prompt.slice(afterRawIndex, clauseRawEnd);
+                if (category1ObjectForbidsTarget(rawObject, input.target, input.context)) {
+                    return true;
+                }
+            }
         }
-        const prefix = clauseText.slice(0, match.index);
-        const candidates = [prefix];
-        for (const boundary of prefix.matchAll(STAY_SUBJECT_BOUNDARY_PATTERN)) {
-            candidates.push(prefix.slice(boundary.index + boundary[0].length));
-        }
-        for (const subject of candidates) {
-            const scope = resolveDeviceSubject(subject, context);
-            if (scope !== null && scopeCoversTarget(scope, target, context)) {
+
+        for (const match of clause.masked.matchAll(NEGATED_TURN_OFF_SPLIT_PATTERN)) {
+            const matchStart = clause.start + match.index;
+            const objectOffset = match[0].indexOf(match[1]!);
+            const objectSearchStart = matchStart + objectOffset;
+            const objectSearchEnd = objectSearchStart + match[1]!.length;
+            const rawStart = mapSearchToRaw(objectSearchStart, overlaid.map, input.prompt.length, false);
+            const rawEnd = mapSearchToRaw(objectSearchEnd, overlaid.map, input.prompt.length, true);
+            const rawObject = input.prompt.slice(rawStart, rawEnd);
+            if (category1ObjectForbidsTarget(rawObject, input.target, input.context)) {
                 return true;
             }
         }
     }
 
-    for (const match of clauseText.matchAll(DIRECT_DEVICE_PROHIBITION_PATTERN)) {
-        const subject = match[1]!;
-        const scope = resolveDeviceSubject(subject, context);
-        if (scope !== null && scopeCoversTarget(scope, target, context)) {
+    return false;
+}
+
+function subjectListForbidsTarget(rawSubject: string, target: TargetDevice | null, context: ProjectContext): boolean {
+    const candidates = [rawSubject.trim(), ...splitSubjectItems(rawSubject)];
+    return candidates.some((candidate) => {
+        const scope = resolveDeviceSubject(candidate, context);
+        return scope !== null && scopeCoversTarget(scope, target, context);
+    });
+}
+
+function preservationMatchForbidsTarget(input: {
+    bypasses: boolean;
+    clauseStart: number;
+    closer: string;
+    context: ProjectContext;
+    fullMatch: string;
+    matchIndex: number;
+    quotedSpans: readonly TextSpan[];
+    subject: string;
+    target: TargetDevice | null;
+    verb?: string;
+}): boolean {
+    const verbEnd = input.matchIndex + (input.verb?.length ?? 4);
+    if (overlapsQuotedSpan(input.clauseStart + input.matchIndex, input.clauseStart + verbEnd, input.quotedSpans)) {
+        return false;
+    }
+    const closerStart = input.matchIndex + input.fullMatch.lastIndexOf(input.closer);
+    if (
+        overlapsQuotedSpan(
+            input.clauseStart + closerStart,
+            input.clauseStart + closerStart + input.closer.length,
+            input.quotedSpans
+        )
+    ) {
+        return false;
+    }
+    if (normalizeSubjectPhrase(input.closer) === 'be' && input.verb !== 'leave' && input.verb !== 'leaving') {
+        return false;
+    }
+    if (!isLeaveAloneCloser(input.closer) && !input.bypasses) {
+        return false;
+    }
+    return subjectListForbidsTarget(input.subject, input.target, input.context);
+}
+
+function buildPreservationClauses(prompt: string, maskedQuotes: string): Array<{ start: number; text: string }> {
+    const rawClauses = getPromptClauses(prompt, maskedQuotes);
+    const merged: Array<{ start: number; text: string }> = [];
+
+    for (let index = 0; index < rawClauses.length; index += 1) {
+        const current = rawClauses[index]!;
+        let text = current.text;
+        const start = current.start;
+        let end = current.end;
+
+        if (CLAUSE_OPENER_START_PATTERN.test(text.trim()) && !CLAUSE_HAS_CLOSER_PATTERN.test(text)) {
+            while (index + 1 < rawClauses.length) {
+                const next = rawClauses[index + 1]!;
+                const separator = maskedQuotes.slice(end, next.start);
+                const isCoordSeparator = /^[\s,]*(?:and\s+)?$/iu.test(separator) && /[,\s]/u.test(separator);
+                if (!isCoordSeparator || CLAUSE_ACTION_VERB_START_PATTERN.test(next.text.trim())) {
+                    break;
+                }
+                text = prompt.slice(start, next.end);
+                end = next.end;
+                index += 1;
+                if (CLAUSE_HAS_CLOSER_PATTERN.test(next.text)) {
+                    break;
+                }
+            }
+        }
+
+        merged.push({ start, text });
+    }
+
+    return merged;
+}
+
+function clauseForbidsTarget(
+    clause: { start: number; text: string },
+    quotedSpans: readonly TextSpan[],
+    bypasses: boolean,
+    target: TargetDevice | null,
+    context: ProjectContext
+): boolean {
+    for (const match of clause.text.matchAll(PROTECTION_VERB_OPEN_PATTERN)) {
+        if (
+            preservationMatchForbidsTarget({
+                bypasses,
+                clauseStart: clause.start,
+                closer: match[3]!,
+                context,
+                fullMatch: match[0],
+                matchIndex: match.index,
+                quotedSpans,
+                subject: match[2]!,
+                target,
+                verb: match[1]!.toLocaleLowerCase(),
+            })
+        ) {
+            return true;
+        }
+    }
+
+    for (const match of clause.text.matchAll(WITH_PRESERVATION_PATTERN)) {
+        if (
+            preservationMatchForbidsTarget({
+                bypasses,
+                clauseStart: clause.start,
+                closer: match[2]!,
+                context,
+                fullMatch: match[0],
+                matchIndex: match.index,
+                quotedSpans,
+                subject: match[1]!,
+                target,
+            })
+        ) {
+            return true;
+        }
+    }
+
+    for (const match of clause.text.matchAll(STAY_VERB_PRESERVATION_PATTERN)) {
+        const closer = match[1]!;
+        if (overlapsQuotedSpan(clause.start + match.index, clause.start + match.index + match[0].length, quotedSpans)) {
+            continue;
+        }
+        if (!isLeaveAloneCloser(closer) && !bypasses) {
+            continue;
+        }
+        const prefix = clause.text.slice(0, match.index);
+        const subjects = [prefix];
+        for (const boundary of prefix.matchAll(STAY_SUBJECT_BOUNDARY_PATTERN)) {
+            subjects.push(prefix.slice(boundary.index + boundary[0].length));
+        }
+        if (subjects.some((subject) => subjectListForbidsTarget(subject, target, context))) {
+            return true;
+        }
+    }
+
+    for (const match of clause.text.matchAll(DIRECT_DEVICE_PROHIBITION_PATTERN)) {
+        const verbEnd = match.index + match[0].length - match[1]!.length;
+        if (overlapsQuotedSpan(clause.start + match.index, clause.start + verbEnd, quotedSpans)) {
+            continue;
+        }
+        if (subjectListForbidsTarget(match[1]!, target, context)) {
             return true;
         }
     }
@@ -520,16 +847,25 @@ export function forbidsDeviceBypass(input: {
 }): boolean {
     const bypasses = input.assertedArguments?.bypassed !== false;
     const maskedQuotes = scanPromptQuotedText(input.prompt).maskedText;
-
-    if (bypasses && matchesNegatedBypassCategory(input.prompt, maskedQuotes, input.searchableText)) {
-        return true;
-    }
-
     const deviceId =
         typeof input.assertedArguments?.deviceId === 'string' ? input.assertedArguments.deviceId : undefined;
     const target = findTargetDevice(input.context, deviceId);
 
-    return getPromptClauses(maskedQuotes, maskedQuotes).some((clause) =>
-        clauseForbidsTarget(clause.masked, bypasses, target, input.context)
+    if (
+        bypasses &&
+        matchesNegatedBypassCategory({
+            context: input.context,
+            maskedQuotes,
+            prompt: input.prompt,
+            searchableText: input.searchableText,
+            target,
+        })
+    ) {
+        return true;
+    }
+
+    const quotedSpans = collectQuotedSpans(input.prompt, maskedQuotes);
+    return buildPreservationClauses(input.prompt, maskedQuotes).some((clause) =>
+        clauseForbidsTarget(clause, quotedSpans, bypasses, target, input.context)
     );
 }

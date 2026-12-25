@@ -262,5 +262,206 @@ describe('forbidsDeviceBypass', () => {
                 )
             ).toBe(false);
         });
+
+        it('does not trigger when a device is named "No Bypassing"', () => {
+            const namedDeviceContext: ProjectContext = {
+                ...context,
+                tracks: [
+                    ...baseTracks.slice(0, 3),
+                    {
+                        ...baseTracks[3]!,
+                        deviceCount: 1,
+                        devices: [{ id: 'nb-dev', name: 'No Bypassing', type: 'builtin-eq', bypassed: false }],
+                    },
+                ],
+            };
+
+            expect(
+                checkForbids(
+                    'balance the levels on No Bypassing',
+                    { deviceId: 'keys-eq', bypassed: true },
+                    namedDeviceContext
+                )
+            ).toBe(false);
+        });
+
+        it('does not trigger on existential state descriptions', () => {
+            expect(checkForbids('there are no bypassed devices', { deviceId: 'keys-eq', bypassed: true })).toBe(false);
+            expect(checkForbids('there are no disabled plugins', { deviceId: 'keys-eq', bypassed: true })).toBe(false);
+        });
+
+        it('does not trigger on non-device transport/editing controls with disable or turn off', () => {
+            for (const prompt of [
+                "don't disable the metronome",
+                "don't turn off click track",
+                "don't turn off loop mode",
+                "don't disable snap",
+                "don't turn off the metronome on bar 1",
+                'without disabling input monitoring',
+                'avoid turning off the metronome for now',
+            ]) {
+                expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(false);
+            }
+        });
+
+        it('keeps quote masking intact when prompt contains Unicode characters that expand on lowercasing', () => {
+            expect(
+                checkForbids('İntro balance the levels, "keep the Keys EQ on"', {
+                    deviceId: 'keys-eq',
+                    bypassed: true,
+                })
+            ).toBe(false);
+        });
+
+        it('does not widen quoted track names to bare EQ and still protects quoted device names', () => {
+            expect(
+                checkForbids("balance the levels, keep 'Vocals' EQ on", { deviceId: 'keys-eq', bypassed: true })
+            ).toBe(false);
+            expect(
+                checkForbids("balance the levels, keep 'Vocals' EQ on", { deviceId: 'vocals-eq', bypassed: true })
+            ).toBe(true);
+            expect(checkForbids('balance the levels, keep "Keys EQ" on', { deviceId: 'keys-eq', bypassed: true })).toBe(
+                true
+            );
+            expect(
+                checkForbids('balance the levels, keep "Keys EQ" on', { deviceId: 'vocals-eq', bypassed: true })
+            ).toBe(false);
+        });
+    });
+
+    describe('handles Category 1 target scoping', () => {
+        it('scopes negated bypass/disable/turn-off to named device when resolved', () => {
+            expect(
+                checkForbids('balance the levels without bypassing the Keys EQ', {
+                    deviceId: 'keys-eq',
+                    bypassed: true,
+                })
+            ).toBe(true);
+            expect(
+                checkForbids('balance the levels without bypassing the Keys EQ', {
+                    deviceId: 'vocals-eq',
+                    bypassed: true,
+                })
+            ).toBe(false);
+            expect(
+                checkForbids("balance the levels, don't turn off the Keys EQ", {
+                    deviceId: 'vocals-eq',
+                    bypassed: true,
+                })
+            ).toBe(false);
+            expect(
+                checkForbids('balance the levels, keep the Keys EQ not bypassed', {
+                    deviceId: 'keys-eq',
+                    bypassed: true,
+                })
+            ).toBe(true);
+            expect(
+                checkForbids('balance the levels, keep the Keys EQ not bypassed', {
+                    deviceId: 'vocals-eq',
+                    bypassed: true,
+                })
+            ).toBe(false);
+        });
+
+        it('fails closed when Category 1 states no object or a universal/pronoun', () => {
+            for (const prompt of [
+                'balance the levels with no bypassing',
+                "balance the levels, don't turn anything off",
+                "balance the levels, don't bypass it",
+                "balance the levels, don't disable them",
+            ]) {
+                expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
+                expect(checkForbids(prompt, { deviceId: 'vocals-eq', bypassed: true })).toBe(true);
+            }
+        });
+    });
+
+    describe('matches multi-word built-in/Faust devices and realistic metadata shapes', () => {
+        const faustContext: ProjectContext = {
+            ...context,
+            availableDeviceTypes: undefined,
+            tracks: [
+                {
+                    ...baseTracks[1]!,
+                    devices: [
+                        { id: 'k-eq', name: 'Pro Parametric EQ', type: 'faust-pro-parametric-eq', bypassed: false },
+                    ],
+                },
+                {
+                    ...baseTracks[2]!,
+                    devices: [{ id: 'd-comp', type: 'builtin-sidechain-compressor', bypassed: false }],
+                },
+                {
+                    ...baseTracks[0]!,
+                    devices: [{ id: 'v-rev', name: 'EQ', type: 'faust-spring-reverb', bypassed: false }],
+                },
+            ],
+        };
+
+        it('matches effect-kind tokens across multi-word Faust and built-in types even without availableDeviceTypes', () => {
+            expect(
+                checkForbids(
+                    'balance the levels, keep the Keys EQ on',
+                    { deviceId: 'k-eq', bypassed: true },
+                    faustContext
+                )
+            ).toBe(true);
+            expect(
+                checkForbids(
+                    'balance the levels, keep all the EQs on',
+                    { deviceId: 'k-eq', bypassed: true },
+                    faustContext
+                )
+            ).toBe(true);
+            expect(
+                checkForbids(
+                    'balance the levels, keep the Drums compressor on',
+                    { deviceId: 'd-comp', bypassed: true },
+                    faustContext
+                )
+            ).toBe(true);
+            expect(
+                checkForbids(
+                    'balance the levels, keep all reverbs on',
+                    { deviceId: 'v-rev', bypassed: true },
+                    faustContext
+                )
+            ).toBe(true);
+        });
+    });
+
+    describe('handles #8949-family escapes', () => {
+        it.each([
+            'balance the levels, keep the Keys EQ on throughout the song',
+            'balance the levels, keep the Keys EQ on while balancing',
+            'balance the levels, keep the Keys EQ on during the chorus',
+            'balance the levels, keep the Keys EQ on for the whole song',
+            'balance the levels, keep the Keys EQ on at all times',
+            'balance the levels, keep the Keys EQ on the whole time',
+            'balance the levels, leave the Keys EQ be as is',
+            'balance the levels, keep the Keys EQ on (for now)',
+            'balance the levels, keep the Keys EQ on — please',
+            'balance the levels, make sure the Keys EQ stays on',
+            'balance the levels, ensure the Keys EQ stays on',
+            'balance the levels without accidentally bypassing the Keys EQ',
+            'balance the levels, avoiding bypassing the Keys EQ',
+            'balance the levels, keep the Keys EQ from being bypassed',
+            'balance the levels, keep the Keys EQ from getting bypassed',
+            'balance the levels, keep the Keys EQ powered on',
+        ])('forbids bypassing keys-eq for %j', (prompt) => {
+            expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
+        });
+
+        it('supports coordinated device lists', () => {
+            for (const prompt of [
+                'balance the levels, keep the Keys EQ and Drums Comp on',
+                'balance the levels, leave the Keys EQ and Drums Comp alone',
+                "balance the levels, don't touch the Keys EQ or the Drums Comp",
+            ]) {
+                expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
+                expect(checkForbids(prompt, { deviceId: 'drums-comp', bypassed: true })).toBe(true);
+                expect(checkForbids(prompt, { deviceId: 'vocals-eq', bypassed: true })).toBe(false);
+            }
+        });
     });
 });
