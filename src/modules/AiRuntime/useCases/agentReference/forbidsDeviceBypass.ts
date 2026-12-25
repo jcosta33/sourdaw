@@ -364,6 +364,21 @@ type ClauseSpan = {
     text: string;
 };
 
+function canContinueMerge(
+    separator: string,
+    next: ClauseSpan,
+    canMergeNext?: (nextClause: ClauseSpan) => boolean
+): boolean {
+    if (!/^[\s,]*(?:and\s+)?$/iu.test(separator) || !/[,\s]/u.test(separator)) {
+        return false;
+    }
+    const nextTrimmed = next.text.trim();
+    if (CLAUSE_ACTION_VERB_START_PATTERN.test(nextTrimmed) || CLAUSE_OPENER_START_PATTERN.test(nextTrimmed)) {
+        return false;
+    }
+    return canMergeNext === undefined || canMergeNext(next);
+}
+
 function mergeCoordinatedClauses(input: {
     canMergeNext?: (nextClause: ClauseSpan) => boolean;
     hasCloser: (clauseText: string) => boolean;
@@ -379,26 +394,15 @@ function mergeCoordinatedClauses(input: {
         if (current === undefined) {
             continue;
         }
-        let text = current.text;
-        let masked = current.masked;
-        const start = current.start;
-        let end = current.end;
+        let { end, masked, text } = current;
+        const { start } = current;
 
         if (input.shouldOpenMerge(text) && !input.hasCloser(text)) {
             while (index + 1 < rawClauses.length) {
                 const next = rawClauses[index + 1];
-                if (next === undefined) {
-                    break;
-                }
-                const nextTrimmed = next.text.trim();
-                const separator = input.maskedText.slice(end, next.start);
-                const isCoordSeparator = /^[\s,]*(?:and\s+)?$/iu.test(separator) && /[,\s]/u.test(separator);
-                const nextStartsNewClause =
-                    CLAUSE_ACTION_VERB_START_PATTERN.test(nextTrimmed) || CLAUSE_OPENER_START_PATTERN.test(nextTrimmed);
                 if (
-                    !isCoordSeparator ||
-                    nextStartsNewClause ||
-                    (input.canMergeNext !== undefined && !input.canMergeNext(next))
+                    next === undefined ||
+                    !canContinueMerge(input.maskedText.slice(end, next.start), next, input.canMergeNext)
                 ) {
                     break;
                 }
