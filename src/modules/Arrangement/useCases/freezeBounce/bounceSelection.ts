@@ -23,6 +23,7 @@ import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
 import { captureSelectionBounceRawAuthority } from './captureSelectionBounceRawAuthority';
 import { captureSelectionBounceSource } from './captureSelectionBounceSource';
 import { detectSilentBake } from './detectSilentBake';
+import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { partitionSelectionBounceClips, type PartitionedSelectionClips } from './partitionSelectionBounceClips';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
@@ -319,6 +320,9 @@ function applySelectionBounceWrite(input: {
     if (!freshState) {
         return false;
     }
+    if (isDrumPadTrack(freshState.tracks, freshTarget.trackId)) {
+        return false;
+    }
     const targetTrackIndex = freshState.tracks.findIndex((candidate) => candidate.id === freshTarget.trackId);
     const targetTrack = targetTrackIndex === -1 ? undefined : freshState.tracks.at(targetTrackIndex);
     if (!targetTrack) {
@@ -387,6 +391,10 @@ export async function bounceSelection(
     const scope = captureAutomergeStorageTransactionScope();
     const initialTrack = trackStore.value?.tracks.find((time) => time.id === trackId);
     if (!initialTrack) {
+        return false;
+    }
+    if (isDrumPadTrack(trackStore.value?.tracks ?? [], trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
         return false;
     }
     if (!initialTrack.clips.some((context) => context.endBeat > startBeat && context.startBeat < endBeat)) {
