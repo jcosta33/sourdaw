@@ -138,7 +138,11 @@ import {
 } from './groundingStrategies/collectClearSolosRestrictionClauses';
 import { resolveCommandScopeOverride } from './groundingStrategies/commandScopeOverrideStrategy';
 import { continuesActionFaderLevel } from './groundingStrategies/continuesActionFaderLevel';
-import { resolveCrossFaderContinuation } from './groundingStrategies/crossFaderLevelContinuation';
+import {
+    applyMatchedLevelContinuation,
+    openOutsideFaderContinuation,
+    resolveCrossFaderContinuation,
+} from './groundingStrategies/crossFaderLevelContinuation';
 import { describeLinearLevelFormRefusal } from './groundingStrategies/describeLinearLevelFormRefusal';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { findConnectorBoundNumber } from './groundingStrategies/findConnectorBoundNumber';
@@ -228,7 +232,6 @@ import { refinementRequestReading, type ReferenceCandidate } from './refinementR
 import { refusesCreativeWholePromptScope } from './refusesCreativeWholePromptScope';
 import { resolveAgentReference, type ResolveAgentReferenceResult } from './resolveAgentReference';
 import { resolveCompleteClipReference } from './resolveCompleteClipReference';
-import { retainsCourtesyLevelContinuation } from './retainsCourtesyLevelContinuation';
 import { vcaTargetPromptScope } from './vcaTargetPromptScope';
 
 const {
@@ -1770,10 +1773,13 @@ function resolveActionPromptScope({
                     continue;
                 }
                 if (namesLevelOutsideActionFader(actionName, clause, context)) {
-                    // The clause carries the level verb even though another fader owns its level,
-                    // so the next clause may still continue that verb onto this action's fader.
-                    takesContinuation = decibelLevelForms.length > 0;
-                    continuationLead = clause;
+                    ({ takesContinuation, continuationLead } = openOutsideFaderContinuation({
+                        actionName,
+                        catalog,
+                        clause,
+                        context,
+                        decibelLevelForms,
+                    }));
                     continue;
                 }
                 if (!readsAsTrackLevelClause(actionName, clause, catalog, context)) {
@@ -1802,7 +1808,7 @@ function resolveActionPromptScope({
                 });
                 takesContinuation = decibelLevelForms.length > 0;
             } else {
-                const cross = resolveCrossFaderContinuation({
+                ({ takesContinuation, continuationLead } = resolveCrossFaderContinuation({
                     actionName,
                     catalog,
                     clause,
@@ -1810,12 +1816,11 @@ function resolveActionPromptScope({
                     continuesScope: false,
                     decibelLevelForms,
                     intentActionType: intent.actionType,
+                    previousClause: clauses[clauseIndex - 1],
                     previousContinuationLead,
                     previousScope: undefined,
                     trackDeclaresRange,
-                });
-                takesContinuation = cross.takesContinuation;
-                continuationLead = cross.continuationLead;
+                }));
             }
             continue;
         }
@@ -1833,20 +1838,17 @@ function resolveActionPromptScope({
                 targetRules: groundingRules.targetRules,
             })
         ) {
-            if (previousScope && !previousContinuationLead) {
-                matchingScopes[matchingScopes.length - 1] = mergeLevelContinuation(
-                    previousScope,
-                    clause,
-                    prompt,
-                    maskedPrompt
-                );
-            } else {
-                // Either the verb lives on the other fader's clause or the list crossed it, so
-                // start a fresh scope carrying only this clause's own reference and figure.
-                matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: '' });
-            }
-            takesContinuation = true;
-            continuationLead = previousContinuationLead;
+            ({ takesContinuation, continuationLead } = applyMatchedLevelContinuation({
+                actionName,
+                clause,
+                context,
+                decibelLevelForms,
+                matchingScopes,
+                merge: (scope) => mergeLevelContinuation(scope, clause, prompt, maskedPrompt),
+                newScope: { ...clause, directional: false, matchedIntentPhrase: '' },
+                previousContinuationLead,
+                previousScope,
+            }));
             continue;
         }
         popQualifiedLevelScope(matchingScopes, { actionName, catalog, clause, context, continuesScope, ranges });
@@ -1859,7 +1861,7 @@ function resolveActionPromptScope({
             matchingScopes.push({ ...clause, directional: true, matchedIntentPhrase: directionalIntentPhrase });
             continue;
         }
-        const cross = resolveCrossFaderContinuation({
+        ({ takesContinuation, continuationLead } = resolveCrossFaderContinuation({
             actionName,
             catalog,
             clause,
@@ -1867,17 +1869,12 @@ function resolveActionPromptScope({
             continuesScope,
             decibelLevelForms,
             intentActionType: undefined,
+            previousClause: clauses[clauseIndex - 1],
             previousContinuationLead,
             previousScope,
+            retainCourtesy: true,
             trackDeclaresRange,
-        });
-        if (cross.takesContinuation) {
-            takesContinuation = true;
-            continuationLead = cross.continuationLead;
-        } else if (retainsCourtesyLevelContinuation(continuesScope, clause.masked, decibelLevelForms)) {
-            takesContinuation = true;
-            continuationLead = previousContinuationLead;
-        }
+        }));
     }
     const appliesOneExplicitScopeToCompilerExpansion = compilerExpandedTargets && matchingScopes.length === 1;
     const referenceSlotCount = matchingScopes.reduce((count, scope) => count + (scope.referenceSlots ?? 1), 0);

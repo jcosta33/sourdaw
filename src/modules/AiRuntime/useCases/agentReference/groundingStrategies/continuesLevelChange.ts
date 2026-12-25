@@ -53,7 +53,7 @@ function isPercentLevelContinuationClause(
  * Whether the clause continues a level change onto the master fader itself: "and the master to -3 dB"
  * or "and the master to 60%" after a percent lead, ignoring longer non-master names ("Master Vox").
  */
-function isMasterLevelContinuationClause(
+export function isMasterLevelContinuationClause(
     clause: PromptClause,
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[],
     previousScope: Pick<ActionPromptScope, 'masked'> | undefined,
@@ -71,7 +71,7 @@ function isMasterLevelContinuationClause(
     );
 }
 
-/** Whether the clause continues the level change before it in decibels or in percent onto a track or the master. */
+/** Whether the clause continues the level change before it in decibels or in percent onto another track. */
 export function continuesLevelChange(
     clause: PromptClause,
     decibelLevelForms: readonly ('absolute-decibel' | 'relative-decibel')[],
@@ -80,7 +80,6 @@ export function continuesLevelChange(
 ): boolean {
     return (
         isLevelContinuationClause(clause.masked, decibelLevelForms) ||
-        isPercentLevelContinuationClause(clause, previousScope, context) ||
-        isMasterLevelContinuationClause(clause, decibelLevelForms, previousScope, context)
+        isPercentLevelContinuationClause(clause, previousScope, context)
     );
 }

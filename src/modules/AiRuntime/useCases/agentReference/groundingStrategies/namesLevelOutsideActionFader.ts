@@ -33,6 +33,8 @@ function getOtherThanMasterReferences(context: ProjectContext): ProjectContext {
                 clips: track.clips.filter((clip) => !isBareMasterReference(clip.name)),
                 devices: track.devices.map((device) => ({
                     ...device,
+                    id: isBareMasterReference(device.id) ? '' : device.id,
+                    type: isBareMasterReference(device.type) ? '' : device.type,
                     parameters: device.parameters?.filter(
                         (parameter) => !isBareMasterReference(parameter.id) && !isBareMasterReference(parameter.name)
                     ),

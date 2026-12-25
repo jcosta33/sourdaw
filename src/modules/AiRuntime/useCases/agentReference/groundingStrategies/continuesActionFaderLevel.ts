@@ -1,6 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { continuesLevelChange } from './continuesLevelChange';
+import { continuesLevelChange, isMasterLevelContinuationClause } from './continuesLevelChange';
 import { continuesOntoNonTrackObject } from './continuesOntoNonTrackObject';
 import { continuesPurePercentList } from './continuesPurePercentList';
 import { namesLevelOutsideActionFader } from './namesLevelOutsideActionFader';
@@ -21,15 +21,15 @@ export function continuesActionFaderLevel(input: {
     targetRules: readonly { capability: string }[];
 }): boolean {
     const { actionName, clause, context } = input;
+    const lead = input.previousScope ?? input.continuationLead;
+    const continuesOwnFader =
+        actionName === 'setMasterGain'
+            ? isMasterLevelContinuationClause(clause, input.decibelLevelForms, lead, context)
+            : continuesLevelChange(clause, input.decibelLevelForms, lead, context) ||
+              (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context));
     return (
         input.previousScope?.coordinatedTargets === undefined &&
-        (continuesLevelChange(
-            clause,
-            input.decibelLevelForms,
-            input.previousScope ?? input.continuationLead,
-            context
-        ) ||
-            (input.inPurePercentList && continuesPurePercentList(clause, input.previousScope, context))) &&
+        continuesOwnFader &&
         !namesLevelOutsideActionFader(actionName, clause, context) &&
         !continuesOntoNonTrackObject(input.targetRules[0]?.capability, clause, context)
     );
