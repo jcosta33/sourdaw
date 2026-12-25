@@ -1,6 +1,5 @@
 import {
     deriveVcaMultiplier,
-    getVcaGroupsState,
     shouldCreateLiveTrackStrip,
     type getTrackEligibility,
 } from '#/modules/Arrangement/stores';
@@ -213,9 +212,6 @@ export const exportStems: ExportStemsFn = async function exportStems(
         // FX-9 — read once; each stem then plans only the routes that key a device
         // it actually renders.
         const sidechainRoutes = sidechainStore.value?.routes ?? [];
-        // Snapshot once so every stem in the set is levelled against the same
-        // group state, however long the whole export takes.
-        const vcaGroups = getVcaGroupsState();
         // Every stem aligns to the same figures, each latent device's taken
         // from its own parameters rather than its live report.
         const latency = await resolveOfflineDeviceLatency(captureLiveLatencyInput(), sampleRate);
@@ -370,7 +366,6 @@ export const exportStems: ExportStemsFn = async function exportStems(
                             honorMuted: false,
                             vcaMultiplier: deriveVcaMultiplier({
                                 vcaGroupId: candidate.vcaGroupId,
-                                groups: vcaGroups,
                                 tracks: tracks.tracks,
                             }),
                             onWarning,

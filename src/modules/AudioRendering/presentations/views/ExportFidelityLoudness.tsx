@@ -1,9 +1,9 @@
 import { type ReactElement } from 'react';
 
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
 
 import { type ExportNormalization, MAX_EXPORT_TARGET_LUFS, MIN_EXPORT_TARGET_LUFS } from '../../models/ExportSettings';
 
@@ -33,7 +33,7 @@ const LoudnessField = ({
             {label}
         </label>
         <div className="flex items-center gap-2">
-            <Input
+            <DawCompactInput
                 id={id}
                 className="flex-1"
                 type="number"
@@ -75,7 +75,7 @@ const ExportLoudnessFields = ({
     onCeilingDbTpChange,
 }: ExportLoudnessFieldsProps): ReactElement => (
     <>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
             {normalization === 'r128' ? (
                 <LoudnessField
                     id="export-target-loudness"
@@ -99,7 +99,7 @@ const ExportLoudnessFields = ({
                 onValueChange={onCeilingDbTpChange}
             />
         </div>
-        <p id="export-loudness-help" className="mt-2 text-dense text-muted-foreground/70">
+        <p id="export-loudness-help" className="mt-2 text-dense text-text-tertiary">
             {normalization === 'r128'
                 ? `Measures programme loudness and inter-sample peaks, then applies one gain to reach ${targetLufs} LUFS without exceeding ${ceilingDbTp} dBTP.`
                 : 'No loudness gain is applied in As mixed. The true peak ceiling applies only when loudness normalization is selected.'}
@@ -126,7 +126,7 @@ export const ExportFidelityLoudness = ({
     onTargetLufsChange,
     onCeilingDbTpChange,
 }: ExportFidelityLoudnessProps): ReactElement => (
-    <div className="col-span-2 p-3">
+    <div className="col-span-2">
         <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
             Loudness
         </DawEyebrowLabel>

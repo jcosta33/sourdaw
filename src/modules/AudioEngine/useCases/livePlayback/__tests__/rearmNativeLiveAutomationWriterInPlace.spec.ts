@@ -29,14 +29,7 @@ import {
     configureAutomergeStoragePort,
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    defaultSoloModeState,
-    soloModeStore,
-    trackStore,
-    vcaGroupStore,
-    type Device,
-    type Track,
-} from '#/modules/Arrangement/stores';
+import { defaultSoloModeState, soloModeStore, trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import {
     getArrangementHandlers,
     setSoloMode,
@@ -230,7 +223,6 @@ afterEach(() => {
     disarmNativeLiveAutomationWriter();
     nativeLiveGraphSession.backend = null;
     nativeLiveGraphSession.rolling = false;
-    vcaGroupStore.set({ groups: [] });
     soloModeStore.set(defaultSoloModeState);
     offlinePpqEndpointProjectorState.project = null;
     offlineDeviceParameterLawState.acceptsExternalPluginParameter = null;
@@ -311,9 +303,10 @@ describe('live store edits on the existing writer pass', () => {
         positionSeconds = 0,
         installedSends: readonly AudioGraphAddSendCommand[] = []
     ): Promise<AudioGraphCommandBatch[]> {
+        const liveStrips = strips.filter((track) => track.kind !== 'vca');
         automationStore.set({ lanes: [...lanes] });
         trackStore.set({ tracks: [...strips], selectedTrackId: null, ghostClips: [] });
-        nativeLiveGraphSession.carriedStripIds = new Set(strips.map((track) => track.id));
+        nativeLiveGraphSession.carriedStripIds = new Set(liveStrips.map((track) => track.id));
         const batches: AudioGraphCommandBatch[] = [];
         nativeLiveGraphSession.pending = Promise.resolve();
         nativeLiveGraphSession.rolling = true;
@@ -326,7 +319,7 @@ describe('live store edits on the existing writer pass', () => {
             dispose: () => undefined,
         };
         armNativeLiveAutomationWriter({
-            stripTracks: strips,
+            stripTracks: liveStrips,
             installedSends,
             sampleRate: SAMPLE_RATE,
             programmeEndSeconds: 8,
@@ -354,9 +347,7 @@ describe('live store edits on the existing writer pass', () => {
             const first = { ...trackHolding([FIRST_PLUGIN]), gain: 1.5, vcaGroupId: 'group' };
             const other = { ...trackHolding([]), id: 'other', soloSafe: true };
             const soloSource = { ...trackHolding([]), id: 'solo-source', soloSafe: true };
-            vcaGroupStore.set({
-                groups: [{ id: 'group', name: 'Group', gain: 1, muted: false, trackIds: [STRIP_ID] }],
-            });
+            const vcaTrack = { ...trackHolding([]), id: 'group', name: 'Group', kind: 'vca' as const, gain: 1 };
             let holdNext = false;
             let settle!: (result: AudioGraphApplyResult) => void;
             let observed!: () => void;
@@ -375,7 +366,7 @@ describe('live store edits on the existing writer pass', () => {
                     }
                     return applied;
                 },
-                [first, other, soloSource]
+                [first, other, soloSource, vcaTrack]
             );
             const pass = nativeLiveAutomationWriter.pass!;
             const epoch = nativeLiveAutomationWriter.epoch;
@@ -399,12 +390,14 @@ describe('live store edits on the existing writer pass', () => {
                     });
                 } else if (route === 'vca') {
                     const gain = stage === 'first' ? 0.5 : 0.8;
-                    vcaGroupStore.set({
-                        groups: [{ id: 'group', name: 'Group', gain, muted: false, trackIds: [STRIP_ID] }],
+                    trackStore.set({
+                        tracks: [first, other, soloSource, { ...vcaTrack, gain }],
+                        selectedTrackId: null,
+                        ghostClips: [],
                     });
                 } else {
                     trackStore.set({
-                        tracks: [first, other, { ...soloSource, soloed: stage === 'first' }],
+                        tracks: [first, other, { ...soloSource, soloed: stage === 'first' }, vcaTrack],
                         selectedTrackId: null,
                         ghostClips: [],
                     });
@@ -454,14 +447,14 @@ describe('live store edits on the existing writer pass', () => {
                 });
             } else if (route === 'vca') {
                 expect(commands[0]).toEqual({
-                    kind: 'set-strip-vca-multiplier',
-                    trackId: STRIP_ID,
+                    kind: 'set-vca-multiplier',
+                    vcaId: 'group',
                     multiplier: 0.8,
                 });
                 expect(commands).toContainEqual({
                     kind: 'write-parameter',
-                    target: { kind: 'track-fader', trackId: STRIP_ID },
-                    write: { shape: 'step', time: 0.03, value: 1.5 },
+                    target: { kind: 'vca-fader', vcaId: 'group' },
+                    write: { shape: 'step', time: 0.03, value: 0.8 },
                 });
             } else {
                 expect(commands).toContainEqual({
@@ -1584,9 +1577,13 @@ describe('live store edits on the existing writer pass', () => {
                     maxValue: 12,
                     points: [{ beat: 0, value: -6, curve: 'step', tension: 0 }],
                 };
-                vcaGroupStore.set({
-                    groups: [{ id: 'group', name: 'Group', gain: multiplier, muted: false, trackIds: [STRIP_ID] }],
-                });
+                const vcaTrack = {
+                    ...trackHolding([]),
+                    id: 'group',
+                    name: 'Group',
+                    kind: 'vca' as const,
+                    gain: multiplier,
+                };
                 let refused = false;
                 const batches = await playingWith(
                     [lane],
@@ -1596,7 +1593,7 @@ describe('live store edits on the existing writer pass', () => {
                         }
                         return applied;
                     },
-                    [track]
+                    [track, vcaTrack]
                 );
                 const pass = nativeLiveAutomationWriter.pass!;
                 const fader = pass.targets.find((slot) => slot.target.kind === 'track-fader')!;
@@ -1607,7 +1604,7 @@ describe('live store edits on the existing writer pass', () => {
                     automationStore.set({ lanes: [] });
                 } else {
                     trackStore.set({
-                        tracks: [{ ...track, automationMode: 'off' }],
+                        tracks: [{ ...track, automationMode: 'off' }, vcaTrack],
                         selectedTrackId: null,
                         ghostClips: [],
                     });
@@ -1637,13 +1634,20 @@ describe('live store edits on the existing writer pass', () => {
                 await pump();
                 expect(batches.at(-1)!.commands).toEqual(expected);
                 expect(pass.inputs.acceptedRevision).toBeGreaterThan(revision);
-                vcaGroupStore.set({
-                    groups: [{ id: 'group', name: 'Group', gain: 0.5, muted: false, trackIds: [STRIP_ID] }],
+                const updatedTrack = trackStore.value!.tracks[0]!;
+                trackStore.set({
+                    tracks: [updatedTrack, { ...vcaTrack, gain: 0.5 }],
+                    selectedTrackId: null,
+                    ghostClips: [],
                 });
                 await pump();
                 expect(batches.at(-1)!.commands).toEqual([
-                    { kind: 'set-strip-vca-multiplier', trackId: STRIP_ID, multiplier: 0.5 },
-                    ...expected,
+                    { kind: 'set-vca-multiplier', vcaId: 'group', multiplier: 0.5 },
+                    {
+                        kind: 'write-parameter',
+                        target: { kind: 'vca-fader', vcaId: 'group' },
+                        write: { shape: 'step', time: 0.02, value: 0.5 },
+                    },
                 ]);
             }
         }
@@ -1722,15 +1726,15 @@ describe('live store edits on the existing writer pass', () => {
                         { beat: 0.16, value: 20, curve: 'step', tension: 0 },
                     ],
                 };
-                vcaGroupStore.set({
-                    groups: [{ id: 'group', name: 'Group', gain: 1, muted: false, trackIds: [STRIP_ID] }],
-                });
+                const vcaTrack = { ...trackHolding([]), id: 'group', name: 'Group', kind: 'vca' as const, gain: 1 };
                 // Command-model state begins at the acknowledged topology values.
                 // This observes native commands, not rendered PCM or hardware output.
                 const native = { multiplier: 1, rawGain: track.gain, muteGate: 1, soloGate: 1 };
                 const acceptCommands = (batch: AudioGraphCommandBatch): void => {
                     for (const command of batch.commands) {
-                        if (command.kind === 'set-strip-vca-multiplier' && command.trackId === STRIP_ID) {
+                        if (command.kind === 'set-vca-multiplier' && command.vcaId === 'group') {
+                            native.multiplier = command.multiplier;
+                        } else if (command.kind === 'set-strip-vca-multiplier' && command.trackId === STRIP_ID) {
                             native.multiplier = command.multiplier;
                         } else if (
                             command.kind === 'write-parameter' &&
@@ -1771,15 +1775,16 @@ describe('live store edits on the existing writer pass', () => {
                         acceptCommands(batch);
                         return applied;
                     },
-                    [track, soloSource, other]
+                    [track, soloSource, other, vcaTrack]
                 );
                 const changeControl = async (changed: boolean): Promise<void> => {
                     if (control === 'vca') {
-                        let gain = 1;
-                        if (changed) {
-                            gain = 0.5;
-                        }
-                        await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'group', gain } });
+                        const gain = changed ? 0.5 : 1;
+                        const expectedGain = changed ? 1 : 0.5;
+                        await executeAppAction({
+                            type: 'setTrackGain',
+                            payload: { trackId: 'group', gain, expectedGain },
+                        });
                     } else if (control === 'mute') {
                         await executeAppAction({
                             type: 'muteTrack',
@@ -1803,13 +1808,13 @@ describe('live store edits on the existing writer pass', () => {
                 const flight = pump();
                 await sent;
                 let changedCommand: AudioGraphCommand = {
-                    kind: 'set-strip-vca-multiplier',
-                    trackId: STRIP_ID,
+                    kind: 'set-vca-multiplier',
+                    vcaId: 'group',
                     multiplier: 0.5,
                 };
                 let restoreCommand: AudioGraphCommand = {
-                    kind: 'set-strip-vca-multiplier',
-                    trackId: STRIP_ID,
+                    kind: 'set-vca-multiplier',
+                    vcaId: 'group',
                     multiplier: 1,
                 };
                 if (control !== 'vca') {
@@ -1826,7 +1831,7 @@ describe('live store edits on the existing writer pass', () => {
                 }
                 expect(batches.at(-1)!.commands).toContainEqual(changedCommand);
                 await changeControl(false);
-                expect(vcaGroupStore.value?.groups[0]?.gain).toBe(1);
+                expect(trackStore.value?.tracks.find((row) => row.id === 'group')?.gain).toBe(1);
                 expect(trackStore.value?.tracks.find((row) => row.id === STRIP_ID)?.muted).toBe(false);
                 expect(trackStore.value?.tracks.find((row) => row.id === soloSource.id)?.soloed).toBe(false);
                 // Re-read reverted truth while the submitted controls are still unanswered.
@@ -1888,7 +1893,7 @@ describe('live store edits on the existing writer pass', () => {
                     soloGated: false,
                     soloed: false,
                     soloSafe: false,
-                    vcaId: null,
+                    vcaId: 'group',
                 });
                 expect(successor.targets).toContain(unrelated);
                 expect(unrelated.cursor).toBe(normalRearmWrites.length);
@@ -2030,10 +2035,8 @@ describe('live store edits on the existing writer pass', () => {
             ] as const) {
                 disarmNativeLiveAutomationWriter();
                 const track = { ...trackHolding([FIRST_PLUGIN]), gain: 1.5, vcaGroupId: 'group', automationMode };
-                trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
-                vcaGroupStore.set({
-                    groups: [{ id: 'group', name: 'Group', gain: 0, muted: false, trackIds: [STRIP_ID] }],
-                });
+                const vcaTrack = { ...trackHolding([]), id: 'group', name: 'Group', kind: 'vca' as const, gain: 0 };
+                trackStore.set({ tracks: [track, vcaTrack], selectedTrackId: null, ghostClips: [] });
                 const batches: AudioGraphCommandBatch[] = [];
                 nativeLiveGraphSession.backend = {
                     backendId: 'vca-real-store',
@@ -2063,41 +2066,39 @@ describe('live store edits on the existing writer pass', () => {
                     provenAfterBatch: null,
                 });
                 await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
-                await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'group', gain: 0.5 } });
+                await executeAppAction({
+                    type: 'setTrackGain',
+                    payload: { trackId: 'group', gain: 0.5, expectedGain: 0 },
+                });
                 await pump();
                 expect(batches.at(-1)!.commands).toEqual([
-                    { kind: 'set-strip-vca-multiplier', trackId: STRIP_ID, multiplier: 0.5 },
+                    { kind: 'set-vca-multiplier', vcaId: 'group', multiplier: 0.5 },
                     {
                         kind: 'write-parameter',
-                        target: { kind: 'track-fader', trackId: STRIP_ID },
-                        write: { shape: 'hold', time: 0.02 },
-                    },
-                    {
-                        kind: 'write-parameter',
-                        target: { kind: 'track-fader', trackId: STRIP_ID },
-                        write: { shape: 'step', value: withLane && automationMode === 'read' ? 1 : 1.5, time: 0.02 },
+                        target: { kind: 'vca-fader', vcaId: 'group' },
+                        write: { shape: 'step', value: 0.5, time: 0.02 },
                     },
                 ]);
                 await undo();
                 await pump();
                 expect(batches.at(-1)!.commands[0]).toEqual({
-                    kind: 'set-strip-vca-multiplier',
-                    trackId: STRIP_ID,
+                    kind: 'set-vca-multiplier',
+                    vcaId: 'group',
                     multiplier: 0,
                 });
                 await redo();
                 await pump();
                 expect(batches.at(-1)!.commands[0]).toEqual({
-                    kind: 'set-strip-vca-multiplier',
-                    trackId: STRIP_ID,
+                    kind: 'set-vca-multiplier',
+                    vcaId: 'group',
                     multiplier: 0.5,
                 });
-                await executeAppAction({ type: 'removeFromVca', payload: { trackId: STRIP_ID } });
+                await executeAppAction({ type: 'setTrackVca', payload: { trackId: STRIP_ID, vcaTrackId: null } });
                 await pump();
-                expect(batches.at(-1)!.commands[0]).toEqual({
-                    kind: 'set-strip-vca-multiplier',
+                expect(batches.at(-1)!.commands).toContainEqual({
+                    kind: 'set-strip-vca-assignment',
                     trackId: STRIP_ID,
-                    multiplier: 1,
+                    vcaId: null,
                 });
             }
         } finally {

@@ -43,6 +43,8 @@ describe('projectTrackAction', () => {
         const marking = markingEntries.map(([type]) => type).sort();
         expect(marking).toEqual(
             [
+                'armTrack',
+                'clearSolos',
                 'discardDuplicatedClip',
                 'lockClip',
                 'muteClip',
@@ -77,6 +79,7 @@ describe('projectTrackAction', () => {
                 'setTrackHeight',
                 'zoomTracksVertical',
                 'restoreTrackHeights',
+                'restoreTrackSoloStates',
                 'freezeTrack',
                 'unfreezeTrack',
             ].sort()

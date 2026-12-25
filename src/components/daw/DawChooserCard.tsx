@@ -2,8 +2,15 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
+import {
+    FOCUS_ROW_CLASS_NAME,
+    hoverRowClassName,
+    ROW_SELECTION_CLASS_NAMES,
+    type RowChoice,
+    type RowSelection,
+} from './rowState';
 
 // The lamp is drawn before the content, so the row lays out as a flex row. The dot's 5px top margin centres it
 // on the 11px title line, which sits 8px down the row's padding.
@@ -19,6 +26,34 @@ type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'
         dimmed?: boolean;
         compact?: boolean;
     };
+
+type ChooserCardSurface = {
+    active: boolean;
+    selection: RowSelection;
+    compact: boolean;
+    dimmed: boolean;
+    className: string | undefined;
+};
+
+const chooserCardSurfaceClassName = ({ active, selection, compact, dimmed, className }: ChooserCardSurface): string => {
+    const selectedClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].selected, 'daw-quiet-chosen');
+    const idleClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].idle, hoverRowClassName(selection));
+
+    return cn(
+        'my-px w-full rounded-sm text-left transition-all',
+        // A card that cannot be used now takes the quiet look: every part turns quiet, and a chosen card keeps its
+        // fill and the label colour of a value.
+        'cursor-pointer daw-key-quiet disabled:pointer-events-none',
+        FORCED_EDGE_CLASS_NAME,
+        // No border: its pixel is padding, so the inset shadow reaches the top edge and the size is unchanged.
+        compact ? 'px-[9px] py-[9px]' : 'px-[13px] py-[13px]',
+        selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
+        active ? selectedClassName : idleClassName,
+        FOCUS_ROW_CLASS_NAME,
+        dimmed ? 'text-text-tertiary' : '',
+        className
+    );
+};
 
 export const DawChooserCard = ({
     title,
@@ -37,17 +72,7 @@ export const DawChooserCard = ({
 }: DawChooserCardProps): ReactElement => (
     <button
         type={type}
-        className={cn(
-            'my-px w-full rounded-sm text-left transition-all',
-            compact ? 'px-2 py-2' : 'px-3 py-3',
-            selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
-            active
-                ? ROW_SELECTION_CLASS_NAMES[selection].selected
-                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
-            FOCUS_ROW_CLASS_NAME,
-            dimmed ? 'text-text-tertiary' : '',
-            className
-        )}
+        className={chooserCardSurfaceClassName({ active, selection, compact, dimmed, className })}
         {...props}
     >
         <Row align="start" gap={2.5} className="min-w-0 flex-1">

@@ -207,7 +207,7 @@ export const PitchBendLane = ({ clipId, beatWidth }: PitchBendLaneProps): ReactE
     return (
         <div
             ref={containerRef}
-            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+            className="relative h-full w-full cursor-crosshair overflow-hidden outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
             style={{ touchAction: 'none' }}
             onClick={handleContainerClick}
             onKeyDown={(event) => handleClipLaneInsertKeyDown(event, insertPointAtPlayhead)}

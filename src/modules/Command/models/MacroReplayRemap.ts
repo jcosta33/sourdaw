@@ -96,10 +96,6 @@ function remapSidechainRoute(action: ActionOf<'removeSidechainRoute'>, mappings:
     }
 }
 
-function remapVca(action: ActionOf<'assignToVca' | 'setVcaGain'>, mappings: MacroReplayIdMappings): void {
-    action.payload.vcaGroupId = mappings.vcaGroupIds.get(action.payload.vcaGroupId) ?? action.payload.vcaGroupId;
-}
-
 function remapAutomationLane(
     action: ActionOf<
         | 'removeAutomationLane'
@@ -465,11 +461,6 @@ export const macroReplayRemapByActionType: {
     setProductionBrief: leaveReferencesUnmapped,
     repairProjectData: leaveReferencesUnmapped,
     setProjectTuning: leaveReferencesUnmapped,
-    createVcaGroup: leaveReferencesUnmapped,
-    assignToVca: remapVca,
-    removeFromVca: leaveReferencesUnmapped,
-    setVcaGain: remapVca,
-    restoreLegacyVcaState: leaveReferencesUnmapped,
     setMidiOutput: leaveReferencesUnmapped,
     setTrackVca: leaveReferencesUnmapped,
     clearMidiOutput: leaveReferencesUnmapped,

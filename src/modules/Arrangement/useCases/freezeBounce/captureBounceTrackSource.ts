@@ -102,7 +102,6 @@ function buildLiveSourceDocument(
         takeLanes: project.takeLanes,
         gainEnvelopes: { envelopes: project.gainEnvelopes },
         sidechainRoutes: project.sidechainRoutes,
-        vcaGroups: project.vcaGroups,
         adjustmentLayers: session.adjustmentLayers,
         modulation: { modulators: session.modulators },
         grooveTemplates: project.grooveTemplates,

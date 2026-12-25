@@ -410,7 +410,7 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
         reviewComments: (number) => readPublicReviewComments(gh, number),
         fetchShas: (baseSha, headSha) => {
             withIsolatedGitTransport(repository, credential, (transport) => {
-                transport.run(['fetch', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, baseSha, headSha]);
+                transport.run(['fetch', '--no-tags', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, baseSha, headSha]);
             });
         },
         mergeBase: (baseSha, headSha) =>

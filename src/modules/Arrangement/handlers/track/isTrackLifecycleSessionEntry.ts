@@ -16,7 +16,6 @@ const REMOVE_TRACK_OPTIONAL_KEYS = [
     'expectedClipIds',
     'expectedAlternativeClipIds',
     'expectedVcaGroupId',
-    'expectedVcaMembershipGroupIds',
 ] as const;
 
 const DUPLICATE_TRACK_REQUIRED_KEYS = ['trackId', 'targetTrackId'] as const;
@@ -110,15 +109,6 @@ function matchesVcaGuards(
         if (!validType || payload.expectedVcaGroupId !== expected) {
             return false;
         }
-    }
-    if (
-        Object.hasOwn(payload, 'expectedVcaMembershipGroupIds') &&
-        payload.expectedVcaMembershipGroupIds !== undefined
-    ) {
-        return (
-            isNonEmptyStringArray(payload.expectedVcaMembershipGroupIds) &&
-            new Set(payload.expectedVcaMembershipGroupIds).size === payload.expectedVcaMembershipGroupIds.length
-        );
     }
     return true;
 }

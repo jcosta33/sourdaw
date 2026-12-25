@@ -130,15 +130,15 @@ describe('Canonical VCA track kind activation contract', () => {
         expect(eligibility.exportsStem).toBe(false);
     });
 
-    it('keeps legacy VCA handlers registered alongside canonical setTrackVca until Slice 4', () => {
-        const handlers = getArrangementHandlers();
+    it('retires legacy VCA write handlers and runtime actions while registering canonical setTrackVca', () => {
+        const handlers = getArrangementHandlers() as Record<string, unknown>;
         for (const action of LEGACY_VCA_ACTIONS) {
-            expect(handlers[action]).toBeDefined();
+            expect(handlers[action]).toBeUndefined();
         }
-        expect(handlers.restoreLegacyVcaState).toBeDefined();
+        expect(handlers.restoreLegacyVcaState).toBeUndefined();
         expect(handlers.setTrackVca).toBeDefined();
 
         const runtimeVcaActions = getRuntimeActionTypes().filter((action) => action.includes('Vca'));
-        expect([...runtimeVcaActions].sort()).toEqual([...LEGACY_VCA_ACTIONS].sort());
+        expect(runtimeVcaActions).toEqual(['setTrackVca']);
     });
 });

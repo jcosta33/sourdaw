@@ -57,7 +57,7 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
         <div className="pt-2">
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title={`Takes (${lane.takes.length})`}
                 actions={
                     <Button variant="ghost" size="xs" onClick={() => flattenComp(trackId)} aria-label="Flatten comp">

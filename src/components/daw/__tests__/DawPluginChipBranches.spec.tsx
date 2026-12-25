@@ -72,9 +72,10 @@ describe('DawPluginChip — shape variants', () => {
 });
 
 describe('DawPluginChip — caps', () => {
-    it('caps=true adds uppercase tracking', () => {
+    it('caps=true sets the label in capitals, with no letter spacing', () => {
         const btn = renderChip({ caps: true });
         expect(btn.className).toContain('uppercase');
+        expect(btn.className).not.toContain('tracking-');
     });
 
     it('caps=false omits uppercase', () => {
