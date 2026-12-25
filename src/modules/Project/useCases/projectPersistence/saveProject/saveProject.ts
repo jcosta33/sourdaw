@@ -80,7 +80,7 @@ async function commitLockedProjectSnapshot(input: {
     persistedProject: ProjectStoreState;
     recentKey: string;
     folderSave: boolean;
-    selectedRoot: FileSystemDirectoryHandle | undefined;
+    selectedRoot: Promise<FileSystemDirectoryHandle> | null;
     built: Awaited<ReturnType<typeof buildPreparedProjectSaveData>>['built'];
     settledTakesAtSnapshot: number;
     everyPluginCaptured: boolean;
