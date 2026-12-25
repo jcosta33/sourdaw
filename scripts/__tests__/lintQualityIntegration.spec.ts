@@ -31,8 +31,8 @@ function formatSpawnFailure(
         `errorCode: ${errorCode ?? 'none'}`,
         `status: ${result.status === null ? 'null' : String(result.status)}`,
         `signal: ${result.signal ?? 'none'}`,
-        `stdout:\n${result.stdout ?? ''}`,
-        `stderr:\n${result.stderr ?? ''}`,
+        `stdout:\n${result.stdout}`,
+        `stderr:\n${result.stderr}`,
     ].join('\n');
 }
 
