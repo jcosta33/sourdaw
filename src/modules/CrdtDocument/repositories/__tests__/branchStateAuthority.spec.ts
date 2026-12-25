@@ -300,7 +300,7 @@ describe('branchStateAuthority', () => {
             });
         });
 
-        it("keeps its own session's record when the session's instance writes locally", async () => {
+        it("updates its own session's backup when the session's instance writes locally", async () => {
             const instance = await bootAt(5, branchList(feature));
             const begun = await instance.authority.beginSession();
             if (begun.status !== 'begun') {
@@ -314,7 +314,7 @@ describe('branchStateAuthority', () => {
                 version: 1,
                 revision: 7,
                 current: branchList(hotfix),
-                session: { owner: begun.handle.owner, backup: branchList(feature), baseRevision: 6, sequence: 0 },
+                session: { owner: begun.handle.owner, backup: branchList(hotfix), baseRevision: 6, sequence: 0 },
                 reset: null,
             });
         });
@@ -463,7 +463,7 @@ describe('branchStateAuthority', () => {
                 version: 1,
                 revision: 7,
                 current: committedLocally,
-                session: { owner: handle.owner, backup: preSession, baseRevision: 6, sequence: 0 },
+                session: { owner: handle.owner, backup: committedLocally, baseRevision: 6, sequence: 0 },
                 reset: null,
             });
             // The transition that started right after the commit still holds
@@ -487,7 +487,7 @@ describe('branchStateAuthority', () => {
                 version: 1,
                 revision: 7,
                 current: committedLocally,
-                session: { owner: handle.owner, backup: preSession, baseRevision: 6, sequence: 0 },
+                session: { owner: handle.owner, backup: committedLocally, baseRevision: 6, sequence: 0 },
                 reset: null,
             });
             expect(instance.store.value).toEqual(committedLocally);
@@ -652,6 +652,166 @@ describe('branchStateAuthority', () => {
                 session: null,
                 reset: null,
             });
+        });
+
+        it('preserves local fork, switch, and delete across endSession and abandoned-session recovery', async () => {
+            const instance = await bootAt(5, branchList(feature));
+            const handle = await beginOwnSession(instance);
+            const idea = forkedBranch('idea', 'Idea');
+            const forked: BranchStoreState = { ...branchList(feature, idea), activeBranchId: idea.branchId };
+            await expect(instance.authority.commit({ expectedRevision: 6, next: forked })).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+            const switched: BranchStoreState = { ...forked, activeBranchId: feature.branchId };
+            await expect(instance.authority.commit({ expectedRevision: 7, next: switched })).resolves.toEqual({
+                status: 'committed',
+                revision: 8,
+            });
+            const deleted: BranchStoreState = { ...branchList(feature), activeBranchId: feature.branchId };
+            await expect(instance.authority.commit({ expectedRevision: 8, next: deleted })).resolves.toEqual({
+                status: 'committed',
+                revision: 9,
+            });
+
+            // Ending cleanly keeps the local commits.
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual(deleted);
+
+            // Crashing mid-session after local commits and a peer projection also keeps local commits.
+            const handle2 = await beginOwnSession(instance);
+            const withIdea: BranchStoreState = { ...branchList(feature, idea), activeBranchId: idea.branchId };
+            await expect(instance.authority.commit({ expectedRevision: 11, next: withIdea })).resolves.toEqual({
+                status: 'committed',
+                revision: 12,
+            });
+            await expect(
+                instance.authority.projectSession(handle2, {
+                    ...branchList(feature, idea, guest),
+                    activeBranchId: idea.branchId,
+                })
+            ).resolves.toEqual({ status: 'committed', revision: 13 });
+            manager = installBranchStateLockManager();
+
+            const restarted = await bootBranchStateInstance();
+            expect(restarted.outcome).toBe('restored');
+            expect(restarted.store.value).toEqual(withIdea);
+        });
+
+        it('reconciles a local fork against a peer projection without losing local-only branches or leaking peer branches', async () => {
+            const localOnly = forkedBranch('local-only', 'LocalOnly');
+            const peerBranch = forkedBranch('peer-branch', 'PeerBranch');
+            const idea = forkedBranch('idea', 'Idea');
+            const localMain = {
+                ...branchList(localOnly).branches[0]!,
+                name: 'Local Main',
+                note: 'local note',
+                rootDocId: 'root',
+            };
+            const initial: BranchStoreState = { branches: [localMain, localOnly], activeBranchId: 'main' };
+            const instance = await bootAt(5, initial);
+            const handle = await beginOwnSession(instance);
+
+            const peerMain = { ...localMain, name: 'Peer Main', note: 'peer note', rootDocId: 'branch_main' };
+            await expect(
+                instance.authority.projectSession(handle, {
+                    branches: [peerMain, peerBranch],
+                    activeBranchId: 'main',
+                })
+            ).resolves.toEqual({ status: 'committed', revision: 7 });
+
+            const forked: BranchStoreState = {
+                branches: [peerMain, peerBranch, idea],
+                activeBranchId: idea.branchId,
+            };
+            await expect(instance.authority.commit({ expectedRevision: 7, next: forked })).resolves.toEqual({
+                status: 'committed',
+                revision: 8,
+            });
+
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual({
+                branches: [{ ...localMain, rootDocId: 'branch_main' }, localOnly, idea],
+                activeBranchId: idea.branchId,
+            });
+        });
+
+        it('includes a peer-projected branch in backup when switched to locally during the session', async () => {
+            const peerBranch = forkedBranch('peer-branch', 'PeerBranch');
+            const instance = await bootAt(5, branchList());
+            const handle = await beginOwnSession(instance);
+            await expect(instance.authority.projectSession(handle, branchList(peerBranch))).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+
+            const switched: BranchStoreState = { ...branchList(peerBranch), activeBranchId: peerBranch.branchId };
+            await expect(instance.authority.commit({ expectedRevision: 7, next: switched })).resolves.toEqual({
+                status: 'committed',
+                revision: 8,
+            });
+
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual(switched);
+        });
+
+        it('deletes a locally removed branch while preserving hidden local-only branches and excluding peer branches', async () => {
+            const localA = forkedBranch('local-a', 'LocalA');
+            const localOnly = forkedBranch('local-only', 'LocalOnly');
+            const peerBranch = forkedBranch('peer-branch', 'PeerBranch');
+            const instance = await bootAt(5, branchList(localA, localOnly));
+            const handle = await beginOwnSession(instance);
+            await expect(instance.authority.projectSession(handle, branchList(localA, peerBranch))).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+
+            await expect(
+                instance.authority.commit({ expectedRevision: 7, next: branchList(peerBranch) })
+            ).resolves.toEqual({ status: 'committed', revision: 8 });
+
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual(branchList(localOnly));
+        });
+
+        it('restores backup cleanly when a failed local fork rolls back during own session', async () => {
+            const local = branchList(feature);
+            const instance = await bootAt(5, local);
+            const handle = await beginOwnSession(instance);
+            const idea = forkedBranch('idea', 'Idea');
+            const attemptedFork: BranchStoreState = { ...branchList(feature, idea), activeBranchId: idea.branchId };
+            await expect(instance.authority.commit({ expectedRevision: 6, next: attemptedFork })).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+
+            await expect(instance.authority.commit({ expectedRevision: 7, next: local })).resolves.toEqual({
+                status: 'committed',
+                revision: 8,
+            });
+
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual(local);
+        });
+
+        it('persists a detached recovery branch into session backup so it survives endSession', async () => {
+            const local = branchList(feature);
+            const instance = await bootAt(5, local);
+            const handle = await beginOwnSession(instance);
+            const recovered = forkedBranch('recovered-session', 'Recovered');
+
+            await expect(instance.authority.registerDetachedBranch(recovered)).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+            // Idempotent when already in both current and backup.
+            await expect(instance.authority.registerDetachedBranch(recovered)).resolves.toEqual({
+                status: 'committed',
+                revision: 7,
+            });
+
+            await expect(instance.authority.endSession(handle)).resolves.toBe('restored');
+            expect(readStoredEnvelope()?.current).toEqual(branchList(feature, recovered));
         });
     });
 

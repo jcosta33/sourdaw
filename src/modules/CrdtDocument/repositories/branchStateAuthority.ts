@@ -8,6 +8,7 @@ import {
     type BranchStoreState,
 } from '../stores/branchStore';
 
+import { applyLocalCommitToSessionBackup } from './applyLocalCommitToSessionBackup';
 import { getResetSettlement } from './branchReset/getResetSettlement';
 import { isSameResetRecord } from './branchReset/isSameResetRecord';
 import { isSameResetSide } from './branchReset/isSameResetSide';
@@ -283,7 +284,18 @@ function decideCommit(
     if (isForeignSession(envelope.session)) {
         return { kind: 'refuse', reason: 'session-active' };
     }
-    return { kind: 'write', next: advance(envelope, { current: next, session: envelope.session }) };
+    const nextSession =
+        envelope.session === null
+            ? null
+            : {
+                  ...envelope.session,
+                  backup: applyLocalCommitToSessionBackup({
+                      backup: envelope.session.backup,
+                      previous: envelope.current,
+                      next,
+                  }),
+              };
+    return { kind: 'write', next: advance(envelope, { current: next, session: nextSession }) };
 }
 
 /**
