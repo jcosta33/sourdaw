@@ -1030,10 +1030,12 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                     writeWaiter(waiterPath, selfWaiter);
                 }
                 if (!waitReported) {
-                    const message =
-                        availableBytes < requiredAvailableBytes || blockingWaiters.length === 0
-                            ? `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`
-                            : formatQueueWaitMessage(blockingWaiters, availableBytes);
+                    let message: string;
+                    if (availableBytes < requiredAvailableBytes || blockingWaiters.length === 0) {
+                        message = `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`;
+                    } else {
+                        message = formatQueueWaitMessage(blockingWaiters, availableBytes);
+                    }
                     input.onWait?.(message);
                     waitReported = true;
                 }
