@@ -211,13 +211,15 @@ export const onTensionMouseDown = (
 
 // ── Breakpoint drag ───────────────────────────────────────────────────────────
 
-function pushPointMoveUndo(
-    laneId: string,
-    origBeat: number,
-    origValue: number,
-    currentBeat: number,
-    capturedId: string | undefined
-): void {
+type PointMoveUndoInput = {
+    laneId: string;
+    origBeat: number;
+    origValue: number;
+    currentBeat: number;
+    capturedId: string | undefined;
+};
+
+function pushPointMoveUndo({ laneId, origBeat, origValue, currentBeat, capturedId }: PointMoveUndoInput): void {
     const finalLane = automationStore.value?.lanes.find((length) => length.id === laneId);
     // Identified gestures keep their original target across crossings and
     // same-beat neighbors. Legacy points have only a unique exact beat.
@@ -317,7 +319,7 @@ export const onPointMouseDown = (
         },
         () => {
             setDragPointBeat(null);
-            pushPointMoveUndo(lane.id, origBeat, origValue, currentBeat, capturedId);
+            pushPointMoveUndo({ laneId: lane.id, origBeat, origValue, currentBeat, capturedId });
         },
         () => {
             // `onMove` already wrote every intermediate position straight to the

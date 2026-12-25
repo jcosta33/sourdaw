@@ -104,9 +104,13 @@ function findLane(laneId: string): StoredLane {
 }
 
 function snapshotUndo() {
+    const state = undoStore.value;
+    if (!state) {
+        return { past: [], future: [] };
+    }
     return {
-        past: [...(undoStore.value?.past ?? [])],
-        future: [...(undoStore.value?.future ?? [])],
+        past: [...state.past],
+        future: [...state.future],
     };
 }
 
@@ -141,10 +145,6 @@ function expectFollowerInvariantsUnchanged(
     expect(getAutomationValueAtBeat(FOLLOWER_LANE_ID, 4)).toBe(before.valueAtBeat4);
     expect(getAutomationValueAtBeat(FOLLOWER_LANE_ID, clickBeat)).toBe(before.valueAtClickBeat);
     expect(executeUserAppAction).not.toHaveBeenCalled();
-}
-
-function expectWarningNotified() {
-    expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
 }
 
 function renderLaneRow(lane: AutomationLane) {
@@ -231,7 +231,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.mouseDown(svg, { button: 0, clientX: 40, clientY: 30 });
         fireEvent.mouseUp(window, { clientX: 40, clientY: 30 });
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 2, container, 1);
     });
 
@@ -248,7 +248,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.mouseUp(window, { clientX: 120, clientY: 20 });
         raf.flushAll();
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 2, container, 1);
     });
 
@@ -264,7 +264,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.keyDown(window, { key: 'Escape' });
         raf.flushAll();
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 2, container, 1);
     });
 
@@ -281,7 +281,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.mouseMove(window, { clientX: 120, clientY: 20 });
         fireEvent.mouseUp(window, { clientX: 120, clientY: 20 });
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 6, container, 1);
     });
 
@@ -298,7 +298,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.mouseMove(window, { clientX: 120, clientY: 20 });
         fireEvent.keyDown(window, { key: 'Escape' });
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 6, container, 1);
     });
 
@@ -313,7 +313,7 @@ describe('AutomationLaneRow linked follower edits', () => {
 
         fireEvent.doubleClick(pointCircle);
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 4, container, 1);
     });
 
@@ -340,7 +340,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.mouseMove(window, { clientX: 80, clientY: 10 });
         fireEvent.mouseUp(window, { clientX: 80, clientY: 10 });
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 2, container, 2);
     });
 
@@ -356,7 +356,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.contextMenu(pointCircle, { clientX: 80, clientY: 50 });
         fireEvent.click(getByRole('button', { name: 'Exponential' }));
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 4, container, 1);
     });
 
@@ -372,7 +372,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         fireEvent.mouseDown(pointCircle, { button: 0, shiftKey: true, clientX: 80, clientY: 50 });
         fireEvent.keyDown(laneGroup, { key: 'Delete' });
 
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expectFollowerInvariantsUnchanged(before, 4, container, 1);
     });
 
@@ -400,7 +400,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         vi.mocked(notifyUser).mockClear();
 
         await undo();
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expect(findLane(UNLINKED_LANE_ID).points).toEqual(pointsBeforeReplay);
         expect(findLane(SOURCE_LANE_ID).points).toEqual(sourceBeforeReplay);
         expect(findLane(UNLINKED_LANE_ID).linkedLaneId).toBe(SOURCE_LANE_ID);
@@ -409,7 +409,7 @@ describe('AutomationLaneRow linked follower edits', () => {
 
         vi.mocked(notifyUser).mockClear();
         await redo();
-        expectWarningNotified();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining(SOURCE_LANE_ID), 'warning');
         expect(findLane(UNLINKED_LANE_ID).points).toEqual(pointsBeforeReplay);
         expect(findLane(SOURCE_LANE_ID).points).toEqual(sourceBeforeReplay);
         expect(findLane(UNLINKED_LANE_ID).linkedLaneId).toBe(SOURCE_LANE_ID);
