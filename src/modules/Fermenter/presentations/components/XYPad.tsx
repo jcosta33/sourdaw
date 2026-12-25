@@ -92,6 +92,32 @@ function watchDragEscape(cancel: () => void): () => void {
     };
 }
 
+type PadPair = { x: number; y: number };
+
+/** Long enough for polite speech to have taken the text; then reading on does not meet the values twice. */
+const RELEASE_SPOKEN_MS = 1000;
+
+/**
+ * The pair the pad's last gesture released, which is all it says aloud: a value set any other way is said by
+ * whatever set it. It is held only until it has been said, and not at all once the values have left it.
+ */
+function useReleasedPair(xValue: number, yValue: number) {
+    const [released, setReleased] = useState<PadPair | null>(null);
+    if (released !== null && (released.x !== xValue || released.y !== yValue)) {
+        setReleased(null);
+    }
+
+    useEffect(() => {
+        if (released === null) {
+            return undefined;
+        }
+        const timer = setTimeout(() => setReleased(null), RELEASE_SPOKEN_MS);
+        return () => clearTimeout(timer);
+    }, [released]);
+
+    return [released, setReleased] as const;
+}
+
 export const XYPad = ({
     name,
     description,
@@ -108,7 +134,9 @@ export const XYPad = ({
     const draggingRef = useRef<number | null>(null);
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
     const grabRef = useRef<Grab | null>(null);
-    const [heldSentence, setHeldSentence] = useState<string | null>(null);
+    const [released, setReleased] = useReleasedPair(xValue, yValue);
+    // Where this drag has put the values, once it has moved them.
+    const movedRef = useRef<PadPair | null>(null);
     const stopEscapeWatchRef = useRef<(() => void) | null>(null);
     const cancelRef = useRef(onGestureCancel);
 
@@ -133,7 +161,6 @@ export const XYPad = ({
     }
 
     function cancelGesture(): void {
-        setHeldSentence(null);
         endDrag();
         cancelRef.current();
     }
@@ -151,6 +178,9 @@ export const XYPad = ({
             return;
         }
         lastPairRef.current = pair;
+        if (movedRef.current !== null || pair.x !== xValue || pair.y !== yValue) {
+            movedRef.current = pair;
+        }
     }
 
     function startGesture(event: React.PointerEvent<HTMLDivElement>): void {
@@ -160,6 +190,7 @@ export const XYPad = ({
         // Focus stays where it is: a field with typed text would save on losing it, which ends this drag.
         event.preventDefault();
         lastPairRef.current = null;
+        movedRef.current = null;
         grabRef.current = grabDot(event, xValue, yValue);
         draggingRef.current = event.pointerId;
         const pad = event.currentTarget;
@@ -169,7 +200,8 @@ export const XYPad = ({
             cancelGesture();
             pad.releasePointerCapture(pointerId);
         });
-        setHeldSentence(sentence);
+        // Nothing is said while a drag is live, so that a drag is spoken once.
+        setReleased(null);
         updateFromPointer(event);
     }
 
@@ -188,7 +220,9 @@ export const XYPad = ({
             return;
         }
         endDrag();
-        setHeldSentence(null);
+        if (movedRef.current !== null) {
+            setReleased(movedRef.current);
+        }
         onGestureEnd();
     }
 
@@ -198,7 +232,9 @@ export const XYPad = ({
         }
     }
 
-    const sentence = `${xLabel} ${formatPercent(xValue)}, ${yLabel} ${formatPercent(yValue)}`;
+    const values = `${xLabel} ${formatPercent(xValue)}, ${yLabel} ${formatPercent(yValue)}`;
+    // A released pair is the values themselves: it is dropped once they differ.
+    const spoken = released === null ? '' : values;
     const puckLeft = `${xValue * 100}%`;
     const puckTop = `${(1 - yValue) * 100}%`;
 
@@ -218,7 +254,8 @@ export const XYPad = ({
             onPointerCancel={abortGesture}
             onLostPointerCapture={abortGesture}
         >
-            <div aria-hidden="true" className="absolute inset-0">
+            {/* Clipped, so that nothing drawn covers the line round the display. */}
+            <div aria-hidden="true" className="absolute inset-0 [clip-path:inset(1px)]">
                 {GRID_LINES.map((offset) => (
                     <div
                         key={`column-${offset}`}
@@ -264,9 +301,11 @@ export const XYPad = ({
             <span id={descriptionId} hidden>
                 {description}
             </span>
-            {/* One text node, read whole. It keeps its words while a drag is live, so a drag is spoken once. */}
+            {/* The values as they stand, for a screen reader that reads through the pad. */}
+            <span className="sr-only">{values}</span>
+            {/* One text node, read whole: what the pad's own release says. */}
             <span className="sr-only" aria-live="polite" aria-atomic="true">
-                {heldSentence ?? sentence}
+                {spoken}
             </span>
         </div>
     );

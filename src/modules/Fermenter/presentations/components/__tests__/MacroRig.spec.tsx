@@ -348,6 +348,17 @@ describe('MacroRig target changes', () => {
         expect(next[0]?.targets[0]?.curve).toBe('linear');
     });
 
+    it('keeps a linear curve when selecting any non-exponential value', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={DEFAULT_PATCH.macroMappings} onMappingsChange={onMappingsChange} />);
+        chooseMacro('Motion');
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'bogus' } });
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[1]?.targets[0]?.curve).toBe('linear');
+    });
+
     it('writes every edit of the third row to the third target', () => {
         const onMappingsChange = vi.fn();
         const targets = ['oscLevel', 'oscFine', 'oscDrift'] as const;
@@ -914,6 +925,12 @@ describe('what marks the column’s state', () => {
         expect(first).toHaveClass('daw-forced-on', 'bg-choice-fill');
         expect(second).not.toHaveClass('daw-forced-on');
         expect(second).not.toHaveClass('bg-choice-fill');
+    });
+
+    it('keeps the rows 1px free of the display’s edge', () => {
+        render(<Rig />);
+
+        expect(screen.getByRole('list').parentElement).toHaveClass('daw-screen', 'p-px');
     });
 
     it('fills and marks the chosen macro only', () => {
