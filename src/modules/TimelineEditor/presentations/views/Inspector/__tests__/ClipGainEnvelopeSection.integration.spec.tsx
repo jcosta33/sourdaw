@@ -35,21 +35,16 @@ describe('ClipGainEnvelopeSection (integration)', () => {
         vi.mocked(executeUserAppAction).mockClear();
         vi.mocked(executeUserAppAction).mockImplementation((action) => {
             const handlers = getArrangementHandlers();
-            switch (action.type) {
-                case 'addGainEnvelopePoint':
-                    void handlers.addGainEnvelopePoint.execute(action);
-                    break;
-                case 'removeGainEnvelopePoint':
-                    void handlers.removeGainEnvelopePoint.execute(action);
-                    break;
-                case 'toggleClipGainEnvelope':
-                    void handlers.toggleClipGainEnvelope.execute(action);
-                    break;
-                case 'resetClipGainEnvelope':
-                    void handlers.resetClipGainEnvelope.execute(action);
-                    break;
-                default:
-                    throw new Error(`Unhandled action in integration test mock: ${action.type}`);
+            if (action.type === 'addGainEnvelopePoint') {
+                void handlers.addGainEnvelopePoint.execute(action);
+            } else if (action.type === 'removeGainEnvelopePoint') {
+                void handlers.removeGainEnvelopePoint.execute(action);
+            } else if (action.type === 'toggleClipGainEnvelope') {
+                void handlers.toggleClipGainEnvelope.execute(action);
+            } else if (action.type === 'resetClipGainEnvelope') {
+                void handlers.resetClipGainEnvelope.execute(action);
+            } else {
+                throw new Error(`Unhandled action in integration test mock: ${action.type}`);
             }
             return Promise.resolve(undefined);
         });

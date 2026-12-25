@@ -8,7 +8,7 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
-import { defaultGainEnvelopeStoreState, gainEnvelopeStore } from '#/modules/Arrangement/stores';
+import { defaultGainEnvelopeStoreState, gainEnvelopeStore, type GainEnvelopePoint } from '#/modules/Arrangement/stores';
 import { getClipGainEnvelope } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
@@ -87,6 +87,36 @@ const AddBreakpointButton = ({ clipId, midpointBeat, hasMidpointPoint }: AddBrea
     );
 };
 
+type EnvelopePointsListProps = {
+    clipId: string;
+    points: readonly GainEnvelopePoint[];
+};
+
+const EnvelopePointsList = ({ clipId, points }: EnvelopePointsListProps): ReactElement => (
+    <InsetPanel className="space-y-1">
+        {points.map((pt) => (
+            <Row justify="between" gap={2} key={pt.id}>
+                <DawMicroBadge rounded="full" className="w-12 justify-center px-0 py-0.5 font-mono">
+                    @{pt.beatOffset.toFixed(1)}
+                </DawMicroBadge>
+                <span className="text-[9px] font-mono text-foreground flex-1 text-right">
+                    {pt.gainDb > 0 ? '+' : ''}
+                    {pt.gainDb.toFixed(1)} dB
+                </span>
+                <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="h-4 w-4"
+                    onClick={() => dispatchRemovePoint(clipId, pt.id)}
+                    aria-label={`Remove breakpoint at beat ${pt.beatOffset}`}
+                >
+                    <span className="text-[9px] text-muted-foreground">×</span>
+                </Button>
+            </Row>
+        ))}
+    </InsetPanel>
+);
+
 export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSectionProps): ReactElement => {
     const { envelopes } = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState);
 
@@ -150,28 +180,7 @@ export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSe
                     </Row>
                 </Row>
                 {envelope.enabled && envelope.points.length > 0 ? (
-                    <InsetPanel className="space-y-1">
-                        {envelope.points.map((pt) => (
-                            <Row justify="between" gap={2} key={pt.id}>
-                                <DawMicroBadge rounded="full" className="w-12 justify-center px-0 py-0.5 font-mono">
-                                    @{pt.beatOffset.toFixed(1)}
-                                </DawMicroBadge>
-                                <span className="text-[9px] font-mono text-foreground flex-1 text-right">
-                                    {pt.gainDb > 0 ? '+' : ''}
-                                    {pt.gainDb.toFixed(1)} dB
-                                </span>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className="h-4 w-4"
-                                    onClick={() => dispatchRemovePoint(clipId, pt.id)}
-                                    aria-label={`Remove breakpoint at beat ${pt.beatOffset}`}
-                                >
-                                    <span className="text-[9px] text-muted-foreground">×</span>
-                                </Button>
-                            </Row>
-                        ))}
-                    </InsetPanel>
+                    <EnvelopePointsList clipId={clipId} points={envelope.points} />
                 ) : null}
             </Stack>
         </section>
