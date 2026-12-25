@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -9,12 +9,17 @@ import { StatusBar } from '../StatusBar';
 
 type UndoView = { canUndo: boolean; canRedo: boolean; lastAction: { label: string } | null; undoCount: number };
 
-type CollabView = { connectionStatus: 'disconnected' | 'connected'; isEnabled: boolean; peers: { id: string }[] };
+type CollabView = {
+    connectionStatus: 'disconnected' | 'connected';
+    isEnabled: boolean;
+    isHost: boolean;
+    peers: { id: string; isConnected: boolean }[];
+};
 
 const live = vi.hoisted(() => {
     const listeners = new Set<() => void>();
     const undo: UndoView = { canUndo: false, canRedo: false, lastAction: null, undoCount: 0 };
-    const collab: CollabView = { connectionStatus: 'disconnected', isEnabled: false, peers: [] };
+    const collab: CollabView = { connectionStatus: 'disconnected', isEnabled: false, isHost: false, peers: [] };
     return { listeners, undo, collab, selection: '', footerRenders: 0 };
 });
 
@@ -46,12 +51,12 @@ vi.mock('#/modules/WorkspaceShell/presentations/hooks/useStatusBarMetrics', () =
 
 describe('StatusBar render scope', () => {
     it('a new undo step and selection update their readouts without rendering the footer body again', () => {
-        Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
         render(
             <TooltipProvider delayDuration={0}>
                 <StatusBar />
             </TooltipProvider>
         );
+        fireEvent.click(screen.getByRole('button', { name: 'Audio starting' }));
         const rendersAfterMount = live.footerRenders;
         expect(rendersAfterMount).toBeGreaterThan(0);
         expect(screen.getByText('0 undos')).toBeTruthy();
@@ -68,8 +73,7 @@ describe('StatusBar render scope', () => {
         expect(live.footerRenders).toBe(rendersAfterMount);
     });
 
-    it('a collaboration change after mount updates the peer count and status dot without rendering the footer body again', () => {
-        Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
+    it('a collaboration change after mount updates the words without rendering the footer body again', () => {
         render(
             <TooltipProvider delayDuration={0}>
                 <StatusBar />
@@ -77,17 +81,22 @@ describe('StatusBar render scope', () => {
         );
         const rendersAfterMount = live.footerRenders;
         const button = screen.getByTestId('toggle-collaboration');
-        const dot = (): Element | null => button.querySelector('span');
-        expect(button.textContent).toBe('0');
-        expect(dot()?.className).toContain('bg-muted-foreground/50');
+        expect(button.textContent).toBe('Just you here');
 
         act(() => {
-            live.collab = { connectionStatus: 'connected', isEnabled: true, peers: [{ id: 'a' }, { id: 'b' }] };
+            live.collab = {
+                connectionStatus: 'connected',
+                isEnabled: true,
+                isHost: false,
+                peers: [
+                    { id: 'a', isConnected: true },
+                    { id: 'b', isConnected: true },
+                ],
+            };
             publish();
         });
 
-        expect(button.textContent).toBe('2');
-        expect(dot()?.className).toContain('bg-[var(--color-state-success)]');
+        expect(button.textContent).toBe('3 people here');
         expect(live.footerRenders).toBe(rendersAfterMount);
     });
 });

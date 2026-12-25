@@ -1,6 +1,6 @@
 import { Profiler, type ReactElement } from 'react';
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -102,7 +102,7 @@ const originalInnerWidth = window.innerWidth;
 
 describe('workspace chrome around one committed action', () => {
     beforeEach(() => {
-        // The expanded status bar shows the undo count inline; the compact one hides it in a menu.
+        // A desktop width, where the transport bar shows every control it counts renders of.
         Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1600 });
         clearUndoHistory();
         actionHistoryStore.set({ entries: [] });
@@ -156,8 +156,20 @@ describe('workspace chrome around one committed action', () => {
         expect(counts.actionHistoryPanel).toBe(0);
     });
 
-    it('leaves the status bar untouched by a clip edit that adds no undo step', () => {
+    /** Mounts the undo count and the last action, which are drawn in the Audio status card. */
+    const openAudioStatus = async (): Promise<void> => {
+        const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+        fireEvent.click(within(footer).getByRole('button', { name: /^Audio / }));
+        // Lets the popover settle its position, so that only the commit is counted.
+        await act(async () => {});
+        resetCounts();
+    };
+
+    it('leaves the status bar untouched by a clip edit that adds no undo step', async () => {
         mountChrome();
+        await openAudioStatus();
+        expect(screen.getByText('1 undo')).toBeTruthy();
+        expect(screen.getByText('Last: Earlier edit')).toBeTruthy();
 
         act(() => {
             setTrackState({ tracks: [makeTrack(false, 8)], selectedTrackId: null });
@@ -167,8 +179,9 @@ describe('workspace chrome around one committed action', () => {
         expect(counts.statusBar).toBe(0);
     });
 
-    it('renders the status bar again when the commit adds an undo step it counts', () => {
+    it('renders the status bar again when the commit adds an undo step it counts', async () => {
         mountChrome();
+        await openAudioStatus();
         expect(screen.getByText('1 undo')).toBeTruthy();
 
         act(() => {

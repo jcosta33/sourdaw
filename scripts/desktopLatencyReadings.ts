@@ -75,10 +75,9 @@ export type StatusBarReading = {
 };
 
 /**
- * Reads the status bar by structure rather than by class name: a readout is the
- * second of exactly two sibling spans whose first one is the label. Class names
- * on these elements are styling and change without notice; the label beside the
- * value is what the product means.
+ * Reads the status bar without class names, which are styling and change without
+ * notice: the output level is the second of exactly two sibling spans whose first
+ * one is its label, and the unlabelled rate and latency figures carry test ids.
  *
  * `desktopLatencyConnect.ts`'s `readStatusBar` hands this exact function to
  * `page.evaluate`, which serialises it by its own source text
@@ -108,24 +107,27 @@ export function readStatusBarInDocument(input: { selector: string }): StatusBarR
                 return second;
             }
         }
-        const hasMoreTrigger = footer.querySelector('button[aria-label="More application status"]') !== null;
-        throw new Error(
-            hasMoreTrigger
-                ? `the status bar is in its compact layout at ${window.innerWidth} px; the "${label}" readout sits behind "More application status"`
-                : `the status bar has no readout labelled "${label}"`
-        );
+        throw new Error(`the status bar has no readout labelled "${label}"`);
+    };
+    // Rate and latency are drawn as bare figures, so their test ids name them.
+    const figure = (testId: string): HTMLElement => {
+        const element = footer.querySelector(`[data-testid="${testId}"]`);
+        if (!(element instanceof HTMLElement)) {
+            throw new TypeError(`the status bar has no "${testId}" readout`);
+        }
+        return element;
     };
     const engineDot = footer.querySelector('[title^="Engine: "]');
     if (engineDot === null) {
         throw new Error('the status bar has no engine dot');
     }
-    const latency = valueSpan('Latency');
-    const latencyTitle = latency.querySelector('span[title]')?.getAttribute('title');
-    if (latencyTitle === undefined || latencyTitle === null) {
+    const latency = figure('status-latency');
+    const latencyTitle = latency.getAttribute('title');
+    if (latencyTitle === null) {
         throw new Error('the Latency readout carries no title');
     }
     return {
-        sampleRateText: valueSpan('Rate').textContent ?? '',
+        sampleRateText: figure('status-sample-rate').textContent ?? '',
         latencyText: latency.textContent ?? '',
         latencyTitle,
         engineTitle: engineDot.getAttribute('title') ?? '',
@@ -169,13 +171,13 @@ export function findAppPageTarget(list: unknown, urlPrefix: string): AppPageTarg
     return null;
 }
 
-/** `useStatusBarMetrics.ts`'s `describeOutputLatency` tick writes `${ms.toFixed(1)}ms`. Shared with `isAudibleLatencyReading`. */
-const LATENCY_MS_PATTERN = /^(-?\d+(?:\.\d+)?)ms$/;
+/** `useStatusBarMetrics.ts`'s `describeOutputLatency` tick writes `${ms.toFixed(1)} ms`. Shared with `isAudibleLatencyReading`. */
+const LATENCY_MS_PATTERN = /^(-?\d+(?:\.\d+)?) ms$/;
 
 export function parseLatencyMs(text: string): number {
     const match = LATENCY_MS_PATTERN.exec(text.trim());
     if (match === null) {
-        throw new Error(`the Latency readout said "${text}", which is not a "<n>ms" reading`);
+        throw new Error(`the Latency readout said "${text}", which is not a "<n> ms" reading`);
     }
     return Number(match[1]);
 }
