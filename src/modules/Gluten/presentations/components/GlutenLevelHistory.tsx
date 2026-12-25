@@ -29,7 +29,12 @@ const LevelDrawing = ({
     reductionFillRef,
     reductionLineRef,
 }: ReturnType<typeof useLevelHistory>): ReactElement => (
-    <div role="img" aria-label="Level before and after, with reduction below" className="absolute inset-0">
+    <div
+        role="img"
+        aria-label="Level before and after, with reduction below"
+        // The box's edge is an inset shadow, which anything drawn over it hides. The paths begin left of the drawing.
+        className="absolute inset-px overflow-hidden"
+    >
         <svg
             viewBox={`0 ${-WAVE_MARGIN} ${HISTORY_WIDTH} ${DIVIDER_Y + 2 * WAVE_MARGIN}`}
             preserveAspectRatio="none"
@@ -114,7 +119,12 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
                     After
                 </span>
             </span>
-            <span className={cn(LABEL_CLASS_NAME, 'bottom-1.5')}>Reduction</span>
+            {/* The ground keeps the label readable over the reduction's fill. */}
+            <span
+                className={cn(LABEL_CLASS_NAME, 'right-2 bottom-1.5 bg-screen/70 px-0.5 forced-colors:bg-transparent')}
+            >
+                Reduction
+            </span>
         </div>
     );
 };
