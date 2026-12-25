@@ -191,13 +191,14 @@ function stepPassState(prompt: string, clause: ClauseSpan, blankedClause: string
     return staysInCause || staysInNonFaderList;
 }
 
-function clauseHasUnansweredDecibelTrack(
-    clause: ClauseSpan,
-    blankedClause: string,
-    context: ProjectContext,
-    nonMasterTracks: ProjectContext['tracks'],
-    answeredTrackIds: ReadonlySet<string>
-): boolean {
+function clauseHasUnansweredDecibelTrack(input: {
+    answeredTrackIds: ReadonlySet<string>;
+    blankedClause: string;
+    clause: ClauseSpan;
+    context: ProjectContext;
+    nonMasterTracks: ProjectContext['tracks'];
+}): boolean {
+    const { answeredTrackIds, blankedClause, clause, context, nonMasterTracks } = input;
     if (namesLevelOutsideActionFader('setTrackGain', clause, context)) {
         return false;
     }
@@ -244,7 +245,7 @@ function scanClausePass(input: {
             state.inNonFaderList = true;
             continue;
         }
-        if (clauseHasUnansweredDecibelTrack(clause, blankedClause, context, nonMasterTracks, answeredTrackIds)) {
+        if (clauseHasUnansweredDecibelTrack({ answeredTrackIds, blankedClause, clause, context, nonMasterTracks })) {
             return true;
         }
         if (hasTrailingCause(clause.masked)) {
