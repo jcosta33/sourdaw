@@ -48,7 +48,7 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
     test('Loop line appears over the looped bars and changes colour when disabled', async ({ page }) => {
         // The ruler mounts with the timeline after a track is added. Fresh view
         // state starts at scrollX=0 and 12 pixels/beat, so this drag commits
-        // beats 8–20: two sample points lie inside the loop and one past it.
+        // beats 8–20, x 96 to 240: two sample points lie inside the loop, one past it and one before it.
         await add_midi_track(page);
         const ruler = page.getByLabel('Beat ruler');
         const canvas = ruler.locator('canvas');
@@ -59,7 +59,7 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
         }
 
         // y=4 lies on the loop line, above the bar numbers. None of the x
-        // positions is on a bar line.
+        // positions is on a bar line or on the playhead at 0.
         const sample = async () =>
             canvas.evaluate((element) => {
                 const surface = element as HTMLCanvasElement;
@@ -69,7 +69,7 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
                 }
                 const scaleX = surface.width / surface.clientWidth;
                 const scaleY = surface.height / surface.clientHeight;
-                return [150, 230, 300].map((x) =>
+                return [150, 230, 300, 70].map((x) =>
                     Array.from(context.getImageData(Math.round(x * scaleX), Math.round(4 * scaleY), 1, 1).data)
                         .slice(0, 3)
                         .join(',')
@@ -94,9 +94,9 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
         await expect
             .poll(async () => {
                 const during = await sample();
-                return [during[0] !== ground, during[1] === during[0], during[2] === ground];
+                return [during[0] !== ground, during[1] === during[0], during[2] === ground, during[3] === ground];
             })
-            .toEqual([true, true, true]);
+            .toEqual([true, true, true, true]);
         const lit = (await sample())[0];
 
         await loop.click();
@@ -105,9 +105,9 @@ test.describe('Transport deep — BPM, metronome, loop', () => {
         await expect
             .poll(async () => {
                 const after = await sample();
-                return [after[0] !== lit, after[0] !== ground, after[2] === ground];
+                return [after[0] !== lit, after[0] !== ground, after[2] === ground, after[3] === ground];
             })
-            .toEqual([true, true, true]);
+            .toEqual([true, true, true, true]);
     });
 
     test('Play → Pause → Stop → playhead returns to start', async ({ page }) => {

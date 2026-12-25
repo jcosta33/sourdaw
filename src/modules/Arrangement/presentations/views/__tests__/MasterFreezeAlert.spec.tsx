@@ -47,6 +47,21 @@ const freshAlert = () => (
 
 const readAlert = (): HTMLElement => screen.getByRole('button', { name: ALERT_NAME });
 
+/** Changes the tracks and lets everything that sets pending run, so a reason that opens late is seen. */
+const changeTracks = async (
+    rerender: (element: ReturnType<typeof freshAlert>) => void,
+    ...tracks: ReturnType<typeof normalizeTrack>[]
+): Promise<void> => {
+    showTracks(...tracks);
+    vi.useFakeTimers();
+    try {
+        rerender(freshAlert());
+        await act(() => vi.runAllTimersAsync());
+    } finally {
+        vi.useRealTimers();
+    }
+};
+
 describe('MasterFreezeAlert', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -116,24 +131,12 @@ describe('MasterFreezeAlert', () => {
         act(() => readAlert().focus());
         expect(await screen.findByRole('tooltip')).toHaveTextContent('First failure');
 
-        showTracks(master);
-        rerender(
-            <TooltipProvider delayDuration={0}>
-                <MasterFreezeAlert />
-                <button type="button">Outside control</button>
-            </TooltipProvider>
-        );
+        await changeTracks(rerender, master);
         expect(screen.queryByRole('button', { name: ALERT_NAME })).not.toBeInTheDocument();
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(selectTrack).not.toHaveBeenCalled();
 
-        showTracks(failedMaster('Second failure'));
-        rerender(
-            <TooltipProvider delayDuration={0}>
-                <MasterFreezeAlert />
-                <button type="button">Outside control</button>
-            </TooltipProvider>
-        );
+        await changeTracks(rerender, failedMaster('Second failure'));
         expect(screen.getByTestId('master-freeze-error-marker')).toBeVisible();
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(readAlert()).not.toHaveAttribute('aria-describedby');
@@ -149,12 +152,10 @@ describe('MasterFreezeAlert', () => {
         fireEvent.pointerMove(readAlert(), { pointerType: 'mouse' });
         expect(await screen.findByRole('tooltip')).toHaveTextContent('First failure');
 
-        showTracks(master);
-        rerender(freshAlert());
+        await changeTracks(rerender, master);
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
-        showTracks(failedMaster('Second failure'));
-        rerender(freshAlert());
+        await changeTracks(rerender, failedMaster('Second failure'));
         expect(screen.getByTestId('master-freeze-error-marker')).toBeVisible();
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(readAlert()).not.toHaveAttribute('aria-describedby');
@@ -170,13 +171,11 @@ describe('MasterFreezeAlert', () => {
         fireEvent.pointerMove(readAlert(), { pointerType: 'mouse' });
         expect(await screen.findByRole('tooltip')).toHaveTextContent('First failure');
 
-        showTracks();
-        rerender(freshAlert());
+        await changeTracks(rerender);
         expect(screen.queryByRole('button', { name: ALERT_NAME })).not.toBeInTheDocument();
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
-        showTracks(failedMaster('Second failure'));
-        rerender(freshAlert());
+        await changeTracks(rerender, failedMaster('Second failure'));
         expect(screen.getByTestId('master-freeze-error-marker')).toBeVisible();
         expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
         expect(readAlert()).not.toHaveAttribute('aria-describedby');

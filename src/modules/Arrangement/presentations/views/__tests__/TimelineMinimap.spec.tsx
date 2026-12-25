@@ -702,6 +702,7 @@ describe('TimelineMinimap', () => {
         dragTo(slider, 60);
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledOnce();
         timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mockClear();
+        const removed = vi.spyOn(window, 'removeEventListener');
 
         unmount();
 
@@ -710,6 +711,8 @@ describe('TimelineMinimap', () => {
         fireEvent.pointerMove(document, { ...POINTER, clientX: 100 });
         fireEvent.pointerMove(window, { ...POINTER, clientX: 100 });
         expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
+        // And the Escape and blur that would end it are taken off the window.
+        expect(removed.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['keydown', 'blur']));
     });
 
     describe('a pointer on the strip', () => {

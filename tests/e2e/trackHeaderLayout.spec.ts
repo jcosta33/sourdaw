@@ -37,6 +37,11 @@ async function renameTrack(app: FrameLocator, oldName: string, newName: string):
     await expect(trackRow(app, newName)).toBeVisible();
 }
 
+/** Opens the header's menu of rarer controls, which closes again after each choice. */
+async function openTrackOptions(app: FrameLocator): Promise<void> {
+    await app.getByRole('button', { name: /^Track options/ }).click();
+}
+
 async function addTrack(page: Page, app: FrameLocator, kind: 'Audio' | 'MIDI', name: string): Promise<void> {
     await page.keyboard.press('ControlOrMeta+k');
     const command = app.getByTestId('command-palette-input');
@@ -947,9 +952,14 @@ for (const scale of [100, 125]) {
         await addTrack(page, app, 'Audio', AUDIO_NAME);
         await addNestedMidi(app);
         const cycle = app.getByTestId('track-height-cycle');
+        await openTrackOptions(app);
         await cycle.click();
+        await openTrackOptions(app);
         await cycle.click();
+        await openTrackOptions(app);
         await expect(cycle).toHaveAccessibleName('Track height: Compact');
+        await page.keyboard.press('Escape');
+        await expect(app.getByRole('menu')).toHaveCount(0);
         const audio = trackRow(app, AUDIO_NAME);
         const above = trackRow(app, ABOVE_NAME);
         const resize = audio.getByRole('separator', { name: `Resize ${AUDIO_NAME} height` });
@@ -1008,7 +1018,8 @@ for (const scale of [100, 125]) {
         await leaveTrackList(app);
         await audio.click({ button: 'right', position: { x: 8, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
-        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await openTrackOptions(app);
+        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
         await expect(audio.getByTestId('track-hidden-badge')).toBeAttached();
         for (const paddingRight of ['', '11px'] as const) {
             await padTrackList(app, paddingRight);
@@ -1263,7 +1274,8 @@ for (const theme of ['dark', 'light'] as const) {
         await leaveTrackList(app);
         await middle.click({ button: 'right', position: { x: 8, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
-        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await openTrackOptions(app);
+        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
         await middle.click({ position: { x: 8, y: 8 } });
         await leaveTrackList(app);
         await pointAway(app);
@@ -1296,7 +1308,8 @@ for (const scale of [100, 125]) {
         await app.getByRole('menuitemcheckbox', { name: 'Mute', exact: true }).click();
         await deep.click({ button: 'right', position: { x: 60, y: 8 } });
         await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
-        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await openTrackOptions(app);
+        await app.getByRole('menuitemcheckbox', { name: /^Show hidden tracks/ }).click();
         await app.getByRole('separator', { name: 'Resize track list' }).press('Home');
 
         for (const paddingRight of ['', '11px']) {

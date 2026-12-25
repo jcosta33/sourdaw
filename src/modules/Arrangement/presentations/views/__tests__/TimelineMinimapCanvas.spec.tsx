@@ -261,17 +261,24 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
 
     it('gives a VCA track no lane, so the clips keep their height', () => {
         const original = stores.tracks;
+        const second = {
+            id: 'track-2',
+            color: '#aabbcc',
+            clips: [{ id: 'clip-2', startBeat: 32, endBeat: 48, color: '#ddeeff' }],
+        };
         try {
+            stores.tracks = { ...original, tracks: [...original.tracks, second] };
             const { rerender } = render(<TimelineMinimap height={160} />);
-            const alone = context.roundRect.mock.calls.at(-1);
+            const withoutVca = context.roundRect.mock.calls.slice(-2);
             const drawsBefore = context.roundRect.mock.calls.length;
 
+            // The VCA stands above the second track, which keeps the lane right under the first.
             const vca = { id: 'vca-1', kind: 'vca', color: '#778899', clips: [] };
-            stores.tracks = { ...original, tracks: [...original.tracks, vca] };
+            stores.tracks = { ...original, tracks: [...original.tracks, vca, second] };
             rerender(<TimelineMinimap height={160} />);
 
             expect(context.roundRect.mock.calls.length).toBeGreaterThan(drawsBefore);
-            expect(context.roundRect.mock.calls.at(-1)).toEqual(alone);
+            expect(context.roundRect.mock.calls.slice(-2)).toEqual(withoutVca);
         } finally {
             stores.tracks = original;
         }

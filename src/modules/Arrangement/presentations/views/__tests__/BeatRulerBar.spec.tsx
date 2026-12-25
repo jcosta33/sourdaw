@@ -703,6 +703,43 @@ describe('BeatRulerBar', () => {
         }
     });
 
+    it('measures and draws the marker names and bar numbers again when a font finishes loading', () => {
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const context = document.createElement('canvas').getContext('2d')!;
+        const measureSpy = vi.spyOn(context, 'measureText');
+        const textSpy = vi.spyOn(context, 'fillText');
+        const clientWidthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(600);
+        // Beat 9 stands on no numbered bar, so nothing crowds the name out.
+        markerStore.set({
+            markers: [{ id: 'mk-1', beat: 9, name: 'Hit', color: MARKER_COLOR_PRESETS[0] }],
+            sections: [],
+        });
+
+        try {
+            render(<BeatRulerBar />);
+            measureSpy.mockClear();
+            textSpy.mockClear();
+
+            act(() => {
+                fonts.dispatchEvent(new Event('loadingdone'));
+            });
+
+            const measured = measureSpy.mock.calls.map(([text]) => text);
+            const drawn = textSpy.mock.calls.map(([text]) => text);
+            expect(measured).toEqual(expect.arrayContaining(['Hit', '1']));
+            expect(drawn).toEqual(expect.arrayContaining(['Hit', '1']));
+        } finally {
+            markerStore.set({ markers: [], sections: [] });
+            measureSpy.mockRestore();
+            textSpy.mockRestore();
+            clientWidthSpy.mockRestore();
+            widthSpy.mockRestore();
+            Reflect.deleteProperty(document, 'fonts');
+        }
+    });
+
     it('takes up the token colours when the stylesheet arrives after the first paint', async () => {
         snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
         resetResolvedTokenCache();

@@ -451,6 +451,8 @@ describe('ArrangementBar', () => {
                 act(() => {
                     listeners.move(90);
                 });
+                // Four beats on, so the drag is live.
+                expect(intro).toHaveStyle({ left: '40px' });
                 act(() => {
                     listeners.move(50);
                 });
