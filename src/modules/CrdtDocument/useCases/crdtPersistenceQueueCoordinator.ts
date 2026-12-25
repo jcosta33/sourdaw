@@ -1689,24 +1689,57 @@ function observeSupersededTransitionCommit(authority: CrdtPersistenceAuthority):
     }
 }
 
-function observeSupersededPendingCommit(authority: CrdtPersistenceAuthority): void {
+function observeSupersededReplacementCommit(authority: CrdtPersistenceAuthority): boolean {
     if (
-        persistenceState.replacementEpoch !== null &&
-        authority.epoch === persistenceState.replacementEpoch &&
-        authority.rootLineage === persistenceState.activeRootLineage
+        persistenceState.replacementEpoch === null ||
+        authority.epoch !== persistenceState.replacementEpoch ||
+        authority.rootLineage !== persistenceState.activeRootLineage
     ) {
-        setCrdtPersistenceAuthority(authority);
+        return false;
+    }
+    const advancesAuthority =
+        persistenceState.authority === null ||
+        persistenceState.authority.epoch !== authority.epoch ||
+        persistenceState.authority.revision < authority.revision;
+    if (!advancesAuthority) {
+        return false;
+    }
+    persistenceState.authority = authority;
+    persistenceState.replacementEpoch = null;
+    persistenceState.nextRootLineage = null;
+    return true;
+}
+
+function observeSupersededRelabelCommit(authority: CrdtPersistenceAuthority): void {
+    const current = persistenceState.authority;
+    if (
+        persistenceState.pendingRelabelFrom === null ||
+        current === null ||
+        authority.epoch !== current.epoch ||
+        current.rootLineage !== persistenceState.pendingRelabelFrom ||
+        authority.rootLineage !== persistenceState.activeRootLineage ||
+        current.revision >= authority.revision
+    ) {
         return;
     }
+    persistenceState.authority = authority;
+    persistenceState.pendingRelabelFrom = null;
+    persistenceState.nextRootLineage = null;
+}
+
+function observeSupersededPendingCommit(authority: CrdtPersistenceAuthority): void {
     if (
-        persistenceState.pendingRelabelFrom !== null &&
-        persistenceState.authority !== null &&
-        authority.epoch === persistenceState.authority.epoch &&
-        persistenceState.authority.rootLineage === persistenceState.pendingRelabelFrom &&
-        authority.rootLineage === persistenceState.activeRootLineage
+        persistenceState.rootLineageConflict !== null ||
+        persistenceState.detachedTarget !== null ||
+        persistenceState.migrationReconciliationRequired ||
+        persistenceState.migrationMembershipConflict !== null
     ) {
-        setCrdtPersistenceAuthority(authority);
+        return;
     }
+    if (observeSupersededReplacementCommit(authority)) {
+        return;
+    }
+    observeSupersededRelabelCommit(authority);
 }
 
 function observeSupersededPersistenceCommit(

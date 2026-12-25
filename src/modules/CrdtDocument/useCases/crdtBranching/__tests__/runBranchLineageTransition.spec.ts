@@ -415,7 +415,10 @@ describe('runBranchLineageTransition', () => {
     });
 
     it('restores the captured persistence context when rollback loadCrdtProject rejects', async () => {
-        mockLoadCrdtProject.mockRejectedValueOnce(new Error('IDB read failed'));
+        mockLoadCrdtProject.mockImplementationOnce(() => {
+            persistenceQueue.generation += 1;
+            return Promise.reject(new Error('IDB read failed'));
+        });
 
         await expect(
             runBranchLineageTransition({
@@ -429,18 +432,22 @@ describe('runBranchLineageTransition', () => {
             })
         ).rejects.toThrow('apply failed');
 
+        expect(persistenceQueue.generation).toBe(8);
         expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith(
             {
                 rootOwnerId: 'branch-a',
                 pendingRelabelFrom: null,
                 detachedTarget: null,
             },
-            persistenceQueue.generation
+            8
         );
     });
 
     it('restores the captured persistence context when rollback loadCrdtProject returns false', async () => {
-        mockLoadCrdtProject.mockResolvedValueOnce(false);
+        mockLoadCrdtProject.mockImplementationOnce(() => {
+            persistenceQueue.generation += 1;
+            return Promise.resolve(false);
+        });
 
         await expect(
             runBranchLineageTransition({
@@ -454,13 +461,14 @@ describe('runBranchLineageTransition', () => {
             })
         ).rejects.toThrow('apply failed');
 
+        expect(persistenceQueue.generation).toBe(8);
         expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith(
             {
                 rootOwnerId: 'branch-a',
                 pendingRelabelFrom: null,
                 detachedTarget: null,
             },
-            persistenceQueue.generation
+            8
         );
     });
 
