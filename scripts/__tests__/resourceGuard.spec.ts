@@ -515,7 +515,7 @@ describe('resource admission', () => {
             processTable: () => [],
             processStartedAt: (pid) => (pid === process.pid ? 'Mon Nov  9 10:00:00 2026' : undefined),
             terminateWindowsTree: () => undefined,
-            kill: () => undefined,
+            kill: () => true,
         };
         try {
             expect(isSameProcess(process.pid, 'Mon Nov  9 10:00:00 2026', liveWaiterHost)).toBe(true);
