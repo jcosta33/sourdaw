@@ -18,6 +18,17 @@ test.describe('Timeline Navigation & Editing Surface', () => {
         const adj_layers = page.getByRole('region', { name: 'Adjustment layers' });
         const beat_ruler = page.getByLabel('Beat ruler');
 
+        // The adjustment layer strip shows once the project holds a layer.
+        await expect(adj_layers).toHaveCount(0);
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
+
+        // The section bar shows once the project holds a section.
+        await expect(sections).toHaveCount(0);
+        await beat_ruler.click({ button: 'right', position: { x: 50, y: 10 } });
+        await page.getByRole('button', { name: /^Add Section at Beat \d+$/ }).click();
+
         await expect(minimap).toBeVisible();
         await expect(sections).toBeVisible();
         await expect(adj_layers).toBeVisible();
@@ -28,7 +39,7 @@ test.describe('Timeline Navigation & Editing Surface', () => {
 
     /**
      * Zoom observable: the minimap slider's aria-valuenow is the scroll position in beats,
-     * clamped to the span the minimap draws (TimelineMinimap.tsx), and zoomTimeline raises
+     * clamped to the scroll range the strip stands for (TimelineMinimap.tsx), and zoomTimeline raises
      * pixelsPerBeat while holding scrollX — so with the viewport scrolled off zero, a
      * zoom-in must shrink the recorded beat position. The first phase pins the minimap's
      * own keyboard scroll; the second pins the zoom shortcut. Polling on the value,

@@ -1,3 +1,4 @@
+import { reconcileExternalPluginStatesFromProject } from '#/modules/Arrangement/useCases';
 import { DOC_PREFIX_ROOT, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
 import { configureCrumbsSampleProjectAccess, reconcileCrumbsDeviceStatesFromProject } from '#/modules/Crumbs/useCases';
 import { reconcileGrinderNeuralModelsFromProject } from '#/modules/Grinder/useCases';
@@ -39,12 +40,16 @@ import { initCrumbsSamplePush } from './initCrumbsSamplePush';
 export function initDeviceStateReconciliation(): () => void {
     let subscribed = true;
     let sweepScheduled = false;
+    let shouldReconcileExternalPlugins = false;
     const sampleAccess = createCrumbsSampleProjectAccess();
     const disposeSampleAccess = configureCrumbsSampleProjectAccess(sampleAccess.capture);
     const disposeSamplePush = initCrumbsSamplePush();
-    const unsubscribe = subscribeToCrdtChanges((docId) => {
+    const unsubscribe = subscribeToCrdtChanges((docId, hint) => {
         if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
             return;
+        }
+        if (hint === undefined) {
+            shouldReconcileExternalPlugins = true;
         }
         // Observe removal/replacement before burst coalescing can hide an owner ABA.
         sampleAccess.refresh();
@@ -54,6 +59,8 @@ export function initDeviceStateReconciliation(): () => void {
         sweepScheduled = true;
         queueMicrotask(() => {
             sweepScheduled = false;
+            const reconcileExternalPlugins = shouldReconcileExternalPlugins;
+            shouldReconcileExternalPlugins = false;
             if (!subscribed) {
                 return;
             }
@@ -61,6 +68,9 @@ export function initDeviceStateReconciliation(): () => void {
             reconcileLevainDeviceStatesFromProject();
             reconcileCrumbsDeviceStatesFromProject();
             reconcileGrinderNeuralModelsFromProject();
+            if (reconcileExternalPlugins) {
+                reconcileExternalPluginStatesFromProject();
+            }
         });
     });
     return () => {

@@ -1150,7 +1150,7 @@ describe('executePromptActionGroup', () => {
         });
         expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
             expect.stringContaining('Agent run recovery state could not be persisted after execution'),
-            ['importStemSet']
+            ['Import stems']
         );
         recordRecoveryFailure.mockRestore();
     });
@@ -1481,7 +1481,7 @@ describe('executePromptActionGroup', () => {
 
             expect(mocks.notifyAiChange).toHaveBeenCalledWith(
                 expect.stringMatching(/project change committed.*do not retry automatically/i),
-                ['importStemSet']
+                ['Import stems']
             );
             expect(mocks.notifyAiChange).not.toHaveBeenCalledWith(
                 expect.stringMatching(/command not executed/i),
@@ -1538,7 +1538,7 @@ describe('executePromptActionGroup', () => {
         });
         expect(mocks.notifyAiChange).toHaveBeenCalledWith(
             expect.stringMatching(/project change committed.*cancelled or replaced.*do not retry automatically/i),
-            ['importStemSet']
+            ['Import stems']
         );
         expect(mocks.notifyAiChange).not.toHaveBeenCalledWith(
             expect.stringMatching(/command not executed/i),

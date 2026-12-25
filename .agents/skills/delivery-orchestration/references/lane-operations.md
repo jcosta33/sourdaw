@@ -50,6 +50,8 @@ retain work. Safety refusals recheck on the normal schedule; unavailable inspect
 backoff. Successful delivery wakes its matching head without bypassing shared inspection backoff.
 An old queued identity never authorizes a replacement
 lane; discovery gives the replacement its own record and fresh proof after a delay.
+Cleanup also retires registered lanes whose folders are gone by binding them to their surviving
+administration directory identity, without ever treating a recreated folder as the same lane.
 
 Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an approved current
 checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary

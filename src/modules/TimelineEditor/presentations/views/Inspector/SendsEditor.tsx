@@ -14,6 +14,7 @@ import {
     commitSendLevel,
     compileSendPreFaderAction,
     listSendDestinations,
+    nextDefaultTrackName,
 } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { setSend as previewSend } from '#/modules/Routing/useCases';
@@ -150,9 +151,33 @@ const SendCard = ({ track, bus, send }: SendCardProps): ReactElement => {
     );
 };
 
+function getEmptySendState(trackId: string, tracks: readonly Track[]): { title: string; description: string } {
+    const hasBusTrack = tracks.some((candidate) => candidate.kind === 'bus');
+    if (!hasBusTrack) {
+        return {
+            title: 'No bus tracks yet',
+            description: 'Create a bus to start sharing signal between tracks.',
+        };
+    }
+
+    const hasOtherBusTrack = tracks.some((candidate) => candidate.kind === 'bus' && candidate.id !== trackId);
+    if (!hasOtherBusTrack) {
+        return {
+            title: 'No other bus tracks',
+            description: 'Create another bus to send signal from this bus.',
+        };
+    }
+
+    return {
+        title: 'No available send destinations',
+        description: 'Existing buses would create a routing loop. Create a new bus to add a send.',
+    };
+}
+
 export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
     const { tracks: allTracks } = useTracks();
     const buses = listSendDestinations(track.id, allTracks);
+    const emptyState = getEmptySendState(track.id, allTracks);
 
     return (
         <div>
@@ -172,8 +197,8 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                 <div className="mx-1">
                     <DawEmptyState
                         compact
-                        title="No bus tracks yet"
-                        description="Create a bus to start sharing signal between tracks."
+                        title={emptyState.title}
+                        description={emptyState.description}
                         action={
                             <Button
                                 variant="default"
@@ -185,7 +210,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                                     // empty-timeline menu's Add Bus Track takes.
                                     void executeUserAppAction({
                                         type: 'createBus',
-                                        payload: { name: `Bus ${buses.length + 1}` },
+                                        payload: { name: nextDefaultTrackName('bus', allTracks) },
                                     });
                                 }}
                             >

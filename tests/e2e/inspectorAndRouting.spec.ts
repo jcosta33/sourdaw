@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -83,7 +83,7 @@ test.describe('Inspector — Signal Flow section', () => {
             .getByRole('grid', { name: /Track list/i })
             .getByRole('row')
             .first()
-            .click();
+            .click({ position: { x: 8, y: 8 } });
     });
 
     test('Signal Flow button toggles aria-expanded and reveals the routing graph', async ({ page }) => {
@@ -246,6 +246,7 @@ test.describe('Track header — Input monitoring cycle', () => {
 
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: Auto');
 
+        await hover_track_row(monitor);
         await monitor.click();
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: On');
 
@@ -288,8 +289,8 @@ test.describe('Routing matrix — route toggle', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Chord track (Pop Song template) — clear empties the chord list and hides
-// the clear button (gated on events.length > 0).
+// Chord track (Pop Song template) — clear empties the chord list and is then
+// unavailable (gated on events.length > 0).
 // ---------------------------------------------------------------------------
 
 test.describe('Chord track — add and clear', () => {
@@ -302,7 +303,7 @@ test.describe('Chord track — add and clear', () => {
         await page.getByRole('group', { name: 'Playback controls' }).waitFor({ state: 'visible', timeout: 10000 });
     });
 
-    test('Clear all chords removes every chord block and hides itself', async ({ page }) => {
+    test('Clear all chords removes every chord block and is then disabled', async ({ page }) => {
         const chord_track = page.getByRole('region', { name: 'Chord track' });
         await expect(chord_track).toBeVisible();
 
@@ -311,11 +312,16 @@ test.describe('Chord track — add and clear', () => {
         const initial = await chord_blocks.count();
         expect(initial).toBeGreaterThan(0);
 
-        const clear = chord_track.getByRole('button', { name: 'Clear all chords' });
+        const options = page.getByRole('button', { name: 'Chord track options' });
+        const clear = page.getByRole('menuitem', { name: 'Clear all chords' });
+        await chord_track.hover();
+        await options.click();
         await clear.click();
 
-        // All chord blocks gone, and the Clear button hides itself (gated on events>0).
+        // All chord blocks gone, and clearing is no longer offered (gated on events>0).
         await expect(chord_blocks).toHaveCount(0);
-        await expect(clear).toHaveCount(0);
+        await chord_track.hover();
+        await options.click();
+        await expect(clear).toBeDisabled();
     });
 });
