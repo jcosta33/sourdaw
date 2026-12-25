@@ -1,5 +1,3 @@
-import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
-
 import {
     type PerceptualConstraintReading,
     type PerceptualConstraintScope,
@@ -10,19 +8,14 @@ import { unionPerceptualConstraintReadings } from '../../transformers/unionPerce
 import { maskTrackReferences } from '../maskTrackReferences';
 
 import {
-    AS,
     CLAUSE_END,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     FROM,
-    holdingKeep,
-    IN_CLAUSE_CHARACTER,
     JOINED_CLAUSE_END,
-    KEEP,
     KEEP_VERBS,
     LEAVE_VERB,
     LEFT_STATE,
-    LINKING_VERB,
     LIST_JOIN,
     LOW_END,
     MASK_GLYPH,
@@ -31,43 +24,41 @@ import {
     NO,
     NOT_PERMITTED,
     OBJECT_LIST,
-    OBJECT_MEMBER,
-    OBJECT_MEMBERS,
     OBJECT_PREPOSITION,
     ROLE_WORD,
     ROLE_WORDS,
     SAME_CLAUSE_CHARACTER,
     STOP_VERB,
-    TERM_JOIN,
     THE,
     TO,
-    WORD_CHARACTER,
 } from './constraintClauseWords';
 import {
     CHANGE_NOUN,
-    DIRECTION,
     directionConstraintIds,
     DYNAMIC_TERM,
     FAMILY_IDS,
     LOW_END_HOLDING_VERB,
     type MeasuredConstraintId,
     QUALITY_OF,
-    WORD_END,
 } from './constraintDirections';
 import { matchesOf } from './matchesOf';
 import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { normalizeObjectText } from './normalizeObjectText';
-import { normalizePhrase } from './normalizePhrase';
 import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
+import {
+    CONTINUATION_OBJECT_CHARACTER,
+    PREVENTING_VERB,
+    type QualityPattern,
+    readQualityPattern,
+} from './readQualityPattern';
 import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
 import { readUnmeasuredTerms } from './readUnmeasuredTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
 import { trimToValidDirectionEnd } from './trimToValidDirectionEnd';
-import { HYPHEN_OR_SPACE, words } from './words';
 
 type ClauseMatch = { clause: string; object: string | null; start: number; end: number };
 
@@ -82,12 +73,6 @@ const LOW_END_PRESERVATION = new RegExp(
     String.raw`${NOT_PERMITTED}\b(?:${LEAVE_VERB}|${KEEP_VERBS})\s+${THE}\s+${LOW_END}${OBJECT_TAIL}\s+${LEFT_STATE}${CLAUSE_END}`,
     'dgiu'
 );
-/**
- * At most four words, so a quality later in the request never reads as this clause's object, and never
- * "from", after which a keep names the move it prevents ("keep the mix from getting wider").
- */
-const QUALITY_OBJECT_WORD = String.raw`(?!${FROM}\b)${WORD_CHARACTER}+`;
-const QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|(?:${QUALITY_OBJECT_WORD}\s+){0,3}?${QUALITY_OBJECT_WORD})`;
 const SCOPE_NAMED = new RegExp(String.raw`${MASK_GLYPH}|\b${ROLE_WORD}\b`, 'iu');
 /**
  * The qualities whose preservation a measured hold verifies. Keys are the catalog's descriptor ids and
@@ -100,18 +85,8 @@ const DESCRIPTOR_HOLDS: ReadonlyMap<string, MeasuredConstraintId> = new Map([
     ['bright', FAMILY_IDS.brightness.held],
     [DYNAMIC_TERM, FAMILY_IDS.dynamics.held],
 ]);
-/** A kept term may stand behind a linking verb or "as": "keep the vocal sounding bright", "as dynamic". */
-const TERM_LEAD = String.raw`(?:(?:${LINKING_VERB}|${AS})\s+)?`;
-/** A keep, stop or prevent, which names after "from" the move it prevents: "keep the mix from …". */
-const PREVENTING_VERB = String.raw`${NOT_PERMITTED}\b(?:${KEEP}|${STOP_VERB})`;
 /** Every kept quality and kept move opens on a keep, preserve, stop or prevent verb, so a request with none holds no keep. */
 const KEEP_OR_STOP_WORD = new RegExp(String.raw`${KEEP_VERBS}|${STOP_VERB}`, 'iu');
-/**
- * What a keep, stop or prevent names before "from" when the quality it prevents is no measured one: an
- * object list, or any other words of its own clause ("them", "every track", "all of it"). Such a quality
- * is quoted unsupported and never measured, so its object is never resolved.
- */
-const PREVENTED_QUALITY_OBJECT = String.raw`(?<object>${OBJECT_MEMBERS}|${IN_CLAUSE_CHARACTER}+?)`;
 
 function readClauses(pattern: RegExp, masked: string, prompt: string): ClauseMatch[] {
     return matchesOf(pattern, masked).map((match) => {
@@ -262,65 +237,6 @@ function readLowEndConstraints(reader: RequestReader): ConsumedSpan[] {
     return clauses;
 }
 
-type QualityPattern = {
-    /** The pattern of the terms a kept quality holds, which the net reads its keeps with too. */
-    terms: string;
-    pattern: RegExp;
-    prevented: RegExp;
-    continuation: RegExp;
-    termPattern: RegExp;
-    descriptorOf: (term: string) => string | undefined;
-};
-
-/**
- * A kept quality: a catalog term, or "dynamic", which no recipe produces but a crest factor measures.
- * Further terms joined by "and", "but" or commas share the object ("keep the vocal intimate and
- * dynamic"), and are read only when the clause ends after them, so "and warm up the drums" is not one.
- * A later object with its own term continues the keep ("keep the vocal warm and the drums bright"),
- * while one with a direction asks for a move and continues nothing ("and the mix wider").
- */
-function buildQualityPattern(): QualityPattern {
-    const catalog = getMixRecipeCatalog();
-    const entries = [
-        ...catalog.descriptors.flatMap((descriptor) =>
-            catalog.descriptorTerms[descriptor].map((term) => ({ term, descriptor }))
-        ),
-        { term: DYNAMIC_TERM, descriptor: DYNAMIC_TERM },
-    ];
-    const terms = words(
-        entries.map((entry) => entry.term),
-        HYPHEN_OR_SPACE
-    );
-    const term = String.raw`${terms}${WORD_END}`;
-    const more = String.raw`(?<more>(?:${TERM_JOIN}(?:${AS}\s+)?${term})+${JOINED_CLAUSE_END})?`;
-    const pattern = new RegExp(
-        String.raw`\b${holdingKeep(terms)}\s+${QUALITY_OBJECT}\s+${TERM_LEAD}(?<term>${term})${more}`,
-        'dgiu'
-    );
-    // The words of the move stand between "from" and the quality: "from getting muddy", "from losing the punch".
-    const prevented = new RegExp(
-        String.raw`${PREVENTING_VERB}\s+(?=\S)${PREVENTED_QUALITY_OBJECT}\s+${FROM}(?:\s+${QUALITY_OBJECT_WORD}){1,2}?\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}`,
-        'dgiu'
-    );
-    const continuation = new RegExp(
-        String.raw`${TERM_JOIN}(?<object>${OBJECT_MEMBER})\s+${TERM_LEAD}(?!${DIRECTION})(?<term>${term})${more}${CLAUSE_END}`,
-        'dyiu'
-    );
-    const descriptorOf = (candidate: string): string | undefined => {
-        const normalized = normalizePhrase(candidate.replaceAll('-', ' '));
-        return entries.find((entry) => entry.term.replaceAll('-', ' ') === normalized)?.descriptor;
-    };
-    return { terms, pattern, prevented, continuation, termPattern: new RegExp(term, 'giu'), descriptorOf };
-}
-
-let qualityPattern: QualityPattern | undefined;
-
-/** The kept-quality patterns, built from the catalog's terms the first time a request needs them. */
-function readQualityPattern(): QualityPattern {
-    qualityPattern ??= buildQualityPattern();
-    return qualityPattern;
-}
-
 function pushUnmeasuredQuality(reader: RequestReader, clause: ReadClause, term: string) {
     pushUnsupported(reader, clause, `No measurement the application takes shows that “${term}” holds.`);
 }
@@ -394,8 +310,6 @@ const KEPT_MOVE_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
 );
-const CONTINUATION_OBJECT_CHARACTER = String.raw`(?:(?!\b(?:${KEEP_VERBS}|${STOP_VERB}|${NEGATION})${WORD_END})${IN_CLAUSE_CHARACTER})`;
-/** A later move whose object is not in the object list, so it can be recorded unsupported rather than dropped. */
 const KEPT_MOVE_UNREADABLE_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}(?<object>${CONTINUATION_OBJECT_CHARACTER}+?)\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
@@ -444,11 +358,14 @@ function readMovePart(match: RegExpExecArray, unread: string, prompt: string, be
 type ReadKeepPart = { part: KeepPart; end: number };
 
 /** The text a keep chain is read from: the unread masked text, the prompt, and the quality continuation. */
-type KeepText = { unread: string; prompt: string } & Pick<QualityPattern, 'continuation' | 'termPattern'>;
+type KeepText = { unread: string; prompt: string } & Pick<
+    QualityPattern,
+    'continuation' | 'preventedContinuation' | 'termPattern'
+>;
 
-/** The part a continuation adds after `last` under the same keep: a kept quality, or a kept move. */
+/** The part a continuation adds after `last` under the same keep: a kept quality, a prevented quality, or a kept move. */
 function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | null {
-    const { unread, prompt, continuation, termPattern } = text;
+    const { unread, prompt, continuation, preventedContinuation, termPattern } = text;
     continuation.lastIndex = last.end;
     const quality = continuation.exec(unread);
     if (quality !== null) {
@@ -464,6 +381,12 @@ function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | nu
     const unreadableMove = KEPT_MOVE_UNREADABLE_CONTINUATION.exec(unread);
     if (unreadableMove !== null) {
         return readMovePart(unreadableMove, unread, prompt, last.part);
+    }
+    preventedContinuation.lastIndex = last.end;
+    const prevented = preventedContinuation.exec(unread);
+    if (prevented !== null) {
+        const part: KeepPart = { kind: 'prevented-quality', part: readQualityPart(prevented, prompt, termPattern) };
+        return { part, end: prevented.index + prevented[0].length };
     }
     return null;
 }
@@ -586,11 +509,11 @@ function isStandaloneUnmeasuredMove(opening: KeepPart, partCount: number): boole
  */
 function readKeepConstraints(unread: string, reader: RequestReader, quality: QualityPattern): ConsumedSpan[] {
     const { prompt } = reader;
-    const { pattern, prevented, continuation, termPattern, descriptorOf } = quality;
+    const { pattern, prevented, continuation, preventedContinuation, termPattern, descriptorOf } = quality;
     if (!KEEP_OR_STOP_WORD.test(unread)) {
         return [];
     }
-    const text: KeepText = { unread, prompt, continuation, termPattern };
+    const text: KeepText = { unread, prompt, continuation, preventedContinuation, termPattern };
     const spans: ConsumedSpan[] = [];
     for (const opening of readKeepOpenings(text, { pattern, prevented })) {
         const start = opening.part.part.start;
