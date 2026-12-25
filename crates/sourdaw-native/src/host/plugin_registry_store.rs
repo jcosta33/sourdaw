@@ -2761,30 +2761,104 @@ mod tests {
         assert!(next_launch.last_known_entry("cccc3333").is_some());
     }
 
-    /// A partial scan of one root leaves the rows under the roots it did not
-    /// scan, though a complete scan of a different root was applied earlier.
+    /// A completed scan of one root keeps (and still adopts) rows under a
+    /// sibling root whose path shares the scanned root's string prefix.
+    #[test]
+    fn a_completed_scan_of_one_root_still_adopts_a_sibling_root_sharing_its_prefix() {
+        let test_root = TestRegistryRoot::create("registry-adopt-sibling-prefix");
+        let scanned_root = test_root.root.join("plugins");
+        let sibling_root = test_root.root.join("plugins-other");
+        fs::create_dir_all(&sibling_root).expect("sibling plugin root should be created");
+        let gone_path = scanned_root.join("Gone.clap");
+        let sibling_path = sibling_root.join("Sibling.clap");
+        fs::write(&gone_path, b"clap-bytes-gone").expect("gone plugin file should be written");
+        fs::write(&sibling_path, b"clap-bytes-sibling")
+            .expect("sibling plugin file should be written");
+        let policy =
+            PluginScanPolicy::with_allowed_roots(vec![scanned_root.clone(), sibling_root.clone()]);
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &policy);
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&gone_path, "gone1111"));
+        other_process.persist(&one_row(&sibling_path, "sibl2222"));
+
+        session.apply_completed_scan_removals(CompletedScanScope::new(
+            true,
+            vec![scanned_root],
+            Vec::new(),
+        ));
+        session.adopt_entry_written_elsewhere(&session_registry, &policy, "gone1111");
+        session.adopt_entry_written_elsewhere(&session_registry, &policy, "sibl2222");
+
+        assert!(session.last_known_entry("gone1111").is_none());
+        assert!(!session_registry
+            .lock()
+            .expect("registry lock")
+            .contains_key("gone1111"));
+        assert!(
+            session.last_known_entry("sibl2222").is_some(),
+            "a sibling root sharing the scanned root's string prefix must still be adopted"
+        );
+        assert!(session_registry
+            .lock()
+            .expect("registry lock")
+            .contains_key("sibl2222"));
+
+        session.persist(&[]);
+        let next_launch = test_root.store();
+        next_launch.hydrate_into(&Mutex::new(HashMap::new()), &policy);
+        assert!(next_launch.last_known_entry("gone1111").is_none());
+        assert!(next_launch.last_known_entry("sibl2222").is_some());
+    }
+
+    /// A partial scan after a complete scan of a different root removes only
+    /// what each scan owns, leaving an uncovered row intact in memory and on
+    /// disk.
     #[test]
     fn a_partial_scan_after_a_complete_one_removes_only_what_each_owns() {
         let test_root = TestRegistryRoot::create("registry-partial-after-complete");
         let first_root = test_root.root.join("plugins");
+        let complete_root = first_root.join("elsewhere");
+        fs::create_dir_all(&complete_root).expect("complete scan root should be created");
+        let complete_gone_path = complete_root.join("CompleteGone.clap");
+        fs::write(&complete_gone_path, b"clap-bytes-complete")
+            .expect("complete-gone plugin file should be written");
+        let partial_gone_path =
+            test_root.write_plugin_file("PartialGone.clap", b"clap-bytes-partial");
         let kept_path = test_root.write_plugin_file("Kept.clap", b"clap-bytes-kept");
         let other_process = test_root.store();
-        other_process.persist(&one_row(&kept_path, "aaaa1111"));
+        other_process.persist(&one_row(&complete_gone_path, "comp1111"));
+        other_process.persist(&one_row(&partial_gone_path, "part2222"));
+        other_process.persist(&one_row(&kept_path, "kept3333"));
         let session = test_root.store();
         session.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
 
         session.apply_completed_scan_removals(CompletedScanScope::new(
             true,
-            vec![first_root.join("elsewhere")],
+            vec![complete_root],
             Vec::new(),
         ));
-        session.apply_completed_scan_removals(removing_nothing());
-        session.persist(&[]);
+        session.apply_completed_scan_removals(CompletedScanScope::new(
+            false,
+            Vec::new(),
+            vec![partial_gone_path.clone()],
+        ));
 
+        assert!(session.last_known_entry("comp1111").is_none());
+        assert!(session.last_known_entry("part2222").is_none());
+        assert!(
+            session.last_known_entry("kept3333").is_some(),
+            "neither scan covered this plugin's path"
+        );
+
+        session.persist(&[]);
         let next_launch = test_root.store();
         next_launch.hydrate_into(&Mutex::new(HashMap::new()), &test_root.scan_policy());
+        assert!(next_launch.last_known_entry("comp1111").is_none());
+        assert!(next_launch.last_known_entry("part2222").is_none());
         assert!(
-            next_launch.last_known_entry("aaaa1111").is_some(),
+            next_launch.last_known_entry("kept3333").is_some(),
             "neither scan covered this plugin's path"
         );
     }
