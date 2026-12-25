@@ -70,7 +70,10 @@ const editGuard = {
     },
 };
 
-const muteTrackAction: AppAction = { type: 'muteTrack', payload: { trackId: 'track-drums', muted: true } };
+const muteTrackAction: AppAction = {
+    type: 'muteTrack',
+    payload: { trackId: 'track-drums', muted: true, expectedMuted: false },
+};
 const setTempoAction: AppAction = { type: 'setTempo', payload: { bpm: 100 } };
 const addChordAction: AppAction = {
     type: 'addChordEvent',
