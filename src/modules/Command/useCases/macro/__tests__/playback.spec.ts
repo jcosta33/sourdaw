@@ -14,8 +14,8 @@ import {
 import { type Macro } from '../../../models/Macro';
 import { clearHandlerRegistry, registerHandlerMap } from '../../../stores/handlerRegistry';
 import { macroStore } from '../../../stores/macroStore';
+import { formatMacroStepRefusal } from '../formatMacroStepRefusal';
 import { playMacro } from '../playback';
-import { formatMacroStepRefusal } from '../rollbackMacroPlayback';
 
 registerKernelPorts();
 

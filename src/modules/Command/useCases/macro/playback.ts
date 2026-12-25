@@ -20,9 +20,11 @@ import { generateGroupId } from '../generateGroupId';
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
+import { captureMacroUndoSnapshot } from './captureMacroUndoSnapshot';
+import { formatMacroStepRefusal } from './formatMacroStepRefusal';
 import { lowerSourceMacroAction } from './lowerSourceMacroAction';
 import { macroCoreReads } from './macroCoreReads';
-import { captureMacroUndoSnapshot, formatMacroStepRefusal, rollbackMacroAppliedSteps } from './rollbackMacroPlayback';
+import { rollbackMacroAppliedSteps } from './rollbackMacroAppliedSteps';
 import { replayTempoMapMacroAction } from './tempoMapMacroReplay';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
