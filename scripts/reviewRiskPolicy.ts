@@ -219,6 +219,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/sharedGitConfig.ts',
     'scripts/resourceGuard.ts',
     'scripts/resourceGuardAdmissionRoot.ts',
+    'scripts/resourceGuardBudgets.ts',
     'scripts/resourceGuardCgroup.ts',
     'scripts/resourceGuardDarwinFileProof.ts',
     'scripts/resourceGuardDisk.ts',

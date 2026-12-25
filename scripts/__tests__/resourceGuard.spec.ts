@@ -52,6 +52,7 @@ import {
     reservationIsLive,
     reservationProcessTree,
     resolveDefaultMaxRssBytes,
+    resolveVitestBudgetBytes,
     writeGuardFailureReceipt,
     RESOURCE_ROOT_ENV,
     RESOURCE_SESSION_ENV,
@@ -3964,6 +3965,196 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
             profile: 'focused' as const,
             command: 'pnpm',
             args: ['test:run', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        { profile: 'focused' as const, command: 'pnpm', args: ['install'], expected: 2304 * 1024 ** 2 },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['install', '--offline', '--frozen-lockfile'],
+            expected: 2304 * 1024 ** 2,
+        },
+        { profile: 'focused' as const, command: 'pnpm', args: ['add', 'foo'], expected: 3072 * 1024 ** 2 },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:command-schema'],
+            expected: 2048 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['exec', '--', 'eslint', 'scripts/resourceGuard.ts'],
+            expected: 4608 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['exec', 'prettier', '--check', 'scripts/resourceGuard.ts'],
+            expected: 4096 * 1024 ** 2,
+        },
+        { profile: 'focused' as const, command: 'pnpm', args: ['exec'], expected: 4096 * 1024 ** 2 },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['exec', 'vitest', 'run', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['exec', 'vitest', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['exec', 'vitest', '--', 'run', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['exec', 'vitest', 'bench', 'src/x.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['exec', 'vitest', 'run'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/x.spec.ts', '-t', 'name'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--reporter=line', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src\\x.spec.tsx'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--bail', '1', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--coverage=false', 'src/x.spec.ts'],
+            expected: 3072 * 1024 ** 2,
+        },
+        { profile: 'focused' as const, command: 'pnpm', args: ['test:run'], expected: 7680 * 1024 ** 2 },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'a.spec.ts', 'b.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/modules/AiRuntime'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/**/*.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--coverage', 'src/x.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--coverage=true', 'src/x.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--related', 'src/x.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--changed', 'src/x.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '--unknown-flag', 'src/x.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', '-x', 'src/x.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/x.spec.ts', '-t'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/agentSystemAcceptance.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/AGENTSystemAcceptance.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/agentCampaignHarness.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/mixRecipeRenderLaw.spec.ts'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/exportStreamingMemory.spec.tsx'],
+            expected: 7680 * 1024 ** 2,
+        },
+        {
+            profile: 'focused' as const,
+            command: 'pnpm',
+            args: ['test:run', 'src/oxlintPluginMigration.spec.ts'],
             expected: 7680 * 1024 ** 2,
         },
         { profile: 'extended' as const, command: 'node', args: ['typecheck:test'], expected: 4 * 1024 ** 3 },
@@ -4152,6 +4343,44 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
+    });
+
+    it('wires measured low and focused Vitest budgets through runGuardedCommand', async () => {
+        const root = fixtureRoot('low-and-vitest-budget');
+        try {
+            writeFileSync(join(root, 'pnpm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+            const shimEnv = { ...process.env, PATH: `${root}${delimiter}${process.env.PATH ?? ''}` };
+
+            const installResult = await runIsolatedGuardedCommand({
+                command: 'pnpm',
+                args: ['install', '--offline', '--frozen-lockfile'],
+                profile: 'focused',
+                cwd: root,
+                env: shimEnv,
+                availableMemoryBytes: abundantMemoryBytes,
+            });
+            expect(installResult.code).toBe(0);
+            expect(installResult.maxRssBytes).toBe(2304 * 1024 ** 2);
+
+            const focusedSpecResult = await runIsolatedGuardedCommand({
+                command: 'pnpm',
+                args: ['test:run', 'src/x.spec.ts'],
+                profile: 'focused',
+                cwd: root,
+                env: shimEnv,
+                availableMemoryBytes: abundantMemoryBytes,
+            });
+            expect(focusedSpecResult.code).toBe(0);
+            expect(focusedSpecResult.maxRssBytes).toBe(3072 * 1024 ** 2);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('resolves Vitest budget directly with and without subcommand handling', () => {
+        expect(resolveVitestBudgetBytes(['src/x.spec.ts'])).toBe(3072 * 1024 ** 2);
+        expect(resolveVitestBudgetBytes(['run', 'src/x.spec.ts'], { allowSubcommand: true })).toBe(3072 * 1024 ** 2);
+        expect(resolveVitestBudgetBytes(['watch', 'src/x.spec.ts'], { allowSubcommand: true })).toBe(7680 * 1024 ** 2);
     });
 
     it('reserves the resolved exec budget during memory admission', async () => {
@@ -4635,6 +4864,123 @@ describe('guard failure stop enforcement', { timeout: GUARDED_CASE_TIMEOUT_MS },
             expect(code).toBe(1);
             expect(readGuardFailureReceipt(repoRoot, laneName)).toBeUndefined();
             expect(errors.join('\n')).not.toContain('lane is stopped');
+        } finally {
+            rmSync(repoRoot, { recursive: true, force: true });
+        }
+    });
+
+    it('marks pre-spawn memory pressure as refusedBeforeStart, releases its reservation, and skips lane receipt', async () => {
+        const repoRoot = fixtureRoot('pre-spawn-memory-pressure');
+        const admissionRoot = join(repoRoot, 'admission');
+        const storageRoot = join(repoRoot, 'storage');
+        const laneName = 'agent-104-mem-pressure';
+        const lane: DetectedLane = {
+            primaryRoot: repoRoot,
+            laneName,
+            branch: 'agent/104/mem-pressure',
+            headSha: '6666666666666666666666666666666666666666',
+            worktreePath: join(repoRoot, '.agents', 'worktrees', laneName),
+        };
+        mkdirSync(admissionRoot, { recursive: true });
+        mkdirSync(storageRoot, { recursive: true });
+        mkdirSync(lane.worktreePath, { recursive: true });
+
+        try {
+            let directSamples = 0;
+            const directResult = await runGuardedCommand({
+                command: process.execPath,
+                args: ['-e', 'process.exit(0)'],
+                profile: 'focused',
+                maxRssBytes: 3072 * 1024 ** 2,
+                memoryReserveBytes: 2048 * 1024 ** 2,
+                admissionRoot,
+                storageRoot,
+                memorySampler: () => (directSamples++ === 2 ? 4096 * 1024 ** 2 : abundantMemoryBytes),
+            });
+            expect(directResult.reason).toBe('pressure');
+            expect(directResult.refusedBeforeStart).toBe(true);
+            expect(readdirSync(join(admissionRoot, 'sourdaw-validation.reservations'))).toEqual([]);
+
+            let cliSamples = 0;
+            const errors: string[] = [];
+            const code = await runGuardCli(['--', 'pnpm', 'test:run', 'test.spec.ts'], {
+                cwd: lane.worktreePath,
+                detectLane: () => lane,
+                assertModulesPreflight: () => undefined,
+                runCommand: (commandInput) =>
+                    runGuardedCommand({
+                        ...commandInput,
+                        admissionRoot,
+                        storageRoot,
+                        memoryReserveBytes: 2048 * 1024 ** 2,
+                        memorySampler: () => (cliSamples++ === 2 ? 4096 * 1024 ** 2 : abundantMemoryBytes),
+                    }),
+                log: () => undefined,
+                error: (msg) => errors.push(msg),
+            });
+            expect(code).toBe(1);
+            expect(readdirSync(join(admissionRoot, 'sourdaw-validation.reservations'))).toEqual([]);
+            expect(readGuardFailureReceipt(repoRoot, laneName)).toBeUndefined();
+            expect(errors.join('\n')).not.toContain('lane is stopped');
+        } finally {
+            rmSync(repoRoot, { recursive: true, force: true });
+        }
+    });
+
+    it('omits refusedBeforeStart and writes a lane receipt when pre-spawn memory sampling returns undefined', async () => {
+        const repoRoot = fixtureRoot('pre-spawn-memory-undefined');
+        const admissionRoot = join(repoRoot, 'admission');
+        const storageRoot = join(repoRoot, 'storage');
+        const laneName = 'agent-105-mem-undefined';
+        const lane: DetectedLane = {
+            primaryRoot: repoRoot,
+            laneName,
+            branch: 'agent/105/mem-undefined',
+            headSha: '7777777777777777777777777777777777777777',
+            worktreePath: join(repoRoot, '.agents', 'worktrees', laneName),
+        };
+        mkdirSync(admissionRoot, { recursive: true });
+        mkdirSync(storageRoot, { recursive: true });
+        mkdirSync(lane.worktreePath, { recursive: true });
+
+        try {
+            let directSamples = 0;
+            const directResult = await runGuardedCommand({
+                command: process.execPath,
+                args: ['-e', 'process.exit(0)'],
+                profile: 'focused',
+                maxRssBytes: 3072 * 1024 ** 2,
+                memoryReserveBytes: 2048 * 1024 ** 2,
+                admissionRoot,
+                storageRoot,
+                memorySampler: () => (directSamples++ === 2 ? undefined : abundantMemoryBytes),
+            });
+            expect(directResult.reason).toBe('pressure');
+            expect(directResult.refusedBeforeStart).toBeUndefined();
+            expect(readdirSync(join(admissionRoot, 'sourdaw-validation.reservations'))).toEqual([]);
+
+            let cliSamples = 0;
+            const errors: string[] = [];
+            const code = await runGuardCli(['--', 'pnpm', 'test:run', 'test.spec.ts'], {
+                cwd: lane.worktreePath,
+                detectLane: () => lane,
+                assertModulesPreflight: () => undefined,
+                runCommand: (commandInput) =>
+                    runGuardedCommand({
+                        ...commandInput,
+                        admissionRoot,
+                        storageRoot,
+                        memoryReserveBytes: 2048 * 1024 ** 2,
+                        memorySampler: () => (cliSamples++ === 2 ? undefined : abundantMemoryBytes),
+                    }),
+                log: () => undefined,
+                error: (msg) => errors.push(msg),
+            });
+            expect(code).toBe(1);
+            expect(readdirSync(join(admissionRoot, 'sourdaw-validation.reservations'))).toEqual([]);
+            const receipt = readGuardFailureReceipt(repoRoot, laneName);
+            expect(receipt?.reason).toBe('pressure');
+            expect(errors.join('\n')).toContain('lane is stopped');
         } finally {
             rmSync(repoRoot, { recursive: true, force: true });
         }
@@ -8003,7 +8349,7 @@ describe('guard before node_modules exists', { timeout: GUARDED_CASE_TIMEOUT_MS 
                 command: 'pnpm',
                 args: ['install', '--offline', '--frozen-lockfile'],
             })
-        ).toBe(4 * 1024 ** 3);
+        ).toBe(2304 * 1024 ** 2);
     });
 
     it('runs guard CLI and --recover via real Node without node_modules existing in temp fixture', () => {
