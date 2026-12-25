@@ -36,10 +36,10 @@ export function keepBatchWritesOverLinkedValues(write: Write, state: Materializa
     const linkedValues: NonNullable<Write['payload']['linkedValues']> = Object.fromEntries(
         derived.map(([linkedId, linkedValue]) => {
             const before = held[linkedId] ?? null;
-            const next =
-                rests || written?.has(linkedId)
-                    ? before
-                    : clampDeviceParameterValue({ deviceType: device.type, paramId: linkedId, value: linkedValue });
+            let next = before;
+            if (!rests && !written?.has(linkedId)) {
+                next = clampDeviceParameterValue({ deviceType: device.type, paramId: linkedId, value: linkedValue });
+            }
             if (next !== null) {
                 after[linkedId] = next;
             }

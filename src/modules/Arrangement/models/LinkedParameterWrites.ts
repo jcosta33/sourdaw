@@ -154,6 +154,13 @@ export function isLinkedParameterReplayFor(deviceType: string, paramId: string, 
     return Object.entries(replay).every(([linkedId, entry]) => linkedIds.has(linkedId) && isReplayEntry(entry));
 }
 
+/** Values set along belong to one device type, so a write that says them pins it. */
+export function pinsTypeOfLinkedValues(
+    payload: Readonly<{ expectedDeviceType?: string; linkedValues?: unknown }>
+): boolean {
+    return payload.linkedValues === undefined || payload.expectedDeviceType !== undefined;
+}
+
 /** A prior sibling of a replayed group, projected as its replay will write it. */
 export function asRecordedReplay(action: AppAction, replaysRecordedHistory: boolean | undefined): AppAction {
     if (!replaysRecordedHistory || action.type !== 'setDeviceParameter' || action.payload.linkedValues !== undefined) {

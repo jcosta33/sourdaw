@@ -652,6 +652,17 @@ describe('validateSessionEntry with values set along', () => {
         expect(validate({ action: carrying, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(false);
     });
 
+    it('refuses a forward write that says the values its inverse restores', () => {
+        const carrying = action({
+            paramId: 'amount',
+            value: 90,
+            expectedDeviceType: 'gluten',
+            linkedValues: restore,
+        });
+
+        expect(validate({ action: carrying, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(false);
+    });
+
     it.each(['5', '[]', '"threshold"', 'null'])('refuses linked values that are %s on any leg', (json) => {
         const malformed: SetParamPayload['linkedValues'] = JSON.parse(json);
         const carrying = action({ paramId: 'amount', value: 90, linkedValues: malformed });

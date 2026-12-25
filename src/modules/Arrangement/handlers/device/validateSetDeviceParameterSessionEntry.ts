@@ -2,7 +2,7 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import { linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
-import { isLinkedParameterReplayFor } from '../../models/LinkedParameterWrites';
+import { isLinkedParameterReplayFor, pinsTypeOfLinkedValues } from '../../models/LinkedParameterWrites';
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 
 type SetDeviceParameterAction = Extract<AppAction, { type: 'setDeviceParameter' }>;
@@ -319,15 +319,9 @@ function extractValidRedoPayload(
     return { valid: true, payload };
 }
 
-/**
- * A forward write carries no removal. One that says what it sets along also pins
- * the device type those values belong to.
- */
+/** A forward write carries no removal, and pins the type of what it says it sets along. */
 function isForwardPayload(payload: SetDeviceParameterPayload): boolean {
-    if (payload.linkedValues !== undefined && payload.expectedDeviceType === undefined) {
-        return false;
-    }
-    return payload.deleteParameter === undefined && isSelfConsistentPayload(payload);
+    return pinsTypeOfLinkedValues(payload) && payload.deleteParameter === undefined && isSelfConsistentPayload(payload);
 }
 
 /**

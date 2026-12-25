@@ -549,6 +549,7 @@ describe('Gluten Amount survives save and reopen', () => {
                     deviceId: DEVICE_ID,
                     paramId: 'amount',
                     value: 90,
+                    expectedDeviceType: 'gluten',
                     linkedValues: { [id]: { value: -12, expectedValue: stored } },
                 },
             },
@@ -562,6 +563,31 @@ describe('Gluten Amount survives save and reopen', () => {
         expect(outcome).toContain(admitted ? 'executed' : 'AppActionConflictError');
         expect(savedParameters().amount).toBe(admitted ? 90 : 50);
         expect(savedParameters()[id]).toBe(admitted ? -12 : stored);
+    });
+
+    it('refuses a command envelope that says values set along without the device type', async () => {
+        placeGluten();
+        const before = savedParameters();
+        const envelope = migrateLegacyAppActionToVersionedCommandEnvelope({
+            action: {
+                type: 'setDeviceParameter',
+                payload: {
+                    deviceId: DEVICE_ID,
+                    paramId: 'amount',
+                    value: 90,
+                    linkedValues: { threshold: { value: -12, expectedValue: before.threshold! } },
+                },
+            },
+        });
+
+        const outcome = await executeVersionedCommandEnvelope(serializeVersionedCommandEnvelope(envelope)).then(
+            () => 'executed',
+            (error: unknown) => (error instanceof Error ? error.name : 'unknown')
+        );
+
+        expect(outcome).toBe('AppActionConflictError');
+        expect(savedParameters()).toEqual(before);
+        expect(captureUndoHistory().past).toEqual([]);
     });
 
     it.each([
@@ -682,7 +708,13 @@ describe('Gluten Amount survives save and reopen', () => {
 
         const outcome = await executeAppAction({
             type: 'setDeviceParameter',
-            payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90, linkedValues: JSON.parse(json) },
+            payload: {
+                deviceId: DEVICE_ID,
+                paramId: 'amount',
+                value: 90,
+                expectedDeviceType: 'gluten',
+                linkedValues: JSON.parse(json),
+            },
         }).then(
             () => 'executed',
             (error: unknown) => (error instanceof Error ? error.name : 'unknown')

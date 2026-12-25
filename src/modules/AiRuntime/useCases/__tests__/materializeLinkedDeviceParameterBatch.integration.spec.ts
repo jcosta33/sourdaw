@@ -247,6 +247,16 @@ describe('an agent batch that sets Amount and what Amount sets along', () => {
         expect(values()).toEqual({ amount: 50, threshold: -10, ratio: 4 });
     });
 
+    it('is refused whole in the reverse order when another writer moved Threshold first', async () => {
+        seed(PLACED);
+        const actions = materialized([THRESHOLD, AMOUNT]);
+        await writeElsewhere('threshold', -10);
+
+        await run(actions);
+
+        expect(values()).toEqual({ amount: 50, threshold: -10, ratio: 4 });
+    });
+
     it('leaves a Ratio another writer moved, which it did not name', async () => {
         seed(PLACED);
         const actions = materialized([AMOUNT, THRESHOLD]);

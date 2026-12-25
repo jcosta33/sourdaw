@@ -12,6 +12,7 @@ import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '../../
 import {
     isLinkedParameterReplayFor,
     type LinkedParameterReplay,
+    pinsTypeOfLinkedValues,
     planLinkedParameterWrites,
 } from '../../models/LinkedParameterWrites';
 import { type Device } from '../../models/Track';
@@ -154,6 +155,9 @@ function deviceTypeTakesWrite(
     payload: { paramId: string; expectedDeviceType?: string; linkedValues?: LinkedParameterReplay }
 ): boolean {
     if (payload.expectedDeviceType !== undefined && deviceType !== payload.expectedDeviceType) {
+        return false;
+    }
+    if (!pinsTypeOfLinkedValues(payload)) {
         return false;
     }
     return (
