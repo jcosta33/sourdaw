@@ -2170,3 +2170,163 @@ describe('the hosted chase entry table (#7685)', () => {
         ]);
     });
 });
+
+describe('stored controllers for native built-in instruments (#3779)', () => {
+    function builtinTrack(deviceType: string, clips: Track['clips']): Track {
+        return createTrack({
+            id: 'midi-1',
+            devices: [createDevice({ id: 'd1', name: deviceType, type: deviceType })],
+            clips,
+        });
+    }
+
+    function channelEventsOf(events: readonly AudioGraphScheduledMidiEvent[]): AudioGraphMidiChannelEvent[] {
+        return events.flatMap((event) => (isMidiNoteEvent(event) ? [] : [event]));
+    }
+
+    function projectWithMessages(input: {
+        deviceType: string;
+        notes?: MidiNote[];
+        controllers: ReadonlyArray<{ beat: number; channel: number; controller: number; value: number }>;
+        bends?: ReadonlyArray<{ beat: number; channel: number; value: number }>;
+        span?: { startSeconds: number; endSeconds: number };
+        chaseForStrip?: LiveMidiProgrammeInput['chaseForStrip'];
+    }): ReturnType<typeof projectLiveMidiProgramme> {
+        const ccRows = input.controllers.map((row, index) => ({ id: `cc-${index}`, ...row }));
+        const bendRows = (input.bends ?? []).map((row, index) => ({ id: `pb-${index}`, ...row }));
+        return projectProgramme({
+            stripTracks: [
+                builtinTrack(input.deviceType, [
+                    midiClip({ id: 'clip-1', trackId: 'midi-1', startBeat: 0, endBeat: 16 }),
+                ]),
+            ],
+            notesByClipId: { 'clip-1': input.notes ?? [] },
+            hostedChannelMessages: {
+                ccByClipId: { 'clip-1': ccRows },
+                pitchBendByClipId: { 'clip-1': bendRows },
+                projectClipControllers: () => ccRows.map((row) => ({ ...row, closesClip: false })),
+                projectChannelBend: () =>
+                    bendRows.map((row) => ({ beat: row.beat, channel: row.channel, value: row.value })),
+                registeredParameterChase: projectChasedRegisteredParameters,
+            },
+            span: input.span ?? { startSeconds: 0, endSeconds: 8 },
+            chaseForStrip: input.chaseForStrip,
+        });
+    }
+
+    it('projects Grand Boule pedal CCs (including channel 9) with exact timing and equal-time ordering, filtering unsupported CCs and bends', () => {
+        const programme = projectWithMessages({
+            deviceType: 'grand-boule',
+            notes: [note({ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100, channel: 0 })],
+            controllers: [
+                { beat: 1, channel: 9, controller: 64, value: 127 },
+                { beat: 1.5, channel: 9, controller: 66, value: 127 },
+                { beat: 1.75, channel: 9, controller: 67, value: 127 },
+                { beat: 2, channel: 9, controller: 1, value: 90 },
+                { beat: 2.5, channel: 9, controller: 11, value: 40 },
+                { beat: 3, channel: 9, controller: 64, value: 0 },
+                { beat: 3.5, channel: 9, controller: 121, value: 0 },
+            ],
+            bends: [{ beat: 1, channel: 0, value: 4096 }],
+            chaseForStrip: () => ({ loopStartSeconds: null, compensationDelayFrames: 0 }),
+        });
+
+        const target = programme.targets[0];
+        expect(target).toBeDefined();
+        const events = target?.events ?? [];
+        const ccOnly = channelEventsOf(events);
+        expect(ccOnly).toEqual([
+            { time: seconds(1), channel: 9, message: { kind: 'control-change', controller: 64, value: 127 } },
+            { time: seconds(1.5), channel: 9, message: { kind: 'control-change', controller: 66, value: 127 } },
+            { time: seconds(1.75), channel: 9, message: { kind: 'control-change', controller: 67, value: 127 } },
+            { time: seconds(3), channel: 9, message: { kind: 'control-change', controller: 64, value: 0 } },
+            { time: seconds(3.5), channel: 9, message: { kind: 'control-change', controller: 121, value: 0 } },
+        ]);
+
+        // Equal-time ordering: CC64 press at beat 1 arrives ahead of the note-on at beat 1.
+        const atBeat1 = events.filter(
+            (event) => Math.round(event.time * SAMPLE_RATE) === Math.round(seconds(1) * SAMPLE_RATE)
+        );
+        expect(atBeat1.map((event) => (isMidiNoteEvent(event) ? 'note' : 'cc'))).toEqual(['cc', 'note']);
+
+        // Chase at beat 2 restores engaged pedals (CC64, CC66, CC67) and omits bends/other CCs.
+        const chase = target?.chaseAt?.(seconds(2), { admittedFromSeconds: seconds(2), loopStartSeconds: null }) ?? [];
+        expect(chase).toEqual([
+            { time: seconds(2), channel: 9, message: { kind: 'control-change', controller: 64, value: 127 } },
+            { time: seconds(2), channel: 9, message: { kind: 'control-change', controller: 66, value: 127 } },
+            { time: seconds(2), channel: 9, message: { kind: 'control-change', controller: 67, value: 127 } },
+        ]);
+    });
+
+    it('emits Grand Boule loop-wrap chase when stored pedals precede the loop start', () => {
+        const programme = projectWithMessages({
+            deviceType: 'grand-boule',
+            controllers: [
+                { beat: 1, channel: 9, controller: 64, value: 127 },
+                { beat: 6, channel: 9, controller: 64, value: 0 },
+            ],
+            span: { startSeconds: seconds(4), endSeconds: seconds(8) },
+            chaseForStrip: () => ({ loopStartSeconds: seconds(4), compensationDelayFrames: 0 }),
+        });
+
+        const messages = channelEventsOf(programme.targets[0]?.events ?? []);
+        expect(messages).toEqual([
+            { time: seconds(4), channel: 9, message: { kind: 'control-change', controller: 64, value: 127 } },
+            { time: seconds(6), channel: 9, message: { kind: 'control-change', controller: 64, value: 0 } },
+        ]);
+    });
+
+    it('projects Levain raw CCs, omits bends, and chases engaged CCs plus defaults for controllers written only later', () => {
+        const programme = projectWithMessages({
+            deviceType: 'levain',
+            controllers: [
+                { beat: 1, channel: 0, controller: 64, value: 127 },
+                { beat: 1, channel: 0, controller: 1, value: 90 },
+                { beat: 5, channel: 0, controller: 11, value: 30 },
+            ],
+            bends: [{ beat: 1, channel: 0, value: 4096 }],
+            span: { startSeconds: seconds(2), endSeconds: seconds(8) },
+            chaseForStrip: () => ({ loopStartSeconds: seconds(2), compensationDelayFrames: 0 }),
+        });
+
+        const target = programme.targets[0];
+        expect(target).toBeDefined();
+        const chase =
+            target?.chaseAt?.(seconds(2), { admittedFromSeconds: seconds(2), loopStartSeconds: seconds(2) }) ?? [];
+        // CC11 is written only after beat 2, so chase restores Levain's default (127).
+        expect(chase).toEqual([
+            { time: seconds(2), channel: 0, message: { kind: 'control-change', controller: 11, value: 127 } },
+            { time: seconds(2), channel: 0, message: { kind: 'control-change', controller: 64, value: 127 } },
+            { time: seconds(2), channel: 0, message: { kind: 'control-change', controller: 1, value: 90 } },
+        ]);
+
+        // Span events include CC11 at beat 5 and loop-wrap chase at beat 2, no pitch bends.
+        const messages = channelEventsOf(target?.events ?? []);
+        expect(messages.every((event) => event.message.kind === 'control-change')).toBe(true);
+        expect(messages).toContainEqual({
+            time: seconds(5),
+            channel: 0,
+            message: { kind: 'control-change', controller: 11, value: 30 },
+        });
+        expect(messages).toContainEqual({
+            time: seconds(2),
+            channel: 0,
+            message: { kind: 'control-change', controller: 11, value: 127 },
+        });
+    });
+
+    it.each(['fermenter', 'toaster'])('keeps %s emitting notes only with no chaseAt', (deviceType) => {
+        const programme = projectWithMessages({
+            deviceType,
+            notes: [note({ id: 'n1', pitch: 60, startBeat: 1, duration: 1, velocity: 100 })],
+            controllers: [{ beat: 0.5, channel: 0, controller: 64, value: 127 }],
+            bends: [{ beat: 0.5, channel: 0, value: 4096 }],
+            chaseForStrip: () => ({ loopStartSeconds: seconds(0), compensationDelayFrames: 0 }),
+        });
+
+        const target = programme.targets[0];
+        expect(target).toBeDefined();
+        expect(channelEventsOf(target?.events ?? [])).toEqual([]);
+        expect(target?.chaseAt).toBeUndefined();
+    });
+});

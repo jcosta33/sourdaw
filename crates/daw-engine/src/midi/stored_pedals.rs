@@ -298,6 +298,62 @@ impl StoredPedals {
         }
     }
 
+    /// Note one live controller state write applied directly to a built-in
+    /// body ([`crate::scheduler::GraphCommand::SendMidiControl`]), bypassing
+    /// the block-local event queue.
+    ///
+    /// Unlike [`Self::queue_live`] / [`Self::confirm_queued_live`], nothing is
+    /// pending in the event queue, so queued live, owed, and edge state are
+    /// left untouched: only the standing `live`, `instrument_down`, and
+    /// `engaged` marks move.
+    pub fn apply_live_control(&mut self, event: &MidiNoteEvent) {
+        match event.message {
+            MidiChannelMessage::ControlChange {
+                controller: CC_RESET_ALL_CONTROLLERS,
+                ..
+            } => {
+                let Some(bit) = channel_bit(event.channel) else {
+                    return;
+                };
+                for pedal in 0..PEDALS.len() {
+                    self.live[pedal] &= !bit;
+                    self.instrument_down[pedal] &= !bit;
+                    self.engaged[pedal] &= !bit;
+                }
+            }
+            MidiChannelMessage::ControlChange {
+                controller: CC_ALL_NOTES_OFF,
+                ..
+            } => {
+                let Some(bit) = channel_bit(event.channel) else {
+                    return;
+                };
+                for pedal in 0..PEDALS.len() {
+                    self.live[pedal] &= !bit;
+                }
+            }
+            _ => {
+                let Some(PedalReading {
+                    pedal,
+                    bit,
+                    engaged,
+                    ..
+                }) = pedal_reading(event)
+                else {
+                    return;
+                };
+                if engaged {
+                    self.live[pedal] |= bit;
+                    self.instrument_down[pedal] |= bit;
+                } else {
+                    self.live[pedal] &= !bit;
+                    self.instrument_down[pedal] &= !bit;
+                    self.engaged[pedal] &= !bit;
+                }
+            }
+        }
+    }
+
     /// Note one live channel message queued for the device, with the same
     /// engaged reading a stored event gets. It moves the pedals the player
     /// holds only once [`Self::confirm_queued_live`] finds it delivered; a

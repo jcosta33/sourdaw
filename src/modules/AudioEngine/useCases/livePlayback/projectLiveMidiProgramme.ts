@@ -59,6 +59,8 @@ import {
 } from '#/modules/MIDI/stores';
 import { resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import { CC_RESET_ALL_CONTROLLERS } from '#/utils/midiControllerNumbers';
+import { CC_SOSTENUTO_PEDAL, CC_SUSTAIN_PEDAL, CC_UNA_CORDA_PEDAL } from '#/utils/pianoPedalController';
 import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import {
@@ -67,6 +69,7 @@ import {
     type AudioGraphMidiNoteEvent,
     type AudioGraphScheduledMidiEvent,
 } from '../../models/AudioGraphBackend';
+import { resolveStoredControllerHosting } from '../../models/StoredControllerHostingByDeviceType';
 import {
     type OfflineChordPitchProjector,
     type OfflineMidiArticulationResolver,
@@ -103,10 +106,11 @@ export type LiveMidiProgrammeTarget = Readonly<{
     /**
      * The state in force at any engine-clock position, folded from this
      * target's whole stored stream with the strip's compensation delay already
-     * taken off. Present for a hosted target when the caller asked for chases
-     * (`chaseForStrip`): a play start folds it where the engine actually rolls,
-     * which is only known at the roll's final admission. Never part of a
-     * built-in's target.
+     * taken off. Present for a hosted target or a built-in instrument that
+     * takes stored controllers (`resolveStoredControllerHosting`) when the
+     * caller asked for chases (`chaseForStrip`): a play start folds it where
+     * the engine actually rolls, which is only known at the roll's final
+     * admission.
      */
     chaseAt?: (engineSeconds: number, entry: ChaseEntry) => readonly AudioGraphMidiChannelEvent[];
 }>;
@@ -199,7 +203,7 @@ export type LiveMidiProgrammeInput = Readonly<{
     /**
      * Where one strip's chase is folded, in the strip's own note time: the loop
      * start a wrap returns to. `null` asks for none; absent, no strip chases.
-     * A built-in target is never chased.
+     * Built-ins without stored-controller hosting are never chased.
      */
     chaseForStrip?: (stripId: string) => ChasePositions;
 }>;
@@ -577,17 +581,27 @@ type ScheduledTarget = Readonly<{
     storesChannelState: boolean;
 }>;
 
+/** The controller numbers `GrandBouleBody` accepts on its pedal-positions surface. */
+const GRAND_BOULE_SUPPORTED_CONTROLLERS: ReadonlySet<number> = new Set([
+    CC_SUSTAIN_PEDAL,
+    CC_SOSTENUTO_PEDAL,
+    CC_UNA_CORDA_PEDAL,
+    CC_RESET_ALL_CONTROLLERS,
+]);
+
 /**
- * What a target is sent: its notes, and for a hosted plugin the track's
- * stored controllers and bend merged in, admitted against the same strip
- * span as its notes, plus the state chased at the loop start (a wrap's
- * restore, an ordinary stored message) and at the entry (delivered apart).
- * Every built-in — Crumbs too, which has no built-in body here — voices keys
- * alone, so it is sent none.
+ * What a target is sent: its notes, and — for a hosted plugin or a built-in
+ * that takes stored controllers (`resolveStoredControllerHosting`) — the
+ * track's stored controllers (and pitch bends for hosted plugins) merged in,
+ * admitted against the same strip span as its notes, plus the state chased at
+ * the loop start (a wrap's restore, an ordinary stored message) and at the
+ * entry (delivered apart). Built-ins without stored-controller hosting (including
+ * Fermenter, Toaster and Crumbs) voice keys alone.
  */
 function scheduledTarget(
     target: Readonly<{
         stripId: string;
+        deviceType: string;
         hosted: boolean;
         events: readonly AudioGraphMidiNoteEvent[];
         clips: readonly ResolvedClip[];
@@ -596,16 +610,34 @@ function scheduledTarget(
     input: LiveMidiProgrammeInput,
     projectBeatToSeconds: (beat: number) => number
 ): ScheduledTarget {
-    const { hosted, events, clips, span } = target;
-    if (!hosted) {
+    const { hosted, deviceType, events, clips, span } = target;
+    const hosting = hosted ? null : resolveStoredControllerHosting(deviceType);
+    if (!hosted && hosting === null) {
         return { events, storesChannelState: false };
     }
-    const stream = projectHostedChannelStream({
+    const source: HostedChannelMessageSource = hosted
+        ? input.hostedChannelMessages
+        : {
+              ...input.hostedChannelMessages,
+              projectChannelBend: null,
+              registeredParameterChase: 'none',
+          };
+    const rawStream = projectHostedChannelStream({
         clips,
-        source: input.hostedChannelMessages,
+        source,
         projectBeatToSeconds,
         sampleRate: input.sampleRate,
     });
+    const stream =
+        !hosted && hosting?.moves === 'pedal-positions'
+            ? rawStream.filter(
+                  (event) =>
+                      event.message.kind === 'control-change' &&
+                      GRAND_BOULE_SUPPORTED_CONTROLLERS.has(event.message.controller)
+              )
+            : rawStream;
+    const registeredParameterChase = source.registeredParameterChase;
+    const controllerDefaults = !hosted && hosting?.moves === 'raw-controllers' ? hosting.controllerDefaults : undefined;
     const positions = input.chaseForStrip?.(target.stripId);
     if (!positions) {
         return {
@@ -629,7 +661,8 @@ function scheduledTarget(
             atFrame,
             sampleRate: input.sampleRate,
             registeredBoundaryFrame,
-            registeredParameterChase: registered ? input.hostedChannelMessages.registeredParameterChase : 'none',
+            registeredParameterChase: registered ? registeredParameterChase : 'none',
+            controllerDefaults,
         };
     }
     const loopStartFrame =
@@ -729,7 +762,7 @@ export function projectLiveMidiProgramme(input: LiveMidiProgrammeInput): LiveMid
                   );
         const hosted = sink.device.externalInstanceId !== undefined;
         const scheduled = scheduledTarget(
-            { stripId: track.id, hosted, events, clips, span: stripSpan },
+            { stripId: track.id, deviceType: sink.device.type, hosted, events, clips, span: stripSpan },
             input,
             projectBeatToSeconds
         );
