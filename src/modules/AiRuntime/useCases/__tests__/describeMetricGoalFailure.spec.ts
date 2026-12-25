@@ -39,7 +39,7 @@ function makeCriterion(overrides: Partial<Criterion>): Criterion {
         tolerance: 0,
         targetIds: ['vocal'],
         referenceTargetIds: [],
-        range: { kind: 'arrangement', startBeat: 0, endBeat: 4 },
+        range: { sectionId: null, startBeat: 0, endBeat: 4 },
         baseline: [0.182],
         observed: [0.1866],
         reference: [],
@@ -199,7 +199,7 @@ describe('describeMetricGoalFailure', () => {
 
     it('explains target relation with tolerance, without tolerance, and when targetValue is null', () => {
         const base = makeCriterion({
-            source: { kind: 'literal' },
+            source: { kind: 'request-number', candidateId: 'cand-1', token: '-14 LUFS' },
             metricId: 'integratedLoudness',
             band: null,
             relation: 'target',
@@ -228,9 +228,53 @@ describe('describeMetricGoalFailure', () => {
         );
     });
 
+    it('expands decimals on near-boundary comparison and target misses so printed figures still contradict the goal', () => {
+        const ordering = makeCriterion({
+            source: { kind: 'policy', policyId: 'spectral-centroid-comparison-v1' },
+            metricId: 'spectralCentroid',
+            band: null,
+            relation: 'greater-than-current',
+            targetIds: ['drums'],
+            referenceTargetIds: ['bass'],
+            reference: [2000],
+            unit: 'hertz',
+        });
+        const match = makeCriterion({
+            source: { kind: 'policy', policyId: 'integrated-loudness-match-v1' },
+            metricId: 'integratedLoudness',
+            band: null,
+            relation: 'match-current',
+            tolerance: 0.1,
+            targetIds: ['drums'],
+            referenceTargetIds: ['bass'],
+            reference: [-13.9499],
+            unit: 'LUFS',
+        });
+        const target = makeCriterion({
+            source: { kind: 'request-number', candidateId: 'cand-2', token: '-14 LUFS' },
+            metricId: 'integratedLoudness',
+            band: null,
+            relation: 'target',
+            targetValue: -14,
+            tolerance: 0.1,
+            targetIds: ['drums'],
+            unit: 'LUFS',
+        });
+
+        expect(describeMetricGoalFailure(ordering, { targetId: 'drums', from: 1900, to: 1999.9999 }, nameOf)).toBe(
+            'This change cannot be applied because spectral centroid on “Drums” reached 1999.9999 Hz, not above the reference (2000 Hz on “Bass”). Nothing in the project was changed. Use Re-preview to measure again, or cancel and ask for a stronger change or a different fix.'
+        );
+        expect(describeMetricGoalFailure(match, { targetId: 'drums', from: -15, to: -14.05 }, nameOf)).toBe(
+            'This change cannot be applied because integrated loudness on “Drums” reached -14.05 LUFS, outside 0.1 LU of the reference (-13.9499 LUFS on “Bass”). Nothing in the project was changed. Use Re-preview to measure again, or cancel and ask for a stronger change or a different fix.'
+        );
+        expect(describeMetricGoalFailure(target, { targetId: 'drums', from: -15, to: -14.1001 }, nameOf)).toBe(
+            'This change cannot be applied because integrated loudness on “Drums” reached -14.1001 LUFS instead of the requested -14 LUFS (within 0.1 LU). Nothing in the project was changed. Cancel and ask for a different adjustment or value.'
+        );
+    });
+
     it('explains non-recipe hold, no-increase, and no-decrease failures with change units for tolerances', () => {
         const base = makeCriterion({
-            source: { kind: 'literal' },
+            source: { kind: 'request-number', candidateId: 'cand-3', token: '0.5 dB' },
             metricId: 'rms',
             band: null,
             relation: 'hold',

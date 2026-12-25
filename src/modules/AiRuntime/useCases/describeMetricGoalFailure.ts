@@ -3,6 +3,7 @@ import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 import { type MetricGoalEvaluation } from '../models/MetricGoalAdmission';
 
 import { type HoldViolation } from './describeRecipeHoldFailure';
+import { movedWithin } from './movedWithin';
 import {
     OBJECTIVE_METRIC_CHANGE_UNITS,
     OBJECTIVE_METRIC_LABELS,
@@ -13,6 +14,16 @@ import { withVibeUnit } from './vibeRun/withVibeUnit';
 
 type Criterion = MetricGoalEvaluation['criteria'][number];
 
+type FormatInput = {
+    criterion: Criterion;
+    violation: HoldViolation;
+    valueUnit: string | null;
+    changeUnit: string | null;
+    nameOf: (targetId: string) => string;
+};
+
+type OutcomeText = { detail: string; nextStep: string };
+
 const GENERIC_NEXT_STEP =
     'Nothing in the project was changed. Cancel and ask for a stronger change or a different fix.';
 const COMPARISON_NEXT_STEP =
@@ -20,6 +31,7 @@ const COMPARISON_NEXT_STEP =
 const TARGET_NEXT_STEP = 'Nothing in the project was changed. Cancel and ask for a different adjustment or value.';
 const TOLERANCE_NEXT_STEP =
     'Nothing in the project was changed. Cancel and ask for a gentler change or a different fix.';
+const MOST_DECIMALS = 17;
 
 function formatMetricName(criterion: Criterion): string {
     if (criterion.metricId === null) {
@@ -59,12 +71,71 @@ function readChangeUnit(criterion: Criterion): string | null {
     return OBJECTIVE_METRIC_CHANGE_UNITS[criterion.metricId];
 }
 
-function roundDecimal(value: number): number {
+function roundDecimal(value: number, digits = 3): number {
     if (!Number.isFinite(value)) {
         return value;
     }
 
-    return Number(value.toFixed(3));
+    return Number(value.toFixed(digits));
+}
+
+function readComparedFigures(
+    actual: number,
+    reference: number,
+    stillFails: (printedActual: number, printedReference: number) => boolean
+): { actual: number; reference: number } {
+    if (!Number.isFinite(actual) || !Number.isFinite(reference)) {
+        return { actual, reference };
+    }
+
+    for (let digits = 3; digits <= MOST_DECIMALS; digits += 1) {
+        const printedActual = roundDecimal(actual, digits);
+        const printedReference = roundDecimal(reference, digits);
+
+        if (
+            stillFails(printedActual, printedReference) &&
+            (actual === reference || printedActual !== printedReference)
+        ) {
+            return { actual: printedActual, reference: printedReference };
+        }
+    }
+
+    return { actual, reference };
+}
+
+function readDirectionFigures(
+    relation: 'decrease' | 'increase',
+    violation: HoldViolation,
+    tolerance: number
+): { from: number; to: number } {
+    const figures = readVerdictFigures({
+        from: violation.from,
+        to: violation.to,
+        relation,
+        tolerance,
+        rounding: 'decimals',
+        start: 3,
+    });
+
+    if (
+        violation.from === violation.to ||
+        figures.from !== figures.to ||
+        !Number.isFinite(violation.from) ||
+        !Number.isFinite(violation.to)
+    ) {
+        return { from: figures.from, to: figures.to };
+    }
+
+    for (let digits = 4; digits <= MOST_DECIMALS; digits += 1) {
+        const from = roundDecimal(violation.from, digits);
+        const to = roundDecimal(violation.to, digits);
+
+        if (from !== to) {
+            return { from, to };
+        }
+    }
+
+    return { from: violation.from, to: violation.to };
 }
 
 function readRemovingRecipeDescriptor(criterion: Criterion): string | null {
@@ -141,25 +212,6 @@ function findReferenceIndex(criterion: Criterion, violation: HoldViolation): num
     return 0;
 }
 
-function formatReferenceSuffix(
-    criterion: Criterion,
-    violation: HoldViolation,
-    valueUnit: string | null,
-    nameOf: (targetId: string) => string
-): string {
-    const index = findReferenceIndex(criterion, violation);
-    const referenceValue = index >= 0 ? criterion.reference[index] : undefined;
-    const referenceTargetId = index >= 0 ? criterion.referenceTargetIds[index] : undefined;
-
-    if (referenceValue === undefined || referenceTargetId === undefined) {
-        return '';
-    }
-
-    const referenceShown = withVibeUnit(String(roundDecimal(referenceValue)), valueUnit);
-
-    return ` (${referenceShown} on ${nameOf(referenceTargetId)})`;
-}
-
 function toleranceVerb(relation: Criterion['relation']): string {
     if (relation === 'no-increase') {
         return 'rose';
@@ -172,139 +224,142 @@ function toleranceVerb(relation: Criterion['relation']): string {
     return 'moved';
 }
 
-function readDirectionFigures(
-    relation: 'decrease' | 'increase',
-    violation: HoldViolation,
-    tolerance: number
-): { from: number; to: number } {
-    const figures = readVerdictFigures({
-        from: violation.from,
-        to: violation.to,
-        relation,
-        tolerance,
-        rounding: 'decimals',
-        start: 3,
-    });
+function formatDirectionOutcome(input: FormatInput, relation: 'decrease' | 'increase'): OutcomeText {
+    const { from, to } = readDirectionFigures(relation, input.violation, input.criterion.tolerance);
+    const expected = relation === 'decrease' ? 'falling' : 'rising';
+    const change = directionChangePhrase(relation, from, to, input.valueUnit);
 
-    if (
-        violation.from === violation.to ||
-        figures.from !== figures.to ||
-        !Number.isFinite(violation.from) ||
-        !Number.isFinite(violation.to)
-    ) {
-        return { from: figures.from, to: figures.to };
-    }
-
-    for (let digits = 4; digits <= 17; digits += 1) {
-        const from = Number(violation.from.toFixed(digits));
-        const to = Number(violation.to.toFixed(digits));
-
-        if (from !== to) {
-            return { from, to };
-        }
-    }
-
-    return { from: violation.from, to: violation.to };
+    return { detail: `${change} instead of ${expected}`, nextStep: GENERIC_NEXT_STEP };
 }
 
-function formatOutcome(
-    criterion: Criterion,
-    violation: HoldViolation,
-    valueUnit: string | null,
-    changeUnit: string | null,
-    nameOf: (targetId: string) => string
-): { detail: string; nextStep: string } {
-    if (criterion.relation === 'decrease' || criterion.relation === 'increase') {
-        const { from, to } = readDirectionFigures(criterion.relation, violation, criterion.tolerance);
-        const expected = criterion.relation === 'decrease' ? 'falling' : 'rising';
-        const change = directionChangePhrase(criterion.relation, from, to, valueUnit);
-
-        return { detail: `${change} instead of ${expected}`, nextStep: GENERIC_NEXT_STEP };
+function comparisonStillFails(
+    relation: 'match-current' | 'greater-than-current' | 'less-than-current',
+    tolerance: number,
+    actual: number,
+    reference: number
+): boolean {
+    if (relation === 'match-current') {
+        return !(movedWithin(reference, actual, tolerance) && movedWithin(actual, reference, tolerance));
     }
 
-    if (
-        criterion.relation === 'match-current' ||
-        criterion.relation === 'greater-than-current' ||
-        criterion.relation === 'less-than-current'
-    ) {
-        const { to } = readVerdictFigures({
-            from: violation.from,
-            to: violation.to,
-            relation: criterion.relation,
-            tolerance: criterion.tolerance,
-            rounding: 'decimals',
-            start: 3,
-        });
-        const toShown = withVibeUnit(String(to), valueUnit);
-        const refSuffix = formatReferenceSuffix(criterion, violation, valueUnit, nameOf);
+    if (relation === 'greater-than-current') {
+        return !(actual > reference);
+    }
 
-        if (criterion.relation === 'match-current') {
-            const tolShown = withVibeUnit(String(criterion.tolerance), changeUnit);
+    return !(actual < reference);
+}
 
-            return {
-                detail: `reached ${toShown}, outside ${tolShown} of the reference${refSuffix}`,
-                nextStep: COMPARISON_NEXT_STEP,
-            };
-        }
+function formatComparisonOutcome(
+    input: FormatInput,
+    relation: 'match-current' | 'greater-than-current' | 'less-than-current'
+): OutcomeText {
+    const { criterion, violation, valueUnit, changeUnit, nameOf } = input;
+    const index = findReferenceIndex(criterion, violation);
+    const referenceValue = index >= 0 ? criterion.reference[index] : undefined;
+    const referenceTargetId = index >= 0 ? criterion.referenceTargetIds[index] : undefined;
 
-        const direction = criterion.relation === 'greater-than-current' ? 'above' : 'below';
+    let to = roundDecimal(violation.to);
+    let refSuffix = '';
+
+    if (referenceValue !== undefined && referenceTargetId !== undefined) {
+        const compared = readComparedFigures(violation.to, referenceValue, (actual, reference) =>
+            comparisonStillFails(relation, criterion.tolerance, actual, reference)
+        );
+        const referenceShown = withVibeUnit(String(compared.reference), valueUnit);
+
+        to = compared.actual;
+        refSuffix = ` (${referenceShown} on ${nameOf(referenceTargetId)})`;
+    }
+
+    const toShown = withVibeUnit(String(to), valueUnit);
+
+    if (relation === 'match-current') {
+        const tolShown = withVibeUnit(String(criterion.tolerance), changeUnit);
 
         return {
-            detail: `reached ${toShown}, not ${direction} the reference${refSuffix}`,
+            detail: `reached ${toShown}, outside ${tolShown} of the reference${refSuffix}`,
             nextStep: COMPARISON_NEXT_STEP,
         };
     }
 
-    if (criterion.relation === 'target') {
-        if (criterion.targetValue === null) {
-            return { detail: '', nextStep: GENERIC_NEXT_STEP };
-        }
+    const direction = relation === 'greater-than-current' ? 'above' : 'below';
 
-        const { to } = readVerdictFigures({
-            from: violation.from,
-            to: violation.to,
-            relation: criterion.relation,
-            tolerance: criterion.tolerance,
-            rounding: 'decimals',
-            start: 3,
-        });
-        const toShown = withVibeUnit(String(to), valueUnit);
-        const targetShown = withVibeUnit(String(roundDecimal(criterion.targetValue)), valueUnit);
+    return {
+        detail: `reached ${toShown}, not ${direction} the reference${refSuffix}`,
+        nextStep: COMPARISON_NEXT_STEP,
+    };
+}
 
-        if (criterion.tolerance > 0) {
-            const tolShown = withVibeUnit(String(criterion.tolerance), changeUnit);
+function formatTargetOutcome(input: FormatInput): OutcomeText {
+    const { criterion, violation, valueUnit, changeUnit } = input;
 
-            return {
-                detail: `reached ${toShown} instead of the requested ${targetShown} (within ${tolShown})`,
-                nextStep: TARGET_NEXT_STEP,
-            };
-        }
+    if (criterion.targetValue === null) {
+        return { detail: '', nextStep: GENERIC_NEXT_STEP };
+    }
+
+    const compared = readComparedFigures(
+        violation.to,
+        criterion.targetValue,
+        (actual, target) =>
+            !(movedWithin(target, actual, criterion.tolerance) && movedWithin(actual, target, criterion.tolerance))
+    );
+    const toShown = withVibeUnit(String(compared.actual), valueUnit);
+    const targetShown = withVibeUnit(String(compared.reference), valueUnit);
+
+    if (criterion.tolerance > 0) {
+        const tolShown = withVibeUnit(String(criterion.tolerance), changeUnit);
 
         return {
-            detail: `reached ${toShown} instead of the requested ${targetShown}`,
+            detail: `reached ${toShown} instead of the requested ${targetShown} (within ${tolShown})`,
             nextStep: TARGET_NEXT_STEP,
         };
     }
 
-    if (criterion.relation === 'hold' || criterion.relation === 'no-increase' || criterion.relation === 'no-decrease') {
-        const { from, to } = readVerdictFigures({
-            from: violation.from,
-            to: violation.to,
-            relation: criterion.relation,
-            tolerance: criterion.tolerance,
-            rounding: 'decimals',
-            start: 3,
-            movement: 'printed',
-        });
-        const fromShown = withVibeUnit(String(from), valueUnit);
-        const toShown = withVibeUnit(String(to), valueUnit);
-        const tolShown = withVibeUnit(String(criterion.tolerance), changeUnit);
-        const verb = toleranceVerb(criterion.relation);
+    return {
+        detail: `reached ${toShown} instead of the requested ${targetShown}`,
+        nextStep: TARGET_NEXT_STEP,
+    };
+}
 
-        return {
-            detail: `${verb} from ${fromShown} to ${toShown}, beyond the allowed ${tolShown}`,
-            nextStep: TOLERANCE_NEXT_STEP,
-        };
+function formatToleranceOutcome(input: FormatInput): OutcomeText {
+    const { criterion, violation, valueUnit, changeUnit } = input;
+    const { from, to } = readVerdictFigures({
+        from: violation.from,
+        to: violation.to,
+        relation: criterion.relation,
+        tolerance: criterion.tolerance,
+        rounding: 'decimals',
+        start: 3,
+        movement: 'printed',
+    });
+    const fromShown = withVibeUnit(String(from), valueUnit);
+    const toShown = withVibeUnit(String(to), valueUnit);
+    const tolShown = withVibeUnit(String(criterion.tolerance), changeUnit);
+    const verb = toleranceVerb(criterion.relation);
+
+    return {
+        detail: `${verb} from ${fromShown} to ${toShown}, beyond the allowed ${tolShown}`,
+        nextStep: TOLERANCE_NEXT_STEP,
+    };
+}
+
+function formatOutcome(input: FormatInput): OutcomeText {
+    const relation = input.criterion.relation;
+
+    if (relation === 'decrease' || relation === 'increase') {
+        return formatDirectionOutcome(input, relation);
+    }
+
+    if (relation === 'match-current' || relation === 'greater-than-current' || relation === 'less-than-current') {
+        return formatComparisonOutcome(input, relation);
+    }
+
+    if (relation === 'target') {
+        return formatTargetOutcome(input);
+    }
+
+    if (relation === 'hold' || relation === 'no-increase' || relation === 'no-decrease') {
+        return formatToleranceOutcome(input);
     }
 
     return { detail: '', nextStep: GENERIC_NEXT_STEP };
@@ -323,9 +378,13 @@ export function describeMetricGoalFailure(
         return `This change cannot be applied because the preview did not achieve the requested goal. ${GENERIC_NEXT_STEP}`;
     }
 
-    const valueUnit = readValueUnit(criterion);
-    const changeUnit = readChangeUnit(criterion);
-    const { detail, nextStep } = formatOutcome(criterion, violation, valueUnit, changeUnit, nameOf);
+    const { detail, nextStep } = formatOutcome({
+        criterion,
+        violation,
+        valueUnit: readValueUnit(criterion),
+        changeUnit: readChangeUnit(criterion),
+        nameOf,
+    });
 
     if (detail === '') {
         return `This change cannot be applied because the preview did not achieve the requested goal. ${nextStep}`;
