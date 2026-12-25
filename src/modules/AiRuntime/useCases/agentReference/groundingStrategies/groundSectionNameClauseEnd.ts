@@ -46,6 +46,34 @@ function startsNextCommandClause(input: {
     );
 }
 
+function getRangeNamedSectionClauseEndReason(input: {
+    actionName: string;
+    catalog: GroundingCatalog;
+    context: ProjectContext;
+    groundingRules: GroundingRules;
+    prompt: string;
+    scopeEnd: number;
+    scopeText: string;
+}): string | null {
+    const { actionName, catalog, context, groundingRules, prompt, scopeEnd, scopeText } = input;
+    const slot = getSectionNameSlot(scopeText);
+    if (slot?.readsToClauseEnd !== true) {
+        return null;
+    }
+    if (isCutOfLongerSectionName(slot.text, context.sections ?? [])) {
+        return getValueMismatchReason('name');
+    }
+    const startsCommand = startsNextCommandClause({
+        actionName,
+        catalog,
+        context,
+        groundingRules,
+        prompt,
+        scopeEnd,
+    });
+    return startsCommand ? null : getValueMismatchReason('name');
+}
+
 /**
  * The clause splitter cuts at a bare "and", "but", "then" or a period, so a name read to the clause end may be
  * only the front of a longer name ("Verse and Chorus", "St. Louis"). The name stands only when nothing
@@ -72,21 +100,15 @@ export function groundSectionNameClauseEnd(input: {
 
     const sectionNewNameRule = groundingRules.valueRules.find((rule) => rule.kind === 'section-new-name');
     if (sectionNewNameRule === undefined && namesSectionByRange(actionName)) {
-        const slot = getSectionNameSlot(scopeText);
-        if (slot?.readsToClauseEnd === true) {
-            if (isCutOfLongerSectionName(slot.text, context.sections ?? [])) {
-                return getValueMismatchReason('name');
-            }
-            const startsCommand = startsNextCommandClause({
-                actionName,
-                catalog,
-                context,
-                groundingRules,
-                prompt,
-                scopeEnd,
-            });
-            return startsCommand ? null : getValueMismatchReason('name');
-        }
+        return getRangeNamedSectionClauseEndReason({
+            actionName,
+            catalog,
+            context,
+            groundingRules,
+            prompt,
+            scopeEnd,
+            scopeText,
+        });
     }
 
     if (sectionNewNameRule !== undefined && getSectionNewNameFromPrompt(scopeText) !== null) {
