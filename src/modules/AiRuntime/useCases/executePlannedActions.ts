@@ -238,10 +238,11 @@ export async function executePlannedActions(input: ExecutePlannedActionsInput): 
         if (executionWarning) {
             successSummary = `${successSummary}. Executed with follow-up warning: ${executionWarning}`;
         }
-        if (input.unplannedChordNotice) {
+        const chordNotice = input.unplannedChordNotice?.trim();
+        if (chordNotice) {
             const trimmedSummary = successSummary.trimEnd();
-            const separator = /[.!?]$/u.test(trimmedSummary) ? ' ' : '. ';
-            successSummary = `${trimmedSummary}${separator}${input.unplannedChordNotice}`;
+            const separator = /[.!?]["'”’)]?$/u.test(trimmedSummary) ? ' ' : '. ';
+            successSummary = `${trimmedSummary}${separator}${chordNotice}`;
         }
         notifyAiChange(
             successSummary,

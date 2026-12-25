@@ -40,7 +40,7 @@ import { notifyAiChange } from './notifyAiChange';
 import { parsePromptToActions } from './parsePromptToActions';
 import { planAndRecordPromptBarRun } from './planAndRecordPromptBarRun';
 import { type PlannedPromptActions, planPromptActions } from './planPromptActions';
-import { readUnplannedChordMentionNotice } from './readUnplannedChordMentionNotice';
+import { formatEmptyBatchNotice, readUnplannedChordMentionNotice } from './readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from './recordAgentProviderUsage';
 import { settledProjectContentMatches } from './settledProjectContentMatches';
 import { stopMeasuredPreviewAudition } from './stopMeasuredPreviewAudition';
@@ -454,10 +454,9 @@ export async function submitAdmittedPromptRequest(
         if (planned.result.actions.length === 0) {
             transitionTerminalRun(runId, 'completed');
             await releasePlanOwnedStemResources();
-            const outcomeText = describePlanningOutcome(planned.result.planningOutcome);
-            const ctx = { prompt, actions: [], context: planned.context };
-            const note = outcomeText !== null ? null : readUnplannedChordMentionNotice(ctx);
-            notifyAiChange(outcomeText ?? `${NO_PROMPT_ACTIONS_NOTICE}${note ? ` ${note}` : ''}`, []);
+            const baseText = describePlanningOutcome(planned.result.planningOutcome) ?? NO_PROMPT_ACTIONS_NOTICE;
+            const args = { baseText, outcome: planned.result.planningOutcome, prompt, context: planned.context };
+            notifyAiChange(formatEmptyBatchNotice(args), []);
             return { status: 'no-op', runId };
         }
 

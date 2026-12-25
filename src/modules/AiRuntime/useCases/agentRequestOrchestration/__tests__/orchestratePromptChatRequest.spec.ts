@@ -693,7 +693,7 @@ describe('orchestratePromptChatRequest', () => {
     // reads as. A run that searched and matched nothing did decide, so it must not borrow that text.
     it('distinguishes a decided no-match from a plan that reported no outcome', async () => {
         mocks.planPromptActions.mockResolvedValue({
-            context: {},
+            context: { tracks: [], markers: [], sections: [] },
             result: { actions: [], planningOutcome: { kind: 'no-match' } },
             projectRevision: 'revision-planned',
         });
@@ -710,7 +710,43 @@ describe('orchestratePromptChatRequest', () => {
             2,
             expect.objectContaining({
                 role: 'assistant',
-                content: 'No command matched the request.',
+                content:
+                    'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+                error: 'No command matched the request.',
+            })
+        );
+    });
+
+    it.each([
+        {
+            userText: 'Add G7 at bar 2',
+            expectedContent:
+                'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+        },
+        {
+            userText: 'do nothing useful',
+            expectedContent: 'No command matched the request.',
+        },
+    ])('formats a no-match chat batch notice accurately for "$userText"', async ({ userText, expectedContent }) => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [], markers: [], sections: [] },
+            result: { actions: [], planningOutcome: { kind: 'no-match' } },
+            projectRevision: 'revision-planned',
+        });
+
+        await orchestratePromptChatRequest({
+            userText,
+            requestedRoute: 'auto',
+            backend: 'webllm',
+            interactionMode: 'apply',
+            options: undefined,
+        });
+
+        expect(mocks.appendChatMessage).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({
+                role: 'assistant',
+                content: expectedContent,
                 error: 'No command matched the request.',
             })
         );

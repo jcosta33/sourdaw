@@ -1,5 +1,6 @@
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type PlanningOutcome } from '../models/PlanningOutcome';
 import { type ProjectContext } from '../models/ProjectContext';
 
 import { hasBareRootPosition } from './agentReference/groundingStrategies/hasBareRootPosition';
@@ -13,7 +14,7 @@ function addsChordOrMidiNotes(actions: readonly AppAction[]): boolean {
     return actions.some(
         (action) =>
             action.type === 'addChordEvent' ||
-            action.type === 'addNotes' ||
+            (action.type === 'addNotes' && action.payload.notes.length > 0) ||
             (action.type === 'editMidiNotes' && action.payload.operations.some((op) => op.type === 'insert'))
     );
 }
@@ -38,4 +39,22 @@ export function readUnplannedChordMentionNotice(input: {
     }
 
     return null;
+}
+
+/**
+ * Appends the chord-omission advisory to an empty-batch notice only when the
+ * planning outcome is absent or `no-match` (leaving `answer`, `clarify`, and
+ * `unsupported` outcomes untouched).
+ */
+export function formatEmptyBatchNotice(input: {
+    baseText: string;
+    outcome: PlanningOutcome | undefined;
+    prompt: string;
+    context: ProjectContext;
+}): string {
+    if (input.outcome !== undefined && input.outcome.kind !== 'no-match') {
+        return input.baseText;
+    }
+    const notice = readUnplannedChordMentionNotice({ prompt: input.prompt, actions: [], context: input.context });
+    return notice !== null ? `${input.baseText} ${notice}` : input.baseText;
 }

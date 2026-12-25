@@ -486,4 +486,38 @@ describe('executeImmediatePromptCommand', () => {
             );
         }
     );
+
+    it('omits unplannedChordNotice on an idempotent replay that executed zero actions', async () => {
+        const { commandBatch, parsedCommandBatch, receipt } = await createFixture();
+        const notice = 'Note: the request mentions a chord-like term, and this batch did not add a chord.';
+        mocks.executePlannedActions.mockResolvedValue({
+            status: 'committed',
+            actions: [],
+            receipt,
+        });
+
+        await executeImmediatePromptCommand({
+            runId: 'run-immediate',
+            prompt: 'Add G7 at bar 2 and set tempo to 128',
+            actions: [action],
+            assistantMessageId: 'assistant-immediate',
+            abortController: new AbortController(),
+            projectRevision: 'revision-R1',
+            executionMode: 'atomic',
+            group: generateGroupId('Set tempo'),
+            unplannedChordNotice: notice,
+            agentApproval: buildAgentApproval('revision-R1'),
+            commandBatch,
+            parsedCommandBatch,
+            onExecutionSettlementWarning: vi.fn(),
+        });
+
+        expect(mocks.updateChatMessage).toHaveBeenCalledWith(
+            'assistant-immediate',
+            expect.objectContaining({
+                error: undefined,
+                content: 'Executed:\n\n',
+            })
+        );
+    });
 });

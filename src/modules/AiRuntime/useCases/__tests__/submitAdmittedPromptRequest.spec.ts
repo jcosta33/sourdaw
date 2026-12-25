@@ -711,6 +711,36 @@ describe('submitAdmittedPromptRequest', () => {
         );
     });
 
+    it.each([
+        {
+            prompt: 'Add G7 at bar 2',
+            expected:
+                'No command matched the request. Note: the request mentions a chord-like term, and this batch did not add a chord.',
+        },
+        {
+            prompt: 'Arrange this project',
+            expected: 'No command matched the request.',
+        },
+    ])('formats a no-match empty batch notice accurately for "$prompt"', async ({ prompt, expected }) => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [] },
+            result: {
+                actions: [],
+                rawText: prompt,
+                requiresConfirmation: false,
+                planningOutcome: { kind: 'no-match' },
+            },
+            projectRevision: 'revision-1',
+        });
+
+        await expect(submitAdmittedPromptRequest({ prompt, source: 'prompt-bar' })).resolves.toEqual({
+            status: 'no-op',
+            runId: RUN_ID,
+        });
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(expected, []);
+    });
+
     it('says a searched-for capability is unsupported instead of the generic no-match advice', async () => {
         mocks.planPromptActions.mockResolvedValue({
             context: { tracks: [] },

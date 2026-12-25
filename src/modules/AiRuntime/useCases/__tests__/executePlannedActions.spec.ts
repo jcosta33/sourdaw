@@ -1024,5 +1024,25 @@ describe('executePlannedActions', () => {
         expect(vi.mocked(notifyAiChange)).toHaveBeenLastCalledWith(`Executed: Add G7 at bar 2. ${notice}`, [
             'Stop playback',
         ]);
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add "G7!"',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: notice,
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenLastCalledWith(`Executed: Add "G7!" ${notice}`, ['Stop playback']);
+
+        await executePlannedActions({
+            commandBatch: runtimeFixture.commandBatch,
+            prompt: 'Add G7 at bar 2',
+            actions: runtimeFixture.actions,
+            projectRevision: 'revision-1',
+            unplannedChordNotice: '   ',
+        });
+
+        expect(vi.mocked(notifyAiChange)).toHaveBeenLastCalledWith('Executed: Add G7 at bar 2', ['Stop playback']);
     });
 });

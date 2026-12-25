@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
-import { readUnplannedChordMentionNotice, UNPLANNED_CHORD_MENTION_NOTICE } from '../readUnplannedChordMentionNotice';
+import {
+    formatEmptyBatchNotice,
+    readUnplannedChordMentionNotice,
+    UNPLANNED_CHORD_MENTION_NOTICE,
+} from '../readUnplannedChordMentionNotice';
 
 function makeContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
     return {
@@ -202,6 +206,16 @@ describe('readUnplannedChordMentionNotice', () => {
         ).toBeNull();
     });
 
+    it('keeps the advisory when addNotes has an empty notes array', () => {
+        expect(
+            readUnplannedChordMentionNotice({
+                prompt: 'Add G7 at bar 2',
+                actions: [{ type: 'addNotes', payload: { clipId: 'clip-1', notes: [] } }],
+                context: makeContext(),
+            })
+        ).toBe(UNPLANNED_CHORD_MENTION_NOTICE);
+    });
+
     it('returns a neutral non-refusing advisory for negated chord wording without throwing', () => {
         const notice = readUnplannedChordMentionNotice({
             prompt: 'Mute Lead. Do not delete clips or add a G chord.',
@@ -210,5 +224,38 @@ describe('readUnplannedChordMentionNotice', () => {
         });
         expect(notice).toBe(UNPLANNED_CHORD_MENTION_NOTICE);
         expect(notice).not.toMatch(/refus|block|denied|error|cannot/iu);
+    });
+});
+
+describe('formatEmptyBatchNotice', () => {
+    it.each([
+        { label: 'undefined outcome', outcome: undefined },
+        { label: 'no-match outcome', outcome: { kind: 'no-match' as const } },
+    ])('appends the advisory for $label when the prompt mentions a chord token', ({ outcome }) => {
+        expect(
+            formatEmptyBatchNotice({
+                baseText: 'No command matched the request.',
+                outcome,
+                prompt: 'Add G7 at bar 2',
+                context: makeContext(),
+            })
+        ).toBe(`No command matched the request. ${UNPLANNED_CHORD_MENTION_NOTICE}`);
+    });
+
+    it.each([
+        { label: 'empty answer outcome', outcome: { kind: 'answer' as const, text: '', evidence: [] } },
+        {
+            label: 'clarify outcome',
+            outcome: { kind: 'clarify' as const, reason: 'Which bar?', questions: ['Bar 2?'] },
+        },
+    ])('leaves $label untouched even when the prompt mentions a chord token', ({ outcome }) => {
+        expect(
+            formatEmptyBatchNotice({
+                baseText: 'Base text.',
+                outcome,
+                prompt: 'Add G7 at bar 2',
+                context: makeContext(),
+            })
+        ).toBe('Base text.');
     });
 });
