@@ -225,12 +225,7 @@ export const SourceRow = ({ rotaryKnob = ReachKnob, patch, onParam }: SourceRowP
                             <UnisonGroup patch={patch} onParam={onParam} />
                         </PartGroup>
                     ) : (
-                        <EngineControls
-                            rotaryKnob={rotaryKnob}
-                            className={layout.middle}
-                            patch={patch}
-                            onParam={onParam}
-                        />
+                        <EngineControls className={layout.middle} patch={patch} onParam={onParam} />
                     )}
                     <PartGroove className={layout.afterMiddle} />
                     <PartGroup name="Noise" className="w-[158px]">
@@ -241,7 +236,6 @@ export const SourceRow = ({ rotaryKnob = ReachKnob, patch, onParam }: SourceRowP
                     <>
                         <PartGroove className="" />
                         <FmOperators
-                            rotaryKnob={rotaryKnob}
                             ratios={[patch.fmRatio1, patch.fmRatio2, patch.fmRatio3, patch.fmRatio4]}
                             levels={[patch.fmLevel1, patch.fmLevel2, patch.fmLevel3, patch.fmLevel4]}
                             onParam={onParam}
