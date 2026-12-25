@@ -692,6 +692,26 @@ describe('glutenControlGate', () => {
         }
     });
 
+    it.each([
+        ['scEqFreq', 'SC EQ'],
+        ['scEqQ', 'EQ Q'],
+    ] as const)('names the EQ switch in the remedy of %s only while SC EQ is off', (paramKey, controlLabel) => {
+        const flatOff: GlutenPatch = { ...diode, scEqGain: 0, scEqEnabled: false };
+        const flatOn: GlutenPatch = { ...flatOff, scEqEnabled: true };
+        const note = `${controlLabel} has nothing to shape while EQ Gain is 0 dB.`;
+
+        expect(glutenControlGate({ patch: flatOff, paramKey, controlLabel }).explanation).toBe(
+            `${note} Set EQ Gain first, then turn on SC EQ.`
+        );
+        expect(glutenControlGate({ patch: flatOn, paramKey, controlLabel }).explanation).toBe(
+            `${note} Set EQ Gain first.`
+        );
+
+        for (const flat of [flatOff, flatOn]) {
+            expect(glutenControlGate({ patch: { ...flat, scEqGain: 6 }, paramKey, controlLabel }).isInert).toBe(false);
+        }
+    });
+
     it('uses the flat-EQ patch-state reason on every topology', () => {
         const gate = glutenControlGate({
             patch: { ...DEFAULT_PATCH, topology: 'vca', scEqGain: 0 },

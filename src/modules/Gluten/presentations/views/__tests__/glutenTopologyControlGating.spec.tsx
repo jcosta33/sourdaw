@@ -415,7 +415,7 @@ describe('a control switched off by another control says so too', () => {
     });
 
     it('refuses the SC EQ frequency and width while the bell is flat', () => {
-        renderPanel({ topology: 'diode', scEqGain: 0 });
+        renderPanel({ topology: 'diode', scEqGain: 0, scEqEnabled: true });
 
         openSection('Sidechain');
         for (const label of ['SC EQ', 'EQ Q']) {

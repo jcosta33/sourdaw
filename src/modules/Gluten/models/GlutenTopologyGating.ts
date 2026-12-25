@@ -358,6 +358,14 @@ function stageTwoCharacterGaps(): GlutenPatchStateGap[] {
     );
 }
 
+/** A bell with no gain is flat, so it has no centre to move and no width to change. */
+const FLAT_BELL_GAP: Omit<GlutenPatchStateGap, 'paramKey'> = {
+    appliesTo: (patch) => patch.scEqGain === 0,
+    note: (_patch, label) => `${label} has nothing to shape while EQ Gain is 0 dB.`,
+    // With the filter off, raising the gain alone is not heard.
+    remedy: (patch) => (patch.scEqEnabled ? 'Set EQ Gain first.' : 'Set EQ Gain first, then turn on SC EQ.'),
+};
+
 export const GLUTEN_PATCH_STATE_GAPS: readonly GlutenPatchStateGap[] = [
     {
         paramKey: 'stereoLink',
@@ -373,20 +381,8 @@ export const GLUTEN_PATCH_STATE_GAPS: readonly GlutenPatchStateGap[] = [
         note: (patch, label) => `${label} does nothing while both are ${GLUTEN_TOPOLOGY_LABELS[patch.topology]}.`,
         remedy: () => 'Choose another type under Then into.',
     },
-    {
-        paramKey: 'scEqFreq',
-        appliesTo: (patch) => patch.scEqGain === 0,
-        // A bell with no gain is flat, so it has no centre to move.
-        note: (_patch, label) => `${label} has nothing to shape while EQ Gain is 0 dB.`,
-        remedy: () => 'Set EQ Gain first.',
-    },
-    {
-        paramKey: 'scEqQ',
-        appliesTo: (patch) => patch.scEqGain === 0,
-        // A bell with no gain is flat, so it has no width to change.
-        note: (_patch, label) => `${label} has nothing to shape while EQ Gain is 0 dB.`,
-        remedy: () => 'Set EQ Gain first.',
-    },
+    { paramKey: 'scEqFreq', ...FLAT_BELL_GAP },
+    { paramKey: 'scEqQ', ...FLAT_BELL_GAP },
     ...stageTwoCharacterGaps(),
 ];
 
