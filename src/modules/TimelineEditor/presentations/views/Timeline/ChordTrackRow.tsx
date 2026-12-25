@@ -15,7 +15,7 @@ type ChordTrackRowProps = {
     pixelsPerBeat: number;
     scrollX: number;
     viewportWidth: number;
-    /** A key removed what kept the row, and the lane that held the focus is going. */
+    /** A key removed or switched off what kept the row, and the lane that held the focus is going. */
     onRemovedByKey: () => void;
 };
 
@@ -27,8 +27,10 @@ export const ChordTrackRow = ({
     onRemovedByKey,
 }: ChordTrackRowProps): ReactElement => {
     const { announcement, announce } = useAnnouncement();
-    const handleLastRemoved = (text: string, byKey: boolean): void => {
-        announce(text);
+    const handleRowGone = (byKey: boolean, removalText?: string): void => {
+        if (removalText !== undefined) {
+            announce(removalText);
+        }
         if (byKey) {
             onRemovedByKey();
         }
@@ -41,7 +43,7 @@ export const ChordTrackRow = ({
                     pixelsPerBeat={pixelsPerBeat}
                     scrollX={scrollX}
                     viewportWidth={viewportWidth}
-                    onLastRemoved={handleLastRemoved}
+                    onRowGone={handleRowGone}
                 />
             ) : null}
             <StatusAnnouncement announcement={announcement} />

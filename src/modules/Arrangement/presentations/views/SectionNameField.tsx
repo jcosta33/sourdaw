@@ -3,6 +3,8 @@ import { type ReactElement, type SyntheticEvent, useEffect, useRef, useState } f
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { cn } from '#/utils/Styles/cn';
 
+import { isFocusStillOn, type NameEditEnding } from './useItemFocusRecovery';
+
 export type NameFieldPlace = { left: number; width: number };
 
 type SectionNameFieldProps = {
@@ -10,8 +12,8 @@ type SectionNameFieldProps = {
     /** Set when the section's box is too narrow for the field, which then stands over its neighbours. */
     widened: NameFieldPlace | null;
     onFocus: () => void;
-    /** `name` is null when the edit is cancelled; `returnFocus` when a key ended it. */
-    onDone: (name: string | null, returnFocus: boolean) => void;
+    /** `name` is null when the edit is cancelled. */
+    onDone: (name: string | null, ending: NameEditEnding) => void;
 };
 
 /** A press in the field is never a drag or a long press, and a double-click selects a word there. */
@@ -31,12 +33,12 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
         inputRef.current?.select();
     }, []);
 
-    const finish = (value: string | null, returnFocus: boolean): void => {
+    const finish = (value: string | null, ending: NameEditEnding): void => {
         if (doneRef.current) {
             return;
         }
         doneRef.current = true;
-        onDone(value, returnFocus);
+        onDone(value, ending);
     };
 
     return (
@@ -53,7 +55,7 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
             value={draft ?? name}
             onChange={(event) => setDraft(event.target.value)}
             onFocus={onFocus}
-            onBlur={() => finish(draft, false)}
+            onBlur={(event) => finish(draft, isFocusStillOn(event.target) ? 'window-blur' : 'blur')}
             onPointerDown={keepFromSection}
             onMouseDown={keepFromSection}
             onDoubleClick={keepFromSection}
@@ -63,7 +65,7 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
                     return;
                 }
                 event.preventDefault();
-                finish(event.key === 'Enter' ? draft : null, true);
+                finish(event.key === 'Enter' ? draft : null, 'key');
             }}
         />
     );

@@ -1,5 +1,14 @@
 import { useLayoutEffect, useRef } from 'react';
 
+/**
+ * Whether a blur left the focus where it was: the window losing the focus blurs too, and leaves the
+ * blurred element the active one.
+ */
+export const isFocusStillOn = (blurred: EventTarget): boolean => document.activeElement === blurred;
+
+/** What ended a name edit: a key, the focus going elsewhere, or the window losing the focus. */
+export type NameEditEnding = 'key' | 'blur' | 'window-blur';
+
 type ItemFocusRecoveryInput = {
     /** The ids of a header row's items, in the order they stand. */
     orderedIds: readonly string[];
@@ -48,6 +57,12 @@ export const useItemFocusRecovery = ({ orderedIds, focusItem, focusAfterLast }: 
         },
         releaseFocus: (): void => {
             focusOwnerRef.current = null;
+        },
+        /** An item's blur ends its ownership only when the focus really left it. */
+        releaseFocusOnBlur: (event: { target: EventTarget }): void => {
+            if (!isFocusStillOn(event.target)) {
+                focusOwnerRef.current = null;
+            }
         },
         /** Should this item go while it is named here, focus moves to no neighbour; null names none. */
         setUnrecovered: (itemId: string | null): void => {

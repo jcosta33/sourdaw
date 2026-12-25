@@ -452,6 +452,192 @@ describe('the timeline header items against the real shortcut listener and actio
         expect(screen.getByLabelText('Beat ruler')).not.toHaveFocus();
     });
 
+    it.each([
+        ['the options menu', 'key'],
+        ['the options menu', 'pointer'],
+        ['the lane menu', 'key'],
+        ['the lane menu', 'pointer'],
+    ])('lets the empty row go when following is switched off from %s by %s', async (menu, by) => {
+        chordTrackStore.set({ enabled: true, events: [] });
+        renderChordRow(true);
+        const detail = by === 'key' ? 0 : 1;
+
+        if (menu === 'the lane menu') {
+            act(() => optionsKey().focus());
+            await openLaneMenu();
+        } else if (by === 'key') {
+            act(() => optionsKey().focus());
+            await pressKey('Enter');
+        } else {
+            fireEvent.pointerDown(optionsKey(), { pointerId: 1, button: 0 });
+        }
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }), { detail });
+        });
+
+        await expect.poll(lane).toBeNull();
+        expect(saidTimes('Removed')).toBe(0);
+        const ruler = screen.getByLabelText('Beat ruler');
+        if (by === 'key') {
+            await expect.poll(() => document.activeElement).toBe(ruler);
+        } else {
+            expect(ruler).not.toHaveFocus();
+        }
+    });
+
+    it('keeps the focus on the options key when following is switched off with chords left', async () => {
+        renderChordRow(true);
+        act(() => optionsKey().focus());
+        await pressKey('Enter');
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' }), { detail: 0 });
+        });
+
+        await expect.poll(() => chordTrackStore.value?.enabled).toBe(false);
+        expect(lane()).toBeInTheDocument();
+        await expect.poll(() => document.activeElement).toBe(optionsKey());
+    });
+
+    const BREAK = { id: 'mk-2', beat: 20, name: 'Break', color: '' };
+    const OUTRO_FLAG = { id: 'mk-3', beat: 28, name: 'Fill', color: '' };
+    const OUTRO = { id: 'sec-3', startBeat: 32, endBeat: 48, name: 'Outro', color: '' };
+
+    const addHeaderItems = (): void => {
+        const stored = markerStore.value!;
+        markerStore.set({ markers: [...stored.markers, BREAK, OUTRO_FLAG], sections: [...stored.sections, OUTRO] });
+        flushAutomergeStorageWrites();
+    };
+
+    /** A collaborator, an undo or the assistant takes a marker or a section away. */
+    const removeFromOutside = async (itemId: string): Promise<void> => {
+        const stored = markerStore.value!;
+        await act(async () => {
+            markerStore.set({
+                markers: stored.markers.filter((marker) => marker.id !== itemId),
+                sections: stored.sections.filter((section) => section.id !== itemId),
+            });
+            flushAutomergeStorageWrites();
+        });
+    };
+
+    /** The window losing the focus blurs what holds it and leaves it the active element. */
+    const blurWindow = async (): Promise<void> => {
+        const focused = document.activeElement!;
+        await act(async () => {
+            fireEvent.blur(focused);
+            fireEvent.focusOut(focused);
+        });
+    };
+
+    const expectDeleteToTakeNoClip = async (): Promise<void> => {
+        const { markers, sections } = markerStore.value!;
+        await pressKey('Delete');
+        await expect
+            .poll(() => markerStore.value!.markers.length + markerStore.value!.sections.length)
+            .toBe(markers.length + sections.length - 1);
+        expect(clipIds()).toEqual(['clip-1']);
+    };
+
+    const holders = [
+        { holder: 'the item', hold: async () => {} },
+        { holder: 'its menu opened by key', hold: () => pressKey('F10', { shiftKey: true }) },
+        { holder: 'its name field', hold: () => pressKey('Enter') },
+    ];
+    const rows = [
+        { rowName: 'a marker flag', item: flag, itemId: 'mk-1', neighbour: named(/^Break, bar/) },
+        { rowName: 'a section', item: intro, itemId: 'sec-1', neighbour: verse },
+    ];
+
+    it.each(rows.flatMap((row) => holders.map((held) => ({ ...row, ...held }))))(
+        'keeps $rowName the owner when the window loses the focus on $holder',
+        async ({ item, itemId, neighbour, hold }) => {
+            renderHeader();
+            addHeaderItems();
+            await act(async () => {});
+            act(() => item().focus());
+            await hold();
+            const openMenus = screen.queryAllByRole('menu').length;
+
+            await blurWindow();
+            expect(screen.queryAllByRole('menu')).toHaveLength(openMenus);
+            await removeFromOutside(itemId);
+
+            await expect.poll(() => document.activeElement).toBe(neighbour());
+            await expectDeleteToTakeNoClip();
+        }
+    );
+
+    it.each(rows)(
+        'keeps $rowName the owner when the window loses the focus on its menu opened by pointer',
+        async ({ item, itemId, neighbour }) => {
+            renderHeader();
+            addHeaderItems();
+            await act(async () => {});
+            await rightClick(item());
+
+            await blurWindow();
+            expect(screen.getByRole('menu')).toBeInTheDocument();
+            await removeFromOutside(itemId);
+
+            await expect.poll(() => document.activeElement).toBe(neighbour());
+            await expectDeleteToTakeNoClip();
+        }
+    );
+
+    it.each(rows)('lets $rowName go once the menu the pointer opened on it has closed', async ({ item, itemId }) => {
+        const toggled = renderHeader();
+        addHeaderItems();
+        await act(async () => {});
+        await rightClick(item());
+        await pressKey('Escape');
+
+        await removeFromOutside(itemId);
+
+        expect(document.body).toHaveFocus();
+        await pressKey(' ');
+        await expect.poll(() => toggled.mock.calls.length).toBe(1);
+        await pressKey('Delete');
+        await expect.poll(clipIds).toEqual([]);
+    });
+
+    const heldRows = [
+        {
+            rowName: 'a marker flag',
+            first: flag,
+            second: named(/^Break, bar/),
+            secondId: 'mk-2',
+            neighbour: named(/^Fill, bar/),
+        },
+        { rowName: 'a section', first: intro, second: verse, secondId: 'sec-2', neighbour: named(/^Outro, bar/) },
+    ];
+    const firstMenus = [
+        {
+            opened: 'by key',
+            open: async (item: () => HTMLElement) => {
+                act(() => item().focus());
+                await pressKey('F10', { shiftKey: true });
+            },
+        },
+        { opened: 'by pointer', open: (item: () => HTMLElement) => rightClick(item()) },
+    ];
+
+    it.each(heldRows.flatMap((row) => firstMenus.map((menu) => ({ ...row, ...menu }))))(
+        'makes $rowName the owner when a long press moves the menu opened $opened to it',
+        async ({ first, second, secondId, neighbour, open }) => {
+            renderHeader();
+            addHeaderItems();
+            await act(async () => {});
+            await open(first);
+
+            longPress(second());
+            await removeFromOutside(secondId);
+
+            await expect.poll(() => document.activeElement).toBe(neighbour());
+            await expectDeleteToTakeNoClip();
+        }
+    );
+
     const chordMenu = () => screen.queryByRole('menu', { name: 'Chord actions for C' });
     const pickerChord = () => screen.queryByRole('button', { name: 'Cm' });
 

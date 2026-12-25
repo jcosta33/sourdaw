@@ -35,18 +35,21 @@ type ChordTrackLaneProps = {
     scrollX: number;
     /** Timeline viewport width in px, so the off-screen cull tracks the real canvas instead of a fixed guess. */
     viewportWidth: number;
-    /** Told of the removal that left the track without chords, which takes the lane with it. */
-    onLastRemoved?: (text: string, byKey: boolean) => void;
+    /**
+     * Told of the change that takes the chord row, and the lane with it: the last chord gone with no
+     * clips following, or following switched off with no chords. Only a removal passes what to say.
+     */
+    onRowGone?: (byKey: boolean, removalText?: string) => void;
 };
 
 export const ChordTrackLane = ({
     pixelsPerBeat,
     scrollX,
     viewportWidth,
-    onLastRemoved,
+    onRowGone,
 }: ChordTrackLaneProps): ReactElement => {
     const state = useStore<ChordTrackViewState>(chordTrackStore, defaultChordTrackState);
-    const controller = useChordTrackController({ state, pixelsPerBeat, scrollX, viewportWidth, onLastRemoved });
+    const controller = useChordTrackController({ state, pixelsPerBeat, scrollX, viewportWidth, onRowGone });
     const handlers = buildChordTrackHandlers(controller);
     const { contextMenu, pending, actionStatus, actionError } = controller;
     const { menuRef, addRef } = controller;

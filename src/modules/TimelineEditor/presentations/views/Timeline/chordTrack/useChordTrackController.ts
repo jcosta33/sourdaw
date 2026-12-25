@@ -74,8 +74,11 @@ type ChordTrackControllerOptions = {
     pixelsPerBeat: number;
     scrollX: number;
     viewportWidth: number;
-    /** Told of the removal that takes the chord row away, and the lane with it. */
-    onLastRemoved?: (text: string, byKey: boolean) => void;
+    /**
+     * Told of the change that takes the chord row away, and the lane with it. A removal passes what to
+     * say of it; switching following off removes nothing and passes none.
+     */
+    onRowGone?: (byKey: boolean, removalText?: string) => void;
 };
 
 export type ChordTrackController = ChordTrackUiState &
@@ -84,7 +87,7 @@ export type ChordTrackController = ChordTrackUiState &
         pixelsPerBeat: number;
         scrollX: number;
         viewportWidth: number;
-        onLastRemoved: ChordTrackControllerOptions['onLastRemoved'];
+        onRowGone: ChordTrackControllerOptions['onRowGone'];
         dragSession: ReturnType<typeof useLaneDragSession>;
         longPress: ReturnType<typeof useLongPress>;
     };
@@ -171,7 +174,7 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         pixelsPerBeat: options.pixelsPerBeat,
         scrollX: options.scrollX,
         viewportWidth: options.viewportWidth,
-        onLastRemoved: options.onLastRemoved,
+        onRowGone: options.onRowGone,
         dragSession,
         longPress,
     };
@@ -458,7 +461,7 @@ const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): 
         {
             onCommitted: () => {
                 if (isChordRowGone()) {
-                    context.onLastRemoved?.(text, byKey);
+                    context.onRowGone?.(byKey, text);
                 }
             },
             onApplied: () => {
@@ -555,8 +558,19 @@ const deleteChordFromMenu = (context: ChordTrackActionContext): void => {
     removeChord(context, context.contextMenu.event);
 };
 
-const toggleFollowing = (context: ChordTrackActionContext, effects?: ActionEffects): void => {
-    void context.dispatchAction({ type: 'toggleChordTrack', payload: { enabled: !context.state.enabled } }, effects);
+/** Following switched off with no chords left takes the row, as the removal of the last chord does. */
+const toggleFollowing = (context: ChordTrackActionContext, byKey: boolean, effects?: ActionEffects): void => {
+    void context.dispatchAction(
+        { type: 'toggleChordTrack', payload: { enabled: !context.state.enabled } },
+        {
+            onCommitted: () => {
+                if (isChordRowGone()) {
+                    context.onRowGone?.(byKey);
+                }
+            },
+            ...effects,
+        }
+    );
 };
 
 /** A clear that takes the row is told like the removal of the last chord; else the lane says it. */
@@ -567,7 +581,7 @@ const clearChords = (context: ChordTrackActionContext, byKey: boolean, effects?:
         {
             onCommitted: () => {
                 if (isChordRowGone()) {
-                    context.onLastRemoved?.(text, byKey);
+                    context.onRowGone?.(byKey, text);
                 }
             },
             onApplied: () => {
@@ -578,7 +592,8 @@ const clearChords = (context: ChordTrackActionContext, byKey: boolean, effects?:
     );
 };
 
-const closeClearedMenu = (context: ChordTrackActionContext, byKey: boolean): void => {
+/** Closes the lane menu after a choice that may have taken the row. */
+const closeLaneMenu = (context: ChordTrackActionContext, byKey: boolean): void => {
     // Where the row goes, a key has gone on to the ruler; giving the menu's opener the focus back would
     // take it away again.
     if (byKey && isChordRowGone()) {
@@ -600,10 +615,10 @@ export type ChordTrackHandlers = {
     onPickQuality: (quality: ChordQuality) => void;
     onPickRoot: (root: number) => void;
     onDeleteChord: () => void;
-    onToggleEnabled: () => void;
+    onToggleEnabled: (byKey: boolean) => void;
     onOpenAddMenu: () => void;
     onClear: (byKey: boolean) => void;
-    onMenuToggleEnabled: () => void;
+    onMenuToggleEnabled: (byKey: boolean) => void;
     onMenuClear: (byKey: boolean) => void;
 };
 
@@ -621,13 +636,14 @@ export const buildChordTrackHandlers = (controller: ChordTrackController): Chord
         onPickQuality: (quality) => pickChordQuality(context, quality),
         onPickRoot: (root) => pickChordRoot(context, root),
         onDeleteChord: () => deleteChordFromMenu(context),
-        onToggleEnabled: () => toggleFollowing(context),
+        onToggleEnabled: (byKey) => toggleFollowing(context, byKey),
         // Asked from the options menu, so the options key is what the picker hands the focus back to.
         onOpenAddMenu: () =>
             openChordPicker(context, context.addRef.current?.querySelector<HTMLButtonElement>('button') ?? null),
         onClear: (byKey) => clearChords(context, byKey),
-        onMenuToggleEnabled: () => toggleFollowing(context, { onApplied: () => context.closeContextMenu(true) }),
-        onMenuClear: (byKey) => clearChords(context, byKey, { onApplied: () => closeClearedMenu(context, byKey) }),
+        onMenuToggleEnabled: (byKey) =>
+            toggleFollowing(context, byKey, { onApplied: () => closeLaneMenu(context, byKey) }),
+        onMenuClear: (byKey) => clearChords(context, byKey, { onApplied: () => closeLaneMenu(context, byKey) }),
     };
 };
 

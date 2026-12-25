@@ -63,7 +63,7 @@ export const useMarkerFlagFocus = ({ model, surfaceRef, pixelsPerBeat, scrollX }
     };
 
     // After useItemFocus, so that a requested focus lands before a lost one is looked for.
-    const { ownFocus, releaseFocus } = useItemFocusRecovery({
+    const { ownFocus, releaseFocus, releaseFocusOnBlur } = useItemFocusRecovery({
         orderedIds: sortMarkersByBeat(markers).map((marker) => marker.id),
         focusItem: (markerId) => {
             const marker = markers.find((candidate) => candidate.id === markerId);
@@ -74,5 +74,5 @@ export const useMarkerFlagFocus = ({ model, surfaceRef, pixelsPerBeat, scrollX }
         focusAfterLast: focusRuler,
     });
 
-    return { registerButton, reveal, focusFlag, focusFlagOrRuler, ownFocus, releaseFocus };
+    return { registerButton, reveal, focusFlag, focusFlagOrRuler, ownFocus, releaseFocus, releaseFocusOnBlur };
 };

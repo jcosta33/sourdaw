@@ -128,7 +128,7 @@ type ChordEmptyMenuProps = {
     enabled: boolean;
     eventCount: number;
     onAddAtBeat: (beat: number, root: number, quality: ChordQuality) => void;
-    onToggleEnabled: () => void;
+    onToggleEnabled: (byKey: boolean) => void;
     onClear: (byKey: boolean) => void;
 };
 
@@ -165,7 +165,7 @@ const ChordEmptyMenu = ({
             type="button"
             className={TRACK_ACTION_CLASS}
             disabled={pending}
-            onClick={onToggleEnabled}
+            onClick={(event) => onToggleEnabled(event.detail === 0)}
             role="menuitemcheckbox"
             aria-checked={enabled}
             tabIndex={-1}
@@ -193,7 +193,7 @@ export type ChordTrackMenuProps = {
     pending: boolean;
     enabled: boolean;
     eventCount: number;
-    onToggleEnabled: () => void;
+    onToggleEnabled: (byKey: boolean) => void;
     onClear: (byKey: boolean) => void;
     menuRef: RefObject<HTMLDivElement | null>;
     onFocusLeave: () => void;

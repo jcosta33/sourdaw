@@ -2,12 +2,14 @@ import { type ReactElement, type SyntheticEvent, useEffect, useRef, useState } f
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 
+import { isFocusStillOn, type NameEditEnding } from './useItemFocusRecovery';
+
 type RulerMarkerNameFieldProps = {
     name: string;
     left: number;
     onFocus: () => void;
-    /** `name` is null when the edit is cancelled; `returnFocus` when a key ended it. */
-    onDone: (name: string | null, returnFocus: boolean) => void;
+    /** `name` is null when the edit is cancelled. */
+    onDone: (name: string | null, ending: NameEditEnding) => void;
 };
 
 /** A press or double press in the field is never a ruler gesture. */
@@ -27,12 +29,12 @@ export const RulerMarkerNameField = ({ name, left, onFocus, onDone }: RulerMarke
         inputRef.current?.select();
     }, []);
 
-    const finish = (value: string | null, returnFocus: boolean): void => {
+    const finish = (value: string | null, ending: NameEditEnding): void => {
         if (doneRef.current) {
             return;
         }
         doneRef.current = true;
-        onDone(value, returnFocus);
+        onDone(value, ending);
     };
 
     return (
@@ -46,7 +48,7 @@ export const RulerMarkerNameField = ({ name, left, onFocus, onDone }: RulerMarke
             value={draft ?? name}
             onChange={(event) => setDraft(event.target.value)}
             onFocus={onFocus}
-            onBlur={() => finish(draft, false)}
+            onBlur={(event) => finish(draft, isFocusStillOn(event.target) ? 'window-blur' : 'blur')}
             onPointerDown={keepFromRuler}
             onMouseDown={keepFromRuler}
             onDoubleClick={keepFromRuler}
@@ -57,7 +59,7 @@ export const RulerMarkerNameField = ({ name, left, onFocus, onDone }: RulerMarke
                     return;
                 }
                 event.preventDefault();
-                finish(event.key === 'Enter' ? draft : null, true);
+                finish(event.key === 'Enter' ? draft : null, 'key');
             }}
         />
     );

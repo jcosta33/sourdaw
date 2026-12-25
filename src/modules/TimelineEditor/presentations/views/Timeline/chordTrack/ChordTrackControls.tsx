@@ -24,7 +24,7 @@ export type ChordTrackControlsProps = {
     addRef: RefObject<HTMLDivElement | null>;
     /** The control the picker gives the focus back to. */
     pickerOpenerRef: RefObject<HTMLElement | null>;
-    onToggleEnabled: () => void;
+    onToggleEnabled: (byKey: boolean) => void;
     onOpenAddMenu: () => void;
     onCloseAddMenu: () => void;
     onQuickAdd: (root: number, quality: ChordQuality) => void;
@@ -62,7 +62,12 @@ const ChordOptionsContent = ({
 
     return (
         <DropdownMenuContent align="end" sideOffset={4} className="w-48" onCloseAutoFocus={handleCloseAutoFocus}>
-            <DropdownMenuCheckboxItem checked={enabled} disabled={pending} onCheckedChange={onToggleEnabled}>
+            <DropdownMenuCheckboxItem
+                checked={enabled}
+                disabled={pending}
+                // A key press reaches the item as a click that counts no presses.
+                onClick={(event) => onToggleEnabled(event.detail === 0)}
+            >
                 Harmonic following
             </DropdownMenuCheckboxItem>
             <DropdownMenuItem inset disabled={pending} onClick={handleAddChord}>

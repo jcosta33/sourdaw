@@ -15,6 +15,7 @@ import {
 } from './markerFlagActions';
 import { type RulerFlag, sortMarkersByBeat } from './rulerFlagLayout';
 import { useBeatMoves } from './useBeatMoves';
+import { type NameEditEnding } from './useItemFocusRecovery';
 import { FLAG_REACH_PX, useMarkerFlagFocus } from './useMarkerFlagFocus';
 import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 
@@ -45,7 +46,7 @@ export const useMarkerFlagKeyboard = ({
     const { markers, viewWidth } = model;
     const { announcement, announce } = useAnnouncement();
     const focus = useMarkerFlagFocus({ model, surfaceRef, pixelsPerBeat, scrollX });
-    const { registerButton, reveal, focusFlag, focusFlagOrRuler, ownFocus, releaseFocus } = focus;
+    const { registerButton, reveal, focusFlag, focusFlagOrRuler, ownFocus, releaseFocus, releaseFocusOnBlur } = focus;
     const moveToNextBeat = useBeatMoves({ read: readMarkerBeat, write: moveMarkerFlag });
 
     const moveByBeat = async (marker: Marker, step: -1 | 1): Promise<void> => {
@@ -93,13 +94,16 @@ export const useMarkerFlagKeyboard = ({
         }
     };
 
-    const finishRename = (marker: Marker, name: string | null, returnFocus: boolean): void => {
+    const finishRename = (marker: Marker, name: string | null, ending: NameEditEnding): void => {
         if (name !== null) {
             renameMarkerFlag(marker.id, name);
         }
         model.endRename();
-        releaseFocus();
-        if (returnFocus && model.isNamedFromKeyboard) {
+        // Where only the window lost the focus, the flag takes over from its field and stays the owner.
+        if (ending !== 'window-blur') {
+            releaseFocus();
+        }
+        if (ending === 'window-blur' || (ending === 'key' && model.isNamedFromKeyboard)) {
             focusFlag(marker);
         }
     };
@@ -114,5 +118,6 @@ export const useMarkerFlagKeyboard = ({
         /** The flag's menu and name field keep it as the one holding the focus. */
         holdFocus: ownFocus,
         releaseFocus,
+        releaseFocusOnBlur,
     };
 };

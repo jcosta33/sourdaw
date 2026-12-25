@@ -75,7 +75,7 @@ export const useSectionKeyboard = ({
     };
 
     // After useItemFocus, so that a requested focus lands before a lost one is looked for.
-    const { ownFocus, releaseFocus, setUnrecovered } = useItemFocusRecovery({
+    const { ownFocus, releaseFocus, releaseFocusOnBlur, setUnrecovered } = useItemFocusRecovery({
         orderedIds: ordered.map((section) => section.id),
         focusItem: (sectionId) => {
             const section = ordered.find((candidate) => candidate.id === sectionId);
@@ -108,9 +108,9 @@ export const useSectionKeyboard = ({
         });
     };
 
-    const holdFocus = (section: ArrangementSection): void => {
-        ownFocus(section.id);
-        setActiveId(section.id);
+    const holdFocus = (sectionId: string): void => {
+        ownFocus(sectionId);
+        setActiveId(sectionId);
     };
 
     return {
@@ -122,13 +122,13 @@ export const useSectionKeyboard = ({
         handleKeyDown,
         holdFocus,
         handleFocus: (section: ArrangementSection): void => {
-            holdFocus(section);
+            holdFocus(section.id);
             revealSection(section, view);
         },
         handleBlur: (event: FocusEvent<HTMLElement>): void => {
             // The section's own menu keeps it as the owner.
             if (!menuRef.current?.contains(event.relatedTarget)) {
-                releaseFocus();
+                releaseFocusOnBlur(event);
             }
         },
         registerButton,

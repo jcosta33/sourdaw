@@ -23,7 +23,7 @@ type RulerFlagItemProps = {
     model: RulerMarkerFlagsModel;
     keyboard: Pick<
         ReturnType<typeof useMarkerFlagKeyboard>,
-        'registerButton' | 'handleFocus' | 'holdFocus' | 'releaseFocus' | 'handleKeyDown' | 'finishRename'
+        'registerButton' | 'handleFocus' | 'holdFocus' | 'releaseFocusOnBlur' | 'handleKeyDown' | 'finishRename'
     >;
     /** Asks for the marker's menu where the pointer is. */
     onPointerMenu: (markerId: string, x: number, y: number) => void;
@@ -53,7 +53,7 @@ export const RulerFlagItem = ({
                 aria-label={label}
                 onFocus={() => keyboard.handleFocus(flag, marker)}
                 // Its menu and name field claim the focus again as they take it.
-                onBlur={keyboard.releaseFocus}
+                onBlur={keyboard.releaseFocusOnBlur}
                 onKeyDown={(event) => keyboard.handleKeyDown(event, marker)}
                 onPointerDown={(event) => {
                     event.stopPropagation();
@@ -106,7 +106,7 @@ export const RulerFlagItem = ({
                     name={marker.name}
                     left={Math.max(0, Math.min(flag.poleX + FLAG_REACH_PX, viewWidth - NAME_FIELD_WIDTH))}
                     onFocus={() => keyboard.holdFocus(marker.id)}
-                    onDone={(name, returnFocus) => keyboard.finishRename(marker, name, returnFocus)}
+                    onDone={(name, ending) => keyboard.finishRename(marker, name, ending)}
                 />
             ) : null}
         </>

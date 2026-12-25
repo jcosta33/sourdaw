@@ -41,6 +41,8 @@ export const RulerMarkerFlags = ({
         if (!fromKeyboard) {
             releaseHeaderFocus();
         }
+        // A menu already open moves to this flag without a focus event.
+        keyboard.holdFocus(markerId);
         model.setActiveId(markerId);
         model.setMenu({ kind: 'marker', x, y, markerId, fromKeyboard });
     };

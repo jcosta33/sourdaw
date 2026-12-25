@@ -19,6 +19,7 @@ import { SectionBarMenu } from './SectionBarMenu';
 import { getSectionBox } from './sectionBox';
 import { renameSection } from './sectionActions';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
+import { type NameEditEnding } from './useItemFocusRecovery';
 import { useSectionDrag } from './useSectionDrag';
 import { useSectionKeyboard } from './useSectionKeyboard';
 import { useSectionMenuAndNaming } from './useSectionMenuAndNaming';
@@ -89,6 +90,8 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         if (!fromKeyboard) {
             releaseHeaderFocus();
         }
+        // A menu already open moves to this section without a focus event.
+        keyboard.holdFocus(sectionId);
         setMenu({ kind: 'section', x, y, sectionId, fromKeyboard });
     };
     const startRename = (sectionId: string, fromKeyboard: boolean): void => {
@@ -151,12 +154,13 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         drag.start(event, section);
     };
 
-    const finishRename = (section: ArrangementSection, name: string | null, returnFocus: boolean): void => {
+    const finishRename = (section: ArrangementSection, name: string | null, ending: NameEditEnding): void => {
         if (name !== null) {
             renameSection(section.id, name);
         }
         setEditing(null);
-        if (returnFocus && editing?.fromKeyboard) {
+        // Where only the window lost the focus, the section takes over from its field and stays the owner.
+        if (ending === 'window-blur' || (ending === 'key' && editing?.fromKeyboard)) {
             keyboard.focusSection(section);
         } else {
             keyboard.releaseFocus();
@@ -237,8 +241,8 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                                     onBlur: keyboard.handleBlur,
                                     onKeyDown: (event) => keyboard.handleKeyDown(event, section),
                                 }}
-                                onNameFocus={() => keyboard.holdFocus(section)}
-                                onNameDone={(name, returnFocus) => finishRename(section, name, returnFocus)}
+                                onNameFocus={() => keyboard.holdFocus(section.id)}
+                                onNameDone={(name, ending) => finishRename(section, name, ending)}
                             />
                         );
                     })}
@@ -252,7 +256,10 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     sectionIndex={menuSectionIndex}
                     sectionCount={sections.length}
                     shownColor={shownSectionColor(sections, menuSectionIndex)}
-                    onClose={() => setMenu(null)}
+                    onClose={() => {
+                        keyboard.releaseFocus();
+                        setMenu(null);
+                    }}
                     onRename={startRename}
                     onDelete={(sectionId, fromKeyboard) => void keyboard.deleteSection(sectionId, fromKeyboard)}
                 />
