@@ -1,28 +1,39 @@
-import { type Frame, type FrameLocator, type Page } from '@playwright/test';
+import { type Frame, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
-const COMPACT_STATUS_BAR_MAX_WIDTH = 1199;
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
-const METRIC_LABELS = ['UI CPU', 'JS MEM', 'AI Model', 'Rate', 'Latency', 'Out'] as const;
-const DEFERRED_METRIC_LABELS = ['UI CPU', 'JS MEM', 'AI Model', 'Out'] as const;
+const CARD_LABELS = ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency'] as const;
+/** The footer widths under which a readout leaves the bar. The output level and its meter never do. */
+const READOUT_FLOORS = { latency: 900, rate: 830 } as const;
+/** From this footer width up, everything in the bar fits one line. */
+const ONE_LINE_WIDTH = 683;
+const LINE_HEIGHT = 20;
+/** The output meter's drawn width. */
+const METER_WIDTH = 64;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
-type LabelGeometry = {
-    label: string;
-    labelRects: Rect[];
-    group: Rect | null;
-};
 type StatusGeometry = {
-    root: Rect | null;
-    header: Rect | null;
     footer: Rect | null;
-    strip: Rect | null;
-    labels: LabelGeometry[];
+    shown: { latency: boolean; rate: boolean; meterDrawing: boolean; level: boolean };
     controls: Array<{ name: string; rect: Rect }>;
+    /** Elements holding more than their box shows, spoken-only text aside. */
+    cutOff: string[];
+    /** The drawn width of the meter after "Out", or 0 where it is not drawn. */
+    meterWidth: number;
+    /** Where words start and end, against the insets the bar keeps for them. */
+    placement: {
+        insetLeft: number;
+        insetRight: number;
+        /** The start of the first item's words, one for each line. */
+        lineStarts: number[];
+        collaborationEnd: number;
+        /** The spacer's margin plus the gap before it, which cancel; `null` without a spacer. */
+        spacerBeyondGap: number | null;
+    };
 };
 
 function requireValue<Value>(value: Value | null | undefined, label: string): Value {
@@ -39,6 +50,15 @@ async function findApplicationFrame(page: Page): Promise<Frame> {
         throw new Error('The browser display-scale host did not create an application frame');
     }
     return frame;
+}
+
+function statusFooter(app: FrameLocator): Locator {
+    return app.getByRole('contentinfo', { name: 'Application status' });
+}
+
+/** Looked for in the footer alone, as keys elsewhere in the app also start with "Audio". */
+function audioKey(app: FrameLocator): Locator {
+    return statusFooter(app).getByRole('button', { name: /^Audio / });
 }
 
 async function openPreferences(app: FrameLocator, frame: Frame): Promise<void> {
@@ -78,59 +98,126 @@ async function runPaletteCommand(page: Page, app: FrameLocator, label: string): 
 }
 
 async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
+    return frame.evaluate(() => {
+        const copy = (rect: DOMRect): Rect => ({
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+        });
+        const visible = (element: Element): boolean => {
+            const style = window.getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+        };
+        const footer = document.querySelector<HTMLElement>('footer[aria-label="Application status"]');
+        const shown = (selector: string): boolean => {
+            const element = footer?.querySelector(selector);
+            return element !== null && element !== undefined && visible(element);
+        };
+        const meterLabel = Array.from(footer?.querySelectorAll('span') ?? []).find(
+            (element) => element.children.length === 0 && element.textContent.trim() === 'Out'
+        );
+        // The level stands for the whole Out group, so that its label and meter are checked with the figure.
+        const box = (element: HTMLElement): Element =>
+            element.dataset.testid === 'status-level' ? (element.parentElement ?? element) : element;
+        const controls = Array.from(
+            footer?.querySelectorAll<HTMLElement>(
+                'button, [data-testid^="status-"], [aria-label^="Monitoring:"], [aria-label*="CV/Gate"]'
+            ) ?? []
+        )
+            .filter(visible)
+            .map((element) => ({
+                name: element.getAttribute('aria-label') ?? element.textContent.trim(),
+                rect: copy(box(element).getBoundingClientRect()),
+            }));
+        const cutOff = Array.from(footer ? [footer, ...footer.querySelectorAll<HTMLElement>('*')] : [])
+            .filter((element) => !element.closest('.sr-only') && element.clientWidth > 0)
+            .filter((element) => element.scrollWidth > element.clientWidth)
+            .map((element) => element.getAttribute('aria-label') ?? element.textContent.trim());
+        const meter = meterLabel?.nextElementSibling;
+        const row = footer?.firstElementChild;
+        const collaboration = footer?.querySelector('[data-testid="toggle-collaboration"]');
+        if (!row || !collaboration) {
+            throw new Error('The status bar row or its collaboration key is unavailable');
+        }
+        const pixels = (element: Element, property: string): number =>
+            Number.parseFloat(window.getComputedStyle(element).getPropertyValue(property));
+        // A key pads its words and reaches out by as much, so words are compared and not boxes.
+        const wordsStart = (element: Element): number =>
+            element.getBoundingClientRect().left + pixels(element, 'padding-left');
+        const rowRect = row.getBoundingClientRect();
+        const lines = new Map<number, number>();
+        for (const item of Array.from(row.children)) {
+            if (!visible(item) || item.classList.contains('sr-only')) {
+                continue;
+            }
+            const rect = item.getBoundingClientRect();
+            const line = Math.floor((rect.top + rect.height / 2 - rowRect.top) / 20);
+            lines.set(line, Math.min(lines.get(line) ?? Number.POSITIVE_INFINITY, wordsStart(item)));
+        }
+        const spacer = Array.from(row.children).find(
+            (child) => child.childElementCount === 0 && child.textContent === '' && pixels(child, 'flex-grow') === 1
+        );
+        return {
+            cutOff,
+            meterWidth: meter && visible(meter) ? meter.getBoundingClientRect().width : 0,
+            placement: {
+                insetLeft: rowRect.left + pixels(row, 'padding-left'),
+                insetRight: rowRect.right - pixels(row, 'padding-right'),
+                lineStarts: Array.from(lines.values()),
+                collaborationEnd: collaboration.getBoundingClientRect().right - pixels(collaboration, 'padding-right'),
+                spacerBeyondGap: spacer ? pixels(spacer, 'margin-left') + pixels(row, 'column-gap') : null,
+            },
+            footer: footer ? copy(footer.getBoundingClientRect()) : null,
+            shown: {
+                latency: shown('[data-testid="status-latency"]'),
+                rate: shown('[data-testid="status-sample-rate"]'),
+                meterDrawing: meterLabel !== undefined && visible(meterLabel),
+                level: shown('[data-testid="status-level"]'),
+            },
+            controls,
+        };
+    });
+}
+
+/**
+ * How wide `words` are when a readout says them, against its box and against the least width kept for it. A
+ * readout that only has a least width grows with longer words, so its box cannot show that they did not fit.
+ */
+async function readoutFit(
+    frame: Frame,
+    testId: string,
+    words: string
+): Promise<{ text: number; box: number; keptWidth: number }> {
     return frame.evaluate(
-        (labels) => {
-            const copy = (rect: DOMRect): Rect => ({
-                left: rect.left,
-                top: rect.top,
-                right: rect.right,
-                bottom: rect.bottom,
-                width: rect.width,
-                height: rect.height,
-            });
-            const visible = (element: HTMLElement): boolean => {
-                const style = window.getComputedStyle(element);
-                const rect = element.getBoundingClientRect();
-                return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+        ({ testId, words }) => {
+            const readout = document.querySelector<HTMLElement>(
+                `footer[aria-label="Application status"] [data-testid="${testId}"]`
+            );
+            if (!readout) {
+                throw new Error(`The "${testId}" readout is unavailable`);
+            }
+            // Shown, written and put back in one task, so that no frame of the meter comes between.
+            const written = readout.firstChild ?? readout.appendChild(document.createTextNode(''));
+            const before = written.nodeValue;
+            const { hidden } = readout;
+            readout.hidden = false;
+            written.nodeValue = words;
+            const range = document.createRange();
+            range.selectNodeContents(readout);
+            const fit = {
+                text: range.getBoundingClientRect().width,
+                box: readout.getBoundingClientRect().width,
+                keptWidth: Number.parseFloat(window.getComputedStyle(readout).minWidth),
             };
-            const footer = document.querySelector<HTMLElement>('footer[aria-label="Application status"]');
-            const strip = footer?.firstElementChild;
-            const labelGeometry = labels.map((label) => {
-                const element = Array.from(footer?.querySelectorAll<HTMLElement>('*') ?? []).find(
-                    (candidate) => candidate.children.length === 0 && candidate.textContent.trim() === label
-                );
-                const group = element?.parentElement;
-                return {
-                    label,
-                    labelRects: element === undefined ? [] : Array.from(element.getClientRects(), copy),
-                    group: group instanceof HTMLElement ? copy(group.getBoundingClientRect()) : null,
-                };
-            });
-            const controls = Array.from(
-                footer?.querySelectorAll<HTMLElement>(
-                    'button, [role="status"], [title^="Engine:"], [aria-label^="Monitoring:"], [aria-label*="CV/Gate"]'
-                ) ?? []
-            )
-                .filter(visible)
-                .map((element) => ({
-                    name:
-                        element.getAttribute('aria-label') ??
-                        element.getAttribute('title') ??
-                        element.textContent.trim(),
-                    rect: copy(element.getBoundingClientRect()),
-                }));
-            const root = document.querySelector<HTMLElement>('#root');
-            const header = document.querySelector<HTMLElement>('header');
-            return {
-                root: root ? copy(root.getBoundingClientRect()) : null,
-                header: header ? copy(header.getBoundingClientRect()) : null,
-                footer: footer ? copy(footer.getBoundingClientRect()) : null,
-                strip: strip ? copy(strip.getBoundingClientRect()) : null,
-                labels: labelGeometry,
-                controls,
-            };
+            written.nodeValue = before;
+            readout.hidden = hidden;
+            return fit;
         },
-        [...METRIC_LABELS]
+        { testId, words }
     );
 }
 
@@ -146,44 +233,49 @@ function isContained(inner: Rect, outer: Rect): boolean {
     );
 }
 
-function expectExpandedLayout(geometry: StatusGeometry): void {
-    const strip = requireValue(geometry.strip, 'status strip');
-    const missing = geometry.labels.filter((label) => label.labelRects.length === 0).map((label) => label.label);
-    expect(missing, 'expanded metrics').toEqual([]);
-    for (const label of geometry.labels) {
-        expect(label.labelRects, `${label.label} label lines`).toHaveLength(1);
-        expect(
-            isContained(requireValue(label.group, `${label.label} group`), strip),
-            `${label.label} group containment`
-        ).toBe(true);
+/** The meter is drawn whole, and each line starts at the left inset while one line ends at the right one. */
+function expectPlacement(geometry: StatusGeometry): void {
+    const footer = requireValue(geometry.footer, 'status footer');
+    const { insetLeft, insetRight, lineStarts, collaborationEnd, spacerBeyondGap } = geometry.placement;
+
+    expect(geometry.meterWidth, 'drawn meter').toBeCloseTo(METER_WIDTH, 0);
+    // The spacer would otherwise start a line by itself and push that line's words off the left inset.
+    expect(spacerBeyondGap, 'spacer cancels the gap before it').toBe(0);
+    expect(lineStarts).toHaveLength(Math.round(footer.height / LINE_HEIGHT));
+    for (const start of lineStarts) {
+        expect(start, 'line starts at the left inset').toBeCloseTo(insetLeft, 0);
     }
-    const intersections = geometry.labels.flatMap((label, index) =>
-        geometry.labels
-            .slice(index + 1)
-            .filter((candidate) =>
-                intersects(
-                    requireValue(label.group, `${label.label} group`),
-                    requireValue(candidate.group, `${candidate.label} group`)
-                )
-            )
-            .map((candidate) => `${label.label} / ${candidate.label}`)
-    );
-    expect(intersections, 'metric group intersections').toEqual([]);
+    if (Math.round(footer.height) === LINE_HEIGHT) {
+        expect(collaborationEnd, 'last words end at the right inset').toBeCloseTo(insetRight, 0);
+    }
 }
 
-function expectCompactEssentials(geometry: StatusGeometry): void {
+function expectStatusLayout(geometry: StatusGeometry): void {
     const footer = requireValue(geometry.footer, 'status footer');
+    if (footer.width >= ONE_LINE_WIDTH) {
+        expect(footer.height).toBeCloseTo(LINE_HEIGHT, 0);
+    } else {
+        expect(Math.round(footer.height) % LINE_HEIGHT, 'whole lines').toBe(0);
+    }
+    expect(geometry.shown).toEqual({
+        latency: footer.width >= READOUT_FLOORS.latency,
+        rate: footer.width >= READOUT_FLOORS.rate,
+        meterDrawing: true,
+        level: true,
+    });
+    expect(geometry.cutOff, 'status cut off').toEqual([]);
+    expectPlacement(geometry);
+
     const names = geometry.controls.map((control) => control.name);
-    expect(names.some((name) => name.startsWith('Engine:'))).toBe(true);
-    expect(names).toContain('Monitoring: Mono active');
-    expect(names).toContain('1 CV/Gate output configured');
-    for (const label of geometry.labels.filter((label) => label.label === 'Rate' || label.label === 'Latency')) {
-        expect(label.labelRects, `${label.label} direct label lines`).toHaveLength(1);
+    for (const essential of [/^Audio /, /MIDI/, /Toggle collaboration panel$/]) {
         expect(
-            isContained(requireValue(label.group, `${label.label} group`), footer),
-            `${label.label} containment`
+            names.some((name) => essential.test(name)),
+            `${essential.source} stays`
         ).toBe(true);
     }
+    expect(names).toContain('Monitoring: Mono active');
+    expect(names).toContain('1 CV/Gate output configured');
+
     for (const control of geometry.controls) {
         expect(isContained(control.rect, footer), `${control.name} containment`).toBe(true);
     }
@@ -194,109 +286,10 @@ function expectCompactEssentials(geometry: StatusGeometry): void {
                 intersects(control.rect, candidate.rect) ? [`${control.name} / ${candidate.name}`] : []
             )
     );
-    expect(intersections, 'essential status intersections').toEqual([]);
-    expect(names).toContain('More application status');
+    expect(intersections, 'status intersections').toEqual([]);
 }
 
-for (const scale of [0.5, 1, 1.25, 2]) {
-    test(`status footer contains essential status and defers remaining controls at ${scale} UI scale`, async ({
-        page,
-    }, testInfo) => {
-        test.setTimeout(240_000);
-        const evidence: Record<string, unknown> = { outerViewport: OUTER_VIEWPORT, scale };
-        await page.setViewportSize(OUTER_VIEWPORT);
-        const alphaDismissed = superjsonStringify(true);
-        await page.addInitScript((dismissed) => {
-            if (window.parent !== window) {
-                return;
-            }
-            window.localStorage.clear();
-            window.localStorage.setItem('wd:onboarding-completed', '1');
-            window.localStorage.setItem('sourdaw-alpha-notice-dismissed', dismissed);
-            window.localStorage.setItem('wd:first-load-hint-shown', '1');
-        }, alphaDismissed);
-
-        try {
-            await page.goto('/');
-            const frame = await findApplicationFrame(page);
-            const app = page.frameLocator('iframe[title="Sourdaw"]');
-            await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({
-                timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
-            });
-            await app.locator('#launch-new-project').click();
-            await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
-            await setDisplayScale(app, frame, scale);
-            await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
-            await runPaletteCommand(page, app, 'Add CV Pitch Output');
-
-            const width = await frame.evaluate(() => window.innerWidth);
-            evidence.effectiveWidth = width;
-            const geometry = await statusGeometry(frame);
-            evidence.geometry = geometry;
-
-            if (width <= COMPACT_STATUS_BAR_MAX_WIDTH) {
-                expectCompactEssentials(geometry);
-                const more = app.getByRole('button', { name: 'More application status' });
-                await more.click();
-                const details = app.getByRole('dialog', { name: 'More application status' });
-                await expect(details).toBeVisible();
-                for (const label of DEFERRED_METRIC_LABELS) {
-                    await expect(details.getByText(label, { exact: true })).toBeVisible();
-                }
-                await expect(details.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
-                await expect(details.getByRole('button', { name: 'Project links' })).toBeVisible();
-                await expect(details.getByRole('button', { name: 'Toggle collaboration panel' })).toBeVisible();
-                await expect(details.getByRole('button', { name: 'Toggle undo history panel' })).toBeVisible();
-                const memoryReadout = details
-                    .getByText('JS MEM', { exact: true })
-                    .locator('..')
-                    .getByText(/ MB$/, { exact: true });
-                await expect.poll(async () => memoryReadout.innerText()).not.toBe('0 MB');
-                const projectLinks = details.getByRole('button', { name: 'Project links' });
-                await projectLinks.click();
-                await expect(app.getByRole('menuitem', { name: 'Source' })).toBeVisible();
-                await app.locator('body').press('Escape');
-                await expect(app.getByRole('menuitem', { name: 'Source' })).toHaveCount(0);
-                await expect(details).toBeVisible();
-                await expect(projectLinks).toBeFocused();
-                await projectLinks.press('Escape');
-                await expect(details).toHaveCount(0);
-                await expect(more).toBeFocused();
-                await more.click();
-                await expect(details).toBeVisible();
-                await expect.poll(async () => memoryReadout.innerText()).not.toBe('0 MB');
-                await page.setViewportSize({
-                    width: (COMPACT_STATUS_BAR_MAX_WIDTH + 1) * scale,
-                    height: OUTER_VIEWPORT.height,
-                });
-                await expect(details).toHaveCount(0);
-                await expect(app.getByRole('button', { name: 'Project links' })).toBeFocused();
-                await page.setViewportSize(OUTER_VIEWPORT);
-                await expect(more).toBeFocused();
-                await more.click();
-                await expect(details).toBeVisible();
-                const remountedMemoryReadout = details
-                    .getByText('JS MEM', { exact: true })
-                    .locator('..')
-                    .getByText(/ MB$/, { exact: true });
-                await expect.poll(async () => remountedMemoryReadout.innerText()).not.toBe('0 MB');
-            } else {
-                expectExpandedLayout(geometry);
-            }
-        } finally {
-            await testInfo.attach('status-footer-geometry', {
-                body: Buffer.from(JSON.stringify(evidence, null, 2)),
-                contentType: 'application/json',
-            });
-        }
-    });
-}
-
-test('restores focus from portaled Project Links items after each mode change at 2 UI scale', async ({
-    page,
-}, testInfo) => {
-    test.setTimeout(240_000);
-    const evidence: Record<string, unknown> = { outerViewport: OUTER_VIEWPORT, scale: 2 };
+async function openScaledApplication(page: Page): Promise<{ frame: Frame; app: FrameLocator }> {
     await page.setViewportSize(OUTER_VIEWPORT);
     const alphaDismissed = superjsonStringify(true);
     await page.addInitScript((dismissed) => {
@@ -309,67 +302,168 @@ test('restores focus from portaled Project Links items after each mode change at
         window.localStorage.setItem('wd:first-load-hint-shown', '1');
     }, alphaDismissed);
 
-    try {
-        await page.goto('/');
-        const frame = await findApplicationFrame(page);
-        const app = page.frameLocator('iframe[title="Sourdaw"]');
-        await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({
-            timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
-        });
-        await app.locator('#launch-new-project').click();
-        await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
-        await setDisplayScale(app, frame, 2);
+    await page.goto('/');
+    const frame = await findApplicationFrame(page);
+    const app = page.frameLocator('iframe[title="Sourdaw"]');
+    await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({
+        timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+    });
+    await app.locator('#launch-new-project').click();
+    await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
+    return { frame, app };
+}
 
-        const more = app.getByRole('button', { name: 'More application status' });
-        await more.click();
-        const details = app.getByRole('dialog', { name: 'More application status' });
-        const projectLinks = details.getByRole('button', { name: 'Project links' });
-        await projectLinks.click();
-        const source = app.getByRole('menuitem', { name: 'Source' });
-        await expect(source).toBeVisible();
-        await projectLinks.press('ArrowDown');
-        await expect(source).toBeFocused();
+for (const scale of [0.5, 1, 1.25, 2]) {
+    test(`status footer keeps essential status and the audio card at ${scale} UI scale`, async ({ page }, testInfo) => {
+        test.setTimeout(240_000);
+        const evidence: Record<string, unknown> = { outerViewport: OUTER_VIEWPORT, scale };
 
-        await page.setViewportSize({ width: 2400, height: OUTER_VIEWPORT.height });
-        evidence.effectiveWidth = await frame.evaluate(() => window.innerWidth);
-        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(1200);
-        await expect(source).toHaveCount(0);
-        await expect(details).toHaveCount(0);
-        evidence.focusAfterResize = await frame.evaluate(() => {
-            const active = document.activeElement;
-            if (!(active instanceof HTMLElement)) {
-                return null;
+        try {
+            const { frame, app } = await openScaledApplication(page);
+            await setDisplayScale(app, frame, scale);
+            await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
+            await runPaletteCommand(page, app, 'Add CV Pitch Output');
+
+            const geometry = await statusGeometry(frame);
+            evidence.geometry = geometry;
+            expectStatusLayout(geometry);
+
+            const levelFit = await readoutFit(frame, 'status-level', '-897.1 dB');
+            evidence.levelFit = levelFit;
+            expect(levelFit.text, 'widest level fits its box').toBeLessThanOrEqual(levelFit.box);
+
+            const cpuAlertFit = await readoutFit(frame, 'status-cpu-alert', 'UI CPU 100%');
+            evidence.cpuAlertFit = cpuAlertFit;
+            expect(cpuAlertFit.text, 'fullest CPU warning fits').toBeLessThanOrEqual(cpuAlertFit.keptWidth);
+
+            if (geometry.shown.latency) {
+                for (const words of ['21.3 ms', '99.9 ms']) {
+                    const latencyFit = await readoutFit(frame, 'status-latency', words);
+                    evidence[`latencyFit ${words}`] = latencyFit;
+                    expect(latencyFit.text, `${words} fits`).toBeLessThanOrEqual(latencyFit.keptWidth);
+                }
             }
-            return {
-                ariaLabel: active.getAttribute('aria-label'),
-                tagName: active.tagName,
-                text: active.textContent.trim(),
-            };
-        });
-        const expandedProjectLinks = app.getByRole('button', { name: 'Project links' });
-        await expect(expandedProjectLinks).toBeFocused();
 
-        await expandedProjectLinks.click();
-        await expect(source).toBeVisible();
-        await page.keyboard.press('ArrowDown');
-        await expect(source).toBeFocused();
-        await page.setViewportSize(OUTER_VIEWPORT);
-        evidence.effectiveWidthAfterCompactResize = await frame.evaluate(() => window.innerWidth);
-        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(575);
-        await expect(source).toHaveCount(0);
-        await expect(app.getByRole('dialog', { name: 'More application status' })).toHaveCount(0);
-        evidence.focusAfterCompactResize = await frame.evaluate(() => {
-            const active = document.activeElement;
-            if (!(active instanceof HTMLElement)) {
-                return null;
+            const key = audioKey(app);
+            await key.click();
+            const card = app.getByRole('dialog', { name: 'Audio status' });
+            await expect(card).toBeVisible();
+            for (const label of CARD_LABELS) {
+                await expect(card.getByText(label, { exact: true })).toBeVisible();
             }
-            return { ariaLabel: active.getAttribute('aria-label'), tagName: active.tagName };
-        });
-        await expect(app.getByRole('button', { name: 'More application status' })).toBeFocused();
-    } finally {
-        await testInfo.attach('portaled-focus-mode-change', {
-            body: Buffer.from(JSON.stringify(evidence, null, 2)),
-            contentType: 'application/json',
-        });
+            await expect(card.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
+            await expect(card.getByRole('button', { name: 'Toggle undo history panel' })).toBeVisible();
+            for (const name of ['Source', 'Discussions', 'Report a bug']) {
+                await expect(card.getByRole('link', { name })).toBeVisible();
+            }
+            const memoryReadout = card.getByText('JS MEM', { exact: true }).locator('..').getByText(/ MB$/);
+            await expect.poll(async () => memoryReadout.innerText()).not.toBe('0 MB');
+
+            await page.keyboard.press('Escape');
+            await expect(card).toHaveCount(0);
+            await expect(key).toBeFocused();
+        } finally {
+            await testInfo.attach('status-footer-geometry', {
+                body: Buffer.from(JSON.stringify(evidence, null, 2)),
+                contentType: 'application/json',
+            });
+        }
+    });
+}
+
+/** A footer width inside each band between the floors, where only the readouts under their floor have left. */
+const BAND_WIDTHS = [865, 800, 725] as const;
+
+test('keeps the drawn meter and the keys as latency and rate leave a narrowing footer', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+    await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
+    await runPaletteCommand(page, app, 'Add CV Pitch Output');
+
+    for (const width of BAND_WIDTHS) {
+        await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
+        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
+        const geometry = await statusGeometry(frame);
+        expect(requireValue(geometry.footer, 'status footer').width).toBeCloseTo(width, 0);
+        expectStatusLayout(geometry);
     }
+});
+
+/** Footer widths too narrow for one line. */
+const WRAPPING_WIDTHS = [256, 320, 341, 410, 512] as const;
+
+test('wraps a narrow footer onto whole lines, with nothing cut off and the card above it', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+    await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
+    await runPaletteCommand(page, app, 'Add CV Pitch Output');
+
+    for (const width of WRAPPING_WIDTHS) {
+        await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
+        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
+        const geometry = await statusGeometry(frame);
+        expectStatusLayout(geometry);
+
+        await audioKey(app).click();
+        const card = app.getByRole('dialog', { name: 'Audio status' });
+        await expect(card).toBeVisible();
+        const footerBox = requireValue(await statusFooter(app).boundingBox(), 'footer box');
+        // Polled, as the card settles into its place after it opens.
+        await expect
+            .poll(async () => {
+                const cardBox = requireValue(await card.boundingBox(), 'card box');
+                return cardBox.y + cardBox.height;
+            })
+            .toBeLessThanOrEqual(footerBox.y);
+        await page.keyboard.press('Escape');
+        await expect(card).toHaveCount(0);
+    }
+});
+
+test('keeps an idle footer on one line from the width that holds it', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+
+    for (const width of [ONE_LINE_WIDTH, 800, OUTER_VIEWPORT.width]) {
+        await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
+        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
+        const geometry = await statusGeometry(frame);
+        expect(requireValue(geometry.footer, 'status footer').height).toBeCloseTo(LINE_HEIGHT, 0);
+        expect(geometry.cutOff, 'status cut off').toEqual([]);
+        expectPlacement(geometry);
+    }
+    await expect(statusFooter(app)).toBeVisible();
+});
+
+test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+    await setDisplayScale(app, frame, 2);
+
+    const key = audioKey(app);
+    await key.click();
+    const card = app.getByRole('dialog', { name: 'Audio status' });
+    const source = card.getByRole('link', { name: 'Source' });
+    // The card takes focus as it opens, and Source is a few stops further on.
+    await expect.poll(() => card.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    for (let stop = 0; stop < 10; stop += 1) {
+        if (await source.evaluate((element) => element === document.activeElement)) {
+            break;
+        }
+        await page.keyboard.press('Tab');
+    }
+    await expect(source).toBeFocused();
+
+    await page.setViewportSize({ width: 2400, height: OUTER_VIEWPORT.height });
+    await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(1200);
+    await expect(card).toBeVisible();
+    await expect(source).toBeFocused();
+
+    await page.setViewportSize(OUTER_VIEWPORT);
+    await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(575);
+    await expect(source).toBeFocused();
+
+    await source.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(key).toBeFocused();
 });

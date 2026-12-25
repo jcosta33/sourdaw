@@ -1752,10 +1752,11 @@
             ],
             "paths": [
                 "crates/daw-plugin-host/src/clap_host.rs",
+                "src/modules/WorkspaceShell/models/projectLinks.ts",
                 "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx",
                 "src/modules/WorkspaceShell/presentations/components/MobileGate.tsx",
-                "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
-                "src/modules/WorkspaceShell/presentations/views/StatusBar.tsx"
+                "src/modules/WorkspaceShell/presentations/views/AudioStatusFoot.tsx",
+                "src/modules/WorkspaceShell/useCases/help/openProjectResource.ts"
             ],
             "sources": [
                 "https://github.com/jcosta33/sourdaw",
@@ -2024,22 +2025,22 @@
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions/categories/bugs"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/projectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/issues"
         },
         {

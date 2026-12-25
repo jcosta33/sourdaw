@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -12,9 +12,15 @@ const undoState = vi.hoisted(() => ({
     lastAction: null as { label: string } | null,
     undoCount: 0,
 }));
-const collab = vi.hoisted<{ connectionStatus: string; isEnabled: boolean; peers: unknown[] }>(() => ({
+const collab = vi.hoisted<{
+    connectionStatus: string;
+    isEnabled: boolean;
+    isHost: boolean;
+    peers: { isConnected: boolean }[];
+}>(() => ({
     connectionStatus: 'disconnected',
     isEnabled: false,
+    isHost: false,
     peers: [],
 }));
 const selectionLabel = vi.hoisted(() => ({ value: '' }));
@@ -70,6 +76,14 @@ const renderWithTooltip = (ui: React.ReactElement) => {
     return render(<TooltipProvider delayDuration={0}>{ui}</TooltipProvider>);
 };
 
+const openAudioStatus = (): HTMLElement => {
+    // useStatusBarMetrics is mocked, so the key still wears its pre-tick word.
+    fireEvent.click(screen.getByRole('button', { name: 'Audio starting' }));
+    return screen.getByRole('dialog', { name: 'Audio status' });
+};
+
+const collaborationKey = (): HTMLElement => screen.getByRole('button', { name: /Toggle collaboration panel$/ });
+
 describe('StatusBar', () => {
     beforeEach(() => {
         undoState.canUndo = false;
@@ -78,6 +92,7 @@ describe('StatusBar', () => {
         undoState.undoCount = 0;
         collab.connectionStatus = 'disconnected';
         collab.isEnabled = false;
+        collab.isHost = false;
         collab.peers = [];
         selectionLabel.value = '';
         llmState.value = { state: 'idle' };
@@ -108,7 +123,7 @@ describe('StatusBar', () => {
         // bottoms out near 1.4e-45, which is -897.1 dB, so no readout is wider than this.
         const widestReadout = '-897.1 dB';
 
-        it('reserves a monospace width in ch that holds the widest level readout', () => {
+        it('reserves a width in ch that holds the widest level readout', () => {
             renderWithTooltip(<StatusBar />);
 
             const readout = screen.getByText('n/a');
@@ -120,6 +135,7 @@ describe('StatusBar', () => {
     describe('memory readout scoping', () => {
         it('identifies the MEM value as the renderer JavaScript heap, not total usage', () => {
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
 
             const cluster = screen.getByTitle(/JavaScript heap/);
             expect(cluster).toHaveTextContent('JS MEM');
@@ -127,199 +143,191 @@ describe('StatusBar', () => {
         });
     });
 
-    describe('responsive status disclosure', () => {
-        it('keeps essential device status direct and defers the remaining status controls at the measured boundary', () => {
-            setViewportWidth(1199);
+    describe('audio status card', () => {
+        it('holds the engine, the load, the device figures and the actions behind one key', () => {
             renderWithTooltip(<StatusBar />);
+            expect(screen.queryByRole('dialog', { name: 'Audio status' })).not.toBeInTheDocument();
 
-            expect(screen.getByRole('button', { name: 'More application status' })).toBeInTheDocument();
-            expect(screen.getByText('Rate', { exact: true })).toBeInTheDocument();
-            expect(screen.getByText('Latency', { exact: true })).toBeInTheDocument();
-            expect(screen.getByTitle('Engine: suspended')).toBeInTheDocument();
-            expect(screen.queryByText('UI CPU', { exact: true })).not.toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: 'Project links' })).not.toBeInTheDocument();
+            const card = openAudioStatus();
+
+            for (const label of ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency']) {
+                expect(card).toHaveTextContent(label);
+            }
+            for (const name of [/Toggle undo history panel$/, 'Third-party licenses']) {
+                expect(within(card).getByRole('button', { name })).toBeInTheDocument();
+            }
         });
 
-        it('makes deferred metrics and actions reachable through one disclosure', async () => {
-            setViewportWidth(1199);
+        it('closes on Escape and gives focus back to its key', async () => {
             renderWithTooltip(<StatusBar />);
+            const card = openAudioStatus();
 
-            fireEvent.click(screen.getByRole('button', { name: 'More application status' }));
-            const details = screen.getByRole('dialog', { name: 'More application status' });
-
-            for (const label of ['UI CPU', 'JS MEM', 'AI Model', 'Out']) {
-                expect(details).toHaveTextContent(label);
-            }
-            expect(screen.getByRole('button', { name: 'Third-party licenses' })).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Project links' })).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Toggle collaboration panel' })).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Toggle undo history panel' })).toBeInTheDocument();
-
-            fireEvent.pointerDown(screen.getByRole('button', { name: 'Project links' }), { pointerId: 1 });
-            await waitFor(() => {
-                expect(screen.getByRole('menuitem', { name: 'Source' })).toBeInTheDocument();
-            });
-            expectExternalProjectLink(
-                screen.getByRole('menuitem', { name: 'Report a bug' }),
-                'https://github.com/jcosta33/sourdaw/discussions/categories/bugs'
+            expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveClass(
+                'focus-visible:daw-forced-focus'
             );
-        });
 
-        it('closes the inactive disclosure and restores footer focus across the admission boundary', async () => {
-            setViewportWidth(1199);
-            renderWithTooltip(<StatusBar />);
-            const more = screen.getByRole('button', { name: 'More application status' });
-            fireEvent.click(more);
+            fireEvent.keyDown(card, { key: 'Escape' });
 
-            setViewportWidth(1200);
-            act(() => {
-                window.dispatchEvent(new Event('resize'));
-            });
-
-            expect(screen.queryByRole('dialog', { name: 'More application status' })).not.toBeInTheDocument();
+            expect(screen.queryByRole('dialog', { name: 'Audio status' })).not.toBeInTheDocument();
             await waitFor(() => {
-                expect(screen.getByRole('button', { name: 'Project links' })).toHaveFocus();
+                expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveFocus();
             });
-        });
-
-        it('restores footer focus when an element inside the More dialog was focused before the mode change', async () => {
-            setViewportWidth(1199);
-            renderWithTooltip(<StatusBar />);
-            const more = screen.getByRole('button', { name: 'More application status' });
-            fireEvent.click(more);
-            const insideBtn = screen.getByRole('button', { name: 'Third-party licenses' });
-            insideBtn.focus();
-
-            setViewportWidth(1200);
-            act(() => {
-                window.dispatchEvent(new Event('resize'));
-            });
-
-            expect(screen.queryByRole('dialog', { name: 'More application status' })).not.toBeInTheDocument();
-            await waitFor(() => {
-                expect(screen.getByRole('button', { name: 'Project links' })).toHaveFocus();
-            });
-        });
-
-        it('keeps unrelated focus outside the footer through a mode change', () => {
-            setViewportWidth(1200);
-            renderWithTooltip(
-                <>
-                    <button type="button">Outside footer</button>
-                    <StatusBar />
-                </>
-            );
-            const outsideFooter = screen.getByRole('button', { name: 'Outside footer' });
-            outsideFooter.focus();
-
-            setViewportWidth(1199);
-            act(() => {
-                window.dispatchEvent(new Event('resize'));
-            });
-
-            expect(outsideFooter).toHaveFocus();
-            expect(screen.getByRole('button', { name: 'More application status' })).not.toHaveFocus();
-        });
-
-        it('keeps focus moved outside the footer before deferred mode restoration runs', () => {
-            const scheduledFrames: FrameRequestCallback[] = [];
-            const requestAnimationFrameSpy = vi
-                .spyOn(window, 'requestAnimationFrame')
-                .mockImplementation((callback) => {
-                    scheduledFrames.push(callback);
-                    return scheduledFrames.length;
-                });
-
-            try {
-                setViewportWidth(1199);
-                renderWithTooltip(
-                    <>
-                        <button type="button">Outside footer</button>
-                        <StatusBar />
-                    </>
-                );
-                const outsideFooter = screen.getByRole('button', { name: 'Outside footer' });
-                screen.getByRole('button', { name: 'More application status' }).focus();
-
-                setViewportWidth(1200);
-                act(() => {
-                    window.dispatchEvent(new Event('resize'));
-                });
-
-                expect(scheduledFrames).toHaveLength(1);
-                const scheduledFrame = scheduledFrames[0];
-                if (scheduledFrame === undefined) {
-                    throw new Error('Expected deferred footer restoration frame');
-                }
-                outsideFooter.focus();
-                act(() => {
-                    scheduledFrame(performance.now());
-                });
-
-                expect(outsideFooter).toHaveFocus();
-            } finally {
-                requestAnimationFrameSpy.mockRestore();
-            }
-        });
-
-        it('cancels deferred footer restoration when the status bar unmounts', () => {
-            const scheduledFrames: FrameRequestCallback[] = [];
-            const requestAnimationFrameSpy = vi
-                .spyOn(window, 'requestAnimationFrame')
-                .mockImplementation((callback) => {
-                    scheduledFrames.push(callback);
-                    return scheduledFrames.length;
-                });
-            const cancelAnimationFrameSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
-
-            try {
-                setViewportWidth(1199);
-                const view = renderWithTooltip(<StatusBar />);
-                screen.getByRole('button', { name: 'More application status' }).focus();
-
-                setViewportWidth(1200);
-                act(() => {
-                    window.dispatchEvent(new Event('resize'));
-                });
-
-                expect(scheduledFrames).toHaveLength(1);
-                view.unmount();
-                expect(cancelAnimationFrameSpy).toHaveBeenCalledWith(1);
-            } finally {
-                cancelAnimationFrameSpy.mockRestore();
-                requestAnimationFrameSpy.mockRestore();
-            }
         });
     });
 
-    describe('LLM status badge', () => {
-        it('shows idle by default', () => {
+    describe('card layout', () => {
+        it('draws every metric as the one readout row', () => {
             renderWithTooltip(<StatusBar />);
-            expect(screen.getByText('idle')).toBeInTheDocument();
+            const card = openAudioStatus();
+
+            for (const label of ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency']) {
+                const text = within(card).getByText(label);
+                expect(text).toHaveClass('text-muted-foreground');
+                expect(text.parentElement).toHaveClass('justify-between');
+            }
         });
 
-        it('shows the loading percentage when state is loading', () => {
-            llmState.value = { state: 'loading', progress: 0.42, text: 'Loading' };
+        it('draws the rule over the card actions to both edges', () => {
             renderWithTooltip(<StatusBar />);
-            expect(screen.getByText('42%')).toBeInTheDocument();
+            const card = openAudioStatus();
+
+            const licenses = within(card).getByRole('button', { name: 'Third-party licenses' });
+            expect(licenses.parentElement?.parentElement).toHaveClass('-mx-2', 'px-2', 'border-t');
         });
 
-        it('shows active when state is generating', () => {
-            llmState.value = { state: 'generating' };
+        it('gives the links the height of a menu row', () => {
             renderWithTooltip(<StatusBar />);
-            expect(screen.getByText('active')).toBeInTheDocument();
+            const card = openAudioStatus();
+
+            const links = [
+                within(card).getByRole('button', { name: 'Third-party licenses' }),
+                ...['Source', 'Discussions', 'Report a bug'].map((name) => within(card).getByRole('link', { name })),
+            ];
+            for (const link of links) {
+                expect(link).toHaveClass('h-7');
+            }
         });
 
-        it('shows ready when state is ready', () => {
-            llmState.value = { state: 'ready', backend: 'webllm', modelId: 'm1' };
+        it('starts the words of every action at one left edge', () => {
             renderWithTooltip(<StatusBar />);
-            expect(screen.getByText('ready')).toBeInTheDocument();
+            const card = openAudioStatus();
+
+            const undo = within(card).getByRole('button', { name: /Toggle undo history panel$/ });
+            const licenses = within(card).getByRole('button', { name: 'Third-party licenses' });
+            const links = ['Source', 'Discussions', 'Report a bug'].map((name) =>
+                within(card).getByRole('link', { name })
+            );
+            for (const key of [undo, licenses, ...links]) {
+                expect(key).toHaveClass('px-2', 'justify-start', 'h-7');
+            }
+            // One stack holds them all, and reaches out by the inset each key pads its words with.
+            const stack = licenses.parentElement;
+            expect(stack).toHaveClass('flex-col', '-mx-2');
+            expect(undo.parentElement?.parentElement).toBe(stack);
+            for (const link of links) {
+                expect(link.parentElement).toBe(stack);
+            }
+        });
+
+        it('starts a short engine word beside the lamp, in the width kept for the running word', () => {
+            renderWithTooltip(<StatusBar />);
+
+            expect(screen.getByText('Audio starting').parentElement).toHaveClass('text-start');
+        });
+    });
+
+    describe('narrow footer', () => {
+        it('draws no compact mode and lets only latency and rate leave', () => {
+            setViewportWidth(256);
+            renderWithTooltip(<StatusBar />);
+
+            expect(screen.queryByRole('button', { name: 'More application status' })).not.toBeInTheDocument();
+            // Each figure leaves with its spoken name, which shares its wrapper.
+            expect(screen.getByTestId('status-latency').parentElement).toHaveClass('@max-[900px]:hidden');
+            expect(screen.getByTestId('status-sample-rate').parentElement).toHaveClass('@max-[830px]:hidden');
+            // The word and its meter stay at every width: nothing hides them, and nothing cuts the warning off.
+            expect(screen.getByText('Out').className).not.toContain('hidden');
+            expect(screen.getByText('Out').nextElementSibling?.className).not.toContain('@max-');
+            expect(screen.getByTestId('status-cpu-alert')).toHaveClass('min-w-[10.5ch]');
+            expect(screen.getByTestId('status-cpu-alert')).not.toHaveClass('truncate', 'min-w-0');
+            // The level in dB never leaves, so nothing from it up to the footer may hide it.
+            const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+            let ancestor: HTMLElement | null = screen.getByTestId('status-level');
+            while (ancestor !== null && ancestor !== footer) {
+                expect(ancestor.className).not.toContain('hidden');
+                ancestor = ancestor.parentElement;
+            }
+            expect(screen.getByRole('button', { name: 'Audio starting' })).toBeInTheDocument();
+            expect(collaborationKey()).toBeInTheDocument();
+        });
+
+        it('wraps onto further lines of its own height instead of cutting words off', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const footer = screen.getByRole('contentinfo', { name: 'Application status' });
+            expect(footer).toHaveClass('min-h-5', 'leading-5');
+            expect(footer).not.toHaveClass('h-5');
+            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-5', 'gap-x-[18px]');
+            expect(footer.firstElementChild).not.toHaveClass('h-full');
+
+            for (const key of [screen.getByRole('button', { name: 'Audio starting' }), collaborationKey()]) {
+                expect(key).toHaveClass('max-w-full');
+                expect(key).not.toHaveClass('min-w-0', 'shrink');
+                expect(key.querySelector('.truncate')).toBeNull();
+            }
+        });
+
+        it('draws the output group in the bar’s own text, as one item', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const word = screen.getByText('Out');
+            expect(word.getAttribute('class')).toBeNull();
+            const group = word.parentElement;
+            expect(group).toHaveAttribute('aria-hidden', 'true');
+            expect(group).toHaveClass('shrink-0', 'h-5');
+            expect(group?.lastElementChild).toBe(screen.getByTestId('status-level'));
+            expect(group?.children).toHaveLength(3);
+        });
+
+        it('draws the CPU warning in the danger colour', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const alert = screen.getByTestId('status-cpu-alert');
+            expect(alert).toHaveClass('text-state-danger');
+            expect(alert).not.toHaveClass('text-state-warning');
+        });
+
+        it('keeps the width of the wider of the starting and running words', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const word = screen.getByText('Audio starting');
+            expect(word.parentElement).toHaveClass(
+                "before:content-['Audio_starting'_/_'']",
+                "after:content-['Audio_running'_/_'']"
+            );
+        });
+    });
+
+    describe('AI model', () => {
+        it.each([
+            [{ state: 'idle' }, 'idle'],
+            [{ state: 'loading', progress: 0.42, text: 'Loading' }, 'loading 42%'],
+            [{ state: 'generating' }, 'active'],
+            [{ state: 'ready', backend: 'webllm', modelId: 'm1' }, 'ready'],
+            [{ state: 'error', message: 'Out of GPU memory' }, 'failed'],
+        ])('reads the model state %o as "%s" in the card', (state, words) => {
+            llmState.value = state;
+            renderWithTooltip(<StatusBar />);
+
+            expect(within(openAudioStatus()).getByText(words)).toBeInTheDocument();
         });
     });
 
     describe('AI render count', () => {
         it('hides the AI Render metric when no renders are active', () => {
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+
             expect(screen.queryByText('AI Render')).not.toBeInTheDocument();
         });
 
@@ -331,6 +339,8 @@ describe('StatusBar', () => {
                 { status: 'done' },
             ];
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+
             // 3 of 4 entries are active (rendering-browser, queued, preparing).
             expect(screen.getByText('3 active')).toBeInTheDocument();
         });
@@ -342,10 +352,13 @@ describe('StatusBar', () => {
             expect(screen.queryByText('3 clips selected')).not.toBeInTheDocument();
         });
 
-        it('shows the selection label when clips are selected', () => {
+        it('announces the selection without drawing it', () => {
             selectionLabel.value = '3 clips selected';
             renderWithTooltip(<StatusBar />);
-            expect(screen.getByText('3 clips selected')).toBeInTheDocument();
+
+            const readout = screen.getByText('3 clips selected');
+            expect(readout).toHaveAttribute('role', 'status');
+            expect(readout).toHaveClass('sr-only');
         });
     });
 
@@ -361,6 +374,7 @@ describe('StatusBar', () => {
         it('scopes the only live region to the selection label', () => {
             selectionLabel.value = '3 clips selected';
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
 
             const liveRegions = screen.getAllByRole('status');
             expect(liveRegions).toHaveLength(1);
@@ -372,82 +386,159 @@ describe('StatusBar', () => {
 
             // useStatusBarMetrics rewrites these text nodes every frame; announcing
             // them drowns out anything the status region was meant to convey.
-            for (const readout of ['0%', '0 MB', 'n/a']) {
-                expect(screen.getByText(readout).closest('[aria-hidden="true"]')).not.toBeNull();
+            expect(screen.getByText('n/a').closest('[aria-hidden="true"]')).not.toBeNull();
+
+            openAudioStatus();
+            for (const title of [/Main-thread load estimate/, /JavaScript heap/]) {
+                expect(screen.getByTitle(title)).toHaveAttribute('aria-hidden', 'true');
             }
+        });
+
+        it.each([
+            ['Sample rate', 'status-sample-rate'],
+            ['Output latency', 'status-latency'],
+        ])('names the bar figure spoken as "%s" outside the figure itself', (name, testId) => {
+            renderWithTooltip(<StatusBar />);
+
+            const label = screen.getByText(name);
+            const figure = screen.getByTestId(testId);
+            expect(label).toHaveClass('sr-only');
+            expect(label.nextElementSibling).toBe(figure);
+            expect(figure).toHaveTextContent(/^–$/);
+        });
+
+        it('names the level on hover, for a bar too narrow to draw its word', () => {
+            renderWithTooltip(<StatusBar />);
+
+            expect(screen.getByTestId('status-level')).toHaveAttribute('title', 'Output level');
         });
 
         it('keeps the stable device readouts exposed to the accessibility tree', () => {
             renderWithTooltip(<StatusBar />);
 
             // Sample rate is fixed for the session and output latency changes
-            // rarely, so neither is meter churn — and this is the only place
-            // either value appears in the app. Hiding them would delete the sole
+            // rarely, so neither is meter churn. Hiding them would delete the
             // accessible copy. Dropping role="status" from the footer is what
             // fixed the announcement problem; aria-hidden here is pure loss.
-            for (const readout of ['0kHz', '0.0ms']) {
-                expect(screen.getByText(readout).closest('[aria-hidden="true"]')).toBeNull();
+            for (const testId of ['status-sample-rate', 'status-latency']) {
+                expect(screen.getByTestId(testId).closest('[aria-hidden="true"]')).toBeNull();
             }
+        });
+
+        it('shows no figure before the first metrics tick', () => {
+            renderWithTooltip(<StatusBar />);
+            const card = openAudioStatus();
+
+            expect(screen.getByTestId('status-sample-rate')).toHaveTextContent(/^–$/);
+            expect(screen.getByTestId('status-latency')).toHaveTextContent(/^–$/);
+            expect(card).not.toHaveTextContent(/0\s?%|0\s?MB|0\s?kHz|0\.0\s?ms/);
         });
     });
 
     describe('undo state', () => {
         it('hides the last-action label when there is no undo history', () => {
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+
             expect(screen.queryByText(/Last:/)).not.toBeInTheDocument();
         });
 
         it('shows the last action label when history exists', () => {
             undoState.lastAction = { label: 'Add note' };
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+
             expect(screen.getByText('Last: Add note')).toBeInTheDocument();
         });
 
         it('pluralizes undo count when > 1', () => {
             undoState.undoCount = 3;
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+
             expect(screen.getByText(/3 undos/)).toBeInTheDocument();
         });
 
         it('uses singular undo when count is exactly 1', () => {
             undoState.undoCount = 1;
             renderWithTooltip(<StatusBar />);
-            const btn = screen.getByLabelText('Toggle undo history panel');
+            openAudioStatus();
+
+            const btn = screen.getByLabelText('1 undo. Toggle undo history panel');
             expect(btn.textContent).toMatch(/1 undo(?!s)/);
         });
 
         it('routes the undo history button to toggleUndoHistory', () => {
             renderWithTooltip(<StatusBar />);
-            fireEvent.click(screen.getByLabelText('Toggle undo history panel'));
+            openAudioStatus();
+
+            fireEvent.click(screen.getByLabelText(/Toggle undo history panel$/));
             expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
+        });
+
+        it('closes the card from the keyboard and hands focus back to the audio key', async () => {
+            renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+            const undo = screen.getByRole('button', { name: /Toggle undo history panel$/ });
+            undo.focus();
+            expect(undo).toHaveFocus();
+
+            // A native button turns Enter into a click with no pointer behind it.
+            fireEvent.click(undo, { detail: 0 });
+
+            expect(screen.queryByRole('dialog', { name: 'Audio status' })).not.toBeInTheDocument();
+            expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
+            await waitFor(() => expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveFocus());
+        });
+
+        it('leaves the card open when the licenses row is pressed', () => {
+            const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+            renderWithTooltip(<StatusBar />);
+            openAudioStatus();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Third-party licenses' }));
+
+            expect(screen.getByRole('dialog', { name: 'Audio status' })).toBeInTheDocument();
+            open.mockRestore();
         });
     });
 
-    describe('collaboration badge', () => {
+    describe('collaboration key', () => {
         it('routes the collaboration button to toggleCollaborationPanel', () => {
             renderWithTooltip(<StatusBar />);
-            fireEvent.click(screen.getByLabelText('Toggle collaboration panel'));
+            fireEvent.click(collaborationKey());
             expect(toggleCollaborationPanelMock).toHaveBeenCalledTimes(1);
         });
 
-        it('shows zero peers when collaboration is disabled', () => {
+        it.each([
+            ['alone with collaboration off', {}, 'Just you here'],
+            [
+                'hosting and still waiting for an answer',
+                { isEnabled: true, isHost: true, peers: [{ isConnected: false }] },
+                'Just you here',
+            ],
+            [
+                'connected to two peers and one that dropped',
+                {
+                    isEnabled: true,
+                    connectionStatus: 'connected',
+                    peers: [{ isConnected: true }, { isConnected: true }, { isConnected: false }],
+                },
+                '3 people here',
+            ],
+            ['joining', { isEnabled: true, connectionStatus: 'connecting' }, 'Connecting…'],
+            ['cut off from the host', { isEnabled: true, connectionStatus: 'disconnected' }, 'Connection lost'],
+            ['failed to join', { connectionStatus: 'error' }, 'Join failed'],
+            ['in a session that errored', { isEnabled: true, connectionStatus: 'error' }, 'Connection lost'],
+        ])('says it when %s', (_situation, facts, words) => {
+            Object.assign(collab, facts);
             renderWithTooltip(<StatusBar />);
-            expect(screen.getByLabelText('Toggle collaboration panel')).toHaveTextContent('0');
-        });
 
-        it('shows the peer count when collaboration is enabled with peers', () => {
-            collab.isEnabled = true;
-            collab.peers = [{ id: 'p1' }, { id: 'p2' }];
-            renderWithTooltip(<StatusBar />);
-            expect(screen.getByLabelText('Toggle collaboration panel')).toHaveTextContent('2');
-        });
-
-        it('renders a success status dot when connected', () => {
-            collab.connectionStatus = 'connected';
-            renderWithTooltip(<StatusBar />);
-            // The dot uses tone="success"; its container is the toggle button.
-            const btn = screen.getByLabelText('Toggle collaboration panel');
-            expect(btn).toBeInTheDocument();
+            const key = collaborationKey();
+            expect(key).toHaveTextContent(words);
+            expect(key).toHaveAccessibleName(`${words}. Toggle collaboration panel`);
+            expect(key).toHaveAttribute('title', words);
+            expect(key).toHaveAttribute('data-testid', 'toggle-collaboration');
         });
     });
 
@@ -455,6 +546,7 @@ describe('StatusBar', () => {
         it('opens the shipped third-party notice', () => {
             const open = vi.spyOn(window, 'open').mockImplementation(() => null);
             renderWithTooltip(<StatusBar />);
+            openAudioStatus();
 
             fireEvent.click(screen.getByRole('button', { name: 'Third-party licenses' }));
 
@@ -464,24 +556,20 @@ describe('StatusBar', () => {
     });
 
     describe('project links', () => {
-        it('keeps source, discussions, and bug reporting in one compact menu', async () => {
+        it('offers source, discussions, and bug reporting in the audio status card', () => {
             renderWithTooltip(<StatusBar />);
-
-            fireEvent.pointerDown(screen.getByRole('button', { name: 'Project links' }), { pointerId: 1 });
-            await waitFor(() => {
-                expect(screen.getByRole('menuitem', { name: 'Source' })).toBeInTheDocument();
-            });
+            openAudioStatus();
 
             expectExternalProjectLink(
-                screen.getByRole('menuitem', { name: 'Source' }),
+                screen.getByRole('link', { name: 'Source' }),
                 'https://github.com/jcosta33/sourdaw'
             );
             expectExternalProjectLink(
-                screen.getByRole('menuitem', { name: 'Discussions' }),
+                screen.getByRole('link', { name: 'Discussions' }),
                 'https://github.com/jcosta33/sourdaw/discussions'
             );
             expectExternalProjectLink(
-                screen.getByRole('menuitem', { name: 'Report a bug' }),
+                screen.getByRole('link', { name: 'Report a bug' }),
                 'https://github.com/jcosta33/sourdaw/discussions/categories/bugs'
             );
         });
