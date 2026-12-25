@@ -17,6 +17,67 @@ export function isDeletableClass(branchClass: BranchClass | undefined): boolean 
 
 type Gh = (args: string[]) => string;
 
+export type CompareRetryOptions = {
+    retryDelaysMs?: readonly number[];
+    sleep?: (ms: number) => void;
+};
+
+const DEFAULT_COMPARE_RETRY_DELAYS_MS: readonly number[] = [250, 1000];
+
+const TRANSIENT_HTTP_5XX = /\bHTTP 5\d\d\b/u;
+const TRANSIENT_UNPARSEABLE_BODY =
+    /unexpected end of JSON input|unexpected EOF|\bEOF\b|invalid character .* looking for beginning/iu;
+const TRANSIENT_NETWORK_ERROR =
+    /ECONNRESET|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|socket hang up|connection reset|TLS handshake timeout|i\/o timeout|timed out/iu;
+const HTTP_4XX = /\bHTTP 4\d\d\b/u;
+
+function defaultSyncSleep(ms: number): void {
+    if (ms > 0) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    }
+}
+
+export class MeasurementCompareError extends Error {
+    override readonly name = 'MeasurementCompareError';
+    readonly branch: RemoteBranch;
+    readonly revision: string;
+    readonly attempts: number;
+
+    constructor(branch: RemoteBranch, revision: string, cause: unknown, attempts = 1) {
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        const attemptSuffix = attempts > 1 ? ` after ${attempts} attempts` : '';
+        super(
+            `measurement revision compare failed for branch ${branch.name} (${branch.tip}) against ${revision}${attemptSuffix}: ${detail}`,
+            { cause }
+        );
+        this.branch = branch;
+        this.revision = revision;
+        this.attempts = attempts;
+    }
+}
+
+export function isTransientCompareError(error: unknown): boolean {
+    if (!(error instanceof Error)) {
+        return false;
+    }
+    const { message } = error;
+    if (isUnresolvableRevisionError(error) || HTTP_4XX.test(message)) {
+        return false;
+    }
+    return (
+        TRANSIENT_HTTP_5XX.test(message) ||
+        TRANSIENT_UNPARSEABLE_BODY.test(message) ||
+        TRANSIENT_NETWORK_ERROR.test(message)
+    );
+}
+
+function wrapCompareError(branch: RemoteBranch, revision: string, error: unknown): Error {
+    if (error instanceof MeasurementCompareError) {
+        return error;
+    }
+    return new MeasurementCompareError(branch, revision, error);
+}
+
 /**
  * The tracked tables that record the source revision their measured digests were taken against.
  * `assertGrandBouleMeasurementAdmission` resolves each recorded `sourceRevision` by SHA, so the
@@ -56,9 +117,42 @@ export function fetchRecordedMeasurementRevisions(gh: Gh): string[] {
  * property the admission depends on. A comparison that cannot be answered throws rather than
  * guessing about an irreversible delete.
  */
-export function branchHoldsRevision(branch: RemoteBranch, revision: string, gh: Gh): boolean {
-    const status = gh(['api', `repos/${REQUIRED_REPOSITORY}/compare/${revision}...${branch.tip}`, '--jq', '.status']);
-    return status === 'ahead' || status === 'identical';
+export function branchHoldsRevision(
+    branch: RemoteBranch,
+    revision: string,
+    gh: Gh,
+    options?: CompareRetryOptions
+): boolean {
+    const retryDelaysMs = options?.retryDelaysMs ?? DEFAULT_COMPARE_RETRY_DELAYS_MS;
+    const sleep = options?.sleep ?? defaultSyncSleep;
+
+    for (let attempt = 1; attempt <= retryDelaysMs.length + 1; attempt += 1) {
+        if (attempt > 1) {
+            const delay = retryDelaysMs[attempt - 2];
+            if (delay !== undefined) {
+                sleep(delay);
+            }
+        }
+        try {
+            const status = gh([
+                'api',
+                `repos/${REQUIRED_REPOSITORY}/compare/${revision}...${branch.tip}`,
+                '--jq',
+                '.status',
+            ]);
+            return status === 'ahead' || status === 'identical';
+        } catch (error) {
+            if (isUnresolvableRevisionError(error)) {
+                throw error;
+            }
+            if (isTransientCompareError(error) && attempt <= retryDelaysMs.length) {
+                continue;
+            }
+            throw new MeasurementCompareError(branch, revision, error, attempt);
+        }
+    }
+
+    throw new MeasurementCompareError(branch, revision, new Error('retry loop exited unexpectedly'), 0);
 }
 
 /**
@@ -85,13 +179,14 @@ function revisionMissingFromBase(
     port: BranchRevisionReader,
     compare: (branch: RemoteBranch, revision: string) => boolean
 ): boolean {
+    const baseBranch = port.baseBranchTip();
     try {
-        return !compare(port.baseBranchTip(), revision);
+        return !compare(baseBranch, revision);
     } catch (error) {
         if (isUnresolvableRevisionError(error)) {
             return true;
         }
-        throw error;
+        throw wrapCompareError(baseBranch, revision, error);
     }
 }
 
@@ -107,7 +202,7 @@ function compareWithRevision(branches: RemoteBranch[], revision: string, port: B
             }
         } catch (error) {
             if (!isUnresolvableRevisionError(error)) {
-                throw error;
+                throw wrapCompareError(branch, revision, error);
             }
             unresolved = error;
         }
