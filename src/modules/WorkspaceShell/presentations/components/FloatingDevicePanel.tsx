@@ -32,7 +32,13 @@ import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission'
 import { DeviceTitleRow, type TitleMovement } from './DeviceTitleRow';
 
 type Size = { width: number; height: number };
-export type DevicePanelGeometry = Size & { left: number; top: number };
+type Position = { left: number; top: number };
+/** Where a window is drawn and how large. */
+type DevicePanelBounds = Position & Size;
+/** What is remembered for the next device window. A side left out takes that window's own opening size. */
+export type DevicePanelGeometry = Position & Partial<Size>;
+/** Takes what a window is drawn at, to be remembered. */
+type RememberBounds = (next: DevicePanelBounds | ((previous: DevicePanelGeometry | null) => DevicePanelBounds)) => void;
 /** The room a window is fitted into, and the size it takes there until the user sets one. */
 type Area = Size & { openingSize: Size };
 
@@ -49,9 +55,9 @@ const NARROW_EDGE_BELOW_WINDOW_PX = 384;
 const WIDE_EDGE_CLASS_NAME = '[--device-window-inset:15px]';
 const NARROW_EDGE_CLASS_NAME = '[--device-window-inset:7px]';
 
-function fitGeometry(preferred: DevicePanelGeometry | null, area: Area): DevicePanelGeometry {
-    const width = Math.min((preferred ?? area.openingSize).width, area.width);
-    const height = Math.min((preferred ?? area.openingSize).height, area.height);
+function fitGeometry(preferred: DevicePanelGeometry | null, area: Area): DevicePanelBounds {
+    const width = Math.min(preferred?.width ?? area.openingSize.width, area.width);
+    const height = Math.min(preferred?.height ?? area.openingSize.height, area.height);
     const slackX = area.width - width;
     const slackY = area.height - height;
     return {
@@ -190,22 +196,22 @@ type TitleDrag = {
     id: number;
     x: number;
     y: number;
-    start: DevicePanelGeometry;
-    current: DevicePanelGeometry;
+    start: DevicePanelBounds;
+    current: DevicePanelBounds;
     moved: boolean;
     syncOnCommit: boolean;
     finish: () => void;
 };
 
 function useDragProjection(
-    bounds: DevicePanelGeometry,
+    bounds: DevicePanelBounds,
     area: Area,
     panelRef: RefObject<HTMLDivElement | null>,
     dragRef: RefObject<TitleDrag | null>
 ) {
     const overriddenSizeRef = useRef({ width: false, height: false });
 
-    function translate(current: DevicePanelGeometry, base: DevicePanelGeometry): void {
+    function translate(current: DevicePanelBounds, base: DevicePanelBounds): void {
         const panel = panelRef.current;
         if (!panel) {
             return;
@@ -241,11 +247,21 @@ function useDragProjection(
     return translate;
 }
 
-function copyGeometry(geometry: DevicePanelGeometry): DevicePanelGeometry {
+function copyGeometry(geometry: DevicePanelBounds): DevicePanelBounds {
     return { left: geometry.left, top: geometry.top, width: geometry.width, height: geometry.height };
 }
 
-function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: FloatingDevicePanelProps['setGeometry']) {
+/** A side still at the opening size is not one the user set, so the next window takes its own there. */
+function withoutOpeningSides({ left, top, width, height }: DevicePanelBounds, openingSize: Size): DevicePanelGeometry {
+    return {
+        left,
+        top,
+        width: width === openingSize.width ? undefined : width,
+        height: height === openingSize.height ? undefined : height,
+    };
+}
+
+function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: RememberBounds) {
     const focusedRef = useRef(false);
     return {
         focusedRef,
@@ -264,7 +280,7 @@ function useResizeFocus(dragRef: RefObject<TitleDrag | null>, setGeometry: Float
 function movePanelByKey(
     event: ReactKeyboardEvent<HTMLButtonElement>,
     area: Area,
-    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    setGeometry: RememberBounds,
     flushMovement: () => void
 ): void {
     const directions: Record<string, readonly [number, number]> = {
@@ -286,9 +302,9 @@ function movePanelByKey(
 }
 
 function useTitleMovement(
-    bounds: DevicePanelGeometry,
+    bounds: DevicePanelBounds,
     area: Area,
-    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    setGeometry: RememberBounds,
     panelRef: RefObject<HTMLDivElement | null>
 ) {
     const dragRef = useRef<TitleDrag | null>(null);
@@ -397,7 +413,7 @@ function DevicePanelResizeHandles({
 }: {
     label: string;
     area: Size;
-    bounds: DevicePanelGeometry;
+    bounds: DevicePanelBounds;
     widthHandleRef: RefObject<HTMLDivElement | null>;
     heightHandleRef: RefObject<HTMLDivElement | null>;
     resize: (axis: keyof Size, delta: number) => void;
@@ -436,9 +452,9 @@ function DevicePanelResizeHandles({
  * panel's focus capture that reports either handle holding focus.
  */
 function usePanelGestures(
-    bounds: DevicePanelGeometry,
+    bounds: DevicePanelBounds,
     area: Area,
-    setGeometry: FloatingDevicePanelProps['setGeometry'],
+    setGeometry: RememberBounds,
     panelRef: RefObject<HTMLDivElement | null>
 ) {
     const { flushMovement, focusResize, blurResize, ...titleMovement } = useTitleMovement(
@@ -594,7 +610,14 @@ export function FloatingDevicePanel({
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
     useOpeningPointerAdmission(dialogRef, openingPointer);
-    const { titleMovement, resizeHandles, focusCapture } = usePanelGestures(bounds, area, setGeometry, dialogRef);
+    // Every gesture stores through here.
+    const rememberBounds: RememberBounds = (next) => {
+        setGeometry((previous) => {
+            const drawn = typeof next === 'function' ? next(previous) : next;
+            return withoutOpeningSides(drawn, area.openingSize);
+        });
+    };
+    const { titleMovement, resizeHandles, focusCapture } = usePanelGestures(bounds, area, rememberBounds, dialogRef);
 
     return (
         <div ref={workspaceRef} className="pointer-events-none absolute inset-[16px] z-30">

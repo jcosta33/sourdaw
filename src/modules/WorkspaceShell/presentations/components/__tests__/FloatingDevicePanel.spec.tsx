@@ -610,6 +610,107 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor, opens }) => 
     });
 });
 
+/** Keeps one remembered geometry while the open device changes, as `ActiveDeviceEditor` does. */
+function OneGeometry({ open }: { open: 'Coloured' | 'Plain' }) {
+    const [geometry, setGeometry] = useState<DevicePanelGeometry | null>(null);
+    return (
+        <FloatingDevicePanel
+            key={open}
+            label={open}
+            labelColor="text-lit"
+            deviceColor={open === 'Coloured' ? 'var(--color-device-gluten)' : undefined}
+            otherSurfaceOwnsEscape={() => false}
+            geometry={geometry}
+            setGeometry={setGeometry}
+            onClose={() => {}}
+        >
+            Device
+        </FloatingDevicePanel>
+    );
+}
+
+describe('FloatingDevicePanel — what carries over to the next device window', () => {
+    let availableWidth = 1568;
+
+    beforeEach(() => {
+        availableWidth = 1568;
+        vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => availableWidth);
+        vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    const DIRECTIONS = [
+        { first: 'Coloured', next: 'Plain', firstOpens: { height: 656, top: 106 }, nextHeight: 760 },
+        { first: 'Plain', next: 'Coloured', firstOpens: { height: 760, top: 54 }, nextHeight: 656 },
+    ] as const;
+
+    const MOVES = [
+        {
+            by: 'the keyboard',
+            left: 194,
+            move: (label: string) => {
+                fireEvent.keyDown(screen.getByRole('button', { name: `Move ${label} panel` }), { key: 'ArrowRight' });
+            },
+        },
+        {
+            by: 'a drag',
+            left: 204,
+            move: (label: string) => {
+                const title = screen.getByRole('button', { name: `Move ${label} panel` });
+                mockPointerCapture(title);
+                fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+                fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 100 });
+                fireEvent.pointerUp(title, { pointerId: 1 });
+            },
+        },
+    ];
+
+    describe.each(DIRECTIONS)('from a $first window to a $next one', ({ first, next, firstOpens, nextHeight }) => {
+        it.each(MOVES)('carries the place but no size after a move by $by', ({ left, move }) => {
+            const { rerender } = render(<OneGeometry open={first} />);
+            move(first);
+
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
+                left: `${left}px`,
+                top: `${firstOpens.top}px`,
+                width: '1200px',
+                height: `${nextHeight}px`,
+            });
+        });
+
+        it('carries a resized height, with the width a narrow workspace drew', () => {
+            availableWidth = 1000;
+            const { rerender } = render(<OneGeometry open={first} />);
+            fireEvent.keyDown(screen.getByRole('separator', { name: `Resize ${first} height` }), { key: 'ArrowUp' });
+
+            availableWidth = 1568;
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
+                width: '1000px',
+                height: `${firstOpens.height - 10}px`,
+            });
+        });
+
+        it('carries a resized width and leaves the untouched height to the next window', () => {
+            const { rerender } = render(<OneGeometry open={first} />);
+            fireEvent.keyDown(screen.getByRole('separator', { name: `Resize ${first} width` }), { key: 'ArrowLeft' });
+
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
+                width: '1190px',
+                height: `${nextHeight}px`,
+            });
+        });
+    });
+});
+
 /**
  * Regression guard for #2311: the Bacteria faceplate spilled past its own box
  * and, painting as the later sibling of the panel column, covered the chrome's
