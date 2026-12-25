@@ -59,7 +59,7 @@ test.describe('Plugin browser and scan', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Fermenter panel controls', () => {
-    test('Fermenter card opens the panel with the Macro combobox', async ({ page }) => {
+    test('Fermenter card opens the panel with a macro chosen', async ({ page }) => {
         test.setTimeout(60000);
         await setupWorkspace(page);
         await launch_from_template({ page, template_name: /EDM/i });

@@ -590,8 +590,8 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 unresolved: [],
             },
             // The 105-row parameter table, re-exported through
-            // `useCases/fermenterQueries/` and read by `MacroMatrixEditor`. A
-            // fourth declaration of every Fermenter default, invisible to this
+            // `useCases/fermenterQueries/` and read by the macro targets and
+            // the parameter writers. A fourth declaration of every Fermenter default, invisible to this
             // census until the scanner learned to read arrays.
             {
                 file: 'src/modules/Fermenter/models/FermenterPatch.ts',
