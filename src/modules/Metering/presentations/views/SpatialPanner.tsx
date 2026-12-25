@@ -12,10 +12,11 @@ import {
     useState,
 } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 /** Keyboard azimuth step in degrees — the slider's aria contract is operable via arrows. */
@@ -47,6 +48,8 @@ export const SpatialPanner = ({
     const dragging = useRef(false);
     // Repaints the draw effect on a theme switch. The source stays in its state, so it does not move.
     const themeRevision = useThemeRevision();
+    // Repaints the draw effect when a web font loads, so labels drawn in a fallback are redrawn.
+    const fontRevision = useFontRevision();
 
     const cx = size / 2;
     const cy = size / 2;
@@ -70,6 +73,8 @@ export const SpatialPanner = ({
         if (!ctx) {
             return;
         }
+
+        const labelFont = screenLabelFont();
 
         ctx.globalAlpha = 1;
         ctx.fillStyle = screenColor.bed();
@@ -132,7 +137,7 @@ export const SpatialPanner = ({
         // so the source line, halo and dot never cross them.
         ctx.globalAlpha = 1;
         ctx.fillStyle = screenColor.label();
-        ctx.font = SCREEN_LABEL_FONT;
+        ctx.font = labelFont;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillText('F', cx, cy - maxRadius + LABEL_INSET);
@@ -150,7 +155,7 @@ export const SpatialPanner = ({
         ctx.fillText(`${azimuth.toFixed(0)}°`, SCREEN_INSET_PX, SCREEN_INSET_PX);
         ctx.textAlign = 'right';
         ctx.fillText(`${(distance * 100).toFixed(0)}%`, size - SCREEN_INSET_PX, SCREEN_INSET_PX);
-    }, [azimuth, distance, size, color, cx, cy, maxRadius, themeRevision]);
+    }, [azimuth, distance, size, color, cx, cy, maxRadius, themeRevision, fontRevision]);
 
     const handlePointer = (event: MouseEvent<HTMLCanvasElement>): void => {
         const canvas = canvasRef.current;

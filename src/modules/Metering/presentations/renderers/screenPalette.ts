@@ -5,9 +5,14 @@
  * spectrogram LUT) are rebuilt when `useThemeRevision` changes, so they repaint on a
  * theme switch.
  */
+import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
-export const SCREEN_LABEL_FONT = "11px 'JetBrains Mono', ui-monospace, Menlo, monospace";
+/**
+ * The canvas font for screen labels. It reads the font tokens, so call it once per effect run and keep
+ * the string; it is not for a per-frame draw function.
+ */
+export const screenLabelFont = (): string => canvasFont({ family: 'mono', sizePx: 11 });
 
 /** The one margin, in CSS pixels, between a screen edge and text drawn inside it. */
 export const SCREEN_INSET_PX = 3;

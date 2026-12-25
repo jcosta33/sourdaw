@@ -8,7 +8,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 import { getMasterStereoAnalysers, PhaseCorrelationMeter as PhaseMeter } from '#/modules/AudioEngine/useCases';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, SCREEN_SEGMENT_ALPHA, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_SEGMENT_ALPHA, screenColor, screenLabelFont } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type PhaseCorrelationDisplayProps = {
@@ -63,7 +63,6 @@ const drawTrack = (ctx: Canvas2D, width: number, height: number, barH: number): 
 
 const drawLabels = (ctx: Canvas2D, width: number, height: number, midX: number): void => {
     ctx.globalAlpha = 1;
-    ctx.font = SCREEN_LABEL_FONT;
     ctx.fillStyle = screenColor.label();
     ctx.textBaseline = 'bottom';
     const baselineY = height - SCREEN_INSET_PX;
@@ -94,6 +93,7 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
         // Reused across frames — reallocated only if fftSize changes.
         let left: Float32Array<ArrayBuffer> | null = null;
         let right: Float32Array<ArrayBuffer> | null = null;
+        const labelFont = screenLabelFont();
 
         const draw = (): void => {
             const { left: leftAnalyser, right: rightAnalyser } = getMasterStereoAnalysers();
@@ -129,6 +129,7 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
             ctx.fillStyle = color;
             ctx.fillRect(markerX, BAR_TOP_PX, MARKER_PX, barH);
 
+            ctx.font = labelFont;
             drawLabels(ctx, width, height, midX);
 
             rafId = requestAnimationFrame(draw);

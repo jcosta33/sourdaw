@@ -5,10 +5,11 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type Wavetable3DProps = {
@@ -45,6 +46,8 @@ export const Wavetable3D = ({
     const frames = inputFrames ?? generateDefaultFrames();
     // Repaints the draw effect on a theme switch, so the bed and traces take the new theme's colours.
     const themeRevision = useThemeRevision();
+    // Repaints the draw effect when a web font loads, so labels drawn in a fallback are redrawn.
+    const fontRevision = useFontRevision();
 
     // Sized on box changes only: frames are rebuilt on every render when no prop is given.
     useEffect(() => {
@@ -64,6 +67,8 @@ export const Wavetable3D = ({
         if (!ctx) {
             return;
         }
+
+        const labelFont = screenLabelFont();
 
         ctx.globalAlpha = 1;
         ctx.clearRect(0, 0, width, height);
@@ -101,11 +106,11 @@ export const Wavetable3D = ({
 
         // Labels sit in the bottom-left corner, clear of the traces.
         ctx.fillStyle = screenColor.label();
-        ctx.font = SCREEN_LABEL_FONT;
+        ctx.font = labelFont;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
         ctx.fillText(`${frameCount} frames`, SCREEN_INSET_PX, height - SCREEN_INSET_PX);
-    }, [frames, width, height, color, themeRevision]);
+    }, [frames, width, height, color, themeRevision, fontRevision]);
 
     return (
         <ScreenFrame>

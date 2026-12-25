@@ -8,7 +8,7 @@ import { getMasterStereoAnalysers } from '#/modules/AudioEngine/useCases';
 import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, SCREEN_POINT_ALPHA, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_POINT_ALPHA, screenColor, screenLabelFont } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type GoniometerProps = {
@@ -71,7 +71,6 @@ const drawGrid = (ctx: Canvas2D, cx: number, cy: number, scale: number): void =>
 const drawLabels = (ctx: Canvas2D, size: number, cy: number): void => {
     ctx.globalAlpha = 1;
     ctx.fillStyle = screenColor.label();
-    ctx.font = SCREEN_LABEL_FONT;
 
     ctx.textBaseline = 'top';
     ctx.textAlign = 'center';
@@ -132,6 +131,7 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
         // only when its analyser's fftSize changes.
         const plot: TracePlot = { cx: size / 2, cy: size / 2, scale: size * 0.35 };
         const samples: StereoSamples = { left: new Float32Array(0), right: new Float32Array(0) };
+        const labelFont = screenLabelFont();
 
         const draw = (): void => {
             const { left, right } = getMasterStereoAnalysers();
@@ -162,6 +162,7 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
                 drawPoints(ctx, samples, plot, pointColor);
             }
 
+            ctx.font = labelFont;
             drawLabels(ctx, size, plot.cy);
 
             rafId = requestAnimationFrame(draw);

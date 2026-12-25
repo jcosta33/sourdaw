@@ -10,7 +10,7 @@ import { getMasterAnalyser, getTrackAnalyser, getAudioSampleRate } from '#/modul
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type SpectrumAnalyzerProps = {
@@ -65,7 +65,6 @@ const drawGrid = (ctx: Canvas2D, width: number, plotHeight: number, maxFreq: num
  */
 const drawLabels = (ctx: Canvas2D, plot: ScreenPlot, maxFreq: number): void => {
     ctx.globalAlpha = 1;
-    ctx.font = SCREEN_LABEL_FONT;
     ctx.fillStyle = screenColor.label();
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -148,6 +147,7 @@ export const SpectrumAnalyzer = ({
         const plot: ScreenPlot = { width, height, plotHeight: height - LABEL_STRIP_PX };
         // Made once per effect; draw() refills it and reallocates bins only if frequencyBinCount changes.
         const spectrum: Spectrum = { bins: new Float32Array(0), sampleRate: 0, maxFreq: 0 };
+        const labelFont = screenLabelFont();
 
         let rafId = 0;
 
@@ -176,6 +176,7 @@ export const SpectrumAnalyzer = ({
             drawTrace(ctx, plot, spectrum, color ?? screenColor.trace());
             ctx.restore();
 
+            ctx.font = labelFont;
             drawLabels(ctx, plot, spectrum.maxFreq);
 
             rafId = requestAnimationFrame(draw);

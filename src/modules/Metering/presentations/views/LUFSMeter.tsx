@@ -17,7 +17,7 @@ import { resolveToken } from '#/utils/UI/resolveToken';
 import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 import { ScreenReadout } from './ScreenReadout';
 
@@ -39,7 +39,7 @@ const LABEL_ROW_PX = 13;
 const GRID_STEP_DB = 6;
 /** Narrowest gap between two scale labels before the label step widens. */
 const MIN_LABEL_GAP_PX = 13;
-/** Font size of SCREEN_LABEL_FONT, used as the label's height. */
+/** Font size of screenLabelFont(), used as the label's height. */
 const SCALE_LABEL_HEIGHT_PX = 11;
 /** Closest two drawn scale-label centres may sit: one label height plus 1px. */
 const SCALE_LABEL_SPACING_PX = SCALE_LABEL_HEIGHT_PX + 1;
@@ -199,6 +199,8 @@ export const LUFSMeter = ({
             return true;
         };
 
+        const labelFont = screenLabelFont();
+
         const draw = (): void => {
             const { left: leftAnalyser, right: rightAnalyser } = getMasterStereoAnalysers();
             if (!tapData || tapData.left.length !== leftAnalyser.fftSize) {
@@ -267,7 +269,7 @@ export const LUFSMeter = ({
             }
 
             // Scale labels centred on their grid lines, kept inside the plot, painted before the bars.
-            ctx.font = SCREEN_LABEL_FONT;
+            ctx.font = labelFont;
             ctx.fillStyle = screenColor.label();
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
@@ -333,7 +335,7 @@ export const LUFSMeter = ({
             ctx.setLineDash([]);
 
             // Bar captions in the bottom row
-            ctx.font = SCREEN_LABEL_FONT;
+            ctx.font = labelFont;
             ctx.fillStyle = screenColor.label();
             ctx.textAlign = 'center';
             ctx.textBaseline = 'bottom';
