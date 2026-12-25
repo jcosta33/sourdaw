@@ -5716,6 +5716,8 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
             return APPLIED;
         });
 
+        offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
+        offlinePpqEndpointProjectorState.resolveTempoAtBeat = () => 120;
         trackStore.set({
             tracks: [
                 createTrack({
@@ -5740,6 +5742,7 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
                 beforeRoll: async () => {
                     midiPassArmedAtBeforeRoll = nativeLiveMidiWriter.pass !== null;
                     order.push('before-roll');
+                    return true;
                 },
             },
             transportMaps: FLAT_MAPS,
@@ -5748,8 +5751,44 @@ describe('the state a hosted instrument is chased to at each edge (#7685)', () =
 
         expect(result.outcome).toBe('started');
         expect(midiPassArmedAtBeforeRoll).toBe(true);
-        expect(order.indexOf('maps')).toBeLessThan(order.indexOf('before-roll'));
-        expect(order.indexOf('before-roll')).toBeLessThan(order.indexOf('roll'));
+        expect(order).toEqual(['maps', 'midi-arm', 'before-roll', 'roll']);
+    });
+
+    it('stays parked quietly without rolling when held transport beforeRoll returns false', async () => {
+        mocks.topologyOverride = [
+            CARRIED_STRIP,
+            {
+                ...SCHEDULED_CLIP,
+                playback: { ...SCHEDULED_CLIP.playback, source: { sourceId: 'sample-1', buffer: MATERIAL } },
+            },
+        ];
+        let midiPassArmedAtBeforeRoll = false;
+        const result = await startNativeLiveGraphSession({
+            positionSeconds: 0,
+            transport: {
+                kind: 'held',
+                webAudioRollingSince: () => null,
+                beforeRoll: async () => {
+                    midiPassArmedAtBeforeRoll = nativeLiveMidiWriter.pass !== null;
+                    return false;
+                },
+            },
+            transportMaps: FLAT_MAPS,
+            sampleRate: SAMPLE_RATE,
+            monitor: 'audible',
+        });
+
+        expect(result).toEqual({ outcome: 'declined', reason: 'transport start cancelled' });
+        expect(midiPassArmedAtBeforeRoll).toBe(true);
+        expect(nativeLiveMidiWriter.pass).toBeNull();
+        expect(nativeLiveGraphSession.carriedStripIds.size).toBe(0);
+        expect(nativeLiveGraphSession.audibleCarrier).toBe(false);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(
+            appliedBatches().some((batch) =>
+                batch.commands.some((command) => command.kind === 'set-transport' && command.playing)
+            )
+        ).toBe(false);
     });
 
     it('disarms the MIDI writer and does not roll when held transport beforeRoll rejects', async () => {

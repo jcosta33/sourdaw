@@ -186,6 +186,7 @@ const { ctxTime, audioContextStub } = vi.hoisted(() => {
 });
 
 const transportStoreState: { value: typeof defaultTransportState | null } = { value: null };
+const transportSubscribers = new Set<() => void>();
 const tempoMapStoreState: { value: { changes: unknown[] } | null } = { value: { changes: [] } };
 const trackStoreState: { value: { tracks: unknown[] } | null } = { value: { tracks: [] } };
 const takeStoreState: { value: { lanes: unknown[] } } = { value: { lanes: [] } };
@@ -291,8 +292,16 @@ vi.mock('../../../stores/transportStore', () => ({
         },
         set(next: typeof defaultTransportState | null) {
             transportStoreState.value = next;
+            for (const listener of [...transportSubscribers]) {
+                listener();
+            }
         },
-        subscribe: () => () => undefined,
+        subscribe(listener: () => void) {
+            transportSubscribers.add(listener);
+            return () => {
+                transportSubscribers.delete(listener);
+            };
+        },
     },
 }));
 vi.mock('../../../stores/tempoMapStore', () => ({
@@ -516,43 +525,91 @@ function seedDesktopProject(options?: {
     countInEnabled?: boolean;
     countInBars?: number;
     armedAudio?: boolean;
+    dyingBeat?: number;
 }): void {
     const position = options?.position ?? 0;
-    const audioClip = {
-        id: 'click-clip',
-        trackId: 'audio-track',
-        name: 'Click 4ms',
-        type: 'audio',
-        muted: false,
-        locked: false,
-        color: '#00ff00',
-        audioBufferId: 'pcm-click',
-        startBeat: 0,
-        endBeat: CLICK_CLIP_DURATION_BEATS,
-        audioOffsetSeconds: 0,
-        stretchMode: 'off',
-        stretchRatio: 1,
-        loopEnabled: false,
-        fadeInBeats: 0,
-        fadeOutBeats: 0,
-        gain: 1,
+    const audioClips = [
+        {
+            id: 'click-clip',
+            trackId: 'audio-track',
+            name: 'Click 4ms',
+            type: 'audio',
+            muted: false,
+            locked: false,
+            color: '#00ff00',
+            audioBufferId: 'pcm-click',
+            startBeat: 0,
+            endBeat: CLICK_CLIP_DURATION_BEATS,
+            audioOffsetSeconds: 0,
+            stretchMode: 'off',
+            stretchRatio: 1,
+            loopEnabled: false,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+        },
+    ];
+    const midiClips = [
+        {
+            id: 'midi-clip',
+            trackId: 'midi-track',
+            name: 'Beat 0 MIDI',
+            type: 'midi',
+            muted: false,
+            locked: false,
+            color: '#0000ff',
+            startBeat: 0,
+            endBeat: 1,
+            loopEnabled: false,
+            midiOffsetBeats: 0,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+        },
+    ];
+    const notesByClipId: Record<string, unknown[]> = {
+        'midi-clip': [{ id: 'n-0', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100, probability: 100 }],
     };
-    const midiClip = {
-        id: 'midi-clip',
-        trackId: 'midi-track',
-        name: 'Beat 0 MIDI',
-        type: 'midi',
-        muted: false,
-        locked: false,
-        color: '#0000ff',
-        startBeat: 0,
-        endBeat: 1,
-        loopEnabled: false,
-        midiOffsetBeats: 0,
-        fadeInBeats: 0,
-        fadeOutBeats: 0,
-        gain: 1,
-    };
+    if (options?.dyingBeat !== undefined) {
+        audioClips.push({
+            id: 'dying-click-clip',
+            trackId: 'audio-track',
+            name: 'Dying Click 4ms',
+            type: 'audio',
+            muted: false,
+            locked: false,
+            color: '#00ff00',
+            audioBufferId: 'pcm-click',
+            startBeat: options.dyingBeat,
+            endBeat: options.dyingBeat + CLICK_CLIP_DURATION_BEATS,
+            audioOffsetSeconds: 0,
+            stretchMode: 'off',
+            stretchRatio: 1,
+            loopEnabled: false,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+        });
+        midiClips.push({
+            id: 'dying-midi-clip',
+            trackId: 'midi-track',
+            name: 'Dying MIDI',
+            type: 'midi',
+            muted: false,
+            locked: false,
+            color: '#0000ff',
+            startBeat: options.dyingBeat,
+            endBeat: options.dyingBeat + 0.05,
+            loopEnabled: false,
+            midiOffsetBeats: 0,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+        });
+        notesByClipId['dying-midi-clip'] = [
+            { id: 'n-dying', pitch: 64, startBeat: 0, duration: 0.04, velocity: 100, probability: 100 },
+        ];
+    }
     trackStoreState.value = {
         tracks: [
             fullTrack({
@@ -560,20 +617,18 @@ function seedDesktopProject(options?: {
                 name: 'Click Track',
                 kind: 'audio',
                 armed: options?.armedAudio === true,
-                clips: [audioClip],
+                clips: audioClips,
             }),
             fullTrack({
                 id: 'midi-track',
                 name: 'MIDI Track',
                 kind: 'midi',
-                clips: [midiClip],
+                clips: midiClips,
             }),
         ],
     };
     midiStoreState.value = {
-        notesByClipId: {
-            'midi-clip': [{ id: 'n-0', pitch: 60, startBeat: 0, duration: 0.1, velocity: 100, probability: 100 }],
-        },
+        notesByClipId,
         probabilitySeed: 1,
     };
     transportStoreState.value = {
@@ -747,9 +802,12 @@ describe('desktop start first window synchronization (#9048)', () => {
         await firstSource.promise;
 
         const expectedAnchor = 10.1;
+        expect(workers[0]?.started).toBe(true);
         expectClickClipStart(sources[0]!, expectedAnchor);
         expect(clickEvents[0]).toMatchObject({ time: expectedAnchor, isAccent: true, volume: 0.5 });
         expect(clickEvents[0]!.time).toBeGreaterThan(clickEvents[0]!.emittedAt);
+        expect(notes).toHaveLength(1);
+        expect(Math.round(notes[0]!.time * SAMPLE_RATE)).toBe(Math.round(expectedAnchor * SAMPLE_RATE));
 
         // Delay Worker's first tick by 50 ms and confirm no duplicate beat-0 emission.
         ctxTime.now = 10.05;
@@ -759,7 +817,7 @@ describe('desktop start first window synchronization (#9048)', () => {
         expect(sources).toHaveLength(1);
         expect(clickEvents.filter((event) => event.time === expectedAnchor)).toHaveLength(1);
 
-        // Complete the shared-anchor wait so the native roll finishes before teardown.
+        // Complete the shared-anchor wait so the native roll finishes before advancing further.
         ctxTime.now = 10.1;
         await vi.advanceTimersByTimeAsync(100);
         expect(desktop.rollCalls).toHaveLength(1);
@@ -770,6 +828,15 @@ describe('desktop start first window synchronization (#9048)', () => {
             positionSeconds: 0,
             locate: false,
         });
+
+        // Deliver a second tick past anchor and confirm beat advances with no duplicate beat-1 click or clip.
+        ctxTime.now = 10.15;
+        deliverWorkerTick();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(schedulerSession.tickInFlight).toBe(false);
+        expect(playheadClockRef.beat).toBeGreaterThan(0);
+        expect(sources).toHaveLength(1);
+        expect(clickEvents.filter((event) => event.time === expectedAnchor)).toHaveLength(1);
     });
 
     it('synchronizes real startNativeLiveGraphSession roll at ctx.currentTime >= T_start with locate: false', async () => {
@@ -876,12 +943,61 @@ describe('desktop start first window synchronization (#9048)', () => {
         }
     });
 
+    it('cancels waitForSharedAnchor immediately on stop without rolling native', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const firstSource = Promise.withResolvers<void>();
+        onFirstSource = () => firstSource.resolve();
+
+        const starting = startPlayback();
+        await firstSource.promise;
+        expect(desktop.rollCalls).toHaveLength(0);
+
+        await stopPlayback();
+        await starting;
+
+        expect(desktop.rollCalls).toHaveLength(0);
+    });
+
+    it('converges onto the shared anchor when AudioContext resumes late during the lead', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const firstSource = Promise.withResolvers<void>();
+        onFirstSource = () => firstSource.resolve();
+
+        const starting = startPlayback();
+        await firstSource.promise;
+        expect(desktop.rollCalls).toHaveLength(0);
+
+        // Context stays frozen at 8.0 for 80 ms, then resumes and reaches 8.02 at +100 ms.
+        await vi.advanceTimersByTimeAsync(80);
+        expect(desktop.rollCalls).toHaveLength(0);
+
+        ctxTime.now = 8.02;
+        await vi.advanceTimersByTimeAsync(20);
+        expect(desktop.rollCalls).toHaveLength(0);
+
+        // Context reaches 8.10 over the next ~80 ms; native rolls right on anchor with locate: false.
+        ctxTime.now = 8.1;
+        await vi.advanceTimersByTimeAsync(81);
+        await starting;
+
+        expect(desktop.rollCalls).toHaveLength(1);
+        expect(desktop.rollCalls[0]!.contextTime).toBeGreaterThanOrEqual(8.1);
+        expect(desktop.rollCalls[0]!.command).toEqual({
+            kind: 'set-transport',
+            playing: true,
+            positionSeconds: 0,
+            locate: false,
+        });
+    });
+
     it('waits until anchor and rolls without locating when slow native catches up before anchor after hold cap', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         const mapsDeferred = Promise.withResolvers<void>();
         const firstSource = Promise.withResolvers<void>();
+        const rollSent = Promise.withResolvers<void>();
         onFirstSource = () => firstSource.resolve();
         desktop.onSetMaps = () => mapsDeferred.promise;
+        desktop.onRollSent = () => rollSent.resolve();
 
         const starting = startPlayback();
         try {
@@ -898,6 +1014,7 @@ describe('desktop start first window synchronization (#9048)', () => {
             ctxTime.now = 8.1;
             await vi.advanceTimersByTimeAsync(50);
             await starting;
+            await rollSent.promise;
 
             expect(desktop.rollCalls).toHaveLength(1);
             expect(desktop.rollCalls[0]!.contextTime).toBeGreaterThanOrEqual(8.1);
@@ -914,7 +1031,7 @@ describe('desktop start first window synchronization (#9048)', () => {
     });
 
     it.each(['stop', 'project switch'] as const)(
-        'emits zero audio, MIDI, or clicks after %s during the native hold',
+        'emits zero audio, MIDI, or clicks and does not roll native after %s during the native hold',
         async (reason) => {
             const mapsEntered = Promise.withResolvers<void>();
             const mapsDeferred = Promise.withResolvers<void>();
@@ -939,6 +1056,7 @@ describe('desktop start first window synchronization (#9048)', () => {
                 expect(sources).toHaveLength(0);
                 expect(notes).toHaveLength(0);
                 expect(clickEvents).toHaveLength(0);
+                expect(desktop.rollCalls).toHaveLength(0);
             } finally {
                 mapsDeferred.resolve();
                 await starting;
@@ -947,17 +1065,21 @@ describe('desktop start first window synchronization (#9048)', () => {
     );
 
     it('emits both dying and incoming loop seam passes anchored at T_start on desktop start', async () => {
-        seedDesktopProject({ position: 3.9, isLooping: true, loopStart: 0, loopEnd: 4 });
+        seedDesktopProject({ position: 3.9, isLooping: true, loopStart: 0, loopEnd: 4, dyingBeat: 3.9 });
         playheadClockRef.beat = 3.9;
         const onRoll = vi.fn<(contextSeconds: number, beat: number) => void>();
 
         await startPlayback(onRoll);
 
         expect(onRoll).toHaveBeenCalledExactlyOnceWith(8.1, 3.9);
-        // 0.1 beat at 120 BPM = 0.05 s until seam -> incoming pass starts at 8.15 s with offset 0.
-        expect(sources).toHaveLength(1);
-        expectClickClipStart(sources[0]!, 8.15);
-        expect(notes).toHaveLength(1);
-        expect(Math.round(notes[0]!.time * SAMPLE_RATE)).toBe(Math.round(8.15 * SAMPLE_RATE));
+        // Dying pass at beat 3.9 starts at 8.1 s; 0.1 beat later (8.15 s) incoming pass starts at beat 0.
+        expect(sources).toHaveLength(2);
+        expectClickClipStart(sources[0]!, 8.1);
+        expectClickClipStart(sources[1]!, 8.15);
+        expect(notes).toHaveLength(2);
+        expect(notes.map((note) => Math.round(note.time * SAMPLE_RATE))).toEqual([
+            Math.round(8.1 * SAMPLE_RATE),
+            Math.round(8.15 * SAMPLE_RATE),
+        ]);
     });
 });

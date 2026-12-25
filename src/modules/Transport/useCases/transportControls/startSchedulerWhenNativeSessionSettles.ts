@@ -29,8 +29,10 @@ import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getTransportState } from '../../repositories/transport/getTransportState';
+import { transportStore } from '../../stores/transportStore';
 import { opensPunchIn } from '../playheadScheduler/opensPunchIn';
 import { prepareInitialBrowserPlayback } from '../playheadScheduler/prepareInitialBrowserPlayback';
+import { SCHEDULE_AHEAD_SECONDS } from '../playheadScheduler/projectLoopSeamWindow';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 import { startPlayheadScheduler } from '../playheadScheduler/startPlayheadScheduler';
 
@@ -53,12 +55,12 @@ import type { TransportState } from '../../models/TransportState';
 const NATIVE_SESSION_HOLD_CAP_MS = 250;
 
 /**
- * Bounded follow-up wait if the audio clock moved during the initial lead wait
- * without yet reaching the shared anchor (timer jitter or slight clock skew).
- * A frozen/suspended clock returns immediately after the initial lead wait so
- * native playback never hangs.
+ * Bounded extra wait budget beyond the scheduled lead so a context that resumes
+ * late during the lead converges onto the shared anchor, while a frozen clock
+ * exits after the initial lead sleep so native playback never hangs.
  */
-const SHARED_ANCHOR_WAIT_CAP_MS = 50;
+const MAX_SHARED_ANCHOR_LEAD_MS = SCHEDULE_AHEAD_SECONDS * 1000;
+const SHARED_ANCHOR_WAIT_CAP_MS = 150;
 
 /**
  * Where this hold ended, written once and read by the session's roll.
@@ -90,9 +92,36 @@ function awaitsClosingTake(state: TransportState, startBeat: number): boolean {
     return recordingLifecycle.isClosingRecording() && opensPunchIn(state, startBeat);
 }
 
-function sleepMs(ms: number): Promise<void> {
+function sleepCancelable(ms: number, stillOwnsRequest: () => boolean): Promise<void> {
     return new Promise((resolve) => {
-        setTimeout(resolve, ms);
+        let settled = false;
+        let timerId: ReturnType<typeof setTimeout> | null = null;
+        let unsubscribe: (() => void) | null = null;
+
+        function finish(): void {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            if (timerId !== null) {
+                clearTimeout(timerId);
+                timerId = null;
+            }
+            unsubscribe?.();
+            unsubscribe = null;
+            resolve();
+        }
+
+        unsubscribe = transportStore.subscribe(() => {
+            if (!stillOwnsRequest()) {
+                finish();
+            }
+        });
+        if (!stillOwnsRequest()) {
+            finish();
+            return;
+        }
+        timerId = setTimeout(finish, ms);
     });
 }
 
@@ -101,21 +130,28 @@ async function waitForSharedAnchor(
     emitContextSeconds: number,
     stillOwnsRequest: () => boolean
 ): Promise<void> {
-    const initialLeadMs = (anchorSeconds - getAudioContext().currentTime) * 1000;
-    if (initialLeadMs <= 0) {
+    const nowAtStart = getAudioContext().currentTime;
+    if (nowAtStart < emitContextSeconds || nowAtStart >= anchorSeconds || !stillOwnsRequest()) {
         return;
     }
-    await sleepMs(Math.ceil(initialLeadMs));
-    if (!stillOwnsRequest()) {
-        return;
-    }
-    const nowAfterLead = getAudioContext().currentTime;
-    if (nowAfterLead <= emitContextSeconds || nowAfterLead >= anchorSeconds) {
-        return;
-    }
-    const remainingMs = Math.min(SHARED_ANCHOR_WAIT_CAP_MS, Math.ceil((anchorSeconds - nowAfterLead) * 1000));
-    if (remainingMs > 0) {
-        await sleepMs(remainingMs);
+    const maxWaitMs = MAX_SHARED_ANCHOR_LEAD_MS + SHARED_ANCHOR_WAIT_CAP_MS;
+    let waitedMs = 0;
+    let previousRead = nowAtStart;
+    let nextSleepMs = Math.min(MAX_SHARED_ANCHOR_LEAD_MS, Math.ceil((anchorSeconds - nowAtStart) * 1000));
+    while (nextSleepMs > 0 && waitedMs < maxWaitMs && stillOwnsRequest()) {
+        const stepMs = Math.min(nextSleepMs, maxWaitMs - waitedMs);
+        await sleepCancelable(stepMs, stillOwnsRequest);
+        waitedMs += stepMs;
+        if (!stillOwnsRequest()) {
+            return;
+        }
+        const now = getAudioContext().currentTime;
+        // Frozen/suspended or backward-jumped clock: stop waiting immediately.
+        if (now <= previousRead || now >= anchorSeconds) {
+            return;
+        }
+        previousRead = now;
+        nextSleepMs = Math.ceil((anchorSeconds - now) * 1000);
     }
 }
 
@@ -170,8 +206,19 @@ async function runNativeHoldAdmission(
         onRoll?.(contextSeconds, beat);
     }
 
-    const started = await startPlayheadScheduler(prepared, handleRoll);
+    let started: boolean;
+    try {
+        started = await startPlayheadScheduler(prepared, handleRoll);
+    } catch (error) {
+        if (markHoldReleased) {
+            release.contextSeconds = null;
+        }
+        throw error;
+    }
     if (started !== true) {
+        if (markHoldReleased) {
+            release.contextSeconds = null;
+        }
         await refuseCurrentRequest();
         return notAdmitted();
     }
@@ -185,6 +232,7 @@ export function createNativeSessionHold(options: NativeSessionHoldOptions) {
     const { generation, requestRoot } = options;
     let capTimerId: ReturnType<typeof setTimeout> | null = null;
     let admissionPromise: Promise<AdmissionResult> | null = null;
+    let beforeRollEntered = false;
 
     function clearCapTimer(): void {
         if (capTimerId !== null) {
@@ -206,18 +254,30 @@ export function createNativeSessionHold(options: NativeSessionHoldOptions) {
         return admissionPromise;
     }
 
-    async function beforeRoll(): Promise<void> {
+    async function beforeRoll(): Promise<boolean> {
+        beforeRollEntered = true;
         clearCapTimer();
         if (!stillOwnsRequest()) {
-            return;
+            return false;
         }
         const result = await admitInitialWebAudio('before-roll');
-        if (result.admitted && result.anchorSeconds !== null && stillOwnsRequest()) {
+        if (!result.admitted || !stillOwnsRequest()) {
+            return false;
+        }
+        if (result.anchorSeconds !== null) {
             await waitForSharedAnchor(result.anchorSeconds, result.emitContextSeconds, stillOwnsRequest);
         }
+        return stillOwnsRequest();
     }
 
     async function settle(session: Promise<void>): Promise<void> {
+        if (beforeRollEntered) {
+            await session;
+            if (admissionPromise !== null) {
+                await admissionPromise;
+            }
+            return;
+        }
         const holdCap = new Promise<void>((resolve) => {
             capTimerId = setTimeout(resolve, NATIVE_SESSION_HOLD_CAP_MS);
         });
