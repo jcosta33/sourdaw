@@ -14,9 +14,9 @@ import {
     type ToasterKit,
 } from '../../models/ToasterKit';
 
+import { STEP_NAME_COLUMN_CLASS_NAME } from './stepRowGeometry';
 import { StepSequencerCell } from './StepSequencerCell';
 import { StepSequencerRuler } from './StepSequencerRuler';
-import { STEP_NAME_COLUMN_CLASS_NAME } from './stepRowGeometry';
 
 type StepSequencerProps = {
     pattern: Pattern;
