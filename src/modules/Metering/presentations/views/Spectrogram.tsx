@@ -12,10 +12,11 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
-import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { screenColor } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 
 type SpectrogramProps = {

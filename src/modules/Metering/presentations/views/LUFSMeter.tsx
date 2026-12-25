@@ -5,6 +5,7 @@
 import { type ReactElement, useRef, useEffect, useState } from 'react';
 
 import { Row, Stack } from '#/components/layout';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import {
     getAudioSampleRate,
     getMasterStereoAnalysers,
@@ -14,10 +15,10 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 import { resolveToken } from '#/utils/UI/resolveToken';
-import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 import { ScreenReadout } from './ScreenReadout';
 

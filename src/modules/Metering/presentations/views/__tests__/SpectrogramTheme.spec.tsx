@@ -22,6 +22,12 @@ const WIDTH = 40;
 const HEIGHT = 60;
 const LEVEL_STEPS = 65;
 const SCREEN_TOKENS = ['--color-screen', '--color-screen-trace', '--color-screen-heat', '--color-screen-lit'];
+const RAMP_TOLERANCE = 0.001;
+/** Allowed luminance change per level step: louder is brighter in Dark and darker in Light. */
+const RAMP_STEP_BOUNDS: Record<Theme, { minChange: number; maxChange: number }> = {
+    dark: { minChange: -RAMP_TOLERANCE, maxChange: Number.POSITIVE_INFINITY },
+    light: { minChange: Number.NEGATIVE_INFINITY, maxChange: RAMP_TOLERANCE },
+};
 
 type Pixel = { r: number; g: number; b: number };
 type FillRect = { fillStyle: string; x: number; y: number; w: number; h: number };
@@ -157,15 +163,12 @@ describe('Spectrogram theme', () => {
 
             const rowZero = paintLevelSweep();
             const luminances = rowZero.map(relativeLuminance);
-            const tolerance = 0.001;
+            const { minChange, maxChange } = RAMP_STEP_BOUNDS[theme];
 
             for (let step = 1; step < luminances.length; step++) {
                 const change = luminances[step]! - luminances[step - 1]!;
-                if (theme === 'light') {
-                    expect(change).toBeLessThanOrEqual(tolerance);
-                } else {
-                    expect(change).toBeGreaterThanOrEqual(-tolerance);
-                }
+                expect(change).toBeGreaterThanOrEqual(minChange);
+                expect(change).toBeLessThanOrEqual(maxChange);
             }
         });
 

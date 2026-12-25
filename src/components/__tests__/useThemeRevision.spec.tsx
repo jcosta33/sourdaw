@@ -3,13 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useThemeRevision } from '../useThemeRevision';
 
-/** Runs a DOM change inside `act` and lets the observer's queued microtask and a macrotask land. */
+/** Runs a DOM change inside `act` so the observer's queued microtasks and the state update they schedule are flushed. */
 const changeDocument = async (change: () => void): Promise<void> => {
     await act(async () => {
         change();
-        await new Promise((resolve) => {
-            setTimeout(resolve, 0);
-        });
     });
 };
 

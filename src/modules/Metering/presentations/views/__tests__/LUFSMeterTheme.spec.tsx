@@ -219,11 +219,7 @@ describe('LUFSMeter theme', () => {
         expect(mocks.resizeObserverCount).toBe(resizeObserversBeforeSwitch);
 
         // Once the switch has landed, further frames must not read the token again.
-        await act(async () => {
-            await new Promise((resolve) => {
-                setTimeout(resolve, 0);
-            });
-        });
+        await act(async () => {});
         expect(mocks.dimAlphaLookups).toBeGreaterThan(0);
         const lookupsAfterSwitch = mocks.dimAlphaLookups;
         for (let frame = 0; frame < 5; frame++) {

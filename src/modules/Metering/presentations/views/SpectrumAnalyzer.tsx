@@ -11,6 +11,7 @@ import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 
 type SpectrumAnalyzerProps = {

@@ -4,11 +4,12 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { getMasterStereoAnalysers } from '#/modules/AudioEngine/useCases';
-import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_POINT_ALPHA, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 
 type GoniometerProps = {

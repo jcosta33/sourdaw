@@ -18,8 +18,8 @@ import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectru
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
 
-import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
 import { SCREEN_INSET_PX } from '../../renderers/screenPalette';
+import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
 
 const SAMPLE_RATE = 48_000;
 const BIN_COUNT = 1024;

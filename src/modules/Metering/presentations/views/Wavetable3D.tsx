@@ -6,10 +6,11 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { useFontRevision } from '#/components/useFontRevision';
-import { useThemeRevision } from '#/utils/UI/useThemeRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 
 type Wavetable3DProps = {

@@ -1,13 +1,14 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { cn } from '#/utils/Styles/cn';
-import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { screenDeviceRatio } from '../renderers/screenCanvas';
 import { screenColor } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 
 type LevelMeterProps = {

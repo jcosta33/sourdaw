@@ -9,6 +9,7 @@ import { getMasterStereoAnalysers, PhaseCorrelationMeter as PhaseMeter } from '#
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_SEGMENT_ALPHA, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 
 type PhaseCorrelationDisplayProps = {

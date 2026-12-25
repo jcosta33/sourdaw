@@ -9,6 +9,7 @@ import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCa
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { screenColor } from '../renderers/screenPalette';
+
 import { ScreenFrame } from './ScreenFrame';
 
 type OscilloscopeProps = {

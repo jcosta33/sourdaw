@@ -145,11 +145,7 @@ describe('SpectrumAnalyzer theme', () => {
         });
 
         // Let the token cache's observer clear first, as it does before a browser's next frame.
-        await act(async () => {
-            await new Promise((resolve) => {
-                setTimeout(resolve, 0);
-            });
-        });
+        await act(async () => {});
         // Each attempt records only its own frame, so the assertions below describe the frame that painted light.
         await waitFor(() => {
             fills = [];
