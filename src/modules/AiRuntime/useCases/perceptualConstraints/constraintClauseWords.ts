@@ -136,6 +136,7 @@ export const ANY = words([ANY_WORD]);
 
 const AND = 'and';
 const OR = 'or';
+export const OR_WORD = words([OR]);
 const NOR = 'nor';
 const BUT = 'but';
 const WHILE = 'while';
@@ -354,7 +355,9 @@ const STRESSING_ADVERB = words([
  * Any number of stressing adverbs after a negation, modal or wish, each set off by commas or not: "never
  * really", "should absolutely", "to ever", "never, ever", "should, absolutely, never".
  */
-export const STRESSED = String.raw`(?:\s*,?\s+${STRESSING_ADVERB}(?:\s*,)?)*`;
+const STRESSED_LEAD = String.raw`(?:\s+(?:,\s+)?|,\s+)`;
+const STRESSED_BETWEEN = String.raw`(?:\s+(?:,(?:\s*,)?\s+)?|,(?:\s*,)?\s+)`;
+export const STRESSED = String.raw`(?:${STRESSED_LEAD}${STRESSING_ADVERB}(?:${STRESSED_BETWEEN}${STRESSING_ADVERB})*(?:\s*,)?)?`;
 const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';
@@ -374,7 +377,7 @@ const MODAL = words(MODAL_WORDS);
  * "the drums should never get wider" and "the drums should really never get wider" is the modal's, and
  * the modal clause reads its subject.
  */
-export const OPENING_NEGATION = String.raw`(?<!\b${MODAL}${STRESSED}\s+)${NEGATION}`;
+export const OPENING_NEGATION = String.raw`(?=(?:${words([NEVER, WITHOUT])}|${DO_NOT}))(?<!\b${MODAL}${STRESSED}\s+)${NEGATION}`;
 /** The negations a wish is refused through: "I don't want it louder", "I wouldn't want it louder". */
 export const WANT_NEGATION = String.raw`(?:${OPENING_NEGATION}|${WOULD_NOT})`;
 /**
@@ -586,7 +589,8 @@ const UNRELEASED_NEGATION = String.raw`(?<!${UNREFUSED_RELEASE}(?:\s+${RELEASED_
  * neither, including a segment sliced after a clause mark. The enclosing lookahead keeps a later pattern
  * failure from backtracking into either cheap choice.
  */
-export const NOT_PERMITTED = String.raw`\b(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)(?<!\b${STRESSING_ADVERB}\s*,\s+)|(?<=^\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
+const PERMITTABLE_VERB = String.raw`(?:${KEEP_VERBS}|${LEAVE_VERB}|${STOPPING_WORD})${WORD_END}`;
+export const NOT_PERMITTED = String.raw`\b(?=${PERMITTABLE_VERB})(?=(?:(?<=${CLAUSE_PUNCTUATION}\s+)(?<!\b${STRESSING_ADVERB}\s*,\s+)|(?<=^\s+)|(?<!${UNRELEASED_NEGATION})(?!${RELEASED_GERUND})(?<!${UNREFUSED_RELEASE}\s+${RELEASED_INTENT}\s+)))`;
 /**
  * The one leading words a move clause names its move through: "sound louder", "getting any wider",
  * "going brighter". The verb is never part of the object, so "sound louder" is a louder clause.
@@ -644,13 +648,15 @@ function objectWord(excluded: string): string {
 }
 /** What matches no word, for an object member that excludes nothing beyond what every member excludes. */
 const MATCHES_NOTHING = '(?!)';
+export const OBJECT_WORD = objectWord(MATCHES_NOTHING);
+export const NON_DET_OBJECT_MEMBER = String.raw`(?:${MASK_GLYPH}+|(?:${SCOPE_WORD}|${MIX_PRONOUN}|${PLURAL_PRONOUN})\b)`;
 /** A masked track name, a role or mix word, a pronoun, or a determiner and a short noun phrase. */
 function objectMember(word: string): string {
-    return String.raw`(?:${DETERMINER}(?:\s+${word}){1,3}?|${MASK_GLYPH}+|(?:${SCOPE_WORD}|${MIX_PRONOUN}|${PLURAL_PRONOUN})\b)`;
+    return String.raw`(?:${DETERMINER}(?:\s+${word}){1,3}?|${NON_DET_OBJECT_MEMBER})`;
 }
-export const OBJECT_MEMBER = objectMember(objectWord(MATCHES_NOTHING));
+export const OBJECT_MEMBER = objectMember(OBJECT_WORD);
 /** An object list's members join as directions do, by a comma, "and" or "or", or by an ampersand. */
-const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
+export const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
 /**
  * A list of objects. A conjunction continues it only before another member, so "the vocal and the
  * drums" is one list while "the vocal and brighten the drums" ends at "and"; "or" lists as "and" does,
