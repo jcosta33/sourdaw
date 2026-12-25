@@ -90,7 +90,7 @@ function DeviceName({
             <span
                 aria-hidden="true"
                 data-testid="floating-device-panel-mark"
-                className="pointer-events-none h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]"
+                className="pointer-events-none h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]!"
                 style={{ backgroundColor: deviceColor }}
             />
             <span
