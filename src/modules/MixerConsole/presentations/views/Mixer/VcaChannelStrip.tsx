@@ -134,30 +134,33 @@ const VcaAssignedTracksList = ({
     <Stack gap={1} className="mt-auto w-full border-t border-border-soft/60 pt-1.5">
         <span className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">Assigned</span>
         <div
-            role="list"
+            role="region"
             aria-label="Assigned tracks"
-            data-testid={`vca-assigned-tracks-${trackId}`}
-            className="flex max-h-24 flex-col gap-0.5 overflow-y-auto"
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
+            tabIndex={assignedTracks.length > 0 ? 0 : undefined}
+            className="max-h-24 overflow-y-auto overscroll-contain outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
         >
-            {assignedTracks.length === 0 ? (
-                <span className="text-[9px] text-muted-foreground">None</span>
-            ) : (
-                assignedTracks.map((member) => (
-                    <div
-                        key={member.id}
-                        role="listitem"
-                        className="flex items-center gap-1 truncate text-[9px] text-card-foreground"
-                        title={member.name}
-                    >
-                        <span
-                            className="size-1.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: member.color }}
-                            aria-hidden="true"
-                        />
-                        <span className="truncate">{member.name}</span>
-                    </div>
-                ))
-            )}
+            <div role="list" data-testid={`vca-assigned-tracks-${trackId}`} className="flex flex-col gap-0.5">
+                {assignedTracks.length === 0 ? (
+                    <span className="text-[9px] text-muted-foreground">None</span>
+                ) : (
+                    assignedTracks.map((member) => (
+                        <div
+                            key={member.id}
+                            role="listitem"
+                            className="flex shrink-0 items-center gap-1 truncate text-[9px] text-card-foreground"
+                            title={member.name}
+                        >
+                            <span
+                                className="size-1.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: member.color }}
+                                aria-hidden="true"
+                            />
+                            <span className="truncate">{member.name}</span>
+                        </div>
+                    ))
+                )}
+            </div>
         </div>
     </Stack>
 );

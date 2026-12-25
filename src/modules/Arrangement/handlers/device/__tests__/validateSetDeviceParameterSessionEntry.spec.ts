@@ -597,3 +597,126 @@ describe('handleSetDeviceParameter.validateSessionEntry', () => {
         });
     });
 });
+
+describe('validateSessionEntry with values set along', () => {
+    const forward = action({ deviceId: DEVICE_ID, paramId: 'amount', value: 90 });
+    const target = { paramId: 'amount', expectedDeviceType: 'gluten' };
+    const restore = {
+        threshold: { value: -18, expectedValue: -36.5 },
+        ratio: { value: 4, expectedValue: 2 + 6 * 0.9 },
+    };
+    const replay = {
+        threshold: { value: -36.5, expectedValue: -18 },
+        ratio: { value: 2 + 6 * 0.9, expectedValue: 4 },
+    };
+    const carryingValues = (replayAction: SetParamAction, linkedValues: SetParamPayload['linkedValues']) => {
+        if (linkedValues) {
+            replayAction.payload.linkedValues = linkedValues;
+        }
+        return replayAction;
+    };
+    const inverse = (linkedValues?: SetParamPayload['linkedValues']) =>
+        carryingValues(guardedInverse({ ...target, value: 50, expectedValue: 90 }), linkedValues);
+    const redo = (linkedValues?: SetParamPayload['linkedValues']) =>
+        carryingValues(guardedRedo({ ...target, value: 90, expectedValue: 50 }), linkedValues);
+
+    it('accepts a pair that restores what the write derived', () => {
+        expect(validate({ action: forward, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(true);
+    });
+
+    it('accepts a pair recorded before values were set along', () => {
+        expect(validate({ action: forward, inverseAction: inverse(), redoAction: redo() })).toBe(true);
+    });
+
+    it.each([
+        [
+            'an inverse expecting a value the write did not derive',
+            { ...restore, ratio: { value: 4, expectedValue: 8 } },
+        ],
+        ['an inverse missing one value', { threshold: restore.threshold }],
+    ])('refuses %s', (_name, linkedValues) => {
+        expect(validate({ action: forward, inverseAction: inverse(linkedValues), redoAction: redo(replay) })).toBe(
+            false
+        );
+    });
+
+    it('refuses a redo that does not mirror the inverse', () => {
+        const other = { ...replay, threshold: { value: -36.5, expectedValue: -20 } };
+
+        expect(validate({ action: forward, inverseAction: inverse(restore), redoAction: redo(other) })).toBe(false);
+    });
+
+    it('refuses a forward write that already carries replay values', () => {
+        const carrying = action({ paramId: 'amount', value: 90, linkedValues: replay });
+
+        expect(validate({ action: carrying, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(false);
+    });
+
+    it('refuses a forward write that says the values its inverse restores', () => {
+        const carrying = action({
+            paramId: 'amount',
+            value: 90,
+            expectedDeviceType: 'gluten',
+            linkedValues: restore,
+        });
+
+        expect(validate({ action: carrying, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(false);
+    });
+
+    it.each(['5', '[]', '"threshold"', 'null'])('refuses linked values that are %s on any leg', (json) => {
+        const malformed: SetParamPayload['linkedValues'] = JSON.parse(json);
+        const carrying = action({ paramId: 'amount', value: 90, linkedValues: malformed });
+        const badInverse = guardedInverse({ ...target, value: 50, expectedValue: 90, linkedValues: malformed });
+        const badRedo = guardedRedo({ ...target, value: 90, expectedValue: 50, linkedValues: malformed });
+
+        expect(validate({ action: carrying, inverseAction: inverse(), redoAction: redo() })).toBe(false);
+        expect(validate({ action: forward, inverseAction: badInverse, redoAction: redo() })).toBe(false);
+        expect(validate({ action: forward, inverseAction: inverse(), redoAction: badRedo })).toBe(false);
+    });
+
+    describe('on a forward write that says what it sets along', () => {
+        const kept = { value: -18, expectedValue: -18 };
+        const says = { threshold: kept, ratio: replay.ratio };
+        const carrying = (linkedValues: SetParamPayload['linkedValues']) =>
+            action({ paramId: 'amount', value: 90, expectedDeviceType: 'gluten', linkedValues });
+        const check = (
+            saying: SetParamPayload['linkedValues'],
+            restored: SetParamPayload['linkedValues'],
+            redone: SetParamPayload['linkedValues']
+        ) => validate({ action: carrying(saying), inverseAction: inverse(restored), redoAction: redo(redone) });
+
+        it('accepts a pair that restores what was there and repeats what it said', () => {
+            expect(check(says, { threshold: kept, ratio: restore.ratio }, says)).toBe(true);
+        });
+
+        it('accepts a pair for a value another writer had moved, which the write left alone', () => {
+            const moved = { value: 3, expectedValue: 3 };
+
+            expect(check(says, { threshold: kept, ratio: moved }, { threshold: kept, ratio: moved })).toBe(true);
+        });
+
+        it('accepts a pair that changed nothing along', () => {
+            expect(check(says, undefined, undefined)).toBe(true);
+        });
+
+        it.each([
+            ['an inverse restoring over a value the write kept', { threshold: restore.threshold }, replay.threshold],
+            ['a redo that does not repeat what the write said', { threshold: kept }, replay.threshold],
+        ])('refuses %s', (_name, restored, redone) => {
+            const restoredAll = { ratio: restore.ratio, ...restored };
+
+            expect(check(says, restoredAll, { threshold: redone, ratio: says.ratio })).toBe(false);
+        });
+
+        it.each([
+            ['names only some of them', { threshold: kept }],
+            ['removes one', { threshold: { value: null, expectedValue: -18 }, ratio: says.ratio }],
+        ])('refuses a write that %s', (_name, saying) => {
+            expect(check(saying, undefined, undefined)).toBe(false);
+        });
+
+        it('refuses a write with nothing to undo it', () => {
+            expect(validate({ action: carrying(says), inverseAction: null })).toBe(false);
+        });
+    });
+});
