@@ -39,7 +39,7 @@ export const ArrangeTimelineColumn = ({
 }: ArrangeTimelineColumnProps): ReactElement => {
     const { workspace } = layout;
     const headerRef = useRef<HTMLDivElement>(null);
-    // The section bar leaves with its last section; the ruler is what stays where it was.
+    // The section bar and the layer strip leave with their last item; the ruler is what stays.
     const focusRuler = (): void => {
         focusWithoutTabStop(headerRef.current?.querySelector<HTMLElement>('[aria-label="Beat ruler"]') ?? null);
     };
@@ -88,7 +88,11 @@ export const ArrangeTimelineColumn = ({
                     scrollX={state.scrollX}
                     focusAfterCollapse={focusRuler}
                 />
-                <AdjustmentLayerStrip pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
+                <AdjustmentLayerStrip
+                    pixelsPerBeat={state.pixelsPerBeat}
+                    scrollX={state.scrollX}
+                    focusAfterCollapse={focusRuler}
+                />
                 <BeatRulerBar height={getBeatRulerHeight(state)} />
                 <ChordTrackRow
                     hasChords={state.hasChords}

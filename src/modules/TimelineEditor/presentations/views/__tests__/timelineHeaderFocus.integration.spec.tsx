@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -31,9 +31,11 @@ import { normalizeTrack, setArrangementEventBus, setTrackStoreState } from '#/mo
 import { clearHandlerRegistry, getHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
+    undo,
 } from '#/modules/Command/useCases';
 import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
 import {
@@ -971,4 +973,340 @@ describe('the timeline header items against the real shortcut listener and actio
         await expect.poll(() => screen.queryByRole('menu')).toBeNull();
         expect(item()).toHaveFocus();
     });
+
+    type Layer = NonNullable<typeof adjustmentLayerStore.value>['layers'][number];
+    type Region = Layer['regions'][number];
+
+    const regionAt = (id: string, startBeat: number): Region => ({
+        id,
+        startBeat,
+        endBeat: startBeat + 4,
+        blend: 1,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+    });
+
+    const layerOf = (id: string, name: string, regions: Region[]): Layer => ({
+        id,
+        name,
+        effectType: 'volume',
+        parameters: [],
+        affectedTrackIds: [],
+        insertionIndex: 0,
+        regions,
+        enabled: true,
+        mix: 1,
+        color: '#336699',
+    });
+
+    const seedLayers = (...layers: Layer[]): void => {
+        adjustmentLayerStore.set({ layers });
+        flushAutomergeStorageWrites();
+    };
+
+    /** Lift holds two regions, and Dip, under it, one. */
+    const seedTwoLayers = (): void => {
+        seedLayers(
+            layerOf('layer-1', 'Lift', [regionAt('r2', 20), regionAt('r1', 8)]),
+            layerOf('layer-2', 'Dip', [regionAt('r3', 8)])
+        );
+    };
+
+    const renderColumn = (): void => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        render(<ColumnHost />, { wrapper: TooltipProvider });
+    };
+
+    const rowOfLayer = (name: string) => () => screen.getByRole('row', { name: `${name} adjustment layer` });
+    const lift = rowOfLayer('Lift');
+    const dip = rowOfLayer('Dip');
+    const regionFrom = (beat: number) => () =>
+        within(lift()).getByRole('button', { name: new RegExp(`^Adjustment region, beats ${String(beat)}\\.`) });
+    const firstRegion = regionFrom(8);
+    const secondRegion = regionFrom(20);
+    const layerKey = (row: () => HTMLElement, name: string) => () => within(row()).getByRole('button', { name });
+    const layerMenuItem = (name: string) =>
+        within(screen.getByTestId('adjustment-layer-context-menu')).getByRole('button', { name });
+    const ruler = () => screen.getByLabelText('Beat ruler');
+    const regionIds = () => adjustmentLayerStore.value?.layers[0]?.regions.map(({ id }) => id).sort();
+    const layerIds = () => adjustmentLayerStore.value?.layers.map(({ id }) => id);
+
+    /** A key on a button reaches it as a click that counts no presses. */
+    const activate = async (target: () => HTMLElement, detail = 0): Promise<void> => {
+        await act(async () => {
+            fireEvent.click(target(), { detail });
+        });
+    };
+
+    const focusOn = (target: () => HTMLElement): void => {
+        act(() => target().focus());
+    };
+
+    const openMenuByKey = async (target: () => HTMLElement): Promise<void> => {
+        focusOn(target);
+        await pressKey('F10', { shiftKey: true });
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+    };
+
+    it.each([
+        { key: 'Delete', gone: 'the first region', held: firstRegion, next: secondRegion, left: ['r2'] },
+        { key: 'Backspace', gone: 'the last region', held: secondRegion, next: firstRegion, left: ['r1'] },
+    ])('moves on to the region beside $gone when $key removes it', async ({ key, held, next, left }) => {
+        seedTwoLayers();
+        renderColumn();
+        focusOn(held);
+
+        await pressKey(key);
+
+        await expect.poll(regionIds).toEqual(left);
+        await expect.poll(() => document.activeElement).toBe(next());
+    });
+
+    it('goes to the layer’s row when a key removes its only region', async () => {
+        seedTwoLayers();
+        renderColumn();
+        const onlyRegion = () => within(dip()).getByRole('button', { name: /^Adjustment region/ });
+        focusOn(onlyRegion);
+
+        await pressKey('Delete');
+
+        await expect.poll(() => adjustmentLayerStore.value?.layers[1]?.regions).toEqual([]);
+        await expect.poll(() => document.activeElement).toBe(dip());
+    });
+
+    it.each([
+        { gone: 'a region with another beside it', beats: [20], focused: () => secondRegion() },
+        { gone: 'a layer’s only region', beats: [], focused: () => lift() },
+    ])('goes on from “Remove Region” chosen by key on $gone', async ({ beats, focused }) => {
+        seedLayers(layerOf('layer-1', 'Lift', [regionAt('r1', 8), ...beats.map((beat) => regionAt('r2', beat))]));
+        renderColumn();
+        await openMenuByKey(firstRegion);
+
+        await activate(() => layerMenuItem('Remove Region'));
+
+        await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions.length).toBe(beats.length);
+        await expect.poll(() => document.activeElement).toBe(focused());
+    });
+
+    it.each([
+        {
+            way: 'the ✕ key',
+            remove: () => activate(layerKey(lift, 'Remove layer')),
+            from: layerKey(lift, 'Remove layer'),
+        },
+        {
+            way: 'the row’s menu',
+            remove: async () => {
+                await openMenuByKey(lift);
+                await activate(() => layerMenuItem('Remove Layer'));
+            },
+            from: lift,
+        },
+        {
+            way: 'a region’s menu',
+            remove: async () => {
+                await openMenuByKey(firstRegion);
+                await activate(() => layerMenuItem('Remove Layer'));
+            },
+            from: firstRegion,
+        },
+    ])('goes on to the next layer’s row when a key removes a layer by $way', async ({ remove, from }) => {
+        seedTwoLayers();
+        renderColumn();
+        focusOn(from);
+
+        await remove();
+
+        await expect.poll(layerIds).toEqual(['layer-2']);
+        await expect.poll(() => document.activeElement).toBe(dip());
+    });
+
+    it('goes to the row above when a key removes the layer at the bottom', async () => {
+        seedTwoLayers();
+        renderColumn();
+        focusOn(layerKey(dip, 'Remove layer'));
+
+        await activate(layerKey(dip, 'Remove layer'));
+
+        await expect.poll(layerIds).toEqual(['layer-1']);
+        await expect.poll(() => document.activeElement).toBe(lift());
+    });
+
+    it.each([
+        {
+            way: 'the ✕ key',
+            from: layerKey(lift, 'Remove layer'),
+            remove: () => activate(layerKey(lift, 'Remove layer')),
+        },
+        {
+            way: 'the row’s menu',
+            from: lift,
+            remove: async () => {
+                await openMenuByKey(lift);
+                await activate(() => layerMenuItem('Remove Layer'));
+            },
+        },
+    ])('goes to the ruler when a key removes the last layer by $way', async ({ from, remove }) => {
+        renderColumn();
+        focusOn(from);
+
+        await remove();
+
+        await expect.poll(layerIds).toEqual([]);
+        await expect.poll(() => document.activeElement).toBe(ruler());
+    });
+
+    it.each([
+        { item: 'body', held: secondRegion },
+        { item: 'end edge', held: () => within(lift()).getAllByRole('separator', { name: 'Region end' })[1]! },
+    ])('goes to the region beside one whose focused $item undo takes away', async ({ held }) => {
+        seedLayers(layerOf('layer-1', 'Lift', [regionAt('r1', 8)]));
+        renderColumn();
+        await act(async () => {
+            await executeAppAction({
+                type: 'addAdjustmentRegion',
+                payload: { layerId: 'layer-1', startBeat: 20, endBeat: 24, blend: 1 },
+            });
+        });
+        focusOn(held);
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions.length).toBe(1);
+        await expect.poll(() => document.activeElement).toBe(firstRegion());
+    });
+
+    it.each([
+        { gone: 'with a layer above', above: true, focused: () => lift() },
+        { gone: 'alone', above: false, focused: () => ruler() },
+    ])('goes on from a focused layer $gone that undo takes away', async ({ above, focused }) => {
+        if (above) {
+            seedTwoLayers();
+            seedLayers(layerOf('layer-1', 'Lift', []));
+        } else {
+            seedLayers();
+        }
+        renderColumn();
+        await act(async () => {
+            await executeAppAction({ type: 'createAdjustmentLayer', payload: { name: 'New', effectType: 'volume' } });
+        });
+        focusOn(rowOfLayer('New'));
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => screen.queryByRole('row', { name: 'New adjustment layer' })).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(focused());
+    });
+
+    it('mounts and focuses a neighbour scrolled out of view, without scrolling the strip to it', async () => {
+        seedLayers(layerOf('layer-1', 'Lift', [regionAt('r1', 0), regionAt('r2', 20)]));
+        timelineViewStore.set({ ...timelineViewStore.value!, scrollX: 100 });
+        renderColumn();
+        expect(within(lift()).queryByRole('button', { name: /beats 0\./ })).toBeNull();
+        focusOn(secondRegion);
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+        await pressKey('Delete');
+
+        await expect
+            .poll(() => document.activeElement?.getAttribute('aria-label'))
+            .toBe('Adjustment region, beats 0.00 to 4.00');
+        expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    });
+
+    it.each([
+        {
+            way: 'the ✕ key',
+            remove: () => activate(layerKey(lift, 'Remove layer'), 1),
+            gone: () => expect.poll(layerIds).toEqual(['layer-2']),
+        },
+        {
+            way: '“Remove Layer” from the row’s menu',
+            remove: async () => {
+                await rightClick(lift());
+                await activate(() => layerMenuItem('Remove Layer'), 1);
+            },
+            gone: () => expect.poll(layerIds).toEqual(['layer-2']),
+        },
+        {
+            way: '“Remove Region” from a menu a key opened',
+            remove: async () => {
+                await openMenuByKey(firstRegion);
+                await activate(() => layerMenuItem('Remove Region'), 1);
+            },
+            gone: () => expect.poll(regionIds).toEqual(['r2']),
+        },
+    ])('takes the focus nowhere new when the pointer removes by $way', async ({ remove, gone }) => {
+        seedTwoLayers();
+        renderColumn();
+        focusOn(lift);
+
+        await remove();
+
+        await gone();
+        await act(async () => {});
+        expect(document.body).toHaveFocus();
+    });
+
+    it('leaves the focus where it is when something is removed while it rests elsewhere', async () => {
+        seedTwoLayers();
+        renderColumn();
+        focusOn(firstRegion);
+        focusOn(flag);
+
+        await act(async () => {
+            await executeAppAction({ type: 'removeAdjustmentLayer', payload: { layerId: 'layer-1' } });
+        });
+
+        await expect.poll(layerIds).toEqual(['layer-2']);
+        expect(flag()).toHaveFocus();
+    });
+
+    it.each([
+        { from: 'row', opener: lift, item: 'Edit Parameters…', dialog: 'Adjustment Layer: Lift' },
+        { from: 'row', opener: lift, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
+        { from: 'region', opener: firstRegion, item: 'Edit Layer Parameters…', dialog: 'Adjustment Layer: Lift' },
+        { from: 'region', opener: firstRegion, item: 'Affected Tracks…', dialog: 'Affected tracks for Lift' },
+    ])('returns to the $from from the dialog that “$item” opened by key', async ({ opener, item, dialog }) => {
+        renderColumn();
+        await openMenuByKey(opener);
+        await activate(() => layerMenuItem(item));
+        expect(screen.getByRole('dialog', { name: dialog })).toBeInTheDocument();
+
+        await pressKey('Escape');
+
+        await expect.poll(() => screen.queryByRole('dialog')).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(opener());
+    });
+
+    it('hands the row nothing from a dialog opened out of a menu the pointer opened', async () => {
+        renderColumn();
+        await rightClick(lift());
+        await activate(() => layerMenuItem('Affected Tracks…'), 1);
+
+        await pressKey('Escape');
+
+        await expect.poll(() => screen.queryByRole('dialog')).toBeNull();
+        expect(lift()).not.toHaveFocus();
+    });
+
+    it.each(['Disable layer', 'Affected tracks', 'Remove layer'])(
+        'lets no press on “%s” take the focus',
+        async (name) => {
+            renderColumn();
+            const key = layerKey(lift, name)();
+            focusOn(flag);
+
+            await act(async () => {
+                pressWithMouse(key);
+            });
+
+            expect(key).not.toHaveFocus();
+            expect(document.body).toHaveFocus();
+        }
+    );
 });

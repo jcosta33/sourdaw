@@ -3,6 +3,7 @@ import type {
     KeyboardEvent as ReactKeyboardEvent,
     MouseEvent as ReactMouseEvent,
     ReactElement,
+    Ref,
 } from 'react';
 
 import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/components/daw/signalTintStyle';
@@ -25,6 +26,8 @@ const GRIP_REVEAL_CLASS =
     'opacity-0 group-hover/region:opacity-100 group-focus-within/region:opacity-100 [@media(hover:none)]:opacity-100';
 
 type AdjustmentRegionBandProps = {
+    /** The band's button, which the focus is passed to by id. */
+    buttonRef: Ref<HTMLButtonElement>;
     region: AdjustmentRegion;
     /** Shown on hover over the band, since the name drawn over it may be cut. */
     layerName: string;
@@ -45,6 +48,7 @@ type AdjustmentRegionBandProps = {
 };
 
 export const AdjustmentRegionBand = ({
+    buttonRef,
     region,
     layerName,
     liveRegion,
@@ -72,6 +76,7 @@ export const AdjustmentRegionBand = ({
             {/* The band body, edges and fades each open the region's menu and inspector. The cell is handler-free
                 so a click on it focuses the layer row, and so owns no border box that those elements do not cover. */}
             <Button
+                ref={buttonRef}
                 variant="bare"
                 size="bare"
                 type="button"
