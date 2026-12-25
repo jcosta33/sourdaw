@@ -30,6 +30,7 @@ import {
     MAX_SYNC_FAILURE_ERROR_BYTES,
     MAX_SYNC_FAILURE_FILES,
     MAX_SYNC_FAILURE_MANIFEST_BYTES,
+    parseAndMatchRecoveryReceipt,
     parsePorcelainStatusZ,
     parseSyncFailureManifest,
     sameFileIdentity,
@@ -259,12 +260,8 @@ export function installExclusiveJson(path: string, value: unknown): void {
     writeExclusiveAtomic(path, `${JSON.stringify(value, null, 2)}\n`, true);
 }
 
-export function readActiveSyncFailureManifest(primaryRoot: string, branch: string): RecordedSyncFailure | undefined {
-    const manifestPath = syncFailureManifestPath(primaryRoot, branch);
-    const verified = verifyPrimaryPath(primaryRoot, manifestPath, 'absent-or-file');
-    if (lstatOrAbsent(verified) === undefined) {
-        return undefined;
-    }
+function readBoundedRegularJson(primaryRoot: string, path: string): unknown {
+    const verified = verifyPrimaryPath(primaryRoot, path, 'file');
     let fd: number;
     try {
         fd = openSync(verified, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -274,7 +271,6 @@ export function readActiveSyncFailureManifest(primaryRoot: string, branch: strin
         }
         throw error;
     }
-    let parsed: unknown;
     try {
         const stat = fstatSync(fd);
         if (!stat.isFile() || stat.size > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
@@ -284,11 +280,19 @@ export function readActiveSyncFailureManifest(primaryRoot: string, branch: strin
         if (Buffer.byteLength(raw, 'utf8') > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
             fail(`sync failure manifest exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
         }
-        parsed = JSON.parse(raw);
+        return JSON.parse(raw);
     } finally {
         closeSync(fd);
     }
-    const manifest = parseSyncFailureManifest(parsed);
+}
+
+export function readActiveSyncFailureManifest(primaryRoot: string, branch: string): RecordedSyncFailure | undefined {
+    const manifestPath = syncFailureManifestPath(primaryRoot, branch);
+    const verified = verifyPrimaryPath(primaryRoot, manifestPath, 'absent-or-file');
+    if (lstatOrAbsent(verified) === undefined) {
+        return undefined;
+    }
+    const manifest = parseSyncFailureManifest(readBoundedRegularJson(primaryRoot, manifestPath));
     if (manifest.branch !== branch) {
         fail('sync failure manifest belongs to another branch');
     }
@@ -357,6 +361,7 @@ export function recordNonConflictSyncFailure(input: {
             `non-conflict stack synchronization failure left ${statusEntries.length} status entries, exceeding bound ${MAX_SYNC_FAILURE_FILES}; refusing to modify or delete files`
         );
     }
+    const primaryReal = realpathSync(input.primaryRoot);
     const laneRealPath = realpathSync(input.lanePath);
     const { files, nonRecoverableEntries } = classifyStatusEntries(laneRealPath, statusEntries);
     const failureId = input.failureId ?? randomUUID();
@@ -376,7 +381,7 @@ export function recordNonConflictSyncFailure(input: {
         mergeHeadPresent,
         unmergedPaths,
         errorMessage: boundUtf8Bytes(rawMessage, MAX_SYNC_FAILURE_ERROR_BYTES),
-        quarantineRoot: syncFailureQuarantineRoot(input.primaryRoot, input.branch, failureId),
+        quarantineRoot: syncFailureQuarantineRoot(primaryReal, input.branch, failureId),
         recoverable:
             headUnchanged &&
             !mergeHeadPresent &&
@@ -386,12 +391,14 @@ export function recordNonConflictSyncFailure(input: {
         files,
         nonRecoverableEntries,
     });
-    const manifestPath = syncFailureManifestPath(input.primaryRoot, input.branch);
+    const manifestPath = syncFailureManifestPath(primaryReal, input.branch);
     const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
     if (Buffer.byteLength(serialized, 'utf8') > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
         fail(`sync failure manifest exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
     }
-    writeExclusiveAtomic(verifyPrimaryPath(input.primaryRoot, manifestPath, 'absent-or-file'), serialized, false);
+    const verifiedPath = verifyPrimaryPath(primaryReal, manifestPath, 'absent-or-file');
+    ensureDirNoSymlinks(primaryReal, relative(primaryReal, dirname(verifiedPath)).split(sep).join('/'));
+    writeExclusiveAtomic(verifiedPath, serialized, false);
     return { manifestPath, manifest };
 }
 
@@ -487,6 +494,7 @@ export function recoverNonConflictSyncFailure(input: {
         fail(`no active sync failure manifest for ${input.branch}`);
     }
     const { manifestPath, manifest } = active;
+    const primaryReal = realpathSync(input.primaryRoot);
     const laneReal = realpathSync(input.lanePath);
     verifyRecoveryManifestIdentity({
         manifest,
@@ -494,13 +502,12 @@ export function recoverNonConflictSyncFailure(input: {
         branch: input.branch,
         laneReal,
         descriptor: input.descriptor,
-        expectedQuarantineRoot: syncFailureQuarantineRoot(input.primaryRoot, input.branch, input.failureId),
+        expectedQuarantineRoot: syncFailureQuarantineRoot(primaryReal, input.branch, input.failureId),
     });
     assertRecoveryState(manifest, input.git);
-    const quarantineRoot = verifyPrimaryPath(input.primaryRoot, manifest.quarantineRoot, 'absent-or-dir');
+    const quarantineRoot = verifyPrimaryPath(primaryReal, manifest.quarantineRoot, 'absent-or-dir');
     const quarantineFiles = join(quarantineRoot, 'files');
-    verifyPrimaryPath(input.primaryRoot, quarantineFiles, 'absent-or-dir');
-    const primaryReal = realpathSync(input.primaryRoot);
+    verifyPrimaryPath(primaryReal, quarantineFiles, 'absent-or-dir');
     ensureDirNoSymlinks(primaryReal, relative(primaryReal, quarantineFiles).split(sep).join('/'));
     const pending = planMoves(manifest, laneReal, quarantineFiles, lstatSync(quarantineFiles).dev);
     executeMoves(pending, laneReal, quarantineFiles, input.renameFile ?? renameSync);
@@ -514,27 +521,29 @@ export function recoverNonConflictSyncFailure(input: {
     if (bad !== undefined) {
         fail(`unexpected child status after recovery: ${bad.path}`);
     }
-    const receipt = buildRecoveryReceipt(
+    const candidateReceipt = buildRecoveryReceipt(
         manifest,
         laneReal,
         headAfter,
         remaining,
         (input.now ?? (() => new Date()))().toISOString()
     );
-    const raw = `${JSON.stringify(receipt, null, 2)}\n`;
-    if (Buffer.byteLength(raw, 'utf8') > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
-        fail(`sync failure recovery receipt exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
+    const receiptPath = verifyPrimaryPath(primaryReal, join(quarantineRoot, 'recovery-receipt.json'), 'absent-or-file');
+    let receipt = candidateReceipt;
+    if (lstatOrAbsent(receiptPath) !== undefined) {
+        receipt = parseAndMatchRecoveryReceipt(readBoundedRegularJson(primaryReal, receiptPath), candidateReceipt);
+    } else {
+        const raw = `${JSON.stringify(candidateReceipt, null, 2)}\n`;
+        if (Buffer.byteLength(raw, 'utf8') > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
+            fail(`sync failure recovery receipt exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
+        }
+        writeExclusiveAtomic(receiptPath, raw, false);
     }
-    writeExclusiveAtomic(
-        verifyPrimaryPath(input.primaryRoot, join(quarantineRoot, 'recovery-receipt.json'), 'absent-or-file'),
-        raw,
-        true
-    );
-    const archive = verifyPrimaryPath(input.primaryRoot, join(quarantineRoot, 'manifest.json'), 'absent-or-file');
+    const archive = verifyPrimaryPath(primaryReal, join(quarantineRoot, 'manifest.json'), 'absent-or-file');
     if (lstatOrAbsent(archive) !== undefined) {
         fail(`sync failure archive path already exists: ${archive}`);
     }
-    renameSync(verifyPrimaryPath(input.primaryRoot, manifestPath, 'file'), archive);
+    renameSync(verifyPrimaryPath(primaryReal, manifestPath, 'file'), archive);
     return receipt;
 }
 

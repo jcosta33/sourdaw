@@ -484,6 +484,88 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         expect(existsSync(join(active.manifest.quarantineRoot, 'recovery-receipt.json'))).toBe(true);
     });
 
+    it('resumes cleanly after crash between recovery-receipt.json write and manifest archive even with a different clock', () => {
+        const f = createCorruptableStackFixture();
+        const port = makeShellPort(f);
+        corruptLooseObject(f.corruptBlobPath, f.originalBlobBytes);
+        expect(() => syncParentLane(f.descriptor, port, f.childLane)).toThrow(/non-conflict stack synchronization/);
+        const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
+        const qFiles = join(active.manifest.quarantineRoot, 'files');
+        mkdirSync(qFiles, { recursive: true, mode: 0o700 });
+        for (const record of active.manifest.files) {
+            const dest = join(qFiles, ...record.path.split('/'));
+            mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+            renameSync(join(f.childLane, ...record.path.split('/')), dest);
+        }
+        const originalReceipt = {
+            version: 1,
+            failureId: active.manifest.failureId,
+            recoveredAt: '2026-12-25T01:02:03.000Z',
+            branch: CHILD_BRANCH,
+            laneRealPath: active.manifest.laneRealPath,
+            headBefore: active.manifest.headBefore,
+            headAfter: active.manifest.headBefore,
+            quarantineRoot: active.manifest.quarantineRoot,
+            quarantinedCount: active.manifest.files.length,
+            untouchedForeignPaths: [],
+            childCleanAfterRecovery: true,
+            files: active.manifest.files,
+        };
+        const receiptPath = join(active.manifest.quarantineRoot, 'recovery-receipt.json');
+        writeFileSync(receiptPath, `${JSON.stringify({ ...originalReceipt, quarantinedCount: 999 }, null, 2)}\n`);
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+                now: () => new Date('2026-12-25T09:00:00.000Z'),
+            })
+        ).toThrow(/does not match current recovery state/);
+
+        writeFileSync(receiptPath, `${JSON.stringify(originalReceipt, null, 2)}\n`);
+        const resumed = recoverNonConflictSyncFailure({
+            primaryRoot: f.primary,
+            lanePath: f.childLane,
+            branch: CHILD_BRANCH,
+            descriptor: active.manifest.descriptor,
+            failureId: active.manifest.failureId,
+            git: makeInspectionPort(f.childLane),
+            now: () => new Date('2026-12-25T09:00:00.000Z'),
+        });
+
+        expect(resumed.recoveredAt).toBe('2026-12-25T01:02:03.000Z');
+        expect(resumed.childCleanAfterRecovery).toBe(true);
+        expect(existsSync(active.manifestPath)).toBe(false);
+        expect(existsSync(join(active.manifest.quarantineRoot, 'manifest.json'))).toBe(true);
+    });
+
+    it('canonicalizes primaryRoot so recording via symlink alias and recovering via realpath succeeds', () => {
+        const f = createCorruptableStackFixture();
+        const primaryAlias = join(f.outside, 'primary-alias');
+        symlinkSync(f.primary, primaryAlias);
+        const port = makeShellPort({ ...f, primary: primaryAlias });
+        corruptLooseObject(f.corruptBlobPath, f.originalBlobBytes);
+        expect(() => syncParentLane(f.descriptor, port, f.childLane)).toThrow(/non-conflict stack synchronization/);
+
+        const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
+        expect(active.manifest.quarantineRoot.startsWith(realpathSync(f.primary))).toBe(true);
+
+        const receipt = recoverNonConflictSyncFailure({
+            primaryRoot: f.primary,
+            lanePath: f.childLane,
+            branch: CHILD_BRANCH,
+            descriptor: active.manifest.descriptor,
+            failureId: active.manifest.failureId,
+            git: makeInspectionPort(f.childLane),
+        });
+        expect(receipt.childCleanAfterRecovery).toBe(true);
+        expect(existsSync(active.manifestPath)).toBe(false);
+        expect(existsSync(join(active.manifest.quarantineRoot, 'manifest.json'))).toBe(true);
+    });
+
     it('records symlinks and symlinked ancestors as non-recoverable and refuses symlink swaps during recovery', () => {
         const f = createCorruptableStackFixture();
         const externalSecret = join(f.outside, 'secret.txt');

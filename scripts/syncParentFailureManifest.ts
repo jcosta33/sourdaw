@@ -45,6 +45,22 @@ const MANIFEST_KEYS = [
     .join(',');
 const FILE_KEYS = 'dev,ino,mode,path,sha256,size';
 const NON_REC_KEYS = 'path,reason,status';
+const RECEIPT_KEYS = [
+    'branch',
+    'childCleanAfterRecovery',
+    'failureId',
+    'files',
+    'headAfter',
+    'headBefore',
+    'laneRealPath',
+    'quarantineRoot',
+    'quarantinedCount',
+    'recoveredAt',
+    'untouchedForeignPaths',
+    'version',
+]
+    .sort()
+    .join(',');
 
 export type SyncFailureNonRecoverableReason =
     'tracked-or-staged-change' | 'symlink' | 'symlink-ancestor' | 'non-regular-file' | 'unsafe-path' | 'stat-mismatch';
@@ -497,7 +513,8 @@ export function createSyncFailureInspectionPort(input: {
         head: () => input.local(['rev-parse', '--verify', 'HEAD^{commit}']),
         mergeHeadPresent: () =>
             input.exists(input.local(['rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD'])),
-        unmergedPaths: () => input.local(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean),
+        unmergedPaths: () =>
+            input.localRaw(['diff', '--name-only', '--diff-filter=U', '-z']).split('\0').filter(Boolean),
         statusZ: () => input.localRaw(['status', '--porcelain=v1', '-z', '--untracked-files=all']),
     };
 }
@@ -544,4 +561,46 @@ export function verifyRecoveryManifestIdentity(input: {
     ) {
         fail('active sync failure manifest is not recoverable for this child lane and descriptor');
     }
+}
+
+export function parseAndMatchRecoveryReceipt(
+    value: unknown,
+    expected: SyncFailureRecoveryReceipt
+): SyncFailureRecoveryReceipt {
+    if (!isRecord(value) || !hasExactKeys(value, RECEIPT_KEYS) || value.version !== 1) {
+        fail('invalid existing sync failure recovery receipt');
+    }
+    const recoveredAt = readStringIf(value, 'recoveredAt', (v) => ISO_RE.test(v) && !Number.isNaN(Date.parse(v)));
+    const foreign = value.untouchedForeignPaths;
+    if (
+        !Array.isArray(foreign) ||
+        !foreign.every((entry): entry is string => typeof entry === 'string' && entry !== '')
+    ) {
+        fail('invalid existing sync failure recovery receipt untouchedForeignPaths');
+    }
+    const files = parseFileRecords(value.files);
+    const sameForeign =
+        foreign.length === expected.untouchedForeignPaths.length &&
+        foreign.every((entry, index) => entry === expected.untouchedForeignPaths[index]);
+    const sameFiles =
+        files.length === expected.files.length &&
+        files.every((record, index) => {
+            const target = expected.files[index];
+            return target !== undefined && sameFileIdentity(record, target);
+        });
+    if (
+        value.failureId !== expected.failureId ||
+        value.branch !== expected.branch ||
+        value.laneRealPath !== expected.laneRealPath ||
+        value.headBefore !== expected.headBefore ||
+        value.headAfter !== expected.headAfter ||
+        value.quarantineRoot !== expected.quarantineRoot ||
+        value.quarantinedCount !== expected.quarantinedCount ||
+        value.childCleanAfterRecovery !== expected.childCleanAfterRecovery ||
+        !sameForeign ||
+        !sameFiles
+    ) {
+        fail('existing sync failure recovery receipt does not match current recovery state');
+    }
+    return { ...expected, recoveredAt };
 }
