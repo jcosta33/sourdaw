@@ -6,6 +6,7 @@ import { type ReactElement, useState } from 'react';
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
 import { type FermenterEffect, type FermenterEffectValues } from '../../models/FermenterEffectChain';
+import { type ReadPatchValue } from '../hooks/readPatchValue';
 
 import { EffectChain } from './EffectChain';
 import { EffectDisplay } from './EffectDisplay';
@@ -28,9 +29,15 @@ type EffectsSectionProps = Omit<FermenterEffectValues, keyof EqProps> &
     EqProps & {
         rotaryKnob?: RotaryKnobComponent;
         onParam: (key: string, value: number) => void;
+        readPatchValue: ReadPatchValue;
     };
 
-export const EffectsSection = ({ rotaryKnob, onParam, ...props }: EffectsSectionProps): ReactElement => {
+export const EffectsSection = ({
+    rotaryKnob,
+    onParam,
+    readPatchValue,
+    ...props
+}: EffectsSectionProps): ReactElement => {
     const [chosen, setChosen] = useState<FermenterEffect>('distortion');
     const values: FermenterEffectValues = {
         ...props,
@@ -49,7 +56,13 @@ export const EffectsSection = ({ rotaryKnob, onParam, ...props }: EffectsSection
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
             <EffectChain chosen={chosen} values={values} onChoose={setChosen} />
             {isPicturedEffect(chosen) ? (
-                <EffectDisplay key={chosen} effect={chosen} values={values} onParam={onParam} />
+                <EffectDisplay
+                    key={chosen}
+                    effect={chosen}
+                    values={values}
+                    onParam={onParam}
+                    readPatchValue={readPatchValue}
+                />
             ) : null}
             <EffectKnobs effect={chosen} rotaryKnob={rotaryKnob} values={values} onParam={onParam} />
         </div>

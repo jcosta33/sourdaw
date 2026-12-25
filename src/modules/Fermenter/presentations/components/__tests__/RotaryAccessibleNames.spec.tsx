@@ -138,6 +138,7 @@ describe('Fermenter rotary accessible names', () => {
                 stereoWidth={1}
                 masterGain={1}
                 onParam={vi.fn()}
+                readPatchValue={() => 0}
             />
         );
         fireEvent.click(screen.getByRole('button', { name: 'Chorus, Off' }));

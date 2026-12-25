@@ -49,10 +49,23 @@ function lastDrawing() {
 
 const AMP = { attack: 0.01, decay: 0.2, sustain: 0.7, release: 0.3 };
 const FILTER = { attack: 0.05, decay: 0.3, sustain: 0, release: 0.3 };
-const onChange = vi.fn();
+/** What the store holds, which follows each write while the rendered props stay as they were. */
+const stored = { ...AMP };
+const onChange = vi.fn((stage: keyof typeof AMP, value: number) => {
+    stored[stage] = value;
+});
 
 function display(chosen: EnvelopeName = 'Amp', amp = AMP) {
-    return <EnvelopeDisplay chosen={chosen} amp={amp} filter={FILTER} onChange={onChange} />;
+    Object.assign(stored, chosen === 'Amp' ? amp : FILTER);
+    return (
+        <EnvelopeDisplay
+            chosen={chosen}
+            amp={amp}
+            filter={FILTER}
+            onChange={onChange}
+            readStage={(stage) => stored[stage]}
+        />
+    );
 }
 
 function renderDisplay(chosen: EnvelopeName = 'Amp') {
@@ -252,6 +265,21 @@ describe('EnvelopeDisplay drag', () => {
         expect(isDragGestureActive()).toBe(false);
     });
 
+    it('puts a value back that the store bounded when it was written', () => {
+        renderDisplay();
+        onChange.mockImplementationOnce(() => {
+            stored.attack = 0.02;
+        });
+        moveTo(press(ATTACK.x, ATTACK.y), ATTACK.x + TENTH, ATTACK.y);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        expect(onChange.mock.calls).toEqual([
+            ['attack', 0.023],
+            ['attack', 0.01],
+        ]);
+    });
+
     it('writes nothing more when the picture goes away, and lets go of Escape', () => {
         const view = renderDisplay();
         const picture = press(ATTACK.x, ATTACK.y);
@@ -293,6 +321,7 @@ describe('the choice of envelope', () => {
                 filterR={FILTER.release}
                 onAmpChange={onAmpChange}
                 onFilterChange={onFilterChange}
+                readPatchValue={() => 0}
             />
         );
         fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
