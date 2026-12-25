@@ -941,9 +941,6 @@ impl ScanCandidate {
     }
 }
 
-/// The bounded walk over `dir`, which must be canonical: a root reached
-/// through a link is refused, and on Windows a spelling other than the
-/// canonical one is refused as moved.
 /// Scan walk error collector that caps stored error rows at production time so
 /// formatting and allocation stop once `limit` is reached while omitted rows
 /// remain counted accurately.
@@ -988,6 +985,9 @@ impl BoundedScanErrors {
     }
 }
 
+/// The bounded walk over `dir`, which must be canonical: a root reached
+/// through a link is refused, and on Windows a spelling other than the
+/// canonical one is refused as moved.
 #[cfg(test)]
 fn scan_directory(
     dir: &Path,
