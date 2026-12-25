@@ -94,9 +94,10 @@ function columnPeaks(levels: Float32Array, picture: SpectrumPicture): Peak[] {
     const stepHz = picture.sampleRate / (levels.length * 2);
     const peaks: Peak[] = [];
 
-    for (let step = 1; step < levels.length; step++) {
+    let step = 1;
+    for (const level of levels.subarray(1)) {
         const x = frequencyX(step * stepHz, picture);
-        const level = levels[step]!;
+        step++;
         const last = peaks.at(-1);
         if (!last || Math.floor(x) !== Math.floor(last.x)) {
             peaks.push({ x, level });

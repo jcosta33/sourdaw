@@ -30,8 +30,10 @@ export function spectrumAxisShare(frequency: number, { lowestHz, highestHz }: Sp
 
 /** Turns an analyser's readings, in place, into dB relative to full scale. */
 export function correctAnalyserLevels(levels: Float32Array): void {
-    for (let step = 0; step < levels.length; step++) {
-        levels[step] = levels[step]! + ANALYSER_LEVEL_CORRECTION_DB;
+    let step = 0;
+    for (const level of levels) {
+        levels[step] = level + ANALYSER_LEVEL_CORRECTION_DB;
+        step++;
     }
 }
 

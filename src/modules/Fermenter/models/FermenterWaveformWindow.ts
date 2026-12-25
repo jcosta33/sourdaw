@@ -17,11 +17,14 @@ export function waveformWindow(samples: Float32Array, sampleRate: number): Float
     const latestStart = samples.length - span;
 
     let start = latestStart;
-    for (let index = latestStart; index > 0; index--) {
-        if (samples[index - 1]! < 0 && samples[index]! >= 0) {
+    let previous = 0;
+    let index = 0;
+    for (const sample of samples.subarray(0, latestStart + 1)) {
+        if (previous < 0 && sample >= 0) {
             start = index;
-            break;
         }
+        previous = sample;
+        index++;
     }
 
     const shown = samples.subarray(start, start + span);
