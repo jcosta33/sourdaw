@@ -258,16 +258,15 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
 
         return (
             <Stack gap={1.5}>
-                <Row
-                    id={statusId}
-                    role="status"
-                    data-testid="sidechain-key-status"
-                    gap={1.5}
-                    align="center"
-                    justify="between"
-                    className="text-[11px]"
-                >
-                    <Row gap={1.5} align="center" className="min-w-0">
+                <Row gap={1.5} align="center" justify="between" className="text-[11px]">
+                    <Row
+                        id={statusId}
+                        role="status"
+                        data-testid="sidechain-key-status"
+                        gap={1.5}
+                        align="center"
+                        className="min-w-0"
+                    >
                         <DawStatusDot tone="success" aria-hidden="true" />
                         <span className="min-w-0 text-muted-foreground">
                             {`Connected: ${sourceNames.join(', ')} (post-fader)${blockedNote}`}

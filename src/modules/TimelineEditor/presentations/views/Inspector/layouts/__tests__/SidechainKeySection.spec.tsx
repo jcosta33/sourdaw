@@ -456,7 +456,10 @@ describe('SidechainKeySection', () => {
 
         // Clear all via the real Clear all button (not synthetic empty select change)
         mocks.executeUserAppActionBatch.mockClear();
-        fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+        const clearAllButton = screen.getByRole('button', { name: 'Clear all' });
+        expect(status).not.toHaveTextContent('Clear all');
+        expect(status).not.toContainElement(clearAllButton);
+        fireEvent.click(clearAllButton);
         expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
         const [clearActions, clearOptions] = mocks.executeUserAppActionBatch.mock.calls[0]!;
         expect(clearActions).toEqual([removePayload(routeA), removePayload(routeB)]);
