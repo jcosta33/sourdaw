@@ -2,8 +2,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { gainEnvelopeStore } from '#/modules/Arrangement/stores';
 import { getClipGainEnvelope } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { ClipGainEnvelopeSection } from '../ClipGainEnvelopeSection';
 
@@ -46,6 +48,7 @@ vi.mock('#/components/ui/button', () => ({
     Button: ({
         children,
         onClick,
+        disabled,
         variant,
         size,
         className,
@@ -54,6 +57,7 @@ vi.mock('#/components/ui/button', () => ({
     }: {
         children: React.ReactNode;
         onClick?: () => void;
+        disabled?: boolean;
         variant?: string;
         size?: string;
         className?: string;
@@ -63,6 +67,7 @@ vi.mock('#/components/ui/button', () => ({
         <button
             type="button"
             onClick={onClick}
+            disabled={disabled}
             className={className}
             data-variant={variant}
             data-size={size}
@@ -201,5 +206,77 @@ describe('ClipGainEnvelopeSection', () => {
             type: 'removeGainEnvelopePoint',
             payload: { clipId: 'clip-1', pointId: 'gep-1' },
         });
+    });
+
+    it('passes the subscribed envelopes map to getClipGainEnvelope', () => {
+        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+        expect(getClipGainEnvelope).toHaveBeenCalledWith('clip-1', gainEnvelopeStore.value?.envelopes ?? {});
+    });
+
+    it('disables Add breakpoint and does not dispatch when a point exists at the exact midpoint', () => {
+        vi.mocked(getClipGainEnvelope).mockReturnValue({
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'gep-mid', beatOffset: 4, gainDb: 0 }],
+        });
+        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+
+        const addButton = screen.getByLabelText('Add breakpoint');
+        expect(addButton).toBeDisabled();
+
+        fireEvent.click(addButton);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('disables Add breakpoint when a point exists within CLIP_LOOP_WINDOW_BEAT_TOLERANCE of the midpoint', () => {
+        vi.mocked(getClipGainEnvelope).mockReturnValue({
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'gep-near-mid', beatOffset: 4 + CLIP_LOOP_WINDOW_BEAT_TOLERANCE / 2, gainDb: 0 }],
+        });
+        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+
+        const addButton = screen.getByLabelText('Add breakpoint');
+        expect(addButton).toBeDisabled();
+
+        fireEvent.click(addButton);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('disables Add breakpoint for a zero-duration clip that has the default point at beat 0', () => {
+        vi.mocked(getClipGainEnvelope).mockReturnValue({
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'gep-default', beatOffset: 0, gainDb: 0 }],
+        });
+        renderWithTooltip(<ClipGainEnvelopeSection clipId="clip-1" duration={0} />);
+
+        const addButton = screen.getByLabelText('Add breakpoint');
+        expect(addButton).toBeDisabled();
+
+        fireEvent.click(addButton);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('shows the add-at-midpoint tooltip when Add breakpoint is enabled', () => {
+        vi.mocked(getClipGainEnvelope).mockReturnValue({
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'gep-default', beatOffset: 0, gainDb: 0 }],
+        });
+        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+
+        expect(screen.getByText(/Add breakpoint at midpoint/)).toBeInTheDocument();
+    });
+
+    it('shows a duplicate-midpoint tooltip when Add breakpoint is disabled', () => {
+        vi.mocked(getClipGainEnvelope).mockReturnValue({
+            clipId: 'clip-1',
+            enabled: true,
+            points: [{ id: 'gep-mid', beatOffset: 4, gainDb: 0 }],
+        });
+        renderWithTooltip(<ClipGainEnvelopeSection {...defaultProps} />);
+
+        expect(screen.getByText(/Breakpoint already exists at midpoint/)).toBeInTheDocument();
     });
 });

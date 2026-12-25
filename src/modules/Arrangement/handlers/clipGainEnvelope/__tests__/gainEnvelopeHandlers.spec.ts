@@ -70,6 +70,26 @@ describe('handleToggleClipGainEnvelope', () => {
         expect(toggleClipGainEnvelope).toHaveBeenCalledWith('clip-vox');
     });
 
+    it('toggles when no envelope exists yet and expectedEnabled matches the default true state', async () => {
+        mockedGetEnvelope.mockReturnValue(undefined);
+        const result = await handleToggleClipGainEnvelope.execute({
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId: 'clip-vox', expectedEnabled: true },
+        });
+        expect(result).toBeUndefined();
+        expect(toggleClipGainEnvelope).toHaveBeenCalledWith('clip-vox');
+    });
+
+    it('conflicts when no envelope exists yet and expectedEnabled is false', () => {
+        mockedGetEnvelope.mockReturnValue(undefined);
+        const result = handleToggleClipGainEnvelope.execute({
+            type: 'toggleClipGainEnvelope',
+            payload: { clipId: 'clip-vox', expectedEnabled: false },
+        });
+        expect(result).toEqual({ status: 'conflict' });
+        expect(toggleClipGainEnvelope).not.toHaveBeenCalled();
+    });
+
     it('inverts with a guarded flip back onto the captured state', () => {
         mockedGetEnvelope.mockReturnValue({ ...priorEnvelope, enabled: false });
         const { inverseAction } = handleToggleClipGainEnvelope.describe({

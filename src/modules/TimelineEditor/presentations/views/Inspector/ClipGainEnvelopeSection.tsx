@@ -11,6 +11,7 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultGainEnvelopeStoreState, gainEnvelopeStore } from '#/modules/Arrangement/stores';
 import { getClipGainEnvelope } from '#/modules/Arrangement/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { InsetPanel } from '../../components/Inspector/InsetPanel';
 import { MetaText } from '../../components/Inspector/MetaText';
@@ -39,12 +40,13 @@ function dispatchReset(clipId: string): void {
 }
 
 export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSectionProps): ReactElement => {
-    // §197.1 — subscribe to the canonical store so undo/redo, collab
-    // sync, and external mutations trigger re-renders. The \`envKey\`
-    // counter hack has been removed.
-    useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState);
+    const { envelopes } = useStore(gainEnvelopeStore, defaultGainEnvelopeStoreState);
 
-    const envelope = getClipGainEnvelope(clipId);
+    const envelope = getClipGainEnvelope(clipId, envelopes);
+    const midpointBeat = Math.max(0, duration / 2);
+    const hasMidpointPoint = envelope.points.some(
+        (point) => Math.abs(point.beatOffset - midpointBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+    );
 
     return (
         <section>
@@ -80,16 +82,27 @@ export const ClipGainEnvelopeSection = ({ clipId, duration }: ClipGainEnvelopeSe
                         </Tooltip>
                         <Tooltip>
                             <TooltipTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    onClick={() => dispatchAddPoint(clipId, duration / 2)}
-                                    aria-label="Add breakpoint"
-                                >
-                                    <Plus className="size-3" />
-                                </Button>
+                                <span className="inline-flex">
+                                    <Button
+                                        variant="ghost"
+                                        size="icon-xs"
+                                        disabled={hasMidpointPoint}
+                                        onClick={() => {
+                                            if (!hasMidpointPoint) {
+                                                dispatchAddPoint(clipId, midpointBeat);
+                                            }
+                                        }}
+                                        aria-label="Add breakpoint"
+                                    >
+                                        <Plus className="size-3" />
+                                    </Button>
+                                </span>
                             </TooltipTrigger>
-                            <TooltipContent side="top">Add breakpoint at midpoint</TooltipContent>
+                            <TooltipContent side="top">
+                                {hasMidpointPoint
+                                    ? 'Breakpoint already exists at midpoint'
+                                    : 'Add breakpoint at midpoint'}
+                            </TooltipContent>
                         </Tooltip>
                         <Tooltip>
                             <TooltipTrigger asChild>
