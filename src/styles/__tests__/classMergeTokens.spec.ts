@@ -33,8 +33,10 @@ const prefixesWithoutMerging = [
     'lamp',
 ];
 
-// Exact custom-property names, not a prefix: each is read as a plain var() and Tailwind builds no utility from it.
+// Exact custom-property names, not a prefix: each is read by name, as a var() or through resolveToken, and
+// Tailwind builds no utility from it.
 const tokensWithoutMerging = [
+    '--screen-dim-alpha',
     '--inset-tint-top',
     '--inset-tint-bottom',
     '--timeline-section-line-mix',

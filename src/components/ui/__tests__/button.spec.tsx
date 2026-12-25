@@ -130,9 +130,9 @@ describe('Button', () => {
         expect(button).toHaveClass('aria-pressed:daw-lamp-line');
     });
 
-    // A toggle is `ghost` off and `secondary` on, so anything that differs in its box moves its neighbours.
+    // A toggle is `ghost` off and `default` on, so anything that differs in its box moves its neighbours.
     it.each(
-        (['default', 'xs', 'sm', 'lg', 'icon', 'icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+        (['default', 'xs', 'sm', 'icon', 'icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
             [undefined, 'px-2'].map((className) => ({ size, className }))
         )
     )('keeps a $size key with $className the same width when it is turned on', ({ size, className }) => {
@@ -141,7 +141,7 @@ describe('Button', () => {
                 <Button type="button" variant="ghost" size={size} className={className} aria-pressed={false}>
                     Fold
                 </Button>
-                <Button type="button" variant="secondary" size={size} className={className} aria-pressed>
+                <Button type="button" variant="default" size={size} className={className} aria-pressed>
                     Fold
                 </Button>
             </>
@@ -237,7 +237,7 @@ describe('Button', () => {
         expect(restingAndOnColours).toEqual(['text-accent-mint']);
     });
 
-    it('leaves a segment flat at rest and presses it in from each selection attribute', () => {
+    it('leaves a segment flat at rest and fills it quietly from each selection attribute', () => {
         render(
             <>
                 <Button type="button" variant="segment">
@@ -428,9 +428,9 @@ describe('Button', () => {
         expect(button.className).not.toMatch(/hover:bg-/u);
     });
 
-    it('presses an open secondary key in with a bright label, and lights no lamp or line', () => {
+    it('presses an open default key in with a bright label, and lights no lamp or line', () => {
         render(
-            <Button type="button" variant="secondary" size="icon-xs" aria-expanded>
+            <Button type="button" variant="default" size="icon-xs" aria-expanded>
                 Snapshots
             </Button>
         );

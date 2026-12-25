@@ -8,7 +8,11 @@ import { cn } from '#/utils/Styles/cn';
 
 import { AmbientGlows } from './launchScreen/LaunchCards';
 import { LaunchHomeView } from './launchScreen/LaunchHomeView';
-import { LaunchLoadingView, LaunchTemplateGalleryView } from './launchScreen/LaunchSupportingViews';
+import {
+    LaunchAllProjectsView,
+    LaunchLoadingView,
+    LaunchTemplateGalleryView,
+} from './launchScreen/LaunchSupportingViews';
 import { type LaunchFlow, useLaunchFlow } from './launchScreen/useLaunchFlow';
 
 export type LaunchScreenProps = {
@@ -66,6 +70,7 @@ export const LaunchScreen = ({ exiting }: LaunchScreenProps): ReactElement => {
                 <Row justify="center" className="h-full p-6">
                     {isHome ? <LaunchHomeView flow={flow} /> : null}
                     {flow.view === 'grid' ? <LaunchTemplateGalleryView flow={flow} /> : null}
+                    {flow.view === 'all-projects' ? <LaunchAllProjectsView flow={flow} /> : null}
                     {flow.view === 'loading' ? (
                         <LaunchLoadingView loadingName={flow.loadingName} quipIndex={flow.quipIndex} />
                     ) : null}

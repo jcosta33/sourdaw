@@ -462,13 +462,27 @@ describe('ExpandedChannelStrip', () => {
         );
 
         fireEvent.click(screen.getByRole('menuitem', { name: 'Reset to Default' }));
+        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1));
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
+            {
+                type: 'setTrackGain',
+                payload: {
+                    trackId: 'track-1',
+                    gain: 1,
+                    expectedGain: 0.8,
+                    automationRecordingPolicy: 'suppressed',
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), onCommitted: expect.any(Function) })
+        );
+
         open();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Enter Value' }));
         expect(mocks.promptUser).toHaveBeenCalledTimes(1);
         expect(trackStore.value?.tracks[0]?.gain).toBe(0.8);
         expect(trackStore.value?.tracks[0]).toBe(target);
-        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(1));
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2));
+        expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
             {
                 type: 'setTrackGain',
                 payload: {
@@ -487,7 +501,7 @@ describe('ExpandedChannelStrip', () => {
         open();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Paste Value' }));
         expect(trackStore.value?.tracks[0]?.gain).toBe(0.8);
-        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(mocks.executeUserAppAction).toHaveBeenCalledTimes(3));
         expect(mocks.executeUserAppAction).toHaveBeenLastCalledWith(
             {
                 type: 'setTrackGain',

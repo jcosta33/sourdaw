@@ -8,8 +8,9 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
+import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
+import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
 import { ChordTrackLane } from '../ChordTrackLane';
 
 // The suite stubs tooltips out; the key's own is asserted here.
@@ -108,7 +109,7 @@ describe('ChordTrackLane', () => {
     it('keeps an edge on a chord block under forced colours', () => {
         renderChordLane();
 
-        expect(getChordBlock()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+        expect(getChordBlock()).toHaveClass(...FILLED_SHAPE_EDGE_CLASS_NAME.split(' '));
     });
 
     it('shows a dashed box on a chord block focused by key under forced colours', () => {
@@ -910,6 +911,124 @@ describe('ChordTrackLane', () => {
             'aria-checked',
             'true'
         );
+    });
+
+    describe('a chord name at each zoom', () => {
+        beforeEach(() => {
+            // A family of its own, so no width another case measured stands in for these.
+            document.documentElement.style.setProperty('--font-sans', 'six-px-a-character');
+            const context = document.createElement('canvas').getContext('2d')!;
+            vi.spyOn(context, 'measureText').mockImplementation(
+                (text: string) => ({ width: text.length * 6 }) as TextMetrics
+            );
+        });
+
+        afterEach(() => {
+            document.documentElement.style.removeProperty('--font-sans');
+            vi.restoreAllMocks();
+        });
+
+        it('renders contiguous chords at their beat positions without overlap at song zoom', () => {
+            mockChordState = {
+                enabled: false,
+                events: [
+                    { id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' },
+                    { id: 'c2', beat: 4, duration: 4, root: 7, quality: 'major' },
+                    { id: 'c3', beat: 8, duration: 4, root: 9, quality: 'major' },
+                ],
+            };
+            render(<ChordTrackLane pixelsPerBeat={2} scrollX={0} viewportWidth={1000} />);
+
+            const blockC = screen.getByRole('button', { name: 'C chord at beat 0' });
+            const blockG = screen.getByRole('button', { name: 'G chord at beat 4' });
+            const blockA = screen.getByRole('button', { name: 'A chord at beat 8' });
+
+            // Each chip is 8px of chord less the pixel that parts it from the next.
+            expect(blockC).toHaveStyle({ left: '0px', width: '7px' });
+            expect(blockG).toHaveStyle({ left: '8px', width: '7px' });
+            expect(blockA).toHaveStyle({ left: '16px', width: '7px' });
+
+            expect(blockC).toHaveTextContent(/^$/);
+            expect(blockG).toHaveTextContent(/^$/);
+            expect(blockA).toHaveTextContent(/^$/);
+
+            expect(blockC).toHaveAttribute('title', 'C — 4 beats');
+            expect(blockG).toHaveAttribute('title', 'G — 4 beats');
+            expect(blockA).toHaveAttribute('title', 'A — 4 beats');
+        });
+
+        it.each([
+            { pixelsPerBeat: 16, width: '63px' },
+            { pixelsPerBeat: 5, width: '19px' },
+        ])('shows a chord’s name on its chip at $pixelsPerBeat px a beat', ({ pixelsPerBeat, width }) => {
+            mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0 }] };
+            render(<ChordTrackLane pixelsPerBeat={pixelsPerBeat} scrollX={0} viewportWidth={1000} />);
+
+            const chip = screen.getByRole('button', { name: 'C chord at beat 0' });
+
+            expect(chip).toHaveStyle({ width });
+            expect(chip).toHaveTextContent(/^C$/);
+        });
+    });
+
+    it('keeps an ultra-narrow chip one pixel wide, with its focus ring inset', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0, duration: 1 }] };
+        const { rerender } = render(<ChordTrackLane pixelsPerBeat={0.4} scrollX={0} viewportWidth={1000} />);
+
+        const chip = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(chip).toHaveStyle({ width: '1px' });
+        expect(chip).toHaveClass('focus-visible:ring-inset');
+        expect(chip).toHaveTextContent(/^$/);
+
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0 }] };
+        rerender(<ChordTrackLane pixelsPerBeat={2} scrollX={0} viewportWidth={1000} />);
+
+        const songZoomChip = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(songZoomChip).toHaveStyle({ width: '7px' });
+        expect(songZoomChip).toHaveClass('focus-visible:ring-inset');
+    });
+
+    it('aligns scrolled chord chips with the ruler at song zoom', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, root: 7 }] };
+        render(<ChordTrackLane pixelsPerBeat={2} scrollX={8} viewportWidth={1000} />);
+
+        expect(screen.getByRole('button', { name: 'G chord at beat 4' })).toHaveStyle({ left: '0px', width: '7px' });
+    });
+
+    it('draws no width for a non-positive or non-finite duration, and at least a pixel for any other', () => {
+        expect(resolveChordBlockWidth(0, 16)).toBe(0);
+        expect(resolveChordBlockWidth(-4, 16)).toBe(0);
+        expect(resolveChordBlockWidth(Number.NaN, 16)).toBe(0);
+        expect(resolveChordBlockWidth(Number.POSITIVE_INFINITY, 16)).toBe(0);
+        expect(resolveChordBlockWidth(1, 0.4)).toBe(1);
+        expect(resolveChordBlockWidth(4, 2)).toBe(7);
+        expect(resolveChordBlockWidth(4, 16)).toBe(63);
+    });
+
+    it('takes a chord only on the pixels its chip is drawn on', () => {
+        const narrow = [{ ...oneEvent, beat: 0, duration: 1 }];
+        expect(findChordEventAtLocalX(narrow, 0.8, 0.4, 0)?.id).toBe('c1');
+        expect(findChordEventAtLocalX(narrow, 1, 0.4, 0)).toBeUndefined();
+        expect(findChordEventAtLocalX(narrow, 1.2, 0.4, 0)).toBeUndefined();
+
+        // At 16px a beat the chips are drawn from 0 to 63 and from 64 to 127.
+        const contiguous = [
+            { ...oneEvent, beat: 0 },
+            { ...oneEvent, id: 'c2', beat: 4 },
+        ];
+        expect(findChordEventAtLocalX(contiguous, 62.5, 16, 0)?.id).toBe('c1');
+        expect(findChordEventAtLocalX(contiguous, 63.5, 16, 0)).toBeUndefined();
+        expect(findChordEventAtLocalX(contiguous, 64, 16, 0)?.id).toBe('c2');
+
+        expect(findChordEventAtLocalX([{ ...oneEvent, duration: 0 }], 64, 16, 0)).toBeUndefined();
+    });
+
+    it('opens no chord menu for a right-click on the options key', () => {
+        renderChordLane();
+
+        fireEvent.contextMenu(getOptionsKey(), { clientX: 100, clientY: 10 });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     describe('the picker from the options key', () => {

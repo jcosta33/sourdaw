@@ -7,6 +7,7 @@ import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { disableLooping, seekPlayhead, setLoopRegion } from '#/modules/Transport/useCases';
 
 import { MARKER_COLOR_PRESETS } from '../../../models/ColorPalette';
+import { type Marker } from '../../../models/Marker';
 import { markerStore } from '../../../stores/markerStore';
 import { timelineViewStore } from '../../../stores/timelineViewStore';
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
@@ -24,9 +25,9 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
     disableLooping: vi.fn(),
 }));
 
-const marker = (name: string, beat: number) => ({ id: name, name, beat, color: MARKER_COLOR_PRESETS[0] });
+const marker = (name: string, beat: number): Marker => ({ id: name, name, beat, color: MARKER_COLOR_PRESETS[0] });
 
-function seedMarkers(...markers: ReturnType<typeof marker>[]): void {
+function seedMarkers(...markers: Marker[]): void {
     markerStore.set({ markers, sections: [] });
 }
 
