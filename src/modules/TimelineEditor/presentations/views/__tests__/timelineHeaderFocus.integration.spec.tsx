@@ -1309,4 +1309,91 @@ describe('the timeline header items against the real shortcut listener and actio
             expect(document.body).toHaveFocus();
         }
     );
+
+    const chordAt = (beat: number) => () => screen.getByRole('button', { name: `C chord at beat ${String(beat)}` });
+
+    it('keeps a chord an arrow moved past the edge, and brings the view after it', async () => {
+        chordTrackStore.set({
+            enabled: true,
+            events: [{ id: 'c1', beat: 9.75, duration: 4, root: 0, quality: 'major' }],
+        });
+        flushAutomergeStorageWrites();
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100);
+        render(<ColumnHost />, { wrapper: TooltipProvider });
+        focusOn(chordAt(9.75));
+
+        await pressKey('ArrowRight');
+
+        await expect.poll(() => timelineViewStore.value?.scrollX).toBe(64);
+        await expect.poll(() => document.activeElement).toBe(chordAt(10)());
+
+        await act(async () => {
+            timelineViewStore.set({ ...timelineViewStore.value!, scrollX: 1000 });
+        });
+        expect(chordAt(10)()).toHaveFocus();
+    });
+
+    const removeChordsFromOutside = async (events: { id: string; beat: number }[]): Promise<void> => {
+        await act(async () => {
+            chordTrackStore.set({
+                ...chordTrackStore.value!,
+                events: events.map((event) => ({ ...event, duration: 4, root: 0, quality: 'major' as const })),
+            });
+            flushAutomergeStorageWrites();
+        });
+    };
+
+    it('goes to the options key when something else removes the focused chord', async () => {
+        renderChordRow(true);
+        focusOn(chord);
+
+        await removeChordsFromOutside([]);
+
+        await expect.poll(() => document.activeElement).toBe(optionsKey());
+    });
+
+    it('stays off the options key when a chord the focus has left is removed', async () => {
+        renderChordRow(true);
+        focusOn(chord);
+        focusOn(flag);
+
+        await removeChordsFromOutside([]);
+
+        expect(flag()).toHaveFocus();
+    });
+
+    it.each([
+        { holder: 'a chord', hold: async () => focusOn(chord) },
+        { holder: 'the options key', hold: async () => focusOn(optionsKey) },
+        {
+            holder: 'the picker opened from it',
+            hold: async () => {
+                focusOn(optionsKey);
+                await pressKey('Enter');
+                await activate(() => screen.getByRole('menuitem', { name: 'Add chord' }));
+                await expect
+                    .poll(() => document.activeElement?.closest('[role="menu"]')?.getAttribute('aria-label'))
+                    .toBe('Choose a chord');
+            },
+        },
+    ])('goes to the ruler when something else takes the row while $holder has the focus', async ({ hold }) => {
+        renderChordRow(false);
+        await hold();
+
+        await removeChordsFromOutside([]);
+
+        await expect.poll(lane).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(ruler());
+    });
+
+    it('leaves the focus elsewhere alone when something else takes the row', async () => {
+        renderChordRow(false);
+        focusOn(chord);
+        focusOn(flag);
+
+        await removeChordsFromOutside([]);
+
+        await expect.poll(lane).toBeNull();
+        expect(flag()).toHaveFocus();
+    });
 });

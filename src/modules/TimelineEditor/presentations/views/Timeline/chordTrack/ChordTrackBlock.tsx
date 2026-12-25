@@ -1,7 +1,6 @@
 import { type ComponentPropsWithoutRef, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
-import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useFontRevision } from '#/components/useFontRevision';
@@ -30,6 +29,8 @@ export type ChordTrackBlocksProps = {
     events: ChordTrackEvent[];
     dragState: DragState | null;
     expandedChordId: string | null;
+    /** The chord that has the focus, which stays mounted wherever it stands. */
+    focusedChordId: string | null;
     pending: boolean;
     pixelsPerBeat: number;
     scrollX: number;
@@ -118,6 +119,7 @@ export const ChordTrackBlocks = ({
     events,
     dragState,
     expandedChordId,
+    focusedChordId,
     pending,
     pixelsPerBeat,
     scrollX,
@@ -142,8 +144,10 @@ export const ChordTrackBlocks = ({
                 // Cull off-screen blocks against the real viewport width — a fixed
                 // guess here hid chord blocks on wide viewports (#2039). The dragged
                 // block holds pointer capture, so it stays mounted wherever its preview
-                // sits: unmounting it would release capture and end the drag early.
-                if (dragPreviewBeat === null && isChordBlockCulled(x, width, viewportWidth)) {
+                // sits: unmounting it would release capture and end the drag early. A focused
+                // block stays too, or the focus would go with it.
+                const isHeld = dragPreviewBeat !== null || event.id === focusedChordId;
+                if (!isHeld && isChordBlockCulled(x, width, viewportWidth)) {
                     return null;
                 }
                 return (

@@ -44,6 +44,7 @@ export const ChordTrackRow = ({
                     scrollX={scrollX}
                     viewportWidth={viewportWidth}
                     onRowGone={handleRowGone}
+                    onFocusLost={onRemovedByKey}
                 />
             ) : null}
             <StatusAnnouncement announcement={announcement} />
