@@ -369,5 +369,14 @@ describe('describeSubgraphPrintInput track and automation lane fields', () => {
             expect(describeScene(changed)).toEqual(describeScene(scene));
             expect(select(changed).refs).toEqual(select(scene).refs);
         });
+
+        it('reads no send automation lane on the target, as outgoing sends stay live', () => {
+            const sendLane: Lane = { ...mixerLane, id: 'send-lane', parameterId: 'send:bus-1' };
+            const scene = { ...baseline, lanes: [lane, sendLane] };
+            const changed = { ...baseline, lanes: [lane, { ...sendLane, points: [point] }] };
+            expect(describeScene(scene).automationLanes.map((entry) => entry.id)).toEqual([lane.id]);
+            expect(describeScene(changed)).toEqual(describeScene(scene));
+            expect(select(changed).refs).toEqual(select(scene).refs);
+        });
     });
 });

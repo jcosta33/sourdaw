@@ -34,7 +34,7 @@ type HarnessNode = {
     __gain?: { value: number };
     __pan?: { value: number };
     connect: (destination: unknown) => unknown;
-    disconnect: () => void;
+    disconnect: (destination?: unknown) => void;
     numberOfInputs: number;
 };
 
@@ -147,9 +147,10 @@ function createHarnessNode(): HarnessNode {
                 node.__outputs.length = 0;
                 return;
             }
-            const index = node.__outputs.indexOf(destination as HarnessNode);
-            if (index !== -1) {
-                node.__outputs.splice(index, 1);
+            for (let index = node.__outputs.length - 1; index >= 0; index -= 1) {
+                if (node.__outputs[index] === destination) {
+                    node.__outputs.splice(index, 1);
+                }
             }
         },
         numberOfInputs: 1,
@@ -532,6 +533,16 @@ describe('frozen print / replay mixer parity', () => {
             expect(gainToDb(printedWithBus.left)).toBeCloseTo(gainToDb(printed.left), 4);
 
             // Replay attaches the stereo frozen buffer at preFaderTap, feeding both the track fader and the live send.
+            const { audioBufferCache } = await import('../../../stores/audioBufferCache');
+            const frozenBuffer = {
+                duration: 2,
+                length: 2 * SAMPLE_RATE,
+                numberOfChannels: 2,
+                sampleRate: SAMPLE_RATE,
+                getChannelData: () => new Float32Array(2 * SAMPLE_RATE),
+            } as unknown as AudioBuffer;
+            audioBufferCache.set('freeze-1', frozenBuffer);
+
             const replay = await runRender({
                 track: {
                     ...track,
@@ -542,8 +553,13 @@ describe('frozen print / replay mixer parity', () => {
                 printTrackIds: [bus.id],
                 extraTracks: [bus],
             });
+            const source = replay.bufferSources.find((candidate) => candidate.buffer);
+            if (!source) {
+                throw new Error('The render scheduled no frozen buffer source');
+            }
+            const entry = source.__outputs[0]!;
             const replayed = measureLevel({
-                from: replay.preFaderTap,
+                from: entry,
                 destination: replay.destination,
                 mono: false,
             });
@@ -559,6 +575,8 @@ describe('frozen print / replay mixer parity', () => {
 
             expect(gainToDb(printed.left * replayed.left)).toBeCloseTo(gainToDb(reference.left), 4);
             expect(gainToDb(printed.right * replayed.right)).toBeCloseTo(gainToDb(reference.right), 4);
+            expect(gainToDb(printedWithBus.left * replayed.left)).toBeCloseTo(gainToDb(reference.left), 4);
+            expect(gainToDb(printedWithBus.right * replayed.right)).toBeCloseTo(gainToDb(reference.right), 4);
         }
     );
 });

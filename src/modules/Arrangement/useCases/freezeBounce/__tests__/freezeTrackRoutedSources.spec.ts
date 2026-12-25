@@ -525,6 +525,18 @@ describe('a freeze whose render reads a routed source track', () => {
         expect(findTrack(TRACK_ID).frozen).toBe(true);
     });
 
+    it("commits the take when a point on the target's send automation lane is edited during the render", async () => {
+        automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.2)] });
+        vi.mocked(renderTrackOffline).mockImplementation(() => {
+            automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.9)] });
+            return Promise.resolve(renderedBuffer());
+        });
+
+        await executeAppAction({ type: 'freezeTrack', payload: { trackId: TRACK_ID } });
+
+        expect(findTrack(TRACK_ID).frozen).toBe(true);
+    });
+
     it("commits the take when the target's send level changes during the render", async () => {
         updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId: OTHER_ID, level: 0.8, preFader: false }] }));
         vi.mocked(renderTrackOffline).mockImplementation(() => {
@@ -836,6 +848,17 @@ describe('a freeze whose render reads a routed source track', () => {
             vi.mocked(digestFreezePrintInput).mockClear();
 
             updateTrack(TRACK_ID, (track) => ({ ...track, gain: 0.3, pan: -0.5 }));
+
+            expect(digestFreezePrintInput).not.toHaveBeenCalled();
+            expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
+        });
+
+        it("runs no digest and keeps the freeze when a point on the frozen track's send automation lane is edited", async () => {
+            automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.2)] });
+            await freezeWatched();
+            vi.mocked(digestFreezePrintInput).mockClear();
+
+            automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.9)] });
 
             expect(digestFreezePrintInput).not.toHaveBeenCalled();
             expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
