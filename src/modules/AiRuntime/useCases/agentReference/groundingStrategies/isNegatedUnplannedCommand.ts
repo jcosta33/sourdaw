@@ -4,8 +4,8 @@ import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasOnlyOwnedWords } from './hasOnlyOwnedWords';
 import { hasUnreadMark } from './hasUnreadMark';
-import { type PlannedCommandOpening } from './readPlannedCommandOpening';
 import { readOpeningRawIndex } from './readOpeningRawIndex';
+import { type PlannedCommandOpening } from './readPlannedCommandOpening';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 import { withoutFigureMarks } from './withoutFigureMarks';
 
