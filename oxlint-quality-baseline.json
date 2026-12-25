@@ -5111,7 +5111,7 @@
     },
     "src/modules/Arrangement/handlers/clip/midiRowCoordinateReplay.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -5475,7 +5475,7 @@
             "count": 1
         },
         "eslint/max-params": {
-            "count": 5
+            "count": 4
         }
     },
     "src/modules/Arrangement/models/MusicalRange.ts": {

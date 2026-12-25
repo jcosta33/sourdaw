@@ -1,11 +1,27 @@
-import { countClipLoopPasses } from '#/utils/clipLoopProjection';
+import {
+    CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
+    LOOP_MODULO_NOISE_TOLERANCE,
+    isBeatInClipLoopWindow,
+    positiveLoopModulo,
+    resolveClipLoopAnchorGeometry,
+    resolveClipLoopOriginAdvance,
+    resolveClipLoopPassGrid,
+    type ClipLoopAnchorGeometry,
+} from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import {
+    loopPassNoteEndBeat,
+    loopPassNoteOverflowBeats,
+    loopPassProducedNoteStartBeat,
+    placeClipContentBeat,
+} from '#/utils/loopPassNoteSegments';
 
 import { type ClipRenderModel } from './TimelineRenderModel';
 
 /** The clip fields that place its content in time. */
 export type InlineMidiTimingClip = Pick<
     ClipRenderModel,
-    'startBeat' | 'endBeat' | 'loopEnabled' | 'loopLength' | 'midiOffsetBeats'
+    'startBeat' | 'endBeat' | 'loopEnabled' | 'loopLength' | 'loopOriginBeat' | 'midiOffsetBeats'
 >;
 
 /** The clip fields the inline MIDI geometry law reads. */
@@ -49,9 +65,10 @@ export type InlineMidiPointer = {
  * draws from it, the hit test finds notes through it and the draw tool turns a
  * pointer into a note through its inverse, so the three cannot disagree.
  *
- * Note `startBeat` is clip-relative source time. A note is drawn at
- * `startBeat - midiOffsetBeats` from the clip start, repeated every loop length
- * while the clip loops.
+ * Note `startBeat` is clip-relative source time. While unlooped a note is drawn
+ * at `startBeat - midiOffsetBeats` from the clip start; while looped it follows
+ * the same loop-window membership, anchor pass grid, and pass wrapping law as
+ * playback (`projectMidiClipPlayback`).
  */
 
 /** A note area shorter than this is not drawn, so nothing in it can be hit. */
@@ -92,23 +109,75 @@ const INLINE_NOTE_MIN_WIDTH = 2;
 const PREVIEW_NOTE_MIN_WIDTH = 1;
 const LOOP_FOLD_EPSILON = 1e-9;
 
+type ResolvedLoopContext = {
+    loopLen: number;
+    grid: ReturnType<typeof resolveClipLoopPassGrid>;
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+};
+
+const resolveLoopContext = (clip: InlineMidiTimingClip, clipDuration: number): ResolvedLoopContext | null => {
+    if (!clip.loopEnabled || clipDuration <= 0) {
+        return null;
+    }
+    const expansion = projectClipLoopExpansion({
+        clipDurationBeats: clipDuration,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled: true,
+    });
+    const loopLen = expansion.loopLengthBeats;
+    if (!(loopLen > 0)) {
+        return null;
+    }
+    const loopAdvanceBeats = resolveClipLoopOriginAdvance({
+        startBeat: clip.startBeat,
+        loopOriginBeat: clip.loopOriginBeat,
+        loopEnabled: true,
+    });
+    const grid = resolveClipLoopPassGrid({
+        startBeat: clip.startBeat,
+        endBeat: clip.endBeat,
+        loopOriginBeat: clip.loopOriginBeat,
+        loopEnabled: true,
+        loopLengthBeats: loopLen,
+        iterationCount: expansion.iterationCount,
+    });
+    let anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    if (loopAdvanceBeats !== 0) {
+        anchorGeometry = resolveClipLoopAnchorGeometry({
+            clipStartBeat: clip.startBeat,
+            midiOffsetBeats: clip.midiOffsetBeats ?? 0,
+            loopLengthBeats: loopLen,
+            loopAdvanceBeats,
+        });
+    }
+    return { loopLen, grid, anchorGeometry };
+};
+
+const snapLoopFold = (folded: number, loopLen: number): number => (loopLen - folded < LOOP_FOLD_EPSILON ? 0 : folded);
+
 /**
  * Inverse of the drawing law along time: the source note beat drawn at an
- * arrangement beat. A beat before the clip start reads as the start. The beat is
- * folded back through the loop length, then shifted by `midiOffsetBeats`, so a
- * note stored at the result is drawn at `arrangementBeat`.
+ * arrangement beat. A beat before the clip start reads as the start. While
+ * looped, the beat folds back onto the loop region on the anchor pass grid
+ * (or `[0, loopLength)` for an unanchored clip) so a note stored at the
+ * result is drawn at `arrangementBeat`.
  */
 export const resolveInlineNoteBeat = (clip: InlineMidiTimingClip, arrangementBeat: number): number => {
     const clipDuration = clip.endBeat - clip.startBeat;
     const clipBeat = Math.min(Math.max(arrangementBeat - clip.startBeat, 0), clipDuration);
-    const loopLen = clip.loopEnabled && clip.loopLength ? clip.loopLength : clipDuration;
     const offset = clip.midiOffsetBeats ?? 0;
-    if (!clip.loopEnabled || loopLen <= 0) {
+    const loop = resolveLoopContext(clip, clipDuration);
+    if (!loop) {
         return clipBeat + offset;
     }
-    const folded = clipBeat % loopLen;
-    // A beat on a loop boundary that division error leaves just short of it belongs to the next pass.
-    return (loopLen - folded < LOOP_FOLD_EPSILON ? 0 : folded) + offset;
+    if (loop.anchorGeometry) {
+        const inLoop = positiveLoopModulo(clip.startBeat + clipBeat - loop.grid.firstPassStartBeat, loop.loopLen);
+        return loop.anchorGeometry.regionStartBeat + snapLoopFold(inLoop, loop.loopLen);
+    }
+    const folded = positiveLoopModulo(clipBeat, loop.loopLen);
+    const snapped = snapLoopFold(folded, loop.loopLen);
+    const base = Math.floor(offset / loop.loopLen) * loop.loopLen;
+    return base + positiveLoopModulo(snapped + (offset - base), loop.loopLen);
 };
 
 /**
@@ -150,45 +219,217 @@ export type MidiNoteRectStyle = {
     visibleBeats?: { from: number; to: number };
 };
 
-type LoopPasses = { first: number; last: number };
+const anchorClosingTolerance = (remainderBeats: number): number => {
+    if (remainderBeats > CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+        return CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+    }
+    if (remainderBeats > LOOP_MODULO_NOISE_TOLERANCE) {
+        return LOOP_MODULO_NOISE_TOLERANCE;
+    }
+    return 0;
+};
 
-/**
- * The loop passes whose bars can touch the visible beats, edges included: a bar
- * in pass k spans [k * loopLen + earliest, k * loopLen + barEnd], and pass k
- * stays when that span meets [from, to]. `minBarBeats` is the beat length of the
- * minimum bar width, since a short note is drawn wider than its duration.
- * Bounded by the clip's own extent and the view, never a fixed pass count, so a
- * long clip on a short loop is drawn and hit in every repeat.
- */
-const resolveLoopPasses = (
-    clip: InlineMidiGeometryClip,
-    clipDuration: number,
-    loopLen: number,
+const resolveAnchorPassEntryBeat = (input: {
+    clipStartBeat: number;
+    clipEndBeat: number;
+    iterationStartBeat: number;
+    firstPassStartBeat: number;
+    loopLengthBeats: number;
+}): number => {
+    const passIndex = Math.round((input.iterationStartBeat - input.firstPassStartBeat) / input.loopLengthBeats);
+    const entryBeat = input.clipStartBeat + passIndex * input.loopLengthBeats;
+    if (entryBeat >= input.clipEndBeat - LOOP_MODULO_NOISE_TOLERANCE && entryBeat < input.clipEndBeat) {
+        return input.clipEndBeat;
+    }
+    return entryBeat;
+};
+
+const isWrappedSubNoiseSegment = (input: {
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    eventStartBeat: number;
+    clipEndBeat: number;
+    iterationStartBeat: number;
+    loopLengthBeats: number;
+}): boolean => {
+    const { anchorGeometry } = input;
+    if (!anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
+        return false;
+    }
+    const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
+    const isWrappedEvent =
+        input.eventStartBeat < anchorGeometry.entryOffsetBeat &&
+        input.eventStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats);
+    if (!isWrappedEvent) {
+        return false;
+    }
+    const headSegmentEndBeats = input.loopLengthBeats - anchorGeometry.remainderBeats;
+    const passSpanBeats =
+        Math.min(input.clipEndBeat, input.iterationStartBeat + input.loopLengthBeats) - input.iterationStartBeat;
+    return passSpanBeats - headSegmentEndBeats <= LOOP_MODULO_NOISE_TOLERANCE;
+};
+
+const resolveNoteTimelineStartBeat = (input: {
+    noteStartBeat: number;
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    iterationStartBeat: number;
+    clipStartBeat: number;
+    clipEndBeat: number;
+    loopLen: number;
+    midiOffset: number;
+}): number => {
+    const { anchorGeometry, noteStartBeat, iterationStartBeat, clipStartBeat, clipEndBeat, loopLen, midiOffset } =
+        input;
+    if (!anchorGeometry) {
+        return placeClipContentBeat(noteStartBeat, iterationStartBeat, midiOffset);
+    }
+    const entryInput = {
+        clipStartBeat,
+        clipEndBeat,
+        iterationStartBeat,
+        firstPassStartBeat: anchorGeometry.firstPassStartBeat,
+        loopLengthBeats: loopLen,
+    };
+    if (noteStartBeat >= anchorGeometry.entryOffsetBeat) {
+        return placeClipContentBeat(
+            noteStartBeat,
+            resolveAnchorPassEntryBeat(entryInput),
+            anchorGeometry.entryOffsetBeat
+        );
+    }
+    if (anchorGeometry.remainderBeats > 0) {
+        const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
+        if (noteStartBeat >= wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats)) {
+            return resolveAnchorPassEntryBeat(entryInput);
+        }
+    }
+    if (anchorGeometry.remainderBeats === 0) {
+        return resolveAnchorPassEntryBeat(entryInput);
+    }
+    let wrappedStartBeat = iterationStartBeat;
+    if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
+        wrappedStartBeat = iterationStartBeat + (loopLen - anchorGeometry.remainderBeats);
+    }
+    if (noteStartBeat < anchorGeometry.regionStartBeat) {
+        return wrappedStartBeat;
+    }
+    return placeClipContentBeat(noteStartBeat, wrappedStartBeat, anchorGeometry.regionStartBeat);
+};
+
+const resolveVisiblePassRange = (
+    loop: ResolvedLoopContext,
     minBarBeats: number,
     visibleBeats: MidiNoteRectStyle['visibleBeats']
-): LoopPasses => {
-    if (!clip.loopEnabled || loopLen <= 0) {
-        return { first: 0, last: 0 };
-    }
-    if (clip.midiNotes.length === 0) {
-        return { first: 0, last: -1 };
-    }
-    const midiOffset = clip.midiOffsetBeats ?? 0;
-    let earliest = Infinity;
-    let barEnd = -Infinity;
-    for (const note of clip.midiNotes) {
-        earliest = Math.min(earliest, note.startBeat - midiOffset);
-        barEnd = Math.max(barEnd, note.startBeat - midiOffset + Math.max(note.duration, minBarBeats));
-    }
-    const lastInClip = countClipLoopPasses(clipDuration, loopLen) - 1;
+): { first: number; last: number } => {
+    const lastInClip = loop.grid.passCount - 1;
     if (!visibleBeats) {
         return { first: 0, last: Math.min(lastInClip, MAX_VISIBLE_LOOP_PASSES - 1) };
     }
-    const from = visibleBeats.from - clip.startBeat;
-    const to = visibleBeats.to - clip.startBeat;
-    const first = Math.max(0, Math.ceil((from - barEnd) / loopLen));
-    const last = Math.min(lastInClip, Math.floor((to - earliest) / loopLen));
+    const first = Math.max(
+        0,
+        Math.ceil(
+            (visibleBeats.from - loop.loopLen - minBarBeats - loop.grid.firstPassStartBeat) / loop.loopLen -
+                LOOP_MODULO_NOISE_TOLERANCE
+        )
+    );
+    const last = Math.min(
+        lastInClip,
+        Math.floor((visibleBeats.to - loop.grid.firstPassStartBeat) / loop.loopLen + LOOP_MODULO_NOISE_TOLERANCE)
+    );
     return { first, last: Math.min(last, first + MAX_VISIBLE_LOOP_PASSES - 1) };
+};
+
+const shouldPreserveSubToleranceStart = (input: {
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    noteStartBeat: number;
+    rawStart: number;
+    iterationStartBeat: number;
+    loopLen: number;
+}): boolean => {
+    const { anchorGeometry } = input;
+    if (!anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
+        return false;
+    }
+    const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
+    return (
+        input.noteStartBeat < anchorGeometry.entryOffsetBeat &&
+        input.noteStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats) &&
+        input.rawStart >= input.iterationStartBeat &&
+        input.rawStart < input.iterationStartBeat + input.loopLen
+    );
+};
+
+type NoteSegmentEmitter = (
+    note: InlineMidiGeometryClip['midiNotes'][number],
+    segStartBeat: number,
+    segDurationBeats: number
+) => void;
+
+const emitLoopedNotePass = (input: {
+    clip: InlineMidiGeometryClip;
+    loop: ResolvedLoopContext;
+    iterationStartBeat: number;
+    passEndBeat: number;
+    midiOffset: number;
+    emitSegment: NoteSegmentEmitter;
+}): void => {
+    const { clip, loop, iterationStartBeat, passEndBeat, midiOffset, emitSegment } = input;
+    for (const note of clip.midiNotes) {
+        if (
+            !isBeatInClipLoopWindow({
+                relativeBeat: note.startBeat - midiOffset,
+                startBeat: clip.startBeat,
+                loopOriginBeat: clip.loopOriginBeat,
+                loopLengthBeats: loop.loopLen,
+                loopEnabled: true,
+            })
+        ) {
+            continue;
+        }
+        if (
+            isWrappedSubNoiseSegment({
+                anchorGeometry: loop.anchorGeometry,
+                eventStartBeat: note.startBeat,
+                clipEndBeat: clip.endBeat,
+                iterationStartBeat,
+                loopLengthBeats: loop.loopLen,
+            })
+        ) {
+            continue;
+        }
+        const rawStart = resolveNoteTimelineStartBeat({
+            noteStartBeat: note.startBeat,
+            anchorGeometry: loop.anchorGeometry,
+            iterationStartBeat,
+            clipStartBeat: clip.startBeat,
+            clipEndBeat: clip.endBeat,
+            loopLen: loop.loopLen,
+            midiOffset,
+        });
+        const preserveStart = shouldPreserveSubToleranceStart({
+            anchorGeometry: loop.anchorGeometry,
+            noteStartBeat: note.startBeat,
+            rawStart,
+            iterationStartBeat,
+            loopLen: loop.loopLen,
+        });
+        let wrappedStart = rawStart;
+        if (!preserveStart) {
+            wrappedStart = loopPassProducedNoteStartBeat(rawStart, iterationStartBeat, loop.loopLen);
+        }
+        const inPassEnd = Math.min(
+            passEndBeat,
+            loopPassNoteEndBeat(wrappedStart, note.duration, iterationStartBeat, loop.loopLen)
+        );
+        const overflowBeats = loopPassNoteOverflowBeats(wrappedStart, note.duration, iterationStartBeat, loop.loopLen);
+        if (overflowBeats > 0) {
+            emitSegment(note, iterationStartBeat, Math.min(overflowBeats, passEndBeat - iterationStartBeat));
+        }
+        if (inPassEnd > wrappedStart) {
+            emitSegment(note, wrappedStart, inPassEnd - wrappedStart);
+        } else if (note.duration === 0 && wrappedStart >= iterationStartBeat && wrappedStart < passEndBeat) {
+            emitSegment(note, wrappedStart, 0);
+        }
+    }
 };
 
 /**
@@ -210,44 +451,67 @@ export const forEachMidiNoteRect = (
     ) => void
 ): void => {
     const clipDuration = clip.endBeat - clip.startBeat;
-    if (clipDuration <= 0) {
+    if (clipDuration <= 0 || clip.midiNotes.length === 0) {
         return;
     }
     const { x: clipX, width: clipW, contentTop, contentHeight } = frame;
     const { minPitch, pitchRange } = window;
-    const loopLen = clip.loopEnabled && clip.loopLength ? clip.loopLength : clipDuration;
     const midiOffset = clip.midiOffsetBeats ?? 0;
     const pixelScale = style.pixelScale ?? 1;
     const minWidth = (style.inline ? INLINE_NOTE_MIN_WIDTH : PREVIEW_NOTE_MIN_WIDTH) * pixelScale;
     const heightInset = (style.inline ? 1 : 0) * pixelScale;
-
+    const nh = Math.max(1, contentHeight / (pitchRange + 1)) - heightInset;
     const minBarBeats = clipW > 0 ? (minWidth * clipDuration) / clipW : 0;
-    const { first, last } = resolveLoopPasses(clip, clipDuration, loopLen, minBarBeats, style.visibleBeats);
+
+    const emitSegment: NoteSegmentEmitter = (note, segStartBeat, segDurationBeats) => {
+        if (
+            style.visibleBeats &&
+            (segStartBeat > style.visibleBeats.to ||
+                segStartBeat + Math.max(segDurationBeats, minBarBeats) < style.visibleBeats.from)
+        ) {
+            return;
+        }
+        const relStart = segStartBeat - clip.startBeat;
+        const endsBeforeClip = segDurationBeats > 0 ? relStart + segDurationBeats <= 0 : relStart < 0;
+        if (relStart >= clipDuration || endsBeforeClip) {
+            return;
+        }
+        const nx = clipX + (relStart / clipDuration) * clipW;
+        if (nx >= clipX + clipW) {
+            return;
+        }
+        const nw = Math.max(minWidth, (segDurationBeats / clipDuration) * clipW);
+        const pitchNorm = (note.pitch - minPitch) / (pitchRange + 1);
+        const ny = contentTop + contentHeight - (pitchNorm + 1 / (pitchRange + 1)) * contentHeight;
+        const finalX = Math.max(nx, clipX);
+        const finalW = Math.min(nw - (finalX - nx), clipX + clipW - finalX);
+        if (finalW > 0) {
+            visit(note, finalX, ny, finalW, nh);
+        }
+    };
+
+    const loop = resolveLoopContext(clip, clipDuration);
+    if (!loop) {
+        for (const note of clip.midiNotes) {
+            emitSegment(note, clip.startBeat + note.startBeat - midiOffset, note.duration);
+        }
+        return;
+    }
+
+    const { first, last } = resolveVisiblePassRange(loop, minBarBeats, style.visibleBeats);
     for (let pass = first; pass <= last; pass++) {
-        const loopOffset = pass * loopLen;
-        if (loopOffset >= clipDuration) {
+        const iterationStartBeat = loop.grid.firstPassStartBeat + pass * loop.loopLen;
+        if (iterationStartBeat > clip.startBeat && iterationStartBeat >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
             break;
         }
-        for (const note of clip.midiNotes) {
-            const relStart = note.startBeat - midiOffset + loopOffset;
-            if (relStart >= clipDuration) {
-                continue;
-            }
-
-            const nx = clipX + (relStart / clipDuration) * clipW;
-            const nw = Math.max(minWidth, (note.duration / clipDuration) * clipW);
-            const pitchNorm = (note.pitch - minPitch) / (pitchRange + 1);
-            const ny = contentTop + contentHeight - (pitchNorm + 1 / (pitchRange + 1)) * contentHeight;
-            const nh = Math.max(1, contentHeight / (pitchRange + 1)) - heightInset;
-
-            if (relStart + note.duration > 0 && nx < clipX + clipW) {
-                const finalX = Math.max(nx, clipX);
-                const finalW = Math.min(nw - (finalX - nx), clipX + clipW - finalX);
-                if (finalW > 0) {
-                    visit(note, finalX, ny, finalW, nh);
-                }
-            }
-        }
+        emitLoopedNotePass({
+            clip,
+            loop,
+            iterationStartBeat,
+            passEndBeat: Math.min(clip.endBeat, iterationStartBeat + loop.loopLen),
+            midiOffset,
+            emitSegment,
+        });
     }
 };
 

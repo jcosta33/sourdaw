@@ -26,6 +26,7 @@ import { relocateAudioSourceTimeFields } from '../../useCases/clip/relocateAudio
 import { audioClipSlipOffsetBeats } from '../../useCases/clipEditing/audioClipSlipOffsetBeats';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { limitClipEndToSource } from '../../useCases/clipEditing/limitClipEndToSource';
+import { planMidiSlip } from '../../useCases/clipEditing/planMidiSlip';
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { clearClipSelection } from '../../useCases/clipSelection/clearClipSelection';
@@ -600,37 +601,49 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const deltaBeats = (x - startX) / view.pixelsPerBeat;
                 const newOffset = originalOffset + deltaBeats;
 
-                // Update ephemeral preview
-                if (!clipDragPreviewRef.current) {
-                    const state = trackStore.value;
-                    const track = state?.tracks.find((time) => time.clips.some((context) => context.id === clipId));
-                    const clip = track?.clips.find((context) => context.id === clipId);
-                    if (track && clip) {
-                        const pos = {
-                            trackId: track.id,
-                            startBeat: clip.startBeat,
-                            endBeat: clip.endBeat,
-                            audioOffsetBeats: clip.audioOffsetBeats,
-                            midiOffsetBeats: clip.midiOffsetBeats,
-                        };
-                        clipDragPreviewRef.current = {
-                            positions: new Map([[clipId, { ...pos }]]),
-                            originals: new Map([[clipId, { ...pos }]]),
-                        };
+                const clip = trackStore.value?.tracks
+                    .flatMap((time) => time.clips)
+                    .find((context) => context.id === clipId);
+                if (!clipDragPreviewRef.current && clip) {
+                    const pos: ClipPreviewPosition = {
+                        trackId: clip.trackId,
+                        startBeat: clip.startBeat,
+                        endBeat: clip.endBeat,
+                        audioOffsetBeats: clip.audioOffsetBeats,
+                        midiOffsetBeats: clip.midiOffsetBeats,
+                    };
+                    if (clip.loopOriginBeat !== undefined) {
+                        pos.loopOriginBeat = clip.loopOriginBeat;
                     }
+                    clipDragPreviewRef.current = {
+                        positions: new Map([[clipId, { ...pos }]]),
+                        originals: new Map([[clipId, { ...pos }]]),
+                    };
                 }
-
                 const preview = clipDragPreviewRef.current;
-                if (preview) {
-                    const current = preview.positions.get(clipId);
-                    if (current) {
-                        preview.positions.set(clipId, {
-                            ...current,
-                            audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,
-                            audioSlipOffsetBeats: clipType === 'audio' ? newOffset : undefined,
-                            midiOffsetBeats: clipType === 'midi' ? newOffset : current.midiOffsetBeats,
-                        });
+                const current = preview?.positions.get(clipId);
+                const orig = preview?.originals.get(clipId);
+                if (preview && current && orig) {
+                    let midiPlan: ReturnType<typeof planMidiSlip> = 'refused';
+                    if (clipType === 'midi' && clip) {
+                        midiPlan = planMidiSlip(
+                            { ...clip, midiOffsetBeats: orig.midiOffsetBeats, loopOriginBeat: orig.loopOriginBeat },
+                            newOffset
+                        );
                     }
+                    const nextPos: ClipPreviewPosition = {
+                        ...current,
+                        audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,
+                        audioSlipOffsetBeats: clipType === 'audio' ? newOffset : undefined,
+                        midiOffsetBeats:
+                            midiPlan === 'refused' ? current.midiOffsetBeats : midiPlan.clip.midiOffsetBeats,
+                    };
+                    if (midiPlan !== 'refused' && midiPlan.clip.loopOriginBeat !== undefined) {
+                        nextPos.loopOriginBeat = midiPlan.clip.loopOriginBeat;
+                    } else if (midiPlan !== 'refused') {
+                        delete nextPos.loopOriginBeat;
+                    }
+                    preview.positions.set(clipId, nextPos);
                 }
                 previewDirtyFlag.value = true;
             }
