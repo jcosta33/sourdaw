@@ -30,7 +30,7 @@ import {
 } from '../pruneRemoteBranchesGithub.ts';
 
 import type { SupersessionEvidencePort } from '../pruneSupersededBranches.ts';
-import type { IssueComment } from '../supersessionReceipt.ts';
+import type { IssueComment, PullRequestStateEvent } from '../supersessionReceipt.ts';
 
 function branch(name: string, tip: string): RemoteBranch {
     return { name, tip };
@@ -276,7 +276,7 @@ function fakePort(input: FakePortInput): {
         liveLedgerMeasurementBranches: () => input.liveLedgerMeasurementBranches?.() ?? [],
         supersession: {
             comments: () => [],
-            reopenedAt: () => [],
+            stateEvents: () => [],
             replacement: (number) => ({ number, state: 'OPEN', baseRefName: 'main', mergedAt: null }),
             retainedPullHead: () => undefined,
             ...input.supersession,
@@ -827,7 +827,7 @@ describe('pruneRemoteBranches', () => {
             liveLedgerMeasurementBranches: () => expect.fail('no ledger-measurement branch is listed'),
             supersession: {
                 comments: () => expect.fail('supersession is not consulted for an unlisted branch'),
-                reopenedAt: () => expect.fail('supersession is not consulted for an unlisted branch'),
+                stateEvents: () => expect.fail('supersession is not consulted for an unlisted branch'),
                 replacement: () => expect.fail('supersession is not consulted for an unlisted branch'),
                 retainedPullHead: () => expect.fail('supersession is not consulted for an unlisted branch'),
             },
@@ -1953,9 +1953,9 @@ describe('superseded branches', () => {
     const NAME = 'fix/8050/stale';
     const MAIN = branch('main', 'tip-main');
 
-    function receiptComment(replacement = 8552, overrides: Partial<IssueComment> = {}): IssueComment {
+    function receiptComment(replacement = 8552, overrides: Partial<IssueComment> = {}, head?: string): IssueComment {
         return {
-            body: `Superseded by #${replacement}.`,
+            body: head === undefined ? `Superseded by #${replacement}.` : `Superseded by #${replacement} at ${head}.`,
             authorNodeId: AUTHOR_BOT_NODE_ID,
             authorLogin: 'author[bot]',
             authorType: 'Bot',
@@ -1964,10 +1964,24 @@ describe('superseded branches', () => {
         };
     }
 
+    function stateEvent(
+        event: 'closed' | 'reopened',
+        overrides: Partial<PullRequestStateEvent> = {}
+    ): PullRequestStateEvent {
+        return {
+            event,
+            createdAt: '2026-08-15T00:00:00Z',
+            actorNodeId: AUTHOR_BOT_NODE_ID,
+            actorLogin: 'author[bot]',
+            actorType: 'Bot',
+            ...overrides,
+        };
+    }
+
     function evidence(overrides: Partial<SupersessionEvidencePort> = {}): Partial<SupersessionEvidencePort> {
         return {
-            comments: () => [receiptComment()],
-            reopenedAt: () => [],
+            comments: () => [receiptComment(8552, {}, TIP)],
+            stateEvents: () => [stateEvent('closed')],
             replacement: (number) => ({
                 number,
                 state: 'MERGED',
@@ -1984,11 +1998,11 @@ describe('superseded branches', () => {
         return evidence({
             comments: () => {
                 reads.push('comments');
-                return [receiptComment()];
+                return [receiptComment(8552, {}, TIP)];
             },
-            reopenedAt: () => {
-                reads.push('reopenedAt');
-                return [];
+            stateEvents: () => {
+                reads.push('stateEvents');
+                return [stateEvent('closed')];
             },
             replacement: (number) => {
                 reads.push('replacement');
@@ -2086,9 +2100,44 @@ describe('superseded branches', () => {
                 }),
             },
         ],
-        ['a replacement that is the pull request itself', { comments: () => [receiptComment(8050)] }],
-        ['a reopen after the receipt', { reopenedAt: () => ['2026-08-15T00:00:01Z'] }],
-        ['an unreadable reopen time', { reopenedAt: () => [''] }],
+        ['a replacement that is the pull request itself', { comments: () => [receiptComment(8050, {}, TIP)] }],
+        ['a head-bound receipt for another commit', { comments: () => [receiptComment(8552, {}, 'b'.repeat(40))] }],
+        [
+            'a close by a human user',
+            { stateEvents: () => [stateEvent('closed', { actorType: 'User', actorNodeId: 'U_human' })] },
+        ],
+        [
+            'a close by a foreign bot',
+            { stateEvents: () => [stateEvent('closed', { actorNodeId: REVIEWER_BOT_NODE_ID })] },
+        ],
+        ['no close event at or after the receipt', { stateEvents: () => [] }],
+        [
+            'a close only before the receipt',
+            { stateEvents: () => [stateEvent('closed', { createdAt: '2026-08-14T23:59:59Z' })] },
+        ],
+        ['an unreadable close time', { stateEvents: () => [stateEvent('closed', { createdAt: null })] }],
+        [
+            'duplicate close events at or after the receipt',
+            {
+                stateEvents: () => [
+                    stateEvent('closed', { createdAt: '2026-08-15T00:00:00Z' }),
+                    stateEvent('closed', { createdAt: '2026-08-15T00:00:01Z' }),
+                ],
+            },
+        ],
+        [
+            'a reopen after the receipt',
+            {
+                stateEvents: () => [
+                    stateEvent('reopened', { createdAt: '2026-08-15T00:00:01Z' }),
+                    stateEvent('closed'),
+                ],
+            },
+        ],
+        [
+            'an unreadable reopen time',
+            { stateEvents: () => [stateEvent('reopened', { createdAt: '' }), stateEvent('closed')] },
+        ],
         ['no retained head', { retainedPullHead: () => undefined }],
         ['a retained head at another commit', { retainedPullHead: () => 'a'.repeat(40) }],
     ])('keeps the branch when the proof has %s', (_label, overrides) => {
@@ -2220,6 +2269,14 @@ describe('superseded branches', () => {
         expect(lines).toContain(`kept ${NAME}: unmerged at re-check`);
     });
 
+    it('still accepts a historical unbound receipt closed by the author App with no later reopen', () => {
+        const { port, deletedBranches } = world(evidence({ comments: () => [receiptComment(8552)] }));
+        const { log } = collectingLog();
+
+        expect(pruneRemoteBranches(applyArgs(), port, log)).toBe(0);
+        expect(deletedBranches).toEqual([{ name: NAME, tip: TIP }]);
+    });
+
     it('still proves and deletes the branch when an author-bot lookalike sits beside the one canonical receipt', () => {
         // A lookalike must not be counted, or it would read as a second receipt and keep the branch.
         const lookalike = receiptComment(8552, { body: 'Superseded by #8552' });
@@ -2281,7 +2338,10 @@ describe('superseded branches', () => {
                     ]),
                 recordedMeasurementRevisions: () => [revision],
                 branchHoldsRevision: (candidate) => candidate.name !== 'main',
-                supersession: evidence({ retainedPullHead: (number) => (number === 8050 ? TIP : otherTip) }),
+                supersession: evidence({
+                    comments: () => [receiptComment()],
+                    retainedPullHead: (number) => (number === 8050 ? TIP : otherTip),
+                }),
                 ...overrides,
             });
         }
@@ -2371,7 +2431,7 @@ describe('superseded branches', () => {
                 supersession: evidence({
                     comments: (number) => {
                         asked.push(number);
-                        return number === 8050 ? [receiptComment()] : [];
+                        return number === 8050 ? [receiptComment(8552, {}, TIP)] : [];
                     },
                 }),
             });
@@ -2379,6 +2439,179 @@ describe('superseded branches', () => {
 
             expect(pruneRemoteBranches(args, port, collectingLog().log)).toBe(0);
             expect(asked.filter((number) => number === 8051)).toHaveLength(1);
+        });
+
+        it.each(['comments', 'stateEvents', 'replacement', 'retainedPullHead'] as const)(
+            'keeps both when overlapping runs each fail to read the other superseded holder %s',
+            (failingRead) => {
+                const remote = remoteHolders();
+                const otherName = 'fix/other';
+                const prFor = new Map([
+                    [NAME, 8050],
+                    [otherName, 8051],
+                ]);
+                function runNamed(name: string, beforeDelete: () => void): void {
+                    const otherPr = name === NAME ? 8051 : 8050;
+                    const { port } = holderWorld(remote, {
+                        supersession: evidence({
+                            comments: (number) => {
+                                if (failingRead === 'comments' && number === otherPr) {
+                                    throw new Error('rate limited');
+                                }
+                                return [receiptComment()];
+                            },
+                            stateEvents: (number) => {
+                                if (failingRead === 'stateEvents' && number === otherPr) {
+                                    throw new Error('rate limited');
+                                }
+                                return [stateEvent('closed')];
+                            },
+                            replacement: (number) => {
+                                if (failingRead === 'replacement' && number === otherPr) {
+                                    throw new Error('rate limited');
+                                }
+                                return {
+                                    number,
+                                    state: 'MERGED',
+                                    baseRefName: 'main',
+                                    mergedAt: '2026-08-16T00:00:00Z',
+                                };
+                            },
+                            retainedPullHead: (number) => {
+                                if (failingRead === 'retainedPullHead' && number === otherPr) {
+                                    throw new Error('rate limited');
+                                }
+                                return number === prFor.get(NAME) ? TIP : otherTip;
+                            },
+                        }),
+                        deleteBranch: (deleted) => {
+                            beforeDelete();
+                            remote.splice(
+                                remote.findIndex((candidate) => candidate.name === deleted),
+                                1
+                            );
+                            return 'deleted';
+                        },
+                    });
+                    pruneRemoteBranches(
+                        parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
+                        port,
+                        collectingLog().log
+                    );
+                }
+
+                runNamed(NAME, () => runNamed(otherName, () => undefined));
+                runNamed(otherName, () => undefined);
+
+                expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, otherName]);
+            }
+        );
+
+        it.each(['incomplete', 'throws'] as const)(
+            'keeps both when overlapping runs see %s base-dependent listings for the other superseded holder',
+            (mode) => {
+                const remote = remoteHolders();
+                const otherName = 'fix/other';
+                function runNamed(name: string, beforeDelete: () => void): void {
+                    const other = name === NAME ? otherName : NAME;
+                    const { port } = holderWorld(remote, {
+                        baseDependentsFor: (names) => {
+                            if (mode === 'throws' && names.includes(other)) {
+                                throw new Error('HTTP 502');
+                            }
+                            return new Map(
+                                names.map((candidate) => [
+                                    candidate,
+                                    { pullRequests: [], complete: candidate !== other },
+                                ])
+                            );
+                        },
+                        deleteBranch: (deleted) => {
+                            beforeDelete();
+                            remote.splice(
+                                remote.findIndex((candidate) => candidate.name === deleted),
+                                1
+                            );
+                            return 'deleted';
+                        },
+                    });
+                    pruneRemoteBranches(
+                        parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
+                        port,
+                        collectingLog().log
+                    );
+                }
+
+                runNamed(NAME, () => runNamed(otherName, () => undefined));
+                runNamed(otherName, () => undefined);
+
+                expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, otherName]);
+            }
+        );
+
+        it.each(['incomplete', 'throws'] as const)(
+            'keeps both when overlapping runs see %s base-dependent listings for the other spent holder',
+            (mode) => {
+                const remote = remoteHolders();
+                const otherName = 'fix/other';
+                function runNamed(name: string, beforeDelete: () => void): void {
+                    const other = name === NAME ? otherName : NAME;
+                    const { port } = holderWorld(remote, {
+                        pullRequestsFor: () =>
+                            new Map([
+                                [NAME, [mergedPr(8050, TIP)]],
+                                [otherName, [mergedPr(8051, otherTip)]],
+                            ]),
+                        baseDependentsFor: (names) => {
+                            if (mode === 'throws' && names.includes(other)) {
+                                throw new Error('HTTP 502');
+                            }
+                            return new Map(
+                                names.map((candidate) => [
+                                    candidate,
+                                    { pullRequests: [], complete: candidate !== other },
+                                ])
+                            );
+                        },
+                        deleteBranch: (deleted) => {
+                            beforeDelete();
+                            remote.splice(
+                                remote.findIndex((candidate) => candidate.name === deleted),
+                                1
+                            );
+                            return 'deleted';
+                        },
+                    });
+                    pruneRemoteBranches(
+                        parsePruneRemoteBranchesArgs(['--apply', '--branch', name]),
+                        port,
+                        collectingLog().log
+                    );
+                }
+
+                runNamed(NAME, () => runNamed(otherName, () => undefined));
+                runNamed(otherName, () => undefined);
+
+                expect(remote.map((candidate) => candidate.name)).toEqual(['main', NAME, otherName]);
+            }
+        );
+
+        it('does not let a selected branch with unreadable supersession evidence count as surviving for another selected holder', () => {
+            const { port, deleteCalls } = holderWorld(remoteHolders(), {
+                supersession: evidence({
+                    comments: (number) => {
+                        if (number === 8051) {
+                            throw new Error('rate limited');
+                        }
+                        return [receiptComment()];
+                    },
+                    retainedPullHead: (number) => (number === 8050 ? TIP : otherTip),
+                }),
+            });
+            const args = parsePruneRemoteBranchesArgs(['--apply', '--branch', NAME, '--branch', 'fix/other']);
+
+            expect(pruneRemoteBranches(args, port, collectingLog().log)).toBe(0);
+            expect(deleteCalls).toEqual([]);
         });
 
         it('deletes the named branch when an open pull request is based on the unnamed superseded holder', () => {
@@ -2424,7 +2657,10 @@ describe('superseded branches', () => {
                             return [name, listing];
                         })
                     ),
-                supersession: evidence({ retainedPullHead: (number) => (number === 8050 ? tipA : tipB) }),
+                supersession: evidence({
+                    comments: () => [receiptComment()],
+                    retainedPullHead: (number) => (number === 8050 ? tipA : tipB),
+                }),
             });
         }
 
