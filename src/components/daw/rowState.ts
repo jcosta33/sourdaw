@@ -20,9 +20,9 @@ export const PICK_ONE_ROW_CLASS_NAMES = {
     idle: 'text-choice-idle',
 } as const;
 
-// A multi-select list: a selected row is pressed into the sheet. Its lamp comes from the card, in both states.
+// A multi-select list: a selected row lies flat with the same quiet fill. Its lamp or tick comes from the card.
 export const MULTI_SELECT_ROW_CLASS_NAMES = {
-    selected: 'daw-recess daw-forced-on text-foreground',
+    selected: 'bg-choice-fill daw-forced-on text-foreground',
     idle: 'text-foreground',
 } as const;
 
@@ -33,5 +33,10 @@ export const ROW_SELECTION_CLASS_NAMES = {
 } as const;
 
 export const HOVER_ROW_CLASS_NAME = 'hover:bg-surface-raised/60 hover:text-text-primary';
+// An unchosen choice row on hover: half the chosen fill and a brighter (dark) or darker (light) label.
+export const CHOICE_HOVER_CLASS_NAME = 'hover:bg-choice-fill-hover hover:text-choice';
+
+export const hoverRowClassName = (selection: RowSelection): string =>
+    selection === 'none' ? HOVER_ROW_CLASS_NAME : CHOICE_HOVER_CLASS_NAME;
 export const FOCUS_ROW_CLASS_NAME =
-    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+    'focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-ring';

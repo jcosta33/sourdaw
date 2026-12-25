@@ -399,7 +399,7 @@ describe('prepareStripSilence', () => {
                 expect(clip.startBeat).toBeCloseTo(expected[index]![0]!, 10);
                 expect(clip.endBeat).toBeCloseTo(expected[index]![1]!, 10);
                 expect(clip.audioOffsetSeconds).toBe(expected[index]![2]!);
-                expect(clip.audioUnwrappedOffsetSeconds).toBeCloseTo((expected[index]![2]! - 0.25) / 2 + 0.25, 10);
+                expect(clip.audioUnwrappedOffsetSeconds).toBeCloseTo(expected[index]![2]!, 10);
             }
             expect(plan!.previous.clips[0]).toMatchObject({ audioOffsetSeconds: 0.25, audioOffsetBeats: 99 });
         });

@@ -73,11 +73,11 @@ describe('DevicePresetSlot with a reason its keys cannot step', () => {
     it.each(KEY_NAMES)('draws %s like a disabled key, with its focus ring unfaded', (name) => {
         renderSlot(REASON);
 
-        expect(key(name)).toHaveClass('text-text-tertiary', 'cursor-default', 'forced-colors:text-[GrayText]');
+        expect(key(name)).toHaveClass('text-label-unavailable', 'cursor-default', 'forced-colors:text-[GrayText]');
         expect(key(name)).not.toHaveClass('cursor-pointer');
         expect(key(name)).not.toHaveClass('hover:text-text-primary');
         expect(key(name)).not.toHaveClass('opacity-50');
-        expect(key(name).querySelector('svg')).toHaveClass('opacity-50');
+        expect(key(name).querySelector('svg')).not.toHaveClass('opacity-50');
     });
 
     it.each(KEY_NAMES)('keeps %s and its focus as the reason comes and goes', (name) => {

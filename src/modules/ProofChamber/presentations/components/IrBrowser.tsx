@@ -162,7 +162,7 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
                 className={`relative rounded border-2 border-dashed transition-colors ${
                     isDragging
                         ? 'border-[var(--color-accent-cyan)] bg-[var(--color-accent-cyan)]/10'
-                        : 'border-border hover:border-border-active'
+                        : 'border-border-focus hover:border-text-secondary'
                 }`}
                 style={{ minHeight: waveform ? 64 : 40 }}
                 onDragOver={(event) => {

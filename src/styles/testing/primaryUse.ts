@@ -3,7 +3,8 @@
  * utilities, which are drawn with it.
  */
 
-const utilities = [
+// Every Tailwind utility that takes a colour.
+export const colourUtilities = [
     'accent',
     'bg',
     'border(?:-(?:[trblxyse]|bs|be))?',
@@ -31,7 +32,7 @@ const utilities = [
 // script reads the token by its quoted name; the theme's own CSS declarations are unquoted.
 export const primaryUse = new RegExp(
     [
-        `(?<![\\w-])(?:${utilities})-primary(?:-foreground)?(?![\\w-])`,
+        `(?<![\\w-])(?:${colourUtilities})-primary(?:-foreground)?(?![\\w-])`,
         `(?<![\\w-])daw-brass(?:-hover|-pressed)?(?![\\w-])`,
         `\\(--color-primary(?:-foreground)?(?![\\w-])`,
         `['"\`]--color-primary(?:-foreground)?['"\`]`,

@@ -5,7 +5,7 @@ import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPref
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore, vcaGroupStore, type Track } from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, runtimeGraphTopology, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     configureRuntimeGraphProjectRevisionValidator,
@@ -528,7 +528,6 @@ describe('delete muted empty tracks prompt workflow', () => {
         clearPendingActionConfirmations();
         setArrangementEventBus({ emit: () => Promise.resolve() });
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
-        vcaGroupStore.set({ groups: [] });
         const nonemptyId = 'track-muted-nonempty';
         trackStore.set({
             tracks: [
@@ -565,7 +564,6 @@ describe('delete muted empty tracks prompt workflow', () => {
         clearAiHistory();
         clearPendingActionConfirmations();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-        vcaGroupStore.set({ groups: [] });
         configureAutomergeStoragePort(null);
         await cloudSession.clear();
         removeCrdtDoc('root');
@@ -595,7 +593,6 @@ describe('delete muted empty tracks prompt workflow', () => {
                     expectedClipIds: [],
                     expectedAlternativeClipIds: [],
                     expectedVcaGroupId: null,
-                    expectedVcaMembershipGroupIds: [],
                 },
             },
             {
@@ -607,7 +604,6 @@ describe('delete muted empty tracks prompt workflow', () => {
                     expectedClipIds: [],
                     expectedAlternativeClipIds: [],
                     expectedVcaGroupId: null,
-                    expectedVcaMembershipGroupIds: [],
                 },
             },
         ]);
@@ -811,7 +807,6 @@ describe('delete muted empty tracks prompt workflow', () => {
                     expectedClipIds: [],
                     expectedAlternativeClipIds: [],
                     expectedVcaGroupId: null,
-                    expectedVcaMembershipGroupIds: [],
                 },
             },
             {
@@ -823,7 +818,6 @@ describe('delete muted empty tracks prompt workflow', () => {
                     expectedClipIds: [],
                     expectedAlternativeClipIds: [],
                     expectedVcaGroupId: null,
-                    expectedVcaMembershipGroupIds: [],
                 },
             },
         ]);
@@ -863,13 +857,14 @@ describe('delete muted empty tracks prompt workflow', () => {
         }
         trackStore.set({
             ...state,
-            tracks: state.tracks.map((track) =>
-                track.id === 'track-muted-audio' ? { ...track, vcaGroupId: 'vca-1' } : track
-            ),
+            tracks: [
+                ...state.tracks.map((track) =>
+                    track.id === 'track-muted-audio' ? { ...track, vcaGroupId: 'vca-1' } : track
+                ),
+                { ...createTrack({ id: 'vca-1', name: 'Band', kind: 'vca' }), outputId: '' },
+            ],
         });
-        vcaGroupStore.set({
-            groups: [{ id: 'vca-1', name: 'Band', gain: 1, muted: false, trackIds: ['track-muted-audio'] }],
-        });
+        fixtureStorageOwners.get('root:tracks')?.flushPendingUnscopedWrite();
         const before = structuredClone(trackStore.value?.tracks);
 
         await sendChatMessage(PROMPT);
@@ -955,21 +950,28 @@ describe('delete muted empty tracks prompt workflow', () => {
     it('aborts before deletion when authoritative VCA membership is added after confirmation', async () => {
         await sendChatMessage(PROMPT);
         const confirmation = getConfirmation();
-        vcaGroupStore.set({
-            groups: [{ id: 'vca-1', name: 'Band', gain: 1, muted: false, trackIds: ['track-muted-midi'] }],
+        const state = trackStore.value;
+        if (!state) {
+            throw new Error('Expected track state');
+        }
+        landProjectEdit(() => {
+            trackStore.set({
+                ...state,
+                tracks: [
+                    ...state.tracks.map((track) =>
+                        track.id === 'track-muted-midi' ? { ...track, vcaGroupId: 'vca-1' } : track
+                    ),
+                    createTrack({ id: 'vca-1', name: 'Band', kind: 'vca' }),
+                ],
+            });
         });
-        // Settle the foreign write into the document so confirmation observes the
-        // divergence deterministically instead of racing the rAF-deferred flush.
-        fixtureStorageOwners.get('root:vcaGroups')?.flushPendingUnscopedWrite();
         const beforeConfirm = structuredClone(trackStore.value?.tracks);
-        const vcaBeforeConfirm = structuredClone(vcaGroupStore.value);
 
         await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toMatchObject({
             status: 'invalidated',
         });
 
         expect(trackStore.value?.tracks).toEqual(beforeConfirm);
-        expect(vcaGroupStore.value).toEqual(vcaBeforeConfirm);
         expect(runtimeMocks.removeTrackStrip).not.toHaveBeenCalled();
         expect(undoStore.value?.past).toEqual([]);
     });
@@ -1082,21 +1084,19 @@ describe('delete muted empty tracks prompt workflow', () => {
         }
         trackStore.set({
             ...state,
-            tracks: state.tracks.map((track) =>
-                track.id === 'track-muted-midi' ? { ...track, vcaGroupId: 'vca-1' } : track
-            ),
-        });
-        vcaGroupStore.set({
-            groups: [{ id: 'vca-1', name: 'Band', gain: 1, muted: false, trackIds: ['track-muted-midi'] }],
+            tracks: [
+                ...state.tracks.map((track) =>
+                    track.id === 'track-muted-midi' ? { ...track, vcaGroupId: 'vca-1' } : track
+                ),
+                createTrack({ id: 'vca-1', name: 'Band', kind: 'vca' }),
+            ],
         });
         const beforeRedo = structuredClone(trackStore.value?.tracks);
-        const vcaBeforeRedo = structuredClone(vcaGroupStore.value);
         const historyBeforeRedo = structuredClone(undoStore.value);
 
         await redo();
 
         expect(trackStore.value?.tracks).toEqual(beforeRedo);
-        expect(vcaGroupStore.value).toEqual(vcaBeforeRedo);
         expect(runtimeMocks.removeTrackStrip).not.toHaveBeenCalled();
         expect(undoStore.value).toEqual(historyBeforeRedo);
     });

@@ -21,12 +21,38 @@ describe('mainStylesheetRules', () => {
     it('draws floating surfaces as the panel metal sheet with a black surround, not a lighter sheen', () => {
         const floatingSurface = utilityBody('daw-floating-surface');
 
-        expect(floatingSurface).toContain('linear-gradient(180deg, var(--surface-plate-top), var(--surface-base))');
-        expect(floatingSurface).toContain('border: 1px solid transparent');
         expect(floatingSurface).toContain(
-            'box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu))'
+            'linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base)'
         );
+        // The metal gradient stops at the padding edge. The solid sheet colour, the last layer, is clipped to the
+        // border box, so it lies under the see-through hairline and nothing behind the sheet shows through it.
+        expect(floatingSurface).toContain('background-clip: padding-box, border-box');
+        expect(floatingSurface).not.toMatch(/inset 0 0 0 1px/u);
+        expect(floatingSurface).toContain('border: 1px solid var(--color-edge-sheet)');
+        expect(floatingSurface).toContain('border-top-color: var(--color-edge-sheet)');
+        expect(floatingSurface).toContain('box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu))');
+        expect(floatingSurface).not.toContain('transparent');
+        expect(floatingSurface).not.toContain('shadow-plate-edge');
         expect(floatingSurface).not.toContain('rgba(255, 249, 242');
+    });
+
+    it('draws the select chevron as a solid token-coloured triangle, and gives forced colours back the browser arrow', () => {
+        const chevron = /@utility daw-select-chevron \{([\s\S]*?)\n\}/u.exec(mainStylesheet)?.[1] ?? '';
+
+        // No `!important`: a caller's surface is no longer put on a select, so nothing has to beat the arrow.
+        expect(chevron).toContain('appearance: none');
+        expect(chevron).toContain('linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0)');
+        expect(chevron).toContain('linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);');
+        expect(chevron).toContain('background-size: 4px 4px;');
+        expect(chevron).not.toContain('!important');
+        // The select's own fill is a background-color, which the arrow must leave alone.
+        expect(chevron).not.toMatch(/^\s*background:/mu);
+        expect(chevron).toContain('background-image: none;');
+        // The lane's arrow offset is the one custom property both sizes set.
+        expect(chevron).toContain('var(--select-chevron-inset, 10px)');
+        expect(chevron).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/iu);
+        expect(chevron).toContain('@media (forced-colors: active) {');
+        expect(chevron).toContain('appearance: auto;');
     });
 
     it('uses theme colors and restores native scrollbars in forced colors', () => {
@@ -37,7 +63,7 @@ describe('mainStylesheetRules', () => {
                 conditional: [],
                 declarations: expect.arrayContaining([
                     { property: 'scrollbar-width', value: 'thin' },
-                    { property: 'scrollbar-color', value: 'var(--color-muted-foreground) var(--color-background)' },
+                    { property: 'scrollbar-color', value: 'var(--color-scrollbar-thumb) transparent' },
                 ]),
             })
         );

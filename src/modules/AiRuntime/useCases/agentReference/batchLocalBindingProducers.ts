@@ -65,9 +65,8 @@ export const PLAN_CREATED_OBJECT_COMMANDS: ReadonlySet<string> = new Set([
  * a single accepted proposal can put in front of a musician to review and undo, and by that measure
  * a copy and a split cost exactly what a fresh creation costs.
  *
- * Two creating commands are deliberately outside it. `importStemSet` answers to its own asset
- * budget, which bounds the same work in the unit that actually constrains it. `createVcaGroup`
- * groups tracks that already exist and leaves no new track or clip behind.
+ * `importStemSet` is deliberately outside it: it answers to its own asset
+ * budget, which bounds the same work in the unit that actually constrains it.
  */
 export const PROJECT_OBJECT_CREATING_COMMANDS: ReadonlySet<string> = new Set([
     'createBus',
@@ -93,7 +92,7 @@ export const GENERATED_BATCH_LOCAL_ID_PREFIXES: Readonly<Record<BatchLocalBindin
     createBus: 'bus-ai-',
 };
 
-export type BatchLocalCreatedTrackKind = 'audio' | 'midi' | 'folder' | 'bus';
+export type BatchLocalCreatedTrackKind = 'audio' | 'midi' | 'folder' | 'bus' | 'vca';
 
 export type BatchLocalBindingProducer = {
     /** The parameter, name and range of the lane an `addAutomationLane` producer creates. */
@@ -170,6 +169,14 @@ export const BATCH_LOCAL_TRACK_PRODUCERS_BY_KIND: ReadonlyMap<string, BatchLocal
     [
         'midi',
         { capabilities: [...CREATED_TRACK_CAPABILITIES, 'routable-source'], producerArgument: 'id', trackKind: 'midi' },
+    ],
+    [
+        'vca',
+        {
+            capabilities: ['track', 'removable-track', 'hideable-track', 'disableable-track', 'vca-group'],
+            producerArgument: 'id',
+            trackKind: 'vca',
+        },
     ],
 ]);
 

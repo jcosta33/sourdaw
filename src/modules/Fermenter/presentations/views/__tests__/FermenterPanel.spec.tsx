@@ -146,7 +146,11 @@ function renderPanelWithTabRow(): HTMLElement {
     };
     hosts.tabs.dataset.testid = 'floating-device-panel-tabs';
     document.body.append(hosts.preset, hosts.actions, hosts.tabs);
-    onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+    onTestFinished(() => {
+        for (const host of Object.values(hosts)) {
+            host.remove();
+        }
+    });
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

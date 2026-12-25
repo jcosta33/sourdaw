@@ -37,7 +37,6 @@ function readObjectNames(context: ProjectContext, devices: readonly NamedDevice[
         ...(context.markers ?? []).map((marker) => marker.name),
         ...(context.sections ?? []).map((section) => section.name),
         ...(context.adjustmentLayers ?? []).map((layer) => layer.name),
-        ...(context.vcaGroups ?? []).map((group) => group.name),
         ...getFactoryPresets().map((preset) => preset.name),
     ];
     return [...new Set(names.filter((name) => name.trim() !== ''))];

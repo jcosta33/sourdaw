@@ -11,7 +11,6 @@ import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 import { cn } from '#/utils/Styles/cn';
-import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
 import { usePresetNameDraft } from '../hooks/usePresetNameDraft';
@@ -88,7 +87,7 @@ function PresetNameField({
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={handleKeyDown}
-            className={cn('h-7 w-[214px] shrink-0 px-2 py-0 text-[12.5px] font-[450]', FORCED_EDGE_CLASS_NAME)}
+            className="h-7 w-[214px] shrink-0 px-2 py-0 text-[12.5px] font-[450]"
             autoFocus
         />
     );

@@ -1,9 +1,8 @@
-import { deriveVcaMultiplier, type getVcaGroupsState, type Track } from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, type Track } from '#/modules/Arrangement/stores';
 
 export type ResolveContributorVcaMultiplierInput = {
     track: Track;
     isTarget: boolean;
-    groups: ReturnType<typeof getVcaGroupsState>;
     tracks?: readonly Track[];
     /**
      * Whether the target itself should also receive its group master. See
@@ -36,7 +35,6 @@ export type ResolveContributorVcaMultiplierInput = {
 export function resolveContributorVcaMultiplier({
     track,
     isTarget,
-    groups,
     tracks,
     includeTargetVca = false,
 }: ResolveContributorVcaMultiplierInput): number {
@@ -44,5 +42,5 @@ export function resolveContributorVcaMultiplier({
         return 1;
     }
 
-    return deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups, tracks });
+    return deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, tracks });
 }

@@ -78,7 +78,7 @@ const ChannelValueMenu = ({
 type ChannelValueMenusProps = {
     trackName: string;
     gain: ChannelValueMenuController;
-    pan: ChannelValueMenuController;
+    pan?: ChannelValueMenuController;
 };
 
 export const ChannelValueMenus = ({ trackName, gain, pan }: ChannelValueMenusProps): ReactElement => (
@@ -96,7 +96,7 @@ export const ChannelValueMenus = ({ trackName, gain, pan }: ChannelValueMenusPro
                 onBlurCapture={gain.onMenuBlurCapture}
             />
         ) : null}
-        {pan.menu ? (
+        {pan?.menu ? (
             <ChannelValueMenu
                 label={`${trackName} pan actions`}
                 menu={pan.menu}
