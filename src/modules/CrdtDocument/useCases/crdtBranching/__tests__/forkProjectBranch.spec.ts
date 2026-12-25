@@ -57,7 +57,11 @@ vi.mock('../../../stores/branchStore', () => ({
     },
 }));
 vi.mock('../../../repositories/branchStateAuthority', () => ({
-    branchStateAuthority: { captureRevision: mocks.captureRevision, commit: mocks.commit },
+    branchStateAuthority: {
+        captureRevision: mocks.captureRevision,
+        readDurableState: () => mocks.storeValue,
+        commit: mocks.commit,
+    },
 }));
 vi.mock('../../compactProject', () => ({ compactProject: mocks.compactProject }));
 vi.mock('../../loadCrdtProject', () => ({ loadCrdtProject: mocks.loadCrdtProject }));
