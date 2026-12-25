@@ -3,8 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
 
-import { ChordTrackLane } from '../ChordTrackLane';
 import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
+import { ChordTrackLane } from '../ChordTrackLane';
 
 let mockChordState: { enabled: boolean; events: Array<Record<string, unknown>> } = { enabled: false, events: [] };
 
