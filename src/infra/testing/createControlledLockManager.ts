@@ -116,10 +116,13 @@ export function createControlledLockManager(): ControlledLockManager {
             if (!callback) {
                 return Promise.reject(new TypeError('Lock callback is required'));
             }
-            const mode: LockMode = options.mode ?? 'exclusive';
-            if (mode !== 'exclusive' && mode !== 'shared') {
-                return Promise.reject(new Error(`Controlled lock manager does not support lock mode: ${String(mode)}`));
+            const rawMode: unknown = options.mode ?? 'exclusive';
+            if (rawMode !== 'exclusive' && rawMode !== 'shared') {
+                return Promise.reject(
+                    new Error(`Controlled lock manager does not support lock mode: ${String(rawMode)}`)
+                );
             }
+            const mode: LockMode = rawMode;
             requestedNames.push(name);
             notifyRequested(name);
             if (options.ifAvailable === true && !isGrantableNow(name, mode)) {
@@ -141,7 +144,7 @@ export function createControlledLockManager(): ControlledLockManager {
                         try {
                             return Promise.resolve(callback(lock)).then(resolve, reject);
                         } catch (error) {
-                            reject(error);
+                            reject(error instanceof Error ? error : new Error(String(error)));
                             return Promise.resolve(undefined);
                         }
                     },

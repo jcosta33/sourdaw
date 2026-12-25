@@ -2470,6 +2470,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         let saveFinished = false;
         const tabBSave = tabB.persistCrdtProject().then(() => {
             saveFinished = true;
+            return undefined;
         });
         await requested;
         await nextTask();

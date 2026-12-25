@@ -298,7 +298,7 @@ async function runWithQueueLock<TResult>(
 function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): Promise<CrdtPersistenceBarrierResult> {
     const generation = persistenceState.persistenceGeneration;
     const attempt = createPersistenceAttempt();
-    const enqueue = (): Promise<CrdtPersistenceBarrierResult> => {
+    function enqueue(): Promise<CrdtPersistenceBarrierResult> {
         const run = persistenceState.operationTail
             .then(async () => {
                 if (generation !== persistenceState.persistenceGeneration) {
@@ -355,7 +355,7 @@ function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): 
             () => undefined
         );
         return run;
-    };
+    }
 
     if (!isBranchStateLockAvailable()) {
         return enqueue();
@@ -381,7 +381,7 @@ function runCrdtPersistenceOperation(
     }
     const generation = persistenceState.persistenceGeneration;
     const attempt = createPersistenceAttempt();
-    const enqueue = (): Promise<void> => {
+    function enqueue(): Promise<void> {
         const run = persistenceState.operationTail.then(async () => {
             if (generation !== persistenceState.persistenceGeneration) {
                 await noOpPersistenceOperation();
@@ -404,7 +404,7 @@ function runCrdtPersistenceOperation(
             () => undefined
         );
         return run;
-    };
+    }
 
     if (!isBranchStateLockAvailable()) {
         return enqueue();

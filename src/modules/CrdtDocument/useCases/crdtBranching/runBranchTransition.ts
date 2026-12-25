@@ -201,6 +201,15 @@ async function recoverFailedTransition({
     projectCrdtToStores();
 }
 
+function capturePreTransitionRoot(snapshots: DocumentSnapshot[]): Doc<unknown> | null {
+    const rootSnapshot = snapshots.find((snapshot) => snapshot.id === DOC_PREFIX_ROOT);
+    if (rootSnapshot) {
+        return rootSnapshot.doc ? cloneDoc(rootSnapshot.doc) : null;
+    }
+    const rootDoc = automergeRepository.getDoc(DOC_PREFIX_ROOT);
+    return rootDoc ? cloneDoc(rootDoc) : null;
+}
+
 export async function runBranchTransition<TResult>({
     affectedDocIds,
     apply,
@@ -230,15 +239,7 @@ export async function runBranchTransition<TResult>({
     const capturedReplacement = currentPersistenceReplacement();
     const displacedDurableState = branchStateAuthority.readDurableState() ?? previousState;
     const snapshots = [...new Set(affectedDocIds)].map(createDocumentSnapshot);
-    const rootSnapshot = snapshots.find((snapshot) => snapshot.id === DOC_PREFIX_ROOT);
-    const capturedPreTransitionRoot = rootSnapshot
-        ? rootSnapshot.doc
-            ? cloneDoc(rootSnapshot.doc)
-            : null
-        : (() => {
-              const rootDoc = automergeRepository.getDoc(DOC_PREFIX_ROOT);
-              return rootDoc ? cloneDoc(rootDoc) : null;
-          })();
+    const capturedPreTransitionRoot = capturePreTransitionRoot(snapshots);
     branchTransitionInProgress = true;
 
     let persistence: Promise<void> | null = null;

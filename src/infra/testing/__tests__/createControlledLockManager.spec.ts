@@ -71,11 +71,11 @@ describe('createControlledLockManager shared and exclusive modes', () => {
         const events: string[] = [];
 
         const first = manager.locks.request('branch', { mode: 'shared' }, async (lock) => {
-            events.push(`first:${lock?.mode}`);
+            events.push(`first:${lock?.mode ?? 'none'}`);
             await releaseFirst.promise;
         });
         const second = manager.locks.request('branch', { mode: 'shared' }, async (lock) => {
-            events.push(`second:${lock?.mode}`);
+            events.push(`second:${lock?.mode ?? 'none'}`);
             await releaseSecond.promise;
         });
 
