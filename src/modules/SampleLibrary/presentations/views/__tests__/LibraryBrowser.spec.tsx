@@ -329,6 +329,21 @@ describe('LibraryBrowser', () => {
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
     });
 
+    it('names the sync checkbox as the control of its label', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        const sync = screen.getByRole('checkbox', { name: 'Sync to project tempo' });
+        expect(sync.id).not.toBe('');
+        expect(screen.getByText('Sync to project tempo')).toHaveAttribute('for', sync.id);
+    });
+
     it('keeps explicit drafts for the same record and discards them after replacement', () => {
         const state = createLibraryState({
             provider: 'browser',

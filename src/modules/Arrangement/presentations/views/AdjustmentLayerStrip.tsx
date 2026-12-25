@@ -660,7 +660,7 @@ const AdjustmentLayerRow = ({
             aria-label={`${layer.name} adjustment layer`}
             aria-keyshortcuts="Enter ContextMenu Shift+F10"
             className={cn(
-                'absolute left-0 right-0 border-b border-border/20 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus/70',
+                'absolute left-0 right-0 border-b border-border/20 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus',
                 layer.enabled ? '' : 'opacity-40'
             )}
             style={{ top: yOffset, height: ROW_HEIGHT }}
