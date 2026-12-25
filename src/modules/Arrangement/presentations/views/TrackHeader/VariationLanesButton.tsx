@@ -5,6 +5,8 @@ import { Layers } from 'lucide-react';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
+import { focusTrackRow } from './openTrackMenu';
+
 type VariationLanesButtonProps = {
     trackName: string;
     onHide: () => void;
@@ -23,6 +25,8 @@ export const VariationLanesButton = ({ trackName, onHide }: VariationLanesButton
                 className="size-5"
                 onClick={(event) => {
                     event.stopPropagation();
+                    // Hiding the lanes removes this key.
+                    focusTrackRow(event.currentTarget);
                     onHide();
                 }}
             >

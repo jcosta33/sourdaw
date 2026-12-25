@@ -200,8 +200,11 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
         event.preventDefault();
 
         // A menu key or Shift+F10 names no pointer. A press inside the open menu leaves focus in it.
+        // The menu can hide the lanes and with them the variation key, so a menu opened on that key
+        // takes the keyboard from the row, however it was opened.
         const byPointer = 'pointerType' in event.nativeEvent && Boolean(event.nativeEvent.pointerType);
-        if (byPointer && menuRef.current === null) {
+        const onVariationKey = event.target instanceof Element && event.target.closest('[data-variation]') !== null;
+        if (menuRef.current === null && (byPointer || onVariationKey)) {
             focusTrackRow(event.currentTarget);
         }
 

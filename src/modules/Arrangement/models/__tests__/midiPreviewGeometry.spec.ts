@@ -356,6 +356,7 @@ describe('closed-clip note preview', () => {
 
         // Twenty-two of the 4096 passes are walked for the sixteen beats in view, eight hits each.
         expect(walkedHits).toBeLessThanOrEqual(22 * 8);
+        expect(shapes.filter((shape) => shape.x >= 2000 * 25 && shape.x < 2016 * 25).length).toBeGreaterThan(0);
         expect(shapes.length).toBeLessThanOrEqual(22 * 8);
         expect(shapes.every((shape) => shape.y + shape.height === AREA_FOOT)).toBe(true);
 
