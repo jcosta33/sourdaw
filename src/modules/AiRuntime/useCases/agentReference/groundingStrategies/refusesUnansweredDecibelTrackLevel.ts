@@ -38,8 +38,8 @@ const LEVEL_CONTROL_WORD_SET: ReadonlySet<string> = new Set(LEVEL_CONTROL_WORDS)
 const METRIC_NAME_WORDS = splitPhraseWords(Object.values(OBJECTIVE_METRIC_LABELS)).filter(
     (word) => !LEVEL_CONTROL_WORD_SET.has(word)
 );
-const NON_LEVEL_CONTROL_WORDS = [...CONTROL_WORDS].filter((word) => !LEVEL_CONTROL_WORD_SET.has(word));
-const NON_TRACK_KIND_NOUNS = [...KIND_NOUNS].filter((word) => !TRACK_KIND_NOUNS.has(word));
+const NON_LEVEL_CONTROL_WORDS = Array.from(CONTROL_WORDS).filter((word) => !LEVEL_CONTROL_WORD_SET.has(word));
+const NON_TRACK_KIND_NOUNS = Array.from(KIND_NOUNS).filter((word) => !TRACK_KIND_NOUNS.has(word));
 const NON_FADER_WORDS: ReadonlySet<string> = new Set([
     ...DEVICE_CONTROL_WORDS,
     ...NON_LEVEL_CONTROL_WORDS,
