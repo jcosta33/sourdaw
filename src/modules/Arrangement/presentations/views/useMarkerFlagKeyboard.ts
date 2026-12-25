@@ -18,6 +18,7 @@ import {
 import { RULER_CLOTH_WIDTH, RULER_POLE_WIDTH, type RulerFlag, sortMarkersByBeat } from './rulerFlagLayout';
 import { useBeatMoves } from './useBeatMoves';
 import { useItemFocus } from './useItemFocus';
+import { useItemFocusRecovery } from './useItemFocusRecovery';
 import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 
 /** Room left beside a flag scrolled into view. */
@@ -79,6 +80,18 @@ export const useMarkerFlagKeyboard = ({
         requestFocus(marker.id);
     };
 
+    // After useItemFocus, so that a requested focus lands before a lost one is looked for.
+    const { ownFocus, releaseFocus } = useItemFocusRecovery({
+        orderedIds: sortMarkersByBeat(markers).map((marker) => marker.id),
+        focusItem: (markerId) => {
+            const marker = markers.find((candidate) => candidate.id === markerId);
+            if (marker) {
+                focusFlag(marker);
+            }
+        },
+        focusAfterLast: () => focusWithoutTabStop(surfaceRef.current),
+    });
+
     const moveByBeat = async (marker: Marker, step: -1 | 1): Promise<void> => {
         const beat = await moveToNextBeat(marker.id, step);
         if (beat === null) {
@@ -121,6 +134,7 @@ export const useMarkerFlagKeyboard = ({
     };
 
     const handleFocus = (flag: RulerFlag, marker: Marker): void => {
+        ownFocus(marker.id);
         model.setActiveId(flag.id);
         const isOutOfView = flag.poleX + FLAG_REACH_PX < 0 || flag.poleX > viewWidth;
         if (isOutOfView) {
@@ -133,10 +147,21 @@ export const useMarkerFlagKeyboard = ({
             renameMarkerFlag(marker.id, name);
         }
         model.endRename();
+        releaseFocus();
         if (returnFocus && model.isNamedFromKeyboard) {
             focusFlag(marker);
         }
     };
 
-    return { announcement, registerButton, handleKeyDown, handleFocus, finishRename, deleteMarker };
+    return {
+        announcement,
+        registerButton,
+        handleKeyDown,
+        handleFocus,
+        finishRename,
+        deleteMarker,
+        /** The flag's menu and name field keep it as the one holding the focus. */
+        holdFocus: ownFocus,
+        releaseFocus,
+    };
 };

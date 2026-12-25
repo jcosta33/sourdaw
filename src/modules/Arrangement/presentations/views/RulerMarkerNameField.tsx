@@ -5,6 +5,7 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 type RulerMarkerNameFieldProps = {
     name: string;
     left: number;
+    onFocus: () => void;
     /** `name` is null when the edit is cancelled; `returnFocus` when a key ended it. */
     onDone: (name: string | null, returnFocus: boolean) => void;
 };
@@ -14,7 +15,7 @@ const keepFromRuler = (event: SyntheticEvent): void => {
     event.stopPropagation();
 };
 
-export const RulerMarkerNameField = ({ name, left, onDone }: RulerMarkerNameFieldProps): ReactElement => {
+export const RulerMarkerNameField = ({ name, left, onFocus, onDone }: RulerMarkerNameFieldProps): ReactElement => {
     /** Null until typed in, so that an untouched field follows the name and writes nothing. */
     const [draft, setDraft] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -44,6 +45,7 @@ export const RulerMarkerNameField = ({ name, left, onDone }: RulerMarkerNameFiel
             dir="auto"
             value={draft ?? name}
             onChange={(event) => setDraft(event.target.value)}
+            onFocus={onFocus}
             onBlur={() => finish(draft, false)}
             onPointerDown={keepFromRuler}
             onMouseDown={keepFromRuler}

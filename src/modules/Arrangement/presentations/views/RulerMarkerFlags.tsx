@@ -92,19 +92,32 @@ export const RulerMarkerFlags = ({
             ) : null}
             <StatusAnnouncement announcement={keyboard.announcement} />
             {menu ? (
-                <RulerMarkerMenu
-                    menu={menu}
-                    markerColor={
-                        menu.kind === 'marker'
-                            ? markers.find((marker) => marker.id === menu.markerId)?.color
-                            : undefined
-                    }
-                    onClose={() => model.setMenu(null)}
-                    onAdd={addMarkerAt}
-                    onRename={model.startRename}
-                    onColor={setMarkerFlagColor}
-                    onDelete={(markerId, fromKeyboard) => void keyboard.deleteMarker(markerId, fromKeyboard)}
-                />
+                // The menu is portalled out, but its focus still bubbles here: a marker's menu holds its flag's.
+                <div
+                    className="contents"
+                    onFocus={() => {
+                        if (menu.kind === 'marker') {
+                            keyboard.holdFocus(menu.markerId);
+                        }
+                    }}
+                >
+                    <RulerMarkerMenu
+                        menu={menu}
+                        markerColor={
+                            menu.kind === 'marker'
+                                ? markers.find((marker) => marker.id === menu.markerId)?.color
+                                : undefined
+                        }
+                        onClose={() => {
+                            keyboard.releaseFocus();
+                            model.setMenu(null);
+                        }}
+                        onAdd={addMarkerAt}
+                        onRename={model.startRename}
+                        onColor={setMarkerFlagColor}
+                        onDelete={(markerId, fromKeyboard) => void keyboard.deleteMarker(markerId, fromKeyboard)}
+                    />
+                </div>
             ) : null}
         </>
     );

@@ -1,12 +1,14 @@
 import { type FocusEvent, type KeyboardEvent, type RefObject, useState } from 'react';
 
+import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
+
 import { type ArrangementSection } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';
 
 import { getFocusTarget, handleHeaderItemKey } from './headerItemKeys';
 import { useItemFocus } from './useItemFocus';
+import { useItemFocusRecovery } from './useItemFocusRecovery';
 import { useSectionCommands } from './useSectionCommands';
-import { useSectionFocusRecovery } from './useSectionFocusRecovery';
 
 /** Room left beside a section scrolled into view. */
 const REVEAL_MARGIN_PX = 24;
@@ -73,11 +75,21 @@ export const useSectionKeyboard = ({
     };
 
     // After useItemFocus, so that a requested focus lands before a lost one is looked for.
-    const { ownFocus, releaseFocus, setUnrecovered } = useSectionFocusRecovery({
-        ordered,
-        barElement,
-        focusAfterCollapse,
-        focusSection,
+    const { ownFocus, releaseFocus, setUnrecovered } = useItemFocusRecovery({
+        orderedIds: ordered.map((section) => section.id),
+        focusItem: (sectionId) => {
+            const section = ordered.find((candidate) => candidate.id === sectionId);
+            if (section) {
+                focusSection(section);
+            }
+        },
+        focusAfterLast: () => {
+            if (focusAfterCollapse) {
+                focusAfterCollapse();
+                return;
+            }
+            focusWithoutTabStop(barElement);
+        },
     });
     const { announcement, moveByBeat, deleteSection } = useSectionCommands({ sections, focusSection, setUnrecovered });
 

@@ -406,10 +406,12 @@ describe('marker flags against the real shortcut listener and action path', () =
             expect(screen.getByRole('textbox', { name: 'Marker name' })).toHaveFocus();
 
             await undoAdd();
+            // Hit was the last flag, so the focus its name field held goes to the one before it.
+            expect(flag('Verse')).toHaveFocus();
             await redoAdd();
 
             expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-            expect(document.body).toHaveFocus();
+            expect(flag('Verse')).toHaveFocus();
         });
 
         it('does not reopen its menu on redo', async () => {
@@ -423,6 +425,129 @@ describe('marker flags against the real shortcut listener and action path', () =
             await redoAdd();
 
             expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+    });
+
+    describe('a marker removed from outside while its flag holds the focus', () => {
+        /** As undo, a collaborator or the assistant removes it: no key or press on the ruler asks. */
+        const removeFromOutside = async (markerId: string): Promise<void> => {
+            await act(async () => {
+                await executeAppAction({ type: 'removeMarker', payload: { markerId } });
+            });
+        };
+        const addMiddle = async (): Promise<void> => {
+            await act(async () => {
+                await executeAppAction({ type: 'addMarker', payload: { beat: 12, name: 'Hit' } });
+            });
+        };
+        const markerId = (name: string): string =>
+            markerStore.value!.markers.find((marker) => marker.name === name)!.id;
+        const ruler = () => screen.getByLabelText('Beat ruler');
+
+        it('puts the focus on the ruler when undo takes the only marker', async () => {
+            markerStore.set({ markers: [], sections: [] });
+            render(<Host />);
+            await addMiddle();
+            focusFlag('Hit');
+
+            await act(async () => {
+                await undo();
+            });
+
+            expect(screen.queryByRole('button', { name: /^Hit, bar/ })).not.toBeInTheDocument();
+            expect(ruler()).toHaveFocus();
+        });
+
+        it.each([
+            ['first', 'Intro', 'Hit'],
+            ['middle', 'Hit', 'Verse'],
+            ['last', 'Verse', 'Hit'],
+        ])('moves on from the %s of three flags, and Delete then takes no clip', async (_place, gone, next) => {
+            render(<Host />);
+            await addMiddle();
+            focusFlag(gone);
+
+            await removeFromOutside(markerId(gone));
+
+            expect(flag(next)).toHaveFocus();
+            await press(document.activeElement!, { key: 'Delete', code: 'Delete' });
+            await expect.poll(() => markers()?.length).toBe(1);
+            expect(clipIds()).toEqual(['clip-1']);
+        });
+
+        it.each([
+            ['its menu a key opened', () => press(focusFlag('Intro'), { key: 'F10', code: 'F10', shiftKey: true })],
+            [
+                'its menu the pointer opened',
+                async () => {
+                    await act(async () => {
+                        fireEvent.contextMenu(flag('Intro'), { clientX: 40, clientY: 10 });
+                    });
+                },
+            ],
+            ['its name field', () => press(focusFlag('Intro'), { key: 'Enter', code: 'Enter' })],
+        ])('moves on to the next flag when the marker goes from under %s', async (_name, open) => {
+            render(<Host />);
+            await open();
+            expect(document.body).not.toHaveFocus();
+
+            await removeFromOutside('mk-1');
+
+            expect(flag('Verse')).toHaveFocus();
+        });
+
+        it('moves no focus when a flag that does not hold it is removed', async () => {
+            render(<Host />);
+
+            await removeFromOutside('mk-1');
+
+            expect(document.body).toHaveFocus();
+        });
+
+        it.each([
+            ['another control', () => act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus())],
+            ['the page', () => act(() => (document.activeElement as HTMLElement).blur())],
+        ])('leaves the focus on %s once it has gone there', async (_name, leave) => {
+            render(
+                <>
+                    <Host />
+                    <button type="button">Elsewhere</button>
+                </>
+            );
+            focusFlag('Intro');
+            leave();
+            const left = document.activeElement;
+
+            await removeFromOutside('mk-1');
+
+            expect(document.activeElement).toBe(left);
+        });
+
+        it('forgets the flag once the menu the pointer opened on it has closed', async () => {
+            render(<Host />);
+            await act(async () => {
+                fireEvent.contextMenu(flag('Intro'), { clientX: 40, clientY: 10 });
+            });
+            await press(document.activeElement!, { key: 'Escape', code: 'Escape' });
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+            await removeFromOutside('mk-1');
+
+            expect(document.body).toHaveFocus();
+        });
+
+        it('moves the focus nowhere when the pointer deletes the marker', async () => {
+            render(<Host />);
+            await act(async () => {
+                fireEvent.contextMenu(flag('Intro'), { clientX: 40, clientY: 10 });
+            });
+
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: 'Delete Marker' }));
+            });
+
+            await expect.poll(() => markers()).toEqual([['Verse', 23]]);
+            expect(document.body).toHaveFocus();
         });
     });
 
