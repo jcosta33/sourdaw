@@ -1800,6 +1800,18 @@ describe('buildTimelineRenderModel — solo dimming', () => {
         expect(drawnMuted()).toEqual({ quiet: true, other: true });
     });
 
+    it('dims the tracks outside a soloed VCA group and leaves its member as it was', () => {
+        seedStores({
+            tracks: [
+                { ...createTrack({ id: 'vca', name: 'VCA', kind: 'vca' }), soloed: true },
+                audioTrack('member', { vcaGroupId: 'vca' }),
+                audioTrack('other'),
+            ],
+        });
+
+        expect(drawnMuted()).toMatchObject({ member: false, other: true });
+    });
+
     it('does not dim a soloed track for the mute of its VCA group', () => {
         seedStores({
             tracks: [
