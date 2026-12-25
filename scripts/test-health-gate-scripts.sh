@@ -180,7 +180,7 @@ chmod +x "$fake_bin/gh"
 
 WORKFLOW_PATH="$repo_root/.github/workflows/health-gates.yml" VALIDATION_WORKFLOW_PATH="$repo_root/.github/workflows/validation.yml" NIGHTLY_PATH="$repo_root/.github/workflows/nightly.yml" REPO_ROOT="$repo_root" TEST_TEMP_ROOT="$temp_root" FAKE_BIN="$fake_bin" node --input-type=module <<'NODE'
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { parse } from 'yaml';
 
 // Three files rather than one, and the split is the security boundary rather
@@ -237,9 +237,8 @@ const guestKernelCache = parse(
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
 assertLedgerMeasurementWorkflow(ledgerMeasurement);
-assertSetupPnpmActionCacheFree(
-    parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'))
-);
+const setupPnpmAction = parse(readFileSync(`${process.env.REPO_ROOT}/.github/actions/setup-pnpm/action.yml`, 'utf8'));
+assertSetupPnpmActionCacheFree(setupPnpmAction);
 assertLedgerMeasurementOutsideGate({
     'health-gates.yml': workflow,
     'validation.yml': validationWorkflow,
@@ -1257,6 +1256,63 @@ for (const [file, parsed] of [
                 `${file} job ${id} step ${step?.name ?? '<unnamed>'} must not continue on error, which would report the step green whatever it ran`
             );
         }
+    }
+}
+const compositeActionsDir = `${process.env.REPO_ROOT}/.github/actions`;
+const compositeActions = new Map();
+const visitCompositeActions = (dir, prefix) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const fullPath = `${dir}/${entry.name}`;
+        const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+            if (entry.name === 'node_modules') {
+                continue;
+            }
+            visitCompositeActions(fullPath, relPath);
+            continue;
+        }
+        if (!entry.isFile() || (entry.name !== 'action.yml' && entry.name !== 'action.yaml')) {
+            continue;
+        }
+        const parsedAction = relPath === 'setup-pnpm/action.yml' ? setupPnpmAction : parse(readFileSync(fullPath, 'utf8'));
+        compositeActions.set(relPath, parsedAction);
+    }
+};
+visitCompositeActions(compositeActionsDir, '');
+const loadedSetupPnpmAction = compositeActions.get('setup-pnpm/action.yml');
+expect(
+    loadedSetupPnpmAction?.runs?.using === 'composite' &&
+        Array.isArray(loadedSetupPnpmAction?.runs?.steps) &&
+        loadedSetupPnpmAction.runs.steps.length > 0,
+    '.github/actions/setup-pnpm/action.yml must define a composite action with non-empty steps'
+);
+for (const [key, action] of compositeActions) {
+    const actionLabel = `.github/actions/${key}`;
+    if (action === null || typeof action !== 'object' || Array.isArray(action)) {
+        expect(false, `${actionLabel} must be a mapping`);
+        continue;
+    }
+    if (action.runs === null || typeof action.runs !== 'object' || Array.isArray(action.runs)) {
+        expect(false, `${actionLabel} runs must be a mapping`);
+        continue;
+    }
+    if (key !== 'setup-pnpm/action.yml' && action?.runs?.using !== 'composite' && action?.runs?.steps === undefined) {
+        continue;
+    }
+    if (!Array.isArray(action?.runs?.steps)) {
+        expect(false, `${actionLabel} must define a steps array`);
+        continue;
+    }
+    for (const [index, step] of action.runs.steps.entries()) {
+        if (step === null || typeof step !== 'object' || Array.isArray(step)) {
+            expect(false, `${actionLabel} step ${index} must be a mapping`);
+            continue;
+        }
+        const stepLabel = step.name ?? step.id ?? step.uses ?? '<unnamed>';
+        expect(
+            step['continue-on-error'] === undefined,
+            `${actionLabel} step ${index} (${stepLabel}) must not continue on error, which would report the step green whatever it ran`
+        );
     }
 }
 // The whole-file snapshot closes the class the named pins kept missing one
