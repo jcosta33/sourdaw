@@ -5288,3 +5288,38 @@ describe('reading one lone unmeasured move under a negation and under a keep', (
         ],
     ])('records the catalog quality prevented by the keep "%s"', readsAs);
 });
+
+describe('reading held-state closers', () => {
+    it.each<ReadingRow>([
+        [
+            'keep the vocal level locked while you brighten the mix',
+            [measured('loudness-held-v1', 'keep the vocal level locked', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level frozen',
+            [measured('loudness-held-v1', 'keep the vocal level frozen', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level fixed',
+            [measured('loudness-held-v1', 'keep the vocal level fixed', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level safe',
+            [measured('loudness-held-v1', 'keep the vocal level safe', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal level as it was',
+            [measured('loudness-held-v1', 'keep the vocal level as it was', onTracks('vocal'))],
+            [],
+        ],
+        [
+            'keep the vocal and drums level as they were',
+            [measured('loudness-held-v1', 'keep the vocal and drums level as they were', onTracks('vocal', 'drums'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
