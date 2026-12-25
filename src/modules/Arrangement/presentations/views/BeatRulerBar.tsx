@@ -1,6 +1,5 @@
-import { useRef, useEffect, useEffectEvent, type MouseEvent, type PointerEvent } from 'react';
+import { useRef, useEffect, type MouseEvent, type PointerEvent } from 'react';
 
-import { useFontRevision } from '#/components/useFontRevision';
 import { useStore } from '#/infra/store/useStore';
 import { transportStore, timeSignatureMapStore } from '#/modules/Transport/stores';
 import {
@@ -127,7 +126,6 @@ export const BeatRulerBar = ({
      */
     const canvasCacheRef = useRef<{ cssWidth: number; cssHeight: number; dpr: number } | null>(null);
     const themeRevision = useThemeRevision();
-    const fontRevision = useFontRevision();
     /** The token colours of one theme, so a scrolling ruler does not rebuild them every frame. */
     const inkCacheRef = useRef<{ themeRevision: number; ink: RulerInk } | null>(null);
 
@@ -232,17 +230,6 @@ export const BeatRulerBar = ({
             drawRuler(el);
         }
     };
-
-    const repaint = useEffectEvent(() => {
-        if (canvasRef.current) {
-            drawRuler(canvasRef.current);
-        }
-    });
-
-    // Neither a theme change nor a late font renders anything new, so either one repaints here.
-    useEffect(() => {
-        repaint();
-    }, [themeRevision, fontRevision]);
 
     // Redraw on discrete state change
     if (canvasRef.current) {

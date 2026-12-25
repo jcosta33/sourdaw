@@ -675,7 +675,7 @@ describe('BeatRulerBar', () => {
         }
     );
 
-    // A mount paints from the canvas ref and from the effect. Only fonts still loading call for more.
+    // A mount paints once, from the canvas ref. Only fonts still loading call for more.
     it.each([
         { status: 'loaded', repaints: false },
         { status: 'loading', repaints: true },
@@ -697,7 +697,7 @@ describe('BeatRulerBar', () => {
                 await fonts.ready;
             });
 
-            expect(paintedOnMount).toBe(2);
+            expect(paintedOnMount).toBe(1);
             expect(painted > paintedOnMount).toBe(repaints);
         } finally {
             fillSpy.mockRestore();
