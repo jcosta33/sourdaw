@@ -12,10 +12,19 @@ import {
     useState,
 } from 'react';
 
-import { resolveToken } from '#/utils/UI/resolveToken';
+import { useFontRevision } from '#/components/useFontRevision';
+import { useThemeRevision } from '#/components/useThemeRevision';
+
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
+import { SCREEN_INSET_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
+import { ScreenFrame } from './ScreenFrame';
 
 /** Keyboard azimuth step in degrees — the slider's aria contract is operable via arrows. */
 const AZIMUTH_KEYBOARD_STEP_DEGREES = 15;
+
+/** Inset of the edge labels from the outer ring, in pixels. */
+const LABEL_INSET = 2;
 
 type SpatialPannerProps = {
     size?: number;
@@ -32,16 +41,29 @@ export const SpatialPanner = ({
     azimuth: initialAzimuth = 0,
     distance: initialDistance = 0.5,
     onChange,
-    color = resolveToken('--color-palette-steel', '#5090c0'),
+    color,
 }: SpatialPannerProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [azimuth, setAzimuth] = useState(initialAzimuth);
     const [distance, setDistance] = useState(initialDistance);
     const dragging = useRef(false);
+    // Repaints the draw effect on a theme switch. The source stays in its state, so it does not move.
+    const themeRevision = useThemeRevision();
+    // Repaints the draw effect when a web font loads, so labels drawn in a fallback are redrawn.
+    const fontRevision = useFontRevision();
 
     const cx = size / 2;
     const cy = size / 2;
     const maxRadius = size * 0.42;
+
+    // Sized on size changes only: the draw effect below reruns on every source move.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (canvas && ctx) {
+            sizeScreenCanvas(canvas, ctx, size, size);
+        }
+    }, [size]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -53,87 +75,88 @@ export const SpatialPanner = ({
             return;
         }
 
-        ctx.clearRect(0, 0, size, size);
+        const labelFont = screenLabelFont();
 
-        // Background — radial gradient for depth
-        const bgRadial = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxRadius + 4);
-        bgRadial.addColorStop(0, '#10101a');
-        bgRadial.addColorStop(1, '#060608');
-        ctx.fillStyle = bgRadial;
-        ctx.beginPath();
-        ctx.arc(cx, cy, maxRadius + 4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = screenColor.bed();
+        ctx.fillRect(0, 0, size, size);
 
-        // Distance rings — subtle dotted
-        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-        ctx.lineWidth = 0.5;
-        ctx.setLineDash([1, 3]);
-        for (const r of [0.25, 0.5, 0.75, 1.0]) {
+        // Distance rings and crosshair; the outer ring is the panner's edge and reads stronger.
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = screenColor.grid();
+        for (const r of [0.25, 0.5, 0.75]) {
             ctx.beginPath();
             ctx.arc(cx, cy, maxRadius * r, 0, Math.PI * 2);
             ctx.stroke();
         }
-
-        // Crosshair
         ctx.beginPath();
         ctx.moveTo(cx - maxRadius, cy);
         ctx.lineTo(cx + maxRadius, cy);
         ctx.moveTo(cx, cy - maxRadius);
         ctx.lineTo(cx, cy + maxRadius);
         ctx.stroke();
-        ctx.setLineDash([]);
 
-        // Labels — very dim
-        ctx.fillStyle = '#383838';
-        ctx.font = '7px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('F', cx, cy - maxRadius - 2);
-        ctx.fillText('B', cx, cy + maxRadius + 8);
-        ctx.textAlign = 'left';
-        ctx.fillText('L', cx - maxRadius - 8, cy + 3);
-        ctx.textAlign = 'right';
-        ctx.fillText('R', cx + maxRadius + 8, cy + 3);
+        ctx.strokeStyle = screenColor.gridStrong();
+        ctx.beginPath();
+        ctx.arc(cx, cy, maxRadius, 0, Math.PI * 2);
+        ctx.stroke();
 
-        // Listener icon (small circle at center)
-        ctx.fillStyle = resolveToken('--color-text-tertiary', '#666');
+        // Listener dot at the centre.
+        ctx.fillStyle = screenColor.label();
         ctx.beginPath();
         ctx.arc(cx, cy, 3, 0, Math.PI * 2);
         ctx.fill();
 
         // Source position
+        const sourceColor = color ?? screenColor.trace();
         const rad = ((azimuth - 90) * Math.PI) / 180;
         const sx = cx + Math.cos(rad) * maxRadius * distance;
         const sy = cy + Math.sin(rad) * maxRadius * distance;
 
-        // Line from center to source
-        ctx.strokeStyle = `${color}60`;
-        ctx.lineWidth = 1;
+        // Line from centre to source
+        ctx.globalAlpha = 0.4;
+        ctx.strokeStyle = sourceColor;
         ctx.beginPath();
         ctx.moveTo(cx, cy);
         ctx.lineTo(sx, sy);
         ctx.stroke();
 
-        // Source dot — glow ring
-        ctx.fillStyle = `${color}20`;
+        // Source halo
+        ctx.globalAlpha = 0.15;
+        ctx.fillStyle = sourceColor;
         ctx.beginPath();
         ctx.arc(sx, sy, 10, 0, Math.PI * 2);
         ctx.fill();
 
         // Source dot
-        ctx.fillStyle = color;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 12;
+        ctx.globalAlpha = 1;
         ctx.beginPath();
         ctx.arc(sx, sy, 5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.shadowBlur = 0;
 
-        // Readout
-        ctx.fillStyle = resolveToken('--color-palette-gray', '#888');
-        ctx.font = '7px monospace';
+        // Labels sit just inside the outer ring, each anchored to its own edge. Drawn last
+        // so the source line, halo and dot never cross them.
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = screenColor.label();
+        ctx.font = labelFont;
         ctx.textAlign = 'center';
-        ctx.fillText(`${azimuth.toFixed(0)}° ${(distance * 100).toFixed(0)}%`, cx, size - 2);
-    }, [azimuth, distance, size, color, cx, cy, maxRadius]);
+        ctx.textBaseline = 'top';
+        ctx.fillText('F', cx, cy - maxRadius + LABEL_INSET);
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('B', cx, cy + maxRadius - LABEL_INSET);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('L', cx - maxRadius + LABEL_INSET, cy);
+        ctx.textAlign = 'right';
+        ctx.fillText('R', cx + maxRadius - LABEL_INSET, cy);
+
+        // Readouts sit in the top corners, clear of the bottom-edge "B" label.
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.fillText(`${azimuth.toFixed(0)}°`, SCREEN_INSET_PX, SCREEN_INSET_PX);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${(distance * 100).toFixed(0)}%`, size - SCREEN_INSET_PX, SCREEN_INSET_PX);
+    }, [azimuth, distance, size, color, cx, cy, maxRadius, themeRevision, fontRevision]);
 
     const handlePointer = (event: MouseEvent<HTMLCanvasElement>): void => {
         const canvas = canvasRef.current;
@@ -171,33 +194,36 @@ export const SpatialPanner = ({
     };
 
     return (
-        <canvas
-            ref={canvasRef}
-            width={size}
-            height={size}
-            className="rounded border border-border/30 cursor-crosshair"
-            aria-label={`Spatial panner: ${azimuth}° azimuth, ${(distance * 100).toFixed(0)}% distance`}
-            role="slider"
-            aria-valuenow={azimuth}
-            aria-valuemin={-180}
-            aria-valuemax={180}
-            tabIndex={0}
-            onKeyDown={handleKeyDown}
-            onMouseDown={(event) => {
-                dragging.current = true;
-                handlePointer(event);
-            }}
-            onMouseMove={(event) => {
-                if (dragging.current) {
+        <ScreenFrame>
+            <canvas
+                ref={canvasRef}
+                width={size}
+                height={size}
+                style={{ width: `${size}px`, height: `${size}px` }}
+                className="block cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-ring"
+                aria-label={`Spatial panner: ${azimuth}° azimuth, ${(distance * 100).toFixed(0)}% distance`}
+                role="slider"
+                aria-valuenow={azimuth}
+                aria-valuemin={-180}
+                aria-valuemax={180}
+                tabIndex={0}
+                onKeyDown={handleKeyDown}
+                onMouseDown={(event) => {
+                    dragging.current = true;
                     handlePointer(event);
-                }
-            }}
-            onMouseUp={() => {
-                dragging.current = false;
-            }}
-            onMouseLeave={() => {
-                dragging.current = false;
-            }}
-        />
+                }}
+                onMouseMove={(event) => {
+                    if (dragging.current) {
+                        handlePointer(event);
+                    }
+                }}
+                onMouseUp={() => {
+                    dragging.current = false;
+                }}
+                onMouseLeave={() => {
+                    dragging.current = false;
+                }}
+            />
+        </ScreenFrame>
     );
 };

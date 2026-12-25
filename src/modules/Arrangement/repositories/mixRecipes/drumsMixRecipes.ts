@@ -14,7 +14,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-eq',
                 parameters: [
                     { paramId: 'eq-low-freq', minimum: 80, maximum: 120 },
-                    { paramId: 'eq-low-gain', minimum: 2, maximum: 4 },
+                    { paramId: 'eq-low-gain', minimum: 1, maximum: 2 },
                     { paramId: 'eq-high-freq', minimum: 8000, maximum: 12000 },
                     { paramId: 'eq-high-gain', minimum: -3, maximum: -1 },
                 ],
@@ -170,17 +170,19 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'conv-highcut', minimum: 5000, maximum: 9000 },
                 ],
             },
+            {
+                kind: 'insert',
+                deviceType: 'builtin-gain',
+                parameters: [{ paramId: 'gain-level', minimum: 1.5, maximum: 3 }],
+            },
         ],
         prerequisites: ['The kit is close-miked or sample-based and carries little room of its own.'],
         contraindications: [
             'Skip on a kit already recorded in a live room, where a second space smears the transients.',
             'Skip when the tempo is fast enough that even a small room fills the gaps between hits.',
         ],
-        metrics: [
-            { metric: 'rms', direction: 'increase' },
-            { metric: 'spectralRolloff', direction: 'decrease' },
-        ],
-        source: 'The small-room impulse sits below the range the descriptor usually reaches because closeness is exactly what the larger spaces remove. Rolling the tail above 5 kHz and below 100 Hz stops the room adding cymbal wash or low-end rumble that would read as distance instead of proximity.',
+        metrics: [{ metric: 'spectralRolloff', direction: 'decrease' }],
+        source: 'The small-room impulse sits below the range the descriptor usually reaches because closeness is exactly what the larger spaces remove. Rolling the tail above 5 kHz and below 100 Hz stops the room adding cymbal wash or low-end rumble that would read as distance instead of proximity. Because linear conv-mix attenuates the dry path while the normalized small-room tail does not compensate it, the trailing gain step restores level without claiming an RMS rise. At the low-mix / upper-gain corner (conv-mix 0.20, gain-level +3 dB), peak level can rise about 1 dB above dry.',
     },
     {
         id: 'drums-dark',
@@ -280,9 +282,9 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-eq',
                 parameters: [
                     { paramId: 'eq-low-freq', minimum: 60, maximum: 100 },
-                    { paramId: 'eq-low-gain', minimum: 2, maximum: 4 },
+                    { paramId: 'eq-low-gain', minimum: 1, maximum: 2 },
                     { paramId: 'eq-mid-freq', minimum: 200, maximum: 280 },
-                    { paramId: 'eq-mid-gain', minimum: 1, maximum: 2.5 },
+                    { paramId: 'eq-mid-gain', minimum: 0.5, maximum: 1.5 },
                     { paramId: 'eq-mid-q', minimum: 0.8, maximum: 1.5 },
                 ],
             },
@@ -296,7 +298,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'bass', direction: 'increase' },
             { metric: 'rms', direction: 'increase' },
         ],
-        source: 'Kick weight sits below 100 Hz and snare body around 220 Hz, and a thin kit is normally missing both rather than one. Keeping the shelf under 4 dB avoids turning weight into the low-mid buildup that the corrective recipe then has to remove.',
+        source: 'Kick weight sits below 100 Hz and snare body around 220 Hz, and a thin kit is normally missing both rather than one. Keeping the low band at or under 2 dB avoids turning weight into the low-mid buildup that the corrective recipe then has to remove.',
     },
     {
         id: 'drums-glued',
@@ -379,7 +381,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'dist-drive', minimum: 12, maximum: 25 },
                     { paramId: 'dist-tone', minimum: 2000, maximum: 3500 },
                     { paramId: 'dist-mix', minimum: 0.3, maximum: 0.5 },
-                    { paramId: 'dist-output', minimum: -8, maximum: -3 },
+                    { paramId: 'dist-output', minimum: -14, maximum: -10 },
                 ],
             },
             {
@@ -392,7 +394,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             },
         ],
         prerequisites: [
-            'The level reaching the saturation stage is controlled, because drive responds to input level as much as to its own control.',
+            'The level reaching the saturation stage is controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level; high-crest transients drop further under saturation.',
         ],
         contraindications: [
             'Skip when the kit must stay clean under a dense, modern arrangement.',
@@ -402,7 +404,7 @@ export const drumsMixRecipes: readonly MixRecipe[] = [
             { metric: 'crestFactor', direction: 'decrease' },
             { metric: 'frequencyBandEnergy', band: 'air', direction: 'decrease' },
         ],
-        source: 'Older kit sounds come mostly from soft transient rounding plus reduced high-frequency bandwidth, so modest drive is paired with a top-end roll rather than with obvious distortion. The negative output trim keeps the added harmonics from flattering the comparison through level alone.',
+        source: 'Older kit sounds come mostly from soft transient rounding plus reduced high-frequency bandwidth, so modest drive is paired with a top-end roll rather than with obvious distortion. Because tanh drive boosts quiet signals strongly and compresses hot ones, dist-output is centered for roughly -18 dBFS RMS input and should be trimmed to match quieter or hotter tracks.',
     },
     {
         id: 'drums-controlled-gate',

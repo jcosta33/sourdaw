@@ -43,6 +43,7 @@ type SourdawNativeMenuAction =
     | 'project:import-audio'
     | 'project:import-midi'
     | 'project:open-recent'
+    | 'project:open-all'
     | 'project:save'
     | 'project:discard'
     | 'project:export-audio'

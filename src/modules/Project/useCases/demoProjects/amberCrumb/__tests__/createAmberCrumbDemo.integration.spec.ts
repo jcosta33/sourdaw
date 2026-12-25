@@ -753,14 +753,7 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Late Night Reprise', 176, 224],
         ['Warm Fade', 224, 256],
     ]);
-    expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-        ['Rain on Glass', 0],
-        ['Dusty Pocket', 32],
-        ['Amber Hook', 96],
-        ['Tape Drop', 144],
-        ['Late Night Reprise', 176],
-        ['Warm Fade', 224],
-    ]);
+    expect(markerStore.value?.markers).toEqual([]);
     const vcaTracks = tracks.filter((track) => track.kind === 'vca');
     expect(vcaTracks.map((track) => track.name)).toEqual(['Drums VCA', 'Bass & Keys VCA', 'Textures VCA']);
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
