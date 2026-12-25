@@ -1,32 +1,123 @@
-import { CLAUSE_HEAD, MEMBER_JOIN, MODAL_NEGATION, OBJECT_MEMBER } from './constraintClauseWords';
+import { CLAUSE_HEAD, CLAUSE_SEPARATOR, MEMBER_JOIN, MODAL_NEGATION, OBJECT_MEMBER } from './constraintClauseWords';
+import { objectMemberEnds } from './matchUnmeasuredMembers';
 
 const FULL_OBJECT_MEMBER = String.raw`${OBJECT_MEMBER}(?=${MEMBER_JOIN}|$)`;
+const MEMBER_JOIN_Y = new RegExp(MEMBER_JOIN, 'dyiu');
+const CLAUSE_HEAD_Y = new RegExp(CLAUSE_HEAD, 'dyiu');
+const CLAUSE_SEP_G = new RegExp(CLAUSE_SEPARATOR, 'dgu');
 const MAXIMAL_OBJECT_LIST = new RegExp(
     String.raw`${CLAUSE_HEAD}(?<object>${FULL_OBJECT_MEMBER}(?:${MEMBER_JOIN}${FULL_OBJECT_MEMBER})*)`,
     'dgiu'
 );
 
-function joinModalHoldMatch(
-    masked: string,
-    subjectMatch: RegExpExecArray,
-    modalMatch: RegExpExecArray
-): RegExpExecArray {
-    const modalEnd = modalMatch.index + modalMatch[0].length;
-    const subjectObject = subjectMatch.groups?.object;
-    const subjectObjectIndices = subjectMatch.indices?.groups?.object;
+function resetSubjectPatterns(): void {
+    MEMBER_JOIN_Y.lastIndex = 0;
+    CLAUSE_HEAD_Y.lastIndex = 0;
+    CLAUSE_SEP_G.lastIndex = 0;
+    MAXIMAL_OBJECT_LIST.lastIndex = 0;
+}
 
-    modalMatch[0] = masked.slice(subjectMatch.index, modalEnd);
-    modalMatch.index = subjectMatch.index;
-    modalMatch.groups = {
-        ...modalMatch.groups,
-        ...(subjectObject === undefined ? {} : { object: subjectObject }),
-    };
+/**
+ * Matches an `OBJECT_LIST` starting at `start` that ends exactly at `prefix.length`, using
+ * `objectMemberEnds` so multi-word members spanning `—or\n` match identically to the regex while
+ * marking failed member starts in `failedMember` so repeated separator retries stay linear.
+ */
+function matchObjectListToEnd(prefix: string, start: number, failedMember: Uint8Array): number | null {
+    CLAUSE_HEAD_Y.lastIndex = start;
+    if (CLAUSE_HEAD_Y.exec(prefix) === null) {
+        return null;
+    }
+
+    const stack: number[] = [];
+    const initialEnds = objectMemberEnds(prefix, start);
+    for (let index = initialEnds.length - 1; index >= 0; index--) {
+        const objEnd = initialEnds[index]!;
+        if (failedMember[objEnd] === 0) {
+            stack.push(objEnd);
+        }
+    }
+
+    while (stack.length > 0) {
+        const objEnd = stack.pop()!;
+        if (objEnd === prefix.length) {
+            return start;
+        }
+        if (failedMember[objEnd] !== 0) {
+            continue;
+        }
+        failedMember[objEnd] = 1;
+        MEMBER_JOIN_Y.lastIndex = objEnd;
+        const join = MEMBER_JOIN_Y.exec(prefix);
+        if (join !== null) {
+            const nextEnds = objectMemberEnds(prefix, join.index + join[0].length);
+            for (let index = nextEnds.length - 1; index >= 0; index--) {
+                const nextEnd = nextEnds[index]!;
+                if (failedMember[nextEnd] === 0) {
+                    stack.push(nextEnd);
+                }
+            }
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Finds the leftmost `CLAUSE_HEAD` in `prefix` from `searchStart` whose `OBJECT_LIST` ends
+ * exactly at `prefix.length`, also probing inner `CLAUSE_SEPARATOR` boundaries swallowed by `WORD_CHARACTER+`.
+ */
+function findSubjectStart(prefix: string, searchStart: number, failedMember: Uint8Array): number | null {
+    MAXIMAL_OBJECT_LIST.lastIndex = searchStart;
+    for (
+        let subjectMatch = MAXIMAL_OBJECT_LIST.exec(prefix);
+        subjectMatch !== null;
+        subjectMatch = MAXIMAL_OBJECT_LIST.exec(prefix)
+    ) {
+        const matchStart = subjectMatch.index;
+        const matchEnd = matchStart + subjectMatch[0].length;
+        if (matchEnd === prefix.length) {
+            return matchStart;
+        }
+        if (failedMember[matchStart] === 0 && matchObjectListToEnd(prefix, matchStart, failedMember) !== null) {
+            return matchStart;
+        }
+
+        // Probe inner separators embedded inside the matched `OBJECT_WORD+` run (e.g. `tighter—the a`).
+        CLAUSE_SEP_G.lastIndex = matchStart + 1;
+        for (
+            let sep = CLAUSE_SEP_G.exec(prefix);
+            sep !== null && sep.index < matchEnd;
+            sep = CLAUSE_SEP_G.exec(prefix)
+        ) {
+            let candidate = sep.index + sep[0].length;
+            while (candidate < prefix.length && /\s/u.test(prefix[candidate]!)) {
+                candidate++;
+            }
+            if (candidate < prefix.length && failedMember[candidate] === 0) {
+                if (matchObjectListToEnd(prefix, candidate, failedMember) !== null) {
+                    return candidate;
+                }
+            }
+        }
+        failedMember[matchStart] = 1;
+    }
+    return null;
+}
+
+function joinModalHoldMatch(masked: string, subjectStart: number, modalMatch: RegExpExecArray): RegExpExecArray {
+    const subjectEnd = modalMatch.index;
+    const modalEnd = subjectEnd + modalMatch[0].length;
+    const subjectObject = masked.slice(subjectStart, subjectEnd);
+
+    modalMatch[0] = masked.slice(subjectStart, modalEnd);
+    modalMatch.index = subjectStart;
+    modalMatch.groups = { ...modalMatch.groups, object: subjectObject };
 
     if (modalMatch.indices !== undefined) {
-        modalMatch.indices[0] = [subjectMatch.index, modalEnd];
+        modalMatch.indices[0] = [subjectStart, modalEnd];
         modalMatch.indices.groups = {
             ...modalMatch.indices.groups,
-            ...(subjectObjectIndices === undefined ? {} : { object: subjectObjectIndices }),
+            object: [subjectStart, subjectEnd],
         };
     }
 
@@ -34,18 +125,23 @@ function joinModalHoldMatch(
 }
 
 /**
- * Matches subject-led modal negation clauses in linear time by finding each modal negation head first
- * and scanning only the prefix since the previous boundary for a maximal object list ending at it.
+ * Matches subject-led modal negation clauses in linear time by finding each modal negation head first,
+ * scanning only the prefix since the previous boundary for a maximal object list ending at it, and
+ * validating each candidate through `trim` before advancing past it.
  */
-export function createModalHoldMatcher(directionClause: string): (masked: string) => RegExpExecArray[] {
+export function createModalHoldMatcher(
+    directionClause: string,
+    trim: (match: RegExpExecArray, masked: string) => RegExpExecArray | null = (match) => match
+): (masked: string) => RegExpExecArray[] {
     const modalHoldHead = new RegExp(String.raw`(?<!\s)\s+${MODAL_NEGATION}\s+${directionClause}`, 'dgiu');
 
     return (masked: string): RegExpExecArray[] => {
         const matches: RegExpExecArray[] = [];
+        const failedMember = new Uint8Array(masked.length + 1);
         let searchStart = 0;
 
         modalHoldHead.lastIndex = 0;
-        MAXIMAL_OBJECT_LIST.lastIndex = 0;
+        resetSubjectPatterns();
 
         try {
             for (
@@ -53,32 +149,29 @@ export function createModalHoldMatcher(directionClause: string): (masked: string
                 modalMatch !== null;
                 modalMatch = modalHoldHead.exec(masked)
             ) {
-                const prefix = masked.slice(0, modalMatch.index);
-                MAXIMAL_OBJECT_LIST.lastIndex = searchStart;
+                const modalIndex = modalMatch.index;
+                const prefix = masked.slice(0, modalIndex);
+                const subjectStart = findSubjectStart(prefix, searchStart, failedMember);
 
-                let matched = false;
-                for (
-                    let subjectMatch = MAXIMAL_OBJECT_LIST.exec(prefix);
-                    subjectMatch !== null;
-                    subjectMatch = MAXIMAL_OBJECT_LIST.exec(prefix)
-                ) {
-                    if (subjectMatch.index + subjectMatch[0].length === modalMatch.index) {
-                        const modalEnd = modalMatch.index + modalMatch[0].length;
-                        matches.push(joinModalHoldMatch(masked, subjectMatch, modalMatch));
-                        searchStart = modalEnd;
-                        modalHoldHead.lastIndex = modalEnd;
-                        matched = true;
-                        break;
-                    }
+                if (subjectStart === null) {
+                    searchStart = modalIndex;
+                    continue;
                 }
 
-                if (!matched) {
-                    searchStart = modalMatch.index;
+                const valid = trim(joinModalHoldMatch(masked, subjectStart, modalMatch), masked);
+                if (valid === null) {
+                    modalHoldHead.lastIndex = modalIndex + 1;
+                    continue;
                 }
+
+                const validEnd = valid.index + valid[0].length;
+                matches.push(valid);
+                searchStart = validEnd;
+                modalHoldHead.lastIndex = validEnd;
             }
         } finally {
             modalHoldHead.lastIndex = 0;
-            MAXIMAL_OBJECT_LIST.lastIndex = 0;
+            resetSubjectPatterns();
         }
 
         return matches;

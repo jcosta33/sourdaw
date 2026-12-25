@@ -136,6 +136,7 @@ export const ANY = words([ANY_WORD]);
 
 const AND = 'and';
 const OR = 'or';
+export const OR_WORD = words([OR]);
 const NOR = 'nor';
 const BUT = 'but';
 const WHILE = 'while';

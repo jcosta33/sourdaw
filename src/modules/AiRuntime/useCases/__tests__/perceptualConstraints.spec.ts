@@ -5571,7 +5571,73 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
             [],
             [unread("don't make vocal wider", NET_REASON)],
         ],
+        [
+            "don't make the drums warmer or the bass punchier or louder",
+            [],
+            [
+                unread(
+                    "don't make the drums warmer or the bass punchier or louder",
+                    '“the drums warmer or the bass” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            "don't make the vocal louder or the a—or the fader\ncrisper.",
+            [VOCAL_LOUDER],
+            [
+                unread(
+                    "don't make the vocal louder or the a—or the fader",
+                    'No measurement the application takes shows that “fader” holds.'
+                ),
+            ],
+        ],
+        [
+            "please don't make the a-b brighter or duller—the a b tighter— and the lead vocal  duller— and the b\ntighter—the a—or\npunchier and the drums mustn't get wider",
+            [],
+            [
+                unread(
+                    "don't make the a-b brighter or duller",
+                    '“the a-b” names no track or mix whose brightness can be measured.'
+                ),
+                unread(
+                    "the a—or\npunchier and the drums mustn't get wider",
+                    '“the a—or\npunchier and the drums” names no track or mix whose stereo width can be measured.'
+                ),
+            ],
+        ],
+        [
+            "keys\nnever turn\nmaster or the vocal\r\nmustn't get louder",
+            [],
+            [
+                unread(
+                    "master or the vocal\r\nmustn't get louder",
+                    '“master or the vocal” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
     ])('preserves exact reading for "%s"', readsAs);
+
+    it('preserves opening-move and modal-boundary spans for complex separator inputs', () => {
+        const fullerPrompt = "don't make the a xer fuller&the a xer or the a&the b, and bass xer or the mix will clip";
+        expect(readHoldClauses(fullerPrompt, fullerPrompt)).toMatchObject([
+            {
+                clause: "don't make the a xer fuller&the a xer or the a&the b, and bass xer",
+                start: 0,
+                end: 66,
+                parts: [{ object: 'the a xer fuller&the a xer or the a&the b, and bass', unmeasured: 'xer' }],
+            },
+        ]);
+
+        const modalPrompt = "keys\nnever turn\nmaster or the vocal\r\nmustn't get louder";
+        expect(readHoldClauses(modalPrompt, modalPrompt)).toMatchObject([
+            {
+                clause: "master or the vocal\r\nmustn't get louder",
+                start: 16,
+                end: 55,
+                parts: [{ constraintIds: ['loudness-not-raised-v1'], object: 'master or the vocal' }],
+            },
+        ]);
+    });
 
     it('reads stressing-adverb chains up to 64 KB without backtracking stalls', () => {
         const shapeA = `the vocal mustn't get louder and the drums${', really'.repeat(8_000)} qq`;
@@ -5604,6 +5670,8 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
         const shapeF = `don't make the vocal louder${' and the a xer'.repeat(4_600)} qq`;
         const shapeJ = `don't make the vocal louder${commaItems} and the drums mustn't get louder`;
         const shapeK = `don't make the vocal louder${commaItems} zz mustn't get louder`;
+        const shapeEWarmer = `don't make the drums warmer${' or the a xer'.repeat(5_000)} qq`;
+        const shapeEWarmerHit = `don't make the drums warmer${' or the a xer'.repeat(4_990)} or the bass punchier or louder`;
 
         expect(readOnFixture(shapeD)).toEqual({
             constraints: [VOCAL_LOUDER],
@@ -5634,6 +5702,16 @@ describe('linear scaling on stressing adverbs and unmeasured list members', () =
                 unread(
                     `${commaItems.slice(2)} zz mustn't get louder`,
                     `“${commaItems.slice(2)} zz” names no track or mix whose loudness can be measured.`
+                ),
+            ],
+        });
+        expect(readOnFixture(shapeEWarmer)).toEqual({ constraints: [], unsupported: [] });
+        expect(readOnFixture(shapeEWarmerHit)).toEqual({
+            constraints: [],
+            unsupported: [
+                unread(
+                    shapeEWarmerHit,
+                    `“the drums warmer${' or the a xer'.repeat(4_990)} or the bass” names no track or mix whose loudness can be measured.`
                 ),
             ],
         });

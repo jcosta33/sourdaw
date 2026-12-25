@@ -131,7 +131,6 @@ const NEXT_MOVE_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)(?:${OBJECT_MEMBER
 const NEXT_DIRECTION_AHEAD = String.raw`(?=${LIST_JOIN}(?!${ANY}\b)${OBJECT_MEMBERS}(?:\s+${TO})?\s+${DIRECTION_LEAD}${DIRECTION})`;
 /** Where a move ends: at a clause end, where the next clause opens, or before another member of its list. */
 const MOVE_CLAUSE_END = String.raw`(?:${CLAUSE_STOP}|${NEXT_MOVE_AHEAD})`;
-const directionBoundary = createDirectionBoundary(DIRECTION_CLAUSE_STOP, NEXT_DIRECTION_AHEAD);
 /**
  * Where a direction clause ends: at a clause end, where a later object with its own direction joins it,
  * so the "or" in "don't make the vocal brighter or the mix wider" lists the next member rather than
@@ -146,8 +145,10 @@ const MEASURED_DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}${DIRECTION_LIST}$
  * the drums punchier, harsher, or muddier"); a continuation reads only measured moves, its unmeasured
  * members ending the clause as a tail.
  */
-const DIRECTION_CLAUSE = String.raw`${DIRECTION_LEAD}(?:${DIRECTION_LIST}|${UNMEASURED_OPENING_MOVE})${DIRECTION_CLAUSE_END}`;
-const matchModalHoldClauses = createModalHoldMatcher(DIRECTION_CLAUSE);
+const DIRECTION_CORE = String.raw`${DIRECTION_LEAD}(?:${DIRECTION_LIST}|${UNMEASURED_OPENING_MOVE})`;
+const DIRECTION_CLAUSE = String.raw`${DIRECTION_CORE}${DIRECTION_CLAUSE_END}`;
+const directionBoundary = createDirectionBoundary(DIRECTION_CORE);
+const matchModalHoldClauses = createModalHoldMatcher(DIRECTION_CLAUSE, directionBoundary.trim);
 /**
  * A later object under the same negation, joined as every list is: "don't make the mix louder, and the
  * vocal quieter", "don't make the mix wider, or the vocal brighter", "don't make it louder, nor make the
@@ -199,16 +200,15 @@ const NOUN_CONTINUATION = new RegExp(
 
 type HoldPattern = ({ pattern: RegExp } | { match: (masked: string) => RegExpExecArray[] }) & {
     continuations: readonly RegExp[];
-    directionEnd?: true;
+    directionEnd?: 'req' | 'opt';
 };
-const holdPattern = (source: string, continuations: readonly RegExp[]): HoldPattern => ({
+const holdPattern = (source: string, continuations: readonly RegExp[], directionEnd?: 'req' | 'opt'): HoldPattern => ({
     pattern: new RegExp(source, 'dgiu'),
     continuations,
+    directionEnd,
 });
-const directionPattern = (source: string, continuations: readonly RegExp[]): HoldPattern => ({
-    ...holdPattern(source, continuations),
-    directionEnd: true,
-});
+const optDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'opt');
+const reqDir = (src: string, c: readonly RegExp[]) => holdPattern(src, c, 'req');
 
 /** What may follow a move named through a comparative or a causing verb: an object with its own move, or one that takes this move. */
 const DIRECTION_CONTINUATIONS = [DIRECTION_CONTINUATION, SHARED_CONTINUATION];
@@ -227,17 +227,17 @@ const LISTED_NOUN = String.raw`${OBJECT_LIST}\s+${QUALIFIED}(?<listedNoun>${HOLD
 const HOLD_PATTERNS: readonly HoldPattern[] = [
     // "don't make it sound louder", "without making the drums any quieter", "don't make the mix any wider",
     // "don't go louder", "you should really not make it louder", "make sure not to make it louder"
-    directionPattern(
+    optDir(
         String.raw`\b(?:${OPENING_NEGATION}|${REQUESTED_NEGATION})\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
     // "I don't want it louder", "I don't want the drums to get louder", "I wouldn't want the drums to ever get louder"
-    directionPattern(
+    optDir(
         String.raw`\b${WANT_NEGATION}\s+${WANTING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?(?:\s+${TO})?${STRESSED}\s+${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
     // "I don't want to make the drums wider", "I don't want you to make it louder", "I don't wanna make it louder"
-    directionPattern(
+    optDir(
         String.raw`${WISH_LEAD}\s+${CAUSING_VERB}(?:\s+(?!${ANY}\b)${OBJECT_LIST})?\s+${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
@@ -257,20 +257,20 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         DIRECTION_CONTINUATIONS
     ),
     // "the mix must not get louder", "the vocal shouldn't be louder", "the drums should never get wider"
-    { match: matchModalHoldClauses, continuations: DIRECTION_CONTINUATIONS, directionEnd: true },
+    { match: matchModalHoldClauses, continuations: DIRECTION_CONTINUATIONS },
     // "make sure the vocal isn't any louder": after "make sure" a copula negation asks for a bound
-    directionPattern(
+    reqDir(
         String.raw`\b${ASSURING_LEAD}\s+${OBJECT_LIST}\s+${ASSURED_NEGATION}\s+${DIRECTION_CLAUSE}`,
         ASSURED_CONTINUATIONS
     ),
     // "without the mix getting louder", "without the drums really getting louder": "without" may name the
     // subject of the move it rules out
-    directionPattern(
+    reqDir(
         String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
     // "add some warmth so it doesn't sound louder": a purpose's "doesn't" or "don't" bounds, even through a linking verb
-    directionPattern(
+    reqDir(
         String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})\s+${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
@@ -582,9 +582,9 @@ export function readHoldClauses(masked: string, prompt: string): HoldClause[] {
     }
     const readable = HOLD_PATTERNS.flatMap((entry) => {
         const found = 'match' in entry ? entry.match(masked) : matchesOf(entry.pattern, masked);
-        return (entry.directionEnd ? directionBoundary.trimAll(found, masked) : found).map((match) =>
-            readHoldMatch(withContinuations(match, entry.continuations, masked), masked, prompt)
-        );
+        return (
+            entry.directionEnd ? directionBoundary.trimAll(found, masked, entry.directionEnd === 'opt') : found
+        ).map((match) => readHoldMatch(withContinuations(match, entry.continuations, masked), masked, prompt));
     });
     const unreadable = directionBoundary
         .trimAll(matchesOf(UNREADABLE_DIRECTION, masked), masked)
