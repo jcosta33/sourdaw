@@ -109,6 +109,18 @@ describe('DevicePresetSlot with choices', () => {
         expect([stepKeys.onPrevious.mock.calls.length, stepKeys.onNext.mock.calls.length]).toEqual([1, 1]);
     });
 
+    it('keeps a disabled name in the text colour in forced colours, and greys only the two keys', () => {
+        const only = { ...choices(), items: ITEMS.slice(0, 1) };
+        render(<DevicePresetSlot name="Pattern A1" choices={only} disabled {...keys()} />);
+        const trigger = screen.getByRole('button', { name: 'Pattern A1, choose pattern' });
+
+        expect(trigger).toBeDisabled();
+        expect(within(trigger).getByText('Pattern A1')).toHaveClass('forced-colors:text-[CanvasText]');
+        for (const key of ['Previous', 'Next']) {
+            expect(screen.getByRole('button', { name: key })).toHaveClass('forced-colors:disabled:text-[GrayText]');
+        }
+    });
+
     it('announces a new name once, from the one hidden region that stays beside the button', () => {
         const props = { choices: choices(), ...keys() };
         const { container, rerender } = render(<DevicePresetSlot name="Pattern A1" {...props} />);
