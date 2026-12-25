@@ -33,8 +33,7 @@ describe('DawSwatchButton', () => {
     const ringColor = (theme: Theme): string =>
         readThemeToken(theme, `--color-${chosenToken(/(?:^| )ring-(swatch-[\w-]+)/)}`);
 
-    const gapColor = (theme: Theme): string =>
-        readThemeToken(theme, chosenToken(/(?:^| )ring-offset-\((--[\w-]+)\)/));
+    const gapColor = (theme: Theme): string => readThemeToken(theme, chosenToken(/(?:^| )ring-offset-\((--[\w-]+)\)/));
 
     const menuGrounds = ['--surface-plate-top', '--surface-base'];
 
