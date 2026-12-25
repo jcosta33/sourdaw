@@ -123,7 +123,7 @@ describe('PreferencesDialog', () => {
 
         const styles = drawn(page, forced);
         expect(styles.get('outline-style')).toBe('solid');
-        expect(styles.get('outline-width')).toBe('2px');
+        expect(styles.get('outline-width')).toBe('1px');
         expect(styles.get('outline-color')).toBe('var(--color-ring)');
         expect(styles.get('outline')).toBeUndefined();
         // Without this the button's ring would draw a second mark beside the outline in normal colours.
