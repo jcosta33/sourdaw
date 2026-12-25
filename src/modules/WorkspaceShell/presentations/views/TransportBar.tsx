@@ -30,6 +30,7 @@ import { VoiceButton } from '../components/Transport/VoiceButton';
 import { TITLEBAR_NO_DRAG_SELECTOR } from '../helpers/titlebarDragRegion';
 import { readTransportLayout } from '../helpers/transportLayout';
 import { useAudioRecordingState } from '../hooks/useAudioRecordingState';
+import { useHasTransportMeter } from '../hooks/useHasTransportMeter';
 import { useProjectState } from '../hooks/useProjectState';
 import { useTransportState } from '../hooks/useTransportState';
 import { useUndoAvailability } from '../hooks/useUndoState';
@@ -43,6 +44,8 @@ import { PlayheadDisplay } from './Transport/PlayheadDisplay';
 import { ProjectName } from './Transport/ProjectName';
 import { SoloModeSelector } from './Transport/SoloModeSelector';
 import { TransportControls } from './Transport/TransportControls';
+import { TransportOutputMeter } from './Transport/TransportOutputMeter';
+import { TransportReadoutWell } from './Transport/TransportReadoutWell';
 import { UndoRedoButtons } from './Transport/UndoRedoButtons';
 import { WindowControls } from './Transport/WindowControls';
 
@@ -77,6 +80,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
     const [layout, setLayout] = useState(readTransportLayout);
     const layoutRef = useRef(layout);
     const compactMode = layout !== 'wide';
+    const hasTransportMeter = useHasTransportMeter();
     const {
         mode,
         sidebarOpen,
@@ -212,13 +216,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         browseButtonRef.current?.focus();
     };
 
-    const playheadDisplay = (
-        <PlayheadDisplay
-            tempo={transport.tempo}
-            numerator={transport.timeSignatureNumerator}
-            timeDisplayMode={timeDisplayMode}
-        />
-    );
+    const playheadDisplay = <PlayheadDisplay tempo={transport.tempo} timeDisplayMode={timeDisplayMode} />;
 
     useEffect(() => {
         if (!moreOpen) {
@@ -345,7 +343,9 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             <div className="transport-bar__action-row daw-panel-surface rounded-lg">
                 <Row className="transport-bar__action-left min-w-0">
                     {compactMode ? (
-                        <span className="transport-bar__playhead">{playheadDisplay}</span>
+                        <div className="transport-bar__playhead">
+                            <TransportReadoutWell>{playheadDisplay}</TransportReadoutWell>
+                        </div>
                     ) : (
                         <ToolSelector rippleEditing={rippleEditing} onToggleRipple={toggleRippleEditing} />
                     )}
@@ -367,10 +367,10 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     loopOnly={layout === 'narrow'}
                     readouts={
                         compactMode ? null : (
-                            <Row gap={2} shrink={false}>
+                            <TransportReadoutWell>
                                 {playheadDisplay}
                                 <TempoEditor />
-                            </Row>
+                            </TransportReadoutWell>
                         )
                     }
                     settingsExtras={
@@ -462,6 +462,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                             </Popover>
                         </div>
                     )}
+                    {hasTransportMeter ? <TransportOutputMeter /> : null}
                 </Row>
             </div>
         </Stack>

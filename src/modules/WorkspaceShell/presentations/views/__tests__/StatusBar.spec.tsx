@@ -65,6 +65,10 @@ vi.mock('#/modules/WorkspaceShell/presentations/hooks/useStatusBarMetrics', () =
     useStatusBarMetrics: () => {},
 }));
 
+vi.mock('#/modules/WorkspaceShell/presentations/hooks/useMasterLevel', () => ({
+    useMasterLevel: () => {},
+}));
+
 vi.mock('#/modules/WorkspaceShell/useCases/togglePanel/panelToggles/toggleCollaborationPanel', () => ({
     toggleCollaborationPanel: toggleCollaborationPanelMock,
 }));
@@ -99,7 +103,8 @@ describe('StatusBar', () => {
         renderQueueValue.entries = [];
         toggleCollaborationPanelMock.mockClear();
         toggleUndoHistoryMock.mockClear();
-        setViewportWidth(1440);
+        // Below 1296 the status bar, not the transport bar, holds the master output.
+        setViewportWidth(1280);
     });
 
     afterAll(() => {
@@ -110,18 +115,26 @@ describe('StatusBar', () => {
         it('reads "n/a" before the metrics tick, not a dB value', () => {
             // useStatusBarMetrics is mocked to a no-op here, so this is the
             // pre-tick markup: the engine has not wired a meter tap yet and has
-            // measured nothing. "-∞ dB" would claim it measured silence.
+            // measured nothing. "−∞ dB" would claim it measured silence.
             renderWithTooltip(<StatusBar />);
 
             expect(screen.getByText('n/a')).toBeInTheDocument();
-            expect(screen.queryByText('-∞ dB')).not.toBeInTheDocument();
+            expect(screen.queryByText('−∞ dB')).not.toBeInTheDocument();
+        });
+
+        it('leaves the master output to the transport bar from 1296 up', () => {
+            setViewportWidth(1296);
+            renderWithTooltip(<StatusBar />);
+
+            expect(screen.queryByText('Output', { exact: true })).not.toBeInTheDocument();
+            expect(screen.queryByTestId('status-level')).not.toBeInTheDocument();
         });
     });
 
     describe('master output readout width', () => {
-        // The hook writes `${(20 * log10(peak)).toFixed(1)} dB` for any positive peak. A float32 peak
-        // bottoms out near 1.4e-45, which is -897.1 dB, so no readout is wider than this.
-        const widestReadout = '-897.1 dB';
+        // The meter writes `${(20 * log10(peak)).toFixed(1)} dB`, with a true minus, for any positive
+        // peak. A float32 peak bottoms out near 1.4e-45, which is −897.1 dB, so no readout is wider.
+        const widestReadout = '−897.1 dB';
 
         it('reserves a width in ch that holds the widest level readout', () => {
             renderWithTooltip(<StatusBar />);
@@ -245,9 +258,9 @@ describe('StatusBar', () => {
             // Each figure leaves with its spoken name, which shares its wrapper.
             expect(screen.getByTestId('status-latency').parentElement).toHaveClass('@max-[900px]:hidden');
             expect(screen.getByTestId('status-sample-rate').parentElement).toHaveClass('@max-[830px]:hidden');
-            // The word and its meter stay at every width: nothing hides them, and nothing cuts the warning off.
-            expect(screen.getByText('Out').className).not.toContain('hidden');
-            expect(screen.getByText('Out').nextElementSibling?.className).not.toContain('@max-');
+            // The word and its meter leave under 770, where the figure stays. Nothing cuts the warning off.
+            expect(screen.getByText('Output')).toHaveClass('@max-[770px]:hidden');
+            expect(screen.getByTestId('output-meter-scale')).toHaveClass('@max-[770px]:hidden');
             expect(screen.getByTestId('status-cpu-alert')).toHaveClass('min-w-[10.5ch]');
             expect(screen.getByTestId('status-cpu-alert')).not.toHaveClass('truncate', 'min-w-0');
             // The level in dB never leaves, so nothing from it up to the footer may hide it.
@@ -280,11 +293,12 @@ describe('StatusBar', () => {
         it('draws the output group in the bar’s own text, as one item', () => {
             renderWithTooltip(<StatusBar />);
 
-            const word = screen.getByText('Out');
-            expect(word.getAttribute('class')).toBeNull();
+            const word = screen.getByText('Output');
+            expect(word.getAttribute('class')).toBe('@max-[770px]:hidden');
             const group = word.parentElement;
             expect(group).toHaveAttribute('aria-hidden', 'true');
             expect(group).toHaveClass('shrink-0', 'h-5');
+            expect(group?.children[1]).toBe(screen.getByTestId('output-meter-scale'));
             expect(group?.lastElementChild).toBe(screen.getByTestId('status-level'));
             expect(group?.children).toHaveLength(3);
         });

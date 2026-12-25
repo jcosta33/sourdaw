@@ -86,6 +86,10 @@ vi.mock('../Transport/PlayheadDisplay', () => ({
     PlayheadDisplay: () => <div data-testid="playhead-display">0:0:0</div>,
 }));
 
+vi.mock('../Transport/TransportOutputMeter', () => ({
+    TransportOutputMeter: () => <div data-testid="transport-output-meter" />,
+}));
+
 vi.mock('../Transport/AutoScrollToggle', () => ({
     AutoScrollToggle: () => <button data-testid="autoscroll-toggle">AutoScroll</button>,
 }));
@@ -304,6 +308,19 @@ describe('TransportBar', () => {
                 <TransportBar onReviewRun={() => undefined} />
             </TooltipProvider>
         );
+
+    it('holds the output meter from 1296 wide and not below', () => {
+        setViewportWidth(1296);
+        renderTransportBar();
+        expect(screen.getAllByTestId('transport-output-meter')).toHaveLength(1);
+
+        setViewportWidth(1295);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(screen.queryByTestId('transport-output-meter')).not.toBeInTheDocument();
+    });
 
     describe('timeline clip browsing', () => {
         let restoreBrowseFixture: (() => void) | null = null;

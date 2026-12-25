@@ -13,8 +13,6 @@ export const useStatusBarMetricRefs = (): StatusBarMetricRefs => {
     const cardSampleRate = useRef<HTMLSpanElement>(null);
     const latency = useRef<HTMLSpanElement>(null);
     const cardLatency = useRef<HTMLSpanElement>(null);
-    const masterLevelBar = useRef<HTMLDivElement>(null);
-    const masterLevelText = useRef<HTMLSpanElement>(null);
     const engineState = useRef<HTMLButtonElement>(null);
     const engineLamp = useRef<HTMLSpanElement>(null);
     const engineWord = useRef<HTMLSpanElement>(null);
@@ -31,8 +29,6 @@ export const useStatusBarMetricRefs = (): StatusBarMetricRefs => {
         cardSampleRate,
         latency,
         cardLatency,
-        masterLevelBar,
-        masterLevelText,
         engineState,
         engineLamp,
         engineWord,

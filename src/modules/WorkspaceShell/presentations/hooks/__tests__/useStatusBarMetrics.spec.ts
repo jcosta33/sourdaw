@@ -59,8 +59,6 @@ function makeRefs(): StatusBarMetricRefs {
         cardSampleRate: createRef<HTMLSpanElement>(),
         latency: createRef<HTMLSpanElement>(),
         cardLatency: createRef<HTMLSpanElement>(),
-        masterLevelBar: createRef<HTMLDivElement>(),
-        masterLevelText: createRef<HTMLSpanElement>(),
         engineState: createRef<HTMLButtonElement>(),
         engineLamp: createRef<HTMLSpanElement>(),
         engineWord: createRef<HTMLSpanElement>(),
@@ -251,9 +249,6 @@ describe('useStatusBarMetrics', () => {
         // 48000 Hz → "48kHz"; 0.005s context + 0.003s device → 8.0ms heard.
         expect(refs.sampleRate.current!.textContent).toBe('48 kHz');
         expect(refs.latency.current!.textContent).toBe('8.0 ms');
-        expect(getMasterPeakLevel).toHaveBeenLastCalledWith(0);
-        capturedTick!(123.456, 16);
-        expect(getMasterPeakLevel).toHaveBeenLastCalledWith(123.456);
     });
 
     // ── Output latency readout ───────────────────────────────────────────
@@ -701,136 +696,6 @@ describe('useStatusBarMetrics', () => {
 
         expect(refs.sampleRate.current!.firstChild).toBe(sampleRateTextNode);
         expect(refs.latency.current!.firstChild).toBe(latencyTextNode);
-    });
-
-    it('writes the master level as dB (20*log10) and scales the bar width', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        // 0.5 amplitude → 20*log10(0.5) ≈ -6.0 dB.
-        vi.mocked(getMasterPeakLevel).mockReturnValue(0.5);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toContain('-6.0 dB');
-        // 0.5 * 300 = 150, but the bar width is capped at Math.min(100, ...) → 100%.
-        expect(refs.masterLevelBar.current!.style.width).toBe('100%');
-    });
-
-    it('shows "n/a" — never a dB reading — when the master meter is unavailable', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0.02,
-        });
-        // No meter tap: the engine cannot say what the output level is. Rendering
-        // "-∞ dB" here is a lie — it is the readout for a genuinely silent mix, so
-        // a user with audio playing reads it as "the engine is dead" and debugs the
-        // wrong thing (ADR 0012: no silent downgrade).
-        vi.mocked(getMasterPeakLevel).mockReturnValue(null);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('n/a');
-        expect(refs.masterLevelBar.current!.style.width).toBe('0%');
-    });
-
-    it('shows -inf dB when the master level is zero', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        vi.mocked(getMasterPeakLevel).mockReturnValue(0);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('-∞ dB');
-    });
-
-    it('shows +∞ dB, not "Infinity dB", when the master peak is infinite', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        vi.mocked(getMasterPeakLevel).mockReturnValue(Number.POSITIVE_INFINITY);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('+∞ dB');
-        expect(refs.masterLevelBar.current!.style.width).toBe('100%');
-    });
-
-    it('shows -∞ dB when the master peak is NaN', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        vi.mocked(getMasterPeakLevel).mockReturnValue(Number.NaN);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('-∞ dB');
-    });
-
-    it('keeps a finite master peak above full scale as a one-decimal dB reading', () => {
-        vi.mocked(getEngineState).mockReturnValue({
-            isReady: true,
-            sampleRate: 44100,
-            state: 'running',
-            masterGain: 1,
-            currentTime: 0,
-            baseLatency: 0.01,
-            outputLatency: 0,
-        });
-        // 2.0 amplitude → 20*log10(2) ≈ +6.0 dB.
-        vi.mocked(getMasterPeakLevel).mockReturnValue(2);
-
-        const refs = makeRefs();
-        makeElements(refs);
-        renderHook(() => useStatusBarMetrics(refs));
-        capturedTick!(performance.now(), 16);
-
-        expect(refs.masterLevelText.current!.textContent).toBe('6.0 dB');
     });
 
     it('hides the memory container when performance.memory is unavailable', () => {

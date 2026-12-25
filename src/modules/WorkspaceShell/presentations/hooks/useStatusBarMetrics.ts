@@ -5,7 +5,6 @@ import {
     getEngineDiagnostics,
     getEngineHealth,
     getEngineState,
-    getMasterPeakLevel,
     readNativeEngineStatus,
     readNativeOutputLatency,
     refreshEngineRtDiagnostics,
@@ -18,7 +17,6 @@ import { createEngineWordHold } from '../helpers/createEngineWordHold';
 import { describeEngineIndicator } from '../helpers/describeEngineIndicator';
 import { getEngineLampClassName } from '../helpers/getEngineLampClassName';
 import { writeCpuMeter, writeEngineWords, writeMemory, writeReadout } from '../helpers/statusBarWriters';
-import { updateTextNode } from '../helpers/updateTextNode';
 
 /**
  * Refs for DOM elements that StatusBar updates at animation-frame rate via direct mutation.
@@ -35,8 +33,6 @@ export type StatusBarMetricRefs = {
     cardSampleRate: RefObject<HTMLSpanElement | null>;
     latency: RefObject<HTMLSpanElement | null>;
     cardLatency: RefObject<HTMLSpanElement | null>;
-    masterLevelBar: RefObject<HTMLDivElement | null>;
-    masterLevelText: RefObject<HTMLSpanElement | null>;
     /** The audio key, which carries the engine tooltip. */
     engineState: RefObject<HTMLButtonElement | null>;
     engineLamp: RefObject<HTMLSpanElement | null>;
@@ -110,21 +106,6 @@ function describeDropouts({ playback, health }: DescribeDropoutsInput): string {
         ` · missed render deadlines: ${String(playback.underrunEvents)} (${underrunMs} ms)` +
         ` · engine-detected dropouts: ${String(health.dropouts.detectedUnderrunBlocks)}`
     );
-}
-
-/**
- * The meter admits +Infinity samples, so a blown-up output reads as an infinite
- * peak. It prints as "+∞", the sibling of the "-∞" silence notation, because
- * "Infinity" overflows the readout box.
- */
-function formatMasterLevelDb(level: number): string {
-    if (Number.isNaN(level) || level <= 0) {
-        return '-∞';
-    }
-    if (!Number.isFinite(level)) {
-        return '+∞';
-    }
-    return (20 * Math.log10(level)).toFixed(1);
 }
 
 type DeadlineEvidence = ReturnType<typeof collectAudioDeadlineEvidence>;
@@ -278,13 +259,12 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
         };
         scheduleIdle();
 
-        const tick = (frameTime: DOMHighResTimeStamp): void => {
+        const tick = (): void => {
             const now = performance.now();
             const frameDelta = now - lastFrameRef.current;
             lastFrameRef.current = now;
 
             const engineInfo = getEngineState();
-            const masterLevel = getMasterPeakLevel(frameTime);
             if (now - lastDiagnosticsAtRef.current >= 1_000) {
                 // The native engine publishes stream errors into a bounded ring
                 // that only this command drains. Two callers share that drain
@@ -462,26 +442,6 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
                 engineInfo,
                 diagnosticsSummary: engineDiagnosticsTitleRef.current,
             });
-
-            // ── Master level ────────────────────────────────────────────
-            // `null` is not zero. It means the engine has no meter tap at all —
-            // initialize() has not finished, its worklet load failed, or the page
-            // is missing AudioWorklet/SharedArrayBuffer. Rendering "-∞ dB" there
-            // is the readout for a genuinely silent mix, so it tells a user whose
-            // audio is playing that the engine is dead. Say "n/a" instead.
-            if (masterLevel === null) {
-                if (refs.masterLevelBar.current) {
-                    refs.masterLevelBar.current.style.width = '0%';
-                }
-                updateTextNode(refs.masterLevelText.current, 'n/a');
-                return;
-            }
-
-            const levelDb = formatMasterLevelDb(masterLevel);
-            if (refs.masterLevelBar.current) {
-                refs.masterLevelBar.current.style.width = `${Math.min(100, masterLevel * 300)}%`;
-            }
-            updateTextNode(refs.masterLevelText.current, `${levelDb} dB`);
         };
 
         animationScheduler.register(animationId, tick);
