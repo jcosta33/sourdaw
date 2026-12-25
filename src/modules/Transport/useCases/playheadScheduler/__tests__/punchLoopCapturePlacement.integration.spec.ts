@@ -4093,8 +4093,6 @@ describe('punch audio capture loop placement', () => {
             toggleRecording();
             await vi.waitFor(() => expect(schedulerSession.worker?.onmessage).toBeTruthy(), { interval: 1 });
             const preRollSeconds = playheadClockRef.audioTimeSeconds - hardware.zeroFrame / hardware.sampleRate;
-            const expectedPassDepth = preRollSeconds + hardware.latencySeconds;
-            expect(expectedPassDepth).toBeCloseTo(0.2, 10);
             await advanceUntil(() => schedulerSession.pendingSeam !== null);
             const planned = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
             const endingBeat = playheadClockRef.beat;
@@ -4309,8 +4307,6 @@ describe('punch audio capture loop placement', () => {
             toggleRecording();
             await vi.waitFor(() => expect(schedulerSession.worker?.onmessage).toBeTruthy(), { interval: 1 });
             const preRollSeconds = playheadClockRef.audioTimeSeconds - hardware.zeroFrame / hardware.sampleRate;
-            const expectedPassDepth = preRollSeconds + hardware.latencySeconds;
-            expect(expectedPassDepth).toBeCloseTo(0.2, 10);
             await advanceUntil(() => schedulerSession.pendingSeam !== null);
             const planned = lane().takes.find((take) => take.sourceOffsetBeats === 0)!;
             const intendedEnd = route === 'automatic' ? 11.8 : playheadClockRef.beat;

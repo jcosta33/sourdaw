@@ -1592,9 +1592,6 @@ export function startPlayheadScheduler(
             if (!publishClock()) {
                 return;
             }
-            if (browserCapture && getOwnedRecordingClipIds().length > 0) {
-                observeRecordingPassEntry(publishedBeat, now, true);
-            }
             onRoll?.(now, publishedBeat);
             if (!cancellation.isCurrent()) {
                 return;
