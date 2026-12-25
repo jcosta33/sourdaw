@@ -61,6 +61,7 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { createFloat32WavStreamDecoder } from '#/infra/archive/float32WavCodec';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
@@ -437,6 +438,40 @@ describe('project export snapshot consistency integration', () => {
         ]);
         expect(bundle.snapshot.tempoMap?.changes).toEqual([expect.objectContaining({ beat: 0, tempo: 111 })]);
         expect(bundle.manifest.assets.flatMap((asset) => asset.bufferIds)).toEqual([AUDIO_BUFFER_A]);
+        expect(bundle.manifest.document).toBeDefined();
+        expect((await bundle.zip.readEntryBytes(bundle.manifest.document!.path)).byteLength).toBeGreaterThan(0);
+        const assetPath = bundle.manifest.assets[0]!.path;
+        let decodedSamples = new Float32Array(0);
+        const decoder = createFloat32WavStreamDecoder((channels, length) => ({
+            copyToChannel(src: Float32Array<ArrayBuffer>, ch: number) {
+                if (ch === 0 && channels === 1) {
+                    decodedSamples = new Float32Array(length);
+                    decodedSamples.set(src);
+                }
+            },
+        }));
+        decoder.push(await bundle.zip.readEntryBytes(assetPath));
+        decoder.finish();
+        expect(Array.from(decodedSamples)).toEqual(Array.from(AUDIO_SAMPLES_A));
+    });
+
+    it('refuses export when an unflushed edit occurs during audio capture', async () => {
+        const pcm = deferred<Record<string, never>>();
+        audioRuntime.captureCachedAudioBuffersForExport.mockReturnValueOnce(pcm.promise);
+        setProjectFileIoDesktopRuntime(true);
+        queueProjectFileIoSaveDialog(Promise.resolve('/tmp/project-a.sourdaw'));
+
+        const exporting = exportProjectFile();
+        await vi.waitFor(() => expect(audioRuntime.captureCachedAudioBuffersForExport).toHaveBeenCalledOnce());
+        await executeAppAction({
+            type: 'addMarker',
+            payload: { markerId: 'marker-unflushed', beat: 20, name: 'Unflushed Marker' },
+        });
+        pcm.resolve({});
+        await exporting;
+
+        expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
+        expect(getProjectFileIoNativeWrites()).toHaveLength(0);
     });
 
     it('writes the coherent completed snapshot Blob after Project B replaces the live project during a browser picker', async () => {
@@ -480,5 +515,20 @@ describe('project export snapshot consistency integration', () => {
         ]);
         expect(bundle.snapshot.tempoMap?.changes).toEqual([expect.objectContaining({ beat: 0, tempo: 111 })]);
         expect(bundle.manifest.assets.flatMap((asset) => asset.bufferIds)).toEqual([AUDIO_BUFFER_A]);
+        expect(bundle.manifest.document).toBeDefined();
+        expect((await bundle.zip.readEntryBytes(bundle.manifest.document!.path)).byteLength).toBeGreaterThan(0);
+        const browserAssetPath = bundle.manifest.assets[0]!.path;
+        let browserDecodedSamples = new Float32Array(0);
+        const browserDecoder = createFloat32WavStreamDecoder((channels, length) => ({
+            copyToChannel(src: Float32Array<ArrayBuffer>, ch: number) {
+                if (ch === 0 && channels === 1) {
+                    browserDecodedSamples = new Float32Array(length);
+                    browserDecodedSamples.set(src);
+                }
+            },
+        }));
+        browserDecoder.push(await bundle.zip.readEntryBytes(browserAssetPath));
+        browserDecoder.finish();
+        expect(Array.from(browserDecodedSamples)).toEqual(Array.from(AUDIO_SAMPLES_A));
     });
 });

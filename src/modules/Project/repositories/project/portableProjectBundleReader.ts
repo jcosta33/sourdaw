@@ -6,17 +6,16 @@ import {
     type RandomAccessZipSource,
 } from '#/infra/archive/readRandomAccessZip';
 
+import {
+    MAX_DOCUMENT_BYTES,
+    MAX_MANIFEST_BYTES,
+    MAX_SNAPSHOT_BYTES,
+    type PortableMediaAsset,
+    type PortableProjectManifest,
+    type PortableStoredFile,
+} from '../../models/PortableProjectBundle';
 import { parsePortableProjectManifest } from '../../models/PortableProjectManifestParser';
 
-import type {
-    PortableMediaAsset,
-    PortableProjectManifest,
-    PortableStoredFile,
-} from '../../models/PortableProjectBundle';
-
-const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
-const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
-const MAX_DOCUMENT_BYTES = 256 * 1024 * 1024;
 const STREAM_WINDOW_BYTES = 256 * 1024;
 const TEXT_DECODER = new TextDecoder('utf-8', { fatal: true });
 
@@ -136,6 +135,29 @@ type AttachBufferOwnershipInput = {
     decodedDurabilitySources?: Record<string, PortableBundleDurabilitySource>;
 };
 
+function assertExactZipInventory(entryOrder: readonly string[], manifest: PortableProjectManifest): void {
+    if (entryOrder.at(-1) !== 'manifest.json') {
+        throw new Error('Portable project bundle must commit manifest.json as its final ZIP entry');
+    }
+    const expected = new Set<string>(['manifest.json', manifest.snapshot.path]);
+    if (manifest.document !== undefined) {
+        expected.add(manifest.document.path);
+    }
+    for (const asset of manifest.assets) {
+        if (asset.mode === 'embed') {
+            expected.add(asset.path);
+        }
+    }
+    for (const orig of manifest.originalMedia) {
+        if (orig.mode === 'embed') {
+            expected.add(orig.path);
+        }
+    }
+    if (entryOrder.length !== expected.size || entryOrder.some((path) => !expected.has(path))) {
+        throw new Error('Portable project bundle ZIP entry inventory disagrees with manifest');
+    }
+}
+
 function attachBufferOwnership({
     asset,
     buffer,
@@ -150,6 +172,8 @@ function attachBufferOwnership({
         if (owner !== undefined) {
             decodedFreezeProjectIds[bufferId] = owner;
         } else if (durabilitySource && decodedDurabilitySources) {
+            // `readDurableAudioBufferRevision` rejects `blob-pcm-v1` rows when `freezeProjectId !== undefined`,
+            // so freeze-owned buffers must persist via the `channelData` path instead of `persistFolderPcm`.
             decodedDurabilitySources[bufferId] = durabilitySource;
         }
     }
@@ -255,6 +279,7 @@ export async function readPortableProjectBundle<TProjectData>(
     }
     const manifestBytes = await zip.readEntryBytes('manifest.json', { maxBytes: MAX_MANIFEST_BYTES, checkContinue });
     const manifest = parsePortableProjectManifest(JSON.parse(TEXT_DECODER.decode(manifestBytes)) as unknown);
+    assertExactZipInventory(zip.entryOrder, manifest);
 
     const snapshotBytes = await readVerifiedEntry(zip, manifest.snapshot, MAX_SNAPSHOT_BYTES, checkContinue);
     const snapshotRaw: unknown = JSON.parse(TEXT_DECODER.decode(snapshotBytes));

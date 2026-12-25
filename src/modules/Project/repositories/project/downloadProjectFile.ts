@@ -1,3 +1,4 @@
+import { MAX_GUARDED_ZIP_BYTES } from '#/infra/archive/readRandomAccessZip';
 import { logger } from '#/infra/logger/appLogger';
 import { desktopSaveDialog, isDesktopRuntime } from '#/utils/desktopBridge';
 import { downloadBlob } from '#/utils/downloadFile';
@@ -64,8 +65,10 @@ async function writeToPickerHandle(
 
 /**
  * Download a portable `.sourdaw` project bundle.
- * Streams through the native export transaction on desktop, or
- * File System Access API on web (with bounded Blob anchor fallback).
+ * Streams through the native export transaction on desktop, or directly to disk
+ * via `showSaveFilePicker` on web. When the picker is unavailable or fails to
+ * open, the anchor fallback buffers binary `Blob` parts up to
+ * {@link MAX_GUARDED_ZIP_BYTES}.
  */
 export async function downloadProjectFile({
     projectName,
@@ -126,9 +129,14 @@ export async function downloadProjectFile({
         return 'rejected-stale';
     }
     const parts: Uint8Array<ArrayBuffer>[] = [];
+    let accumulatedBytes = 0;
     try {
         await writeBundle((chunk) => {
             checkContinue();
+            accumulatedBytes += chunk.byteLength;
+            if (accumulatedBytes > MAX_GUARDED_ZIP_BYTES) {
+                throw new Error(`Project export exceeds maximum archive size (${String(MAX_GUARDED_ZIP_BYTES)} bytes)`);
+            }
             parts.push(chunk);
         }, checkContinue);
     } catch (error) {

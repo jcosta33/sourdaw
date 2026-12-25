@@ -288,26 +288,34 @@ export type Float32WavChannelStreamDecoder = {
     finish: () => Promise<Float32WavHeader>;
 };
 
+const DEFAULT_CHANNEL_OUTPUT_BYTES = 256 * 1024;
+
 async function emitSingleChannelFrames(input: {
     raw: Uint8Array;
     frameCount: number;
     channels: number;
     targetChannel: number;
+    maxOutputBytes: number;
     write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
 }): Promise<void> {
-    const { raw, frameCount, channels, targetChannel, write } = input;
-    const out = new Uint8Array(new ArrayBuffer(frameCount * Float32Array.BYTES_PER_ELEMENT));
+    const { raw, frameCount, channels, targetChannel, maxOutputBytes, write } = input;
     const sampleOffset = targetChannel * Float32Array.BYTES_PER_ELEMENT;
     const blockAlign = channels * Float32Array.BYTES_PER_ELEMENT;
-    for (let frame = 0; frame < frameCount; frame += 1) {
-        const src = frame * blockAlign + sampleOffset;
-        const dst = frame * Float32Array.BYTES_PER_ELEMENT;
-        out[dst] = raw[src] ?? 0;
-        out[dst + 1] = raw[src + 1] ?? 0;
-        out[dst + 2] = raw[src + 2] ?? 0;
-        out[dst + 3] = raw[src + 3] ?? 0;
+    const maxFramesPerWrite = maxOutputBytes / Float32Array.BYTES_PER_ELEMENT;
+
+    for (let startFrame = 0; startFrame < frameCount; startFrame += maxFramesPerWrite) {
+        const batchFrames = Math.min(maxFramesPerWrite, frameCount - startFrame);
+        const out = new Uint8Array(new ArrayBuffer(batchFrames * Float32Array.BYTES_PER_ELEMENT));
+        for (let frame = 0; frame < batchFrames; frame += 1) {
+            const src = (startFrame + frame) * blockAlign + sampleOffset;
+            const dst = frame * Float32Array.BYTES_PER_ELEMENT;
+            out[dst] = raw[src] ?? 0;
+            out[dst + 1] = raw[src + 1] ?? 0;
+            out[dst + 2] = raw[src + 2] ?? 0;
+            out[dst + 3] = raw[src + 3] ?? 0;
+        }
+        await write(out);
     }
-    await write(out);
 }
 
 async function consumeChannelPcmBytes(input: {
@@ -316,11 +324,12 @@ async function consumeChannelPcmBytes(input: {
     header: Float32WavHeader;
     blockAlign: number;
     targetChannel: number;
+    maxOutputBytes: number;
     remainder: Uint8Array;
     remainderLength: number;
     write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>;
 }): Promise<number> {
-    const { chunk, header, blockAlign, targetChannel, remainder, write } = input;
+    const { chunk, header, blockAlign, targetChannel, maxOutputBytes, remainder, write } = input;
     let cursor = input.startCursor;
     let nextRemainderLength = input.remainderLength;
 
@@ -337,6 +346,7 @@ async function consumeChannelPcmBytes(input: {
             frameCount: 1,
             channels: header.numberOfChannels,
             targetChannel,
+            maxOutputBytes,
             write,
         });
     }
@@ -349,6 +359,7 @@ async function consumeChannelPcmBytes(input: {
             frameCount: completeFrames,
             channels: header.numberOfChannels,
             targetChannel,
+            maxOutputBytes,
             write,
         });
         cursor += sliceBytes;
@@ -364,10 +375,19 @@ async function consumeChannelPcmBytes(input: {
 
 export function createFloat32WavChannelStreamDecoder(
     targetChannel: number,
-    write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+    write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>,
+    options: { maxOutputBytes?: number } = {}
 ): Float32WavChannelStreamDecoder {
     if (!Number.isInteger(targetChannel) || targetChannel < 0 || targetChannel >= WAV_MAX_CHANNELS) {
         throw new Error(`Invalid target WAV channel: ${String(targetChannel)}`);
+    }
+    const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_CHANNEL_OUTPUT_BYTES;
+    if (
+        !Number.isInteger(maxOutputBytes) ||
+        maxOutputBytes < Float32Array.BYTES_PER_ELEMENT ||
+        maxOutputBytes % Float32Array.BYTES_PER_ELEMENT !== 0
+    ) {
+        throw new Error(`Invalid WAV channel maxOutputBytes: ${String(maxOutputBytes)}`);
     }
     const reader = new WavHeaderReader();
     let remainder = new Uint8Array(0);
@@ -400,6 +420,7 @@ export function createFloat32WavChannelStreamDecoder(
                 header,
                 blockAlign,
                 targetChannel,
+                maxOutputBytes,
                 remainder,
                 remainderLength,
                 write,

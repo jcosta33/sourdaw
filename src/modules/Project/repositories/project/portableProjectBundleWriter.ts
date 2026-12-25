@@ -10,6 +10,9 @@ import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingSt
 import { streamFloat32Wav, type Float32PcmSliceSource } from '#/infra/archive/float32WavCodec';
 
 import {
+    MAX_DOCUMENT_BYTES,
+    MAX_MANIFEST_BYTES,
+    MAX_SNAPSHOT_BYTES,
     PORTABLE_BUNDLE_FORMAT,
     PORTABLE_BUNDLE_VERSION,
     type PortableBundleByteSink,
@@ -239,12 +242,18 @@ export async function writePortableProjectBundle(
 
     let documentFile: PortableStoredFile | undefined;
     if (rootDocumentBytes !== null) {
+        if (rootDocumentBytes.byteLength > MAX_DOCUMENT_BYTES) {
+            throw new Error(`Portable project document exceeds ${String(MAX_DOCUMENT_BYTES)} bytes`);
+        }
         const docHash = hashBytesSha256(rootDocumentBytes);
         const docPath = `document.${extractSha256Hex(docHash)}.automerge`;
         documentFile = await writeSmallBytesEntry(zip, docPath, rootDocumentBytes, checkContinue);
     }
 
     const snapshotBytes = TEXT_ENCODER.encode(JSON.stringify(stripEmbeddedAudioBuffers(snapshot)));
+    if (snapshotBytes.byteLength > MAX_SNAPSHOT_BYTES) {
+        throw new Error(`Portable project snapshot exceeds ${String(MAX_SNAPSHOT_BYTES)} bytes`);
+    }
     const snapshotHash = hashBytesSha256(snapshotBytes);
     const snapshotPath = `snapshot.${extractSha256Hex(snapshotHash)}.json`;
     const snapshotFile = await writeSmallBytesEntry(zip, snapshotPath, snapshotBytes, checkContinue);
@@ -265,6 +274,9 @@ export async function writePortableProjectBundle(
 
     // manifest.json is written last as the bundle commit point.
     const manifestBytes = TEXT_ENCODER.encode(JSON.stringify(manifest));
+    if (manifestBytes.byteLength > MAX_MANIFEST_BYTES) {
+        throw new Error(`Portable project manifest exceeds ${String(MAX_MANIFEST_BYTES)} bytes`);
+    }
     const manifestCrc = createCrc32();
     manifestCrc.update(manifestBytes);
     await zip.beginEntry({ path: 'manifest.json', byteLength: manifestBytes.byteLength, crc32: manifestCrc.digest() });

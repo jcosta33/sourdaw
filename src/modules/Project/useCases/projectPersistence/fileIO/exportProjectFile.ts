@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { captureCachedAudioBuffersForExport } from '#/modules/AudioEngine/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { captureProjectRevision, exportRootCrdtDocument } from '#/modules/CrdtDocument/useCases';
@@ -191,6 +192,7 @@ export async function exportProjectFile(): Promise<void> {
     }
 
     function isSnapshotCurrent(): boolean {
+        flushAutomergeStorageWrites();
         return agentProjectRepairStateStore.value === null && captureProjectRevision() === snapshotRevision;
     }
 

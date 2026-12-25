@@ -15,6 +15,7 @@ const SNAPSHOT_PATH_PATTERN = /^snapshot\.([a-f0-9]{64})\.json$/;
 const DOCUMENT_PATH_PATTERN = /^document\.([a-f0-9]{64})\.automerge$/;
 const MEDIA_PATH_PATTERN = /^media\/([a-f0-9]{64})\.wav$/;
 const ORIGINAL_PATH_PATTERN = /^originals\/([a-f0-9]{64})\.bin$/;
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -55,13 +56,18 @@ function parseFreezeProjectIds(value: unknown, bufferIdSet: ReadonlySet<string>)
     }
     const parsed: Record<string, number> = {};
     for (const [id, owner] of Object.entries(value)) {
-        if (!bufferIdSet.has(id)) {
-            throw new Error(`Portable manifest freezeProjectIds references unknown bufferId: ${id}`);
+        if (FORBIDDEN_RECORD_KEYS.has(id) || !bufferIdSet.has(id)) {
+            throw new Error(`Portable manifest freezeProjectIds references unknown or invalid bufferId: ${id}`);
         }
         if (typeof owner !== 'number' || !Number.isSafeInteger(owner) || owner < 0) {
             throw new Error(`Invalid freezeProjectId for buffer "${id}"`);
         }
-        parsed[id] = owner;
+        Object.defineProperty(parsed, id, {
+            value: owner,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+        });
     }
     return parsed;
 }
@@ -97,7 +103,12 @@ function parseAssetBufferIds(
     const parsedBufferIds: string[] = [];
     const localIds = new Set<string>();
     for (const bufferId of bufferIds) {
-        if (typeof bufferId !== 'string' || bufferId.length === 0 || seenBufferIds.has(bufferId)) {
+        if (
+            typeof bufferId !== 'string' ||
+            bufferId.length === 0 ||
+            FORBIDDEN_RECORD_KEYS.has(bufferId) ||
+            seenBufferIds.has(bufferId)
+        ) {
             throw new Error(`Invalid or duplicate portable manifest bufferId: ${String(bufferId)}`);
         }
         seenBufferIds.add(bufferId);

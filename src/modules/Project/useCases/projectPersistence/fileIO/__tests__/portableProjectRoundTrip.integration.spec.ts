@@ -83,10 +83,13 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     cacheAudioBuffer,
+    captureCachedAudioBuffersForExport,
     clearCachedAudioBuffers,
+    clearRuntimeCachedAudioBuffers,
     configureDurableAudioBufferOwnership,
     getCachedAudioBuffer,
 } from '#/modules/AudioEngine/useCases';
@@ -100,6 +103,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { arrangementStore } from '../../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../../stores/missingMediaStore';
+import { projectStore } from '../../../../stores/projectStore';
 import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
 import { newProject } from '../../newProject';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
@@ -135,6 +139,9 @@ describe('portableProjectRoundTrip integration', () => {
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         const nativeClone = structuredClone;
         vi.stubGlobal('structuredClone', (value: unknown) => {
+            if (value instanceof Blob) {
+                return value.slice(0, value.size, value.type);
+            }
             const cloned: unknown = nativeClone(value);
             if (
                 typeof value === 'object' &&
@@ -240,18 +247,30 @@ describe('portableProjectRoundTrip integration', () => {
 
     it('exports and re-imports active, alternative, inactive-arrangement, frozen, and original media with zero missing assets', async () => {
         const activeSamples = new Float32Array([0.1, 0.2, -0.3, 0.4]);
+        const activeAltSamples = new Float32Array([0.3, -0.1, 0.2, -0.4]);
+        const activeFrozenSamples = new Float32Array([0.5, -0.5, 0.25, -0.25]);
         const altSamples = new Float32Array([-0.5, 0.25, -0.125, 0.75]);
         const frozenSamples = new Float32Array([0.9, -0.9, 0.45, -0.45]);
         const originalBytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
         const originalHash = hashBytesSha256(originalBytes);
         capturedFile.media.set(originalHash, new Blob([originalBytes]));
+        const createdAt = projectStore.value?.createdAt;
+        if (createdAt === undefined) {
+            throw new Error('Expected open project createdAt');
+        }
 
         cacheAudioBuffer({ bufferId: 'buf-active', buffer: makeAudioBuffer(activeSamples) });
+        cacheAudioBuffer({ bufferId: 'buf-active-alt', buffer: makeAudioBuffer(activeAltSamples) });
+        cacheAudioBuffer({
+            bufferId: 'buf-active-frozen',
+            buffer: makeAudioBuffer(activeFrozenSamples),
+            freezeProjectId: createdAt,
+        });
         cacheAudioBuffer({ bufferId: 'buf-alt', buffer: makeAudioBuffer(altSamples) });
         cacheAudioBuffer({
             bufferId: 'buf-frozen',
             buffer: makeAudioBuffer(frozenSamples),
-            freezeProjectId: 1234,
+            freezeProjectId: createdAt,
         });
 
         await executeAppAction({
@@ -271,14 +290,56 @@ describe('portableProjectRoundTrip integration', () => {
                 assetHash: originalHash,
             },
         });
-        // Add an alternative clip + frozen state in arrangement snapshot
         const currentArr = arrangementStore.value!;
-        const altId =
-            currentArr.arrangements[0]?.tracks.tracks.find((t) => t.id === 'track-1')?.activeAlternativeId ?? 'alt-1';
+        const liveTrackState = trackStore.value!;
+        const activeTrack = liveTrackState.tracks.find((t) => t.id === 'track-1');
+        const altId = activeTrack?.activeAlternativeId ?? 'alt-1';
+        const updatedActiveTracks = liveTrackState.tracks.map((track) => {
+            if (track.id !== 'track-1') {
+                return track;
+            }
+            return {
+                ...track,
+                frozen: true,
+                freezeState: { status: 'frozen' as const, frozenBufferId: 'buf-active-frozen' },
+                alternatives: [
+                    ...track.alternatives,
+                    {
+                        id: `${altId}-alt2`,
+                        name: 'Active Alt 2',
+                        clips: [
+                            {
+                                id: 'clip-active-alt',
+                                trackId: 'track-1',
+                                name: 'Active Alt Clip',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'audio' as const,
+                                audioBufferId: 'buf-active-alt',
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                                gain: 1,
+                                color: '#fff',
+                                locked: false,
+                                muted: false,
+                            },
+                        ],
+                    },
+                ],
+            };
+        });
+        trackStore.set({ ...liveTrackState, tracks: updatedActiveTracks });
         arrangementStore.set({
             ...currentArr,
             arrangements: [
-                ...currentArr.arrangements,
+                {
+                    ...currentArr.arrangements[0]!,
+                    tracks: {
+                        selectedTrackId: liveTrackState.selectedTrackId,
+                        tracks: updatedActiveTracks,
+                    },
+                },
+                ...currentArr.arrangements.slice(1),
                 {
                     id: 'arr-inactive',
                     name: 'Inactive Arrangement',
@@ -364,14 +425,38 @@ describe('portableProjectRoundTrip integration', () => {
         installMultiDatabaseIndexedDb();
         capturedFile.media.clear();
         missingMediaStore.set({ items: [] });
+        projectStore.set(null);
+        vi.mocked(notifyUser).mockClear();
 
         await expect(pickAndImportProjectFile()).resolves.toBe(true);
         expect(missingMediaStore.value?.items).toEqual([]);
         expect(capturedFile.restored.get(originalHash)).toEqual(originalBytes);
         expect(capturedFile.activated).toEqual([originalHash]);
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringMatching(/recovery errors/i), expect.anything());
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringMatching(/Missing audio buffers/i), expect.anything());
         expect(Array.from(getCachedAudioBuffer({ bufferId: 'buf-active' })?.getChannelData(0) ?? [])).toEqual(
             Array.from(activeSamples)
         );
+
+        // Clear RAM cache only and verify every buffer persisted to IDB with exact samples and freezeProjectId
+        await clearRuntimeCachedAudioBuffers();
+        const expectedSamples: Record<string, Float32Array> = {
+            'buf-active': activeSamples,
+            'buf-active-alt': activeAltSamples,
+            'buf-active-frozen': activeFrozenSamples,
+            'buf-alt': altSamples,
+            'buf-frozen': frozenSamples,
+        };
+        const reloaded = await captureCachedAudioBuffersForExport({ bufferIds: Object.keys(expectedSamples) });
+        for (const [bufferId, samples] of Object.entries(expectedSamples)) {
+            const reader = reloaded[bufferId];
+            expect(reader, `expected ${bufferId} in IDB after import`).toBeDefined();
+            const actual = await reader!.readChannelSlice(0, 0, samples.length);
+            expect(Array.from(actual)).toEqual(Array.from(samples));
+        }
+        expect(reloaded['buf-active-frozen']?.freezeProjectId).toBe(createdAt);
+        expect(reloaded['buf-frozen']?.freezeProjectId).toBe(createdAt);
+
         const manifestBytes = await zip.readEntryBytes('manifest.json');
         const manifestRaw: unknown = JSON.parse(new TextDecoder().decode(manifestBytes));
         if (
@@ -391,10 +476,14 @@ describe('portableProjectRoundTrip integration', () => {
         expect(manifest.missingBufferIds).toEqual([]);
         expect(manifest.assets.flatMap((asset) => asset.bufferIds).sort()).toEqual([
             'buf-active',
+            'buf-active-alt',
+            'buf-active-frozen',
             'buf-alt',
             'buf-frozen',
         ]);
-        const frozenAsset = manifest.assets.find((asset) => asset.bufferIds.includes('buf-frozen'));
-        expect(frozenAsset?.freezeProjectIds).toBeDefined();
+        const activeFrozenAsset = manifest.assets.find((asset) => asset.bufferIds.includes('buf-active-frozen'));
+        const inactiveFrozenAsset = manifest.assets.find((asset) => asset.bufferIds.includes('buf-frozen'));
+        expect(activeFrozenAsset?.freezeProjectIds?.['buf-active-frozen']).toBe(createdAt);
+        expect(inactiveFrozenAsset?.freezeProjectIds?.['buf-frozen']).toBe(createdAt);
     });
 });

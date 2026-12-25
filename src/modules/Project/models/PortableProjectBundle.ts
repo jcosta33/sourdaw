@@ -1,5 +1,8 @@
 export const PORTABLE_BUNDLE_FORMAT = 'sourdaw-portable-v1';
 export const PORTABLE_BUNDLE_VERSION = 1;
+export const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
+export const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = 256 * 1024 * 1024;
 
 export type PortableAssetMode = 'embed' | 'reference';
 

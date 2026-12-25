@@ -224,8 +224,8 @@ describe('DAWproject content-addressed audio and external reference mode', () =>
         expect(exported.missingAudioCount).toBe(0);
 
         const parsed = await parseDawProject(exported.bytes.slice().buffer);
-        // Two resident identical buffers share 1 path + 1 evicted Float32 WAV path = 2 files total
-        expect(parsed.audioAssets.size).toBe(2);
+        // Resident and evicted buffers with identical PCM share one 24-bit WAV entry and SHA-256 hash.
+        expect(parsed.audioAssets.size).toBe(1);
         expect(parsed.audioAssets.has(expectedPath)).toBe(true);
 
         const corruptedPath = formatContentAddressedWavPath('audio', hashBytesSha256(new Uint8Array([9, 9, 9])));

@@ -36,6 +36,44 @@ function validatePortableSnapshot(
     };
 }
 
+function notifyUnresolvedReferences(unresolvedAudioCount: number, unresolvedOriginalCount: number): void {
+    const parts: string[] = [];
+    if (unresolvedAudioCount > 0) {
+        parts.push(`${String(unresolvedAudioCount)} external audio reference(s)`);
+    }
+    if (unresolvedOriginalCount > 0) {
+        parts.push(`${String(unresolvedOriginalCount)} external original media reference(s)`);
+    }
+    if (parts.length > 0) {
+        notifyUser(
+            `Project imported with unresolved ${parts.join(' and ')}. Those assets remain unhydrated until relocated.`,
+            'warning'
+        );
+    }
+}
+
+async function activateImportedOriginals(
+    projectId: string,
+    hashes: string[],
+    isStillChosen: () => boolean
+): Promise<void> {
+    if (hashes.length === 0) {
+        return;
+    }
+    try {
+        await projectOriginalMediaPort.activate(projectId, hashes, isStillChosen);
+    } catch (error) {
+        logger.warn('[pickAndImportProjectFile] Post-commit original media activation failed', {
+            projectId,
+            error,
+        });
+        notifyUser(
+            'Project imported, but activating imported original media failed. Originals may need recovery on next save.',
+            'warning'
+        );
+    }
+}
+
 export async function pickAndImportProjectFile(): Promise<boolean> {
     const paths = await pickFiles({
         multiple: false,
@@ -61,10 +99,12 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
     }
 
     const transaction = runProjectLoadTransaction();
+    let applied = false;
 
     try {
         const file = paths[0];
         if (!file) {
+            transaction.abandon();
             return false;
         }
         const audioContext = getAudioContext();
@@ -75,11 +115,13 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
             shouldContinue: isStillChosen,
         });
         if (!isStillChosen()) {
+            transaction.abandon();
             return false;
         }
         if (bundle.originalMedia.size > 0) {
             await projectOriginalMediaPort.restore(bundle.manifest.projectId, bundle.originalMedia, isStillChosen);
             if (!isStillChosen()) {
+                transaction.abandon();
                 return false;
             }
         }
@@ -104,15 +146,17 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
             notifyUser('Invalid project file format', 'error');
             return false;
         }
-        if (bundle.originalMedia.size > 0) {
-            await projectOriginalMediaPort.activate(
-                bundle.manifest.projectId,
-                [...bundle.originalMedia.keys()],
-                isStillChosen
-            );
-        }
+        applied = true;
+        await activateImportedOriginals(bundle.manifest.projectId, [...bundle.originalMedia.keys()], isStillChosen);
+        notifyUnresolvedReferences(
+            bundle.unresolvedReferenceBufferIds.length,
+            bundle.unresolvedReferenceOriginals.length
+        );
         return true;
     } catch (error) {
+        if (!applied) {
+            transaction.abandon();
+        }
         if (!isStillChosen()) {
             return false;
         }

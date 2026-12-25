@@ -66,18 +66,7 @@ async function readExactRange(
     return bytes;
 }
 
-async function resolveValidatedEntryDataOffset(
-    source: RandomAccessZipSource,
-    entry: RandomAccessZipEntry,
-    checkContinue?: () => void
-): Promise<number> {
-    const fixed = await readExactRange(
-        source,
-        entry.localHeaderOffset,
-        entry.localHeaderOffset + LOCAL_ENTRY_BYTES,
-        checkContinue
-    );
-    const view = new DataView(fixed.buffer, fixed.byteOffset, fixed.byteLength);
+function assertLocalHeaderMatchesCentral(view: DataView, entry: RandomAccessZipEntry): void {
     if (view.getUint32(0, true) !== LOCAL_ENTRY_SIGNATURE) {
         throw new Error(`ZIP local entry signature is invalid: ${entry.path}`);
     }
@@ -98,6 +87,26 @@ async function resolveValidatedEntryDataOffset(
     if ((localFlags & DATA_DESCRIPTOR_FLAG) !== 0) {
         throw new Error(`ZIP data-descriptor entries are not supported: ${entry.path}`);
     }
+}
+
+async function resolveValidatedEntryDataOffset(input: {
+    source: RandomAccessZipSource;
+    entry: RandomAccessZipEntry;
+    maxDataEnd: number;
+    checkContinue?: () => void;
+}): Promise<number> {
+    const { source, entry, maxDataEnd, checkContinue } = input;
+    if (entry.localHeaderOffset >= maxDataEnd || entry.localHeaderOffset + LOCAL_ENTRY_BYTES > maxDataEnd) {
+        throw new Error(`ZIP local header extends beyond entry boundary: ${entry.path}`);
+    }
+    const fixed = await readExactRange(
+        source,
+        entry.localHeaderOffset,
+        entry.localHeaderOffset + LOCAL_ENTRY_BYTES,
+        checkContinue
+    );
+    const view = new DataView(fixed.buffer, fixed.byteOffset, fixed.byteLength);
+    assertLocalHeaderMatchesCentral(view, entry);
     const localNameLength = view.getUint16(26, true);
     const localExtraLength = view.getUint16(28, true);
     if (localNameLength !== entry.nameBytes.byteLength) {
@@ -109,18 +118,29 @@ async function resolveValidatedEntryDataOffset(
         throw new Error(`ZIP local and central entry names disagree: ${entry.path}`);
     }
     const dataOffset = nameOffset + localNameLength + localExtraLength;
-    if (dataOffset + entry.compressedSize > source.size) {
-        throw new Error(`ZIP entry data extends beyond archive bounds: ${entry.path}`);
+    if (dataOffset + entry.compressedSize > maxDataEnd) {
+        throw new Error(`ZIP entry data overlaps another entry or central directory: ${entry.path}`);
     }
     return dataOffset;
 }
 
-async function readZipEntryBytes(
-    source: RandomAccessZipSource,
-    entries: ReadonlyMap<string, RandomAccessZipEntry>,
-    path: string,
-    entryOptions: { maxBytes?: number; checkContinue?: () => void } = {}
-): Promise<Uint8Array<ArrayBuffer>> {
+type ReadZipEntryBytesInput = {
+    source: RandomAccessZipSource;
+    entries: ReadonlyMap<string, RandomAccessZipEntry>;
+    maxDataEndByPath: ReadonlyMap<string, number>;
+    centralOffset: number;
+    path: string;
+    entryOptions?: { maxBytes?: number; checkContinue?: () => void };
+};
+
+async function readZipEntryBytes({
+    source,
+    entries,
+    maxDataEndByPath,
+    centralOffset,
+    path,
+    entryOptions = {},
+}: ReadZipEntryBytesInput): Promise<Uint8Array<ArrayBuffer>> {
     const entry = entries.get(path);
     if (!entry) {
         throw new Error(`ZIP entry not found: ${path}`);
@@ -129,7 +149,12 @@ async function readZipEntryBytes(
     if (entry.uncompressedSize > maxBytes) {
         throw new Error(`ZIP entry "${path}" exceeds maxBytes limit (${String(maxBytes)})`);
     }
-    const dataOffset = await resolveValidatedEntryDataOffset(source, entry, entryOptions.checkContinue);
+    const dataOffset = await resolveValidatedEntryDataOffset({
+        source,
+        entry,
+        maxDataEnd: maxDataEndByPath.get(path) ?? centralOffset,
+        checkContinue: entryOptions.checkContinue,
+    });
     const data = await readExactRange(
         source,
         dataOffset,
@@ -172,6 +197,8 @@ function checkStreamingMagic(
 type StreamZipEntryInput = {
     source: RandomAccessZipSource;
     entries: ReadonlyMap<string, RandomAccessZipEntry>;
+    maxDataEndByPath: ReadonlyMap<string, number>;
+    centralOffset: number;
     path: string;
     onChunk: (chunk: Uint8Array<ArrayBuffer>) => void | Promise<void>;
     entryOptions?: { windowBytes?: number; checkContinue?: () => void };
@@ -180,6 +207,8 @@ type StreamZipEntryInput = {
 async function streamZipEntry({
     source,
     entries,
+    maxDataEndByPath,
+    centralOffset,
     path,
     onChunk,
     entryOptions = {},
@@ -192,7 +221,12 @@ async function streamZipEntry({
     if (!Number.isInteger(windowBytes) || windowBytes < 1) {
         throw new Error(`Invalid stream windowBytes: ${String(windowBytes)}`);
     }
-    const dataOffset = await resolveValidatedEntryDataOffset(source, entry, entryOptions.checkContinue);
+    const dataOffset = await resolveValidatedEntryDataOffset({
+        source,
+        entry,
+        maxDataEnd: maxDataEndByPath.get(path) ?? centralOffset,
+        checkContinue: entryOptions.checkContinue,
+    });
     const crc = createCrc32();
     let magicProbe = new Uint8Array(new ArrayBuffer(0));
     let magicChecked = false;
@@ -273,13 +307,15 @@ export async function readRandomAccessZip(
         centralOffset + centralSize,
         options.checkContinue
     );
-    const { entries, entryOrder } = parseCentralDirectory(centralBytes, totalEntries, source.size);
+    const { entries, entryOrder, maxDataEndByPath } = parseCentralDirectory(centralBytes, totalEntries, centralOffset);
 
     return {
         size: source.size,
         entries,
         entryOrder,
-        readEntryBytes: (path, entryOptions) => readZipEntryBytes(source, entries, path, entryOptions),
-        streamEntry: (path, onChunk, entryOptions) => streamZipEntry({ source, entries, path, onChunk, entryOptions }),
+        readEntryBytes: (path, entryOptions) =>
+            readZipEntryBytes({ source, entries, maxDataEndByPath, centralOffset, path, entryOptions }),
+        streamEntry: (path, onChunk, entryOptions) =>
+            streamZipEntry({ source, entries, maxDataEndByPath, centralOffset, path, onChunk, entryOptions }),
     };
 }

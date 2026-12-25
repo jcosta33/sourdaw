@@ -259,4 +259,128 @@ describe('streamingStoreZip and float32WavCodec', () => {
         truncDecoder.push(truncated);
         expect(() => truncDecoder.finish()).toThrow(/Incomplete IEEE Float32 WAV/);
     });
+
+    it('rejects duplicate entries and overlapping or past-central-directory entry ranges on read', async () => {
+        const payload = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+        const nameA = new TextEncoder().encode('a.bin');
+        const nameB = new TextEncoder().encode('b.bin');
+        const crc = crc32Of(payload);
+
+        function localEntry(name: Uint8Array, data: Uint8Array): Uint8Array<ArrayBuffer> {
+            const buf = new Uint8Array(new ArrayBuffer(30 + name.byteLength + data.byteLength));
+            const view = new DataView(buf.buffer);
+            view.setUint32(0, 0x04034b50, true);
+            view.setUint16(4, 20, true);
+            view.setUint16(6, 0x0800, true);
+            view.setUint16(8, 0, true);
+            view.setUint32(14, crc32Of(data), true);
+            view.setUint32(18, data.byteLength, true);
+            view.setUint32(22, data.byteLength, true);
+            view.setUint16(26, name.byteLength, true);
+            buf.set(name, 30);
+            buf.set(data, 30 + name.byteLength);
+            return buf;
+        }
+
+        function centralEntry(
+            name: Uint8Array,
+            dataLen: number,
+            localOffset: number,
+            entryCrc: number
+        ): Uint8Array<ArrayBuffer> {
+            const buf = new Uint8Array(new ArrayBuffer(46 + name.byteLength));
+            const view = new DataView(buf.buffer);
+            view.setUint32(0, 0x02014b50, true);
+            view.setUint16(4, 20, true);
+            view.setUint16(6, 20, true);
+            view.setUint16(8, 0x0800, true);
+            view.setUint16(10, 0, true);
+            view.setUint32(16, entryCrc, true);
+            view.setUint32(20, dataLen, true);
+            view.setUint32(24, dataLen, true);
+            view.setUint16(28, name.byteLength, true);
+            view.setUint32(42, localOffset, true);
+            buf.set(name, 46);
+            return buf;
+        }
+
+        function buildEocd(count: number, cdSize: number, cdOffset: number): Uint8Array<ArrayBuffer> {
+            const eocd = new Uint8Array(new ArrayBuffer(22));
+            const ev = new DataView(eocd.buffer);
+            ev.setUint32(0, 0x06054b50, true);
+            ev.setUint16(8, count, true);
+            ev.setUint16(10, count, true);
+            ev.setUint32(12, cdSize, true);
+            ev.setUint32(16, cdOffset, true);
+            return eocd;
+        }
+
+        const localA = localEntry(nameA, payload);
+        const dupCentral = concatChunks([
+            centralEntry(nameA, payload.byteLength, 0, crc),
+            centralEntry(nameA, payload.byteLength, 0, crc),
+        ]);
+        const dupZip = concatChunks([localA, dupCentral, buildEocd(2, dupCentral.byteLength, localA.byteLength)]);
+        await expect(readRandomAccessZip(bytesToSource(dupZip))).rejects.toThrow(/Duplicate/i);
+
+        const localB = localEntry(nameB, payload);
+        const overlapCentral = concatChunks([
+            centralEntry(nameA, payload.byteLength, 0, crc),
+            centralEntry(nameB, payload.byteLength, 10, crc),
+        ]);
+        const overlapZip = concatChunks([
+            localA,
+            localB,
+            overlapCentral,
+            buildEocd(2, overlapCentral.byteLength, localA.byteLength + localB.byteLength),
+        ]);
+        await expect(readRandomAccessZip(bytesToSource(overlapZip))).rejects.toThrow(/overlap/i);
+
+        const pastCdCentral = centralEntry(nameA, payload.byteLength, 10, crc);
+        const pastCdZip = concatChunks([
+            localA,
+            pastCdCentral,
+            buildEocd(1, pastCdCentral.byteLength, localA.byteLength),
+        ]);
+        await expect(readRandomAccessZip(bytesToSource(pastCdZip))).rejects.toThrow(/overlap|central directory/i);
+    });
+
+    it('caps createFloat32WavChannelStreamDecoder output slices to 256 KiB when fed 512 KiB chunks', async () => {
+        const frames = 200_000;
+        const left = new Float32Array(frames);
+        const right = new Float32Array(frames);
+        for (let i = 0; i < frames; i += 1) {
+            left[i] = i / frames;
+            right[i] = -i / frames;
+        }
+        const channels = [left, right];
+        const wavChunks: Uint8Array<ArrayBuffer>[] = [];
+        await streamFloat32Wav(
+            {
+                sampleRate: 48_000,
+                numberOfChannels: 2,
+                length: frames,
+                readChannelSlice: (ch, start, count) => channels[ch]!.subarray(start, start + count),
+            },
+            (chunk) => {
+                wavChunks.push(chunk);
+            },
+            { blockFrames: 65_536 }
+        );
+        const wav = concatChunks(wavChunks);
+        const emittedSizes: number[] = [];
+        const emittedChunks: Uint8Array<ArrayBuffer>[] = [];
+        const decoder = createFloat32WavChannelStreamDecoder(1, async (bytes) => {
+            emittedSizes.push(bytes.byteLength);
+            emittedChunks.push(bytes);
+        });
+        for (let offset = 0; offset < wav.byteLength; offset += 512 * 1024) {
+            await decoder.push(wav.subarray(offset, Math.min(offset + 512 * 1024, wav.byteLength)));
+        }
+        await decoder.finish();
+        expect(emittedSizes.length).toBeGreaterThan(2);
+        expect(emittedSizes.every((size) => size <= 256 * 1024)).toBe(true);
+        const merged = concatChunks(emittedChunks);
+        expect(new Float32Array(merged.buffer)).toEqual(right);
+    });
 });

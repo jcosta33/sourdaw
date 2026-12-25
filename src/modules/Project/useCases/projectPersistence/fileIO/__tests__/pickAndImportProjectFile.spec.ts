@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => {
             >(),
         notifyUser: vi.fn<(message: string, level?: 'info' | 'success' | 'warning' | 'error') => void>(),
         loggerError: vi.fn<(error: Error) => void>(),
+        loggerWarn: vi.fn<(message: string, context?: unknown) => void>(),
         saveProject: vi.fn<() => Promise<boolean>>(),
         confirmUser: vi.fn<() => Promise<boolean>>(),
         projectStoreValue,
@@ -127,6 +128,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
 vi.mock('#/infra/logger/appLogger', () => ({
     logger: {
         error: mocks.loggerError,
+        warn: mocks.loggerWarn,
     },
 }));
 
@@ -205,6 +207,19 @@ describe('pickAndImportProjectFile', () => {
         mocks.confirmUser.mockResolvedValue(false);
         mocks.projectStoreValue.value = null;
         projectLoadFailureStore.set(null);
+    });
+
+    it('returns false without starting a transaction when no file is selected', async () => {
+        mocks.pickFiles.mockResolvedValue(null);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.pickFiles).toHaveBeenCalledExactlyOnceWith({
+            multiple: false,
+            filters: [{ name: 'Sourdaw Project', extensions: ['sourdaw'] }],
+        });
+        expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
     });
 
     it('returns false when the picker resolves an empty selection', async () => {
@@ -379,9 +394,23 @@ describe('pickAndImportProjectFile', () => {
 
             await expect(pickAndImportProjectFile()).resolves.toBe(false);
 
+            expect(originalMedia.restore).toHaveBeenCalledExactlyOnceWith(
+                PROJECT_ID,
+                new Map([[hash, bytes]]),
+                expect.any(Function)
+            );
             expect(mocks.projectStoreValue.value).toBe(openProject);
             expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
             expect(originalMedia.activate).not.toHaveBeenCalled();
+
+            const checkTx = database.transaction('assets', 'readonly');
+            const storedRow = await new Promise<{ blob: Blob }>((resolve, reject) => {
+                const req = checkTx.objectStore('assets').get(hash);
+                req.onsuccess = () => resolve(req.result as { blob: Blob });
+                req.onerror = () => reject(req.error ?? new Error('IDB read failed'));
+            });
+            const retainedBytes = new Uint8Array(await storedRow.blob.arrayBuffer());
+            expect(Array.from(retainedBytes)).toEqual([1, 2, 3, 5]);
         } finally {
             database.close();
             vi.unstubAllGlobals();
@@ -425,13 +454,38 @@ describe('pickAndImportProjectFile', () => {
             const baseFile = await buildPortableSourdawFile(data, {
                 originalMedia: new Map([[hash, new Blob([bytes])]]),
             });
-            const tampered = await rewriteManifest(baseFile, (manifest) => {
+            const tamperedManifestFile = await rewriteManifest(baseFile, (manifest) => {
                 if (mismatch === 'missing') {
                     return { ...manifest, originalMedia: [], unavailableOriginals: [] };
                 }
                 const extraHash = `sha256:${'2'.repeat(64)}`;
                 return { ...manifest, unavailableOriginals: [extraHash] };
             });
+            let tampered = tamperedManifestFile;
+            if (mismatch === 'missing') {
+                const parsedBundle = await readPortableBundleBlob(tamperedManifestFile);
+                const strippedChunks: Uint8Array<ArrayBuffer>[] = [];
+                const writer = createStreamingStoreZipWriter({
+                    sink: (chunk) => {
+                        strippedChunks.push(chunk);
+                    },
+                });
+                for (const path of parsedBundle.entryOrder) {
+                    if (path.startsWith('originals/')) {
+                        continue;
+                    }
+                    const entryBytes = await parsedBundle.zip.readEntryBytes(path);
+                    const crc = createCrc32();
+                    crc.update(entryBytes);
+                    await writer.beginEntry({ path, byteLength: entryBytes.byteLength, crc32: crc.digest() });
+                    await writer.write(entryBytes);
+                    await writer.endEntry();
+                }
+                await writer.finish();
+                tampered = new File([concatBundleChunks(strippedChunks)], tamperedManifestFile.name, {
+                    type: 'application/octet-stream',
+                });
+            }
             const openProject = { ...openSong(false), name: 'Open project', createdAt: 42 };
             mocks.projectStoreValue.value = openProject;
             mocks.pickFiles.mockResolvedValue([tampered]);
@@ -495,6 +549,125 @@ describe('pickAndImportProjectFile', () => {
         expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
         expect(mocks.notifyUser).toHaveBeenCalledWith('Failed to read project file', 'error');
         expect(mocks.loggerError).toHaveBeenCalledWith(expect.objectContaining({ cause: readFailure }));
+        expect(transactionSentinel.abandon).toHaveBeenCalledOnce();
+    });
+
+    it('warns on unresolved external reference assets after importing', async () => {
+        const bytes = new Uint8Array([1, 2, 3, 4]);
+        const hash = hashBytesSha256(bytes);
+        const data = makeProjectData('Ref Song', {
+            arrangement: {
+                tracks: [
+                    {
+                        id: 'track',
+                        name: 'Audio',
+                        kind: 'audio',
+                        clips: [
+                            {
+                                id: 'clip',
+                                trackId: 'track',
+                                name: 'Ref Take',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'audio',
+                                bufferId: 'pcm-ref',
+                                assetHash: hash,
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                                gain: 1,
+                                color: '#fff',
+                                locked: false,
+                                muted: false,
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+        const baseFile = await buildPortableSourdawFile(data, {
+            originalMedia: new Map([[hash, new Blob([bytes])]]),
+        });
+        const refFile = await rewriteManifest(baseFile, (manifest) => ({
+            ...manifest,
+            originalMedia: manifest.originalMedia.map((orig) => ({ ...orig, mode: 'reference' })),
+        }));
+        const zipReader = await readPortableBundleBlob(refFile);
+        const strippedChunks: Uint8Array<ArrayBuffer>[] = [];
+        const writer = createStreamingStoreZipWriter({
+            sink: (chunk) => {
+                strippedChunks.push(chunk);
+            },
+        });
+        for (const path of zipReader.entryOrder) {
+            if (path.startsWith('originals/')) {
+                continue;
+            }
+            const entryBytes = await zipReader.zip.readEntryBytes(path);
+            const crc = createCrc32();
+            crc.update(entryBytes);
+            await writer.beginEntry({ path, byteLength: entryBytes.byteLength, crc32: crc.digest() });
+            await writer.write(entryBytes);
+            await writer.endEntry();
+        }
+        await writer.finish();
+        mocks.pickFiles.mockResolvedValue([new File([concatBundleChunks(strippedChunks)], 'ref.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('1 external original media reference(s)'),
+            'warning'
+        );
+    });
+
+    it('isolates post-commit original media activation failure without returning false or blaming the file', async () => {
+        const bytes = new Uint8Array([1, 2, 3, 4]);
+        const hash = hashBytesSha256(bytes);
+        const data = makeProjectData('Activate Warning', {
+            arrangement: {
+                tracks: [
+                    {
+                        id: 'track',
+                        name: 'Audio',
+                        kind: 'audio',
+                        clips: [
+                            {
+                                id: 'clip',
+                                trackId: 'track',
+                                name: 'Take',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'audio',
+                                bufferId: 'pcm',
+                                assetHash: hash,
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                                gain: 1,
+                                color: '#fff',
+                                locked: false,
+                                muted: false,
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+        const file = await buildPortableSourdawFile(data, {
+            originalMedia: new Map([[hash, new Blob([bytes])]]),
+        });
+        mocks.pickFiles.mockResolvedValue([file]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+        originalMedia.activate.mockRejectedValueOnce(new Error('activation IDB error'));
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('activating imported original media failed'),
+            'warning'
+        );
+        expect(mocks.notifyUser).not.toHaveBeenCalledWith('Failed to read project file', 'error');
+        expect(transactionSentinel.abandon).not.toHaveBeenCalled();
     });
 
     it('pre-saves a dirty open project before replacing it with the import', async () => {

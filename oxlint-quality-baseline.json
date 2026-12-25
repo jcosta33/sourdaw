@@ -14861,11 +14861,6 @@
             "count": 1
         }
     },
-    "src/modules/Project/useCases/projectPersistence/fileIO/readProjectOriginalMediaArchive.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Project/useCases/projectPersistence/helpers/__tests__/isHydratableProjectData.spec.ts": {
         "sourdaw-craft/no-json-parse-stringify": {
             "count": 1

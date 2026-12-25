@@ -3,6 +3,7 @@ import { strFromU8 } from 'fflate';
 export const MAX_GUARDED_ZIP_BYTES = 2 * 1024 * 1024 * 1024;
 export const MAX_ENTRIES = 10_000;
 export const MAX_ENTRY_UNCOMPRESSED_BYTES = 512 * 1024 * 1024;
+export const MAX_ZIP32_OFFSET = 0xfffffffe;
 export const END_BYTES = 22;
 export const LOCAL_ENTRY_BYTES = 30;
 export const END_SIGNATURE = 0x06054b50;
@@ -106,7 +107,7 @@ function parseSingleCentralDirectoryEntry(
     centralBytes: Uint8Array,
     view: DataView,
     offset: number,
-    archiveSize: number
+    centralOffset: number
 ): { entry: RandomAccessZipEntry; nextOffset: number } {
     if (offset + CENTRAL_ENTRY_BYTES > centralBytes.byteLength) {
         throw new Error('ZIP central directory entry extends beyond bounds');
@@ -138,8 +139,8 @@ function parseSingleCentralDirectoryEntry(
         throw new Error(`ZIP entry exceeds uncompressed byte limit: ${path}`);
     }
     const localHeaderOffset = view.getUint32(offset + 42, true);
-    if (localHeaderOffset + LOCAL_ENTRY_BYTES > archiveSize) {
-        throw new Error(`ZIP local header extends beyond archive bounds: ${path}`);
+    if (localHeaderOffset >= centralOffset || localHeaderOffset + LOCAL_ENTRY_BYTES > centralOffset) {
+        throw new Error(`ZIP local header extends beyond central directory offset: ${path}`);
     }
     return {
         entry: { path, nameBytes, flags, compression, crc32, compressedSize, uncompressedSize, localHeaderOffset },
@@ -147,11 +148,33 @@ function parseSingleCentralDirectoryEntry(
     };
 }
 
+function buildNonOverlappingBounds(
+    entries: ReadonlyMap<string, RandomAccessZipEntry>,
+    centralOffset: number
+): Map<string, number> {
+    const sorted = [...entries.values()].sort((a, b) => a.localHeaderOffset - b.localHeaderOffset);
+    const maxDataEndByPath = new Map<string, number>();
+    for (let index = 0; index < sorted.length; index += 1) {
+        const current = sorted[index];
+        if (!current) {
+            continue;
+        }
+        const nextLimit = sorted[index + 1]?.localHeaderOffset ?? centralOffset;
+        const minEnd =
+            current.localHeaderOffset + LOCAL_ENTRY_BYTES + current.nameBytes.byteLength + current.compressedSize;
+        if (minEnd > nextLimit) {
+            throw new Error(`ZIP entry ranges overlap or exceed central directory offset: ${current.path}`);
+        }
+        maxDataEndByPath.set(current.path, nextLimit);
+    }
+    return maxDataEndByPath;
+}
+
 export function parseCentralDirectory(
     centralBytes: Uint8Array,
     entryCount: number,
-    archiveSize: number
-): { entries: Map<string, RandomAccessZipEntry>; entryOrder: string[] } {
+    centralOffset: number
+): { entries: Map<string, RandomAccessZipEntry>; entryOrder: string[]; maxDataEndByPath: Map<string, number> } {
     const view = new DataView(centralBytes.buffer, centralBytes.byteOffset, centralBytes.byteLength);
     const entries = new Map<string, RandomAccessZipEntry>();
     const entryOrder: string[] = [];
@@ -159,7 +182,7 @@ export function parseCentralDirectory(
     let totalUncompressed = 0;
 
     for (let index = 0; index < entryCount; index += 1) {
-        const { entry, nextOffset } = parseSingleCentralDirectoryEntry(centralBytes, view, offset, archiveSize);
+        const { entry, nextOffset } = parseSingleCentralDirectoryEntry(centralBytes, view, offset, centralOffset);
         if (entries.has(entry.path)) {
             throw new Error(`Duplicate ZIP entry path: ${entry.path}`);
         }
@@ -176,5 +199,6 @@ export function parseCentralDirectory(
         throw new Error('ZIP central directory entry count is inconsistent');
     }
 
-    return { entries, entryOrder };
+    const maxDataEndByPath = buildNonOverlappingBounds(entries, centralOffset);
+    return { entries, entryOrder, maxDataEndByPath };
 }

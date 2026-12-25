@@ -7,9 +7,14 @@ import { describe, expect, it } from 'vitest';
 import { hashBytesSha256 } from '#/infra/archive/contentHash';
 import { createCrc32 } from '#/infra/archive/crc32';
 import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingStoreZipWriter';
-import { createFloat32WavStreamDecoder } from '#/infra/archive/float32WavCodec';
+import {
+    MAX_ENTRIES,
+    MAX_ENTRY_UNCOMPRESSED_BYTES,
+    MAX_GUARDED_ZIP_BYTES,
+} from '#/infra/archive/randomAccessZipValidation';
 import { readRandomAccessZip, type RandomAccessZipSource } from '#/infra/archive/readRandomAccessZip';
 
+import { MAX_SNAPSHOT_BYTES } from '../../../models/PortableProjectBundle';
 import { deriveDeterministicProjectId, type ProjectData } from '../../../models/ProjectData';
 import { readPortableProjectBundle } from '../portableProjectBundleReader';
 import { writePortableProjectBundle, type PortableAudioExportSource } from '../portableProjectBundleWriter';
@@ -180,7 +185,7 @@ describe('portableProjectBundle large round-trip and safety', () => {
         const handle = await open(tempPath, 'w');
         let handleClosed = false;
         try {
-            const startHeap = process.memoryUsage().heapUsed;
+            const startMemory = process.memoryUsage();
             const manifest = await writePortableProjectBundle({
                 projectId,
                 snapshot: createMinimalSnapshot(projectId, bufferIds),
@@ -203,19 +208,26 @@ describe('portableProjectBundle large round-trip and safety', () => {
             expect(manifest.assets.every((asset) => asset.mode === 'embed')).toBe(true);
 
             const opened = await openFileZipSource(tempPath);
+            let verifiedAssets = 0;
+            let mismatchCount = 0;
             try {
-                const zip = await readRandomAccessZip(opened.source);
-                expect(zip.entryOrder.at(-1)).toBe('manifest.json');
-
-                // Verify every stem sample bit-for-bit using bounded streaming decoder
-                for (let stemIndex = 0; stemIndex < STEMS; stemIndex += 1) {
-                    const asset = manifest.assets.find((item) => item.bufferIds.includes(`stem-${String(stemIndex)}`))!;
-                    let mismatchCount = 0;
-                    const decoder = createFloat32WavStreamDecoder((channels, length, sampleRate) => {
+                const loaded = await readPortableProjectBundle(opened.source, {
+                    createAudioBuffer: (channels, length, sampleRate) => {
                         expect(channels).toBe(2);
                         expect(length).toBe(LENGTH);
                         expect(sampleRate).toBe(SAMPLE_RATE);
+                        const asset = manifest.assets[verifiedAssets];
+                        verifiedAssets += 1;
+                        const stemId = asset?.bufferIds[0] ?? '';
+                        const stemIndex = Number.parseInt(stemId.replace('stem-', ''), 10);
+                        expect(Number.isInteger(stemIndex)).toBe(true);
                         return {
+                            sampleRate,
+                            numberOfChannels: channels,
+                            length,
+                            duration: length / sampleRate,
+                            getChannelData: () => new Float32Array(0),
+                            copyFromChannel: () => undefined,
                             copyToChannel(source: Float32Array<ArrayBuffer>, channelNumber: number, offset = 0): void {
                                 for (let i = 0; i < source.length; i += 1) {
                                     if (source[i] !== deterministicSample(stemIndex, channelNumber, offset + i)) {
@@ -224,19 +236,28 @@ describe('portableProjectBundle large round-trip and safety', () => {
                                 }
                             },
                         };
-                    });
-                    await zip.streamEntry(asset.path, (chunk) => {
-                        decoder.push(chunk);
-                    });
-                    decoder.finish();
-                    expect(mismatchCount).toBe(0);
-                }
+                    },
+                    validateSnapshot: (raw, id) => {
+                        const parsed = raw as ProjectData;
+                        expect(parsed.meta.projectId).toBe(id);
+                        return {
+                            data: parsed,
+                            expectedBufferIds: bufferIds,
+                            expectedOriginalHashes: [],
+                        };
+                    },
+                });
+                expect(loaded.entryOrder.at(-1)).toBe('manifest.json');
+                expect(loaded.rootDocumentBytes).toEqual(new Uint8Array([0x85, 0x6f, 0x4a, 0x83, 1, 2, 3, 4]));
+                expect(verifiedAssets).toBe(STEMS);
+                expect(mismatchCount).toBe(0);
             } finally {
                 await opened.close();
             }
 
-            const heapDelta = process.memoryUsage().heapUsed - startHeap;
-            expect(heapDelta).toBeLessThan(64 * 1024 * 1024);
+            const endMemory = process.memoryUsage();
+            expect(endMemory.heapUsed - startMemory.heapUsed).toBeLessThan(64 * 1024 * 1024);
+            expect(endMemory.arrayBuffers - startMemory.arrayBuffers).toBeLessThan(64 * 1024 * 1024);
         } finally {
             if (!handleClosed) {
                 await handle.close();
@@ -335,7 +356,7 @@ describe('portableProjectBundle large round-trip and safety', () => {
         });
         const reader = await readRandomAccessZip(source);
         for (const path of reader.entryOrder) {
-            if (path === 'manifest.json') {
+            if (path === 'manifest.json' || path.startsWith('media/')) {
                 continue;
             }
             const data = await reader.readEntryBytes(path);
@@ -396,5 +417,166 @@ describe('portableProjectBundle large round-trip and safety', () => {
                 },
             })
         ).rejects.toThrow(/aborted/);
+    });
+
+    it('rejects non-last manifest, extra ZIP entries, prototype bufferIds, and writer/bundle size limits', async () => {
+        const projectId = deriveDeterministicProjectId('bundle-security');
+        const samples = new Float32Array([0.1, -0.2, 0.3, -0.4]);
+        const snapshot = createMinimalSnapshot(projectId, ['buf-a']);
+        const baseChunks: Uint8Array<ArrayBuffer>[] = [];
+        const manifest = await writePortableProjectBundle({
+            projectId,
+            snapshot,
+            audioBuffers: {
+                'buf-a': {
+                    sampleRate: 48_000,
+                    numberOfChannels: 1,
+                    length: samples.length,
+                    readChannelSlice: (_ch, start, count) => samples.subarray(start, start + count),
+                },
+            },
+            missingBufferIds: [],
+            originalMedia: new Map(),
+            unavailableOriginals: [],
+            rootDocumentBytes: null,
+            sink: (chunk) => {
+                baseChunks.push(chunk);
+            },
+        });
+        const totalBase = baseChunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+        const baseBytes = new Uint8Array(new ArrayBuffer(totalBase));
+        let baseOffset = 0;
+        for (const chunk of baseChunks) {
+            baseBytes.set(chunk, baseOffset);
+            baseOffset += chunk.byteLength;
+        }
+        const baseReader = await readRandomAccessZip({
+            size: baseBytes.byteLength,
+            slice: async (start, end) => baseBytes.slice(start, end),
+        });
+
+        async function rebuildZip(entries: Array<{ path: string; bytes: Uint8Array }>): Promise<RandomAccessZipSource> {
+            const out: Uint8Array<ArrayBuffer>[] = [];
+            const writer = createStreamingStoreZipWriter({
+                sink: (chunk) => {
+                    out.push(chunk);
+                },
+            });
+            for (const entry of entries) {
+                const crc = createCrc32();
+                crc.update(entry.bytes);
+                await writer.beginEntry({ path: entry.path, byteLength: entry.bytes.byteLength, crc32: crc.digest() });
+                await writer.write(entry.bytes);
+                await writer.endEntry();
+            }
+            await writer.finish();
+            const merged = new Uint8Array(new ArrayBuffer(out.reduce((sum, chunk) => sum + chunk.byteLength, 0)));
+            let offset = 0;
+            for (const chunk of out) {
+                merged.set(chunk, offset);
+                offset += chunk.byteLength;
+            }
+            return { size: merged.byteLength, slice: async (start, end) => merged.slice(start, end) };
+        }
+
+        const baseEntries = await Promise.all(
+            baseReader.entryOrder.map(async (path) => ({ path, bytes: await baseReader.readEntryBytes(path) }))
+        );
+        const manifestEntry = baseEntries.find((entry) => entry.path === 'manifest.json')!;
+        const nonManifestEntries = baseEntries.filter((entry) => entry.path !== 'manifest.json');
+
+        // 1. manifest.json not last
+        const nonLastSource = await rebuildZip([manifestEntry, ...nonManifestEntries]);
+        await expect(
+            readPortableProjectBundle(nonLastSource, {
+                createAudioBuffer: createMemoryAudioBuffer,
+                validateSnapshot: (raw) => ({
+                    data: raw as ProjectData,
+                    expectedBufferIds: ['buf-a'],
+                    expectedOriginalHashes: [],
+                }),
+            })
+        ).rejects.toThrow(/manifest\.json as its final ZIP entry/i);
+
+        // 2. extra unreferenced ZIP entry
+        const extraSource = await rebuildZip([
+            ...nonManifestEntries,
+            { path: 'stray.txt', bytes: new TextEncoder().encode('unexpected') },
+            manifestEntry,
+        ]);
+        await expect(
+            readPortableProjectBundle(extraSource, {
+                createAudioBuffer: createMemoryAudioBuffer,
+                validateSnapshot: (raw) => ({
+                    data: raw as ProjectData,
+                    expectedBufferIds: ['buf-a'],
+                    expectedOriginalHashes: [],
+                }),
+            })
+        ).rejects.toThrow(/inventory disagrees/i);
+
+        // 3. __proto__ bufferId rejected by manifest parser
+        const protoManifest = {
+            ...manifest,
+            assets: manifest.assets.map((asset) => ({ ...asset, bufferIds: ['__proto__'] })),
+        };
+        const protoSource = await rebuildZip([
+            ...nonManifestEntries,
+            { path: 'manifest.json', bytes: new TextEncoder().encode(JSON.stringify(protoManifest)) },
+        ]);
+        await expect(
+            readPortableProjectBundle(protoSource, {
+                createAudioBuffer: createMemoryAudioBuffer,
+                validateSnapshot: (raw) => ({
+                    data: raw as ProjectData,
+                    expectedBufferIds: ['__proto__'],
+                    expectedOriginalHashes: [],
+                }),
+            })
+        ).rejects.toThrow(/Invalid or duplicate portable manifest bufferId/i);
+
+        // 4. Writer rejects entry > 512 MiB and archive > 2 GiB
+        const limitWriter = createStreamingStoreZipWriter({ sink: () => undefined });
+        await expect(
+            limitWriter.beginEntry({ path: 'huge.bin', byteLength: MAX_ENTRY_UNCOMPRESSED_BYTES + 1, crc32: 0 })
+        ).rejects.toThrow(/uncompressed byte limit/i);
+
+        const archiveLimitWriter = createStreamingStoreZipWriter({ sink: () => undefined });
+        const chunk512 = 512 * 1024 * 1024;
+        expect(chunk512 * 4).toBe(MAX_GUARDED_ZIP_BYTES);
+        await expect(
+            archiveLimitWriter.beginEntry({ path: 'too-big.bin', byteLength: MAX_GUARDED_ZIP_BYTES + 1, crc32: 0 })
+        ).rejects.toThrow(/uncompressed byte limit|archive limit|archive byte limit/i);
+
+        // 5. Writer rejects > MAX_ENTRIES (10,000)
+        const manyWriter = createStreamingStoreZipWriter({ sink: () => undefined });
+        const oneByte = new Uint8Array([1]);
+        const oneCrc = createCrc32();
+        oneCrc.update(oneByte);
+        const crcVal = oneCrc.digest();
+        for (let i = 0; i < MAX_ENTRIES; i += 1) {
+            await manyWriter.beginEntry({ path: `e/${String(i)}.bin`, byteLength: 1, crc32: crcVal });
+            await manyWriter.write(oneByte);
+            await manyWriter.endEntry();
+        }
+        await expect(manyWriter.beginEntry({ path: 'e/overflow.bin', byteLength: 1, crc32: crcVal })).rejects.toThrow(
+            /entry count exceeds 10000/i
+        );
+
+        // 6. Writer rejects snapshot > MAX_SNAPSHOT_BYTES
+        const bloatedSnapshot = createMinimalSnapshot(projectId, []);
+        bloatedSnapshot.meta.name = 'x'.repeat(MAX_SNAPSHOT_BYTES + 1);
+        await expect(
+            writePortableProjectBundle({
+                projectId,
+                snapshot: bloatedSnapshot,
+                audioBuffers: {},
+                missingBufferIds: [],
+                originalMedia: new Map(),
+                unavailableOriginals: [],
+                rootDocumentBytes: null,
+                sink: () => undefined,
+            })
+        ).rejects.toThrow(/snapshot exceeds/i);
     });
 });

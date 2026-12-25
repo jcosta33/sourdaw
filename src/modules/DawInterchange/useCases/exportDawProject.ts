@@ -1,5 +1,4 @@
 import { formatContentAddressedWavPath, hashBytesSha256 } from '#/infra/archive/contentHash';
-import { streamFloat32Wav } from '#/infra/archive/float32WavCodec';
 import { captureCachedAudioBuffersForExport, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { audioBufferToWav } from '#/modules/AudioRendering/useCases';
 import { buildProjectData } from '#/modules/Project/useCases';
@@ -39,22 +38,60 @@ function sanitizeForPath(value: string): string {
     return value.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
 }
 
+const CHANNEL_SLICE_FRAMES = 65_536;
+
+async function materializeAudioBufferFromSource(
+    source: Awaited<ReturnType<typeof captureCachedAudioBuffersForExport>>[string]
+): Promise<AudioBuffer> {
+    const channels: Float32Array<ArrayBuffer>[] = [];
+    for (let channel = 0; channel < source.numberOfChannels; channel += 1) {
+        const channelData = new Float32Array(new ArrayBuffer(source.length * Float32Array.BYTES_PER_ELEMENT));
+        for (let startFrame = 0; startFrame < source.length; startFrame += CHANNEL_SLICE_FRAMES) {
+            const frameCount = Math.min(CHANNEL_SLICE_FRAMES, source.length - startFrame);
+            const slice = await source.readChannelSlice(channel, startFrame, frameCount);
+            if (slice.length !== frameCount) {
+                throw new Error(
+                    `Evicted audio channel ${String(channel)} returned ${String(slice.length)} frames; expected ${String(frameCount)}`
+                );
+            }
+            channelData.set(slice, startFrame);
+        }
+        channels.push(channelData);
+    }
+    return {
+        sampleRate: source.sampleRate,
+        numberOfChannels: source.numberOfChannels,
+        length: source.length,
+        duration: source.length / source.sampleRate,
+        getChannelData(channel: number): Float32Array<ArrayBuffer> {
+            const data = channels[channel];
+            if (!data) {
+                throw new Error(`Missing materialized audio channel ${String(channel)}`);
+            }
+            return data;
+        },
+        copyFromChannel(destination: Float32Array<ArrayBuffer>, channelNumber: number, bufferOffset = 0): void {
+            const data = channels[channelNumber];
+            if (!data) {
+                throw new Error(`Missing materialized audio channel ${String(channelNumber)}`);
+            }
+            destination.set(data.subarray(bufferOffset, bufferOffset + destination.length));
+        },
+        copyToChannel(data: Float32Array<ArrayBuffer>, channelNumber: number, bufferOffset = 0): void {
+            const target = channels[channelNumber];
+            if (!target) {
+                throw new Error(`Missing materialized audio channel ${String(channelNumber)}`);
+            }
+            target.set(data, bufferOffset);
+        },
+    };
+}
+
 async function encodeCapturedBufferToWav(
     source: Awaited<ReturnType<typeof captureCachedAudioBuffersForExport>>[string]
 ): Promise<Uint8Array<ArrayBuffer>> {
-    const chunks: Uint8Array<ArrayBuffer>[] = [];
-    let totalBytes = 0;
-    await streamFloat32Wav(source, (chunk) => {
-        chunks.push(chunk);
-        totalBytes += chunk.byteLength;
-    });
-    const combined = new Uint8Array(new ArrayBuffer(totalBytes));
-    let offset = 0;
-    for (const chunk of chunks) {
-        combined.set(chunk, offset);
-        offset += chunk.byteLength;
-    }
-    return combined;
+    const buffer = await materializeAudioBufferFromSource(source);
+    return new Uint8Array(await audioBufferToWav(buffer, 24));
 }
 
 export async function exportDawProject(): ExportDawProjectOutput {

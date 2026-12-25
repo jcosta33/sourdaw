@@ -1,4 +1,10 @@
 import { createCrc32, type IncrementalCrc32 } from './crc32';
+import {
+    MAX_ENTRIES,
+    MAX_ENTRY_UNCOMPRESSED_BYTES,
+    MAX_GUARDED_ZIP_BYTES,
+    MAX_ZIP32_OFFSET,
+} from './randomAccessZipValidation';
 
 const LOCAL_ENTRY_SIGNATURE = 0x04034b50;
 const CENTRAL_ENTRY_SIGNATURE = 0x02014b50;
@@ -10,8 +16,6 @@ const LOCAL_HEADER_BYTES = 30;
 const CENTRAL_HEADER_BYTES = 46;
 const END_RECORD_BYTES = 22;
 const MAX_PATH_BYTES = 255;
-const MAX_ENTRIES = 0xfffe;
-const MAX_UINT32 = 0xffffffff;
 const DEFAULT_MAX_CHUNK_BYTES = 512 * 1024;
 const NESTED_ARCHIVE_EXTENSION = /\.(?:7z|bz2|dawproject|gz|oudep|rar|tar|tgz|xz|zip)$/i;
 const TEXT_ENCODER = new TextEncoder();
@@ -72,7 +76,7 @@ function validateSafeArchivePath(path: string): Uint8Array<ArrayBuffer> {
 }
 
 function assertUint32(value: number, label: string): void {
-    if (!Number.isInteger(value) || value < 0 || value > MAX_UINT32) {
+    if (!Number.isInteger(value) || value < 0 || value > MAX_ZIP32_OFFSET) {
         throw new Error(`${label} exceeds 32-bit ZIP limit: ${String(value)}`);
     }
 }
@@ -141,12 +145,14 @@ function buildEndRecord(
     return endRecord;
 }
 
-function createOpenEntry(
-    entry: { path: string; byteLength: number; crc32: number },
-    recordCount: number,
-    seenPaths: Set<string>,
-    offset: number
-): OpenEntryState {
+function createOpenEntry(input: {
+    entry: { path: string; byteLength: number; crc32: number };
+    recordCount: number;
+    seenPaths: Set<string>;
+    offset: number;
+    totalUncompressedBytes: number;
+}): OpenEntryState {
+    const { entry, recordCount, seenPaths, offset, totalUncompressedBytes } = input;
     if (recordCount >= MAX_ENTRIES) {
         throw new Error(`ZIP entry count exceeds ${String(MAX_ENTRIES)}`);
     }
@@ -155,8 +161,18 @@ function createOpenEntry(
         throw new Error(`Duplicate ZIP entry path: ${entry.path}`);
     }
     assertUint32(entry.byteLength, `Entry "${entry.path}" byteLength`);
+    if (entry.byteLength > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+        throw new Error(`ZIP entry exceeds uncompressed byte limit: ${entry.path}`);
+    }
+    if (totalUncompressedBytes + entry.byteLength > MAX_GUARDED_ZIP_BYTES) {
+        throw new Error('ZIP total uncompressed bytes exceed the archive limit');
+    }
     const normalizedCrc = entry.crc32 >>> 0;
-    assertUint32(offset + LOCAL_HEADER_BYTES + pathBytes.byteLength + entry.byteLength, 'Archive offset');
+    const projectedEnd = offset + LOCAL_HEADER_BYTES + pathBytes.byteLength + entry.byteLength;
+    assertUint32(projectedEnd, 'Archive offset');
+    if (projectedEnd > MAX_GUARDED_ZIP_BYTES) {
+        throw new Error(`ZIP archive byte limit exceeds ${String(MAX_GUARDED_ZIP_BYTES)}`);
+    }
     seenPaths.add(entry.path);
     return {
         path: entry.path,
@@ -202,6 +218,10 @@ async function finishZipArchive(
         assertUint32(centralDirBytes, 'ZIP central directory size');
         await emitBounded(header);
     }
+    assertUint32(offset + centralDirBytes + END_RECORD_BYTES, 'ZIP archive end offset');
+    if (offset + centralDirBytes + END_RECORD_BYTES > MAX_GUARDED_ZIP_BYTES) {
+        throw new Error(`ZIP archive byte limit exceeds ${String(MAX_GUARDED_ZIP_BYTES)}`);
+    }
     await emitBounded(buildEndRecord(records.length, centralDirBytes, offset));
 }
 
@@ -215,6 +235,7 @@ export function createStreamingStoreZipWriter(options: StreamingStoreZipWriterOp
     const records: CentralDirectoryRecord[] = [];
     const seenPaths = new Set<string>();
     let offset = 0;
+    let totalUncompressedBytes = 0;
     let openEntry: OpenEntryState | null = null;
     let finished = false;
 
@@ -226,8 +247,8 @@ export function createStreamingStoreZipWriter(options: StreamingStoreZipWriterOp
             slice.set(bytes.subarray(start, end));
             await sink(slice);
             offset += slice.byteLength;
-            if (offset > MAX_UINT32) {
-                throw new Error('ZIP archive exceeds 32-bit offset limit');
+            if (offset > MAX_ZIP32_OFFSET || offset > MAX_GUARDED_ZIP_BYTES) {
+                throw new Error('ZIP archive exceeds maximum supported size');
             }
             checkContinue?.();
         }
@@ -238,7 +259,13 @@ export function createStreamingStoreZipWriter(options: StreamingStoreZipWriterOp
             if (finished || openEntry !== null) {
                 throw new Error(`Cannot begin ZIP entry "${entry.path}"`);
             }
-            const nextEntry = createOpenEntry(entry, records.length, seenPaths, offset);
+            const nextEntry = createOpenEntry({
+                entry,
+                recordCount: records.length,
+                seenPaths,
+                offset,
+                totalUncompressedBytes,
+            });
             openEntry = nextEntry;
             await emitBounded(
                 buildLocalHeader(nextEntry.pathBytes, nextEntry.declaredByteLength, nextEntry.declaredCrc32)
@@ -268,6 +295,7 @@ export function createStreamingStoreZipWriter(options: StreamingStoreZipWriterOp
             openEntry = null;
             try {
                 records.push(finalizeOpenEntry(entry));
+                totalUncompressedBytes += entry.declaredByteLength;
                 return Promise.resolve();
             } catch (error) {
                 return Promise.reject(error instanceof Error ? error : new Error(String(error)));

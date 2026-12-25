@@ -4,8 +4,8 @@ import {
     type RandomAccessZipReader,
 } from '#/infra/archive/readRandomAccessZip';
 
-import { parsePortableProjectManifest } from '../models/PortableProjectManifestParser';
 import { type PortableBundleByteSink, type PortableProjectManifest } from '../models/PortableProjectBundle';
+import { parsePortableProjectManifest } from '../models/PortableProjectManifestParser';
 import { type ProjectData } from '../models/ProjectData';
 
 const TEXT_DECODER = new TextDecoder('utf-8', { fatal: true });

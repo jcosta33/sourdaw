@@ -257,4 +257,114 @@ describe('downloadProjectFile', () => {
         expect(document.body.removeChild).toHaveBeenCalled();
         expect(URL.revokeObjectURL).toHaveBeenCalled();
     });
+
+    it('rejects a web write when authority changes while creating the writable target', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        const writable = { write: vi.fn(), close: vi.fn(), abort: vi.fn() };
+        const createWritable = createDeferred<typeof writable>();
+        vi.stubGlobal(
+            'showSaveFilePicker',
+            vi.fn().mockResolvedValue({ createWritable: vi.fn().mockReturnValue(createWritable.promise) })
+        );
+        let shouldWrite = true;
+
+        const download = downloadProjectFile({
+            projectName: 'Test Project',
+            shouldWrite: () => shouldWrite,
+            writeBundle: makeWriteBundle(),
+        });
+        await vi.waitFor(() => {
+            expect(window).toHaveProperty('showSaveFilePicker');
+        });
+        shouldWrite = false;
+        createWritable.resolve(writable);
+
+        await expect(download).resolves.toBe('rejected-stale');
+        expect(writable.write).not.toHaveBeenCalled();
+        expect(writable.close).not.toHaveBeenCalled();
+    });
+
+    it('falls back to anchor download when showSaveFilePicker fails with a non-AbortError', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        vi.stubGlobal('showSaveFilePicker', vi.fn().mockRejectedValue(new TypeError('picker unsupported')));
+        const mockAnchor = { click: vi.fn(), style: {}, href: '', download: '' };
+        // @ts-expect-error Electron's DOM augmentation adds a createElement("webview") overload this mock does not satisfy
+        vi.spyOn(document, 'createElement').mockReturnValue(mockAnchor as unknown as HTMLElement);
+        vi.spyOn(document.body, 'appendChild').mockImplementation(() => mockAnchor as unknown as Node);
+        vi.spyOn(document.body, 'removeChild').mockImplementation(() => mockAnchor as unknown as Node);
+
+        const outcome = await downloadProjectFile({
+            projectName: 'Test Project',
+            shouldWrite: () => true,
+            writeBundle: makeWriteBundle(),
+        });
+
+        expect(outcome).toBe('written');
+        expect(mockAnchor.click).toHaveBeenCalledOnce();
+    });
+
+    it('rejects fallback download when authority changes while the picker fails', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        const picker = createDeferred<FileSystemFileHandle>();
+        vi.stubGlobal('showSaveFilePicker', vi.fn().mockReturnValue(picker.promise));
+        let shouldWrite = true;
+
+        const download = downloadProjectFile({
+            projectName: 'Test Project',
+            shouldWrite: () => shouldWrite,
+            writeBundle: makeWriteBundle(),
+        });
+        await vi.waitFor(() => {
+            expect(window).toHaveProperty('showSaveFilePicker');
+        });
+        shouldWrite = false;
+        picker.reject(new TypeError('picker crashed'));
+
+        await expect(download).resolves.toBe('rejected-stale');
+        expect(URL.createObjectURL).not.toHaveBeenCalled();
+    });
+
+    it('aborts a web write when authority changes before writable.close()', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        let shouldWrite = true;
+        const writable = {
+            write: vi.fn().mockImplementation(async () => {
+                shouldWrite = false;
+            }),
+            close: vi.fn(),
+            abort: vi.fn().mockResolvedValue(undefined),
+        };
+        vi.stubGlobal(
+            'showSaveFilePicker',
+            vi.fn().mockResolvedValue({ createWritable: vi.fn().mockResolvedValue(writable) })
+        );
+
+        await expect(
+            downloadProjectFile({
+                projectName: 'Test Project',
+                shouldWrite: () => shouldWrite,
+                writeBundle: makeWriteBundle(),
+            })
+        ).resolves.toBe('rejected-stale');
+
+        expect(writable.abort).toHaveBeenCalledOnce();
+        expect(writable.close).not.toHaveBeenCalled();
+    });
+
+    it('rejects the web anchor fallback when streamed bytes exceed MAX_GUARDED_ZIP_BYTES', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        const hugeFakeChunk = { byteLength: 2 * 1024 * 1024 * 1024 + 1 } as Uint8Array<ArrayBuffer>;
+
+        await expect(
+            downloadProjectFile({
+                projectName: 'Huge Project',
+                shouldWrite: () => true,
+                writeBundle: async (sink) => {
+                    await sink(hugeFakeChunk);
+                },
+            })
+        ).rejects.toThrow(/exceeds maximum archive size/i);
+
+        expect(URL.createObjectURL).not.toHaveBeenCalled();
+    });
 });
