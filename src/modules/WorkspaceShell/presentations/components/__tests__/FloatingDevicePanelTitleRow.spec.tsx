@@ -477,12 +477,12 @@ describe('FloatingDevicePanel device window row', () => {
             fireEvent.pointerUp(control, { pointerId: 1 });
         }
         expect(capture).not.toHaveBeenCalled();
-        expect(dialog).toHaveStyle({ left: '184px', top: '54px' });
+        expect(dialog).toHaveStyle({ left: '184px', top: '106px' });
 
         fireEvent.pointerDown(move, { button: 0, pointerId: 2, clientX: 200, clientY: 100 });
         fireEvent.pointerMove(move, { pointerId: 2, clientX: 220, clientY: 120 });
         fireEvent.pointerUp(move, { pointerId: 2 });
-        expect(dialog).toHaveStyle({ left: '204px', top: '74px' });
+        expect(dialog).toHaveStyle({ left: '204px', top: '126px' });
         // jsdom cannot hit-test, so this pins what lets a press on the mark or name reach the move control.
         expect(screen.getByTestId('floating-device-panel-mark')).toHaveClass('pointer-events-none');
         expect(within(dialog).getByText('Gluten')).toHaveClass('pointer-events-none');

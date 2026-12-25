@@ -843,10 +843,11 @@
     }
 
     /* The mixer scrolls, so it clips. This is the ring's room below the names, given to the box that clips so
-     * that nothing above moves. */
+     * that nothing above moves; the margin takes it back, so that the box's parent does not scroll by it. */
     .toaster-mixer {
         height: calc(100% + 3px);
         padding-bottom: 3px;
+        margin-bottom: -3px;
     }
 
     /* Room at the sides would make the strips scroll, so the end names give it up themselves. */
