@@ -370,10 +370,10 @@ function useTitleMovement(
 
 // A device window is one flat sheet, so its handles draw only while they are pointed at, held or focused. They
 // lie over the body and the title row, on the window's edge, which clips, so their focus ring is inside. Forced
-// colours paint a transparent border, so there it takes the background's colour until pointed at or dragged.
+// colours paint transparent borders, so there a handle has none until pointed at or dragged.
 // It changes without a transition: Chromium paints a border in transition in the text colour and leaves it there.
 const FLAT_SHEET_HANDLE =
-    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:ring-inset focus-visible:after:opacity-100 forced-colors:border-[Canvas] forced-colors:transition-none forced-colors:hover:border-[CanvasText] forced-colors:active:border-[CanvasText]';
+    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:ring-inset focus-visible:after:opacity-100 forced-colors:border-none forced-colors:transition-none forced-colors:hover:border-solid forced-colors:active:border-solid forced-colors:hover:border-[CanvasText] forced-colors:active:border-[CanvasText]';
 
 // Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the 5px handles that lie over its
 // edges. At the bottom they clear it whole. At the right a scrollbar's outer 2px lie under it, so that content can
