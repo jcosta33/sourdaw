@@ -274,9 +274,10 @@ function buildSelectionBouncedClip(input: {
         takeLaneStore.value?.lanes.some(
             (lane) => lane.trackId === input.track.id && lane.activeCompRegions.length > 0
         ) === true;
-    const edgeCheckClips = hasActiveCompRegions
-        ? resolveClipsWithComping(input.track.id, input.track.clips)
-        : input.track.clips;
+    let edgeCheckClips = input.track.clips;
+    if (hasActiveCompRegions) {
+        edgeCheckClips = resolveClipsWithComping(input.track.id, input.track.clips);
+    }
     return {
         id: `bounced-sel-${crypto.randomUUID()}`,
         trackId: input.trackId,

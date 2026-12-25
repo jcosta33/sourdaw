@@ -52,121 +52,181 @@ function bouncedRightContentEntry(clip: Clip, endBeat: number, timeline: TempoTi
 
 type RightSourceEntry = NonNullable<ReturnType<typeof bouncedRightContentEntry>>;
 
-function buildLeftFragment(clip: Clip, startBeat: number, timeline: TempoTimeline, name?: string): Clip {
+function buildLeftFragment(input: { clip: Clip; startBeat: number; timeline: TempoTimeline; name?: string }): Clip {
+    const draft: Clip = {
+        ...input.clip,
+        endBeat: input.startBeat,
+        ...bouncedLeftContentEntry(input.clip),
+    };
+    if (input.name !== undefined) {
+        draft.name = input.name;
+    }
     return stripCutEdgeMicroFades(
         applySlicedClipFades(
-            {
-                ...clip,
-                endBeat: startBeat,
-                ...(name === undefined ? {} : { name }),
-                ...bouncedLeftContentEntry(clip),
-            },
-            clip,
-            { startBeat: clip.startBeat, endBeat: startBeat },
-            timeline
+            draft,
+            input.clip,
+            { startBeat: input.clip.startBeat, endBeat: input.startBeat },
+            input.timeline
         ),
         { start: false, end: true }
     );
 }
 
-function buildRightFragment(
-    clip: Clip,
-    rightClipId: string,
-    endBeat: number,
-    rightSource: RightSourceEntry,
-    timeline: TempoTimeline,
-    name?: string
-): Clip {
+function buildRightFragment(input: {
+    clip: Clip;
+    rightClipId: string;
+    endBeat: number;
+    rightSource: RightSourceEntry;
+    timeline: TempoTimeline;
+    name?: string;
+}): Clip {
+    const draft: Clip = {
+        ...input.clip,
+        id: input.rightClipId,
+        startBeat: input.endBeat,
+        audioOffsetBeats: (input.clip.audioOffsetBeats ?? 0) + (input.endBeat - input.clip.startBeat),
+        ...input.rightSource,
+    };
+    if (input.name !== undefined) {
+        draft.name = input.name;
+    }
     return stripCutEdgeMicroFades(
         applySlicedClipFades(
-            {
-                ...clip,
-                id: rightClipId,
-                startBeat: endBeat,
-                ...(name === undefined ? {} : { name }),
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
-                ...rightSource,
-            },
-            clip,
-            { startBeat: endBeat, endBeat: clip.endBeat },
-            timeline
+            draft,
+            input.clip,
+            { startBeat: input.endBeat, endBeat: input.clip.endBeat },
+            input.timeline
         ),
         { start: true, end: false }
     );
 }
 
-function partitionSpanningClip(
-    out: PartitionedSelectionClips,
-    clip: Clip,
-    startBeat: number,
-    endBeat: number,
-    rightSource: RightSourceEntry,
-    timeline: TempoTimeline
-): void {
+function partitionSpanningClip(input: {
+    out: PartitionedSelectionClips;
+    clip: Clip;
+    startBeat: number;
+    endBeat: number;
+    rightSource: RightSourceEntry;
+    timeline: TempoTimeline;
+}): void {
     const rightClipId = `clip-bsel-${crypto.randomUUID().slice(0, 8)}`;
-    out.keptRightClipIds.push(rightClipId);
-    out.reKeyTargets.set(clip.id, rightClipId);
-    out.keptClips.push(
-        buildLeftFragment(clip, startBeat, timeline, `${clip.name} (L)`),
-        buildRightFragment(clip, rightClipId, endBeat, rightSource, timeline, `${clip.name} (R)`)
+    input.out.keptRightClipIds.push(rightClipId);
+    input.out.reKeyTargets.set(input.clip.id, rightClipId);
+    input.out.keptClips.push(
+        buildLeftFragment({
+            clip: input.clip,
+            startBeat: input.startBeat,
+            timeline: input.timeline,
+            name: `${input.clip.name} (L)`,
+        }),
+        buildRightFragment({
+            clip: input.clip,
+            rightClipId,
+            endBeat: input.endBeat,
+            rightSource: input.rightSource,
+            timeline: input.timeline,
+            name: `${input.clip.name} (R)`,
+        })
     );
-    if (clip.type === 'midi') {
-        out.generatedMidiClipIds.push(rightClipId);
-        out.splitOps.push({
-            sourceClipId: clip.id,
+    if (input.clip.type === 'midi') {
+        input.out.generatedMidiClipIds.push(rightClipId);
+        input.out.splitOps.push({
+            sourceClipId: input.clip.id,
             newClipId: rightClipId,
-            splitBeat: endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-            discardBeforeBeat: startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-            copiesLoopMaterial: continuesLoopingMidiPhase(clip),
+            splitBeat: input.endBeat - input.clip.startBeat + (input.clip.midiOffsetBeats ?? 0),
+            discardBeforeBeat: input.startBeat - input.clip.startBeat + (input.clip.midiOffsetBeats ?? 0),
+            copiesLoopMaterial: continuesLoopingMidiPhase(input.clip),
         });
     }
 }
 
-function partitionLeftEdgeClip(
-    out: PartitionedSelectionClips,
-    clip: Clip,
-    startBeat: number,
-    timeline: TempoTimeline
-): void {
-    out.keptClips.push(buildLeftFragment(clip, startBeat, timeline));
-    if (clip.type === 'midi') {
-        const mediaSplit = startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
+function partitionLeftEdgeClip(input: {
+    out: PartitionedSelectionClips;
+    clip: Clip;
+    startBeat: number;
+    timeline: TempoTimeline;
+}): void {
+    input.out.keptClips.push(
+        buildLeftFragment({ clip: input.clip, startBeat: input.startBeat, timeline: input.timeline })
+    );
+    if (input.clip.type === 'midi') {
+        const mediaSplit = input.startBeat - input.clip.startBeat + (input.clip.midiOffsetBeats ?? 0);
         const discardId = `clip-bsel-discard-${crypto.randomUUID().slice(0, 8)}`;
-        out.generatedMidiClipIds.push(discardId);
-        out.splitOps.push({
-            sourceClipId: clip.id,
+        input.out.generatedMidiClipIds.push(discardId);
+        input.out.splitOps.push({
+            sourceClipId: input.clip.id,
             newClipId: discardId,
             splitBeat: mediaSplit,
             discardBeforeBeat: mediaSplit,
-            copiesLoopMaterial: continuesLoopingMidiPhase(clip),
+            copiesLoopMaterial: continuesLoopingMidiPhase(input.clip),
         });
-        out.removedMidiClipIds.push(discardId);
+        input.out.removedMidiClipIds.push(discardId);
     }
 }
 
-function partitionRightEdgeClip(
-    out: PartitionedSelectionClips,
-    clip: Clip,
-    endBeat: number,
-    rightSource: RightSourceEntry,
-    timeline: TempoTimeline
-): void {
+function partitionRightEdgeClip(input: {
+    out: PartitionedSelectionClips;
+    clip: Clip;
+    endBeat: number;
+    rightSource: RightSourceEntry;
+    timeline: TempoTimeline;
+}): void {
     const rightClipId = `clip-bsel-${crypto.randomUUID().slice(0, 8)}`;
-    out.keptRightClipIds.push(rightClipId);
-    out.reKeyTargets.set(clip.id, rightClipId);
-    out.keptClips.push(buildRightFragment(clip, rightClipId, endBeat, rightSource, timeline));
-    if (clip.type === 'midi') {
-        out.generatedMidiClipIds.push(rightClipId);
-        const mediaSplit = endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
-        out.splitOps.push({
-            sourceClipId: clip.id,
+    input.out.keptRightClipIds.push(rightClipId);
+    input.out.reKeyTargets.set(input.clip.id, rightClipId);
+    input.out.keptClips.push(
+        buildRightFragment({
+            clip: input.clip,
+            rightClipId,
+            endBeat: input.endBeat,
+            rightSource: input.rightSource,
+            timeline: input.timeline,
+        })
+    );
+    if (input.clip.type === 'midi') {
+        input.out.generatedMidiClipIds.push(rightClipId);
+        const mediaSplit = input.endBeat - input.clip.startBeat + (input.clip.midiOffsetBeats ?? 0);
+        input.out.splitOps.push({
+            sourceClipId: input.clip.id,
             newClipId: rightClipId,
             splitBeat: mediaSplit,
             discardBeforeBeat: mediaSplit,
-            copiesLoopMaterial: continuesLoopingMidiPhase(clip),
+            copiesLoopMaterial: continuesLoopingMidiPhase(input.clip),
         });
-        out.removedMidiClipIds.push(clip.id);
+        input.out.removedMidiClipIds.push(input.clip.id);
     }
+}
+
+function partitionOverlappingClip(input: {
+    out: PartitionedSelectionClips;
+    clip: Clip;
+    startBeat: number;
+    endBeat: number;
+    timeline: TempoTimeline;
+}): boolean {
+    const { out, clip, startBeat, endBeat, timeline } = input;
+    if (clip.type === 'midi') {
+        out.sourceMidiClipIds.push(clip.id);
+    }
+    if (clip.startBeat >= startBeat && clip.endBeat <= endBeat) {
+        out.removedMidiClipIds.push(clip.id);
+        out.removedTakeClipIds.push(clip.id);
+        return true;
+    }
+    if (clip.endBeat <= endBeat) {
+        partitionLeftEdgeClip({ out, clip, startBeat, timeline });
+        return true;
+    }
+    const rightSource = bouncedRightContentEntry(clip, endBeat, timeline);
+    if (rightSource === null) {
+        return false;
+    }
+    if (clip.startBeat < startBeat) {
+        partitionSpanningClip({ out, clip, startBeat, endBeat, rightSource, timeline });
+        return true;
+    }
+    partitionRightEdgeClip({ out, clip, endBeat, rightSource, timeline });
+    return true;
 }
 
 /**
@@ -197,27 +257,9 @@ export function partitionSelectionBounceClips(
             out.keptClips.push(clip);
             continue;
         }
-        if (clip.type === 'midi') {
-            out.sourceMidiClipIds.push(clip.id);
-        }
-        if (clip.startBeat >= startBeat && clip.endBeat <= endBeat) {
-            out.removedMidiClipIds.push(clip.id);
-            out.removedTakeClipIds.push(clip.id);
-            continue;
-        }
-        const rightSource = clip.endBeat > endBeat ? bouncedRightContentEntry(clip, endBeat, timeline) : null;
-        if (clip.endBeat > endBeat && rightSource === null) {
+        if (!partitionOverlappingClip({ out, clip, startBeat, endBeat, timeline })) {
             return null;
         }
-        if (clip.startBeat < startBeat && clip.endBeat > endBeat) {
-            partitionSpanningClip(out, clip, startBeat, endBeat, rightSource!, timeline);
-            continue;
-        }
-        if (clip.startBeat < startBeat) {
-            partitionLeftEdgeClip(out, clip, startBeat, timeline);
-            continue;
-        }
-        partitionRightEdgeClip(out, clip, endBeat, rightSource!, timeline);
     }
 
     return out;
