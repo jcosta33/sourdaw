@@ -314,8 +314,20 @@ const LEFT_ONLY_STATE = words(['alone', 'untouched']);
 export const LEFT_STATE = String.raw`(?:${LEFT_ONLY_STATE}|${UNCHANGED_STATE})`;
 /** "the same", which a held noun stays and a level is kept at: "keep the Keys at the same level". */
 export const THE_SAME = String.raw`${THE}\s+same`;
-/** The states a kept measured noun stays in: "keep the level the same", "where it is". */
-export const HELD_STATE = String.raw`(?:${THE_SAME}|${words([`where ${IT} ${IS}`])}|${UNCHANGED_STATE})`;
+/**
+ * The states a kept measured noun stays in: "keep the level the same", "where it is", "locked",
+ * "frozen", "fixed", "safe", "as it was", "as they were".
+ */
+const HELD_ONLY_STATE = words([
+    `where ${IT} ${IS}`,
+    'locked',
+    'frozen',
+    'fixed',
+    'safe',
+    `${AS_WORD} ${IT} was`,
+    `${AS_WORD} they were`,
+]);
+export const HELD_STATE = String.raw`(?:${THE_SAME}|${HELD_ONLY_STATE}|${UNCHANGED_STATE})`;
 
 /**
  * What joins a contraction's two halves, each listed contraction written to the builder as two words
