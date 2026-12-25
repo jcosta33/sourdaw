@@ -38,12 +38,14 @@ const haloClasses = classesAfter(/data-pad-halo\s+className="/u);
 const crosshairClasses = (['x', 'y'] as const).map((axis) =>
     classesAfter(new RegExp(`data-pad-crosshair="${axis}"\\s+className="`, 'u'))
 );
+const labelClasses = classesAfter(/const LABEL_CLASS =\s*'/u);
 const LIGHT_ONLY = '[:root.light_&]:';
 const FORCED_ONLY = 'forced-colors:';
 
 /** One property's value from the classes' compiled rules, as one theme applies them. */
 function declared(classes: readonly string[], property: string, theme: Theme): string | undefined {
-    const resting = classes.filter((name) => !name.includes(':'));
+    // A colon inside parentheses names a value's type, as in `shadow-(color:--name)`, not a variant.
+    const resting = classes.filter((name) => !name.replaceAll(/\([^)]*\)/gu, '').includes(':'));
     const lightOnly = classes.filter((name) => name.startsWith(LIGHT_ONLY));
     // A theme's own rule is the more specific one, so it has the last word.
     const applied = theme === 'light' ? [...resting, ...lightOnly] : resting;
@@ -94,6 +96,11 @@ describe("Fermenter's motion pad on a device screen", () => {
         expect(contrastOnScreen(theme, '--color-screen-label')).toBeGreaterThanOrEqual(4.5);
     });
 
+    it.each(THEMES)('softens the patch under each label in the %s theme with the screen colour', (theme) => {
+        expect(declared(labelClasses, '--tw-shadow', theme)).toContain('0 0 4px 3px');
+        expect(declared(labelClasses, '--tw-shadow-color', theme)).toContain('var(--color-screen)');
+    });
+
     it.each(THEMES)('fills the display with its own ground in the %s theme', (theme) => {
         expect(fillOf(displayClasses, theme)).toEqual({ token: '--color-screen', alpha: 1 });
     });
@@ -114,7 +121,7 @@ describe("Fermenter's motion pad on a device screen", () => {
     // The dot carries the position and the crosshair only helps, so these lines stay fainter than 3:1.
     it.each([
         ['dark', 1.6],
-        ['light', 1.5],
+        ['light', 1.6],
     ] as const)('draws the crosshair faintly in the %s theme, at %s to 1', (theme, ratio) => {
         const screen = readThemeToken(theme, '--color-screen');
         for (const part of crosshairClasses) {

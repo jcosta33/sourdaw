@@ -28,6 +28,8 @@ type EnvelopeDisplayProps = {
     filter: EnvelopeSettings;
     /** Writes a stage of the chosen envelope. */
     onChange: (stage: EnvelopeStage, value: number) => void;
+    /** A stage of the chosen envelope as the store holds it. */
+    readStage: (stage: EnvelopeStage) => number;
 };
 
 function pictureName(chosen: EnvelopeName, { attack, decay, sustain, release }: EnvelopeSettings): string {
@@ -55,7 +57,7 @@ const StageNames = ({ settings }: { settings: EnvelopeSettings }): ReactElement 
     );
 };
 
-export const EnvelopeDisplay = ({ chosen, amp, filter, onChange }: EnvelopeDisplayProps): ReactElement => {
+export const EnvelopeDisplay = ({ chosen, amp, filter, onChange, readStage }: EnvelopeDisplayProps): ReactElement => {
     const wellRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const visible = useElementVisible(wellRef);
@@ -63,7 +65,7 @@ export const EnvelopeDisplay = ({ chosen, amp, filter, onChange }: EnvelopeDispl
     const other = chosen === 'Amp' ? filter : amp;
 
     useCanvasPicture({ canvasRef, visible, scene: { chosen: settings, other }, draw: drawEnvelopes });
-    const drag = useEnvelopeDrag({ settings, onChange });
+    const drag = useEnvelopeDrag({ settings, onChange, readStage });
 
     return (
         <div
