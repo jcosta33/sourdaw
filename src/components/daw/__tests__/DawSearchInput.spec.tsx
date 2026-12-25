@@ -147,11 +147,12 @@ describe('DawSearchInput', () => {
 
         const wrapper = container.firstChild as HTMLElement;
         expect(wrapper).toHaveClass(
-            'forced-colors:outline-solid',
+            'forced-colors:focus-within:outline-solid',
             'forced-colors:focus-within:outline-2',
             'forced-colors:focus-within:-outline-offset-2',
             'forced-colors:focus-within:outline-[CanvasText]'
         );
+        expect(wrapper.classList).not.toContain('forced-colors:outline-solid');
     });
 
     it('forwards additional HTML attributes (id, data-testid, disabled, etc.) to the input', () => {
