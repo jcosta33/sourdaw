@@ -159,9 +159,47 @@ function redoAgreesWithGuardedInverse(
     return redo.expectedValuePresent === true && redo.expectedValue === inverse.value;
 }
 
+type LinkedValues = NonNullable<SetDeviceParameterPayload['linkedValues']>;
+
+/** A forward write that says what it sets along names every such value, and removes none. */
+function isForwardLinkedValues(deviceType: string, paramId: string, linkedValues: LinkedValues): boolean {
+    if (!isLinkedParameterReplayFor(deviceType, paramId, linkedValues)) {
+        return false;
+    }
+    return Object.keys(linkedDeviceParameterValues(deviceType, paramId, 0)).every((linkedId) => {
+        const entry = linkedValues[linkedId];
+        return entry !== undefined && (entry.value !== null || entry.expectedValue === null);
+    });
+}
+
+/**
+ * What the forward write leaves at a value it sets along that held `before`: what
+ * it says, unless another writer had moved it, or else what its parameter derives.
+ */
+function linkedValueAfterForward({
+    forward,
+    deviceType,
+    linkedId,
+    derived,
+    before,
+}: {
+    forward: SetDeviceParameterPayload;
+    deviceType: string;
+    linkedId: string;
+    derived: number;
+    before: number | null;
+}): number | null {
+    const said = forward.linkedValues?.[linkedId];
+    if (said && said.expectedValue !== before) {
+        return before;
+    }
+    const value = said ? said.value : derived;
+    return value === null ? null : clampDeviceParameterValue({ deviceType, paramId: linkedId, value });
+}
+
 /**
  * The values set along, when the pair records them: the inverse restores what
- * was there and expects what the forward write derived, and the redo mirrors it.
+ * was there and expects what the forward write left, and the redo mirrors it.
  * A pair recorded before these values existed carries none on either leg.
  */
 function linkedReplaysAgree({
@@ -194,8 +232,17 @@ function linkedReplaysAgree({
     }
     return derived.every(([linkedId, value]) => {
         const restore = inverse.linkedValues?.[linkedId];
-        const written = clampDeviceParameterValue({ deviceType, paramId: linkedId, value });
-        if (!restore || restore.expectedValue !== written) {
+        if (!restore) {
+            return false;
+        }
+        const written = linkedValueAfterForward({
+            forward,
+            deviceType,
+            linkedId,
+            derived: value,
+            before: restore.value,
+        });
+        if (restore.expectedValue !== written) {
             return false;
         }
         if (redo === undefined) {
@@ -239,6 +286,9 @@ function validateGuardedEntry(
     if (inverse.expectedValue !== committedValue) {
         return false;
     }
+    if (forward.linkedValues && !isForwardLinkedValues(deviceType, forward.paramId, forward.linkedValues)) {
+        return false;
+    }
     if (!linkedReplaysAgree({ forward, inverse, redo, deviceType, committedValue })) {
         return false;
     }
@@ -269,11 +319,15 @@ function extractValidRedoPayload(
     return { valid: true, payload };
 }
 
-/** A forward write carries no removal and no replay values; only its replays do. */
+/**
+ * A forward write carries no removal. One that says what it sets along also pins
+ * the device type those values belong to.
+ */
 function isForwardPayload(payload: SetDeviceParameterPayload): boolean {
-    return (
-        payload.deleteParameter === undefined && payload.linkedValues === undefined && isSelfConsistentPayload(payload)
-    );
+    if (payload.linkedValues !== undefined && payload.expectedDeviceType === undefined) {
+        return false;
+    }
+    return payload.deleteParameter === undefined && isSelfConsistentPayload(payload);
 }
 
 /**
@@ -293,7 +347,7 @@ export function validateSetDeviceParameterSessionEntry(entry: HandlerSessionActi
         return false;
     }
     if (entry.inverseAction === null) {
-        return entry.redoAction === undefined;
+        return entry.redoAction === undefined && forward.linkedValues === undefined;
     }
     if (entry.inverseAction.type !== 'setDeviceParameter') {
         return false;

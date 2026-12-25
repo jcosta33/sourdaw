@@ -662,4 +662,50 @@ describe('validateSessionEntry with values set along', () => {
         expect(validate({ action: forward, inverseAction: badInverse, redoAction: redo() })).toBe(false);
         expect(validate({ action: forward, inverseAction: inverse(), redoAction: badRedo })).toBe(false);
     });
+
+    describe('on a forward write that says what it sets along', () => {
+        const kept = { value: -18, expectedValue: -18 };
+        const says = { threshold: kept, ratio: replay.ratio };
+        const carrying = (linkedValues: SetParamPayload['linkedValues']) =>
+            action({ paramId: 'amount', value: 90, expectedDeviceType: 'gluten', linkedValues });
+        const check = (
+            saying: SetParamPayload['linkedValues'],
+            restored: SetParamPayload['linkedValues'],
+            redone: SetParamPayload['linkedValues']
+        ) => validate({ action: carrying(saying), inverseAction: inverse(restored), redoAction: redo(redone) });
+
+        it('accepts a pair that restores what was there and repeats what it said', () => {
+            expect(check(says, { threshold: kept, ratio: restore.ratio }, says)).toBe(true);
+        });
+
+        it('accepts a pair for a value another writer had moved, which the write left alone', () => {
+            const moved = { value: 3, expectedValue: 3 };
+
+            expect(check(says, { threshold: kept, ratio: moved }, { threshold: kept, ratio: moved })).toBe(true);
+        });
+
+        it('accepts a pair that changed nothing along', () => {
+            expect(check(says, undefined, undefined)).toBe(true);
+        });
+
+        it.each([
+            ['an inverse restoring over a value the write kept', { threshold: restore.threshold }, replay.threshold],
+            ['a redo that does not repeat what the write said', { threshold: kept }, replay.threshold],
+        ])('refuses %s', (_name, restored, redone) => {
+            const restoredAll = { ratio: restore.ratio, ...restored };
+
+            expect(check(says, restoredAll, { threshold: redone, ratio: says.ratio })).toBe(false);
+        });
+
+        it.each([
+            ['names only some of them', { threshold: kept }],
+            ['removes one', { threshold: { value: null, expectedValue: -18 }, ratio: says.ratio }],
+        ])('refuses a write that %s', (_name, saying) => {
+            expect(check(saying, undefined, undefined)).toBe(false);
+        });
+
+        it('refuses a write with nothing to undo it', () => {
+            expect(validate({ action: carrying(says), inverseAction: null })).toBe(false);
+        });
+    });
 });
