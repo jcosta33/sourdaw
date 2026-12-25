@@ -250,6 +250,173 @@ test.describe('Timeline header rows', () => {
             }
         });
     });
+
+    test.describe('the focus after a header item goes', () => {
+        type LayerSeed = { name: string; regionStarts: number[] };
+
+        async function seedLayers(page: Page, layers: LayerSeed[]): Promise<void> {
+            await page.evaluate(async (wanted) => {
+                const { adjustmentLayerStore }: typeof import('../../src/modules/Arrangement/stores') =
+                    await import('/src/modules/Arrangement/stores/index.ts');
+                const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
+                    await import('/src/modules/Command/useCases/index.ts');
+                for (const { name, regionStarts } of wanted) {
+                    await executeAppAction({ type: 'createAdjustmentLayer', payload: { name, effectType: 'volume' } });
+                    const layerId = adjustmentLayerStore.value?.layers.at(-1)?.id;
+                    if (!layerId) {
+                        throw new Error('The layer was not made');
+                    }
+                    for (const startBeat of regionStarts) {
+                        await executeAppAction({
+                            type: 'addAdjustmentRegion',
+                            payload: { layerId, startBeat, endBeat: startBeat + 4, blend: 1 },
+                        });
+                    }
+                }
+            }, layers);
+            await expect(page.getByRole('row', { name: /adjustment layer$/ })).toHaveCount(layers.length);
+        }
+
+        const rowOf = (page: Page, name: string) => page.getByRole('row', { name: `${name} adjustment layer` });
+        const regionAt = (page: Page, beat: number) =>
+            page.getByRole('button', { name: `Adjustment region, beats ${beat.toFixed(2)} to` });
+        const removeKeyOf = (page: Page, name: string) =>
+            rowOf(page, name).getByRole('button', { name: 'Remove layer', exact: true });
+        const ruler = (page: Page) => page.getByLabel('Beat ruler', { exact: true });
+        const optionsKey = (page: Page) => page.getByRole('button', { name: /^Chord track options/ });
+
+        test('Delete on a region goes on to the region beside it, then to the layer’s row', async ({ page }) => {
+            await seedLayers(page, [{ name: 'Lift', regionStarts: [4, 12] }]);
+            await regionAt(page, 4).focus();
+
+            await page.keyboard.press('Delete');
+            await expect(regionAt(page, 12)).toBeFocused();
+
+            await page.keyboard.press('Delete');
+            await expect(rowOf(page, 'Lift')).toBeFocused();
+        });
+
+        test('the ✕ key pressed by Enter goes on to the next layer, then to the ruler', async ({ page }) => {
+            await seedLayers(page, [
+                { name: 'Lift', regionStarts: [] },
+                { name: 'Dip', regionStarts: [] },
+            ]);
+            await removeKeyOf(page, 'Lift').focus();
+
+            await page.keyboard.press('Enter');
+            await expect(rowOf(page, 'Dip')).toBeFocused();
+
+            await removeKeyOf(page, 'Dip').focus();
+            await page.keyboard.press('Enter');
+            await expect(ruler(page)).toBeFocused();
+        });
+
+        test('the ✕ key pressed by the mouse leaves the focus nowhere', async ({ page }) => {
+            await seedLayers(page, [
+                { name: 'Lift', regionStarts: [] },
+                { name: 'Dip', regionStarts: [] },
+            ]);
+            const row = await boxOf(page, rowOf(page, 'Lift'));
+            await page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);
+            await expect(rowOf(page, 'Lift')).toBeFocused();
+            await page.mouse.move(row.x + row.width - 8, row.y + row.height / 2);
+
+            await removeKeyOf(page, 'Lift').click();
+
+            await expect(rowOf(page, 'Lift')).toHaveCount(0);
+            await expect(page.locator('body')).toBeFocused();
+        });
+
+        test('“Remove Layer” chosen from the menu by key goes on to the next layer', async ({ page }) => {
+            await seedLayers(page, [
+                { name: 'Lift', regionStarts: [] },
+                { name: 'Dip', regionStarts: [] },
+            ]);
+            await rowOf(page, 'Lift').focus();
+            await page.keyboard.press('Shift+F10');
+
+            await page.getByRole('menu').getByRole('button', { name: 'Remove Layer' }).press('Enter');
+
+            await expect(rowOf(page, 'Dip')).toBeFocused();
+        });
+
+        test('undo of a focused region goes on to the region beside it', async ({ page }) => {
+            await seedLayers(page, [{ name: 'Lift', regionStarts: [4, 12] }]);
+            await regionAt(page, 12).focus();
+
+            await page.keyboard.press(`${MOD}+z`);
+
+            await expect(regionAt(page, 12)).toHaveCount(0);
+            await expect(regionAt(page, 4)).toBeFocused();
+        });
+
+        test('Escape in “Affected Tracks” returns to the row its menu was opened on', async ({ page }) => {
+            await seedLayers(page, [{ name: 'Lift', regionStarts: [] }]);
+            await rowOf(page, 'Lift').focus();
+            await page.keyboard.press('Shift+F10');
+            await page.getByRole('menu').getByRole('button', { name: 'Affected Tracks…' }).press('Enter');
+            const dialog = page.getByRole('dialog', { name: 'Affected tracks for Lift' });
+            await expect(dialog).toBeVisible();
+
+            await page.keyboard.press('Escape');
+
+            await expect(dialog).toHaveCount(0);
+            await expect(rowOf(page, 'Lift')).toBeFocused();
+        });
+
+        test('a chord an arrow moves past the edge stays focused and in view', async ({ page }) => {
+            const beat = await page.evaluate(async () => {
+                const { timelineViewStore }: typeof import('../../src/modules/Arrangement/stores') =
+                    await import('/src/modules/Arrangement/stores/index.ts');
+                const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
+                    await import('/src/modules/Command/useCases/index.ts');
+                const view = timelineViewStore.value;
+                if (!view?.viewportWidth) {
+                    throw new Error('The timeline is not measured');
+                }
+                // The last quarter beat whose chord still starts inside the view.
+                const lastBeat = Math.ceil((view.viewportWidth / view.pixelsPerBeat) * 4) / 4 - 0.25;
+                await executeAppAction({
+                    type: 'addChordEvent',
+                    payload: { beat: lastBeat, root: 0, quality: 'major', duration: 4 },
+                });
+                return lastBeat;
+            });
+            const chord = (at: number) => page.getByRole('button', { name: `C chord at beat ${String(at)}` });
+            await chord(beat).focus();
+
+            await page.keyboard.press('ArrowRight');
+
+            const moved = chord(beat + 0.25);
+            await expect(moved).toBeFocused();
+            const lane = await boxOf(page, page.getByRole('region', { name: 'Chord track' }));
+            await expect.poll(async () => (await boxOf(page, moved)).x).toBeLessThan(lane.x + lane.width - 24);
+        });
+
+        test('the chord row taken while its picker is open leaves the focus on the ruler', async ({ page }) => {
+            await page.evaluate(async () => {
+                const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
+                    await import('/src/modules/Command/useCases/index.ts');
+                await executeAppAction({
+                    type: 'addChordEvent',
+                    payload: { beat: 4, root: 0, quality: 'major', duration: 4 },
+                });
+            });
+            await optionsKey(page).focus();
+            await page.keyboard.press('Enter');
+            await page.getByRole('menuitem', { name: 'Add chord' }).press('Enter');
+            await expect(page.locator('[data-chord-picker] button').first()).toBeFocused();
+
+            await page.evaluate(async () => {
+                const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
+                    await import('/src/modules/Command/useCases/index.ts');
+                await executeAppAction({ type: 'clearChordTrack' });
+            });
+
+            await expect(page.getByRole('region', { name: 'Chord track' })).toHaveCount(0);
+            await expect(ruler(page)).toBeFocused();
+        });
+    });
 });
 
 for (const theme of ['dark', 'light'] as const) {
