@@ -2111,7 +2111,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
-        // One higher than the pre-constants-campaign 116, and the rise is
+        // The constants campaign raised this by one, and the rise is
         // named: following imported const references also resolves same-file
         // literal consts, which made bacteria's `sampleRateReduce` derivable
         // (`(value as u32).clamp(1, MAX_SR_DIVIDER)`, `MAX_SR_DIVIDER = 64`
@@ -2160,7 +2160,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
 
     it('pins compared coverage per device, so a device at zero is stated not implied', () => {
         // **The most important assertion in this file**, and the one it shipped
-        // without. A total of 193 says nothing about distribution: the first
+        // without. A total of 199 says nothing about distribution: the first
         // revision reported "184 across 13 devices" while six of the thirteen
         // were at zero, and #1474's exact defect could be re-created on
         // `masterGain` in Toaster, Levain and GrandBoule simultaneously — three
@@ -2533,13 +2533,13 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // The Tuner panel drives `a4_hz` through a numeric field rather than
             // a knob, and `mute`/`tone` are toggles.
             'native-scoring': ['a4_hz', 'mute', 'tone'],
-            // Fermenter is the largest gap by far, and the reason is a single
-            // shape rather than 48 unrelated omissions: several sections drive
-            // knobs from a config array — the stages mapped over in
-            // `EnvelopeKnobs.tsx` — and take the id at runtime from a key table,
-            // so the id `ampAttack` exists in no literal the scanner can read.
-            // Travel IS derivable there; the binding is not. Making these
-            // comparable means either binding the config rows to full ids in the
+            // Fermenter is the largest gap by far. Of these 39, 14 are choices
+            // rather than knobs. The other 25 are knobs that take their id at
+            // runtime: the envelope stages from a key table in
+            // `EnvelopeKnobs.tsx`, the EQ bands from the band table through
+            // `EffectKnobs.tsx`, the FM operators from a template. So the id
+            // `ampAttack` exists in no literal the scanner can read. Making
+            // these comparable means either binding them to full ids in the
             // panel, or driving the panel under jsdom and reading `aria-valuemin`
             // off the rendered `role="slider"` (`RotaryKnob.tsx:373-377`) — a
             // real option, and the obvious next census.
