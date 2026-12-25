@@ -1367,12 +1367,12 @@ describe('drawClip outlines and names', () => {
         expect(strokes.at(-1)?.alpha).toBe(1);
     });
 
-    it('fades the generating name on a muted track once, by its ink', () => {
+    it('writes the generating name on a muted track in the unfaded name ink', () => {
         const { ctx, texts } = recording_ctx();
 
         drawClip(ctx, clip_of({ generating: true }), create_test_model(), 0, 40, true);
 
-        const ink = readTimelinePalette().clipNameInk(true).css;
+        const ink = readTimelinePalette().clipName.css;
         expect(texts).toEqual([{ text: 'Generating...', color: ink, alpha: 1 }]);
     });
 });

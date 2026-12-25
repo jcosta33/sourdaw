@@ -4241,12 +4241,12 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         }
     );
 
-    it('writes the generating name of a muted track in the muted ink', async () => {
+    it('writes the generating name of a muted track in the unfaded name ink', async () => {
         const clip = full_width_clip('c', { generating: true });
 
         const { inks } = await frame([{ ...one_clip_track(0, 40, clip), muted: true }]);
 
-        const ink = readTimelinePalette().clipNameInk(true).css;
+        const ink = readTimelinePalette().clipName.css;
         expect(inks).toContainEqual({ text: 'Generating...', color: ink });
     });
 

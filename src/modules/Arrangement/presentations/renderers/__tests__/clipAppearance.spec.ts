@@ -7,7 +7,7 @@ import { applyShippedTheme, removeShippedTheme } from '../../../__tests__/timeli
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { resolveMidiClipFrame } from '../../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../../models/TimelineRenderModel';
-import { clipBodySpan, waveformGeometry } from '../clipAppearance';
+import { clipBodySpan, generatingBodyAlpha, waveformGeometry } from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
 import { readTimelinePalette } from '../timelinePalette';
 
@@ -322,6 +322,22 @@ describe.each(['dark', 'light'] as const)('a clip as drawn over its lane in the 
             inks: [palette.clipInk('#336699', 'muted').content.css],
             alpha: 1,
         });
+    });
+
+    it.each(COLOURS)('keeps the generating label of a %s clip at 4.5:1 across its pulse', (color) => {
+        for (const [name, look] of Object.entries(LOOKS)) {
+            const paints = drawnLook(color, look, { generating: true });
+            const pulse = paints.find((paint) => paint.kind === 'waveform')!;
+            const label = paints.find((paint) => paint.kind === 'name')!;
+
+            for (let now = 0; now < 1000; now += 5) {
+                for (const lane of lanes()) {
+                    const body = over(rgbaOf(pulse.inks[0]!), generatingBodyAlpha(now), lane);
+                    const onIt = over(rgbaOf(label.inks[0]!), label.alpha, body);
+                    expect(contrast(onIt, body), `${name} at ${now}`).toBeGreaterThanOrEqual(4.5);
+                }
+            }
+        }
     });
 
     // A merged run is drawn at 0.74 and is under 3:1 even on a playing clip in the light theme, so
