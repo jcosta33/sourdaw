@@ -1193,40 +1193,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Inspect lsof descriptor types
-        run: |
-          sw_vers
-          node --input-type=module -e '
-          import { spawnSync } from "node:child_process";
-          const known = new Set(["REG","DIR","LINK","CHR","BLK","FIFO","IPv4","IPv6","unix","PIPE","KQUEUE","NPOLICY","systm","NEXUS","CHAN","PSXSEM","PSXSHM"]);
-          const res = spawnSync("lsof", ["-nP", "-F0pfnt", "-a", "-u", String(process.getuid())], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-          if (res.status !== 0 || res.stderr !== "") { console.error("lsof status=", res.status, "stderrLen=", res.stderr.length); process.exit(2); }
-          const counts = new Map();
-          const unknowns = new Map();
-          const sanitize = (s) => s.replace(/[^A-Za-z0-9_.:-]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`).slice(0, 64);
-          const fdKind = (f) => /^f\d+$/.test(f) ? "num" : /^f\*\d{3}$/.test(f) ? "star" : ["fcwd","ftwd","ftxt","fmem","frtd","fpd","ffp.","ferr"].includes(f) ? f : "other";
-          const nameShape = (n) => n === undefined ? "missing" : n === "" ? "empty" : n.startsWith("/") ? "abs-path" : n.startsWith("[") ? "bracket" : n.startsWith("(") ? "paren" : n.startsWith("->") ? "arrow" : "other";
-          for (const rec of res.stdout.split("\0\n")) {
-            if (!rec || rec.startsWith("p")) continue;
-            const fields = rec.split("\0").filter(Boolean);
-            const t = fields.find((x) => x.startsWith("t"))?.slice(1);
-            if (t === undefined) continue;
-            const key = sanitize(t);
-            counts.set(key, (counts.get(key) ?? 0) + 1);
-            if (!known.has(t)) {
-              const f = fields[0] ?? "";
-              const n = fields.find((x) => x.startsWith("n"))?.slice(1);
-              const sig = `type=${key} fd=${fdKind(f)} nameShape=${nameShape(n)}`;
-              unknowns.set(sig, (unknowns.get(sig) ?? 0) + 1);
-            }
-          }
-          for (const [k, v] of [...counts.entries()].sort()) console.log("TYPE", v, k);
-          if (unknowns.size > 0) {
-            for (const [k, v] of [...unknowns.entries()].sort()) console.error("UNKNOWN", v, k);
-            process.exit(1);
-          }
-          '
-
       - name: Run guard storage census specs
         env:
           VITEST_MAX_WORKERS: 1

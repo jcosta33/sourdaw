@@ -297,7 +297,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         ],
         'native-linux': [...NATIVE_LINUX_STEPS, ...NATIVE_LINUX_GUEST_STEPS],
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
-        'guard-storage-macos': [...SETUP_NODE, 'Inspect lsof descriptor types', 'Run guard storage census specs'],
+        'guard-storage-macos': GUARD_STORAGE_MACOS_STEPS,
         'dependency-review': ['Review dependency changes'],
         'pr-secrets': [
             'Checkout trusted scanner',

@@ -77,6 +77,7 @@ export function parseLsofCensus(
         'IPv4',
         'IPv6',
         'unix',
+        'vsock',
         'PIPE',
         'KQUEUE',
         'NPOLICY',
