@@ -109,13 +109,17 @@ function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
     const isCopyingRef = useRef(false);
     const buttonRef = useRef<HTMLButtonElement>(null);
     const targetListId = getMorphTargetId(panel.deviceId);
+    // Mouse-focused means the button took its focus because the pointer pressed it. The global shortcuts keep Space
+    // for the transport on such a button, so its focus is not moved to a list, which would take the keys away.
+    const isPointerPressedRef = useRef(false);
+    const isMouseFocusedRef = useRef(false);
 
     // A refused write still sets B for the session, so the hand-on follows the button leaving, not the copy's result.
     // A layout cleanup runs while the button is still in the document and can still say whether it has the focus.
     useLayoutEffect(() => {
         const button = buttonRef.current;
         return () => {
-            if (document.activeElement === button) {
+            if (document.activeElement === button && !isMouseFocusedRef.current) {
                 document.getElementById(targetListId)?.focus();
             }
         };
@@ -134,7 +138,27 @@ function CopyAsBButton({ panel }: PanelSectionProps): ReactElement {
     }
 
     return (
-        <Button ref={buttonRef} type="button" size="panel-sm" title={COPY_AS_B_HINT} onClick={() => void copyAsB()}>
+        <Button
+            ref={buttonRef}
+            type="button"
+            size="panel-sm"
+            title={COPY_AS_B_HINT}
+            onPointerDown={() => {
+                isPointerPressedRef.current = true;
+            }}
+            onPointerUp={() => {
+                isPointerPressedRef.current = false;
+            }}
+            onFocus={() => {
+                isMouseFocusedRef.current = isPointerPressedRef.current;
+                isPointerPressedRef.current = false;
+            }}
+            onBlur={() => {
+                isPointerPressedRef.current = false;
+                isMouseFocusedRef.current = false;
+            }}
+            onClick={() => void copyAsB()}
+        >
             Copy as B
         </Button>
     );
