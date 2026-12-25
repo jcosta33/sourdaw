@@ -36,7 +36,7 @@ describe("MIDI learn on the engines' knobs", () => {
         [2, 'Operator 1 ratio', 'fmRatio1'],
         [2, 'Operator 4 level', 'fmLevel4'],
         [3, 'String damping', 'ksDamping'],
-        [4, 'Granular size', 'grainSize'],
+        [4, 'Granular density', 'grainDensity'],
         [5, 'Additive tilt', 'additiveTilt'],
         [6, 'Sampler start', 'samplerStart'],
     ])('on engine %s arms MIDI learn on %s for %s, then disarms', (oscEngine, name, paramId) => {
