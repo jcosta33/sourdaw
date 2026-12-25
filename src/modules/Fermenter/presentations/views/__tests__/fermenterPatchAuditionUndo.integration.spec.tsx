@@ -371,10 +371,12 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await act(async () => {
             fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 1 });
         });
+        // Said at the release, and gone a second later.
+        expect(pad.querySelector('[aria-live="polite"]')!.textContent).toBe('Bright 80%, Motion 90%');
         await waitFor(() => expect(committedPatch().macros[1]).toBe(0.9));
         expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]);
         expect(undoStore.value).toMatchObject({ past: [], future: [] });
-        expect(pad.querySelector('[aria-live="polite"]')!.textContent).toBe('Bright 80%, Motion 90%');
+        expect(pad.querySelector('span.sr-only:not([aria-live])')!.textContent).toBe('Bright 80%, Motion 90%');
     });
 
     it('keeps A/B and Modified after a paired macro pad drag writes one whole patch', async () => {
@@ -407,7 +409,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
         const pad = macroPad();
-        const readout = pad.querySelector('[aria-live="polite"]')!;
+        const readout = pad.querySelector('span.sr-only:not([aria-live])')!;
         const startingSentence = readout.textContent;
         fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
         vi.spyOn(trackStore, 'set').mockImplementationOnce(() => {
@@ -425,9 +427,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(
             mapFermenterPatchToDspPatch({ patch: initialPatch })
         );
+        expect(startingSentence).not.toBe('');
+        expect(readout.textContent).toBe(startingSentence);
         // A release the project refused is not spoken: the pad never reached its values.
-        expect(startingSentence).toBe('');
-        expect(readout.textContent).toBe('');
+        expect(pad.querySelector('[aria-live="polite"]')!.textContent).toBe('');
 
         fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 2 });
         await act(async () => {

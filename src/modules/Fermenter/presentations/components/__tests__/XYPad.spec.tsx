@@ -52,6 +52,9 @@ function padOf(): HTMLElement {
     return screen.getByRole('group', { name: 'Test pad' });
 }
 
+/** The text that holds the values for a screen reader that reads through the pad. */
+const READABLE_VALUES = 'span.sr-only:not([aria-live])';
+
 function partOf(selector: string): HTMLElement {
     const part = padOf().querySelector<HTMLElement>(selector);
     if (!part) {
@@ -63,6 +66,7 @@ function partOf(selector: string): HTMLElement {
 describe('XYPad', () => {
     afterEach(() => {
         vi.restoreAllMocks();
+        vi.useRealTimers();
     });
 
     describe('display element', () => {
@@ -599,18 +603,13 @@ describe('XYPad', () => {
             expect(padOf().outerHTML).not.toMatch(/#[\da-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(/i);
         });
 
-        it('keeps both released percentages available to screen readers', () => {
-            patchRect(100, 100);
+        it('keeps both percentages available to screen readers', () => {
             render(<XYPad xValue={0.4} yValue={0.3} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} />);
-            const readout = partOf('[aria-live="polite"]');
-            // This pad's owner holds its values, so a press where the dot stands releases them.
-            fireEvent.pointerDown(padOf(), { clientX: 40, clientY: 70, pointerId: 1 });
-            fireEvent.pointerMove(padOf(), { clientX: 60, clientY: 70, pointerId: 1 });
-            fireEvent.pointerMove(padOf(), { clientX: 40, clientY: 70, pointerId: 1 });
-            fireEvent.pointerUp(padOf(), { clientX: 40, clientY: 70, pointerId: 1 });
-            expect(readout.textContent).toBe('Cutoff 40%, Reso 30%');
+            const readout = partOf(READABLE_VALUES);
+            expect(readout).toHaveTextContent('Cutoff 40%, Reso 30%');
             expect(readout).toHaveClass('sr-only');
-            expect(readout.closest('[aria-hidden="true"]')).toBeNull();
+            expect(readout.closest('[aria-hidden="true"], [hidden]')).toBeNull();
+            expect(readout.nextElementSibling).toBe(partOf('[aria-live="polite"]'));
         });
 
         it('keeps the description out of the reading order', () => {
@@ -675,11 +674,11 @@ describe('XYPad', () => {
         /** Starts a drag to (0.8, 0.9) on a pad at rest. */
         function drag(pad: { refuses?: boolean } = {}) {
             patchRect(100, 100);
-            render(<LivePad {...pad} />);
+            const { unmount } = render(<LivePad {...pad} />);
             const watched = watchReadout();
             fireEvent.pointerDown(padOf(), { clientX: 80, clientY: 40, pointerId: 1 });
             fireEvent.pointerMove(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
-            return watched;
+            return { ...watched, unmount };
         }
 
         function release() {
@@ -693,12 +692,14 @@ describe('XYPad', () => {
 
             expect(readout.childNodes).toHaveLength(1);
             expect(readout).toHaveAttribute('aria-atomic', 'true');
+            expect(partOf(READABLE_VALUES).childNodes).toHaveLength(1);
         });
 
         it('holds still during a drag and changes once at the release', () => {
             const { readout, changes } = drag();
             expect(changes()).toEqual([]);
             expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 80%, Reso 90%');
 
             release();
 
@@ -713,18 +714,55 @@ describe('XYPad', () => {
 
             expect(changes()).toEqual([]);
             expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 40%, Reso 30%');
         });
 
         it('says nothing new after a drag cancelled over an earlier release', () => {
-            const { readout, changes } = drag();
+            const { readout } = drag();
             release();
-            const spoken = changes().length;
 
             fireEvent.pointerDown(padOf(), { clientX: 20, clientY: 50, pointerId: 2 });
             fireEvent.keyDown(padOf(), { key: 'Escape' });
 
-            expect(changes()).toHaveLength(spoken);
+            expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 80%, Reso 90%');
+        });
+
+        it('says the release once, is empty a second later, and keeps the values readable', () => {
+            vi.useFakeTimers();
+            const { readout, changes } = drag();
+            release();
+
+            act(() => vi.advanceTimersByTime(999));
             expect(readout.textContent).toBe('Cutoff 80%, Reso 90%');
+            expect(changes()).toHaveLength(1);
+
+            act(() => vi.advanceTimersByTime(1));
+            expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 80%, Reso 90%');
+        });
+
+        it('drops the sentence and its timer at the next press', () => {
+            vi.useFakeTimers();
+            const { readout } = drag();
+            release();
+            expect(vi.getTimerCount()).toBe(1);
+
+            fireEvent.pointerDown(padOf(), { clientX: 20, clientY: 50, pointerId: 2 });
+
+            expect(readout.textContent).toBe('');
+            expect(vi.getTimerCount()).toBe(0);
+        });
+
+        it('leaves no timer behind when it is unmounted', () => {
+            vi.useFakeTimers();
+            const { unmount } = drag();
+            release();
+            expect(vi.getTimerCount()).toBe(1);
+
+            unmount();
+
+            expect(vi.getTimerCount()).toBe(0);
         });
 
         it('says nothing after a release that moved nothing', () => {
@@ -737,6 +775,7 @@ describe('XYPad', () => {
 
             expect(changes()).toEqual([]);
             expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 40%, Reso 30%');
         });
 
         it('says nothing when a value changes by any other way', () => {
@@ -749,6 +788,16 @@ describe('XYPad', () => {
             expect(partOf('[data-pad-puck]').style.left).toBe('55%');
             expect(changes()).toEqual([]);
             expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 55%, Reso 30%');
+        });
+
+        it('follows a value changed from outside a drag', () => {
+            const { rerender } = render(<XYPad xValue={0.4} yValue={0.3} {...gestureProps()} />);
+
+            rerender(<XYPad xValue={0.5} yValue={0.3} {...gestureProps()} />);
+
+            expect(partOf(READABLE_VALUES).textContent).toBe('X 50%, Y 30%');
+            expect(partOf('[aria-live="polite"]').textContent).toBe('');
         });
 
         it('drops the released sentence once a value moves on, and speaks the same release again', () => {
@@ -770,6 +819,7 @@ describe('XYPad', () => {
 
             expect(partOf('[data-pad-puck]').style.left).toBe('40%');
             expect(readout.textContent).toBe('');
+            expect(partOf(READABLE_VALUES).textContent).toBe('Cutoff 40%, Reso 30%');
         });
     });
 });
