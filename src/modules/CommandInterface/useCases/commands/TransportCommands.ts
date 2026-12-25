@@ -72,8 +72,8 @@ export const transportCommands: CallableCommandEntry[] = [
     },
     {
         id: 'next-marker',
-        label: 'Next Marker',
-        description: 'Jump to the next marker',
+        label: 'Next Marker or Section',
+        description: 'Jump to the next marker or section',
         category: 'Transport',
         shortcut: ']',
         action: (onCommitted?: () => void) => {
@@ -83,8 +83,8 @@ export const transportCommands: CallableCommandEntry[] = [
     },
     {
         id: 'prev-marker',
-        label: 'Previous Marker',
-        description: 'Jump to the previous marker',
+        label: 'Previous Marker or Section',
+        description: 'Jump to the previous marker or section',
         category: 'Transport',
         shortcut: '[',
         action: (onCommitted?: () => void) => {

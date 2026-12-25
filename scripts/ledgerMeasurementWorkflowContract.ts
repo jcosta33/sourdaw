@@ -100,6 +100,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: "imports runLint.ts's argument parser only; opens no ledger",
     },
+    'scripts/__tests__/resourceGuardLintRecovery.spec.ts': {
+        kind: 'excluded',
+        reason: 'writes temporary oxlint config fixtures to test guard lint recovery; opens no repository ledger',
+    },
     'scripts/__tests__/reportPeakHeap.spec.ts': {
         kind: 'excluded',
         reason: "imports runLint.ts's environment builder only; opens no ledger",

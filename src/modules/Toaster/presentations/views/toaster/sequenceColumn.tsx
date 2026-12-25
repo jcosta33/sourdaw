@@ -51,7 +51,7 @@ function StepReadout({
             data-testid="toaster-step-readout"
         >
             <span className="text-[11px] text-text-tertiary">Step</span>
-            <span className="w-[18px] text-right font-mono text-xs text-text-primary tabular-nums">
+            <span className="w-[18px] text-right font-mono text-xs text-(--color-screen-lit) tabular-nums">
                 {isInPattern ? currentStep + 1 : '—'}
             </span>
         </Row>
@@ -137,10 +137,7 @@ function SequenceBox({ panel }: PanelSectionProps): ReactElement {
     if (panel.view === 'Mixer') {
         return (
             <RecessFrame>
-                <div
-                    data-pad-mixer=""
-                    className="h-full overflow-auto rounded-sm bg-(--color-bg-well) pt-3 pb-2.5"
-                >
+                <div data-pad-mixer="" className="h-full overflow-auto rounded-sm bg-(--color-screen) pt-3 pb-2.5">
                     <PadMixer
                         pads={panel.state.kit.pads}
                         selectedIndex={panel.state.selectedPadIndex}

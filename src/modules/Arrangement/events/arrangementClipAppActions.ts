@@ -322,6 +322,18 @@ export type ArrangementClipAppAction =
                * replays set it.
                */
               expectedOffset?: number;
+              /**
+               * The exact pre-action loop anchor a recorded inverse restores (`null`: no
+               * anchor, removing any key present). Optional so legacy entries without it
+               * replay without touching `loopOriginBeat`. Only recorded replays set it.
+               */
+              loopOriginBeat?: number | null;
+              /**
+               * The loop anchor a recorded inverse or redo requires before it writes
+               * (`null`: no anchor), so a peer change of the anchor is a conflict.
+               * Optional so legacy entries replay unguarded on it. Only recorded replays set it.
+               */
+              expectedLoopOriginBeat?: number | null;
               /** Owner-bound inverse/redo capture; never supplied by a fresh provider request. */
               midiRowCoordinates?: MidiRowCoordinateCapture;
           };
