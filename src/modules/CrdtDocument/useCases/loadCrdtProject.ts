@@ -14,11 +14,11 @@ import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePe
 import { branchStore } from '../stores/branchStore';
 
 import { runInBranchTransitionLock } from './crdtBranching/runInBranchTransitionLock';
+import { haveSameHeads } from './haveSameHeads';
 import { applyLoadedRootOwner } from './reconcileLoadedRootBranch/applyLoadedRootOwner';
 import { decideLoadedRootOwner } from './reconcileLoadedRootBranch/decideLoadedRootOwner';
 import { isRootOwnerDisputed } from './reconcileLoadedRootBranch/isRootOwnerDisputed';
 import { storeLoadedRootList } from './reconcileLoadedRootBranch/storeLoadedRootList';
-import { haveSameHeads } from './haveSameHeads';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
 import { saveDetachedBranchRoot, type DetachedRootTarget } from './saveDetachedBranchRoot';
 import { trackProjectLoad } from './trackProjectLoad';
