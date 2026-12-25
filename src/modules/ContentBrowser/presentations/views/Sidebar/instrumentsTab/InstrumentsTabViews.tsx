@@ -116,7 +116,9 @@ function RouteGroup({
 }): ReactElement {
     return (
         <div className="flex flex-col gap-[7px]">
-            <div className={cn('px-1 pt-0.5 pb-[3px] text-[11px] tracking-[0.01em]', headingClassName)}>{heading}</div>
+            <div className={cn('px-1 pt-0.5 pb-[3px] text-[11px] leading-[1.3] tracking-[0.01em]', headingClassName)}>
+                {heading}
+            </div>
             <div className={cn('flex flex-col', cardGapClassName)}>{children}</div>
         </div>
     );
