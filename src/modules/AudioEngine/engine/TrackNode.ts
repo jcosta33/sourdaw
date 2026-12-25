@@ -10,6 +10,7 @@ import { channelPeak, createAnalyserFallbackMeter, type AnalyserFallbackMeter } 
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
 import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
 import { rampAudioGate, transitionSoloCarrierGate } from './rampAudioGate';
+import { RouteDelayDestinationError, RouteDelaySlot } from './routeDelaySlot';
 import {
     createPlaceholderController,
     drainPendingPromotionReceipts,
@@ -162,6 +163,7 @@ export class TrackNode {
     private readonly _pendingGraphReadinessTokens = new Set<DeviceReadinessToken>();
     private _disposed = false;
     private _outputDestination: AudioNode | null = null;
+    private readonly _outputDelaySlot: RouteDelaySlot;
     private readonly _failedDeviceLoads = new Set<string>();
     private readonly _pendingDeviceLoads = new Map<string, PendingDeviceLoad>();
     private readonly _runtimeRecoveryAttempts = new Set<string>();
@@ -258,6 +260,7 @@ export class TrackNode {
             meterBuffer,
         };
 
+        this._outputDelaySlot = new RouteDelaySlot({ context, source: carrierGate });
         this.routeOutput();
     }
 
@@ -492,6 +495,14 @@ export class TrackNode {
         return peak;
     }
 
+    public setOutputRouteDelay(delaySeconds: number, options: { crossfade: boolean }): void {
+        this._outputDelaySlot.setDelay(delaySeconds, options);
+    }
+
+    public getOutputRouteDelay(): number {
+        return this._outputDelaySlot.getDelaySeconds();
+    }
+
     public setOutput(outputId: string): boolean {
         if (this.strip.outputId === outputId) {
             return false;
@@ -507,45 +518,35 @@ export class TrackNode {
                 error
             );
         }
-        const previousDestination = this._outputDestination;
-        if (previousDestination === nextDestination) {
+        if (this._outputDestination === nextDestination) {
             this.strip.outputId = outputId;
             return true;
         }
 
-        let previousDestinationDisconnected = false;
         try {
-            if (previousDestination) {
-                this.strip.carrierGate.disconnect(previousDestination);
-                previousDestinationDisconnected = true;
-            }
-            this.strip.carrierGate.connect(nextDestination);
+            this._outputDelaySlot.setDestination(nextDestination);
         } catch (error) {
-            if (!previousDestinationDisconnected) {
-                throw new RuntimeGraphMutationRejected(
-                    `Track ${this.trackId} output ${outputId} failed before changing its live route`,
-                    error
-                );
-            }
-            try {
-                this.strip.carrierGate.disconnect(nextDestination);
-                if (previousDestination) {
-                    this.strip.carrierGate.connect(previousDestination);
+            if (error instanceof RouteDelayDestinationError) {
+                if (error.phase === 'rollback-failed') {
+                    throw new RuntimeGraphMutationFailure(
+                        Object.freeze({
+                            application: 'needs-reconcile',
+                            reason: `Track ${this.trackId} output ${outputId} changed before route restoration failed`,
+                        }),
+                        error.cause,
+                        error.rollbackError
+                    );
                 }
-            } catch (rollbackError) {
-                throw new RuntimeGraphMutationFailure(
-                    Object.freeze({
-                        application: 'needs-reconcile',
-                        reason: `Track ${this.trackId} output ${outputId} changed before route restoration failed`,
-                    }),
-                    error,
-                    rollbackError
+                const detail =
+                    error.phase === 'before-change'
+                        ? 'failed before changing its live route'
+                        : 'was restored after a live route failure';
+                throw new RuntimeGraphMutationRejected(
+                    `Track ${this.trackId} output ${outputId} ${detail}`,
+                    error.cause
                 );
             }
-            throw new RuntimeGraphMutationRejected(
-                `Track ${this.trackId} output ${outputId} was restored after a live route failure`,
-                error
-            );
+            throw error;
         }
 
         this.strip.outputId = outputId;
@@ -567,22 +568,11 @@ export class TrackNode {
     }
 
     public routeOutput(): void {
-        const { carrierGate } = this.strip;
-        const { getAdjustmentBusForTrack } = this.deps;
-        const adjustmentBus = getAdjustmentBusForTrack?.(this.trackId) ?? null;
-        const nextDestination = adjustmentBus ?? this.getDefaultDestination();
+        const nextDestination = this.deps.getAdjustmentBusForTrack?.(this.trackId) ?? this.getDefaultDestination();
         if (this._outputDestination === nextDestination) {
             return;
         }
-        if (this._outputDestination) {
-            try {
-                carrierGate.disconnect(this._outputDestination);
-            } catch {
-                // The owned output edge was already detached during a wider graph
-                // teardown. Other carrier-gate edges still must remain untouched.
-            }
-        }
-        carrierGate.connect(nextDestination);
+        this._outputDelaySlot.setDestination(nextDestination, { tolerateDisconnectError: true });
         this._outputDestination = nextDestination;
     }
 
@@ -1678,6 +1668,7 @@ export class TrackNode {
             () => this.strip.postFaderGain.disconnect(),
             () => this.strip.panNode.disconnect(),
             () => this.strip.analyserNode.disconnect(),
+            () => this._outputDelaySlot.dispose({ keepSourceEdge: true }),
             () => this.strip.carrierGate.disconnect(),
             () => this.strip.postFaderSendGate.disconnect(),
             () => this.strip.preFaderSendGate.disconnect(),

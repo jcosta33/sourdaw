@@ -46,6 +46,7 @@ import {
 } from '../../models/AudioGraphBackend';
 import { type DeviceNodeEntry, type BuildDeviceChainContext } from '../buildDeviceChain';
 
+import { connectOfflineRouteWithDelay } from './connectOfflineRouteWithDelay';
 import { createOfflineBusStrip } from './createOfflineBusStrip';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createWebAudioOfflineVcaState } from './createWebAudioOfflineVcaState';
@@ -79,12 +80,18 @@ export type WebAudioOfflineBackendDeps = Pick<
      * this backend builds so instrument preparation can abort at cancellation.
      */
     cancellationSignal?: AbortSignal;
+    /** Optional PDC output route delay (seconds) applied after `strip.outputNode`. */
+    getOutputRouteDelaySeconds?: (trackId: string) => number;
+    /** Optional PDC send route delay (seconds) applied after `sendGain`. */
+    getSendRouteDelaySeconds?: (sourceTrackId: string, busId: string) => number;
 };
 
 export type WebAudioOfflineBackend = AudioGraphBackend & {
     /** The nodes a strip is made of, for the export paths that wire into it. */
     getTrackStrip: (trackId: string) => OfflineTrackStrip | undefined;
     getBusStrip: (busId: string) => OfflineBusStrip | undefined;
+    /** The output PDC delay node inserted for `trackId`, if any. */
+    getOutputDelayNode: (trackId: string) => DelayNode | undefined;
     /** Send level params by `send:<busId>`, as the automation scheduler wants them. */
     getSendAutomationParams: (trackId: string) => ReadonlyMap<string, AudioParam> | undefined;
     /** Every device this backend built, by track, for runtime-failure collection. */
@@ -143,7 +150,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const busStrips = new Map<string, OfflineBusStrip>();
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();
     const sendGainsByTrack = new Map<string, Map<string, GainNode>>();
+    const sendEdgeNodesByTrack = new Map<string, Map<string, AudioNode>>();
     const sendParamsByTrack = new Map<string, Map<string, AudioParam>>();
+    const outputDelayNodesByTrack = new Map<string, DelayNode>();
     const vcaState = createWebAudioOfflineVcaState(trackStrips);
     let runtimeRevision = 0;
     let disposed = false;
@@ -317,7 +326,18 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'set-track-output': {
                 const strip = trackStrips.get(command.trackId);
                 if (strip) {
-                    sum.connect(strip.outputNode, resolveRouteTarget(command.target));
+                    const delayNode = connectOfflineRouteWithDelay({
+                        context,
+                        source: strip.outputNode,
+                        destination: resolveRouteTarget(command.target),
+                        delaySeconds: deps.getOutputRouteDelaySeconds?.(command.trackId) ?? 0,
+                        sum,
+                    });
+                    if (delayNode) {
+                        outputDelayNodesByTrack.set(command.trackId, delayNode);
+                    } else {
+                        outputDelayNodesByTrack.delete(command.trackId);
+                    }
                 }
                 vcaState.setTrackOutput(command.trackId, command.target);
                 return null;
@@ -335,31 +355,50 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 sendGain.gain.value = Math.max(0, Math.min(1, command.level));
                 const tapNode = command.tap === 'pre-fader' ? strip.preFaderTap : strip.outputNode;
                 tapNode.connect(sendGain);
-                sum.connect(sendGain, busStrip.gainNode);
+                const sendDelay = connectOfflineRouteWithDelay({
+                    context,
+                    source: sendGain,
+                    destination: busStrip.gainNode,
+                    delaySeconds: deps.getSendRouteDelaySeconds?.(command.trackId, command.busId) ?? 0,
+                    sum,
+                });
 
+                const key = sendParameterKey(command.busId);
                 let gains = sendGainsByTrack.get(command.trackId);
                 if (!gains) {
                     gains = new Map<string, GainNode>();
                     sendGainsByTrack.set(command.trackId, gains);
                 }
-                gains.set(sendParameterKey(command.busId), sendGain);
+                gains.set(key, sendGain);
+
+                let edgeNodes = sendEdgeNodesByTrack.get(command.trackId);
+                if (!edgeNodes) {
+                    edgeNodes = new Map<string, AudioNode>();
+                    sendEdgeNodesByTrack.set(command.trackId, edgeNodes);
+                }
+                edgeNodes.set(key, sendDelay ?? sendGain);
 
                 let params = sendParamsByTrack.get(command.trackId);
                 if (!params) {
                     params = new Map<string, AudioParam>();
                     sendParamsByTrack.set(command.trackId, params);
                 }
-                params.set(sendParameterKey(command.busId), sendGain.gain);
+                params.set(key, sendGain.gain);
                 return null;
             }
             case 'remove-send': {
                 const key = sendParameterKey(command.busId);
                 const sendGain = sendGainsByTrack.get(command.trackId)?.get(key);
+                const edgeNode = sendEdgeNodesByTrack.get(command.trackId)?.get(key) ?? sendGain;
                 const busStrip = busStrips.get(command.busId);
-                if (sendGain && busStrip) {
-                    sum.disconnect(sendGain, busStrip.gainNode);
+                if (edgeNode && busStrip) {
+                    sum.disconnect(edgeNode, busStrip.gainNode);
+                }
+                if (sendGain && edgeNode && edgeNode !== sendGain) {
+                    sendGain.disconnect(edgeNode);
                 }
                 sendGainsByTrack.get(command.trackId)?.delete(key);
+                sendEdgeNodesByTrack.get(command.trackId)?.delete(key);
                 sendParamsByTrack.get(command.trackId)?.delete(key);
                 return null;
             }
@@ -518,6 +557,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
 
         getTrackStrip: (trackId) => trackStrips.get(trackId),
         getBusStrip: (busId) => busStrips.get(busId),
+        getOutputDelayNode: (trackId) => outputDelayNodesByTrack.get(trackId),
         getSendAutomationParams: (trackId) => sendParamsByTrack.get(trackId),
         getDeviceEntriesByTrack: () => deviceEntriesByTrack,
     };
