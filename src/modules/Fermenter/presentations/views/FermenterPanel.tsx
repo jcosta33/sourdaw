@@ -676,7 +676,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 onKeyDown={handlePresetsKeyDown}
                                 className={cn('relative min-w-0 scroll-my-2', presetsOpen && 'flex flex-1 flex-col')}
                             >
-                                <h3 className="sr-only">Preset bench</h3>
                                 <PresetBrowser
                                     currentPresetId={currentPresetId}
                                     userPatches={userPatches}
