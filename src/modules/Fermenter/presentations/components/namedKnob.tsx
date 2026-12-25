@@ -4,7 +4,7 @@ import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
 import { ReachKnob } from './ReachKnob';
 
-/** What draws a named knob. A group provides another one where its knobs also offer MIDI learn. */
+/** What draws a named knob. The row provides the panel's, which also offers MIDI learn. */
 export const NamedKnobBase = createContext<RotaryKnobComponent>(ReachKnob);
 
 /**
