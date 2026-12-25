@@ -404,7 +404,7 @@ describe('ToasterPanel', () => {
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const menuOption = screen.getByRole('menuitem', { name: 'snare-808' });
+        const menuOption = screen.getByRole('menuitemradio', { name: 'Snare 808' });
         fireEvent.click(menuOption);
 
         expect(mocks.setSoundLock).toHaveBeenCalledTimes(1);
@@ -418,7 +418,7 @@ describe('ToasterPanel', () => {
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const ratchetOption = screen.getByRole('menuitem', { name: '2×' });
+        const ratchetOption = screen.getByRole('menuitemradio', { name: '2×' });
         fireEvent.click(ratchetOption);
 
         expect(mocks.setStepRetrigger).toHaveBeenCalledTimes(1);
@@ -432,7 +432,7 @@ describe('ToasterPanel', () => {
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const conditionOption = screen.getByRole('menuitem', { name: 'fill' });
+        const conditionOption = screen.getByRole('menuitemradio', { name: 'Fill' });
         fireEvent.click(conditionOption);
 
         expect(mocks.setStepCondition).toHaveBeenCalledTimes(1);
@@ -446,7 +446,7 @@ describe('ToasterPanel', () => {
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const probabilityOption = screen.getByRole('menuitem', { name: '50%' });
+        const probabilityOption = screen.getByRole('menuitemradio', { name: '50%' });
         fireEvent.click(probabilityOption);
 
         expect(mocks.setStepProbability).toHaveBeenCalledTimes(1);
@@ -460,7 +460,7 @@ describe('ToasterPanel', () => {
         const stepCell = screen.getByTestId('toaster-step-0-0');
         fireEvent.contextMenu(stepCell, { clientX: 50, clientY: 50 });
 
-        const microTimingOption = screen.getByRole('menuitem', { name: '+25%' });
+        const microTimingOption = screen.getByRole('menuitemradio', { name: '+25%' });
         fireEvent.click(microTimingOption);
 
         expect(mocks.setStepMicroTiming).toHaveBeenCalledTimes(1);

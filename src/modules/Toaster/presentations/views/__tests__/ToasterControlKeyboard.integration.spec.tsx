@@ -267,11 +267,11 @@ describe('Toaster real controls', () => {
 
         fireEvent.click(screen.getByRole('tab', { name: /^Pattern$/ }));
         fireEvent.contextMenu(screen.getByRole('checkbox', { name: /^Kick step 1, off$/ }));
-        expect(screen.getByRole('menuitem', { name: 'kick-808' })).toBeInTheDocument();
-        const modalChoices = screen.queryAllByRole('menuitem', { name: /^modal-/ }).map((item) => item.textContent);
-        expect(modalChoices).toEqual(
-            voicing === 'named' ? ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'] : []
-        );
+        expect(screen.getByRole('menuitemradio', { name: 'Kick 808' })).toBeInTheDocument();
+        const modalChoices = screen
+            .queryAllByRole('menuitemradio', { name: /^(Tabla|Bongo|Woodblock|Metal)$/ })
+            .map((item) => item.textContent);
+        expect(modalChoices).toEqual(voicing === 'named' ? ['Tabla', 'Bongo', 'Woodblock', 'Metal'] : []);
     });
     it('maps the closed FM hat Hit control across its audible range', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
