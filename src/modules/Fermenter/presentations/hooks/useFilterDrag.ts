@@ -4,6 +4,7 @@
  */
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
+import { type ReadPatchValue } from './readPatchValue';
 import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
 
 const MIN_RESONANCE = 0.5;
@@ -16,6 +17,7 @@ type Values = { cutoff: number; resonance: number };
 type FilterDragOptions = Values & {
     onCutoffChange: (cutoff: number) => void;
     onResonanceChange: (resonance: number) => void;
+    readPatchValue: ReadPatchValue;
 };
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
@@ -41,6 +43,7 @@ export function useFilterDrag({
     resonance,
     onCutoffChange,
     onResonanceChange,
+    readPatchValue,
 }: FilterDragOptions): PictureDragHandlers {
     return usePictureDrag((_event, { width, height }): PictureGesture<Values> => {
         const held = { cutoff, resonance };
@@ -48,6 +51,7 @@ export function useFilterDrag({
         return {
             held,
             valuesAt: (across, up) => draggedValues(held, across / width, up / height),
+            read: () => ({ cutoff: readPatchValue('filterCutoff'), resonance: readPatchValue('filterResonance') }),
             send: (next, sent) => {
                 if (next.cutoff !== sent.cutoff) {
                     onCutoffChange(next.cutoff);

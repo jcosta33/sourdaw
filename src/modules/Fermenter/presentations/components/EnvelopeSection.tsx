@@ -10,6 +10,7 @@ import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 
 import { type EnvelopeSettings, type EnvelopeStage } from '../../models/FermenterEnvelopeShape';
+import { type ReadPatchValue } from '../hooks/readPatchValue';
 
 import { EnvelopeDisplay, type EnvelopeName } from './EnvelopeDisplay';
 import { EnvelopeKnobs } from './EnvelopeKnobs';
@@ -46,6 +47,7 @@ type EnvelopeSectionProps = {
     filterR: number;
     onAmpChange: (key: (typeof AMP_KEYS)[EnvelopeStage], value: number) => void;
     onFilterChange: (key: (typeof FILTER_KEYS)[EnvelopeStage], value: number) => void;
+    readPatchValue: ReadPatchValue;
 };
 
 /** A stored value that is no number is shown as the parameter's default. */
@@ -66,6 +68,7 @@ export const EnvelopeSection = ({
     rotaryKnob = ReachKnob,
     onAmpChange,
     onFilterChange,
+    readPatchValue,
     ...values
 }: EnvelopeSectionProps): ReactElement => {
     const [chosen, setChosen] = useState<EnvelopeName>('Amp');
@@ -109,6 +112,7 @@ export const EnvelopeSection = ({
                         amp={amp}
                         filter={filter}
                         onChange={chosen === 'Amp' ? changeAmp : changeFilter}
+                        readStage={(stage) => readPatchValue((chosen === 'Amp' ? AMP_KEYS : FILTER_KEYS)[stage])}
                     />
                 </div>
                 <div className={`grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5 ${LAYOUT.grid}`}>
