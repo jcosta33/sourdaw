@@ -126,7 +126,6 @@ test.describe('Timeline header under forced colours', () => {
                     outline.isDrawn && outline.style !== 'none' && outline.width >= 2 && !isTransparent(outline.color)
             );
             const measured = JSON.stringify(outlines.filter((outline) => outline.isDrawn).slice(0, 6));
-            console.log(`[Focus sign] ${name}: ${JSON.stringify(signs)}`);
             expect.soft(signs.length, `${name} draws no focus outline: ${measured}`).toBeGreaterThan(0);
         }
     });
