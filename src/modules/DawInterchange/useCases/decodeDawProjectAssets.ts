@@ -38,7 +38,7 @@ async function decodeSingleDawProjectAsset(
         }
         return { path, bufferId: `audio-${crypto.randomUUID()}`, buffer, assetHash };
     } catch {
-        return 'failed';
+        return shouldContinue?.() === false ? 'aborted' : 'failed';
     }
 }
 
