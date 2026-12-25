@@ -75,7 +75,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function parseJsonRecord(serialized: string): Record<string, unknown> {
     const parsed: unknown = JSON.parse(serialized);
     if (!isRecord(parsed)) {
-        throw new Error('Expected serialized JSON object');
+        throw new TypeError('Expected serialized JSON object');
     }
     return parsed;
 }
@@ -97,11 +97,11 @@ function serializeBatchWithReplacedCommand(control: GuardedTrackAction, guarded:
     }
     const original: unknown = commands[0];
     if (!isRecord(original)) {
-        throw new Error('Expected compiled command to be an object');
+        throw new TypeError('Expected compiled command to be an object');
     }
     const originalCommandId = original.commandId;
     if (typeof originalCommandId !== 'string') {
-        throw new Error('Expected compiled command to include a string commandId');
+        throw new TypeError('Expected compiled command to include a string commandId');
     }
     const replacement = parseJsonRecord(serializeCommand(guarded));
     commands[0] = { ...replacement, commandId: originalCommandId };
