@@ -385,7 +385,7 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
 
 type Closer = Range & { word: string };
 
-function readCompleteRange(masked: string, piece: Piece, closer: Closer | null, requiresCloser: boolean): Range | null {
+function readCompleteRange(masked: string, piece: Range, closer: Closer | null, requiresCloser: boolean): Range | null {
     if (closer === null) {
         return requiresCloser ? null : { start: piece.start, end: piece.end };
     }
