@@ -9,10 +9,8 @@ import { Goniometer } from './Goniometer';
 import { LUFSMeter } from './LUFSMeter';
 import { Oscilloscope } from './Oscilloscope';
 import { PhaseCorrelationDisplay } from './PhaseCorrelationDisplay';
-import { SpatialPanner } from './SpatialPanner';
 import { Spectrogram } from './Spectrogram';
 import { SpectrumAnalyzer } from './SpectrumAnalyzer';
-import { Wavetable3D } from './Wavetable3D';
 
 type MeasuredBox = { width: number; height: number };
 
@@ -86,21 +84,10 @@ export const AnalysisPanel = (): ReactElement => {
                         {({ width, height }) => <Spectrogram width={width} height={height} />}
                     </AnalysisTile>
 
-                    <AnalysisTile title="Wavetable 3D" detail="Wavetable frames" size="wide">
-                        {({ width, height }) => <Wavetable3D width={width} height={height} />}
-                    </AnalysisTile>
-
                     <AnalysisTile title="Goniometer" detail="Stereo image" size="square">
                         {({ width, height }) => {
                             const state = Math.min(width, height);
                             return <Goniometer size={state} />;
-                        }}
-                    </AnalysisTile>
-
-                    <AnalysisTile title="Spatial Panner" detail="Position in space" size="square" fixedDisplay>
-                        {({ width, height }) => {
-                            const state = Math.min(width, height);
-                            return <SpatialPanner size={state} />;
                         }}
                     </AnalysisTile>
 
