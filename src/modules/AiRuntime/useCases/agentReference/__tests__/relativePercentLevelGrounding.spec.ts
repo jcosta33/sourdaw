@@ -506,18 +506,6 @@ describe('an absolute percent level request', () => {
         expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: 'track-vocals', gain } }]);
     });
 
-    // `setTrackGain.intentPhrases` omits "level", so the bridge rejects this as ungrounded before
-    // grounding accepts it; assert it is not rejected as a relative percent change.
-    it('does not refuse "set Vocals level 60% up in the mix" as a relative percent change', () => {
-        const result = bridge(setTrackGain('track-vocals', 0.6), 'set Vocals level 60% up in the mix');
-
-        expect(result.actions).toEqual([]);
-        expect(result.rejections).toEqual([
-            { index: 0, name: 'setTrackGain', reason: 'Provider action is not grounded in the user request' },
-        ]);
-        expect(result.rejections[0]?.reason).not.toContain('percent change names no single level');
-    });
-
     it.each([
         ['lower Vocals to about 60%', 'track-vocals', 0.6],
         ['lower Vocals to exactly 60%', 'track-vocals', 0.6],

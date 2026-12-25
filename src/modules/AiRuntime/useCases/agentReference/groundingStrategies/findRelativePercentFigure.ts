@@ -87,8 +87,26 @@ const LANDING_HEDGE_WORDS: ReadonlySet<string> = new Set(
     [...REACH_HEDGE_WORDS].filter((word) => !RELATIVE_HEDGE_WORDS.has(word))
 );
 
-/** "to" followed by optional approximation hedges and a numeric target ("to 60%", "to about 60%"). */
-const TO_FIGURE_PATTERN = /^\s+to\s+((?:[\p{L}]+\s+)*)[+-]?(?:\d|\.\d)/iu;
+/** Hedges allowed between "to" and a numeric percent target ("to no more than 60%", "to near 60%"). */
+const TO_TARGET_HEDGE_WORDS: ReadonlySet<string> = new Set([
+    ...LANDING_HEDGE_WORDS,
+    'no',
+    'more',
+    'less',
+    'than',
+    'at',
+    'most',
+    'least',
+    'somewhere',
+    'near',
+    'close',
+    'to',
+    'under',
+    'over',
+]);
+
+/** Leading "to" introducing a potential destination target after "down" or "up". */
+const TO_CONNECTOR_PATTERN = /^\s+to\b/iu;
 
 /** Connectors that bind the figure as a landing or starting level rather than a change. */
 const LANDING_GOVERNORS: ReadonlySet<string> = new Set([
@@ -165,29 +183,35 @@ function isGovernedByLanding(maskedScope: string, number: PromptNumber): boolean
 }
 
 /**
- * Whether the text after "down" or "up" introduces a numeric destination ("80% down to 60%",
- * "30% up to about 60%") rather than a purpose clause ("5% down to make room").
+ * Whether the text after "down" or "up" introduces a percent destination ("80% down to 60%",
+ * "80% down to no more than 60%") rather than a purpose clause or non-percent target ("5% down to
+ * make room", "5% down to 4 bars").
  */
-function isFollowedByToFigure(afterWord: string): boolean {
-    const match = TO_FIGURE_PATTERN.exec(afterWord);
-    if (match === null) {
+function isFollowedByToPercent(maskedScope: string, afterWordStart: number): boolean {
+    const toMatch = TO_CONNECTOR_PATTERN.exec(maskedScope.slice(afterWordStart));
+    if (toMatch === null) {
         return false;
     }
-    const gap = (match[1] ?? '').trim();
+    const afterTo = afterWordStart + toMatch[0].length;
+    const nextNumber = findPromptNumbers(maskedScope).find((candidate) => candidate.index >= afterTo);
+    if (nextNumber === undefined || getPercentUnitEnd(maskedScope, nextNumber) === null) {
+        return false;
+    }
+    const gap = maskedScope.slice(afterTo, nextNumber.index).trim();
     if (gap === '') {
         return true;
     }
     return gap
         .toLowerCase()
         .split(/\s+/u)
-        .every((token) => LANDING_HEDGE_WORDS.has(token));
+        .every((token) => TO_TARGET_HEDGE_WORDS.has(token));
 }
 
 /**
  * Whether a non-comparative change word follows the unit directly ("5% down", "10% extra").
  * Landing-sensitive words ("up", "cut") yield when governed by a landing or source connector
  * across approximation hedges only ("to roughly 60% cut through the mix", "to about 60% up in
- * the mix"), and non-delta phrasal continuations ("down to <figure>", "up to <figure>",
+ * the mix"), and non-delta phrasal continuations ("down to <percent>", "up to <percent>",
  * "up front"/"up-front", "up in the mix", "cut through"/"cut-through") are excluded.
  */
 function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitEnd: number): boolean {
@@ -200,8 +224,9 @@ function isFollowedByChangeWord(maskedScope: string, number: PromptNumber, unitE
     if (LANDING_SENSITIVE_AFTER_UNIT_WORDS.has(word) && isGovernedByLanding(maskedScope, number)) {
         return false;
     }
-    const afterWord = rest.slice((match?.[0] ?? '').length);
-    if ((word === 'down' || word === 'up') && isFollowedByToFigure(afterWord)) {
+    const afterWordStart = unitEnd + (match?.[0] ?? '').length;
+    const afterWord = maskedScope.slice(afterWordStart);
+    if ((word === 'down' || word === 'up') && isFollowedByToPercent(maskedScope, afterWordStart)) {
         return false;
     }
     if (word === 'up' && /^(?:[\s-]+front|\s+in\s+the\s+mix)\b/iu.test(afterWord)) {
