@@ -7,17 +7,14 @@ function isSameText(text: string, normalizedReference: string): boolean {
 }
 
 function getNonTrackReferenceTexts(context: ProjectContext): string[] {
-    return [
-        ...(context.vcaGroups ?? []).flatMap((group) => [group.id, group.name]),
-        ...context.tracks.flatMap((track) => [
-            ...track.devices.flatMap((device) => [
-                device.id,
-                device.type,
-                ...(device.parameters ?? []).flatMap((parameter) => [parameter.id, parameter.name]),
-            ]),
-            ...track.clips.flatMap((clip) => [clip.id, clip.name]),
+    return context.tracks.flatMap((track) => [
+        ...track.devices.flatMap((device) => [
+            device.id,
+            device.type,
+            ...(device.parameters ?? []).flatMap((parameter) => [parameter.id, parameter.name]),
         ]),
-    ];
+        ...track.clips.flatMap((clip) => [clip.id, clip.name]),
+    ]);
 }
 
 /**

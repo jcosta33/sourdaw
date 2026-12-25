@@ -46,7 +46,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         gainEnvelopeStore: actual.gainEnvelopeStore,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
-        getVcaGroupsState: actual.getVcaGroupsState,
         soloModeStore: actual.soloModeStore,
         vcaGroupStore: actual.vcaGroupStore,
         activeRecordingRef: { current: [] },

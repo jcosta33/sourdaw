@@ -6,13 +6,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { createElement, type ReactElement } from 'react';
-
-import { LatchButton } from '#/components/daw/LatchButton';
-import { RotaryKnob } from '#/components/daw/RotaryKnob';
-import { Button } from '#/components/ui/button';
-import { Slider } from '#/components/ui/slider';
-
 import { stylesheetRules } from './mainStylesheetRules';
 import { readColour, surfaceBackdrops } from './surfaceBackdrops';
 import {
@@ -54,7 +47,7 @@ export function tokenColor(theme: Theme, token: string): Painted {
     return { name: token, color: readThemeToken(theme, token) };
 }
 
-function utilityBody(utility: string): string {
+export function utilityBody(utility: string): string {
     const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStylesheet)?.[1];
     if (body === undefined) {
         throw new Error(`main.css has no utility named ${utility}`);
@@ -69,24 +62,96 @@ type Stop = { readonly token: string; readonly white: number };
 const TOKEN_STOP =
     /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+(?:[\d.]+(?:px|%)|calc\(100% - [\d.]+px\)))?$/u;
 
+/** The comma-separated parts of a CSS list, not split inside brackets. */
+export function cssList(list: string): string[] {
+    const found: string[] = [];
+    let depth = 0;
+    let part = '';
+    for (const character of list) {
+        if (character === ',' && depth === 0) {
+            found.push(part.trim());
+            part = '';
+            continue;
+        }
+        depth += character === '(' ? 1 : 0;
+        depth -= character === ')' ? 1 : 0;
+        part += character;
+    }
+    found.push(part.trim());
+    return found;
+}
+
+// The layers a face may draw over or under its vertical gradient.
+const CAP_LINE_LAYER =
+    /^linear-gradient\(\s*var\(--cap-line-turn, 90deg\),\s*transparent calc\(50% - 0\.5px\),\s*var\((--[\w-]+)\) 0 calc\(50% \+ 0\.5px\),\s*transparent 0\s*\)$/u;
+const STRIPE_LAYER = /^repeating-linear-gradient\(\s*0deg,(.*)\)$/u;
+const STRIPE_STOP = /^(?:transparent|rgb\((\d+) (\d+) (\d+) \/ (\d*\.?\d+)\))(?: [\d.]+(?:px)?){2}$/u;
+const VERTICAL_LAYER = /^linear-gradient\(\s*180deg,(.*)\)$/u;
+
+/** The layers of the utility's one background, outside forced colours. */
+function backgroundLayers(utility: string): string[] {
+    const rule = utilityBody(utility).split('@media')[0] ?? '';
+    const [only, ...others] = Array.from(rule.matchAll(/(?<![\w-])background(?:-image)?:\s*([^;]+);/gu));
+    if (only === undefined || others.length > 0) {
+        throw new Error(`${utility} has no single background to read`);
+    }
+    return cssList((only[1] ?? '').replaceAll(/\s+/gu, ' '));
+}
+
 /** The slider cap's line, read from the layer that draws it across the middle of the cap. */
 function sliderCapLine(theme: Theme, face: Element): Painted | undefined {
-    const token =
-        /linear-gradient\(\s*var\(--cap-line-turn, 90deg\),\s*transparent calc\(50% - 0\.5px\),\s*var\((--[\w-]+)\) 0 calc\(50% \+ 0\.5px\),\s*transparent 0\s*\)/u.exec(
-            utilityBody('daw-cap')
-        )?.[1];
+    const token = backgroundLayers('daw-cap')
+        .map((layer) => CAP_LINE_LAYER.exec(layer)?.[1])
+        .find((found) => found !== undefined);
     return token !== undefined && face.classList.contains('daw-cap') ? tokenColor(theme, token) : undefined;
 }
 
-/** The stops the utility's plain (not repeating) vertical gradient runs through. */
-function gradientStops(utility: string): Stop[] {
-    const body = /(?<!repeating-)linear-gradient\(\s*180deg,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/u.exec(
-        utilityBody(utility)
-    )?.[1];
-    if (body === undefined) {
-        throw new Error(`${utility} has no vertical gradient`);
+type Stripe = { readonly name: string; readonly hex: string; readonly alpha: number };
+
+/** The colours of a repeating stripe layer, each of which lies over the whole face. */
+function stripesOf(utility: string, stops: string): Stripe[] {
+    return cssList(stops).flatMap((stop) => {
+        const match = STRIPE_STOP.exec(stop);
+        if (match === null) {
+            throw new Error(`${utility} has a stripe stop that cannot be read: ${stop}`);
+        }
+        const [, red, green, blue, alpha] = match;
+        if (red === undefined || green === undefined || blue === undefined || alpha === undefined) {
+            return [];
+        }
+        const hex = [red, green, blue].map((channel) => Number(channel).toString(16).padStart(2, '0')).join('');
+        return [{ name: `rgb(${red} ${green} ${blue} / ${alpha})`, hex: `#${hex}`, alpha: Number(alpha) }];
+    });
+}
+
+// How far down a key its label begins at the earliest. A stripe over the face above that has no glyph on it.
+const LABEL_TOP = 0.2;
+
+/** The vertical gradient and the stripes over it. A layer this does not know would be painted unmeasured. */
+function faceLayers(utility: string): { gradient: string; stripes: Stripe[] } {
+    const gradients: string[] = [];
+    const stripes: Stripe[] = [];
+    for (const layer of backgroundLayers(utility)) {
+        const stripeStops = STRIPE_LAYER.exec(layer)?.[1];
+        const gradient = VERTICAL_LAYER.exec(layer)?.[1];
+        if (stripeStops !== undefined) {
+            stripes.push(...stripesOf(utility, stripeStops));
+        } else if (gradient !== undefined) {
+            gradients.push(gradient);
+        } else if (!CAP_LINE_LAYER.test(layer)) {
+            throw new Error(`${utility} has a layer that is not measured: ${layer}`);
+        }
     }
-    const stops = body.split(/,(?![^()]*(?:\([^()]*\)[^()]*)*\))/u).map((part) => {
+    const [gradient, ...others] = gradients;
+    if (gradient === undefined || others.length > 0) {
+        throw new Error(`${utility} has no single vertical gradient`);
+    }
+    return { gradient, stripes };
+}
+
+/** The stops a vertical gradient runs through. */
+function gradientStops(utility: string, gradient: string): Stop[] {
+    const stops = cssList(gradient).map((part) => {
         const [, plain, mixed, white] = TOKEN_STOP.exec(part.trim()) ?? [];
         const token = plain ?? mixed;
         if (token === undefined) {
@@ -134,17 +199,62 @@ export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
             { name: `${utility} bottom`, color: bottom },
         ];
     }
-    return gradientStops(utility).map(({ token, white }) => ({
+    const { gradient, stripes } = faceLayers(utility);
+    const painted = gradientStops(utility, gradient).map(({ token, white }) => ({
         name: white === 0 ? `${utility} ${token}` : `${utility} ${token} with ${white * 100}% white`,
         color: mix('#ffffff', readThemeToken(theme, token), white),
     }));
+    return [...painted, ...stripedSurfaces(utility, painted, stripes)];
+}
+
+/** What a label lies on under each stripe: the face where a label begins at the earliest, and its base. */
+function stripedSurfaces(utility: string, stops: readonly Surface[], stripes: readonly Stripe[]): Surface[] {
+    const [top] = stops;
+    const base = stops.at(-1);
+    if (stripes.length === 0 || top === undefined || base === undefined) {
+        return [];
+    }
+    const labelled = [{ name: `${utility} where a label begins`, color: mix(base.color, top.color, LABEL_TOP) }, base];
+    return stripes.flatMap((stripe) =>
+        labelled.map((surface) => ({
+            name: `${surface.name} under ${stripe.name}`,
+            color: mix(stripe.hex, surface.color, stripe.alpha),
+        }))
+    );
+}
+
+/** The switch bulb and the socket it sits in, as `daw-bulb` paints them. */
+export function bulbColors(theme: Theme): { bulb: Painted; socket: Painted } {
+    const seat = /box-shadow:\s*0 0 0 1px var\((--[\w-]+)\),/u.exec(utilityBody('daw-bulb'))?.[1];
+    if (seat === undefined) {
+        throw new Error('daw-bulb draws no socket');
+    }
+    return { bulb: flatSurface(theme, 'daw-bulb'), socket: tokenColor(theme, seat) };
+}
+
+const TRANSPORT_CONTROLS = 'src/modules/WorkspaceShell/presentations/views/Transport/TransportControls.tsx';
+
+/** The outline and the two fills of the transport's Record circle, as `RecordGlyph` names them. */
+export function recordGlyphColors(theme: Theme): { outline: Painted; rest: Painted; recording: Painted } {
+    const source = readFileSync(resolve(process.cwd(), TRANSPORT_CONTROLS), 'utf8');
+    const glyph = /const RecordGlyph = [\s\S]*?<\/svg>/u.exec(source)?.[0] ?? '';
+    const outline = /(?<![\w:-])stroke-([a-z][a-z-]*)/u.exec(glyph)?.[1];
+    const [, recording, rest] = /recording\s*\?\s*'fill-([a-z-]+) [^']*'\s*:\s*'fill-([a-z-]+) /u.exec(glyph) ?? [];
+    if (outline === undefined || recording === undefined || rest === undefined) {
+        throw new Error('RecordGlyph names no readable outline and fills');
+    }
+    return {
+        outline: tokenColor(theme, `--color-${outline}`),
+        rest: tokenColor(theme, `--color-${rest}`),
+        recording: tokenColor(theme, `--color-${recording}`),
+    };
 }
 
 /**
  * The value of the element's one `[property:value]` class. Any other class that sets the property,
  * such as a variant-prefixed one, could change what is painted unread, so it throws.
  */
-function ownValue(element: Element, property: string): string | undefined {
+export function ownValue(element: Element, property: string): string | undefined {
     const setting = Array.from(element.classList).filter((className) => className.includes(`${property}:`));
     const [className] = setting;
     if (className === undefined) {
@@ -196,9 +306,14 @@ const LAMP_FILL = 'var(--lamp, var(--color-lamp))';
 
 /** The declarations of the lit dot, outside forced colours. */
 function litDot(property: string): string {
-    const values = stylesheetRules()
-        .filter(({ selector, conditional }) => conditional.length === 0 && /aria-pressed='true'/u.test(selector))
-        .filter(({ selector }) => selector.includes('.daw-lamp') && selector.endsWith('::before'))
+    const dotRules = stylesheetRules().filter(
+        ({ selector, conditional }) =>
+            conditional.length === 0 &&
+            selector.includes("aria-pressed='true'") &&
+            selector.includes('.daw-lamp') &&
+            selector.endsWith('::before')
+    );
+    const values = dotRules
         .flatMap(({ declarations }) => declarations)
         .filter((declaration) => declaration.property === property);
     const [only, ...others] = values;
@@ -347,8 +462,8 @@ export function textColor(theme: Theme, className: string, key: Element): Painte
 
 /** Every surface on which `foreground` falls short of `minimum`, named with its measured ratio. */
 export function shortfalls(theme: Theme, foreground: Painted, surfaces: readonly Surface[], minimum: number): string[] {
-    return surfaces
-        .map((surface) => ({ surface, ratio: contrastRatio(foreground.color, surface.color) }))
+    const measured = surfaces.map((surface) => ({ surface, ratio: contrastRatio(foreground.color, surface.color) }));
+    return measured
         .filter(({ ratio }) => ratio < minimum)
         .map(({ surface, ratio }) => `${theme}: ${foreground.name} on ${surface.name} is ${ratio.toFixed(2)}:1`);
 }
@@ -401,57 +516,53 @@ function faceLabelColor(theme: Theme, face: Element): Painted | undefined {
  * A surface utility that is a control face: it carries one known label or pointer, not every text
  * level. Each entry says what is measured on it, so that a face cannot be listed without being measured.
  */
-export type ControlFace = {
-    readonly utility: string;
-    readonly element: () => ReactElement;
+type ControlFace<Name extends string> = {
+    readonly utility: Name;
     readonly surfaces: (theme: Theme, face: Element) => Surface[];
     readonly foreground: (theme: Theme, face: Element, container: HTMLElement) => Painted | undefined;
     readonly minimum: 3 | 4.5;
 };
 
-const primaryButton = (): ReactElement => createElement(Button, { variant: 'primary' }, 'Play');
+/** Types each row of the table while keeping its utility names as the only ones there are. */
+function controlFaces<Name extends string>(faces: readonly ControlFace<Name>[]): readonly ControlFace<Name>[] {
+    return faces;
+}
 
-export const CONTROL_FACES: readonly ControlFace[] = [
+export const CONTROL_FACES = controlFaces([
     {
         utility: 'daw-key-on',
-        element: () => createElement(LatchButton, { active: true }, 'On'),
         surfaces: (theme) => [litKeySurface(theme)],
         foreground: faceLabelColor,
         minimum: 4.5,
     },
     {
         utility: 'daw-brass',
-        element: primaryButton,
         surfaces: (theme) => gradientSurfaces(theme, 'daw-brass'),
         foreground: faceLabelColor,
         minimum: 4.5,
     },
     {
         utility: 'daw-brass-hover',
-        element: primaryButton,
         surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-hover'),
         foreground: faceLabelColor,
         minimum: 4.5,
     },
     {
         utility: 'daw-brass-pressed',
-        element: primaryButton,
         surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-pressed'),
         foreground: faceLabelColor,
         minimum: 4.5,
     },
     {
         utility: 'daw-cap',
-        element: () => createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }),
         surfaces: (theme) => gradientSurfaces(theme, 'daw-cap'),
         foreground: (theme, face) => sliderCapLine(theme, face),
         minimum: 3,
     },
     {
         utility: 'daw-knob-cap',
-        element: () => createElement(RotaryKnob, { value: 50, onChange: () => undefined, label: 'Gain' }),
         surfaces: (theme) => conicSurfaces(theme, 'daw-knob-cap'),
         foreground: (theme, _face, container) => pointerColor(theme, container),
         minimum: 3,
     },
-];
+]);
