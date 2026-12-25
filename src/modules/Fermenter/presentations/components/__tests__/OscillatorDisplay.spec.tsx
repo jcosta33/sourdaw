@@ -327,6 +327,19 @@ describe('OscillatorDisplay real output', () => {
         expect(lineValues()).toEqual(Array.from({ length: 15 }, (_, index) => (index + 3) / 100));
     });
 
+    it('shows only the newest pieces where the picture is short, scaled by those alone', () => {
+        surroundings.height = 131;
+        const instrument = startInstrument();
+        renderDisplay({ oscEngine: STRING });
+        instrument.send(piece(2));
+
+        for (let number = 1; number <= 9; number += 1) {
+            instrument.send(piece(number / 100));
+        }
+
+        expect(lineValues()).toEqual(Array.from({ length: 9 }, (_, index) => (index + 1) / 100));
+    });
+
     it('takes a piece once, and nothing when another instrument sends one', () => {
         const instrument = startInstrument();
         const other = startInstrument('another');
