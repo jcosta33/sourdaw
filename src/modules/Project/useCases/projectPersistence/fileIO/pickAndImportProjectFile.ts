@@ -1,33 +1,39 @@
+import { blobToRandomAccessZipSource } from '#/infra/archive/readRandomAccessZip';
 import { logger } from '#/infra/logger/appLogger';
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
+import { readPortableProjectBundle } from '../../../repositories/project/portableProjectBundleReader';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { pickFiles } from '../../fileDialog';
+import { collectProjectAllBufferIds } from '../helpers/collectProjectAllBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
-import { isHydratableProjectData } from '../helpers/isHydratableProjectData';
-import { normalizeLegacyProjectData } from '../helpers/normalizeLegacyProjectData';
+import { isHydratableProjectData, type HydratableProjectData } from '../helpers/isHydratableProjectData';
 import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { pendingProjectReplacements } from '../pendingProjectReplacements';
 import { owesSaveBeforeReplacement } from '../saveProject/owesSaveBeforeReplacement';
 import { saveProjectBeforeReplacement } from '../saveProject/saveProjectBeforeReplacement';
 
 import { applyImportedProjectData } from './applyImportedProjectData';
-import { readProjectOriginalMediaArchive } from './readProjectOriginalMediaArchive';
 
-function requireMatchingArchiveProjectId(
-    data: unknown,
-    archive: NonNullable<ReturnType<typeof readProjectOriginalMediaArchive>>
-): string {
-    if (!isHydratableProjectData(data) || !data.meta.projectId) {
-        throw new Error('Project archive has no stable identity');
+function validatePortableSnapshot(
+    raw: unknown,
+    manifestProjectId: string
+): {
+    data: HydratableProjectData;
+    expectedBufferIds: readonly string[];
+    expectedOriginalHashes: readonly string[];
+} {
+    if (!isHydratableProjectData(raw) || !raw.meta.projectId || raw.meta.projectId !== manifestProjectId) {
+        throw new Error('Portable project snapshot identity does not match its manifest');
     }
-    const expected = new Set(collectProjectOriginalHashes(data));
-    const described = new Set([...archive.media.keys(), ...archive.unavailable]);
-    if (expected.size !== described.size || [...expected].some((hash) => !described.has(hash))) {
-        throw new Error('Project archive originals differ from its clip references');
-    }
-    return data.meta.projectId;
+    const allBufferIds = collectProjectAllBufferIds(raw);
+    return {
+        data: raw,
+        expectedBufferIds: allBufferIds,
+        expectedOriginalHashes: collectProjectOriginalHashes(raw),
+    };
 }
 
 export async function pickAndImportProjectFile(): Promise<boolean> {
@@ -61,25 +67,28 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
         if (!file) {
             return false;
         }
-        const content = await file.text();
+        const audioContext = getAudioContext();
+        const bundle = await readPortableProjectBundle(blobToRandomAccessZipSource(file), {
+            createAudioBuffer: (numberOfChannels, length, sampleRate) =>
+                audioContext.createBuffer(numberOfChannels, length, sampleRate),
+            validateSnapshot: validatePortableSnapshot,
+            shouldContinue: isStillChosen,
+        });
         if (!isStillChosen()) {
             return false;
         }
-        const data: unknown = JSON.parse(content);
-        const archive = readProjectOriginalMediaArchive(data);
-        // Normalize once: a legacy file mints its project identity here, and the archive restore and
-        // the committed replacement must own originals under the same identity.
-        const normalized = normalizeLegacyProjectData(data);
-        if (archive) {
-            const projectId = requireMatchingArchiveProjectId(normalized, archive);
-            await projectOriginalMediaPort.restore(projectId, archive.media, isStillChosen);
+        if (bundle.originalMedia.size > 0) {
+            await projectOriginalMediaPort.restore(bundle.manifest.projectId, bundle.originalMedia, isStillChosen);
             if (!isStillChosen()) {
                 return false;
             }
         }
 
         const imported = await applyImportedProjectData({
-            data: normalized,
+            data: bundle.data,
+            decodedAudioBuffers: bundle.decodedAudioBuffers,
+            decodedDurabilitySources: bundle.decodedDurabilitySources,
+            decodedFreezeProjectIds: bundle.decodedFreezeProjectIds,
             outgoingProject,
             shouldProceed: isStillChosen,
             transaction,
@@ -89,28 +98,24 @@ export async function pickAndImportProjectFile(): Promise<boolean> {
             if (!isStillChosen()) {
                 return false;
             }
-            // `applyImportedProjectData` returns false for "the file was not
-            // usable", for "a newer load superseded this one", and for "the
-            // open destroyed the previous session and then failed". Only the
-            // first is the file's fault, and only the first is worth retrying.
-            // The last one has already told the user what happened and put a
-            // failure surface on screen; blaming their file on top of that
-            // sends them back to the picker while their session is gone.
             if (projectLoadFailureStore.value) {
                 return false;
             }
             notifyUser('Invalid project file format', 'error');
             return false;
         }
-        if (archive && isHydratableProjectData(normalized) && normalized.meta.projectId) {
+        if (bundle.originalMedia.size > 0) {
             await projectOriginalMediaPort.activate(
-                normalized.meta.projectId,
-                [...archive.media.keys()],
+                bundle.manifest.projectId,
+                [...bundle.originalMedia.keys()],
                 isStillChosen
             );
         }
         return true;
     } catch (error) {
+        if (!isStillChosen()) {
+            return false;
+        }
         notifyUser('Failed to read project file', 'error');
         logger.error(new Error('Import error', { cause: error }));
         return false;

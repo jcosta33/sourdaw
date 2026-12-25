@@ -1,4 +1,6 @@
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { formatContentAddressedWavPath, hashBytesSha256 } from '#/infra/archive/contentHash';
+import { streamFloat32Wav } from '#/infra/archive/float32WavCodec';
+import { captureCachedAudioBuffersForExport, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { audioBufferToWav } from '#/modules/AudioRendering/useCases';
 import { buildProjectData } from '#/modules/Project/useCases';
 
@@ -37,6 +39,24 @@ function sanitizeForPath(value: string): string {
     return value.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
 }
 
+async function encodeCapturedBufferToWav(
+    source: Awaited<ReturnType<typeof captureCachedAudioBuffersForExport>>[string]
+): Promise<Uint8Array<ArrayBuffer>> {
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let totalBytes = 0;
+    await streamFloat32Wav(source, (chunk) => {
+        chunks.push(chunk);
+        totalBytes += chunk.byteLength;
+    });
+    const combined = new Uint8Array(new ArrayBuffer(totalBytes));
+    let offset = 0;
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return combined;
+}
+
 export async function exportDawProject(): ExportDawProjectOutput {
     const built = await buildProjectData({ includeAudioBuffers: false });
     if (!built) {
@@ -48,18 +68,37 @@ export async function exportDawProject(): ExportDawProjectOutput {
     const audioPathByBufferId = new Map<string, string>();
     const audioFiles = new Map<string, Uint8Array>();
 
+    const residentById = new Map<string, AudioBuffer>();
+    const evictedIds: string[] = [];
+    for (const id of bufferIds) {
+        const buffer = getCachedAudioBuffer({ bufferId: id });
+        if (buffer) {
+            residentById.set(id, buffer);
+        } else {
+            evictedIds.push(id);
+        }
+    }
+
+    const capturedEvicted =
+        evictedIds.length > 0 ? await captureCachedAudioBuffersForExport({ bufferIds: evictedIds }) : {};
+
     let missingAudioCount = 0;
 
     for (const id of bufferIds) {
-        const buffer = getCachedAudioBuffer({ bufferId: id });
-        if (!buffer) {
+        const resident = residentById.get(id);
+        const evicted = resident ? undefined : capturedEvicted[id];
+        if (!resident && !evicted) {
             missingAudioCount++;
             continue;
         }
-        const fileName = `${sanitizeForPath(id)}.wav`;
-        const relativePath = `audio/${fileName}`;
-        const wav = await audioBufferToWav(buffer, 24);
-        audioFiles.set(relativePath, new Uint8Array(wav));
+        const wavBytes = resident
+            ? new Uint8Array(await audioBufferToWav(resident, 24))
+            : await encodeCapturedBufferToWav(evicted!);
+        const contentHash = hashBytesSha256(wavBytes);
+        const relativePath = formatContentAddressedWavPath('audio', contentHash);
+        if (!audioFiles.has(relativePath)) {
+            audioFiles.set(relativePath, wavBytes);
+        }
         audioPathByBufferId.set(id, relativePath);
     }
 

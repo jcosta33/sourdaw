@@ -1694,13 +1694,13 @@ describe('project directory save and cold Recent open', () => {
             });
         };
 
-        const archiveCapture: { value: Blob | null } = { value: null };
+        const archiveChunks: BlobPart[] = [];
         Object.defineProperty(window, 'showSaveFilePicker', {
             configurable: true,
             value: async () => ({
                 createWritable: async () => ({
-                    write: async (value: Blob) => {
-                        archiveCapture.value = value;
+                    write: async (value: BlobPart) => {
+                        archiveChunks.push(value);
                     },
                     close: async () => undefined,
                     abort: async () => undefined,
@@ -1708,25 +1708,16 @@ describe('project directory save and cold Recent open', () => {
             }),
         });
         await project.exportProjectFile();
-        const archiveBlob = archiveCapture.value;
-        if (!archiveBlob) {
+        if (archiveChunks.length === 0) {
             throw new Error('Expected an archive to be exported');
         }
-        const archiveText = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-                if (typeof reader.result !== 'string') {
-                    reject(new Error('Expected a text project archive'));
-                    return;
-                }
-                resolve(reader.result);
-            };
-            reader.onerror = () => reject(reader.error);
-            reader.readAsText(archiveBlob);
-        });
-        const { readProjectOriginalMediaArchive } = await import('../../fileIO/readProjectOriginalMediaArchive');
-        const archived = readProjectOriginalMediaArchive(JSON.parse(archiveText));
-        expect(Array.from(archived?.media.get(clip.assetHash) ?? [])).toEqual(Array.from(originalBytes));
+        const archiveBlob = new Blob(archiveChunks, { type: 'application/octet-stream' });
+        const { readPortableBundleBlob } = await import('../../../../__tests__/portableBundleTestHelper');
+        const bundle = await readPortableBundleBlob(archiveBlob);
+        const originalAsset = bundle.manifest.originalMedia.find((item) => item.assetHash === clip.assetHash);
+        expect(originalAsset).toBeDefined();
+        const archivedOriginal = await bundle.zip.readEntryBytes(originalAsset!.path);
+        expect(Array.from(archivedOriginal)).toEqual(Array.from(originalBytes));
 
         // Save re-retains the original from the resident Blob. Drop that durable owner record before
         // the session reset so the cold reopen below can only rebuild it from the folder's media file.

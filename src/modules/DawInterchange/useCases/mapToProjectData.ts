@@ -25,6 +25,7 @@ import {
 export type MapToProjectDataInput = {
     parsed: DawProjectParseResult;
     bufferIdsByPath: Map<string, string>;
+    assetHashesByPath?: Map<string, string>;
     fileName: string;
     warnings?: DawProjectImportWarning[];
 };
@@ -77,11 +78,14 @@ function mapClip(
     parsedClip: DawProjectParsedClip,
     trackId: string,
     bufferIdsByPath: Map<string, string>,
+    assetHashesByPath: Map<string, string> | undefined,
     trackName: string,
     warnings?: DawProjectImportWarning[]
 ): { clip: ProjectClip; notes: ProjectMidiNote[] } {
     if (parsedClip.type === 'audio') {
-        const bufferId = parsedClip.audioAssetPath ? bufferIdsByPath.get(parsedClip.audioAssetPath) : undefined;
+        const isReference = parsedClip.audioAssetMode === 'reference';
+        const bufferId =
+            !isReference && parsedClip.audioAssetPath ? bufferIdsByPath.get(parsedClip.audioAssetPath) : undefined;
         if (!bufferId) {
             warnings?.push({
                 kind: 'missing-audio',
@@ -93,6 +97,8 @@ function mapClip(
                 sourceOrder: parsedClip.sourceOrder ?? -1,
             });
         }
+        const assetHash =
+            bufferId && parsedClip.audioAssetPath ? assetHashesByPath?.get(parsedClip.audioAssetPath) : undefined;
         const clip: ProjectClip = {
             id: parsedClip.id,
             trackId,
@@ -109,6 +115,9 @@ function mapClip(
             bufferId,
             sampleStartBeat: parsedClip.playStartBeat ?? 0,
         };
+        if (assetHash !== undefined) {
+            clip.assetHash = assetHash;
+        }
         return { clip, notes: [] };
     }
 
@@ -137,6 +146,7 @@ function mapClip(
 type MapTrackInput = {
     parsed: DawProjectParsedTrack;
     bufferIdsByPath: Map<string, string>;
+    assetHashesByPath?: Map<string, string>;
     /** Id of the master every non-master track routes to. Only equal to the
      * literal `'master'` when this import synthesizes one; a file that carries
      * its own master supplies whatever id the parser assigned it. */
@@ -144,14 +154,14 @@ type MapTrackInput = {
     warnings?: DawProjectImportWarning[];
 };
 
-function mapTrack({ parsed, bufferIdsByPath, masterTrackId, warnings }: MapTrackInput): {
+function mapTrack({ parsed, bufferIdsByPath, assetHashesByPath, masterTrackId, warnings }: MapTrackInput): {
     track: ProjectTrack;
     notesByClipId: Record<string, ProjectMidiNote[]>;
 } {
     const notesByClipId: Record<string, ProjectMidiNote[]> = {};
     const clips: ProjectClip[] = [];
     for (const rawClip of parsed.clips) {
-        const { clip, notes } = mapClip(rawClip, parsed.id, bufferIdsByPath, parsed.name, warnings);
+        const { clip, notes } = mapClip(rawClip, parsed.id, bufferIdsByPath, assetHashesByPath, parsed.name, warnings);
         clips.push(clip);
         if (notes.length > 0) {
             notesByClipId[clip.id] = notes;
@@ -245,7 +255,7 @@ function mapTrack({ parsed, bufferIdsByPath, masterTrackId, warnings }: MapTrack
 }
 
 export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
-    const { parsed, bufferIdsByPath, fileName, warnings } = input;
+    const { parsed, bufferIdsByPath, assetHashesByPath, fileName, warnings } = input;
     const now = Date.now();
 
     // Resolved before the mapping loop: the imported file's own master keeps
@@ -259,7 +269,7 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
     const tracks: ProjectTrack[] = [];
     const notesByClipId: Record<string, ProjectMidiNote[]> = {};
     for (const parsedTrack of parsed.tracks) {
-        const mapped = mapTrack({ parsed: parsedTrack, bufferIdsByPath, masterTrackId, warnings });
+        const mapped = mapTrack({ parsed: parsedTrack, bufferIdsByPath, assetHashesByPath, masterTrackId, warnings });
         tracks.push(mapped.track);
         Object.assign(notesByClipId, mapped.notesByClipId);
     }

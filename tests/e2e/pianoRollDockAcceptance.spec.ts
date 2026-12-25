@@ -382,7 +382,18 @@ async function exportProject(frame: Frame, page: Page): Promise<ProjectSnapshot>
     expect(await download.failure()).toBeNull();
     expect(download.suggestedFilename()).toMatch(/\.sourdaw$/i);
     const path = requireValue(await download.path(), 'exported project download path');
-    return JSON.parse(await readFile(path, 'utf8')) as ProjectSnapshot;
+    const bytes = new Uint8Array(await readFile(path));
+    const { readRandomAccessZip } = await import('../../src/infra/archive/readRandomAccessZip');
+    const zip = await readRandomAccessZip({
+        size: bytes.byteLength,
+        slice: async (start, end) => bytes.slice(start, end),
+    });
+    expect(zip.entryOrder.at(-1)).toBe('manifest.json');
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const manifest = JSON.parse(decoder.decode(await zip.readEntryBytes('manifest.json'))) as {
+        snapshot: { path: string };
+    };
+    return JSON.parse(decoder.decode(await zip.readEntryBytes(manifest.snapshot.path))) as ProjectSnapshot;
 }
 
 async function toolbarState(frame: Frame): Promise<ToolbarState> {

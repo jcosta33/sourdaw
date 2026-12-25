@@ -13,6 +13,7 @@ import {
 } from '#/infra/testing/installTransactionalIndexedDb';
 import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
 
+import { readPortableBundleBlob } from '#/modules/Project/__tests__/portableBundleTestHelper';
 import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
 
 beforeEach(() => {
@@ -419,8 +420,8 @@ describe('external plugin capture while saved-state restore is pending (issue 36
         if (!(blob instanceof Blob)) {
             throw new TypeError('Expected the real browser export serializer to produce a Blob');
         }
-        const exported = JSON.parse(await blob.text()) as PersistedSnapshot;
-        const chunk = serializedDeviceChunk(exported);
+        const bundle = await readPortableBundleBlob(blob);
+        const chunk = serializedDeviceChunk(bundle.snapshot as PersistedSnapshot);
         expect(chunk).toBe(originalChunk);
         expectNoAutomaticReplacement(EXPORT_INSTANCE_ID);
     }, 20_000);

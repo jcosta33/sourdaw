@@ -9,6 +9,7 @@ const {
 } = await vi.hoisted(async () => import('../../../../repositories/__tests__/projectFileIoTestFixture'));
 
 const audioRuntime = vi.hoisted(() => ({
+    captureCachedAudioBuffersForExport: vi.fn(),
     exportCachedAudioBuffers: vi.fn(),
 }));
 
@@ -25,6 +26,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         ...actual,
+        captureCachedAudioBuffersForExport: audioRuntime.captureCachedAudioBuffersForExport,
         clearRuntimeCachedAudioBuffers: vi.fn(),
         exportCachedAudioBuffers: audioRuntime.exportCachedAudioBuffers,
         getAudioContext: vi.fn(() => ({})),
@@ -79,6 +81,7 @@ import { tempoMapStore } from '#/modules/Transport/stores';
 import { addTempoChange, getTransportHandlers, updateTempoChange } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { readPortableBundleBlob, readPortableBundleBytes } from '../../../../__tests__/portableBundleTestHelper';
 import { deriveDeterministicProjectId, type ProjectData } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectStore } from '../../../../stores/projectStore';
@@ -91,6 +94,15 @@ import { buildProjectData } from '../buildProjectData';
 import { exportProjectFile } from '../exportProjectFile';
 
 const AUDIO_BUFFER_A = 'buffer-a';
+const AUDIO_SAMPLES_A = new Float32Array([0.125, -0.25, 0.5, -0.75]);
+const AUDIO_HANDLE_A = {
+    [AUDIO_BUFFER_A]: {
+        sampleRate: 48_000,
+        numberOfChannels: 1,
+        length: AUDIO_SAMPLES_A.length,
+        readChannelSlice: (_ch: number, start: number, count: number) => AUDIO_SAMPLES_A.subarray(start, start + count),
+    },
+};
 const AUDIO_PAYLOAD_A = {
     [AUDIO_BUFFER_A]: {
         sampleRate: 48_000,
@@ -259,6 +271,8 @@ describe('project export snapshot consistency integration', () => {
         });
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
         resetProjectFileIoFixture();
+        audioRuntime.captureCachedAudioBuffersForExport.mockReset();
+        audioRuntime.captureCachedAudioBuffersForExport.mockResolvedValue({});
         audioRuntime.exportCachedAudioBuffers.mockReset();
         originalMediaRuntime.captureProjectOriginalMedia.mockReset();
         vi.mocked(notifyUser).mockClear();
@@ -347,7 +361,7 @@ describe('project export snapshot consistency integration', () => {
     });
 
     it.each(['edit', 'replacement', 'repair'] as const)(
-        'refuses export when %s occurs during the final original byte read',
+        'refuses export when %s occurs during original media capture',
         async (change) => {
             const incoming = await projectBData();
             const hash = 'sha256:50497fa19a4d5a1db72d6ead883f6f54572a12f6f170abc4f1932273770f4274';
@@ -366,23 +380,20 @@ describe('project export snapshot consistency integration', () => {
             });
             flushAutomergeStorageWrites();
             const projectIdA = projectStore.value?.projectId;
-            const bytes = deferred<ArrayBuffer>();
+            const capture = deferred<{ media: Map<string, Blob>; unavailable: string[] }>();
             const original = new Blob(['original source bytes']);
-            const read = vi.spyOn(original, 'arrayBuffer').mockReturnValue(bytes.promise);
-            originalMediaRuntime.captureProjectOriginalMedia.mockResolvedValueOnce({
-                media: new Map([[hash, original]]),
-                unavailable: [],
-            });
-            audioRuntime.exportCachedAudioBuffers.mockResolvedValueOnce(AUDIO_PAYLOAD_A);
+            originalMediaRuntime.captureProjectOriginalMedia.mockReturnValueOnce(capture.promise);
+            audioRuntime.captureCachedAudioBuffersForExport.mockResolvedValueOnce(AUDIO_HANDLE_A);
             setProjectFileIoDesktopRuntime(true);
             queueProjectFileIoSaveDialog(Promise.resolve('/tmp/project-a.sourdaw'));
 
             const exporting = exportProjectFile();
-            await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
-            expect(originalMediaRuntime.captureProjectOriginalMedia).toHaveBeenCalledWith(
-                projectIdA,
-                [hash],
-                expect.any(Function)
+            await vi.waitFor(() =>
+                expect(originalMediaRuntime.captureProjectOriginalMedia).toHaveBeenCalledWith(
+                    projectIdA,
+                    [hash],
+                    expect.any(Function)
+                )
             );
             if (change === 'replacement') {
                 await switchToProjectB(incoming);
@@ -402,7 +413,7 @@ describe('project export snapshot consistency integration', () => {
                     status: 'repair-required',
                 });
             }
-            bytes.resolve(new TextEncoder().encode('original source bytes').buffer);
+            capture.resolve({ media: new Map([[hash, original]]), unavailable: [] });
             await exporting;
 
             expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
@@ -417,7 +428,7 @@ describe('project export snapshot consistency integration', () => {
 
     it('writes the coherent completed snapshot through the real native serializer after a delayed dialog', async () => {
         setProjectFileIoDesktopRuntime(true);
-        audioRuntime.exportCachedAudioBuffers.mockResolvedValueOnce(AUDIO_PAYLOAD_A);
+        audioRuntime.captureCachedAudioBuffersForExport.mockResolvedValueOnce(AUDIO_HANDLE_A);
         const projectIdA = projectStore.value?.projectId;
         const dialog = deferred<string | null>();
         queueProjectFileIoSaveDialog(dialog.promise);
@@ -442,18 +453,28 @@ describe('project export snapshot consistency integration', () => {
         if (!written) {
             throw new Error('Expected native bytes');
         }
-        const decoded: unknown = JSON.parse(new TextDecoder().decode(written.bytes));
-        assertCoherentProjectShape(decoded);
-        expect(decoded.meta.projectId).toBe(projectIdA);
-        expectCoherentProjectA(decoded, projectIdA);
+        const bundle = await readPortableBundleBytes(written.bytes);
+        expect(bundle.entryOrder.at(-1)).toBe('manifest.json');
+        expect(bundle.snapshot.meta.projectId).toBe(projectIdA);
+        expect(bundle.snapshot.meta.name).toBe('Project A');
+        expect(bundle.snapshot.arrangement.tracks.map((track) => track.name)).toEqual(['Master', 'A Track']);
+        expect(bundle.snapshot.markers).toEqual([
+            expect.objectContaining({ id: 'marker-a', beat: 4, name: 'A Marker' }),
+        ]);
+        expect(bundle.snapshot.tempoMap?.changes).toEqual([expect.objectContaining({ beat: 0, tempo: 111 })]);
+        expect(bundle.manifest.assets.flatMap((asset) => asset.bufferIds)).toEqual([AUDIO_BUFFER_A]);
     });
 
     it('writes the coherent completed snapshot Blob after Project B replaces the live project during a browser picker', async () => {
         const incoming = await projectBData();
-        audioRuntime.exportCachedAudioBuffers.mockResolvedValueOnce(AUDIO_PAYLOAD_A);
+        audioRuntime.captureCachedAudioBuffersForExport.mockResolvedValueOnce(AUDIO_HANDLE_A);
         const projectIdA = projectStore.value?.projectId;
         const picker = deferred<FileSystemFileHandle>();
-        const write = vi.fn((_data: FileSystemWriteChunkType) => Promise.resolve());
+        const chunks: BlobPart[] = [];
+        const write = vi.fn((data: FileSystemWriteChunkType) => {
+            chunks.push(data as BlobPart);
+            return Promise.resolve();
+        });
         const close = vi.fn(() => Promise.resolve());
         const abort = vi.fn(() => Promise.resolve());
         const writable: FileSystemWritableFileStream = Object.assign(new WritableStream(), {
@@ -472,16 +493,18 @@ describe('project export snapshot consistency integration', () => {
         picker.resolve(createBrowserFileHandle(writable));
         await exporting;
 
-        expect(write).toHaveBeenCalledOnce();
+        expect(write).toHaveBeenCalled();
         expect(close).toHaveBeenCalledOnce();
         expect(abort).not.toHaveBeenCalled();
-        const blob = write.mock.calls[0]?.[0];
-        if (!(blob instanceof Blob)) {
-            throw new TypeError('Expected the browser writer to receive a Blob');
-        }
-        const decoded: unknown = JSON.parse(await blob.text());
-        assertCoherentProjectShape(decoded);
-        expect(decoded.meta.projectId).toBe(projectIdA);
-        expectCoherentProjectA(decoded, projectIdA);
+        const bundle = await readPortableBundleBlob(new Blob(chunks, { type: 'application/octet-stream' }));
+        expect(bundle.entryOrder.at(-1)).toBe('manifest.json');
+        expect(bundle.snapshot.meta.projectId).toBe(projectIdA);
+        expect(bundle.snapshot.meta.name).toBe('Project A');
+        expect(bundle.snapshot.arrangement.tracks.map((track) => track.name)).toEqual(['Master', 'A Track']);
+        expect(bundle.snapshot.markers).toEqual([
+            expect.objectContaining({ id: 'marker-a', beat: 4, name: 'A Marker' }),
+        ]);
+        expect(bundle.snapshot.tempoMap?.changes).toEqual([expect.objectContaining({ beat: 0, tempo: 111 })]);
+        expect(bundle.manifest.assets.flatMap((asset) => asset.bufferIds)).toEqual([AUDIO_BUFFER_A]);
     });
 });

@@ -1,0 +1,264 @@
+import { createSha256Hasher, hashBytesSha256 } from '#/infra/archive/contentHash';
+import { createFloat32WavChannelStreamDecoder, createFloat32WavStreamDecoder } from '#/infra/archive/float32WavCodec';
+import {
+    readRandomAccessZip,
+    type RandomAccessZipReader,
+    type RandomAccessZipSource,
+} from '#/infra/archive/readRandomAccessZip';
+
+import { parsePortableProjectManifest } from './portableProjectBundleManifest';
+
+import type {
+    PortableMediaAsset,
+    PortableProjectManifest,
+    PortableStoredFile,
+} from '../../models/PortableProjectBundle';
+
+const MAX_MANIFEST_BYTES = 16 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES = 64 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 256 * 1024 * 1024;
+const STREAM_WINDOW_BYTES = 256 * 1024;
+const TEXT_DECODER = new TextDecoder('utf-8', { fatal: true });
+
+export type PortableBundleDurabilitySource = {
+    readChannel: (
+        channel: number,
+        isCurrent: () => boolean,
+        write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+    ) => Promise<void>;
+};
+
+export type ReadPortableProjectBundleOptions<TProjectData> = {
+    createAudioBuffer: (numberOfChannels: number, length: number, sampleRate: number) => AudioBuffer;
+    validateSnapshot: (
+        raw: unknown,
+        projectId: string
+    ) => {
+        data: TProjectData;
+        expectedBufferIds: readonly string[];
+        expectedOriginalHashes: readonly string[];
+    };
+    shouldContinue?: () => boolean;
+    resolveReference?: (asset: PortableMediaAsset, checkContinue: () => void) => Promise<AudioBuffer | null>;
+};
+
+export type PortableProjectBundleResult<TProjectData> = {
+    manifest: PortableProjectManifest;
+    data: TProjectData;
+    rootDocumentBytes: Uint8Array | null;
+    decodedAudioBuffers: Record<string, AudioBuffer>;
+    decodedDurabilitySources: Record<string, PortableBundleDurabilitySource>;
+    decodedFreezeProjectIds: Record<string, number>;
+    originalMedia: Map<string, Uint8Array>;
+    unresolvedReferenceBufferIds: string[];
+    unresolvedReferenceOriginals: string[];
+    entryOrder: readonly string[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function assertExactCoverage(expected: readonly string[], described: ReadonlySet<string>, label: string): void {
+    const expectedSet = new Set(expected);
+    if (expectedSet.size !== described.size || [...expectedSet].some((id) => !described.has(id))) {
+        throw new Error(`Portable project manifest ${label} coverage disagrees with snapshot references`);
+    }
+}
+
+async function readVerifiedEntry(
+    zip: RandomAccessZipReader,
+    stored: PortableStoredFile,
+    maxBytes: number,
+    checkContinue: () => void
+): Promise<Uint8Array<ArrayBuffer>> {
+    const entry = zip.entries.get(stored.path);
+    if (!entry || entry.uncompressedSize !== stored.byteLength) {
+        throw new Error(`Portable bundle entry size mismatch for ${stored.path}`);
+    }
+    const bytes = await zip.readEntryBytes(stored.path, { maxBytes, checkContinue });
+    if (bytes.byteLength !== stored.byteLength || hashBytesSha256(bytes) !== stored.contentHash) {
+        throw new Error(`Portable bundle entry integrity verification failed for ${stored.path}`);
+    }
+    return bytes;
+}
+
+function createZipDurabilitySource(
+    zip: RandomAccessZipReader,
+    asset: PortableMediaAsset
+): PortableBundleDurabilitySource {
+    return {
+        async readChannel(
+            channel: number,
+            isCurrent: () => boolean,
+            write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
+        ): Promise<void> {
+            const checkCurrent = (): void => {
+                if (!isCurrent()) {
+                    throw new Error('Portable bundle durability read was superseded');
+                }
+            };
+            const sha = createSha256Hasher();
+            const decoder = createFloat32WavChannelStreamDecoder(channel, async (bytes) => {
+                checkCurrent();
+                await write(bytes);
+                checkCurrent();
+            });
+            await zip.streamEntry(
+                asset.path,
+                async (chunk) => {
+                    checkCurrent();
+                    sha.update(chunk);
+                    await decoder.push(chunk);
+                    checkCurrent();
+                },
+                { windowBytes: STREAM_WINDOW_BYTES, checkContinue: checkCurrent }
+            );
+            const header = await decoder.finish();
+            if (
+                sha.digest() !== asset.contentHash ||
+                header.sampleRate !== asset.sampleRate ||
+                header.numberOfChannels !== asset.numberOfChannels ||
+                header.length !== asset.length
+            ) {
+                throw new Error(`Portable bundle audio asset failed durability verification: ${asset.path}`);
+            }
+        },
+    };
+}
+
+export async function readPortableProjectBundle<TProjectData>(
+    source: RandomAccessZipSource,
+    options: ReadPortableProjectBundleOptions<TProjectData>
+): Promise<PortableProjectBundleResult<TProjectData>> {
+    const checkContinue = (): void => {
+        if (options.shouldContinue?.() === false) {
+            throw new Error('Portable project bundle read was superseded');
+        }
+    };
+
+    const zip = await readRandomAccessZip(source, { checkContinue });
+    if (!zip.entries.has('manifest.json')) {
+        throw new Error('Portable project bundle is missing manifest.json');
+    }
+    const manifestBytes = await zip.readEntryBytes('manifest.json', { maxBytes: MAX_MANIFEST_BYTES, checkContinue });
+    const manifest = parsePortableProjectManifest(JSON.parse(TEXT_DECODER.decode(manifestBytes)) as unknown);
+
+    const snapshotBytes = await readVerifiedEntry(zip, manifest.snapshot, MAX_SNAPSHOT_BYTES, checkContinue);
+    const snapshotRaw: unknown = JSON.parse(TEXT_DECODER.decode(snapshotBytes));
+    if (isRecord(snapshotRaw) && snapshotRaw.audioBuffers !== undefined) {
+        throw new Error('Portable project snapshot must not carry embedded base64 audioBuffers');
+    }
+    const { data, expectedBufferIds, expectedOriginalHashes } = options.validateSnapshot(
+        snapshotRaw,
+        manifest.projectId
+    );
+
+    const describedBufferIds = new Set<string>(manifest.missingBufferIds);
+    for (const asset of manifest.assets) {
+        for (const bufferId of asset.bufferIds) {
+            describedBufferIds.add(bufferId);
+        }
+    }
+    assertExactCoverage(expectedBufferIds, describedBufferIds, 'audio buffer');
+
+    const describedOriginalHashes = new Set<string>(manifest.unavailableOriginals);
+    for (const orig of manifest.originalMedia) {
+        describedOriginalHashes.add(orig.assetHash);
+    }
+    assertExactCoverage(expectedOriginalHashes, describedOriginalHashes, 'original media');
+
+    const rootDocumentBytes = manifest.document
+        ? await readVerifiedEntry(zip, manifest.document, MAX_DOCUMENT_BYTES, checkContinue)
+        : null;
+
+    const decodedAudioBuffers: Record<string, AudioBuffer> = {};
+    const decodedDurabilitySources: Record<string, PortableBundleDurabilitySource> = {};
+    const decodedFreezeProjectIds: Record<string, number> = {};
+    const unresolvedReferenceBufferIds: string[] = [];
+
+    for (const asset of manifest.assets) {
+        checkContinue();
+        if (asset.mode === 'reference') {
+            const resolved = options.resolveReference ? await options.resolveReference(asset, checkContinue) : null;
+            if (!resolved) {
+                unresolvedReferenceBufferIds.push(...asset.bufferIds);
+                continue;
+            }
+            if (
+                resolved.sampleRate !== asset.sampleRate ||
+                resolved.numberOfChannels !== asset.numberOfChannels ||
+                resolved.length !== asset.length
+            ) {
+                throw new Error(`Referenced audio asset dimensions disagree with manifest: ${asset.path}`);
+            }
+            for (const bufferId of asset.bufferIds) {
+                decodedAudioBuffers[bufferId] = resolved;
+                const owner = asset.freezeProjectIds?.[bufferId];
+                if (owner !== undefined) {
+                    decodedFreezeProjectIds[bufferId] = owner;
+                }
+            }
+            continue;
+        }
+
+        const entry = zip.entries.get(asset.path);
+        if (!entry || entry.uncompressedSize !== asset.byteLength) {
+            throw new Error(`Portable bundle audio asset missing or size mismatch: ${asset.path}`);
+        }
+        const sha = createSha256Hasher();
+        const decoder = createFloat32WavStreamDecoder(options.createAudioBuffer);
+        await zip.streamEntry(
+            asset.path,
+            (chunk) => {
+                checkContinue();
+                sha.update(chunk);
+                decoder.push(chunk);
+            },
+            { windowBytes: STREAM_WINDOW_BYTES, checkContinue }
+        );
+        const { buffer, header } = decoder.finish();
+        if (
+            sha.digest() !== asset.contentHash ||
+            header.sampleRate !== asset.sampleRate ||
+            header.numberOfChannels !== asset.numberOfChannels ||
+            header.length !== asset.length
+        ) {
+            throw new Error(`Portable bundle audio asset failed verification: ${asset.path}`);
+        }
+        const durabilitySource = createZipDurabilitySource(zip, asset);
+        for (const bufferId of asset.bufferIds) {
+            decodedAudioBuffers[bufferId] = buffer;
+            const owner = asset.freezeProjectIds?.[bufferId];
+            if (owner !== undefined) {
+                decodedFreezeProjectIds[bufferId] = owner;
+            } else {
+                decodedDurabilitySources[bufferId] = durabilitySource;
+            }
+        }
+    }
+
+    const originalMedia = new Map<string, Uint8Array>();
+    const unresolvedReferenceOriginals: string[] = [];
+    for (const orig of manifest.originalMedia) {
+        checkContinue();
+        if (orig.mode === 'reference') {
+            unresolvedReferenceOriginals.push(orig.assetHash);
+            continue;
+        }
+        originalMedia.set(orig.assetHash, await readVerifiedEntry(zip, orig, orig.byteLength, checkContinue));
+    }
+
+    return {
+        manifest,
+        data,
+        rootDocumentBytes,
+        decodedAudioBuffers,
+        decodedDurabilitySources,
+        decodedFreezeProjectIds,
+        originalMedia,
+        unresolvedReferenceBufferIds,
+        unresolvedReferenceOriginals,
+        entryOrder: zip.entryOrder,
+    };
+}

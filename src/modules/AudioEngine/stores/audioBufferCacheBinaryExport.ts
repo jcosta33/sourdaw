@@ -1,0 +1,185 @@
+import { logger } from '#/infra/logger/appLogger';
+import { awaitRequest } from '#/infra/storage/awaitIndexedDb';
+
+import {
+    AUDIO_BUFFER_METADATA_STORE as META_STORE_NAME,
+    AUDIO_BUFFER_PCM_STORE as STORE_NAME,
+} from '../models/AudioBufferStorageSchema';
+import { type PreparedAudioBufferMetadata as BufferMeta } from '../transformers/audioBufferPersistenceIdentity';
+import {
+    hasMatchingStoredPcmMetadata,
+    isValidBufferMetadata,
+    readOrdinaryStoredBuffer,
+    recordSizeInBytes,
+    type OrdinaryStoredBuffer,
+} from '../transformers/ordinaryStoredAudioPcm';
+
+import { readOrdinaryPcmAndMetadata } from './audioBufferCacheRows';
+
+import type { createPreparedAudioBufferLifecycle } from './preparedAudioBufferLifecycle';
+
+export type ExportableAudioBuffer = {
+    sampleRate: number;
+    numberOfChannels: number;
+    length: number;
+    freezeProjectId?: number;
+    readChannelSlice: (channel: number, startFrame: number, frameCount: number) => Float32Array | Promise<Float32Array>;
+};
+
+type CaptureAudioBuffersForExportDeps = {
+    ids: string[];
+    cache: ReadonlyMap<string, AudioBuffer>;
+    residentFreezeProjectIdById: ReadonlyMap<string, number>;
+    openDb: () => Promise<IDBDatabase>;
+    refreshAccessTime: (id: string) => void;
+    preparedAudioBufferLifecycle: ReturnType<typeof createPreparedAudioBufferLifecycle>;
+};
+
+function createResidentReader(buffer: AudioBuffer, freezeProjectId: number | undefined): ExportableAudioBuffer {
+    const entry: ExportableAudioBuffer = {
+        sampleRate: buffer.sampleRate,
+        numberOfChannels: buffer.numberOfChannels,
+        length: buffer.length,
+        readChannelSlice(channel: number, startFrame: number, frameCount: number): Float32Array {
+            const channelData = buffer.getChannelData(channel);
+            return channelData.subarray(startFrame, startFrame + frameCount);
+        },
+    };
+    if (freezeProjectId !== undefined) {
+        entry.freezeProjectId = freezeProjectId;
+    }
+    return entry;
+}
+
+function createStoredReader(data: OrdinaryStoredBuffer, freezeProjectId: number | undefined): ExportableAudioBuffer {
+    const length =
+        'channelData' in data
+            ? (data.channelData[0]?.length ?? 0)
+            : (data.channelBlobs[0]?.size ?? 0) / Float32Array.BYTES_PER_ELEMENT;
+
+    const entry: ExportableAudioBuffer = {
+        sampleRate: data.sampleRate,
+        numberOfChannels: data.numberOfChannels,
+        length,
+        readChannelSlice(
+            channel: number,
+            startFrame: number,
+            frameCount: number
+        ): Float32Array | Promise<Float32Array> {
+            if ('channelData' in data) {
+                const channelData = data.channelData[channel];
+                if (!channelData) {
+                    throw new Error(`Missing stored PCM channel ${String(channel)}`);
+                }
+                return channelData.subarray(startFrame, startFrame + frameCount);
+            }
+            const blob = data.channelBlobs[channel];
+            if (!blob) {
+                throw new Error(`Missing stored PCM blob channel ${String(channel)}`);
+            }
+            const startByte = startFrame * Float32Array.BYTES_PER_ELEMENT;
+            const endByte = (startFrame + frameCount) * Float32Array.BYTES_PER_ELEMENT;
+            return blob
+                .slice(startByte, endByte)
+                .arrayBuffer()
+                .then((buffer) => {
+                    if (buffer.byteLength !== endByte - startByte) {
+                        throw new Error('Stored PCM range has an unexpected length');
+                    }
+                    return new Float32Array(buffer);
+                });
+        },
+    };
+    if (freezeProjectId !== undefined) {
+        entry.freezeProjectId = freezeProjectId;
+    }
+    return entry;
+}
+
+export async function captureAudioBuffersForExport({
+    ids,
+    cache,
+    residentFreezeProjectIdById,
+    openDb,
+    refreshAccessTime,
+    preparedAudioBufferLifecycle,
+}: CaptureAudioBuffersForExportDeps): Promise<Record<string, ExportableAudioBuffer>> {
+    const result: Record<string, ExportableAudioBuffer> = {};
+    const metadataById = new Map<string, BufferMeta>();
+    const temporaryIds = new Set(ids.filter((id) => preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, null)));
+
+    try {
+        const db = await openDb();
+        const tx = db.transaction(META_STORE_NAME, 'readonly');
+        const metaStore = tx.objectStore(META_STORE_NAME);
+        const metadataRows = await Promise.all(
+            ids.map((id) => awaitRequest(metaStore.get(id) as IDBRequest<BufferMeta | undefined>))
+        );
+        for (let index = 0; index < ids.length; index += 1) {
+            const metadata = metadataRows[index];
+            const id = ids[index]!;
+            if (!metadata) {
+                continue;
+            }
+            metadataById.set(id, metadata);
+            if (
+                preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(
+                    id,
+                    preparedAudioBufferLifecycle.readPreparedOwner(metadata)
+                )
+            ) {
+                temporaryIds.add(id);
+            }
+        }
+    } catch (error) {
+        logger.warn('[audioBufferCache] Binary export could not read buffer metadata from IndexedDB', { ids, error });
+    }
+
+    for (const id of ids) {
+        if (temporaryIds.has(id)) {
+            continue;
+        }
+        const buffer = cache.get(id);
+        if (!buffer) {
+            continue;
+        }
+        refreshAccessTime(id);
+        const freezeProjectId = residentFreezeProjectIdById.has(id)
+            ? residentFreezeProjectIdById.get(id)
+            : metadataById.get(id)?.freezeProjectId;
+        result[id] = createResidentReader(buffer, freezeProjectId);
+    }
+
+    const missingIds = ids.filter((id) => !(id in result) && !temporaryIds.has(id));
+    if (missingIds.length === 0) {
+        return result;
+    }
+
+    try {
+        const db = await openDb();
+        for (const id of missingIds) {
+            const transaction = db.transaction([STORE_NAME, META_STORE_NAME], 'readonly');
+            const [storedData, metadata] = await readOrdinaryPcmAndMetadata(transaction, id);
+            const data = readOrdinaryStoredBuffer(storedData);
+            const durableOwner = preparedAudioBufferLifecycle.readPreparedOwner(metadata);
+            if (
+                data === null ||
+                !hasMatchingStoredPcmMetadata(data, metadata) ||
+                (metadata !== undefined && !isValidBufferMetadata(metadata, recordSizeInBytes(data))) ||
+                preparedAudioBufferLifecycle.shouldSuppressNonLeaseRead(id, durableOwner)
+            ) {
+                continue;
+            }
+            refreshAccessTime(id);
+            const freezeProjectId = metadata?.freezeProjectId ?? metadataById.get(id)?.freezeProjectId;
+            result[id] = createStoredReader(data, freezeProjectId);
+        }
+    } catch (error) {
+        logger.warn('[audioBufferCache] Binary export could not read evicted buffers from IndexedDB', {
+            unresolvedIds: missingIds.filter((id) => !(id in result)),
+            error,
+        });
+    }
+
+    return result;
+}

@@ -710,7 +710,8 @@ function parseClip(
         partialDetails.push('clip comment');
     }
     const audioNode = clip.child(AUDIO) ?? clip.child('Warps')?.child(AUDIO);
-    if (audioNode?.child(FILE)?.attrBool('external', false)) {
+    const isExternalAudio = Boolean(audioNode?.child(FILE)?.attrBool('external', false));
+    if (isExternalAudio) {
         partialDetails.push('external audio reference');
     }
     // `playStart` is where the clip starts reading its media, in content time.
@@ -817,6 +818,7 @@ function parseClip(
             type: 'audio',
             muted,
             audioAssetPath: assetPath,
+            audioAssetMode: isExternalAudio ? 'reference' : 'embed',
             ...playStart,
         };
     }

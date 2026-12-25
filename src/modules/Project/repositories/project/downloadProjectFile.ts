@@ -2,7 +2,8 @@ import { logger } from '#/infra/logger/appLogger';
 import { desktopSaveDialog, isDesktopRuntime } from '#/utils/desktopBridge';
 import { downloadBlob } from '#/utils/downloadFile';
 
-import { PROJECT_FILE_EXTENSION, type ProjectData } from '../../models/ProjectData';
+import { type PortableBundleByteSink } from '../../models/PortableProjectBundle';
+import { PROJECT_FILE_EXTENSION } from '../../models/ProjectData';
 import { saveProjectToFile } from '../nativeProjectFiles/saveProjectToFile';
 
 type WindowWithFilePicker = Window & {
@@ -13,24 +14,31 @@ type WindowWithFilePicker = Window & {
 };
 
 type DownloadProjectFileInput = {
-    data: ProjectData;
+    projectName: string;
     shouldWrite: () => boolean;
+    writeBundle: (sink: PortableBundleByteSink, checkContinue: () => void) => Promise<void>;
 };
 
 export type DownloadProjectFileOutcome = 'written' | 'cancelled' | 'rejected-stale';
 
+class DownloadWriteStaleError extends Error {
+    override readonly name = 'DownloadWriteStaleError';
+}
+
 /**
- * Download a project as a .sourdaw file.
- * Uses the native save dialog for desktop, and File System Access API for web (with anchor fallback).
+ * Download a portable `.sourdaw` project bundle.
+ * Streams through the native export transaction on desktop, or
+ * File System Access API on web (with bounded Blob anchor fallback).
  */
 export async function downloadProjectFile({
-    data,
+    projectName,
     shouldWrite,
+    writeBundle,
 }: DownloadProjectFileInput): Promise<DownloadProjectFileOutcome> {
     if (!shouldWrite()) {
         return 'rejected-stale';
     }
-    const safeName = data.meta.name.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
+    const safeName = projectName.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `${safeName}.sourdaw`;
 
     if (isDesktopRuntime()) {
@@ -44,53 +52,86 @@ export async function downloadProjectFile({
         if (!shouldWrite()) {
             return 'rejected-stale';
         }
-        await saveProjectToFile(filePath, data);
-        return 'written';
+        return saveProjectToFile(filePath, writeBundle, shouldWrite);
     }
 
-    const json = JSON.stringify(data, null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
+    const checkContinue = (): void => {
+        if (!shouldWrite()) {
+            throw new DownloadWriteStaleError('Project export became stale during write');
+        }
+    };
 
-    // Try File System Access API for a proper native Save dialog
     if ('showSaveFilePicker' in window) {
+        let handle: FileSystemFileHandle | null = null;
         try {
-            const handle = await (window as WindowWithFilePicker).showSaveFilePicker({
+            handle = await (window as WindowWithFilePicker).showSaveFilePicker({
                 suggestedName: filename,
                 types: [
                     {
                         description: 'Sourdaw Project',
-                        accept: { 'application/json': [PROJECT_FILE_EXTENSION] },
+                        accept: { 'application/octet-stream': [PROJECT_FILE_EXTENSION] },
                     },
                 ],
             });
-            if (!shouldWrite()) {
-                return 'rejected-stale';
-            }
-            const writable = await handle.createWritable();
-            if (!shouldWrite()) {
-                await writable.abort();
-                return 'rejected-stale';
-            }
-            await writable.write(blob);
-            if (!shouldWrite()) {
-                await writable.abort();
-                return 'rejected-stale';
-            }
-            await writable.close();
-            return 'written';
         } catch (error) {
-            // User cancelled
             if (error instanceof Error && error.name === 'AbortError') {
                 return 'cancelled';
             }
             logger.warn('showSaveFilePicker failed, falling back to anchor download:', error);
         }
+
+        if (handle !== null) {
+            if (!shouldWrite()) {
+                return 'rejected-stale';
+            }
+            const writable = await handle.createWritable();
+            let closed = false;
+            try {
+                checkContinue();
+                await writeBundle(async (chunk) => {
+                    checkContinue();
+                    await writable.write(chunk);
+                    checkContinue();
+                }, checkContinue);
+                checkContinue();
+                await writable.close();
+                closed = true;
+                return 'written';
+            } catch (error) {
+                if (!closed) {
+                    try {
+                        await writable.abort();
+                    } catch {
+                        // Best-effort abort so the original error is preserved.
+                    }
+                }
+                if (error instanceof DownloadWriteStaleError) {
+                    return 'rejected-stale';
+                }
+                throw error;
+            }
+        }
     }
 
-    // Fallback: anchor download
     if (!shouldWrite()) {
         return 'rejected-stale';
     }
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    try {
+        await writeBundle((chunk) => {
+            checkContinue();
+            parts.push(chunk);
+        }, checkContinue);
+    } catch (error) {
+        if (error instanceof DownloadWriteStaleError) {
+            return 'rejected-stale';
+        }
+        throw error;
+    }
+    if (!shouldWrite()) {
+        return 'rejected-stale';
+    }
+    const blob = new Blob(parts, { type: 'application/octet-stream' });
     downloadBlob(blob, filename);
     return 'written';
 }

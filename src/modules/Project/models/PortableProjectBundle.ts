@@ -1,0 +1,38 @@
+export const PORTABLE_BUNDLE_FORMAT = 'sourdaw-portable-v1';
+export const PORTABLE_BUNDLE_VERSION = 1;
+
+export type PortableAssetMode = 'embed' | 'reference';
+
+export type PortableStoredFile = {
+    path: string;
+    contentHash: string;
+    byteLength: number;
+};
+
+export type PortableMediaAsset = PortableStoredFile & {
+    mode: PortableAssetMode;
+    bufferIds: string[];
+    sampleRate: number;
+    numberOfChannels: number;
+    length: number;
+    freezeProjectIds?: Record<string, number>;
+};
+
+export type PortableOriginalMediaAsset = PortableStoredFile & {
+    assetHash: string;
+    mode: PortableAssetMode;
+};
+
+export type PortableProjectManifest = {
+    format: typeof PORTABLE_BUNDLE_FORMAT;
+    version: typeof PORTABLE_BUNDLE_VERSION;
+    projectId: string;
+    snapshot: PortableStoredFile;
+    document?: PortableStoredFile;
+    assets: PortableMediaAsset[];
+    missingBufferIds: string[];
+    originalMedia: PortableOriginalMediaAsset[];
+    unavailableOriginals: string[];
+};
+
+export type PortableBundleByteSink = (chunk: Uint8Array<ArrayBuffer>) => void | Promise<void>;
