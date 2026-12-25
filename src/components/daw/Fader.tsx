@@ -524,7 +524,7 @@ export const Fader = ({
                 {/* The box above is the hit area; the cap is smaller, centred on the same value. */}
                 <div
                     className={cn(
-                        'daw-fader-cap relative h-7 w-[22px] rounded-micro group-focus-visible:outline-hidden group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                        'daw-fader-cap relative h-7 w-[22px] rounded-micro group-focus-visible:outline-1 group-focus-visible:outline-offset-1 group-focus-visible:outline-ring',
                         // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
                         'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-[12.5px] forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
                         TONE_CLASS_NAMES[tone]

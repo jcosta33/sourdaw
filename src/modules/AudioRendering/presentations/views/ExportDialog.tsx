@@ -2,15 +2,16 @@ import { type ReactElement, useEffect, useState, useRef } from 'react';
 
 import { Flame, X, CheckCircle2 } from 'lucide-react';
 
+import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
-import { DawChooserCard } from '#/components/daw/DawChooserCard';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -46,6 +47,8 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCases';
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type ExportAudioSource } from '../../models/ExportAudioSource';
 import {
@@ -1041,14 +1044,14 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <span className="font-mono text-caption text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
-                        className="h-2 w-full overflow-hidden rounded-full daw-recess"
+                        className={`h-2 w-full overflow-hidden rounded-full daw-recess p-px ${FORCED_EDGE_CLASS_NAME}`}
                         role="progressbar"
                         aria-valuenow={Math.round(progress)}
                         aria-valuemin={0}
                         aria-valuemax={100}
                     >
                         <div
-                            className={`h-full rounded-full transition-colors duration-300 ${
+                            className={`h-full rounded-full transition-colors duration-300 forced-colors:bg-[Highlight] ${
                                 progress === 100 ? 'bg-state-success' : 'bg-lit'
                             }`}
                             style={{ width: `${progress}%` }}
@@ -1611,18 +1614,27 @@ type RangeRadioProps = {
 const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadioProps): ReactElement => {
     const active = activeValue === value;
 
-    const frame = active ? 'bg-choice-fill daw-forced-on' : '';
-    let state = active ? 'cursor-pointer text-choice' : 'cursor-pointer text-text-primary hover:bg-choice-fill-hover';
+    let stateClassName = 'cursor-pointer text-text-primary hover:bg-choice-fill-hover';
+    if (active) {
+        stateClassName = cn('cursor-pointer', PICK_ONE_ROW_CLASS_NAMES.selected);
+    }
     // Not now: the label goes quiet at full strength, and the chosen row keeps its flat fill.
-    if (disabled) {
-        state = active
-            ? 'daw-quiet-chosen cursor-not-allowed text-(--quiet-label)'
-            : 'cursor-not-allowed text-label-unavailable';
+    if (disabled && active) {
+        stateClassName = cn(
+            PICK_ONE_ROW_CLASS_NAMES.selected,
+            'daw-quiet-chosen cursor-not-allowed text-(--quiet-label)'
+        );
+    } else if (disabled) {
+        stateClassName = 'cursor-not-allowed text-label-unavailable';
     }
 
     return (
         <label
-            className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-compact transition-all ${frame} ${state}`}
+            className={cn(
+                'flex items-center gap-2 rounded-md px-[9px] py-[7px] text-compact transition-all',
+                FORCED_EDGE_CLASS_NAME,
+                stateClassName
+            )}
         >
             <DawCompactCheckbox
                 type="radio"

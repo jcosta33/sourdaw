@@ -22,7 +22,7 @@ export const TrackAlternativesSection = ({ track }: TrackAlternativesSectionProp
         <div>
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Alternatives"
                 actions={
                     <Tooltip>

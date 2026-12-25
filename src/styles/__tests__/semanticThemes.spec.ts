@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
+import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawCompactTextarea } from '#/components/daw/DawCompactTextarea';
 import { DawDiagramFrame } from '#/components/daw/DawDiagramFrame';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
@@ -189,7 +190,7 @@ const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
     // The surfaces a caller measures are read from the key utility, so nothing else may paint behind the label:
     // the lamp is a dot before it, whose tone class only names a colour.
     expect(backgroundPaint(chip)).toEqual(['daw-lamp', 'daw-key-on', 'daw-lamp-tone']);
-    return { chip, foreground };
+    return { foreground };
 };
 
 type MainWindowStops = {
@@ -502,6 +503,24 @@ describe('semantic light theme', () => {
         floor: readColor('--color-recess-floor'),
     });
 
+    const dawInsetSurfaceStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
+        const insetBackground =
+            /(?:^|;)\s*background\s*:\s*([^;]+);/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
+        expect(insetBackground).toMatch(/var\(--inset-tint-top\)[\s\S]*var\(--inset-tint-bottom\)/u);
+        const insetTint = (token: string): CssColor => {
+            const value = readColor(token);
+            return value === 'transparent' ? { color: '#000000', alpha: 0 } : parseCssColor(value);
+        };
+        const topWhite = insetTint('--inset-tint-top');
+        const bottomWhite = insetTint('--inset-tint-bottom');
+        const panelInset = readColor('--color-bg-panelInset');
+        const at = (position: number): string => {
+            const whiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (position / 100);
+            return composite(topWhite.color, panelInset, whiteAlpha);
+        };
+        return { top: at(0), center: at(50), bottom: at(100) };
+    };
+
     it('keeps diagram titles readable on both real header stops and preserves caller overrides', () => {
         const titleClasses = diagramTitleClasses();
         const foregroundClass = titleClasses.findLast((name) =>
@@ -550,6 +569,31 @@ describe('semantic light theme', () => {
             ).toBeGreaterThanOrEqual(4.5);
         }
     });
+
+    it.each([
+        { theme: 'Dark', readColor: readDarkColor },
+        { theme: 'Light', readColor: readLightColor },
+    ])(
+        'keeps the $theme compact checkbox on an inset surface with a visible lit mark on every stop',
+        ({ readColor }) => {
+            const markup = renderToStaticMarkup(createElement(DawCompactCheckbox, { defaultChecked: true }));
+            const checkbox = parseActiveHtml(markup).querySelector('input');
+            if (checkbox === null) {
+                throw new Error('Expected the compact checkbox to render');
+            }
+            const classes = (checkbox.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
+            expect(classes).toContain('daw-inset-surface');
+
+            // The checked mark is non-text UI, so WCAG 1.4.11 asks for 3:1 against every stop it sits on.
+            const mark = readColor('--color-lit');
+            for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {
+                expect(
+                    contrast(mark, background),
+                    `Compact checkbox mark on ${stop}: ${mark} over ${background}`
+                ).toBeGreaterThanOrEqual(3);
+            }
+        }
+    );
 
     it.each([
         { theme: 'Dark', readColor: readDarkColor },

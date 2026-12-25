@@ -138,8 +138,6 @@ function useFocusReturn({
 
 const DIALOG_SIZE_CLASS_NAMES = {
     default: '',
-    sm: 'sm:max-w-sm',
-    md: 'sm:max-w-md',
     lg: 'sm:max-w-[640px]',
     workspace:
         'h-[680px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-4rem)]',
@@ -190,7 +188,7 @@ export function DialogContent({
                 {showCloseButton ? (
                     <DialogPrimitive.Close
                         data-slot="dialog-close"
-                        className="absolute top-[22px] right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                        className="absolute top-[22px] right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-1 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
                     >
                         <XIcon />
                         <span className="sr-only">Close</span>

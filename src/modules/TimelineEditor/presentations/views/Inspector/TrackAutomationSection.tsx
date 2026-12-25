@@ -188,7 +188,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
         <div className="overflow-visible">
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Automation"
                 actions={
                     <Popover

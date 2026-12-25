@@ -183,7 +183,7 @@ function grounds(theme: Theme): string[] {
 
 /** `--color-choice-fill` is a tint, so its colour depends on what is under it. */
 function filled(theme: Theme, ground: string): string {
-    const tint = /^rgba\((\d+), (\d+), (\d+), (\d*\.?\d+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill'));
+    const tint = /^rgb\((\d+) (\d+) (\d+) \/ (\d*\.?\d+)\)$/u.exec(readThemeToken(theme, '--color-choice-fill'));
     if (tint === null) {
         throw new Error('--color-choice-fill is not a tint');
     }

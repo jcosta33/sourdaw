@@ -104,7 +104,7 @@ export const ChatComposer = ({
 
             <Row
                 align="stretch"
-                className="relative rounded-lg border border-border bg-surface-base shadow-sm transition-colors focus-within:ring-1 focus-within:ring-border-focus/70 focus-within:border-border-focus/70"
+                className="relative rounded-lg border border-border bg-surface-base shadow-sm transition-colors focus-within:ring-1 focus-within:ring-border-focus focus-within:border-border-focus"
             >
                 <textarea
                     ref={textareaRef}
