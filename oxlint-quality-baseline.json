@@ -7495,17 +7495,6 @@
     "src/modules/Arrangement/useCases/timelineInteractions/hitTestClip/hitTestClip.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/timelineInteractions/hitTestClipEdge.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/toggleTrackState/applySoloLogic.ts": {
