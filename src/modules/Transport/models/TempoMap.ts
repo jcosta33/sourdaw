@@ -579,13 +579,12 @@ function bisectRampSegment(
     targetSeconds: number
 ): number {
     const [baseBeat, nextBeat] = range;
+    const secondsAt = (beat: number): number =>
+        advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, beat)).seconds;
     let lowerBeat = baseBeat;
     let upperBeat = Math.min(nextBeat, baseBeat + 1);
     let step = 1;
-    while (upperBeat < nextBeat) {
-        if (advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, upperBeat)).seconds >= targetSeconds) {
-            break;
-        }
+    while (upperBeat < nextBeat && secondsAt(upperBeat) < targetSeconds) {
         lowerBeat = upperBeat;
         while (Number.isFinite(step) && baseBeat + step <= upperBeat && baseBeat + step < nextBeat) {
             step *= 2;
@@ -595,10 +594,11 @@ function bisectRampSegment(
     for (let iteration = 0; iteration < 64; iteration++) {
         const midpoint = (lowerBeat + upperBeat) / 2;
         if (midpoint === lowerBeat || midpoint === upperBeat) {
-            break;
+            const lowerErr = Math.abs(secondsAt(lowerBeat) - targetSeconds);
+            const upperErr = Math.abs(secondsAt(upperBeat) - targetSeconds);
+            return upperErr <= lowerErr ? upperBeat : lowerBeat;
         }
-        const midpointSeconds = advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, midpoint)).seconds;
-        if (midpointSeconds < targetSeconds) {
+        if (secondsAt(midpoint) < targetSeconds) {
             lowerBeat = midpoint;
         } else {
             upperBeat = midpoint;
