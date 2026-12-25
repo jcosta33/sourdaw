@@ -43,6 +43,9 @@ function parseLsofFile(
         }
         return { path: name, missingType: false };
     }
+    if (type !== undefined && name !== undefined && name.startsWith('/')) {
+        return { path: name, missingType: false };
+    }
     return { missingType: type === undefined };
 }
 
