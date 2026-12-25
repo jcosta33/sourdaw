@@ -460,19 +460,21 @@ const LEADING_TRACK_DETERMINER = /^(?:the|my|our|your)\s+/iu;
 
 function matchesTrackNameOrId(candidate: string, context: ProjectContext): boolean {
     const trimmed = candidate.trim();
-    const withoutDeterminer = trimmed.replace(LEADING_TRACK_DETERMINER, '');
-    const normalized = normalizePromptText(withoutDeterminer);
+    const normalizedFull = normalizePromptText(trimmed);
+    const normalizedWithoutDeterminer = normalizePromptText(trimmed.replace(LEADING_TRACK_DETERMINER, ''));
     return (
-        normalized.length > 0 &&
-        context.tracks.some((track) => normalized === normalizePromptText(track.name) || trimmed === track.id)
+        normalizedFull.length > 0 &&
+        context.tracks.some((track) => {
+            const trackName = normalizePromptText(track.name);
+            return normalizedFull === trackName || normalizedWithoutDeterminer === trackName || trimmed === track.id;
+        })
     );
 }
 
 function isTrackControlReference(reference: string, maskedReference: string, context: ProjectContext): boolean {
-    const sanitized = reference.replaceAll(/['’]s\b/giu, '');
-    const sanitizedMasked = maskedReference.replaceAll(/['’]s\b/giu, '');
-    const tokens = protectionObjectForms
-        .readTokens(sanitized, sanitizedMasked, { start: 0, end: sanitized.length })
+    const raw = protectionObjectForms.readTokens(reference, maskedReference, { start: 0, end: reference.length });
+    const tokens = raw
+        .filter((token, index) => !(!token.quoted && token.lower === 's' && index > 0))
         .filter((token) => token.quoted || !CONNECTIVE_WORDS.has(token.lower));
     if (tokens.length < 2) {
         return false;
@@ -484,7 +486,9 @@ function isTrackControlReference(reference: string, maskedReference: string, con
             .slice(1)
             .map((token) => token.text)
             .join(' ');
-        return matchesTrackNameOrId(owner, context);
+        if (matchesTrackNameOrId(owner, context)) {
+            return true;
+        }
     }
     if (last !== undefined && protectionObjectForms.isControl(last.lower)) {
         const owner = tokens

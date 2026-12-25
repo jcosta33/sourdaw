@@ -490,6 +490,35 @@ describe('clipProtectionReading shared protection verbs', () => {
         });
     });
 
+    it('treats tracks named with leading The or control words as track-only and keeps quoted possessives literal', () => {
+        const specialContext: ProjectContext = {
+            ...context,
+            tracks: [
+                ...context.tracks,
+                createTrack('track-the-drums', 'The Drums'),
+                createTrack('track-solo', 'Solo'),
+                createTrack('track-bob', 'Bob'),
+            ],
+        };
+
+        for (const prompt of [
+            'hold The Drums unchanged and lower Guitar 2 dB',
+            'hold The Drums fader unchanged and lower Guitar 2 dB',
+            'hold the Solo fader unchanged and lower Guitar 2 dB',
+        ]) {
+            expect(clipProtectionReading.read(prompt, specialContext)).toEqual({
+                clips: [],
+                complete: true,
+                unresolvedMembers: [],
+            });
+        }
+
+        expect(
+            clipProtectionReading.read('hold the "Bob\'s" fader unchanged and lower Guitar 2 dB', specialContext)
+                .complete
+        ).toBe(false);
+    });
+
     it.each([
         'hold unchanged',
         'hold intact',
