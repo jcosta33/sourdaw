@@ -125,7 +125,6 @@ export async function expectHandleClearOfControls(page: Page): Promise<void> {
             'Add track',
         ])
     );
-    expect(inBand.covered, 'controls of the band under the resize handle').toEqual([]);
 
     const rows = await page.getByRole('grid', { name: 'Track list' }).getByRole('row').all();
     expect(rows.length).toBeGreaterThanOrEqual(20);
@@ -140,5 +139,9 @@ export async function expectHandleClearOfControls(page: Page): Promise<void> {
     expect(checkedInRows).toEqual(
         expect.arrayContaining([expect.stringMatching(/^Mute /), expect.stringMatching(/^More actions for /)])
     );
-    expect(coveredInRows, 'controls of the rows under the resize handle').toEqual([]);
+    // One assertion, so a covered key in the band never hides a covered key in a row.
+    expect({ band: inBand.covered, rows: coveredInRows }, 'controls under the resize handle').toEqual({
+        band: [],
+        rows: [],
+    });
 }
