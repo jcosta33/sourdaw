@@ -12734,11 +12734,6 @@
             "count": 1
         }
     },
-    "src/modules/Fermenter/presentations/components/OscillatorSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/Oscilloscope.tsx": {
         "eslint/complexity": {
             "count": 1
