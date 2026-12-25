@@ -51,6 +51,38 @@ describe('the effect pictures', () => {
         expect(words[0]!.text).toContain('threshold -20.1 dB,');
     });
 
+    it('stands each EQ handle at its band’s frequency and gain, named', () => {
+        const { handles } = shapes('eq', { eqLowFreq: 20, eqLowGain: -24, eqMidGain: 12, eqHighFreq: 20_000 });
+
+        expect(handles).toEqual([
+            { name: 'Low', x: 0, y: 0 },
+            { name: 'Mid', x: expect.closeTo(Math.log(50) / Math.log(1000), 10), y: 0.75 },
+            { name: 'High', x: 1, y: 0.5 },
+        ]);
+    });
+
+    it('draws the EQ’s sum line to a narrow bell’s full gain, over the whole axis', () => {
+        const [line] = shapes('eq', { eqMidFreq: 1234, eqMidGain: 24, eqMidQ: 10 }).lines;
+
+        expect(line!.points[0]!.x).toBe(0);
+        expect(line!.points.at(-1)!.x).toBeCloseTo(1, 10);
+        expect(Math.max(...line!.points.map((point) => point.y))).toBeCloseTo(1, 6);
+    });
+
+    it('marks ±12 dB and 0 across the EQ’s ±24 dB', () => {
+        expect(shapes('eq', {}).grid.up).toEqual([0.75, 0.5, 0.25]);
+    });
+
+    it('names each EQ band’s values, and says when the engine skips them all', () => {
+        const off = picture('eq', { eqLowGain: 0.1 });
+        const on = picture('eq', { eqMidFreq: 2500, eqMidGain: -3, eqMidQ: 1.4 });
+
+        expect(off.name).toMatch(/^EQ curve, off, low 100 Hz /u);
+        expect(off.words).toEqual([{ text: 'Off', accent: false }]);
+        expect(on.name).toContain('mid 2.5 kHz -3.0 dB Q 1.4,');
+        expect(on.words).toEqual([]);
+    });
+
     it('names the chorus’s two sides, the left in the device colour', () => {
         const { name, words } = picture('chorus', { chorusMix: 0.5 });
 

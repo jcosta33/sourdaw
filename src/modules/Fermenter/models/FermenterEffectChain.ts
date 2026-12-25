@@ -53,9 +53,15 @@ export type FermenterEffectValues = Pick<
     | 'phaserRate'
     | 'phaserDepth'
     | 'phaserMix'
+    | 'eqLowFreq'
     | 'eqLowGain'
+    | 'eqLowQ'
+    | 'eqMidFreq'
     | 'eqMidGain'
+    | 'eqMidQ'
+    | 'eqHighFreq'
     | 'eqHighGain'
+    | 'eqHighQ'
     | 'stereoWidth'
     | 'masterGain'
 >;
@@ -85,13 +91,17 @@ const ON: FermenterEffectState = { label: 'On', on: true };
 
 const percent = (value: number): string => `${Math.round(value * 100)}%`;
 
+export function fermenterEqBandAtWork(gainDb: number): boolean {
+    return Math.abs(gainDb) > ENGINE_EQ_GAIN_THRESHOLD_DB;
+}
+
 export function fermenterEffectState(effect: FermenterEffect, values: FermenterEffectValues): FermenterEffectState {
     switch (effect) {
         case 'voice':
             return values.voiceDrive > ENGINE_AMOUNT_THRESHOLD ? ON : OFF;
         case 'eq': {
             const gains = [values.eqLowGain, values.eqMidGain, values.eqHighGain];
-            return gains.some((gain) => Math.abs(gain) > ENGINE_EQ_GAIN_THRESHOLD_DB) ? ON : OFF;
+            return gains.some(fermenterEqBandAtWork) ? ON : OFF;
         }
         case 'output':
             return { label: percent(values.masterGain), on: true };

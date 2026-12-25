@@ -9,18 +9,23 @@ import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 
 import { type FermenterEffect, type FermenterEffectValues } from '../../models/FermenterEffectChain';
+import { FERMENTER_EQ_BANDS, type FermenterEqBand } from '../../models/FermenterEqResponse';
 
-import { fermenterParamDefault } from './fermenterParamDefault';
+import { fermenterParamDef, fermenterParamDefault } from './fermenterParamDefault';
 import {
     formatCompression,
+    formatDecibels,
     formatDuration,
     formatFineMilliseconds,
+    formatHertz,
     formatPercent,
     formatRate,
     formatTenth,
     formatThreshold,
     formatWidth,
+    speakDecibels,
     speakFineMilliseconds,
+    speakHertz,
     speakMilliseconds,
     speakPercent,
     speakRate,
@@ -29,6 +34,7 @@ import {
     speakWidth,
 } from './knobValueText';
 import { namedKnob, NamedKnobBase } from './namedKnob';
+import { PartGroup } from './PartGroup';
 
 const NAMED_KNOBS = {
     voiceDrive: namedKnob('Voice drive'),
@@ -51,6 +57,15 @@ const NAMED_KNOBS = {
     phaserRate: namedKnob('Phaser rate'),
     phaserDepth: namedKnob('Phaser depth'),
     phaserMix: namedKnob('Phaser mix'),
+    eqLowFreq: namedKnob('EQ low frequency'),
+    eqLowGain: namedKnob('EQ low gain'),
+    eqLowQ: namedKnob('EQ low Q'),
+    eqMidFreq: namedKnob('EQ mid frequency'),
+    eqMidGain: namedKnob('EQ mid gain'),
+    eqMidQ: namedKnob('EQ mid Q'),
+    eqHighFreq: namedKnob('EQ high frequency'),
+    eqHighGain: namedKnob('EQ high gain'),
+    eqHighQ: namedKnob('EQ high Q'),
     stereoWidth: namedKnob('Output width'),
     masterGain: namedKnob('Output master'),
 } satisfies Partial<Record<keyof FermenterEffectValues, RotaryKnobComponent>>;
@@ -70,6 +85,7 @@ type EffectKnobProps = KnobGroupProps & {
     min: number;
     max: number;
     step: number;
+    scale?: 'linear' | 'log';
 };
 
 const EffectKnob = ({ paramId, name, format, speak, values, onParam, ...travel }: EffectKnobProps): ReactElement => (
@@ -88,13 +104,11 @@ const EffectKnob = ({ paramId, name, format, speak, values, onParam, ...travel }
     />
 );
 
+const COLUMNS_CLASS_NAME = 'grid min-w-0 auto-cols-[minmax(0,72px)] grid-flow-col justify-start justify-items-center';
+
 /** One row of equal columns, which narrow together rather than leaving a knob on a line of its own. */
 const KnobRow = ({ label, children }: { label: string; children: ReactElement[] | ReactElement }): ReactElement => (
-    <div
-        role="group"
-        aria-label={label}
-        className="grid min-w-0 auto-cols-[minmax(0,72px)] grid-flow-col justify-start justify-items-center"
-    >
+    <div role="group" aria-label={label} className={COLUMNS_CLASS_NAME}>
         {children}
     </div>
 );
@@ -354,6 +368,52 @@ const PhaserKnobs = (props: KnobGroupProps): ReactElement => (
     </KnobRow>
 );
 
+/** A knob whose travel and scale are the parameter's own. */
+const definedTravel = (paramId: EffectParam) => {
+    const { min, max, scaling } = fermenterParamDef(paramId);
+    return { paramId, min, max, scale: scaling };
+};
+
+const EqBandKnobs = ({ band, ...props }: KnobGroupProps & { band: FermenterEqBand }): ReactElement => (
+    <PartGroup name={band.name} className="items-start">
+        <div className={COLUMNS_CLASS_NAME}>
+            <EffectKnob
+                {...props}
+                {...definedTravel(band.frequencyKey)}
+                name="Frequency"
+                format={formatHertz}
+                speak={speakHertz}
+                step={1}
+            />
+            <EffectKnob
+                {...props}
+                {...definedTravel(band.gainKey)}
+                name="Gain"
+                format={formatDecibels}
+                speak={speakDecibels}
+                step={0.5}
+            />
+            <EffectKnob
+                {...props}
+                {...definedTravel(band.qKey)}
+                name="Q"
+                format={formatTenth}
+                speak={speakTenth}
+                step={0.1}
+            />
+        </div>
+    </PartGroup>
+);
+
+/** The three bands side by side. A band wraps as a whole where they do not fit. */
+const EqKnobs = (props: KnobGroupProps): ReactElement => (
+    <div role="group" aria-label="EQ controls" className="flex min-w-0 flex-wrap gap-x-[18px] gap-y-3.5">
+        {FERMENTER_EQ_BANDS.map((band) => (
+            <EqBandKnobs key={band.name} {...props} band={band} />
+        ))}
+    </div>
+);
+
 const OutputKnobs = (props: KnobGroupProps): ReactElement => (
     <KnobRow label="Output controls">
         <EffectKnob
@@ -387,11 +447,12 @@ const GROUPS = {
     delay: DelayKnobs,
     chorus: ChorusKnobs,
     phaser: PhaserKnobs,
+    eq: EqKnobs,
     output: OutputKnobs,
-} satisfies Record<Exclude<FermenterEffect, 'eq'>, (props: KnobGroupProps) => ReactElement>;
+} satisfies Record<FermenterEffect, (props: KnobGroupProps) => ReactElement>;
 
 type EffectKnobsProps = KnobGroupProps & {
-    effect: Exclude<FermenterEffect, 'eq'>;
+    effect: FermenterEffect;
     /** Draws every knob, behind its accessible name. */
     rotaryKnob: RotaryKnobComponent | undefined;
 };

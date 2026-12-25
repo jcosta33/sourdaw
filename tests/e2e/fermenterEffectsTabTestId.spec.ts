@@ -7,7 +7,9 @@ type Page = import('@playwright/test').Page;
 const THEMES = ['dark', 'light'] as const;
 const HEIGHTS = [656, 760] as const;
 
-/** Each effect the chain can choose, apart from the EQ, with its knobs and whether it has a picture. */
+const EQ_BANDS = ['low', 'mid', 'high'] as const;
+
+/** Each effect the chain can choose, with its knobs and whether it has a picture. */
 const EFFECTS = [
     { effect: 'Voice', picture: true, knobs: ['Voice drive'] },
     { effect: 'Distortion', picture: true, knobs: ['Distortion drive', 'Distortion tone', 'Distortion mix'] },
@@ -26,6 +28,11 @@ const EFFECTS = [
     { effect: 'Delay', picture: true, knobs: ['Delay time', 'Delay feedback', 'Delay mix'] },
     { effect: 'Chorus', picture: true, knobs: ['Chorus rate', 'Chorus depth', 'Chorus mix'] },
     { effect: 'Phaser', picture: true, knobs: ['Phaser rate', 'Phaser depth', 'Phaser mix'] },
+    {
+        effect: 'EQ',
+        picture: true,
+        knobs: EQ_BANDS.flatMap((band) => [`EQ ${band} frequency`, `EQ ${band} gain`, `EQ ${band} Q`]),
+    },
     { effect: 'Output', picture: false, knobs: ['Output width', 'Output master'] },
 ] as const;
 
@@ -202,6 +209,49 @@ test.describe('Fermenter Effects tab', () => {
         for (const { effect } of EFFECTS) {
             await chainKey(page, effect).click();
             expect(await cutText(page), effect).toEqual([]);
+        }
+    });
+
+    test('stands the EQ’s three bands side by side, 18px apart, at 1200 by 656', async ({ page }) => {
+        await openEffectsTab(page);
+        await openAt(page, 1200, 656);
+        await chainKey(page, 'EQ').click();
+        const origin = await box(fermenter(page));
+        const bands = knobRow(page, 'EQ');
+        const [low, mid, high] = await Promise.all(
+            ['Low', 'Mid', 'High'].map((name) => box(bands.getByRole('group', { name, exact: true })))
+        );
+
+        within(low!.left - origin.left, 16);
+        within(mid!.top, low!.top);
+        within(high!.top, low!.top);
+        within(mid!.left - (low!.left + low!.width), 18);
+        within(high!.left - (mid!.left + mid!.width), 18);
+        expect((await box(picture(page))).height).toBeGreaterThanOrEqual(120);
+    });
+
+    test('drags each EQ handle at 320 wide', async ({ page }) => {
+        await openEffectsTab(page);
+        await openAt(page, 320, 656);
+        await chainKey(page, 'EQ').click();
+        await picture(page).scrollIntoViewIfNeeded();
+
+        for (const [band, name] of [
+            ['low', 'Low'],
+            ['mid', 'Mid'],
+            ['high', 'High'],
+        ] as const) {
+            // The name stands beside the dot, so a press on it is nearest that band's handle.
+            const label = await box(picture(page).getByText(name, { exact: true }));
+            const x = label.left + label.width / 2;
+            const y = label.top + label.height / 2;
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            await page.mouse.move(x, y - 20, { steps: 4 });
+            await page.mouse.up();
+
+            const gain = fermenter(page).getByRole('slider', { name: `EQ ${band} gain`, exact: true });
+            await expect.poll(async () => Number(await gain.getAttribute('aria-valuenow')), band).toBeGreaterThan(0);
         }
     });
 

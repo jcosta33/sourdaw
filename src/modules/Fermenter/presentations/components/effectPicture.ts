@@ -1,6 +1,6 @@
 /**
- * What each effect's picture shows for the values as they are set: its shapes, its words and its axis. Reverb,
- * EQ and Output have no picture here.
+ * What each effect's picture shows for the values as they are set: its shapes, its words and its axis. Reverb
+ * and Output have no picture here.
  */
 import {
     fermenterEffectState,
@@ -16,20 +16,22 @@ import {
     phaserLevelDb,
     voiceDriveOutput,
 } from '../../models/FermenterEffectResponse';
-import { type EffectPictureShapes, type PicturePoint } from '../renderers/drawEffectPicture';
+import { eqLevelDb, FERMENTER_EQ_BANDS, type FermenterEqBand } from '../../models/FermenterEqResponse';
+import { type EffectPictureShapes, type PictureHandle, type PicturePoint } from '../renderers/drawEffectPicture';
 import { filterAxisFrequency, filterAxisShare } from '../renderers/drawFilterCurve';
 
 import {
     formatCompression,
     formatDecibels,
     formatDuration,
+    formatHertz,
     formatPercent,
     formatRate,
     formatTenth,
     formatThreshold,
 } from './knobValueText';
 
-export type PicturedEffect = 'voice' | 'distortion' | 'compressor' | 'delay' | 'chorus' | 'phaser';
+export type PicturedEffect = 'voice' | 'distortion' | 'compressor' | 'delay' | 'chorus' | 'phaser' | 'eq';
 
 export type AxisLabel = { text: string; share: number };
 
@@ -45,7 +47,7 @@ export type EffectPicture = {
 };
 
 export function isPicturedEffect(effect: FermenterEffect): effect is PicturedEffect {
-    return effect !== 'reverb' && effect !== 'eq' && effect !== 'output';
+    return effect !== 'reverb' && effect !== 'output';
 }
 
 /** A transfer curve's picture runs from -1 to 1 across and from -1.5 to 1.5 up. */
@@ -58,8 +60,17 @@ const CHORUS_SPAN_SECONDS = 2;
 const CHORUS_TOP_MS = 16;
 const PHASER_TOP_DB = 6;
 const PHASER_FOOT_DB = -36;
+/** The EQ's picture reaches this many dB above and below 0. */
+export const EQ_RANGE_DB = 24;
 
 const span = (count: number): number[] => Array.from({ length: count + 1 }, (_, at) => at / count);
+
+/** The marks along a frequency axis. */
+const FREQUENCY_LABELS: readonly AxisLabel[] = [
+    { text: '100 Hz', share: filterAxisShare(100) },
+    { text: '1 kHz', share: filterAxisShare(1000) },
+    { text: '10 kHz', share: filterAxisShare(10_000) },
+];
 
 const plainWords = (text: string): PictureWord[] => [{ text, accent: false }];
 
@@ -217,11 +228,45 @@ function phaserPicture(values: FermenterEffectValues): EffectPicture {
         },
         name: on ? `Phaser response at mid-sweep, ${settings}` : 'Phaser response at mid-sweep, off',
         words: plainWords(on ? 'At mid-sweep' : 'Off'),
-        labels: [
-            { text: '100 Hz', share: filterAxisShare(100) },
-            { text: '1 kHz', share: filterAxisShare(1000) },
-            { text: '10 kHz', share: filterAxisShare(10_000) },
-        ],
+        labels: FREQUENCY_LABELS,
+    };
+}
+
+const eqShare = (db: number): number => (db + EQ_RANGE_DB) / (2 * EQ_RANGE_DB);
+
+/** Where a band's handle stands: at its frequency and gain, whether or not the engine runs it. */
+export function eqHandle(values: FermenterEffectValues, band: FermenterEqBand): PictureHandle {
+    return { name: band.name, x: filterAxisShare(values[band.frequencyKey]), y: eqShare(values[band.gainKey]) };
+}
+
+function eqPicture(values: FermenterEffectValues): EffectPicture {
+    const on = fermenterEffectState('eq', values).on;
+    // Each band's centre has a column of its own, so that a narrow bell reaches its full height.
+    const frequencies = [
+        ...span(320).map(filterAxisFrequency),
+        ...FERMENTER_EQ_BANDS.map((band) => values[band.frequencyKey]),
+    ].sort((left, right) => left - right);
+    const points = frequencies.map((frequency) => ({
+        x: filterAxisShare(frequency),
+        y: eqShare(eqLevelDb(frequency, values)),
+    }));
+    const settings = FERMENTER_EQ_BANDS.map((band) => {
+        const hertz = formatHertz(values[band.frequencyKey]);
+        const gain = formatDecibels(values[band.gainKey]);
+        return `${band.name.toLowerCase()} ${hertz} ${gain} Q ${formatTenth(values[band.qKey])}`;
+    }).join(', ');
+
+    return {
+        shapes: {
+            grid: { across: [100, 1000, 10_000].map(filterAxisShare), up: [12, 0, -12].map(eqShare) },
+            lines: [{ points, reference: false }],
+            pulses: [],
+            dot: null,
+            handles: FERMENTER_EQ_BANDS.map((band) => eqHandle(values, band)),
+        },
+        name: on ? `EQ curve, ${settings}` : `EQ curve, off, ${settings}`,
+        words: on ? [] : plainWords('Off'),
+        labels: FREQUENCY_LABELS,
     };
 }
 
@@ -232,6 +277,7 @@ const PICTURES = {
     delay: delayPicture,
     chorus: chorusPicture,
     phaser: phaserPicture,
+    eq: eqPicture,
 } satisfies Record<PicturedEffect, (values: FermenterEffectValues) => EffectPicture>;
 
 export function effectPicture(effect: PicturedEffect, values: FermenterEffectValues): EffectPicture {

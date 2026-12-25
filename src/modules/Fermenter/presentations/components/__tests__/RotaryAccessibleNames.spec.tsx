@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
 import { AdditiveSection } from '../AdditiveSection';
 import { CrumbsSection } from '../CrumbsSection';
 import { EffectsSection } from '../EffectsSection';
@@ -31,7 +32,7 @@ describe('Fermenter rotary accessible names', () => {
                     audioModTarget={1}
                     onParam={onParam}
                 />
-                <ModulationSection msegToFilter={0} seqRate={4} seqToPitch={0} onParam={onParam} />
+                <ModulationSection patch={DEFAULT_PATCH} onParam={onParam} />
                 <KarplusSection damping={0.5} brightness={0.7} onDampingChange={vi.fn()} onBrightnessChange={vi.fn()} />
             </>
         );

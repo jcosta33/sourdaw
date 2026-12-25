@@ -20,17 +20,20 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
     },
 });
 
-const pad = readFileSync(resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/XYPad.tsx'), 'utf8');
+const pad = readFileSync(
+    resolve(process.cwd(), 'src/modules/Fermenter/presentations/components/PadArtwork.tsx'),
+    'utf8'
+);
 function classesAfter(marker: RegExp): string[] {
     const classes = new RegExp(`${marker.source}([^"']+)["']`, 'u').exec(pad)?.[1];
     if (classes === undefined) {
-        throw new Error(`XYPad.tsx has no classes after ${marker.source}`);
+        throw new Error(`PadArtwork.tsx has no classes after ${marker.source}`);
     }
     return classes.split(' ');
 }
 
-const displayClasses = classesAfter(/role="group"[\s\S]*?className=\{cn\(\s*'/u);
-const dotClasses = classesAfter(/data-pad-puck\s+className="/u);
+const displayClasses = classesAfter(/PAD_SCREEN_CLASS_NAME =\s*'/u);
+const dotClasses = classesAfter(/ PAD_PUCK_CLASS_NAME =\s*'/u);
 const haloClasses = classesAfter(/data-pad-halo\s+className="/u);
 const crosshairClasses = (['x', 'y'] as const).map((axis) =>
     classesAfter(new RegExp(`data-pad-crosshair="${axis}"\\s+className="`, 'u'))

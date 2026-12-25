@@ -1,12 +1,12 @@
 /**
  * Draws an effect's picture: a faint grid, the untouched signal or the second side as a reference line, the
- * effect's line or pulses over it, and a dot where a picture has a point to mark. All positions are shares of
- * the plot, counted up from its foot.
+ * effect's line or pulses over it, a dot where a picture has a point to mark, and a dot for each handle. All
+ * positions are shares of the plot, counted up from its foot.
  */
 
 /** The band left above the plot for one line of labels, and below it for the axis. */
-const PLOT_TOP = 28;
-const PLOT_FOOT = 20;
+export const PLOT_TOP = 28;
+export const PLOT_FOOT = 20;
 /** The clear space under the labels where they take a second line. */
 const LABEL_GAP = 5;
 const LINE_WIDTH = 1.4;
@@ -15,11 +15,15 @@ const DOT_RADIUS = 4;
 
 export type PicturePoint = { x: number; y: number };
 
+/** A point of the picture that can be dragged, named beside its dot. */
+export type PictureHandle = PicturePoint & { name: string };
+
 export type EffectPictureShapes = {
     grid: { across: readonly number[]; up: readonly number[] };
     lines: readonly { points: readonly PicturePoint[]; reference: boolean }[];
     pulses: readonly PicturePoint[];
     dot: PicturePoint | null;
+    handles?: readonly PictureHandle[];
 };
 
 export type EffectPlot = { top: number; bottom: number };
@@ -64,6 +68,19 @@ type Surface = { width: number; plot: EffectPlot };
 
 function placed(point: PicturePoint, { width, plot }: Surface): PicturePoint {
     return { x: point.x * width, y: plot.bottom - point.y * (plot.bottom - plot.top) };
+}
+
+/** Where a handle's dot stands, in pixels. At either edge it stays whole on the picture. */
+export function handlePlace(handle: PicturePoint, width: number, plot: EffectPlot): PicturePoint {
+    const { x, y } = placed(handle, { width, plot });
+    return { x: Math.min(width - DOT_RADIUS, Math.max(DOT_RADIUS, x)), y };
+}
+
+function drawDot(context: EffectPictureContext, { x, y }: PicturePoint, color: string): void {
+    context.beginPath();
+    context.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
+    context.fillStyle = color;
+    context.fill();
 }
 
 function trace(context: EffectPictureContext, points: readonly PicturePoint[], surface: Surface): void {
@@ -167,10 +184,9 @@ export function drawEffectPicture(
     context.restore();
 
     if (shapes.dot) {
-        const { x, y } = placed(shapes.dot, surface);
-        context.beginPath();
-        context.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
-        context.fillStyle = frame.accent;
-        context.fill();
+        drawDot(context, placed(shapes.dot, surface), frame.accent);
+    }
+    for (const handle of shapes.handles ?? []) {
+        drawDot(context, handlePlace(handle, width, plot), frame.accent);
     }
 }

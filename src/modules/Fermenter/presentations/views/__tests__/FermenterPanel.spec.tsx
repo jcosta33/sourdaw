@@ -294,11 +294,12 @@ describe('FermenterPanel', () => {
         it('shows the modulation controls when the Modulation tab is clicked', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            expect(
-                within(screen.getByRole('tabpanel', { name: 'Modulation' })).getByRole('slider', {
-                    name: 'MSEG to filter',
-                })
-            ).toBeInTheDocument();
+            const panel = within(screen.getByRole('tabpanel', { name: 'Modulation' }));
+            expect(panel.getByRole('img', { name: /^Contour:/u })).toBeInTheDocument();
+            expect(within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')).toHaveAttribute(
+                'data-paramid',
+                'msegToFilter'
+            );
         });
 
         it('shows the effect controls when the Effects tab is clicked', () => {
@@ -327,9 +328,9 @@ describe('FermenterPanel', () => {
                     return within(screen.getByRole('tabpanel', { name }));
                 }
 
-                expect(openTask('Layers').getByRole('button', { name: 'Increase layer count' })).toBeInTheDocument();
+                expect(openTask('Layers').getByRole('button', { name: 'Add layer' })).toBeInTheDocument();
                 expect(openTask('Signal Flow').getByRole('group', { name: 'Signal flow' })).toBeInTheDocument();
-                expect(openTask('Scene Morph').getByText('Scene morph')).toBeInTheDocument();
+                expect(openTask('Scene Morph').getByRole('group', { name: 'Scene morph' })).toBeInTheDocument();
                 expect(openTask('Spectrum').getByRole('img', { name: 'Spectrum analyzer' })).toBeInTheDocument();
 
                 expect({
@@ -558,14 +559,34 @@ describe('FermenterPanel', () => {
             expectRouted('lfoFilterAmount', 1.3);
         });
 
-        it('renders the portamento slider and its zero-state readout', () => {
+        it('renders the portamento knob and its zero-state readout', () => {
             storeState.value = makeState({ portamentoTime: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            // The Slider has an accessible name via aria-label.
-            expect(screen.getByLabelText('Portamento time')).toBeInTheDocument();
-            // portamentoTime 0 → "Off" readout (the falsy branch of the ternary).
+            expect(
+                within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')
+            ).toHaveAttribute('data-paramid', 'portamentoTime');
             expect(screen.getByText('Off')).toBeInTheDocument();
+        });
+
+        it('routes the modulation knobs and glide keys to their param keys', () => {
+            renderPanel();
+            fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
+            const emitted = [
+                ['msegToFilter', 1],
+                ['seqRate', 5],
+                ['seqToPitch', 1],
+                ['chaosAmount', 1],
+                ['chaosSpeed', 2],
+                ['oscDrift', 1],
+                ['portamentoTime', 1],
+            ] as const;
+            for (const [paramId, value] of emitted) {
+                clickKnobByParamId(paramId);
+                expectRouted(paramId, value);
+            }
+            fireEvent.click(screen.getByRole('button', { name: 'Legato' }));
+            expectRouted('portamentoMode', 1);
         });
 
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {
@@ -634,8 +655,8 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ numLayers: 2, activeLayer: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
-            // Click the "+" button to increment numLayers (2 → 3).
-            const plusBtn = screen.getByRole('button', { name: 'Increase layer count' });
+            // Click "Add layer" to increment numLayers (2 → 3).
+            const plusBtn = screen.getByRole('button', { name: 'Add layer' });
             fireEvent.click(plusBtn);
             expectRouted('numLayers', 3);
             // Click "Layer 2" to set activeLayer.
@@ -827,15 +848,16 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
             const scenePanel = screen.getByRole('tabpanel', { name: 'Scene Morph' });
-            const transformCanvas = within(scenePanel)
-                .getByText('Scene morph')
-                .parentElement?.parentElement?.querySelector('canvas');
-            expect(transformCanvas).not.toBeNull();
+            const morphPad = within(scenePanel).getByRole('group', { name: 'Scene morph' });
 
             fireEvent.click(screen.getByRole('tab', { name: 'Spectrum' }));
-            expect(transformCanvas?.closest('[hidden]')).toHaveAttribute('hidden');
+            expect(morphPad.closest('[hidden]')).toHaveAttribute('hidden');
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
-            expect(screen.getByRole('tabpanel', { name: 'Scene Morph' }).querySelector('canvas')).toBe(transformCanvas);
+            expect(
+                within(screen.getByRole('tabpanel', { name: 'Scene Morph' })).getByRole('group', {
+                    name: 'Scene morph',
+                })
+            ).toBe(morphPad);
         });
     });
 

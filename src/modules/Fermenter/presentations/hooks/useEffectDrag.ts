@@ -1,14 +1,24 @@
 /**
- * What a drag on an effect's picture sets, always counted from the value held at the press. Distortion: up and
+ * What a drag on an effect's picture sets, always counted from the values held at the press. Distortion: up and
  * down is the drive, its whole range over the plot's height. Compressor: up and down is the threshold, on the
- * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down. Every one
- * of them also has a knob, which is the keyboard's way.
+ * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down. EQ: the
+ * press takes the nearest band, whose frequency moves across and gain up and down. Every one of them also has a
+ * knob, which is the keyboard's way.
  */
 import { type RefObject } from 'react';
 
 import { type FermenterEffectValues } from '../../models/FermenterEffectChain';
-import { COMPRESSOR_RANGE_DB, DELAY_SPAN_MS, type PicturedEffect } from '../components/effectPicture';
-import { effectPlot, type EffectPlot } from '../renderers/drawEffectPicture';
+import { FERMENTER_EQ_BANDS, type FermenterEqBand } from '../../models/FermenterEqResponse';
+import {
+    COMPRESSOR_RANGE_DB,
+    DELAY_SPAN_MS,
+    EQ_RANGE_DB,
+    eqHandle,
+    type PicturedEffect,
+} from '../components/effectPicture';
+import { fermenterParamDef } from '../components/fermenterParamDefault';
+import { effectPlot, handlePlace, type EffectPlot } from '../renderers/drawEffectPicture';
+import { filterAxisFrequency, filterAxisShare } from '../renderers/drawFilterCurve';
 
 import { type PictureDragHandlers, type PictureGesture, usePictureDrag } from './usePictureDrag';
 
@@ -16,12 +26,18 @@ const MAX_DRIVE = 10;
 /** A press this near the first repeat takes the time, and this near its height the feedback. */
 const GRAB_PIXELS = 20;
 
-type DraggedKey = 'distDrive' | 'compThreshold' | 'delayTime' | 'delayFeedback';
+type DraggedKey =
+    | 'distDrive'
+    | 'compThreshold'
+    | 'delayTime'
+    | 'delayFeedback'
+    | FermenterEqBand['frequencyKey']
+    | FermenterEqBand['gainKey'];
 
 type DragTarget = {
-    key: DraggedKey;
-    /** The value with the pointer this far from the press; `up` counts upwards. */
-    valueAt: (across: number, up: number) => number;
+    keys: readonly DraggedKey[];
+    /** The keys' values with the pointer this far from the press; `up` counts upwards. */
+    valuesAt: (across: number, up: number) => readonly number[];
 };
 
 /** Where the press stands, from the picture's left and top. */
@@ -38,6 +54,42 @@ function moved(
     return by === 0 ? held : Math.round(clamp(held + by, min, max) * perUnit) / perUnit;
 }
 
+const single = (key: DraggedKey, valueAt: (across: number, up: number) => number): DragTarget => ({
+    keys: [key],
+    valuesAt: (across, up) => [valueAt(across, up)],
+});
+
+function eqTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): DragTarget {
+    const distance = (band: FermenterEqBand): number => {
+        const dot = handlePlace(eqHandle(values, band), width, plot);
+        return Math.hypot(dot.x - x, dot.y - y);
+    };
+    const nearest = FERMENTER_EQ_BANDS.reduce<FermenterEqBand>(
+        (best, band) => (distance(band) < distance(best) ? band : best),
+        FERMENTER_EQ_BANDS[0]
+    );
+    const frequency = values[nearest.frequencyKey];
+    const gain = values[nearest.gainKey];
+    const frequencies = fermenterParamDef(nearest.frequencyKey);
+    const gains = fermenterParamDef(nearest.gainKey);
+    const height = plot.bottom - plot.top;
+
+    return {
+        keys: [nearest.frequencyKey, nearest.gainKey],
+        valuesAt: (across, up) => {
+            const along = filterAxisFrequency(filterAxisShare(frequency) + across / width);
+            const movedFrequency =
+                across === 0 ? frequency : Math.round(clamp(along, frequencies.min, frequencies.max));
+            const movedGain = moved(gain, (up / height) * 2 * EQ_RANGE_DB, {
+                min: gains.min,
+                max: gains.max,
+                perUnit: 2,
+            });
+            return [movedFrequency, movedGain];
+        },
+    };
+}
+
 function delayTarget(values: FermenterEffectValues, { x, y, width, plot }: Press): DragTarget {
     const height = plot.bottom - plot.top;
     const across = Math.abs(x - (values.delayTime / DELAY_SPAN_MS) * width);
@@ -45,20 +97,13 @@ function delayTarget(values: FermenterEffectValues, { x, y, width, plot }: Press
     const takesTime = across <= GRAB_PIXELS || (down > GRAB_PIXELS && across < down);
 
     if (takesTime) {
-        return {
-            key: 'delayTime',
-            valueAt: (moveAcross) =>
-                moved(values.delayTime, (moveAcross / width) * DELAY_SPAN_MS, {
-                    min: 10,
-                    max: DELAY_SPAN_MS,
-                    perUnit: 1,
-                }),
-        };
+        return single('delayTime', (moveAcross) =>
+            moved(values.delayTime, (moveAcross / width) * DELAY_SPAN_MS, { min: 10, max: DELAY_SPAN_MS, perUnit: 1 })
+        );
     }
-    return {
-        key: 'delayFeedback',
-        valueAt: (_across, up) => moved(values.delayFeedback, up / height, { min: 0, max: 0.95, perUnit: 100 }),
-    };
+    return single('delayFeedback', (_across, up) =>
+        moved(values.delayFeedback, up / height, { min: 0, max: 0.95, perUnit: 100 })
+    );
 }
 
 function dragTarget(effect: PicturedEffect, values: FermenterEffectValues, press: Press): DragTarget | null {
@@ -66,23 +111,21 @@ function dragTarget(effect: PicturedEffect, values: FermenterEffectValues, press
 
     switch (effect) {
         case 'distortion':
-            return {
-                key: 'distDrive',
-                valueAt: (_across, up) =>
-                    moved(values.distDrive, (up / height) * MAX_DRIVE, { min: 0, max: MAX_DRIVE, perUnit: 10 }),
-            };
+            return single('distDrive', (_across, up) =>
+                moved(values.distDrive, (up / height) * MAX_DRIVE, { min: 0, max: MAX_DRIVE, perUnit: 10 })
+            );
         case 'compressor':
-            return {
-                key: 'compThreshold',
-                valueAt: (_across, up) =>
-                    moved(values.compThreshold, (up / height) * COMPRESSOR_RANGE_DB, {
-                        min: -COMPRESSOR_RANGE_DB,
-                        max: 0,
-                        perUnit: 1,
-                    }),
-            };
+            return single('compThreshold', (_across, up) =>
+                moved(values.compThreshold, (up / height) * COMPRESSOR_RANGE_DB, {
+                    min: -COMPRESSOR_RANGE_DB,
+                    max: 0,
+                    perUnit: 1,
+                })
+            );
         case 'delay':
             return delayTarget(values, press);
+        case 'eq':
+            return eqTarget(values, press);
         case 'voice':
         case 'chorus':
         case 'phaser':
@@ -99,7 +142,7 @@ type EffectDragOptions = {
 };
 
 export function useEffectDrag({ effect, values, onParam, headerRef }: EffectDragOptions): PictureDragHandlers {
-    return usePictureDrag((event, bounds): PictureGesture<number> | null => {
+    return usePictureDrag((event, bounds): PictureGesture<readonly number[]> | null => {
         const header = headerRef.current;
         const headerFoot = header ? header.offsetTop + header.offsetHeight : 0;
         const target = dragTarget(effect, values, {
@@ -113,11 +156,14 @@ export function useEffectDrag({ effect, values, onParam, headerRef }: EffectDrag
         }
 
         return {
-            held: values[target.key],
-            valuesAt: target.valueAt,
+            held: target.keys.map((key) => values[key]),
+            valuesAt: target.valuesAt,
             send: (next, sent) => {
-                if (next !== sent) {
-                    onParam(target.key, next);
+                for (const [index, key] of target.keys.entries()) {
+                    const value = next[index];
+                    if (value !== undefined && value !== sent[index]) {
+                        onParam(key, value);
+                    }
                 }
             },
         };

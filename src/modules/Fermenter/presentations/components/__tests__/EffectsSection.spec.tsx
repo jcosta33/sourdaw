@@ -8,21 +8,6 @@ import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { DEFAULT_PATCH as F } from '../../../models/FermenterPatch';
 import { EffectsSection } from '../EffectsSection';
 
-// Capture the most recent props handed to the EQ curve so its paramId → onParam routing can be asserted
-// without rendering the real canvas.
-let eqProps: {
-    onParamChange?: (id: string, v: number) => void;
-    width?: number;
-    onActiveBandChange?: (band: 'low' | 'mid' | 'high' | null) => void;
-};
-
-vi.mock('#/components/daw/visualizers/EQCurve', () => ({
-    EQCurve: (props: typeof eqProps) => {
-        eqProps = props;
-        return <div role="img" aria-label="drag band dots to adjust" />;
-    },
-}));
-
 // Test-only Knob: surfaces paramId + value and invokes onChange on click, so we
 // can assert the section's param→callback routing without the real drag logic.
 function TestKnob({
@@ -115,6 +100,7 @@ function knobByParamId(knobs: HTMLElement[], paramId: string): HTMLElement | und
 describe('EffectsSection', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
     });
     describe('sub-tab navigation', () => {
         it('renders the Dist tab content by default and exposes its knobs', () => {
@@ -289,6 +275,15 @@ describe('EffectsSection', () => {
             phaserMix: 0.7,
             stereoWidth: 1.5,
             masterGain: 0.4,
+            eqLowFreq: 200,
+            eqLowGain: 5,
+            eqLowQ: 3,
+            eqMidFreq: 2000,
+            eqMidGain: 5,
+            eqMidQ: 3,
+            eqHighFreq: 5000,
+            eqHighGain: 5,
+            eqHighQ: 3,
         };
 
         it.each([
@@ -314,6 +309,15 @@ describe('EffectsSection', () => {
             ['Phaser', 'Phaser mix', 'phaserMix', 0],
             ['Output', 'Output width', 'stereoWidth', 1],
             ['Output', 'Output master', 'masterGain', 1],
+            ['EQ', 'EQ low frequency', 'eqLowFreq', 100],
+            ['EQ', 'EQ low gain', 'eqLowGain', 0],
+            ['EQ', 'EQ low Q', 'eqLowQ', 1],
+            ['EQ', 'EQ mid frequency', 'eqMidFreq', 1000],
+            ['EQ', 'EQ mid gain', 'eqMidGain', 0],
+            ['EQ', 'EQ mid Q', 'eqMidQ', 1],
+            ['EQ', 'EQ high frequency', 'eqHighFreq', 8000],
+            ['EQ', 'EQ high gain', 'eqHighGain', 0],
+            ['EQ', 'EQ high Q', 'eqHighQ', 1],
         ])('resets %s’s %s on a double click to the definition of %s', (effect, name, key, value) => {
             const onParam = vi.fn();
             renderSection({ ...changed, onParam, rotaryKnob: undefined });
@@ -423,6 +427,69 @@ describe('EffectsSection', () => {
             expect(picture().getAttribute('aria-label')).toContain(`makeup ${makeup}`);
         });
 
+        // At 400 by 228 the three flat bands' dots stand at y 118: low x 93, mid x 227, high x 347.
+        it.each([
+            ['the low gain up', [90, 120], [90, 100], [['eqLowGain', 5.5]]],
+            [
+                'the mid frequency and gain, frequency by the logarithmic axis',
+                [230, 110],
+                [270, 128],
+                [
+                    ['eqMidFreq', 1995],
+                    ['eqMidGain', -5],
+                ],
+            ],
+            ['the low frequency to the knob’s end', [93, 118], [493, 118], [['eqLowFreq', 500]]],
+            ['the high gain to the knob’s end', [347, 118], [347, -100], [['eqHighGain', 24]]],
+        ] as const)('drags %s from the held values of the nearest band', (_case, from, to, calls) => {
+            const onParam = vi.fn();
+            renderSection({ onParam });
+            fireEvent.click(chainKey('EQ'));
+
+            drag([from[0], from[1]], [to[0], to[1]]);
+
+            expect(onParam.mock.calls).toEqual(calls);
+        });
+
+        it('takes the band nearest both ways, where two share a frequency', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam, eqLowFreq: 200, eqMidFreq: 200, eqMidGain: 12 });
+            fireEvent.click(chainKey('EQ'));
+
+            // Both dots stand at x 133, the mid one at y 73 and the low one at y 118.
+            drag([133, 80], [133, 71]);
+
+            expect(onParam.mock.calls).toEqual([['eqMidGain', 14.5]]);
+        });
+
+        it('writes nothing for a press on the EQ that never moves', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam });
+            fireEvent.click(chainKey('EQ'));
+
+            drag([200, 60], [200, 60]);
+
+            expect(onParam).not.toHaveBeenCalled();
+        });
+
+        it('puts both of an EQ band’s held values back on Escape', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam });
+            fireEvent.click(chainKey('EQ'));
+            const canvas = sizedPicture();
+
+            fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 230, clientY: 110 });
+            fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 270, clientY: 128 });
+            fireEvent.keyDown(window, { key: 'Escape' });
+
+            expect(onParam.mock.calls).toEqual([
+                ['eqMidFreq', 1995],
+                ['eqMidGain', -5],
+                ['eqMidFreq', 1000],
+                ['eqMidGain', 0],
+            ]);
+        });
+
         it.each(['Reverb', 'Output'])('has no picture for %s', (effect) => {
             renderSection();
             fireEvent.click(chainKey(effect));
@@ -431,60 +498,56 @@ describe('EffectsSection', () => {
         });
     });
 
-    describe('EQ visualizer onParamChange routing', () => {
-        it('maps all nine eq band ids to onParam and ignores unknown', () => {
+    describe('EQ tab', () => {
+        const EQ_KNOBS = [
+            ['EQ low frequency', 'eqLowFreq'],
+            ['EQ low gain', 'eqLowGain'],
+            ['EQ low Q', 'eqLowQ'],
+            ['EQ mid frequency', 'eqMidFreq'],
+            ['EQ mid gain', 'eqMidGain'],
+            ['EQ mid Q', 'eqMidQ'],
+            ['EQ high frequency', 'eqHighFreq'],
+            ['EQ high gain', 'eqHighGain'],
+            ['EQ high Q', 'eqHighQ'],
+        ] as const;
+
+        it('routes each of the nine EQ knobs to onParam under its own key', () => {
             const onParam = vi.fn();
             renderSection({ onParam });
-            fireEvent.click(chainKey('EQ'));
-            eqProps.onParamChange!('eq-low-gain', 2);
-            expect(onParam).toHaveBeenLastCalledWith('eqLowGain', 2);
-            eqProps.onParamChange!('eq-low-freq', 120);
-            expect(onParam).toHaveBeenLastCalledWith('eqLowFreq', 120);
-            eqProps.onParamChange!('eq-low-q', 0.7);
-            expect(onParam).toHaveBeenLastCalledWith('eqLowQ', 0.7);
-            eqProps.onParamChange!('eq-mid-gain', -3);
-            expect(onParam).toHaveBeenLastCalledWith('eqMidGain', -3);
-            eqProps.onParamChange!('eq-mid-freq', 900);
-            expect(onParam).toHaveBeenLastCalledWith('eqMidFreq', 900);
-            eqProps.onParamChange!('eq-mid-q', 1.2);
-            expect(onParam).toHaveBeenLastCalledWith('eqMidQ', 1.2);
-            eqProps.onParamChange!('eq-high-gain', 1);
-            expect(onParam).toHaveBeenLastCalledWith('eqHighGain', 1);
-            eqProps.onParamChange!('eq-high-freq', 7000);
-            expect(onParam).toHaveBeenLastCalledWith('eqHighFreq', 7000);
-            eqProps.onParamChange!('eq-high-q', 0.9);
-            expect(onParam).toHaveBeenLastCalledWith('eqHighQ', 0.9);
-            const calls = onParam.mock.calls.length;
-            eqProps.onParamChange!('eq-unknown', 1);
-            expect(onParam.mock.calls.length).toBe(calls);
+            const knobs = selectTab('EQ');
+
+            expect(knobs.map((k) => k.dataset.paramid)).toEqual(EQ_KNOBS.map(([, key]) => key));
+            for (const [, key] of EQ_KNOBS) {
+                fireEvent.click(knobByParamId(knobs, key)!);
+                expect(onParam).toHaveBeenLastCalledWith(key, 0.9);
+            }
         });
 
-        it('passes undefined eq props through to the curve as defaults', () => {
-            const onParam = vi.fn();
-            // Omit all eq* props → defaults must be applied (eqLowFreq 100, etc).
-            render(
-                <EffectsSection
-                    {...{
-                        ...baseProps({ onParam }),
-                        eqLowFreq: undefined,
-                        eqLowGain: undefined,
-                        eqLowQ: undefined,
-                        eqMidFreq: undefined,
-                        eqMidGain: undefined,
-                        eqMidQ: undefined,
-                        eqHighFreq: undefined,
-                        eqHighGain: undefined,
-                        eqHighQ: undefined,
-                    }}
-                />
+        it('shows the definitions’ values for EQ props left undefined', () => {
+            const unset = Object.fromEntries(EQ_KNOBS.map(([, key]) => [key, undefined]));
+            renderSection({ ...unset, rotaryKnob: undefined });
+            fireEvent.click(chainKey('EQ'));
+
+            const shown = EQ_KNOBS.map(([name]) =>
+                Number(screen.getByRole('slider', { name }).getAttribute('aria-valuenow'))
             );
-            fireEvent.click(chainKey('EQ'));
-            // Routing still works with defaults in play.
-            eqProps.onParamChange!('eq-low-freq', 200);
-            expect(onParam).toHaveBeenLastCalledWith('eqLowFreq', 200);
+            expect(shown).toEqual([100, 0, 1, 1000, 0, 1, 8000, 0, 1]);
         });
 
-        it('renders persistent Low/Mid/High readouts and highlights the active band', () => {
+        it('gives each knob its definition’s travel', () => {
+            renderSection({ rotaryKnob: undefined });
+            fireEvent.click(chainKey('EQ'));
+
+            const travel = EQ_KNOBS.map(([name]) => {
+                const slider = screen.getByRole('slider', { name });
+                return [Number(slider.getAttribute('aria-valuemin')), Number(slider.getAttribute('aria-valuemax'))];
+            });
+            const gain = [-24, 24];
+            const q = [0.1, 10];
+            expect(travel).toEqual([[20, 500], gain, q, [200, 8000], gain, q, [2000, 20000], gain, q]);
+        });
+
+        it('prints each band’s frequency, gain and Q in its own group', () => {
             renderSection({
                 eqLowFreq: 120,
                 eqLowGain: 3.5,
@@ -497,63 +560,50 @@ describe('EffectsSection', () => {
                 eqHighQ: 1,
             });
             fireEvent.click(chainKey('EQ'));
+            const controls = screen.getByRole('group', { name: 'EQ controls' });
 
-            const lowRow = screen.getByTestId('eq-band-readout-low');
-            const midRow = screen.getByTestId('eq-band-readout-mid');
-            const highRow = screen.getByTestId('eq-band-readout-high');
-
-            expect(lowRow).toHaveTextContent('Low');
-            expect(lowRow).toHaveTextContent('120 Hz');
-            expect(lowRow).toHaveTextContent('+3.5 dB');
-            expect(lowRow).toHaveTextContent('Q 0.8');
-
-            expect(midRow).toHaveTextContent('Mid');
-            expect(midRow).toHaveTextContent('1.3 kHz');
-            expect(midRow).toHaveTextContent('-2.0 dB');
-            expect(midRow).toHaveTextContent('Q 1.4');
-
-            expect(highRow).toHaveTextContent('High');
-            expect(highRow).toHaveTextContent('8.0 kHz');
-            expect(highRow).toHaveTextContent('0.0 dB');
-            expect(highRow).toHaveTextContent('Q 1.0');
-
-            expect(midRow).not.toHaveAttribute('data-active');
-
-            act(() => {
-                eqProps.onActiveBandChange?.('mid');
-            });
-            expect(midRow).toHaveAttribute('data-active', 'true');
-            expect(lowRow).not.toHaveAttribute('data-active');
-
-            act(() => {
-                eqProps.onActiveBandChange?.(null);
-            });
-            expect(midRow).not.toHaveAttribute('data-active');
+            for (const [band, texts] of [
+                ['Low', ['120 Hz', '+3.5 dB', '0.8']],
+                ['Mid', ['1.3 kHz', '-2.0 dB', '1.4']],
+                ['High', ['8.0 kHz', '0.0 dB', '1.0']],
+            ] as const) {
+                const group = within(controls).getByRole('group', { name: band });
+                for (const text of texts) {
+                    expect(within(group).getByText(text)).toBeInTheDocument();
+                }
+            }
         });
 
-        it('expands the EQ curve width beyond 280px when the container is wider', () => {
-            let resizeCallback: ResizeObserverCallback | undefined;
+        it('moves the handles’ names when the picture changes size', () => {
+            const callbacks: ResizeObserverCallback[] = [];
             class MockResizeObserver {
                 constructor(callback: ResizeObserverCallback) {
-                    resizeCallback = callback;
+                    callbacks.push(callback);
                 }
                 observe(): void {}
                 unobserve(): void {}
                 disconnect(): void {}
             }
             vi.stubGlobal('ResizeObserver', MockResizeObserver);
-
+            const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(180);
             renderSection();
             fireEvent.click(chainKey('EQ'));
-
-            act(() => {
-                resizeCallback?.(
-                    [{ contentRect: { width: 460, height: 140 } } as ResizeObserverEntry],
-                    {} as ResizeObserver
+            const midName = (): number =>
+                Number.parseFloat(
+                    within(document.querySelector<HTMLElement>('[data-effect-display]')!).getByText('Mid').style.left
                 );
+            const narrow = midName();
+
+            width.mockReturnValue(800);
+            act(() => {
+                for (const callback of callbacks) {
+                    callback([], {} as ResizeObserver);
+                }
             });
 
-            expect(eqProps.width).toBe(460);
+            // The 1 kHz dot stands at the same share of twice the width.
+            expect(midName() - 6).toBeCloseTo(2 * (narrow - 6), 6);
         });
     });
 
