@@ -42,6 +42,18 @@ describe('hydrateArrangementTracks freeze state', () => {
     });
 });
 
+describe('hydrateArrangementTracks row height', () => {
+    it.each([
+        { saved: 80, shown: 80 },
+        { saved: 132, shown: 132 },
+        { saved: undefined, shown: 80 },
+    ])('opens a track saved with height $saved at $shown', ({ saved, shown }) => {
+        const [track] = hydrateArrangementTracks([{ id: 't', name: 'T', kind: 'audio', clips: [], height: saved }]);
+
+        expect(track?.height).toBe(shown);
+    });
+});
+
 describe('hydrateArrangementTracks parent cycles', () => {
     it('hydrates two folders that name each other as parent to an acyclic hierarchy', () => {
         const hydrated = hydrateArrangementTracks([

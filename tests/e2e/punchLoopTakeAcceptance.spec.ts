@@ -5,7 +5,14 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { chromium, type Page, type TestInfo } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
+import {
+    hover_track_row,
+    launch_new_project,
+    setupWorkspace,
+    show_variation_lanes,
+    wait_for_launch_first_paint,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 import { attach_first_paint_console, CAPABILITIES_MARKER, wait_for_console_marker } from './firstPaintDiagnostics';
 import {
@@ -745,6 +752,7 @@ async function configurePunchTrack(page: Page): Promise<string> {
     await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', 'Disarm Punch mic');
     // The label cycles while the loop clears it to Off, so the locator matches the track's monitor by prefix.
     const monitor = page.getByRole('button', { name: /^Input monitoring for Punch mic:/ });
+    await hover_track_row(monitor);
     for (
         let attempt = 0;
         attempt < 3 && (await monitor.getAttribute('aria-label')) !== 'Input monitoring for Punch mic: Off';
@@ -758,7 +766,7 @@ async function configurePunchTrack(page: Page): Promise<string> {
         .first()
         .getByRole('row')
         .filter({ hasText: 'Punch mic' });
-    await trackRow.getByRole('button', { name: 'Variation lanes for Punch mic' }).click();
+    await show_variation_lanes(page, trackRow);
     await page.getByTestId('transport-loop').click();
     await expect(page.getByTestId('transport-loop')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('transport-punch').click();
@@ -1561,6 +1569,7 @@ test('keeps a live take when Pause is immediately followed by New Project', asyn
         activePage = reopened;
         observe(reopened);
         await reopenRecentProject(reopened, projectId, projectName);
+        await hover_track_row(reopened.getByTestId(`track-arm-${trackId}`));
         await expect(reopened.getByTestId(`track-arm-${trackId}`)).toBeVisible();
         await expect
             .poll(async () => (await recordingSnapshot(reopened, trackId))?.durationSeconds ?? 0)
