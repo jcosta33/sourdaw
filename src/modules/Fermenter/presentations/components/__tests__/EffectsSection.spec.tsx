@@ -585,11 +585,15 @@ describe('EffectsSection', () => {
 
         it('moves the handles’ names when the picture changes size', () => {
             const callbacks: ResizeObserverCallback[] = [];
+            // As in a browser, an observer hears of a resize only once it observes something.
             class MockResizeObserver {
+                private readonly callback: ResizeObserverCallback;
                 constructor(callback: ResizeObserverCallback) {
-                    callbacks.push(callback);
+                    this.callback = callback;
                 }
-                observe(): void {}
+                observe(): void {
+                    callbacks.push(this.callback);
+                }
                 unobserve(): void {}
                 disconnect(): void {}
             }
