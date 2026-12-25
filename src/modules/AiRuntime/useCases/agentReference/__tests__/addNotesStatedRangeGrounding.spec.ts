@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 
@@ -9,6 +10,7 @@ import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack 
 import { type ToolCallResult } from '../../../transformers/toolCallParser';
 import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+import { groundStatedNotesRange } from '../groundingStrategies/groundStatedNotesRange';
 
 registerDeviceEnginePorts();
 
@@ -582,7 +584,7 @@ describe('addNotes stated range grounding (#9056)', () => {
         expect(negAdvRefused.actions).toEqual([]);
         expect(negAdvRefused.rejections[0]?.reason).toMatch(/beats?\s+8\b.*outside.*beats?\s+0\s+to\s+8\b/i);
 
-        // Stale loopLength / loopOriginBeat ignored when loopEnabled is false; loopLength absent / > clip duration
+        // Stale loopOriginBeat ignored when loopEnabled is false (no loopLength)
         const unloopedStale = makeContext({
             tracks: [
                 makeTrack('track-lead', 'Lead', 'midi', [
@@ -590,7 +592,6 @@ describe('addNotes stated range grounding (#9056)', () => {
                         startBeat: 0,
                         endBeat: 16,
                         loopEnabled: false,
-                        loopLength: 4,
                         loopOriginBeat: 2,
                     }),
                 ]),
@@ -598,12 +599,44 @@ describe('addNotes stated range grounding (#9056)', () => {
             ],
         });
         const staleAdmitted = groundBridge(
-            'add notes to the Verse clip in bars 1 to 2',
-            [addNotesCall('clip-verse', [note(0, 1, 60, 100)])],
+            'add notes to the Verse clip from beat 2 to beat 3',
+            [addNotesCall('clip-verse', [note(2, 1, 60, 100)])],
             unloopedStale
         );
         expect(staleAdmitted.rejections).toEqual([]);
         expect(staleAdmitted.actions).toHaveLength(1);
+
+        // loopEnabled: true with loopLength undefined loops the clip's own duration (single pass here)
+        const loopNoLength = makeContext({
+            tracks: [
+                makeTrack('track-lead', 'Lead', 'midi', [makeClip({ startBeat: 0, endBeat: 16, loopEnabled: true })]),
+                makeTrack('master', 'Master', 'master', []),
+            ],
+        });
+        expect(
+            groundBridge(
+                'add notes to the Verse clip in bars 1 to 2',
+                [addNotesCall('clip-verse', [note(0, 1, 60, 100)])],
+                loopNoLength
+            ).rejections
+        ).toEqual([]);
+
+        // loopLength larger than clip duration (32 on a 16-beat clip) keeps a single pass
+        const loopOversized = makeContext({
+            tracks: [
+                makeTrack('track-lead', 'Lead', 'midi', [
+                    makeClip({ startBeat: 0, endBeat: 16, loopEnabled: true, loopLength: 32 }),
+                ]),
+                makeTrack('master', 'Master', 'master', []),
+            ],
+        });
+        expect(
+            groundBridge(
+                'add notes to the Verse clip in bars 1 to 2',
+                [addNotesCall('clip-verse', [note(0, 1, 60, 100)])],
+                loopOversized
+            ).rejections
+        ).toEqual([]);
 
         // Non-finite loopOriginBeat degrades cleanly (no NaN)
         const nonFiniteOrigin = makeContext({
@@ -627,6 +660,20 @@ describe('addNotes stated range grounding (#9056)', () => {
         );
         expect(nanRefused.actions).toEqual([]);
         expect(nanRefused.rejections[0]?.reason).toMatch(/beats?\s+8\b.*outside.*beats?\s+0\s+to\s+8\b/i);
+
+        // Non-finite velocity is sanitized to default 100 and range-checked cleanly
+        const nanVelocity = groundStatedNotesRange({
+            catalog: getExecutableAppActionGroundingCatalog(),
+            clipId: 'clip-verse',
+            context: makeContext(),
+            notes: [{ pitch: 60, startBeat: 12, duration: 1, velocity: Number.NaN }],
+            plannedActionNames: ['addNotes'],
+            prompt: 'add notes to the Verse clip in bars 1 to 2',
+            scopeStart: 0,
+        });
+        expect(nanVelocity).toMatch(
+            /Note 0 sounds at project beats 12 to 13, outside the requested range of beats 0 to 8/i
+        );
     });
 
     it('uses the tempo/meter map via getBarStartBeat for meter changes including mid-bar changes', () => {
@@ -680,6 +727,32 @@ describe('addNotes stated range grounding (#9056)', () => {
             []
         );
         expect(groundBridge(prompt, [addNotesCall('clip-verse', [note(7, 1 + 2e-9, 60, 100)])]).actions).toEqual([]);
+
+        // Upper half-open start bound: rangeEnd - 0.5e-9 refused, rangeEnd - 2e-9 admitted
+        const catalog = getExecutableAppActionGroundingCatalog();
+        const context = makeContext();
+        expect(
+            groundStatedNotesRange({
+                catalog,
+                clipId: 'clip-verse',
+                context,
+                notes: [note(8 - 0.5e-9, 0.5e-9, 60, 100)],
+                plannedActionNames: ['addNotes'],
+                prompt,
+                scopeStart: 0,
+            })
+        ).toMatch(/outside the requested range of beats 4 to 8/i);
+        expect(
+            groundStatedNotesRange({
+                catalog,
+                clipId: 'clip-verse',
+                context,
+                notes: [note(8 - 2e-9, 1e-9, 60, 100)],
+                plannedActionNames: ['addNotes'],
+                prompt,
+                scopeStart: 0,
+            })
+        ).toBeNull();
     });
 
     it('checks sounding positions shifted by an active grooveTemplateStore assignment and handles omitted velocity', () => {
@@ -689,8 +762,9 @@ describe('addNotes stated range grounding (#9056)', () => {
                 {
                     id: 'groove-late',
                     name: 'Late Push',
-                    subdivision: 4,
-                    provenance: { type: 'extracted', sourceId: 'clip-src' },
+                    schemaVersion: 1,
+                    subdivision: '1/16',
+                    provenance: { type: 'user', sourceId: 'clip-src' },
                     slots: Array.from({ length: 16 }, (_, index) => ({
                         index,
                         timingOffset: index === 0 ? 0.25 : 0,
@@ -708,13 +782,15 @@ describe('addNotes stated range grounding (#9056)', () => {
             ],
         });
 
-        // Raw note 7.5..8.0 fits in [0, 8), but groove slot 0 shifts beat 7.5 -> 7.5? Use beat 4.0 -> 4.25, dur 3.75 -> ends at 8.0?
-        // Slot 0 at subdivision 4 aligns with beat 0, 4, 8; use note at 4.0 dur 4.0 => grooved 4.25..8.25 (past 8!)
+        // A '1/16' slot is 0.25 beats wide, so timingOffset 0.25 shifts slot 0 by 0.0625 beats:
+        // raw note 4..8 sounds at project beats 4.0625..8.0625 (outside [0, 8)).
         const groovedRefused = groundBridge('add notes to the Verse clip in bars 1 to 2', [
             addNotesCall('clip-verse', [note(4, 4)]),
         ]);
         expect(groovedRefused.actions).toEqual([]);
-        expect(groovedRefused.rejections[0]?.reason).toMatch(/outside the requested range of beats 0 to 8/i);
+        expect(groovedRefused.rejections[0]?.reason).toMatch(
+            /beats?\s+4\.0625\b.*to\s+8\.0625\b.*outside.*beats?\s+0\s+to\s+8\b/i
+        );
     });
 
     it('admits fullwidth digits via NFKC normalization', () => {
@@ -810,6 +886,46 @@ describe('addNotes stated range grounding (#9056)', () => {
             expect(result.actions.some((action) => action.type === 'addNotes')).toBe(true);
             expect(result.rejections.filter((rejection) => rejection.name === 'addNotes')).toEqual([]);
         });
+
+        it('does not treat "in a 2-bar loop" as a timeline range', () => {
+            const result = groundBridge('add notes to the Verse clip in a 2-bar loop', [
+                addNotesCall('clip-verse', [note(12, 1, 60, 100)]),
+            ]);
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        });
+
+        it('does not treat a device named "Chorus 2" in quotes as a section place', () => {
+            const context = makeContext({
+                sections: [{ id: 'sec-chorus', name: 'Chorus', startBeat: 0, endBeat: 4 }],
+                tracks: [
+                    makeTrack('track-lead', 'Lead', 'midi', [makeClip()]),
+                    {
+                        ...makeTrack('track-drums', 'Drums', 'midi', []),
+                        devices: [{ id: 'dev-1', name: 'Chorus 2', type: 'chorus', bypassed: false }],
+                    },
+                    makeTrack('master', 'Master', 'master', []),
+                ],
+            });
+            const result = groundBridge(
+                'add notes to the Verse clip in "Chorus 2"',
+                [addNotesCall('clip-verse', [note(12, 1, 60, 100)])],
+                context
+            );
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toHaveLength(1);
+        });
+
+        it('scopes clause-leading action negation to the clause containing the range', () => {
+            const prompt = "don't add anything else, add notes to the Verse clip in bar 2";
+            const admitted = groundBridge(prompt, [addNotesCall('clip-verse', [note(4, 1, 60, 100)])]);
+            expect(admitted.rejections).toEqual([]);
+            expect(admitted.actions).toHaveLength(1);
+
+            const refused = groundBridge(prompt, [addNotesCall('clip-verse', [note(8, 1, 60, 100)])]);
+            expect(refused.actions).toEqual([]);
+            expect(refused.rejections[0]?.reason).toMatch(/outside the requested range of beats 4 to 8/i);
+        });
     });
 
     describe('fail-closed cases', () => {
@@ -828,8 +944,34 @@ describe('addNotes stated range grounding (#9056)', () => {
             ['neither in bar', 'add notes to the Verse clip neither in bar 2', /negated or excluded/i],
             ['skip in bar', 'add notes to the Verse clip, skip in bar 2', /negated or excluded/i],
             ['avoid in bar', 'add notes to the Verse clip, avoid in bar 2', /negated or excluded/i],
+            ['omit in bar', 'add notes to the Verse clip, omit in bar 2', /negated or excluded/i],
+            ['exclude in bar', 'add notes to the Verse clip, exclude in bar 2', /negated or excluded/i],
+            ['leave out in bar', 'add notes to the Verse clip, leave out in bar 2', /negated or excluded/i],
+            ['skip chords in bar', 'add notes to the Verse clip, skip chords in bar 2', /negated or excluded/i],
+            ['avoid chords in bar', 'add notes to the Verse clip, avoid chords in bar 2', /negated or excluded/i],
+            ['no chords in bar', 'add notes to the Verse clip, no chords in bar 2', /negated or excluded/i],
+            [
+                'not a single note in bar',
+                'add notes to the Verse clip, not a single note in bar 2',
+                /negated or excluded/i,
+            ],
             ['zero notes in bar', 'add notes to the Verse clip, zero notes in bar 2', /negated or excluded/i],
             ["don't put any in bar", "add notes to the Verse clip, don't put any in bar 2", /negated or excluded/i],
+            [
+                "and don't put them in bar",
+                "add notes to the Verse clip and don't put them in bar 2",
+                /negated or excluded/i,
+            ],
+            [
+                ", just don't add them in bar",
+                "add notes to the Verse clip, just don't add them in bar 2",
+                /negated or excluded/i,
+            ],
+            [
+                ', but never put them in bar',
+                'add notes to the Verse clip, but never put them in bar 2',
+                /negated or excluded/i,
+            ],
             ['contraction negation', "don't add notes to the Verse clip in bar 2", /negated or excluded|not grounded/i],
             ['out-of-range bar', 'add notes to the Verse clip in bar 99', /cannot enforce|bar/i],
             ['spelled bar number', 'add notes to the Verse clip in bar two', /cannot enforce/i],
@@ -840,16 +982,46 @@ describe('addNotes stated range grounding (#9056)', () => {
                 /cannot enforce/i,
             ],
             ['relative bar count (for the last)', 'add notes to the Verse clip for the last 2 bars', /cannot enforce/i],
+            [
+                'relative bar count (for the whole)',
+                'add notes to the Verse clip for the whole 2 bars',
+                /cannot enforce/i,
+            ],
+            [
+                'relative bar count (for the remaining)',
+                'add notes to the Verse clip for the remaining 2 bars',
+                /cannot enforce/i,
+            ],
+            [
+                'hedged relative bar count (in roughly the first)',
+                'add notes to the Verse clip in roughly the first 2 bars',
+                /cannot enforce/i,
+            ],
+            [
+                'hedged relative bar count (for about the first)',
+                'add notes to the Verse clip for about the first 2 bars',
+                /cannot enforce/i,
+            ],
             ['relative bar count (through)', 'add notes to the Verse clip through the first 2 bars', /cannot enforce/i],
             ['relative bar count (inside)', 'add notes to the Verse clip inside the first 2 bars', /cannot enforce/i],
             ['relative bar count (within)', 'add notes to the Verse clip within the first 2 bars', /cannot enforce/i],
             ['hedged bar count', 'add notes to the Verse clip in roughly 2 bars', /cannot enforce/i],
             ['hedged clock time', 'add notes to the Verse clip at about 30 seconds', /cannot enforce/i],
+            ['approx sign clock time', 'add notes to the Verse clip at ~30 seconds', /cannot enforce/i],
             ['point beat position', 'add notes to the Verse clip at beat 4', /cannot enforce/i],
             ['clock time position', 'add notes to the Verse clip at 1:30', /cannot enforce/i],
             ['quoted bar position (at)', 'add notes to the Verse clip at "bar 2"', /cannot enforce/i],
             ['quoted bar position (in)', 'add notes to the Verse clip in "bar 2"', /cannot enforce/i],
+            ['quoted bar position (in the)', 'add notes to the Verse clip in "the bar 2"', /cannot enforce/i],
             ['quoted bar range (in)', 'add notes to the Verse clip in "bars 1 to 2"', /cannot enforce/i],
+            ['quoted bar range (in the)', 'add notes to the Verse clip in "the bars 1 to 2"', /cannot enforce/i],
+            ['quoted relative count (first)', 'add notes to the Verse clip in "first 2 bars"', /cannot enforce/i],
+            [
+                'quoted relative count (the first)',
+                'add notes to the Verse clip in "the first 2 bars"',
+                /cannot enforce/i,
+            ],
+            ['quoted anchor (the end)', 'add notes to the Verse clip in "the end"', /cannot enforce/i],
             ['quoted bar position (on)', 'add notes to the Verse clip on "bar 2"', /cannot enforce/i],
             ['inverted bar range', 'add notes to the Verse clip from bar 3 to bar 1', /cannot enforce/i],
             ['unknown section', 'add notes to the Verse clip in the Chorus', /cannot enforce/i],
@@ -865,17 +1037,95 @@ describe('addNotes stated range grounding (#9056)', () => {
             );
         });
 
-        it('refuses quoted section name after "in" when no command takes a name argument', () => {
+        it.each([
+            'add notes to the Verse clip in "Chorus"',
+            'add notes to the Verse clip in "the Chorus"',
+            'add notes to the Verse clip in "the second Chorus"',
+        ])('refuses quoted section name "%s" when no command takes a name argument', (prompt) => {
             const context = makeContext({
-                sections: [{ id: 'sec-chorus', name: 'Chorus', startBeat: 0, endBeat: 4 }],
+                sections: [
+                    { id: 'sec-chorus-1', name: 'Chorus', startBeat: 0, endBeat: 4 },
+                    ...(prompt.includes('second')
+                        ? [{ id: 'sec-chorus-2', name: 'Chorus', startBeat: 8, endBeat: 12 }]
+                        : []),
+                ],
+            });
+            const result = groundBridge(prompt, [addNotesCall('clip-verse', [note(12, 1, 60, 100)])], context);
+            expect(result.actions).toEqual([]);
+            expect(result.rejections).toContainEqual(expect.objectContaining({ name: 'addNotes' }));
+        });
+
+        it('refuses quoted "the Verse 2" section after "in"', () => {
+            const context = makeContext({
+                sections: [{ id: 'sec-verse-2', name: 'Verse 2', startBeat: 0, endBeat: 4 }],
             });
             const result = groundBridge(
-                'add notes to the Verse clip in "Chorus"',
+                'add notes to the Verse clip in "the Verse 2"',
                 [addNotesCall('clip-verse', [note(12, 1, 60, 100)])],
                 context
             );
             expect(result.actions).toEqual([]);
             expect(result.rejections).toContainEqual(expect.objectContaining({ name: 'addNotes' }));
+        });
+
+        it.each([
+            [
+                'through the first 2 bars',
+                'Set Drums to -3 dB and through the first 2 bars, add notes to the Verse clip',
+            ],
+            ['within the first 2 bars', 'Set Drums to -3 dB and within the first 2 bars, add notes to the Verse clip'],
+            ['inside the first 2 bars', 'Set Drums to -3 dB and inside the first 2 bars, add notes to the Verse clip'],
+            [
+                'throughout the first 2 bars',
+                'Set Drums to -3 dB and throughout the first 2 bars, add notes to the Verse clip',
+            ],
+            ['for the first 2 bars', 'Set Drums to -3 dB and for the first 2 bars, add notes to the Verse clip'],
+            ['not in bar 2', 'Set Drums to -3 dB, not in bar 2, add notes to the Verse clip'],
+            ['instead of in bar 2', 'Set Drums to -3 dB, instead of in bar 2, add notes to the Verse clip'],
+            ['skip bar 2', 'Set Drums to -3 dB, skip bar 2, add notes to the Verse clip'],
+            ['anywhere but in bar 2', 'Set Drums to -3 dB, anywhere but in bar 2, add notes to the Verse clip'],
+        ])('attaches standalone preceding clause "%s" to addNotes and refuses it', (_label, prompt) => {
+            const result = groundBridge(prompt, [
+                { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
+                addNotesCall('clip-verse', [note(4, 1, 60, 100)]),
+            ]);
+            expect(result.actions.some((action) => action.type === 'addNotes')).toBe(false);
+            expect(result.rejections).toContainEqual(expect.objectContaining({ name: 'addNotes' }));
+        });
+
+        it.each([
+            ['Break, Pt 2', 'Set Drums to -3 dB, in the Break, Pt 2, add notes to the Verse clip'],
+            ['Intro and Verse', 'Set Drums to -3 dB and in the Intro and Verse, add notes to the Verse clip'],
+        ])('attaches multi-clause section "%s" after an earlier command to addNotes', (sectionName, prompt) => {
+            const context = makeContext({
+                sections: [{ id: 'sec-multi', name: sectionName, startBeat: 0, endBeat: 4 }],
+            });
+            const admitted = groundBridge(
+                prompt,
+                [
+                    { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
+                    addNotesCall('clip-verse', [note(0, 1, 60, 100)]),
+                ],
+                context
+            );
+            expect(admitted.rejections.filter((rejection) => rejection.name === 'addNotes')).toEqual([]);
+            expect(admitted.actions.some((action) => action.type === 'addNotes')).toBe(true);
+
+            const refused = groundBridge(
+                prompt,
+                [
+                    { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
+                    addNotesCall('clip-verse', [note(12, 1, 60, 100)]),
+                ],
+                context
+            );
+            expect(refused.actions.some((action) => action.type === 'addNotes')).toBe(false);
+            expect(refused.rejections).toContainEqual(
+                expect.objectContaining({
+                    name: 'addNotes',
+                    reason: expect.stringMatching(/outside the requested range of beats 0 to 4/i),
+                })
+            );
         });
 
         it('refuses an ambiguous duplicate Chorus section', () => {

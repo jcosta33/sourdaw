@@ -47,29 +47,19 @@ function statesPlace(content: string, placeMasked: string, placeNames: readonly 
     );
 }
 
-/** Whether a quoted label's whole content is a time phrase or a named place, with nothing of a name left over. */
-function isWhollyTimeOrPlace(
-    content: string,
-    rawContent: string,
-    placeMasked: string,
-    placeNames: readonly string[]
-): boolean {
+/** Whether a quoted label's whole content is a time phrase, with nothing of a name left over. */
+function isWhollyTime(content: string): boolean {
     const text = content.normalize('NFKC');
     const phrases = [...readFigureTimePhrases(text), ...readWordedTimePhrases(text)];
     const spans = [...phrases, ...readUnreadFigures(blankRanges(text, phrases))];
-    if (spans.length > 0 && !/[\p{L}\p{N}]/u.test(blankRanges(text, spans, ' '))) {
-        return true;
-    }
-    const normalizedRaw = rawContent.normalize('NFKC');
-    const places = readPlaceTimePhrases(placeMasked.normalize('NFKC'), normalizedRaw, placeNames);
-    return places.length > 0 && !/[\p{L}\p{N}]/u.test(blankRanges(normalizedRaw, places, ' '));
+    return spans.length > 0 && !/[\p{L}\p{N}]/u.test(blankRanges(text, spans, ' '));
 }
 
 /**
  * Whether a quoted label is a stated time: its whole content is a repetition ("twice"), wherever it stands; it
  * stands after a time preposition and its content states a time, a figure or a place; or it stands after "to",
- * "on" or "in", no called command takes a name or label, and its whole content is a time phrase or named place.
- * Only a determiner, a hedge or punctuation may stand between the preposition and the opening quote (`at the "bar 9"`,
+ * "on" or "in", no called command takes a name or label, and its whole content is a time phrase. Only a
+ * determiner, a hedge or punctuation may stand between the preposition and the opening quote (`at the "bar 9"`,
  * `at - "bar 9"`, `at about "bar 9"`).
  */
 function isQuotedTime(
@@ -83,15 +73,15 @@ function isQuotedTime(
     if (isRepetitionPhrase(content)) {
         return true;
     }
-    const placeContent = reading.placeMasked.slice(span.start + 1, span.end - 1);
-    const rawContent = prompt.slice(span.start + 1, span.end - 1);
     if (ENDS_AFTER_TIME_PREPOSITION_AND_PUNCTUATION.test(before)) {
-        return statesTimeOrFigure(content) || statesPlace(rawContent, placeContent, reading.placeNames);
+        const placeContent = reading.placeMasked.slice(span.start + 1, span.end - 1);
+        return (
+            statesTimeOrFigure(content) ||
+            statesPlace(prompt.slice(span.start + 1, span.end - 1), placeContent, reading.placeNames)
+        );
     }
     return (
-        reading.afterNameIntroducers &&
-        ENDS_AFTER_NAME_INTRODUCER_AND_PUNCTUATION.test(before) &&
-        isWhollyTimeOrPlace(content, rawContent, placeContent, reading.placeNames)
+        reading.afterNameIntroducers && ENDS_AFTER_NAME_INTRODUCER_AND_PUNCTUATION.test(before) && isWhollyTime(content)
     );
 }
 
