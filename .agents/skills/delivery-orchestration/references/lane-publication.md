@@ -262,23 +262,27 @@ Use the schema in `.github/ISSUE_TEMPLATE/*.yml`. Preview the fields before addi
 `--create` to publish.
 
 ```sh
-pnpm issue:file <template> --title "…" --fields <json> [--milestone <m>] [--create]
+pnpm issue:file <template> --title "…" --fields <json> [--label <name>]... [--milestone <m>] [--create]
 ```
 
 Attach parent and child issues as GitHub sub-issues after creation. Bound PRs close
 their issue by default. Publish an individual slice with `lane:publish --relates`
 to leave the umbrella issue open.
 
-Every issue needs its priority and descriptive labels. On `issue:file`, set an applicable
-milestone by title, never UI number (validation against **open** milestones rejects it before filing);
-leave it empty rather than force a fit. The resolved template sets the native status on
-`--create`: bug_report, feature_request and task to Todo; epic, spec, audit, change_plan, research
-and inventory to Backlog. Backlog forms carry the plain `tracking` label, and `tracking` and
-`needs-evidence` are ordinary labels on Backlog, not workflow state. A Todo form filed by hand in
-GitHub's UI must choose Todo, whose default is Backlog. The four `status:*` labels are retired:
-forms and `issue:file` never add them. Issue forms and `issue:file` never set project membership,
-and there is no project label or automatic routing; labels are only the form's descriptive labels
-plus `--label`/priority handling.
+Every issue needs its priority and descriptive labels. `issue:file` requires at least one descriptive
+label (excluding `priority:*`, `tracking`, and `needs-evidence`) on both preview and `--create`, and
+refuses retired `status:*`, `project:*`, and `ci:*` labels. Generic forms without a default
+descriptive label (`task`, `spec`, `research`, `audit`, `inventory`) require `--label <name>`, while
+`bug_report`, `feature_request`, `epic`, and `change_plan` carry their own descriptive defaults
+(`bug`, `enhancement`, `epic`, `maintenance`). On `issue:file`, set an applicable milestone by title,
+never UI number (validation against **open** milestones rejects it before filing); leave it empty
+rather than force a fit. The resolved template sets the native status on `--create`: bug_report,
+feature_request and task to Todo; epic, spec, audit, change_plan, research and inventory to Backlog.
+Backlog forms carry the plain `tracking` label, and `tracking` and `needs-evidence` are ordinary
+labels on Backlog, not workflow state. A Todo form filed by hand in GitHub's UI must choose Todo,
+whose default is Backlog. The four `status:*` labels are retired: forms and `issue:file` never add
+them. Issue forms and `issue:file` never set project membership, and there is no project label or
+automatic routing; labels are only the form's descriptive labels plus `--label`/priority handling.
 
 The native tracker routes are claim, release, migration, handback and reconciliation.
 `pnpm issue:claim <issue>` claims an open Todo issue by comment election and sets native status In

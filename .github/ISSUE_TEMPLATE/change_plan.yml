@@ -1,7 +1,7 @@
 name: Change plan
 description: Structural change that must preserve named behavior. Not net-new product design.
 title: "change(scope): "
-labels: ["tracking"]
+labels: ["maintenance", "tracking"]
 body:
   - type: markdown
     attributes:

@@ -9,6 +9,7 @@ import * as fileTrackerIssue from '../fileTrackerIssue';
 import {
     composeIssueTitle,
     defaultNativeStatusForTemplate,
+    isDescriptiveLabel,
     parseCliArgs,
     parseIssueForm,
     ghIssueCreateArgs,
@@ -38,6 +39,7 @@ describe('parseIssueForm', () => {
         for (const name of ['bug_report.yml', 'feature_request.yml', 'task.yml']) {
             expect(parseIssueForm(load(name)).labels).not.toContain('tracking');
         }
+        expect(parseIssueForm(load('change_plan.yml')).labels).toEqual(['maintenance', 'tracking']);
         for (const file of readdirSync(templates).filter((entry) => entry.endsWith('.yml') && entry !== 'config.yml')) {
             const labels = parseIssueForm(load(file)).labels;
             expect(labels.filter((label) => label.startsWith('status:') || label.startsWith('project:'))).toEqual([]);
@@ -67,6 +69,31 @@ describe('parseIssueForm', () => {
     });
 });
 
+describe('isDescriptiveLabel', () => {
+    it('accepts descriptive labels and rejects workflow, priority, tracking, and empty labels', () => {
+        for (const label of ['bug', 'enhancement', 'epic', 'maintenance', 'test-gap', 'documentation', 'security']) {
+            expect(isDescriptiveLabel(label), label).toBe(true);
+        }
+        for (const label of [
+            '',
+            '   ',
+            'tracking',
+            'needs-evidence',
+            'priority:P0',
+            'priority:P1',
+            'priority:P2',
+            'priority:P3',
+            'status:ready',
+            'project:features',
+            'ci:approved',
+            'TRACKING',
+            'Priority:P2',
+        ]) {
+            expect(isDescriptiveLabel(label), label).toBe(false);
+        }
+    });
+});
+
 describe('renderIssueSubmission', () => {
     it('emits GitHub form headings and skips instruction markdown', () => {
         const submission = renderIssueSubmission(parseIssueForm(load('spec.yml')), {
@@ -78,14 +105,91 @@ describe('renderIssueSubmission', () => {
                 requirements:
                     '### AC-001\n- When: always\n- Then: mute MUST apply to the group\n- Verify with: pnpm test:run x',
             },
+            labels: ['enhancement'],
         });
 
         expect(submission.title).toBe('spec(arrangement): mixer: mute groups');
-        expect(submission.labels).toEqual(['tracking', 'priority:P1']);
+        expect(submission.labels).toEqual(['tracking', 'priority:P1', 'enhancement']);
         expect(submission.body).toContain('### Intent\n\nMute groups exist for the mixer operator.');
         expect(submission.body).toContain('### Boundary\n\n_No response_');
         expect(submission.body).not.toContain('Secrets stay in');
         expect(submission.body).not.toContain('File when every blocking choice');
+    });
+
+    it('requires a descriptive label for generic forms without a default descriptive label', () => {
+        for (const name of ['task.yml', 'spec.yml', 'research.yml', 'audit.yml', 'inventory.yml']) {
+            const form = parseIssueForm(load(name));
+            const scope = form.fields.find((field) => field.id === 'scope')?.options?.[0] ?? 'ai';
+            expect(
+                () => renderIssueSubmission(form, { title: 'subject', fields: minimalFields(form, scope) }),
+                name
+            ).toThrow(/descriptive label/);
+        }
+    });
+
+    it('refuses when only non-descriptive labels are passed', () => {
+        const form = parseIssueForm(load('task.yml'));
+        expect(() =>
+            renderIssueSubmission(form, {
+                title: 'subject',
+                fields: minimalFields(form, 'ai'),
+                labels: ['tracking', 'needs-evidence', 'priority:P3'],
+            })
+        ).toThrow(/descriptive label/);
+    });
+
+    it('refuses forbidden status, project, and ci labels even alongside a descriptive label', () => {
+        const form = parseIssueForm(load('task.yml'));
+        for (const forbidden of ['status:ready', 'project:features', 'ci:approved', 'STATUS:active']) {
+            expect(
+                () =>
+                    renderIssueSubmission(form, {
+                        title: 'subject',
+                        fields: minimalFields(form, 'ai'),
+                        labels: ['test-gap', forbidden],
+                    }),
+                forbidden
+            ).toThrow(/label is not allowed when filing issues/);
+        }
+    });
+
+    it('accepts task with a descriptive label and deduplicates labels case-insensitively', () => {
+        const form = parseIssueForm(load('task.yml'));
+        const submission = renderIssueSubmission(form, {
+            title: 'subject',
+            fields: minimalFields(form, 'ai'),
+            labels: ['test-gap', 'TEST-GAP', 'maintenance'],
+        });
+        expect(submission.labels).toEqual(['priority:P0', 'test-gap', 'maintenance']);
+    });
+
+    it('accepts forms with default descriptive labels without extra --label flags', () => {
+        const changePlan = renderIssueSubmission(parseIssueForm(load('change_plan.yml')), {
+            title: 'refactor build',
+            fields: minimalFields(parseIssueForm(load('change_plan.yml')), 'build'),
+        });
+        expect(changePlan.labels).toEqual(['maintenance', 'tracking', 'priority:P0']);
+        const bug = renderIssueSubmission(parseIssueForm(load('bug_report.yml')), {
+            title: 'fix crash',
+            fields: minimalFields(parseIssueForm(load('bug_report.yml')), 'ai'),
+        });
+        expect(bug.labels).toEqual(['bug', 'priority:P0']);
+        const feature = renderIssueSubmission(parseIssueForm(load('feature_request.yml')), {
+            title: 'add knob',
+            fields: minimalFields(parseIssueForm(load('feature_request.yml')), 'ai'),
+        });
+        expect(feature.labels).toEqual(['enhancement', 'priority:P1']);
+        const epic = renderIssueSubmission(parseIssueForm(load('epic.yml')), {
+            title: 'feat(epic): native plugins',
+            fields: {
+                priority: 'P0',
+                objective: 'Ship native plugin hosting.',
+                completion: 'A hosted plugin processes audio.',
+                authorities: 'ADR 0021.',
+                stops: 'None.',
+            },
+        });
+        expect(epic.labels).toEqual(['epic', 'tracking', 'priority:P0']);
     });
 
     it('uses the Epic operating-loop default when omitted', () => {
@@ -264,7 +368,12 @@ describe('renderIssueSubmission title scope', () => {
             const options = form.fields.find((field) => field.id === 'scope')?.options ?? [];
             expect(options.length).toBeGreaterThan(0);
             const titles = options.map(
-                (option) => renderIssueSubmission(form, { title: 'subject', fields: minimalFields(form, option) }).title
+                (option) =>
+                    renderIssueSubmission(form, {
+                        title: 'subject',
+                        fields: minimalFields(form, option),
+                        labels: ['maintenance'],
+                    }).title
             );
             expect(titles).toEqual(options.map((option) => `${type}(${expectedKey(option)}): subject`));
         });
@@ -508,6 +617,24 @@ describe('ghIssueCreateArgs', () => {
 describe('parseCliArgs', () => {
     const base = ['spec', '--title', 'mixer: mute groups', '--fields', '{"scope":"arrangement"}'];
 
+    it('reads repeatable --label values', () => {
+        const parsed = parseCliArgs([...base, '--label', 'test-gap', '--label', 'maintenance']);
+        expect(parsed.labels).toEqual(['test-gap', 'maintenance']);
+    });
+
+    it('rejects --label with missing, empty, or flag values', () => {
+        expect(() => parseCliArgs([...base, '--label'])).toThrow(/missing value for --label/);
+        expect(() => parseCliArgs([...base, '--label', '   '])).toThrow(/--label is empty/);
+        expect(() => parseCliArgs([...base, '--label', '--create'])).toThrow(
+            /missing value for --label: --create is an option, not a value/
+        );
+    });
+
+    it('returns empty labels array on --help and when omitted', () => {
+        expect(parseCliArgs(['--help']).labels).toEqual([]);
+        expect(parseCliArgs(base).labels).toEqual([]);
+    });
+
     it('leaves milestone unset when the flag is absent', () => {
         const parsed = parseCliArgs([...base, '--create']);
         expect(parsed.create).toBe(true);
@@ -593,7 +720,7 @@ describe('defaultNativeStatusForTemplate', () => {
 
 describe('runCli', () => {
     const fields = '{"scope":"arrangement","priority":"P1","intent":"i","requirements":"r"}';
-    const filing = ['spec', '--title', 'mixer: mute groups', '--fields', fields];
+    const filing = ['spec', '--title', 'mixer: mute groups', '--fields', fields, '--label', 'enhancement'];
     const taskFields = JSON.stringify({
         parent_spec: '2037',
         scope: 'ai',
@@ -638,6 +765,8 @@ describe('runCli', () => {
         'bug',
         'enhancement',
         'epic',
+        'maintenance',
+        'test-gap',
         'tracking',
         'needs-evidence',
         'priority:P0',
@@ -750,13 +879,45 @@ describe('runCli', () => {
         vi.restoreAllMocks();
     });
 
-    it('previews a Task without calling gh and without any workflow label', () => {
+    it('refuses both preview and --create for a Task without a descriptive --label and calls gh zero times', () => {
+        const consoleError = vi.spyOn(console, 'error').mockReturnValue(undefined);
+        const gh = fakeGh(created);
+
+        expect(runCli(taskFiling, gh.run)).toBe(1);
+        expect(runCli([...taskFiling, '--create'], gh.run)).toBe(1);
+        expect(gh.calls).toEqual([]);
+        expect(String(consoleError.mock.calls[0]?.[0])).toContain('descriptive label');
+        expect(String(consoleError.mock.calls[1]?.[0])).toContain('descriptive label');
+    });
+
+    it('previews a Task with --label without calling gh and without any workflow label', () => {
         const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
         const gh = fakeGh(created);
 
-        expect(runCli(taskFiling, gh.run)).toBe(0);
+        expect(runCli([...taskFiling, '--label', 'test-gap'], gh.run)).toBe(0);
         expect(gh.calls).toEqual([]);
-        expect(JSON.parse(String(stdout.mock.calls[0]?.[0])).labels).toEqual(['priority:P2']);
+        expect(JSON.parse(String(stdout.mock.calls[0]?.[0])).labels).toEqual(['priority:P2', 'test-gap']);
+    });
+
+    it('creates a Task with --label test-gap and validates it against live labels', () => {
+        vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+        const gh = fakeFilingGh();
+
+        expect(runCli([...taskFiling, '--label', 'test-gap', '--create'], gh.run)).toBe(0);
+        expect(gh.calls[0]?.slice(0, 2)).toEqual(['label', 'list']);
+        expect(gh.calls[1]).toContain('--label');
+        expect(gh.calls[1]).toContain('test-gap');
+    });
+
+    it('refuses --create when --label is missing from live repository labels before issue create', () => {
+        const consoleError = vi.spyOn(console, 'error').mockReturnValue(undefined);
+        const gh = fakeFilingGh();
+
+        expect(runCli([...taskFiling, '--label', 'nonexistent', '--create'], gh.run)).toBe(1);
+        expect(String(consoleError.mock.calls[0]?.[0])).toContain('missing required label(s)');
+        expect(String(consoleError.mock.calls[0]?.[0])).toContain('nonexistent');
+        expect(gh.calls).toHaveLength(1);
+        expect(gh.calls.filter((call) => call[0] === 'issue' && call[1] === 'create')).toHaveLength(0);
     });
 
     it('sets each template native status default from the created issue through live planning statuses', () => {
@@ -775,8 +936,19 @@ describe('runCli', () => {
         for (const [stem, status] of Object.entries(expected)) {
             const gh = fakeFilingGh();
             const template = templateArgument(stem);
+            const extraLabels = ['task', 'spec', 'audit', 'research', 'inventory'].includes(stem)
+                ? ['--label', 'maintenance']
+                : [];
             const code = runCli(
-                [template, '--title', 'probe the default', '--fields', fieldsForTemplate(`${stem}.yml`), '--create'],
+                [
+                    template,
+                    '--title',
+                    'probe the default',
+                    '--fields',
+                    fieldsForTemplate(`${stem}.yml`),
+                    ...extraLabels,
+                    '--create',
+                ],
                 gh.run
             );
             expect(code, `${stem} exit`).toBe(0);
