@@ -143,8 +143,8 @@ describe('the Fermenter patch row', () => {
         }
         expect(patch.getByText(DEFAULT_PATCH.name)).toHaveAttribute('title', DEFAULT_PATCH.name);
         const compare = within(within(hosts.actions).getByRole('group', { name: 'Compare patches' }));
-        expect(compare.getByRole('button', { name: 'Show patch A' })).toBeDisabled();
-        expect(compare.getByRole('button', { name: 'Show patch B' })).toBeDisabled();
+        expect(compare.getByRole('button', { name: 'Show patch A' })).toHaveAttribute('aria-disabled', 'true');
+        expect(compare.getByRole('button', { name: 'Show patch B' })).toHaveAttribute('aria-disabled', 'true');
         expect(within(hosts.tabs).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
         expect(screen.getAllByRole('button', { name: 'Next preset' })).toHaveLength(1);
     });
