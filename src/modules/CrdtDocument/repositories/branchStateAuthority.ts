@@ -18,12 +18,12 @@ import {
     type BranchStateEnvelope,
 } from './branchStateEnvelopeStorage';
 import { commitDetachedBranchRegistration } from './commitDetachedBranchRegistration';
-import { decideBranchStateCommit } from './decideBranchStateCommit';
 import { loadPersistenceSnapshotFromIdb } from './crdtPersistence/loadPersistenceSnapshotFromIdb';
 import {
     EMPTY_PERSISTENCE_AUTHORITY,
     type CrdtPersistenceAuthority,
 } from './crdtPersistence/persistenceAuthorityModel';
+import { decideBranchStateCommit } from './decideBranchStateCommit';
 import {
     BRANCH_RESET_LOCK_PREFIX,
     BRANCH_SESSION_LOCK_PREFIX,

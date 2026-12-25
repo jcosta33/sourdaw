@@ -41,7 +41,7 @@ function resolveExistingBackupBranch({
  * inactive peer-projected branches, and carries forward every local creation,
  * modification, deletion, and active-branch change made by the session owner.
  */
-export function applyLocalCommitToSessionBackup({
+function applyLocalCommitToSessionBackup({
     backup,
     previous,
     next,
