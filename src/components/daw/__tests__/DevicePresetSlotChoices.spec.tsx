@@ -34,7 +34,11 @@ describe('DevicePresetSlot without choices', () => {
         const box = name.parentElement;
 
         expect(box).toHaveAttribute('class', boxClassName(widthClass));
-        expect([...(box?.children ?? [])].map((child) => child.tagName)).toEqual(['BUTTON', 'SPAN', 'BUTTON']);
+        const parts = Array.from(box?.children ?? []);
+        expect(parts).toHaveLength(3);
+        expect(parts[0]).toContainElement(screen.getByRole('button', { name: 'Previous' }));
+        expect(parts[1]).toBe(name);
+        expect(parts[2]).toContainElement(screen.getByRole('button', { name: 'Next' }));
         expect(name).toHaveAttribute('class', NAME_CLASS_NAME);
         expect(name).not.toHaveAttribute('id');
         expect(screen.getAllByRole('button')).toHaveLength(2);
