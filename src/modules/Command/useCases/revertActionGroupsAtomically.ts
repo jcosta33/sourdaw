@@ -77,7 +77,7 @@ async function revertActionGroupsAtomicallyImpl(
         onCommitted: finalizeHistory,
         onAmbiguousCommit: finalizeHistory,
     });
-    if (getUndoHistoryEpoch() !== startEpoch) {
+    if (!historyFinalized && getUndoHistoryEpoch() !== startEpoch) {
         return {
             status: 'refused',
             reason: 'not-applied',
