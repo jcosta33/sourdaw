@@ -203,6 +203,7 @@ describe('a parameter that sets others along with it', () => {
         const action = setAmount(90);
         action.payload.paramId = paramId;
         action.payload.value = paramId === 'amount' ? 90 : -18;
+        action.payload.expectedDeviceType = 'gluten';
         action.payload.linkedValues = linkedValues;
 
         expect(handleSetDeviceParameter.isNoop?.(action)).toBe(false);
@@ -213,6 +214,7 @@ describe('a parameter that sets others along with it', () => {
 
     it('clamps a value set along like any other write', () => {
         const action = setAmount(80);
+        action.payload.expectedDeviceType = 'gluten';
         action.payload.linkedValues = { threshold: { value: -999, expectedValue: -18 } };
 
         expect(handleSetDeviceParameter.isNoop?.(action)).toBe(false);
