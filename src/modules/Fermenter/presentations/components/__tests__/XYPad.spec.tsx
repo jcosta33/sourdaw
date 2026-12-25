@@ -134,6 +134,45 @@ describe('XYPad', () => {
         });
     });
 
+    describe('leaving the page during a drag', () => {
+        const PAGE_LEAVES = [
+            { leaving: 'the window loses focus', leave: () => fireEvent.blur(window) },
+            {
+                leaving: 'the page is hidden',
+                leave: () => {
+                    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                    fireEvent(document, new Event('visibilitychange'));
+                },
+            },
+        ];
+
+        it.each(PAGE_LEAVES)('releases the drag, once, when $leaving', ({ leave }) => {
+            patchRect(100, 100);
+            const onPointerChange = vi.fn(() => true);
+            const onGestureEnd = vi.fn();
+            const onGestureCancel = vi.fn();
+            render(
+                <XYPad xValue={0} yValue={0} {...gestureProps({ onPointerChange, onGestureEnd, onGestureCancel })} />
+            );
+            const pad = padOf();
+            fireEvent.pointerDown(pad, { clientX: 30, clientY: 25, pointerId: 1 });
+
+            leave();
+
+            expect(onGestureEnd).toHaveBeenCalledTimes(1);
+            expect(isDragGestureActive()).toBe(false);
+
+            fireEvent.pointerMove(pad, { clientX: 60, clientY: 60, pointerId: 1 });
+            fireEvent.pointerUp(pad, { clientX: 60, clientY: 60, pointerId: 1 });
+            fireEvent.lostPointerCapture(pad, { pointerId: 1 });
+            leave();
+
+            expect(onPointerChange).toHaveBeenCalledTimes(1);
+            expect(onGestureEnd).toHaveBeenCalledTimes(1);
+            expect(onGestureCancel).not.toHaveBeenCalled();
+        });
+    });
+
     describe('pointer value mapping (updateFromPointer)', () => {
         it('normalises a pointer to x in [0,1] and y inverted, on pointer down', () => {
             patchRect(100, 100);

@@ -107,6 +107,7 @@ describe('Fermenter envelope picture drag', () => {
 
     afterEach(() => {
         cleanup();
+        vi.restoreAllMocks();
         if (originalScrollIntoView) {
             Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
         } else {
@@ -209,6 +210,45 @@ describe('Fermenter envelope picture drag', () => {
 
         expect(isDragGestureActive()).toBe(false);
         expect(getFermenterState(DEVICE).patch).toMatchObject(DRAGGED);
+    });
+
+    const PAGE_LEAVES = [
+        { leaving: 'the window loses focus', leave: () => fireEvent.blur(window) },
+        {
+            leaving: 'the page is hidden',
+            leave: () => {
+                vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                fireEvent(document, new Event('visibilitychange'));
+            },
+        },
+    ];
+
+    it.each(PAGE_LEAVES)('ends the drag and keeps what it reached when $leaving', async ({ leave }) => {
+        const picture = startDrag();
+        await expectValues(DRAGGED);
+
+        leave();
+        expect(isDragGestureActive()).toBe(false);
+
+        // The pointer is heard from again, somewhere else.
+        const further = { clientX: 300, clientY: 40, pointerId: 1 };
+        fireEvent.pointerMove(picture, further);
+        fireEvent.pointerUp(picture, further);
+        fireEvent.lostPointerCapture(picture, further);
+
+        // A write reaches the panel's store at once, ahead of the frame that commits it.
+        expect(getFermenterState(DEVICE).patch).toMatchObject(DRAGGED);
+        await expectValues(DRAGGED);
+    });
+
+    it('goes on with the drag while the page stays shown', async () => {
+        startDrag();
+        await expectValues(DRAGGED);
+
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+        fireEvent(document, new Event('visibilitychange'));
+
+        expect(isDragGestureActive()).toBe(true);
     });
 
     it('puts both back on Escape, still without an undo entry', async () => {
