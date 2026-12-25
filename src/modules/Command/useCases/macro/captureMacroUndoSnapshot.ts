@@ -10,9 +10,9 @@ export type MacroUndoSnapshot = {
 };
 
 export function captureMacroUndoSnapshot(): MacroUndoSnapshot {
-    const priorPast = [...(undoStore.value?.past ?? [])];
+    const priorPast = undoStore.value?.past.slice() ?? [];
     const priorPastIds = new Set(priorPast.map((entry) => entry.id));
-    const priorFuture = [...(undoStore.value?.future ?? [])];
+    const priorFuture = undoStore.value?.future.slice() ?? [];
     const priorUndoTree = undoTreeStore.value;
     return { priorPast, priorPastIds, priorFuture, priorUndoTree };
 }

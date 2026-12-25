@@ -214,8 +214,7 @@ export async function playMacro(macroId: string): Promise<void> {
 
     const undoSnapshot = captureMacroUndoSnapshot();
 
-    for (let stepIndex = 0; stepIndex < macro.actions.length; stepIndex += 1) {
-        const action = macro.actions[stepIndex]!;
+    for (const [stepIndex, action] of macro.actions.entries()) {
         try {
             // The preceding step records history after its product transaction.
             // Settle that pending truth before the next owner captures its source.

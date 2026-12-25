@@ -62,6 +62,23 @@ async function replaySingleRollbackEntry(entry: UndoEntry): Promise<{ reverted: 
     }
 }
 
+function restoreCleanUndoState(
+    snapshot: MacroUndoSnapshot,
+    liveFuture: readonly UndoEntry[],
+    nextPast: UndoEntry[]
+): void {
+    const canRestorePriorSnapshot = isSamePastIds(nextPast, snapshot.priorPast) && liveFuture.length === 0;
+    undoStore.set({
+        past: nextPast,
+        future: canRestorePriorSnapshot ? [...snapshot.priorFuture] : [...liveFuture],
+    });
+    if (snapshot.priorUndoTree?.enabled && undoTreeStore.value?.enabled && canRestorePriorSnapshot) {
+        undoTreeStore.set(snapshot.priorUndoTree);
+    } else {
+        undoTreeMoveTo(nextPast.at(-1)?.id ?? null);
+    }
+}
+
 function reconcileRolledBackUndoState(
     snapshot: MacroUndoSnapshot,
     revertedEntries: readonly UndoEntry[],
@@ -81,16 +98,7 @@ function reconcileRolledBackUndoState(
         return;
     }
 
-    const canRestorePriorSnapshot = isSamePastIds(nextPast, snapshot.priorPast) && live.future.length === 0;
-    undoStore.set({
-        past: nextPast,
-        future: canRestorePriorSnapshot ? [...snapshot.priorFuture] : live.future,
-    });
-    if (snapshot.priorUndoTree?.enabled && undoTreeStore.value?.enabled && canRestorePriorSnapshot) {
-        undoTreeStore.set(snapshot.priorUndoTree);
-    } else {
-        undoTreeMoveTo(nextPast.at(-1)?.id ?? null);
-    }
+    restoreCleanUndoState(snapshot, live.future, nextPast);
 }
 
 /**
@@ -111,7 +119,10 @@ export async function rollbackMacroAppliedSteps(snapshot: MacroUndoSnapshot): Pr
                 let rollbackFailure: string | null = null;
 
                 for (let index = appliedEntries.length - 1; index >= 0; index -= 1) {
-                    const entry = appliedEntries[index]!;
+                    const entry = appliedEntries[index];
+                    if (!entry) {
+                        continue;
+                    }
                     const result = await replaySingleRollbackEntry(entry);
                     if (result.reverted) {
                         revertedEntries.unshift(entry);

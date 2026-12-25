@@ -93,7 +93,7 @@ describe('playMacro atomic rollback integration', () => {
         registerHandlerMap(getArrangementHandlers());
         registerHandlerMap(getMacroHandlers());
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
-        transportStore.set({ ...defaultTransportState });
+        transportStore.set(defaultTransportState);
         macroStore.set({ macros: [], recording: false, currentRecording: [] });
         undoTreeStore.set({ tree: createEmptyTree(), enabled: false });
         clearUndoHistory();
