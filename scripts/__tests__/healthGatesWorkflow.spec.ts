@@ -8,6 +8,7 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7518,6 +7519,74 @@ describe('health gates workflow contract', () => {
         const secondGate = cloneWorkflows('second Gate in health gates');
         jobAt(secondGate.health, 'scope').name = 'Gate';
         expect(surface(secondGate)).toThrow('health-gates.yml job scope must not be named Gate');
+    });
+
+    it('rejects quoted expression smuggling and escaping local action refs', () => {
+        const repoRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-security-'));
+        const outsideRoot = mkdtempSync(join(tmpdir(), 'sourdaw-workflow-outside-'));
+        try {
+            const realActionDir = join(repoRoot, 'real-action');
+            mkdirSync(realActionDir, { recursive: true });
+            writeFileSync(join(realActionDir, 'action.yml'), 'name: Real\n');
+            mkdirSync(join(outsideRoot, 'action'), { recursive: true });
+            writeFileSync(join(outsideRoot, 'action', 'action.yml'), 'name: Outside\n');
+
+            symlinkSync(outsideRoot, join(repoRoot, 'outside-link'));
+            symlinkSync(join(outsideRoot, 'action'), join(repoRoot, 'direct-outside-action'));
+            symlinkSync(join(repoRoot, 'missing-target'), join(repoRoot, 'dangling-link'));
+            symlinkSync(realActionDir, join(repoRoot, 'valid-link'));
+
+            const surface = (set: WorkflowSet) => () =>
+                assertWorkflowSecuritySurface(Object.fromEntries(workflowFiles(set)), { repoRoot });
+
+            const quotedToken = cloneWorkflows('quoted closing braces hiding github.token');
+            jobAt(quotedToken.validation, 'static').env = {
+                HIDDEN: "${{ format('}}{0}', github.token) }}",
+            };
+            expect(surface(quotedToken)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const escapedQuoteSecret = cloneWorkflows('escaped single quote before closing braces hiding secret');
+            jobAt(escapedQuoteSecret.validation, 'static').env = {
+                HIDDEN: "${{ format('a''}}b{0}', secrets.VERCEL_TOKEN) }}",
+            };
+            expect(surface(escapedQuoteSecret)).toThrow(
+                'validation.yml job static must read exactly its pinned secrets: none'
+            );
+
+            const quotedBracesNoSecret = cloneWorkflows('quoted closing braces without secret');
+            jobAt(quotedBracesNoSecret.validation, 'static').env = {
+                SAFE: "${{ format('}}', 'ok') }}",
+            };
+            expect(surface(quotedBracesNoSecret)).not.toThrow();
+
+            const backslashEscape = cloneWorkflows('backslash local action escape');
+            stepNamed(jobAt(backslashEscape.validation, 'lint'), 'Set up pnpm').uses = './foo\\..\\..\\evil';
+            expect(surface(backslashEscape)).toThrow(
+                'validation.yml job lint must pin "./foo\\\\..\\\\..\\\\evil" to a full commit SHA or a ./ path inside the repository'
+            );
+
+            for (const escapingRef of ['./direct-outside-action', './outside-link/action', './dangling-link']) {
+                const escaped = cloneWorkflows(`escaping local action ${escapingRef}`);
+                stepNamed(jobAt(escaped.validation, 'lint'), 'Set up pnpm').uses = escapingRef;
+                expect(surface(escaped), escapingRef).toThrow(
+                    `validation.yml job lint must pin ${JSON.stringify(escapingRef)} to a full commit SHA or a ./ path inside the repository`
+                );
+            }
+
+            const validSymlink = cloneWorkflows('valid in-repo symlink local action');
+            stepNamed(jobAt(validSymlink.validation, 'lint'), 'Set up pnpm').uses = './valid-link';
+            expect(surface(validSymlink)).not.toThrow();
+
+            const runtimeOnlyPath = cloneWorkflows('runtime-only nonexistent local action path');
+            stepNamed(jobAt(runtimeOnlyPath.validation, 'lint'), 'Set up pnpm').uses =
+                './control/.github/actions/setup-pnpm';
+            expect(surface(runtimeOnlyPath)).not.toThrow();
+        } finally {
+            rmSync(repoRoot, { recursive: true, force: true });
+            rmSync(outsideRoot, { recursive: true, force: true });
+        }
     });
 
     it('pins the trusted nightly evidence reporter before granting issue writes', () => {

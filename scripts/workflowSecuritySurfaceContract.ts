@@ -7,7 +7,9 @@
  * pin and a review reads that pin's diff.
  */
 
-import { posix } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+import { dirname, join, posix, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { HEALTH_GATE_WORKFLOW_FILES } from './healthGateWorkflowContract.ts';
 import { workflowJobCheckName } from './pullRequestGateWorkflowContract.ts';
@@ -112,11 +114,62 @@ function sameJson(actual: unknown, expected: unknown): boolean {
     return JSON.stringify(actual) === JSON.stringify(expected);
 }
 
+function extractWrappedExpressions(value: string): string[] {
+    const expressions: string[] = [];
+    let cursor = 0;
+
+    while (cursor < value.length) {
+        const open = value.indexOf('${{', cursor);
+        if (open === -1) {
+            break;
+        }
+
+        const bodyStart = open + 3;
+        let index = bodyStart;
+        let inSingleQuote = false;
+        let closed = false;
+
+        while (index < value.length) {
+            const char = value[index];
+            if (inSingleQuote) {
+                if (char === "'") {
+                    if (value[index + 1] === "'") {
+                        index += 2;
+                        continue;
+                    }
+                    inSingleQuote = false;
+                }
+                index += 1;
+                continue;
+            }
+            if (char === "'") {
+                inSingleQuote = true;
+                index += 1;
+                continue;
+            }
+            if (char === '}' && value[index + 1] === '}') {
+                expressions.push(value.slice(bodyStart, index));
+                cursor = index + 2;
+                closed = true;
+                break;
+            }
+            index += 1;
+        }
+
+        if (!closed) {
+            expressions.push(value.slice(bodyStart));
+            break;
+        }
+    }
+
+    return expressions;
+}
+
 // Every expression a value carries: each `${{ … }}` in a string, and a whole
 // `if` condition, which GitHub evaluates as an expression without the wrapper.
 function expressionsIn(value: unknown, key = ''): string[] {
     if (typeof value === 'string') {
-        const wrapped = Array.from(value.matchAll(/\$\{\{([\s\S]*?)\}\}/g), (match) => match[1] ?? '');
+        const wrapped = extractWrappedExpressions(value);
         return key === 'if' ? [value, ...wrapped] : wrapped;
     }
     if (Array.isArray(value)) {
@@ -278,22 +331,79 @@ export function assertRequiredCheckNameExclusive(workflows: Readonly<Record<stri
 // inside this repository, pins what runs.
 const PINNED_ACTION_REF = /^[^\s@]+@[0-9a-f]{40}$/;
 
-// A local action must stay inside this repository once its path is normalised.
-function isRepositoryLocalRef(ref: string): boolean {
+const DEFAULT_REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+type WorkflowSecuritySurfaceOptions = {
+    repoRoot?: string;
+};
+
+function isInsideCanonicalRoot(candidate: string, canonicalRepoRoot: string): boolean {
+    return candidate === canonicalRepoRoot || candidate.startsWith(`${canonicalRepoRoot}${sep}`);
+}
+
+// A local action must stay inside this repository once its path is normalised
+// and any committed symlink segments are resolved.
+function isRepositoryLocalRef(ref: string, canonicalRepoRoot = realpathSync(DEFAULT_REPO_ROOT)): boolean {
+    if (ref.includes('\\') || ref.includes('\0') || !ref.startsWith('./')) {
+        return false;
+    }
+
     const normalised = posix.normalize(ref);
-    return ref.startsWith('./') && normalised !== '..' && !normalised.startsWith('../');
+    if (normalised === '..' || normalised.startsWith('../')) {
+        return false;
+    }
+    if (normalised === '.') {
+        return true;
+    }
+
+    let currentPath = canonicalRepoRoot;
+    for (const segment of normalised.split('/')) {
+        if (segment === '' || segment === '.') {
+            continue;
+        }
+
+        currentPath = join(currentPath, segment);
+        let stats: ReturnType<typeof lstatSync>;
+        try {
+            stats = lstatSync(currentPath);
+        } catch (error) {
+            if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
+                return true;
+            }
+            return false;
+        }
+
+        if (stats.isSymbolicLink()) {
+            let resolved: string;
+            try {
+                resolved = realpathSync(currentPath);
+            } catch {
+                return false;
+            }
+            if (!isInsideCanonicalRoot(resolved, canonicalRepoRoot)) {
+                return false;
+            }
+            currentPath = resolved;
+        }
+    }
+
+    return true;
 }
 
-function isPinnedActionRef(ref: unknown): boolean {
-    return typeof ref === 'string' && (isRepositoryLocalRef(ref) || PINNED_ACTION_REF.test(ref));
+function isPinnedActionRef(ref: unknown, canonicalRepoRoot: string): boolean {
+    return typeof ref === 'string' && (isRepositoryLocalRef(ref, canonicalRepoRoot) || PINNED_ACTION_REF.test(ref));
 }
 
-export function assertPinnedActions(workflows: Readonly<Record<string, unknown>>): void {
+export function assertPinnedActions(
+    workflows: Readonly<Record<string, unknown>>,
+    options?: WorkflowSecuritySurfaceOptions
+): void {
+    const canonicalRepoRoot = realpathSync(options?.repoRoot ?? DEFAULT_REPO_ROOT);
     for (const [file, workflow] of registeredWorkflows(workflows)) {
         for (const [jobId, job] of jobsOf(file, workflow)) {
             const refs = [job.uses, ...stepsOf(file, jobId, job).map((step) => step.uses)];
             for (const ref of refs.filter((candidate) => candidate !== undefined)) {
-                if (!isPinnedActionRef(ref)) {
+                if (!isPinnedActionRef(ref, canonicalRepoRoot)) {
                     throw new Error(
                         `${file} job ${jobId} must pin ${JSON.stringify(ref)} to a full commit SHA or a ./ path inside the repository`
                     );
@@ -305,11 +415,14 @@ export function assertPinnedActions(workflows: Readonly<Record<string, unknown>>
 
 // The credential and authority surface of every registered workflow, named
 // property by property so a deliberate edit to one changes one pin.
-export function assertWorkflowSecuritySurface(workflows: Readonly<Record<string, unknown>>): void {
+export function assertWorkflowSecuritySurface(
+    workflows: Readonly<Record<string, unknown>>,
+    options?: WorkflowSecuritySurfaceOptions
+): void {
     assertJobLevelPermissions(workflows);
     assertSecretReferences(workflows);
     assertJobEnvironments(workflows);
     assertCredentiallessCheckouts(workflows);
-    assertPinnedActions(workflows);
+    assertPinnedActions(workflows, options);
     assertRequiredCheckNameExclusive(workflows);
 }
