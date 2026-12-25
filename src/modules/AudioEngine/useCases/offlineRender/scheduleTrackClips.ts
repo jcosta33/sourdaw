@@ -226,6 +226,15 @@ function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number
     return regionEndSeconds ?? Number.POSITIVE_INFINITY;
 }
 
+/** Combine this track's latency compensation with any dynamics-compressor warmup pre-roll. */
+function resolveTrackCompensationDelay(
+    trackId: string,
+    compensationInput: LatencyCompensationInput | undefined,
+    warmupDelaySeconds = 0
+): number {
+    return getCompensationDelay(trackId, undefined, undefined, compensationInput) + warmupDelaySeconds;
+}
+
 export async function scheduleTrackClips({
     captured,
     latency,
@@ -254,7 +263,7 @@ export async function scheduleTrackClips({
     includeMixerAutomation = true,
     tally,
     tallyStartSeconds = 0,
-    warmupDelaySeconds = 0,
+    warmupDelaySeconds,
     abortSignal,
     scheduleFrame,
 }: ScheduleTrackClipsInput): Promise<void> {
@@ -296,8 +305,7 @@ export async function scheduleTrackClips({
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
-    const compensationDelay =
-        getCompensationDelay(track.id, undefined, undefined, compensationInput) + warmupDelaySeconds;
+    const compensationDelay = resolveTrackCompensationDelay(track.id, compensationInput, warmupDelaySeconds);
     const regionBoundSeconds = resolveRegionBoundSeconds(regionEndSeconds);
     // Where the region ends for this strip's delayed material.
     const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
