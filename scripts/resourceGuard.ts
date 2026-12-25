@@ -90,7 +90,19 @@ import {
     storageRecoveryPorts,
     type StorageRecoveryHost,
 } from './resourceGuardStorageProcessProof.ts';
+import { cgroupAvailableMemoryBytes, cgroupMemoryLimitBytes } from './resourceGuardCgroup.ts';
+import {
+    blockingWaitersAhead,
+    formatQueueWaitMessage,
+    liveWaiters,
+    nextWaiterSequence,
+    removeWaiter,
+    resourceQueueRoot,
+    writeWaiter,
+    type WaiterRecord,
+} from './resourceGuardWaiterQueue.ts';
 
+export { parseCgroupAvailableBytes, parseCgroupLimitBytes } from './resourceGuardCgroup.ts';
 export { readGuardFailureReceipt };
 export {
     clearGuardFailureReceipt,
@@ -132,13 +144,6 @@ type ReservationState = ProcessTreeSnapshot & {
 };
 
 type ReservationRecord = ReservationOwner & Partial<ReservationState>;
-
-type WaiterRecord = LockOwner & {
-    sequence: number;
-    enqueuedAt: number;
-    requiredRssBytes: number;
-    memoryReserveBytes: number;
-};
 
 export type ResourceLock = {
     path: string;
@@ -425,7 +430,6 @@ export function resolveDefaultMaxRssBytes(input: {
 
 const lockName = 'sourdaw-validation.lock';
 const reservationName = 'sourdaw-validation.reservations';
-const queueName = 'sourdaw-validation.queue';
 const defaultOutputLimitBytes = 16 * 1024;
 const defaultMemoryReserveBytes = 2 * 1024 ** 3;
 const minimumCommandBudgetBytes = 512 * 1024 ** 2;
@@ -468,10 +472,6 @@ function resourceLockPath(root: string): string {
 
 function resourceReservationRoot(root: string): string {
     return join(root, reservationName);
-}
-
-function resourceQueueRoot(root: string): string {
-    return join(root, queueName);
 }
 
 // Pin ps lstart to C's fixed 24-character English layout while preserving the
@@ -874,119 +874,6 @@ function liveReservations(root: string, host: ProcessTreeHost): Array<{ owner: R
     return live;
 }
 
-function writeWaiter(path: string, waiter: WaiterRecord): void {
-    const candidate = `${path}.candidate-${randomUUID()}`;
-    try {
-        writeFileSync(candidate, `${JSON.stringify(waiter, null, 2)}\n`, 'utf8');
-        renameSync(candidate, path);
-    } catch (error) {
-        rmSync(candidate, { force: true });
-        throw error;
-    }
-}
-
-function removeWaiter(path: string): void {
-    rmSync(path, { force: true });
-}
-
-function compareWaiters(a: WaiterRecord, b: WaiterRecord): number {
-    return a.sequence - b.sequence || a.enqueuedAt - b.enqueuedAt || a.token.localeCompare(b.token);
-}
-
-function waiterFitsIdleHost(waiter: WaiterRecord, hostCapacityBytes: number): boolean {
-    return waiter.memoryReserveBytes + waiter.requiredRssBytes < hostCapacityBytes;
-}
-
-type ParsedWaiter = { status: 'valid'; waiter: WaiterRecord } | { status: 'invalid'; reason: string };
-
-function parseWaiter(raw: string): ParsedWaiter {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw);
-    } catch (error) {
-        return { status: 'invalid', reason: errorMessage(error) };
-    }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        return { status: 'invalid', reason: 'waiter record must be an object' };
-    }
-    const record = parsed as Record<string, unknown>;
-    const token = record.token;
-    const pid = record.pid;
-    const waiterStartedAt = record.processStartedAt;
-    const sequence = record.sequence;
-    const enqueuedAt = record.enqueuedAt;
-    const requiredRssBytes = record.requiredRssBytes;
-    const memoryReserveBytes = record.memoryReserveBytes;
-    if (typeof token !== 'string' || token.length === 0) {
-        return { status: 'invalid', reason: 'waiter token must be a non-empty string' };
-    }
-    if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
-        return { status: 'invalid', reason: 'waiter pid must be a positive safe integer' };
-    }
-    if (typeof waiterStartedAt !== 'string' || waiterStartedAt.length === 0) {
-        return { status: 'invalid', reason: 'waiter processStartedAt must be a non-empty string' };
-    }
-    if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) {
-        return { status: 'invalid', reason: 'waiter sequence must be a positive safe integer' };
-    }
-    if (typeof enqueuedAt !== 'number' || !Number.isFinite(enqueuedAt)) {
-        return { status: 'invalid', reason: 'waiter enqueuedAt must be a finite number' };
-    }
-    if (typeof requiredRssBytes !== 'number' || !Number.isFinite(requiredRssBytes) || requiredRssBytes <= 0) {
-        return { status: 'invalid', reason: 'waiter requiredRssBytes must be a positive finite number' };
-    }
-    if (typeof memoryReserveBytes !== 'number' || !Number.isFinite(memoryReserveBytes) || memoryReserveBytes < 0) {
-        return { status: 'invalid', reason: 'waiter memoryReserveBytes must be a non-negative finite number' };
-    }
-    return {
-        status: 'valid',
-        waiter: {
-            token,
-            pid,
-            cwd: typeof record.cwd === 'string' ? record.cwd : '',
-            command: typeof record.command === 'string' ? record.command : '',
-            startedAt: typeof record.startedAt === 'string' ? record.startedAt : '',
-            processStartedAt: waiterStartedAt,
-            sequence,
-            enqueuedAt,
-            requiredRssBytes,
-            memoryReserveBytes,
-        },
-    };
-}
-
-function liveWaiters(queueRoot: string, host: ProcessTreeHost): Array<{ owner: WaiterRecord; path: string }> {
-    if (!existsSync(queueRoot)) {
-        return [];
-    }
-    const live: Array<{ owner: WaiterRecord; path: string }> = [];
-    for (const entry of readdirSync(queueRoot, { withFileTypes: true })) {
-        if (!entry.isFile() || !entry.name.endsWith('.json')) {
-            continue;
-        }
-        const path = join(queueRoot, entry.name);
-        let raw: string;
-        try {
-            raw = readFileSync(path, 'utf8');
-        } catch {
-            continue;
-        }
-        const parsed = parseWaiter(raw);
-        if (parsed.status !== 'valid') {
-            removeWaiter(path);
-            continue;
-        }
-        const waiter = parsed.waiter;
-        if (!isSameProcess(waiter.pid, waiter.processStartedAt, host)) {
-            removeWaiter(path);
-            continue;
-        }
-        live.push({ owner: waiter, path });
-    }
-    live.sort((a, b) => compareWaiters(a.owner, b.owner));
-    return live;
-}
-
 function inheritedResourceSession(root: string): ResourceSession | undefined {
     const inheritedToken = process.env[RESOURCE_SESSION_ENV];
     if (inheritedToken === undefined) {
@@ -1106,12 +993,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                 const hostTotalBytes =
                     cgroupLimitBytes === undefined ? totalmem() : Math.min(totalmem(), cgroupLimitBytes);
                 const hostCapacityBytes = input.totalMemoryBytes ?? Math.max(hostTotalBytes, availableBytes);
-                const blockingWaiters = waiters.filter(
-                    (entry) =>
-                        entry.owner.token !== token &&
-                        (selfWaiter === undefined || compareWaiters(entry.owner, selfWaiter) < 0) &&
-                        waiterFitsIdleHost(entry.owner, hostCapacityBytes)
-                );
+                const blockingWaiters = blockingWaitersAhead(waiters, token, selfWaiter, hostCapacityBytes);
                 const requiredAvailableBytes = reserveBytes + requiredRssBytes + activeHeadroomBytes;
                 if (blockingWaiters.length === 0 && availableBytes >= requiredAvailableBytes) {
                     writeReservation(reservationPath, owner);
@@ -1128,7 +1010,6 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                     };
                 }
                 if (selfWaiter === undefined) {
-                    const sequence = waiters.reduce((max, entry) => Math.max(max, entry.owner.sequence), 0) + 1;
                     const candidateWaiter: WaiterRecord = {
                         token,
                         pid: owner.pid,
@@ -1136,7 +1017,7 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                         command: owner.command,
                         startedAt: owner.startedAt,
                         processStartedAt: owner.processStartedAt,
-                        sequence,
+                        sequence: nextWaiterSequence(waiters),
                         enqueuedAt: Date.now(),
                         requiredRssBytes,
                         memoryReserveBytes: reserveBytes,
@@ -1149,11 +1030,10 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
                     writeWaiter(waiterPath, selfWaiter);
                 }
                 if (!waitReported) {
-                    const oldestBlocker = blockingWaiters[0];
                     const message =
-                        availableBytes < requiredAvailableBytes || oldestBlocker === undefined
+                        availableBytes < requiredAvailableBytes || blockingWaiters.length === 0
                             ? `waiting for validation capacity: need ${Math.ceil(requiredAvailableBytes / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available`
-                            : `waiting for validation queue: ${blockingWaiters.length} older waiter(s) ahead (oldest needs ${Math.ceil((oldestBlocker.owner.memoryReserveBytes + oldestBlocker.owner.requiredRssBytes) / 1024 ** 2)} MiB, ${Math.floor(availableBytes / 1024 ** 2)} MiB available)`;
+                            : formatQueueWaitMessage(blockingWaiters, availableBytes);
                     input.onWait?.(message);
                     waitReported = true;
                 }
@@ -1207,101 +1087,6 @@ function publishTrackedProcesses(session: ResourceSession, tree: ProcessTreeStat
     } catch {
         return false;
     }
-}
-
-export function parseCgroupLimitBytes(limit: string): number | undefined {
-    if (limit.trim() === 'max') {
-        return undefined;
-    }
-    const limitBytes = Number(limit.trim());
-    if (!Number.isFinite(limitBytes) || limitBytes <= 0 || limitBytes >= 2 ** 60) {
-        return undefined;
-    }
-    return limitBytes;
-}
-
-export function parseCgroupAvailableBytes(limit: string, usage: string): number | undefined {
-    const limitBytes = parseCgroupLimitBytes(limit);
-    const usageBytes = Number(usage.trim());
-    if (limitBytes === undefined || !Number.isFinite(usageBytes) || usageBytes < 0) {
-        return undefined;
-    }
-    return Math.max(0, limitBytes - usageBytes);
-}
-
-function cgroupMemoryCandidates(): Array<readonly [string, string]> {
-    const candidates: Array<readonly [string, string]> = [];
-    const addHierarchy = (root: string, relativePath: string, limitName: string, usageName: string) => {
-        const segments = relativePath.split('/').filter(Boolean);
-        while (true) {
-            candidates.push([join(root, ...segments, limitName), join(root, ...segments, usageName)]);
-            if (segments.length === 0) {
-                break;
-            }
-            segments.pop();
-        }
-    };
-    try {
-        for (const line of readFileSync('/proc/self/cgroup', 'utf8').trim().split('\n')) {
-            const [hierarchy, controllers, cgroupPath] = line.split(':');
-            if (cgroupPath === undefined) {
-                continue;
-            }
-            const relativePath = cgroupPath.replace(/^\/+/, '');
-            if (hierarchy === '0' && controllers === '') {
-                addHierarchy('/sys/fs/cgroup', relativePath, 'memory.max', 'memory.current');
-            } else if ((controllers ?? '').split(',').includes('memory')) {
-                addHierarchy('/sys/fs/cgroup/memory', relativePath, 'memory.limit_in_bytes', 'memory.usage_in_bytes');
-            }
-        }
-    } catch {
-        // Standard root paths remain valid outside Linux cgroup namespaces.
-    }
-    if (candidates.length === 0) {
-        candidates.push(
-            ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory.current'],
-            ['/sys/fs/cgroup/memory/memory.limit_in_bytes', '/sys/fs/cgroup/memory/memory.usage_in_bytes']
-        );
-    }
-    return candidates;
-}
-
-function cgroupMemoryLimitBytes(): number | undefined {
-    if (platform() !== 'linux') {
-        return undefined;
-    }
-    let minimumLimit: number | undefined;
-    for (const [limitPath] of cgroupMemoryCandidates()) {
-        let rawLimit: string;
-        try {
-            rawLimit = readFileSync(limitPath, 'utf8');
-        } catch {
-            continue;
-        }
-        const limit = parseCgroupLimitBytes(rawLimit);
-        if (limit !== undefined) {
-            minimumLimit = minimumLimit === undefined ? limit : Math.min(minimumLimit, limit);
-        }
-    }
-    return minimumLimit;
-}
-
-function cgroupAvailableMemoryBytes(): number | undefined {
-    let minimumAvailable: number | undefined;
-    for (const [limitPath, usagePath] of cgroupMemoryCandidates()) {
-        try {
-            const available = parseCgroupAvailableBytes(
-                readFileSync(limitPath, 'utf8'),
-                readFileSync(usagePath, 'utf8')
-            );
-            if (available !== undefined) {
-                minimumAvailable = minimumAvailable === undefined ? available : Math.min(minimumAvailable, available);
-            }
-        } catch {
-            // Try the next cgroup layout.
-        }
-    }
-    return minimumAvailable;
 }
 
 export function availableMemoryBytes(): number | undefined {
