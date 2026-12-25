@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 
+import { FERMENTER_PRESETS } from '../../../useCases/fermenterQueries/helpers';
 import { usePresetFilter } from '../../hooks/usePresetFilter';
 import { PresetBrowser as FilteredPresetBrowser } from '../PresetBrowser';
 
@@ -338,6 +339,58 @@ describe('PresetBrowser', () => {
     });
 
     describe('the offered tags', () => {
+        // Each second tag stands past the tenth place among the factory presets' tags, so only its own press
+        // keeps it offered.
+        it.each([
+            ['acid', 'diode'],
+            ['warm', 'moog'],
+        ])('keeps the focus on a tag taken off again after %s, on %s', (first, second) => {
+            render(<PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS })} />);
+            fireEvent.click(screen.getByRole('button', { name: first }));
+            const chosen = screen.getByRole('button', { name: second });
+            chosen.focus();
+            fireEvent.click(chosen);
+
+            fireEvent.click(chosen);
+
+            expect(chosen).toHaveFocus();
+            expect(chosen).toHaveAttribute('aria-pressed', 'false');
+        });
+
+        const offered = (): Array<string | null> =>
+            screen
+                .getAllByRole('button', { pressed: false })
+                .map((key) => key.textContent)
+                .filter((label) => label !== null && label === label.toLowerCase());
+
+        it('offers ten tags with the one last pressed at its own place in their order', () => {
+            render(<PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS })} />);
+            const untouched = offered();
+            expect(untouched).toHaveLength(10);
+            expect(untouched).not.toContain('diode');
+            fireEvent.click(screen.getByRole('button', { name: 'acid' }));
+            fireEvent.click(screen.getByRole('button', { name: 'diode' }));
+
+            fireEvent.click(screen.getByRole('button', { name: 'diode' }));
+
+            expect(offered()).toEqual([...untouched.slice(0, 9), 'diode']);
+        });
+
+        it.each([
+            ['another category is chosen', () => fireEvent.click(screen.getByRole('button', { name: 'Bass' }))],
+            ['another tag is pressed', () => fireEvent.click(screen.getByRole('button', { name: 'fm' }))],
+        ])('lets the tag taken off go once %s', (_when, act) => {
+            render(<PresetBrowser {...defaultProps({ presets: FERMENTER_PRESETS })} />);
+            fireEvent.click(screen.getByRole('button', { name: 'acid' }));
+            fireEvent.click(screen.getByRole('button', { name: 'diode' }));
+            fireEvent.click(screen.getByRole('button', { name: 'diode' }));
+
+            act();
+            fireEvent.click(screen.getByRole('button', { name: 'All' }));
+
+            expect(offered()).not.toContain('diode');
+        });
+
         it('keeps the chosen tag when the search leaves no preset, so that it can be taken off', () => {
             render(<PresetBrowser {...defaultProps()} />);
             fireEvent.click(screen.getByRole('button', { name: 'acid' }));
@@ -348,7 +401,7 @@ describe('PresetBrowser', () => {
             expect(screen.queryByRole('button', { name: 'warm' })).not.toBeInTheDocument();
 
             fireEvent.click(chosen);
-            expect(screen.queryByRole('button', { name: 'acid' })).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: 'acid' })).toHaveAttribute('aria-pressed', 'false');
         });
 
         it('draws no tag row when no result has a tag', () => {

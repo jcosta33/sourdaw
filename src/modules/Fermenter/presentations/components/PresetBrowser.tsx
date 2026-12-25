@@ -62,15 +62,23 @@ function categoryLabel(categoryId: string): string | undefined {
     return CATEGORIES.find((category) => category.id === categoryId)?.label;
 }
 
-/** The tags the results carry. The chosen one stays when the search leaves nothing, so it can be taken off. */
-function offeredTags(category: string, selectedTag: string | null, results: PresetResult[]): string[] {
+const MOST_TAGS = 10;
+
+/**
+ * The tags the results carry, no more than the limit. The one last pressed is always among them, at its own place
+ * in the order, so that its key is not removed while it has the focus.
+ */
+function offeredTags(category: string, pressedTag: string | null, results: PresetResult[]): string[] {
     if (category === 'user') {
         return [];
     }
-    return TAGS.filter((tag) => tag === selectedTag || results.some((preset) => preset.tags.includes(tag))).slice(
-        0,
-        10
-    );
+    const carried = TAGS.filter((tag) => tag === pressedTag || results.some((preset) => preset.tags.includes(tag)));
+    const first = carried.slice(0, MOST_TAGS);
+
+    if (pressedTag === null || first.includes(pressedTag) || !carried.includes(pressedTag)) {
+        return first;
+    }
+    return [...first.slice(0, MOST_TAGS - 1), pressedTag];
 }
 
 /** The count's room at the right of the head row is followed by the close key's, which the panel places there. */
@@ -221,10 +229,10 @@ export const PresetBrowser = ({
     filter,
     onLoadPreset,
 }: PresetBrowserProps): ReactElement => {
-    const { search, category, selectedTag, setSearch, chooseCategory, toggleTag } = filter;
+    const { search, category, selectedTag, pressedTag, setSearch, chooseCategory, toggleTag } = filter;
     const results = filterPresets(presets, userPatches, filter);
 
-    const tagChips = offeredTags(category, selectedTag, results).map((tag) => ({ id: tag, label: tag }));
+    const tagChips = offeredTags(category, pressedTag, results).map((tag) => ({ id: tag, label: tag }));
 
     return (
         <div className="@container/presets flex flex-1 flex-col">
