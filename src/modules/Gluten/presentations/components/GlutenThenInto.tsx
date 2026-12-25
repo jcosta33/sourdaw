@@ -7,6 +7,7 @@ import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
 import { glutenBlendStage, glutenStageTwoOptionGate } from '../../models/GlutenTopologyGating';
+import { keepFocusInDeviceWindow } from '../helpers/keepFocusInDeviceWindow';
 import { TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
 /**
@@ -65,25 +66,27 @@ export const GlutenThenInto = ({
                 )}
             </DeviceControlReason>
             {running === null ? null : (
-                <ValueField
-                    ariaLabel="Second stage amount"
-                    size="panel"
-                    // Without float noise, and keeping a saved fraction.
-                    value={Number((patch.blendAmount * 100).toPrecision(12))}
-                    // Nothing in the menu is the way to off, so the field never takes its own stage away.
-                    min={1}
-                    max={100}
-                    step={1}
-                    fineStep={1}
-                    unit="%"
-                    // One drag is one edit, so it writes on release.
-                    commitMode="release"
-                    onPreview={(percent) => onAmountPreview(percent / 100)}
-                    onPreviewCancel={onAmountPreviewCancel}
-                    dragBasis={savedStage}
-                    onChange={(percent) => onAmountChange(percent / 100)}
-                    onReset={() => onAmountChange(1)}
-                />
+                <div ref={keepFocusInDeviceWindow} className="contents">
+                    <ValueField
+                        ariaLabel="Second stage amount"
+                        size="panel"
+                        // Without float noise, and keeping a saved fraction.
+                        value={Number((patch.blendAmount * 100).toPrecision(12))}
+                        // Nothing in the menu is the way to off, so the field never takes its own stage away.
+                        min={1}
+                        max={100}
+                        step={1}
+                        fineStep={1}
+                        unit="%"
+                        // One drag is one edit, so it writes on release.
+                        commitMode="release"
+                        onPreview={(percent) => onAmountPreview(percent / 100)}
+                        onPreviewCancel={onAmountPreviewCancel}
+                        dragBasis={savedStage}
+                        onChange={(percent) => onAmountChange(percent / 100)}
+                        onReset={() => onAmountChange(1)}
+                    />
+                </div>
             )}
         </div>
     );
