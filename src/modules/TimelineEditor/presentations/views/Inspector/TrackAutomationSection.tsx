@@ -188,7 +188,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
         <div className="overflow-visible">
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Automation"
                 actions={
                     <Popover
@@ -215,7 +215,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                         >
                             <DawMenuSectionLabel>Track</DawMenuSectionLabel>
                             {parameterButton('gain', 'Gain')}
-                            {parameterButton('pan', 'Pan')}
+                            {track.kind === 'vca' ? null : parameterButton('pan', 'Pan')}
                             {track.devices.length > 0 ? (
                                 <>
                                     <DawMenuSeparator />

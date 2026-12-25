@@ -169,10 +169,10 @@ function SliderThumbNode({
             <span
                 aria-hidden="true"
                 className={cn(
-                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-hover/thumb:ring-2 group-hover/thumb:ring-accent-cyan/25 group-focus-visible/thumb:outline-hidden group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
+                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-hover/thumb:ring-2 group-hover/thumb:ring-accent-cyan/25 group-focus-visible/thumb:outline-1 group-focus-visible/thumb:outline-offset-1 group-focus-visible/thumb:outline-ring',
                     'shrink-0',
                     // The cap turns with the slider, and its line turns with it.
-                    vertical ? 'h-3 w-3.5 [--cap-line-turn:180deg]' : 'h-3.5 w-3',
+                    vertical ? 'daw-cap-line-lying h-3 w-3.5' : 'h-3.5 w-3',
                     // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
                     // The fill keeps the slot's own line from running on through the cap.
                     'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:bg-[CanvasText]',

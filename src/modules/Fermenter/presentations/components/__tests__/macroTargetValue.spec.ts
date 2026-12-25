@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FERMENTER_PARAMS } from '../../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../../models/FermenterParams';
 import { formatMacroAmount, formatMacroDepth, formatMacroValue, parseMacroValue } from '../macroTargetValue';
 
 const EDITABLE_PARAMS = FERMENTER_PARAMS.filter((param) => !param.step);

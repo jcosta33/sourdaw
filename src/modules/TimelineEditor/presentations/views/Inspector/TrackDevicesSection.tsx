@@ -208,7 +208,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
             />
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Devices"
                 actions={
                     <Popover open={showDeviceMenu} onOpenChange={setShowDeviceMenu}>

@@ -48,23 +48,28 @@ function furthest(levels: Float32Array, engine: readonly number[]): number {
     }, 0);
 }
 
-function expectLevels(setting: FermenterFilterSetting, frequencies: readonly number[], engine: readonly number[]) {
+/** The calculated levels of a setting where the engine settles, which only the response state may give. */
+function settledLevels(setting: FermenterFilterSetting, frequencies: readonly number[]): Float32Array {
     const response = calculated(setting, frequencies);
     if (response.kind !== 'response') {
         throw new Error(`the engine settles here, but the calculation says ${response.kind}`);
     }
-
-    expect(engine).toHaveLength(frequencies.length);
-    expect(furthest(response.levels, engine)).toBeLessThanOrEqual(1);
+    return response.levels;
 }
 
 describe('the calculated filter response against the sound engine', () => {
     it.each(fixture.responses)('$name', ({ setting, levels }) => {
-        expectLevels(setting, fixture.frequencies, levels);
+        const calculatedLevels = settledLevels(setting, fixture.frequencies);
+
+        expect(levels).toHaveLength(fixture.frequencies.length);
+        expect(furthest(calculatedLevels, levels)).toBeLessThanOrEqual(1);
     });
 
     it.each(fixture.voices)('through a voice: $name', ({ setting, frequencies, levels }) => {
-        expectLevels(setting, frequencies, levels);
+        const calculatedLevels = settledLevels(setting, frequencies);
+
+        expect(levels).toHaveLength(frequencies.length);
+        expect(furthest(calculatedLevels, levels)).toBeLessThanOrEqual(1);
     });
 });
 

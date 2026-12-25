@@ -269,6 +269,26 @@ describe('TrackContextMenu', () => {
         expect(screen.getByText('Bounce...')).toBeInTheDocument();
     });
 
+    it('omits audio-path actions and Solo Safe for VCA tracks', () => {
+        const vcaTrack = TrackDummy.create({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' });
+        vi.mocked(useTracks).mockReturnValue({ tracks: [vcaTrack], selectedTrackId: vcaTrack.id });
+        renderWithTooltip(
+            <TrackContextMenu track={vcaTrack}>
+                <div data-testid="track">VCA Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+
+        expect(screen.queryByText('Solo Safe')).not.toBeInTheDocument();
+        expect(screen.queryByText('Add Clip')).not.toBeInTheDocument();
+        expect(screen.queryByText('Arm for Recording')).not.toBeInTheDocument();
+        expect(screen.queryByText('Freeze')).not.toBeInTheDocument();
+        expect(screen.queryByText('Bounce...')).not.toBeInTheDocument();
+        expect(screen.getByText('Duplicate Track')).toBeInTheDocument();
+        expect(screen.getByText('Rename')).toBeInTheDocument();
+        expect(screen.getByText('Delete Track')).toBeInTheDocument();
+    });
+
     it('should submit the default bounce options for the current track', () => {
         renderWithTooltip(
             <TrackContextMenu track={mockTrack}>

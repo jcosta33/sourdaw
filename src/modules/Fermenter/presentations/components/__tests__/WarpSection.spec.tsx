@@ -37,12 +37,6 @@ vi.mock('#/components/daw/RotaryKnob', () => ({
 
 const knobNamed = (name: string) => screen.getByRole('button', { name });
 
-/** A knob that has no effect is dimmed and says why; it stays in place and can still be set. */
-function expectInert(name: string, reason: string): void {
-    expect(knobNamed(name)).toHaveAttribute('data-dimmed', 'true');
-    expect(knobNamed(name)).toHaveAccessibleDescription(reason);
-}
-
 function defaultProps(overrides: Record<string, unknown> = {}) {
     return {
         warpMode: 0,
@@ -88,7 +82,9 @@ describe('WarpSection', () => {
     describe('warp amount knob conditional gate', () => {
         it('dims the Amount control and says why when warpMode is Off(0)', () => {
             render(<WarpSection {...defaultProps({ warpMode: 0 })} />);
-            expectInert('Warp amount', 'No effect while Warp is off.');
+            // A knob that has no effect is dimmed and says why; it stays in place and can still be set.
+            expect(knobNamed('Warp amount')).toHaveAttribute('data-dimmed', 'true');
+            expect(knobNamed('Warp amount')).toHaveAccessibleDescription('No effect while Warp is off.');
         });
 
         it('exposes the Amount control and routes it to onParam("warpAmount") when warpMode > 0', () => {
@@ -115,8 +111,10 @@ describe('WarpSection', () => {
 
         it('dims the Rate and Depth controls and says why when audioModTarget is Off(0)', () => {
             render(<WarpSection {...defaultProps({ audioModTarget: 0 })} />);
-            expectInert('Audio-rate modulation rate', 'No effect while no target is chosen.');
-            expectInert('Audio-rate modulation depth', 'No effect while no target is chosen.');
+            for (const name of ['Audio-rate modulation rate', 'Audio-rate modulation depth']) {
+                expect(knobNamed(name)).toHaveAttribute('data-dimmed', 'true');
+                expect(knobNamed(name)).toHaveAccessibleDescription('No effect while no target is chosen.');
+            }
         });
 
         it('exposes Rate + Depth controls and routes them when audioModTarget > 0', () => {

@@ -160,9 +160,6 @@ export function resolveOfflineMixPlan(
 
     const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
         resolveOfflineMixAudibility(input);
-    // Snapshot once: every strip and every gain lane in this render must see
-    // the same group levels, however long the render takes.
-    const vcaGroups = input.vcaGroups;
     const contributingTrackIds = resolveMixContributingTrackIds({
         input,
         allRenderableTracks,
@@ -180,7 +177,7 @@ export function resolveOfflineMixPlan(
     const vcaMultiplierByTrackId = new Map(
         allRenderableTracks.map((track): [string, number] => [
             track.id,
-            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups, tracks: projectTracks }),
+            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, tracks: projectTracks }),
         ])
     );
 

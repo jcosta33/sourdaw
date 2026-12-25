@@ -2,6 +2,7 @@ import { type ComponentProps } from 'react';
 
 import { describe, expect, it } from 'vitest';
 
+import { type ClosedProps } from '../closedProps';
 import { DawBlockedState } from '../daw/DawBlockedState';
 import { DawCompactCheckbox } from '../daw/DawCompactCheckbox';
 import { DawEffectDisclosure } from '../daw/DawEffectDisclosure';
@@ -36,6 +37,11 @@ function exerciseStylingRefusals(): void {
     // A native element takes both, so the refusals below are about the component.
     void ('p-4' satisfies ComponentProps<'button'>['className']);
     void ({ color: 'red' } satisfies ComponentProps<'button'>['style']);
+
+    // The refusals below would also hold with the two keys left out of the type, which would let a spread object
+    // carry styling through. These two lines compile only while `ClosedProps` declares both.
+    void (undefined satisfies ClosedProps<ComponentProps<'button'>>['className']);
+    void (undefined satisfies ClosedProps<ComponentProps<'button'>>['style']);
 
     // @ts-expect-error -- ADSREnvelope owns its classes.
     void ('p-4' satisfies ComponentProps<typeof ADSREnvelope>['className']);

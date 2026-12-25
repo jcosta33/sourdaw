@@ -86,7 +86,6 @@ describe('isRemoveTrackSessionEntry', () => {
                     expectedClipIds: ['clip-track-1'],
                     expectedAlternativeClipIds: ['clip-track-1'],
                     expectedVcaGroupId: null,
-                    expectedVcaMembershipGroupIds: [],
                 },
             },
             inverseAction: { type: 'restoreTrack', payload: restore },

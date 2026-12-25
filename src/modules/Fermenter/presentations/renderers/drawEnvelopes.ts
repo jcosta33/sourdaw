@@ -129,8 +129,7 @@ export function envelopeHandleAt(
 function traceStage(
     context: EnvelopeContext,
     plot: EnvelopePlot,
-    from: number,
-    to: number,
+    { from, to }: { from: number; to: number },
     level: (share: number) => number
 ): void {
     for (let step = 0; step <= STEPS_PER_STAGE; step++) {
@@ -144,10 +143,10 @@ function traceEnvelope(context: EnvelopeContext, settings: EnvelopeSettings, plo
     const { sustain } = settings;
 
     context.moveTo(plot.left, plot.bottom);
-    traceStage(context, plot, plot.left, attackEnd, attackLevel);
-    traceStage(context, plot, attackEnd, decayEnd, (share) => decayLevel(share, sustain));
+    traceStage(context, plot, { from: plot.left, to: attackEnd }, attackLevel);
+    traceStage(context, plot, { from: attackEnd, to: decayEnd }, (share) => decayLevel(share, sustain));
     context.lineTo(sustainEnd, levelY(sustain, plot));
-    traceStage(context, plot, sustainEnd, releaseEnd, (share) => releaseLevel(share, sustain));
+    traceStage(context, plot, { from: sustainEnd, to: releaseEnd }, (share) => releaseLevel(share, sustain));
 }
 
 function drawGrid(context: EnvelopeContext, plot: EnvelopePlot, color: string): void {
@@ -166,8 +165,7 @@ function drawLine(
     context: EnvelopeContext,
     settings: EnvelopeSettings,
     plot: EnvelopePlot,
-    color: string,
-    lineWidth: number
+    { color, lineWidth }: { color: string; lineWidth: number }
 ): void {
     context.beginPath();
     traceEnvelope(context, settings, plot);
@@ -194,7 +192,7 @@ function drawChosen(
         context.globalAlpha = 1;
     }
 
-    drawLine(context, settings, plot, frame.accent, LINE_WIDTH);
+    drawLine(context, settings, plot, { color: frame.accent, lineWidth: LINE_WIDTH });
 
     context.fillStyle = frame.accent;
     for (const [, x, y] of handlePoints(envelopeGeometry(settings, plot), plot)) {
@@ -210,6 +208,6 @@ export function drawEnvelopes(context: EnvelopeContext, scene: EnvelopeScene, fr
     context.setTransform(frame.pixelRatio, 0, 0, frame.pixelRatio, 0, 0);
     context.clearRect(0, 0, frame.width, frame.height);
     drawGrid(context, plot, frame.grid);
-    drawLine(context, scene.other, plot, frame.reference, OTHER_LINE_WIDTH);
+    drawLine(context, scene.other, plot, { color: frame.reference, lineWidth: OTHER_LINE_WIDTH });
     drawChosen(context, scene.chosen, plot, frame);
 }

@@ -17,7 +17,7 @@ import { selectPrintedAutomationLanes } from './selectPrintedAutomationLanes';
 /** The owner read models a subgraph print reads, live or captured. */
 export type SubgraphPrintInputSource = Pick<
     OfflineRenderProjectSource,
-    'tracks' | 'midi' | 'automationLanes' | 'sidechainRoutes' | 'vcaGroups' | 'takeLanes' | 'gainEnvelopes'
+    'tracks' | 'midi' | 'automationLanes' | 'sidechainRoutes' | 'takeLanes' | 'gainEnvelopes'
 > &
     OfflineRenderSessionSource;
 
@@ -51,8 +51,6 @@ export type SubgraphPrintInput = {
     probabilitySeed: number | null;
     takeLanes: readonly NonNullable<OfflineRenderProjectSource['takeLanes']>['lanes'][number][];
     gainEnvelopes: readonly { clipId: string; envelope: ClipGainEnvelope | undefined }[];
-    /** The VCA groups a source of the render belongs to; the target's master stays live. */
-    vcaGroups: readonly OfflineRenderProjectSource['vcaGroups'][number][];
     /** Canonical VCA tracks controlling a source of the render; the target's master stays live. */
     vcaTracks: readonly Track[];
     /** Per track of `tracks`: the adjustment layers reaching it, none for the target, whose strip stays live. */
@@ -218,9 +216,6 @@ export function selectSubgraphPrintInput({
         probabilitySeed: take(midi?.probabilitySeed ?? null),
         takeLanes,
         gainEnvelopes: clips.map((clip) => ({ clipId: clip.id, envelope: take(source.gainEnvelopes[clip.id]) })),
-        vcaGroups: source.vcaGroups
-            .filter((group) => sourceTracks.some((track) => track.vcaGroupId === group.id))
-            .map(take),
         vcaTracks,
         adjustmentLayersByTrack,
         modulators: source.modulators
