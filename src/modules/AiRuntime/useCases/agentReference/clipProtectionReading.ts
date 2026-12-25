@@ -1,13 +1,33 @@
+import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
+
 import { type ProjectContext } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 import { getSelectedClipReferenceIds } from '../../transformers/promptParser/selectedClipReference';
 
 import { blankRanges } from './blankRanges';
+import { isExplicitCommandClause } from './groundingStrategies/isExplicitCommandClause';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { CONNECTIVE_WORDS, CONVENTIONAL_WORDS, protectionObjectForms } from './protectionObjectForms';
-import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import {
+    ALL_PROTECTION_VERB,
+    courtesyWords,
+    EXTENDED_PROTECTION_VERB,
+    PLAIN_PROTECTION_VERB,
+    PROTECTION_CLAUSE_OPENING,
+} from './protectionVerbs';
+import {
+    FILLER_WORDS,
+    INTENSIFIER_WORDS,
+    PROTECTION_VERB,
+    protectionSlots,
+    type Range,
+    type Slot,
+} from './readProtectionSlots';
+import { refinementProtectionForms } from './refinementProtectionForms';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveAgentReference } from './resolveAgentReference';
+
+export { courtesyWords };
 
 export type ExplicitlyProtectedClip = { id: string; name: string };
 export type ExplicitClipProtection = {
@@ -22,21 +42,43 @@ const protectionPattern = new RegExp(
     String.raw`\b${PROTECTION_VERB}\s+(${protectionReferenceCharacter}+?)\s+unchanged\b`,
     'giu'
 );
-const nextInstructionVerb = String.raw`(?:${PROTECTION_VERB}|set|change|adjust|add|create|make|mute|remove|delete|rename|insert|move|copy|duplicate|trim|split|glue|stretch|quantize|transpose|normalize|fade|route|solo|arm)`;
+const EXTENDED_STATE_CLOSER = String.raw`intact|as\s+they\s+are|${refinementProtectionForms.closingPhrase}`;
+const EXTENDED_HELD_CLOSER = refinementProtectionForms.heldStatePhrase.replaceAll(
+    /\bsafe\b/gu,
+    String.raw`(?<!\bto\s+be\s+)safe`
+);
+const EXTENDED_CLOSER_TAIL = String.raw`(?:\s+(?:please|thanks|thank\s+you|now|for\s+now|too))*(?=\s*(?:$|[;.!?,\n]|\b(?:and|but|then|so|while|whilst)\b))`;
+const extendedClosedProtectionPattern = new RegExp(
+    String.raw`${PROTECTION_CLAUSE_OPENING}(${EXTENDED_PROTECTION_VERB})\s+(${protectionReferenceCharacter}+?)(?:\s+${INTENSIFIER_WORDS})?\s+(?:(?:${EXTENDED_STATE_CLOSER})\b|(?:${EXTENDED_HELD_CLOSER})\b${EXTENDED_CLOSER_TAIL})`,
+    'giu'
+);
+const innerCausativeClausePattern = /\b(?:and|but|then)\s+(?:have|get|let)\b/iu;
+const plainTrailingFillerPattern = new RegExp(String.raw`(?:[\s,]+(?:${FILLER_WORDS})\b)*[\s,]*$`, 'iu');
+const nextInstructionVerb = String.raw`(?:${ALL_PROTECTION_VERB}|set|change|adjust|add|create|make|mute|remove|delete|rename|insert|move|copy|duplicate|trim|split|glue|stretch|quantize|transpose|normalize|fade|route|solo|arm)`;
 const nextInstruction = String.raw`(?:(?:and|then)\s+)*${nextInstructionVerb}\b`;
 const exclusionPattern = new RegExp(
     String.raw`\b(?:excluding|except)\s+(${protectionReferenceCharacter}+?)(?=${protectionClauseBoundary}|,\s*(?=${nextInstruction})|\s+(?=(?:and|then)\s+${nextInstruction})|$)`,
     'giu'
 );
-const emptyProtectionPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\s+unchanged\b`, 'iu');
+const emptyProtectionPattern = new RegExp(
+    String.raw`${PROTECTION_CLAUSE_OPENING}${ALL_PROTECTION_VERB}\s+unchanged\b`,
+    'iu'
+);
 const protectionVerbPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'iu');
 const protectionClauseStartPattern = new RegExp(String.raw`^${PROTECTION_VERB}\b`, 'iu');
 const allProtectionVerbsPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu');
 const exclusionVerbPattern = /\b(?:excluding|except)\b/giu;
 const protectionClauseBoundaryPattern = new RegExp(protectionClauseBoundary, 'giu');
-// The courtesy words a request opens with ahead of its verb, any number in any order, joined by any run of
-// whitespace and punctuation, and nothing else.
-export const courtesyWords = String.raw`(?:please|can\s+you|could\s+you|would\s+you|just|now|ok|okay|actually|also|hi|hey|hello|thanks|thank\s+you|kindly|sorry)`;
+const plainProtectionPattern = new RegExp(String.raw`${PROTECTION_CLAUSE_OPENING}${PLAIN_PROTECTION_VERB}\s+`, 'giu');
+const plainProtectionStartPattern = new RegExp(
+    String.raw`^(?:${ALL_PROTECTION_VERB}|do\s+not|don['’]?t|never)\b`,
+    'iu'
+);
+const plainWhileClausePattern = /(?:,\s*)?\b(?:while|whilst)\b/iu;
+const plainInstructionJoinerPattern = new RegExp(
+    String.raw`(?:\s*,\s*|\s+(?=(?:and|but|then)\b))(?:(?:and|but|then|${courtesyWords})\b[\s,]*)*`,
+    'giu'
+);
 const courtesySeparators = String.raw`[\s,.!…–—-]*`;
 const courtesyOpeningPattern = new RegExp(
     String.raw`^${courtesySeparators}(?:${courtesyWords}(?![\p{L}\p{N}'])${courtesySeparators})*$`,
@@ -146,6 +188,140 @@ function blankObjectNames(maskedText: string, prompt: string, context: ProjectCo
     };
 }
 
+function opensPlainNextInstruction(text: string): boolean {
+    const trimmed = text.trimStart();
+    if (trimmed.length === 0) {
+        return false;
+    }
+    return (
+        plainProtectionStartPattern.test(trimmed) ||
+        protectionSlots.statesAction(trimmed) ||
+        isExplicitCommandClause(trimmed, getExecutableAppActionGroundingCatalog())
+    );
+}
+
+function findPlainClipProtectionEnd(maskedText: string, start: number): number {
+    const boundaryMatch = new RegExp(protectionClauseBoundary, 'giu');
+    boundaryMatch.lastIndex = start;
+    const hardEnd = boundaryMatch.exec(maskedText)?.index ?? maskedText.length;
+    const slice = maskedText.slice(start, hardEnd);
+    let end = hardEnd;
+    const whileMatch = plainWhileClausePattern.exec(slice);
+    if (whileMatch?.index !== undefined) {
+        end = Math.min(end, start + whileMatch.index);
+    }
+    for (const joiner of slice.matchAll(plainInstructionJoinerPattern)) {
+        const afterJoiner = slice.slice(joiner.index + joiner[0].length);
+        if (opensPlainNextInstruction(afterJoiner)) {
+            end = Math.min(end, start + joiner.index);
+            break;
+        }
+    }
+    const trimmed = maskedText.slice(start, end).replace(plainTrailingFillerPattern, '');
+    return start + trimmed.length;
+}
+
+function memberNamesClip(memberText: string, clips: readonly ProjectClip[], context: ProjectContext): boolean {
+    return (
+        clipNounPattern.test(scanPromptQuotedText(memberText).maskedText) ||
+        resolveProtectedClipIds(memberText, clips, context).length > 0
+    );
+}
+
+function collectExtendedClosedReferences(input: {
+    maskedText: string;
+    prompt: string;
+    completeVerbStarts: Set<number>;
+    addReference: (reference: string, offset: number) => void;
+}): void {
+    const { maskedText, prompt, completeVerbStarts, addReference } = input;
+    for (const match of maskedText.matchAll(extendedClosedProtectionPattern)) {
+        if (match.index === undefined || match[2] === undefined) {
+            continue;
+        }
+        const referenceStart = match.index + match[0].indexOf(match[2]);
+        const referenceEnd = referenceStart + match[2].length;
+        const inner = maskedText.slice(referenceStart, referenceEnd);
+        if (
+            findPlainClipProtectionEnd(maskedText, referenceStart) < referenceEnd ||
+            innerCausativeClausePattern.test(inner)
+        ) {
+            continue;
+        }
+        completeVerbStarts.add(match.index);
+        addReference(prompt.slice(referenceStart, referenceEnd), referenceStart);
+    }
+}
+
+function collectPlainClipReferences(input: {
+    maskedText: string;
+    prompt: string;
+    clips: readonly ProjectClip[];
+    context: ProjectContext;
+    completeVerbStarts: Set<number>;
+    references: ProtectedReferenceParse['references'];
+}): boolean {
+    const { maskedText, prompt, clips, context, completeVerbStarts, references } = input;
+    let complete = true;
+    for (const verb of maskedText.matchAll(plainProtectionPattern)) {
+        if (verb.index === undefined || completeVerbStarts.has(verb.index)) {
+            continue;
+        }
+        const referenceStart = verb.index + verb[0].length;
+        const referenceEnd = findPlainClipProtectionEnd(maskedText, referenceStart);
+        const rawReference = prompt.slice(referenceStart, referenceEnd);
+        if (rawReference.trim().length === 0) {
+            continue;
+        }
+        completeVerbStarts.add(verb.index);
+        const parsed = splitProtectedReferenceList(rawReference, referenceStart);
+        const namesAnyClip =
+            parsed.references.some((member) => memberNamesClip(member.text, clips, context)) ||
+            (!parsed.complete && memberNamesClip(rawReference, clips, context));
+        if (!namesAnyClip) {
+            continue;
+        }
+        complete &&= parsed.complete;
+        const whole = rawReference.trim();
+        if (whole.length > 0) {
+            references.push({ whole, members: parsed.references });
+        }
+    }
+    return complete;
+}
+
+function collectSlotReferences(input: {
+    blanking: NameBlanking;
+    maskedText: string;
+    prompt: string;
+    clips: readonly ProjectClip[];
+    context: ProjectContext;
+    completeVerbStarts: Set<number>;
+    addReference: (reference: string, offset: number) => void;
+}): void {
+    const { blanking, maskedText, prompt, clips, context, completeVerbStarts, addReference } = input;
+    for (const slot of protectionSlots.read(blanking.text, blanking.names)) {
+        const range = slot.completeRange;
+        if (
+            range === null ||
+            !slot.strict ||
+            completeVerbStarts.has(range.start) ||
+            !opensProtectionClause(slot, maskedText, range)
+        ) {
+            continue;
+        }
+        const reference = readSlotReference(prompt, slot);
+        if (
+            !isAggregateControlReference(reference) &&
+            resolveProtectedClipIds(reference, clips, context).length === 0
+        ) {
+            continue;
+        }
+        completeVerbStarts.add(range.start);
+        addReference(reference, slot.start);
+    }
+}
+
 function getProtectedReferenceTexts(prompt: string, context: ProjectContext): ProtectedReferenceParse {
     const quoteScan = scanPromptQuotedText(prompt);
     const clips = projectClips(context);
@@ -174,33 +350,37 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
         } else {
             completeExclusionStarts.add(match.index);
         }
-        const referenceOffset = match[0].indexOf(match[1]);
-        const referenceStart = match.index + referenceOffset;
+        const referenceStart = match.index + match[0].indexOf(match[1]);
         addReference(prompt.slice(referenceStart, referenceStart + match[1].length), referenceStart);
     }
 
+    collectExtendedClosedReferences({
+        maskedText: quoteScan.maskedText,
+        prompt,
+        completeVerbStarts,
+        addReference,
+    });
+
     const blanking = blankObjectNames(quoteScan.maskedText, prompt, context);
     complete &&= !blanking.ambiguous;
-    for (const slot of protectionSlots.read(blanking.text, blanking.names)) {
-        const range = slot.completeRange;
-        if (
-            range === null ||
-            !slot.strict ||
-            completeVerbStarts.has(range.start) ||
-            !opensProtectionClause(slot, quoteScan.maskedText, range)
-        ) {
-            continue;
-        }
-        const reference = readSlotReference(prompt, slot);
-        if (
-            !isAggregateControlReference(reference) &&
-            resolveProtectedClipIds(reference, clips, context).length === 0
-        ) {
-            continue;
-        }
-        completeVerbStarts.add(range.start);
-        addReference(reference, slot.start);
-    }
+    collectSlotReferences({
+        blanking,
+        maskedText: quoteScan.maskedText,
+        prompt,
+        clips,
+        context,
+        completeVerbStarts,
+        addReference,
+    });
+
+    complete &&= collectPlainClipReferences({
+        maskedText: quoteScan.maskedText,
+        prompt,
+        clips,
+        context,
+        completeVerbStarts,
+        references,
+    });
 
     complete &&= !hasDanglingProtectionClause(quoteScan.maskedText, completeVerbStarts);
     complete &&= [...quoteScan.maskedText.matchAll(exclusionVerbPattern)].every((match) =>

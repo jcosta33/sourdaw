@@ -1,5 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 
+import { ALL_PROTECTION_VERB } from './protectionVerbs';
+
 type ContextDevice = ProjectContext['tracks'][number]['devices'][number];
 type ContextParameter = NonNullable<ContextDevice['parameters']>[number];
 
@@ -76,25 +78,16 @@ function getReferencedDevice(prompt: string, track: ProjectContext['tracks'][num
     return matches.length === 1 ? matches[0] : null;
 }
 
-export function getDeviceParameterPromptScope(
-    prompt: string,
-    context: ProjectContext
+const PROTECTION_VERB_PATTERN = new RegExp(String.raw`\b${ALL_PROTECTION_VERB}\b`, 'giu');
+const UNCHANGED_PATTERN = /\bunchanged\b/iu;
+
+function readScopeForProtectionMatch(
+    requestedText: string,
+    protectedText: string,
+    track: ProjectContext['tracks'][number],
+    device: ContextDevice
 ): DeviceParameterPromptScope | null {
-    const unchangedMatch = /\b(?:leave|leaving|keep|keeping|preserve|preserving)\s+(.+?)\s+unchanged\b/iu.exec(prompt);
-    if (!unchangedMatch?.[1]) {
-        return null;
-    }
-    const requestedText = normalizeText(prompt.slice(0, unchangedMatch.index));
-    if (!/^(?:please\s+)?(?:set|adjust|change)\b/u.test(requestedText)) {
-        return null;
-    }
-    const protectedText = normalizeText(unchangedMatch[1]);
-    const track = getReferencedTrack(prompt, context);
-    if (!track || track.frozen === true) {
-        return null;
-    }
-    const device = getReferencedDevice(prompt, track);
-    if (!device?.parameters || device.parameters.length === 0) {
+    if (!/^(?:please\s+)?(?:set|adjust|change)\b/u.test(requestedText) || !device.parameters?.length) {
         return null;
     }
 
@@ -122,4 +115,43 @@ export function getDeviceParameterPromptScope(
         return null;
     }
     return { assignments, device, protectedParameters, track };
+}
+
+export function getDeviceParameterPromptScope(
+    prompt: string,
+    context: ProjectContext
+): DeviceParameterPromptScope | null {
+    const track = getReferencedTrack(prompt, context);
+    if (!track || track.frozen === true) {
+        return null;
+    }
+    const device = getReferencedDevice(prompt, track);
+    if (!device?.parameters || device.parameters.length === 0) {
+        return null;
+    }
+
+    for (const verbMatch of prompt.matchAll(PROTECTION_VERB_PATTERN)) {
+        const rest = prompt.slice(verbMatch.index + verbMatch[0].length);
+        if (!/^\s+/u.test(rest)) {
+            continue;
+        }
+        const unchangedMatch = UNCHANGED_PATTERN.exec(rest);
+        if (!unchangedMatch) {
+            break;
+        }
+        const rawProtectedText = rest.slice(0, unchangedMatch.index);
+        if (!/\s+$/u.test(rawProtectedText) || rawProtectedText.trim().length === 0) {
+            continue;
+        }
+        const scope = readScopeForProtectionMatch(
+            normalizeText(prompt.slice(0, verbMatch.index)),
+            normalizeText(rawProtectedText),
+            track,
+            device
+        );
+        if (scope !== null) {
+            return scope;
+        }
+    }
+    return null;
 }

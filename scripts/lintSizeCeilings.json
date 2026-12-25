@@ -70,7 +70,7 @@
     "src/modules/AiRuntime/transformers/llmActionBridge.ts": 600,
     "src/modules/AiRuntime/transformers/promptParser/parsing.ts": 600,
     "src/modules/AiRuntime/useCases/agentReference/bridgeBackingVocalPlatePlan.ts": 600,
-    "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": 8667,
+    "src/modules/AiRuntime/useCases/agentReference/bridgeGroundedLlmToolCalls.ts": 8508,
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": 600,
     "src/modules/AiRuntime/useCases/agentReference/createStemImportConfirmationResourceLease.ts": 600,
     "src/modules/AiRuntime/useCases/agentReference/getApplicationProtectedObjects.ts": 600,

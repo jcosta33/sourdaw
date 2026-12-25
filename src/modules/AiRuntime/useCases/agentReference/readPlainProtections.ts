@@ -2,19 +2,26 @@ import { getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCas
 
 import { type ProjectContext } from '../../models/ProjectContext';
 
-import { courtesyWords } from './clipProtectionReading';
 import { isExplicitCommandClause } from './groundingStrategies/isExplicitCommandClause';
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
-import { INTENSIFIER_WORDS, PROTECTION_VERB, protectionSlots, type Range } from './readProtectionSlots';
+import {
+    ALL_PROTECTION_VERB,
+    CLOSED_EXTENDED_PROTECTION_VERB,
+    courtesyWords,
+    PLAIN_PROTECTION_VERB,
+    PROTECTION_CLAUSE_OPENING,
+} from './protectionVerbs';
+import { INTENSIFIER_WORDS, protectionSlots, type Range } from './readProtectionSlots';
 import { type NamedRange } from './readSlotReferences';
 import { refinementProtectionForms } from './refinementProtectionForms';
 
-/** A protection verb where it opens a clause, with only courtesy words between. */
-const CLAUSE_OPENING = String.raw`(?<=(?:^|[.!?;:,\n([{—&]|(?<=\s)[-–]|(?<![\p{L}\p{N}'’-])(?:and|but|then|so|plus|while|whilst))\s*(?:${courtesyWords}(?![\p{L}\p{N}'])\s*)*)`;
 /** `protect` or `preserve` opening a clause, needing no closing word. */
-const PLAIN_PROTECTION = new RegExp(String.raw`${CLAUSE_OPENING}(?:protect|protecting|preserve|preserving)\s+`, 'giu');
+const PLAIN_PROTECTION = new RegExp(String.raw`${PROTECTION_CLAUSE_OPENING}${PLAIN_PROTECTION_VERB}\s+`, 'giu');
 /** `maintain` or `hold` opening a clause, requiring a closing word after its track names. */
-const CLOSED_PROTECTION = new RegExp(String.raw`${CLAUSE_OPENING}(?:maintain|maintaining|hold|holding)\s+`, 'giu');
+const CLOSED_PROTECTION = new RegExp(
+    String.raw`${PROTECTION_CLAUSE_OPENING}${CLOSED_EXTENDED_PROTECTION_VERB}\s+`,
+    'giu'
+);
 /** The closing words `maintain` or `hold` accept; excludes `be`, `alone`, and `should not change`. */
 const CLOSED_PROTECTION_CLOSER = new RegExp(
     String.raw`^\s+(?:${INTENSIFIER_WORDS}\s+)?(?:intact|as\s+they\s+are|${refinementProtectionForms.closingPhrase}|${refinementProtectionForms.heldStatePhrase})\b`,
@@ -30,10 +37,7 @@ const INSTRUCTION_JOINER = new RegExp(
     'iu'
 );
 /** Another protection is an instruction of its own. */
-const PROTECTION_START = new RegExp(
-    String.raw`^(?:${PROTECTION_VERB}|protect|protecting|maintain|maintaining|hold|holding|do\s+not|don['’]?t|never)\b`,
-    'iu'
-);
+const PROTECTION_START = new RegExp(String.raw`^(?:${ALL_PROTECTION_VERB}|do\s+not|don['’]?t|never)\b`, 'iu');
 
 type ProtectionPattern = { pattern: RegExp; requiresCloser: boolean };
 const PROTECTION_PATTERNS: readonly ProtectionPattern[] = [
