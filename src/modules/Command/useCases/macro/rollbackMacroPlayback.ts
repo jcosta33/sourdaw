@@ -114,13 +114,17 @@ export async function rollbackMacroAppliedSteps(snapshot: MacroUndoSnapshot): Pr
                 if (live) {
                     const nextPast = live.past.filter((entry) => !revertedIds.has(entry.id));
                     if (rollbackFailure === null) {
-                        const matchesPriorPast = isSamePastIds(nextPast, snapshot.priorPast);
+                        const canRestorePriorSnapshot =
+                            isSamePastIds(nextPast, snapshot.priorPast) && live.future.length === 0;
                         undoStore.set({
                             past: nextPast,
-                            future:
-                                matchesPriorPast && live.future.length === 0 ? [...snapshot.priorFuture] : live.future,
+                            future: canRestorePriorSnapshot ? [...snapshot.priorFuture] : live.future,
                         });
-                        if (snapshot.priorUndoTree?.enabled && undoTreeStore.value?.enabled && matchesPriorPast) {
+                        if (
+                            snapshot.priorUndoTree?.enabled &&
+                            undoTreeStore.value?.enabled &&
+                            canRestorePriorSnapshot
+                        ) {
                             undoTreeStore.set(snapshot.priorUndoTree);
                         } else {
                             undoTreeMoveTo(nextPast.at(-1)?.id ?? null);

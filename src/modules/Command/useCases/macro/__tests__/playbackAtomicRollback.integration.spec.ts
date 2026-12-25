@@ -322,6 +322,8 @@ describe('playMacro atomic rollback integration', () => {
             undoable: false,
             describe: () => ({ label: 'Toggle loop' }),
             execute: () => {
+                expect(currentTrack().clips[0]?.loopLength).toBe(2);
+                expect(undoStore.value?.past).toHaveLength(1);
                 throw new AppActionConflictError('toggleLoop', 'Loop state is locked');
             },
         };
