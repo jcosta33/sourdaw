@@ -226,7 +226,7 @@ function SectionContent({
 
     if (section === 'env') {
         return (
-            <div key={`${deviceId}:${patchOwner}`} className="flex min-w-0 flex-1 flex-col gap-3.5">
+            <div key={remountKey} className="flex min-w-0 flex-1 flex-col gap-3.5">
                 <EnvelopeSection
                     rotaryKnob={MacroReachKnob}
                     ampA={patch.ampAttack}
