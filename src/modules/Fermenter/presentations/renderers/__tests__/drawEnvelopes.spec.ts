@@ -113,14 +113,20 @@ describe('drawEnvelopes', () => {
         expect(other!.points.at(-1)![0]).toBeCloseTo(envelopeGeometry(FILTER, PLOT).releaseEnd, 6);
     });
 
-    it('runs the true one-pole shape inside a stage, not a straight line', () => {
+    it('runs the true one-pole shape inside each timed stage, not a straight line', () => {
         const { context, lines } = recorder();
         drawEnvelopes(context, { chosen: AMP, other: FILTER }, FRAME);
-        const { attackEnd } = envelopeGeometry(AMP, PLOT);
-        const halfway = lines[2]!.points.find(([x]) => Math.abs(x - (12 + attackEnd) / 2) < 1e-6);
+        const { attackEnd, decayEnd, sustainEnd, releaseEnd } = envelopeGeometry(AMP, PLOT);
+        const levelHalfway = (from: number, to: number) => {
+            const point = lines[2]!.points.find(([x]) => Math.abs(x - (from + to) / 2) < 1e-6);
+            return (180 - point![1]) / 152;
+        };
 
-        // Halfway through its drawn length an attack has all but a 31.6th of its way behind it.
-        expect(halfway![1]).toBeCloseTo(180 - (1 - 0.001 ** 0.5) * 152, 6);
+        // Halfway through its drawn length a stage has all but a 31.6th of its way behind it.
+        const left = 0.001 ** 0.5;
+        expect(levelHalfway(12, attackEnd)).toBeCloseTo(1 - left, 6);
+        expect(levelHalfway(attackEnd, decayEnd)).toBeCloseTo(0.7 + 0.3 * left, 6);
+        expect(levelHalfway(sustainEnd, releaseEnd)).toBeCloseTo(0.7 * left, 6);
     });
 
     it('leaves the fill out where asked', () => {
