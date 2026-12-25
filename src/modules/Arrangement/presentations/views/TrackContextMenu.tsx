@@ -486,26 +486,28 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
             </div>
         );
     } else {
+        const items = actions.map((item, index) =>
+            item.label === '---' ? (
+                <DawMenuSeparator key={index} />
+            ) : (
+                <DawMenuButton
+                    key={index}
+                    {...getSwitchProps(item as MenuItem)}
+                    tone={'destructive' in item && item.destructive ? 'danger' : 'default'}
+                    onClick={(item as MenuItem).action}
+                    data-testid={(item as MenuItem).testId}
+                >
+                    {item.label}
+                </DawMenuButton>
+            )
+        );
+
         menuInnerContent = (
             <>
                 <DawMenuMutedRow className="truncate px-2">
                     {track.name} · {TRACK_KIND_NAME[track.kind]}
                 </DawMenuMutedRow>
-                {actions.map((item, index) =>
-                    item.label === '---' ? (
-                        <DawMenuSeparator key={index} />
-                    ) : (
-                        <DawMenuButton
-                            key={index}
-                            {...getSwitchProps(item as MenuItem)}
-                            tone={'destructive' in item && item.destructive ? 'danger' : 'default'}
-                            onClick={(item as MenuItem).action}
-                            data-testid={(item as MenuItem).testId}
-                        >
-                            {item.label}
-                        </DawMenuButton>
-                    )
-                )}
+                {items}
             </>
         );
     }
