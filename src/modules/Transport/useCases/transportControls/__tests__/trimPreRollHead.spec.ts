@@ -37,7 +37,7 @@ function createBuffer(channels: number[][], sampleRate: number): AudioBuffer {
 function createAudioContextMock() {
     const createBufferSpy = vi.fn((numberOfChannels: number, length: number, sampleRate: number) =>
         createBuffer(
-            Array.from({ length: numberOfChannels }, () => new Array<number>(length).fill(0)),
+            Array.from({ length: numberOfChannels }, () => Array.from({ length }, () => 0)),
             sampleRate
         )
     );
