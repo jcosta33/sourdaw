@@ -105,6 +105,11 @@ describe('DawMenuParts menu shape', () => {
         expect(screen.getByTestId('i').parentElement).toHaveClass('absolute', 'left-[7px]', 'size-3');
     });
 
+    it('sets a disabled row label line box to 16px so the 26px row holds without a fraction', () => {
+        render(<DawMenuDisabledRow>No</DawMenuDisabledRow>);
+        expect(screen.getByText('No')).toHaveClass('text-caption', 'leading-[16px]');
+    });
+
     it('renders a labelled control row whose label starts at the entry label start', () => {
         render(
             <DawMenuControlRow label="Mix">

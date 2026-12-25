@@ -59,7 +59,7 @@ export const DawMenuDisabledRow = ({ icon, children, ...props }: DawMenuDisabled
         className="relative min-h-[26px] cursor-not-allowed py-[5px] pl-[26px] pr-2 text-label-unavailable"
     >
         {icon ? <span className={MENU_MARGIN_SLOT_CLASS_NAME}>{icon}</span> : null}
-        <span className="text-caption">{children}</span>
+        <span className="text-caption leading-[16px]">{children}</span>
     </Row>
 );
 
