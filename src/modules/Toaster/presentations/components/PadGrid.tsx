@@ -1,10 +1,10 @@
 import { type ReactElement, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { cn } from '#/utils/Styles/cn';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import { TOASTER_PAD_COUNT, type PadState } from '../../models/ToasterKit';
 

@@ -2,11 +2,11 @@ import { type ReactElement, type ReactNode } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 import { cn } from '#/utils/Styles/cn';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import { type PadState } from '../../../models/ToasterKit';
 import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';

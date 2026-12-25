@@ -2,8 +2,8 @@ import { type ReactElement, useRef, useState } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Row } from '#/components/layout';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import {
     type DrumEngineType,
