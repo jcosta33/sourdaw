@@ -1931,6 +1931,7 @@ function resolveActionPromptScope({
     }
     if (
         !admitsResolvedActionScope({
+            actionName,
             appliesOneScopeToExpansion: appliesOneExplicitScopeToCompilerExpansion,
             assertedArguments,
             calls: sameActionAssertedArguments,
