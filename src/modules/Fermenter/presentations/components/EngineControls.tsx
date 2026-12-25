@@ -3,8 +3,6 @@
  */
 import { type ReactElement } from 'react';
 
-import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
-
 import { type FermenterPatch } from '../../models/FermenterPatch';
 
 import { AdditiveSection } from './AdditiveSection';
@@ -14,23 +12,15 @@ import { GranularSection } from './GranularSection';
 import { KarplusSection } from './KarplusSection';
 
 type EngineControlsProps = {
-    /** Draws FM's knobs, which alone of these offer MIDI learn. */
-    rotaryKnob?: RotaryKnobComponent;
     className: string;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
 };
 
-export const EngineControls = ({
-    rotaryKnob,
-    className,
-    patch,
-    onParam,
-}: EngineControlsProps): ReactElement | null => {
+export const EngineControls = ({ className, patch, onParam }: EngineControlsProps): ReactElement | null => {
     if (patch.oscEngine === 2) {
         return (
             <FmModulation
-                rotaryKnob={rotaryKnob}
                 className={className}
                 algorithm={patch.fmAlgorithm}
                 feedback={patch.fmFeedback}

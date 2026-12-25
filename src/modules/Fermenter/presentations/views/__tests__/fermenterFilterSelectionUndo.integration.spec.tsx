@@ -540,13 +540,15 @@ describe('Fermenter Filter selection through Command', () => {
             expect(audio.updateDeviceParam).not.toHaveBeenCalled();
         }
     );
-    it('keeps Type and Model as two independent entries and retains the hidden Type', async () => {
+    it('keeps Type and Model as two independent entries and retains the unused Type', async () => {
         renderPanel();
         fireEvent.click(screen.getByRole('button', { name: 'High Pass' }));
         await expectType(1, 1);
         await chooseModel(1, 2);
         expect(rawValues().filterMode).toBe(1);
-        expect(screen.queryByRole('button', { name: 'High Pass' })).not.toBeInTheDocument();
+        const highPass = screen.getByRole('button', { name: 'High Pass' });
+        expect(highPass).toHaveAttribute('aria-pressed', 'true');
+        expect(highPass).toHaveAccessibleDescription('Only SVF and SEM have filter types.');
         await act(() => undo());
         await expectModel(0, 1);
         await expectType(1, 1);

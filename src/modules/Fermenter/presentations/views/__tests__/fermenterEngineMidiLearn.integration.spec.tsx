@@ -1,5 +1,5 @@
 /**
- * Which of the engines' knobs offer MIDI learn when the row draws them with the panel's knob.
+ * The engines' knobs offer MIDI learn when the row draws them with the panel's knob.
  */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,30 +31,21 @@ describe("MIDI learn on the engines' knobs", () => {
     });
 
     it.each([
-        ['FM feedback', 'fmFeedback'],
-        ['FM depth', 'fmModAmount'],
-        ['Operator 1 ratio', 'fmRatio1'],
-        ['Operator 4 level', 'fmLevel4'],
-    ])('arms MIDI learn on %s for %s', (name, paramId) => {
-        renderRow(2);
+        [2, 'FM feedback', 'fmFeedback'],
+        [2, 'FM depth', 'fmModAmount'],
+        [2, 'Operator 1 ratio', 'fmRatio1'],
+        [2, 'Operator 4 level', 'fmLevel4'],
+        [3, 'String damping', 'ksDamping'],
+        [4, 'Granular density', 'grainDensity'],
+        [5, 'Additive tilt', 'additiveTilt'],
+        [6, 'Sampler start', 'samplerStart'],
+    ])('on engine %s arms MIDI learn on %s for %s, then disarms', (oscEngine, name, paramId) => {
+        renderRow(oscEngine);
 
         fireEvent.contextMenu(knob(name));
 
         expect(midiLearnStore.value?.learningTarget).toEqual({ targetType: 'fermenterGlobalParam', paramId });
         fireEvent.contextMenu(knob(name));
         expect(midiLearnStore.value?.isLearning).toBe(false);
-    });
-
-    it.each([
-        [3, 'String damping'],
-        [4, 'Granular density'],
-        [5, 'Additive tilt'],
-        [6, 'Sampler start'],
-    ])('offers none on engine %s: %s', (oscEngine, name) => {
-        renderRow(oscEngine);
-
-        fireEvent.contextMenu(knob(name));
-
-        expect(midiLearnStore.value?.isLearning ?? false).toBe(false);
     });
 });
