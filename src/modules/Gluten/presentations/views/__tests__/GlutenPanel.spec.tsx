@@ -70,7 +70,7 @@ describe('GlutenPanel', () => {
         vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
         // Where the section sits depends on what it is showing.
         vi.spyOn(task, 'getBoundingClientRect').mockImplementation(
-            () => new DOMRect(0, task.textContent?.includes('Stereo routing') ? 350 : 100, 300, 400)
+            () => new DOMRect(0, task.textContent?.includes('Dual mono') ? 350 : 100, 300, 400)
         );
 
         fireEvent.click(screen.getByRole('tab', { name: 'Routing' }));
