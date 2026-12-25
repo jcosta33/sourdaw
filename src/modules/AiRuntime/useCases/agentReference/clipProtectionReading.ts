@@ -471,30 +471,35 @@ function matchesTrackNameOrId(candidate: string, context: ProjectContext): boole
     );
 }
 
+const LEADING_CONTROL_PREPOSITION = /^(?:of|on)\s+/iu;
+const LEADING_ARTICLE_TOKEN = /^(?:the|my|our|your)$/iu;
+
 function isTrackControlReference(reference: string, maskedReference: string, context: ProjectContext): boolean {
-    const raw = protectionObjectForms.readTokens(reference, maskedReference, { start: 0, end: reference.length });
-    const tokens = raw
-        .filter((token, index) => !(!token.quoted && token.lower === 's' && index > 0))
-        .filter((token) => token.quoted || !CONNECTIVE_WORDS.has(token.lower));
+    const sanitized = reference.replaceAll(/['’]s\b/giu, (match, offset: number) =>
+        maskedReference[offset] === reference[offset] ? '  ' : match
+    );
+    const tokens = protectionObjectForms.readTokens(sanitized, maskedReference, { start: 0, end: sanitized.length });
     if (tokens.length < 2) {
         return false;
     }
-    const first = tokens[0];
     const last = tokens.at(-1);
-    if (first !== undefined && protectionObjectForms.isControl(first.lower)) {
+    if (last !== undefined && protectionObjectForms.isControl(last.lower)) {
         const owner = tokens
-            .slice(1)
+            .slice(0, -1)
             .map((token) => token.text)
             .join(' ');
         if (matchesTrackNameOrId(owner, context)) {
             return true;
         }
     }
-    if (last !== undefined && protectionObjectForms.isControl(last.lower)) {
+    const firstIndex = tokens.findIndex((token) => token.quoted || !LEADING_ARTICLE_TOKEN.test(token.lower));
+    const first = firstIndex >= 0 ? tokens[firstIndex] : undefined;
+    if (first !== undefined && protectionObjectForms.isControl(first.lower)) {
         const owner = tokens
-            .slice(0, -1)
+            .slice(firstIndex + 1)
             .map((token) => token.text)
-            .join(' ');
+            .join(' ')
+            .replace(LEADING_CONTROL_PREPOSITION, '');
         return matchesTrackNameOrId(owner, context);
     }
     return false;

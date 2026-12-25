@@ -490,21 +490,24 @@ describe('clipProtectionReading shared protection verbs', () => {
         });
     });
 
-    it('treats tracks named with leading The or control words as track-only and keeps quoted possessives literal', () => {
+    it('treats tracks named with leading The, control words, or standalone S as track-only and keeps quoted possessives literal', () => {
         const specialContext: ProjectContext = {
             ...context,
             tracks: [
                 ...context.tracks,
-                createTrack('track-the-drums', 'The Drums'),
+                createTrack('track-the-strings', 'The Strings'),
                 createTrack('track-solo', 'Solo'),
                 createTrack('track-bob', 'Bob'),
+                createTrack('track-model-s', 'Model S'),
             ],
         };
 
         for (const prompt of [
-            'hold The Drums unchanged and lower Guitar 2 dB',
-            'hold The Drums fader unchanged and lower Guitar 2 dB',
+            'hold The Strings unchanged and lower Guitar 2 dB',
+            'hold The Strings fader unchanged and lower Guitar 2 dB',
+            'hold the fader of The Strings unchanged and lower Guitar 2 dB',
             'hold the Solo fader unchanged and lower Guitar 2 dB',
+            'hold Model S fader unchanged and lower Guitar 2 dB',
         ]) {
             expect(clipProtectionReading.read(prompt, specialContext)).toEqual({
                 clips: [],
@@ -512,6 +515,14 @@ describe('clipProtectionReading shared protection verbs', () => {
                 unresolvedMembers: [],
             });
         }
+
+        const modelOnlyContext: ProjectContext = {
+            ...context,
+            tracks: [...context.tracks, createTrack('track-model', 'Model')],
+        };
+        expect(
+            clipProtectionReading.read('hold Model S fader unchanged and lower Guitar 2 dB', modelOnlyContext).complete
+        ).toBe(false);
 
         expect(
             clipProtectionReading.read('hold the "Bob\'s" fader unchanged and lower Guitar 2 dB', specialContext)
