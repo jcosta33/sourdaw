@@ -463,6 +463,7 @@ describe('FloatingDevicePanel device window row', () => {
         mockWorkspaceSize();
         const dialog = openEditor();
         const move = screen.getByRole('button', { name: 'Move Gluten panel' });
+        expect(move).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
         const capture = vi.fn();
         move.setPointerCapture = capture;
         move.hasPointerCapture = () => false;
