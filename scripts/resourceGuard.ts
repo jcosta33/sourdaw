@@ -897,15 +897,17 @@ function waiterFitsIdleHost(waiter: WaiterRecord, hostCapacityBytes: number): bo
     return waiter.memoryReserveBytes + waiter.requiredRssBytes < hostCapacityBytes;
 }
 
-function parseWaiter(raw: string): WaiterRecord | undefined {
+type ParsedWaiter = { status: 'valid'; waiter: WaiterRecord } | { status: 'invalid'; reason: string };
+
+function parseWaiter(raw: string): ParsedWaiter {
     let parsed: unknown;
     try {
         parsed = JSON.parse(raw);
-    } catch {
-        return undefined;
+    } catch (error) {
+        return { status: 'invalid', reason: errorMessage(error) };
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter record must be an object' };
     }
     const record = parsed as Record<string, unknown>;
     const token = record.token;
@@ -916,37 +918,40 @@ function parseWaiter(raw: string): WaiterRecord | undefined {
     const requiredRssBytes = record.requiredRssBytes;
     const memoryReserveBytes = record.memoryReserveBytes;
     if (typeof token !== 'string' || token.length === 0) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter token must be a non-empty string' };
     }
     if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter pid must be a positive safe integer' };
     }
     if (typeof waiterStartedAt !== 'string' || waiterStartedAt.length === 0) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter processStartedAt must be a non-empty string' };
     }
     if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter sequence must be a positive safe integer' };
     }
     if (typeof enqueuedAt !== 'number' || !Number.isFinite(enqueuedAt)) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter enqueuedAt must be a finite number' };
     }
     if (typeof requiredRssBytes !== 'number' || !Number.isFinite(requiredRssBytes) || requiredRssBytes <= 0) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter requiredRssBytes must be a positive finite number' };
     }
     if (typeof memoryReserveBytes !== 'number' || !Number.isFinite(memoryReserveBytes) || memoryReserveBytes < 0) {
-        return undefined;
+        return { status: 'invalid', reason: 'waiter memoryReserveBytes must be a non-negative finite number' };
     }
     return {
-        token,
-        pid,
-        cwd: typeof record.cwd === 'string' ? record.cwd : '',
-        command: typeof record.command === 'string' ? record.command : '',
-        startedAt: typeof record.startedAt === 'string' ? record.startedAt : '',
-        processStartedAt: waiterStartedAt,
-        sequence,
-        enqueuedAt,
-        requiredRssBytes,
-        memoryReserveBytes,
+        status: 'valid',
+        waiter: {
+            token,
+            pid,
+            cwd: typeof record.cwd === 'string' ? record.cwd : '',
+            command: typeof record.command === 'string' ? record.command : '',
+            startedAt: typeof record.startedAt === 'string' ? record.startedAt : '',
+            processStartedAt: waiterStartedAt,
+            sequence,
+            enqueuedAt,
+            requiredRssBytes,
+            memoryReserveBytes,
+        },
     };
 }
 
@@ -966,11 +971,12 @@ function liveWaiters(queueRoot: string, host: ProcessTreeHost): Array<{ owner: W
         } catch {
             continue;
         }
-        const waiter = parseWaiter(raw);
-        if (waiter === undefined) {
+        const parsed = parseWaiter(raw);
+        if (parsed.status !== 'valid') {
             removeWaiter(path);
             continue;
         }
+        const waiter = parsed.waiter;
         if (!isSameProcess(waiter.pid, waiter.processStartedAt, host)) {
             removeWaiter(path);
             continue;
@@ -1266,13 +1272,15 @@ function cgroupMemoryLimitBytes(): number | undefined {
     }
     let minimumLimit: number | undefined;
     for (const [limitPath] of cgroupMemoryCandidates()) {
+        let rawLimit: string;
         try {
-            const limit = parseCgroupLimitBytes(readFileSync(limitPath, 'utf8'));
-            if (limit !== undefined) {
-                minimumLimit = minimumLimit === undefined ? limit : Math.min(minimumLimit, limit);
-            }
+            rawLimit = readFileSync(limitPath, 'utf8');
         } catch {
-            // Try the next cgroup layout.
+            continue;
+        }
+        const limit = parseCgroupLimitBytes(rawLimit);
+        if (limit !== undefined) {
+            minimumLimit = minimumLimit === undefined ? limit : Math.min(minimumLimit, limit);
         }
     }
     return minimumLimit;
