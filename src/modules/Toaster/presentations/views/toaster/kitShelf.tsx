@@ -60,7 +60,7 @@ function KitTray({
             aria-labelledby={headingId}
             className="flex min-w-0 gap-3 rounded-sm bg-(--color-recess-floor) px-[5px] pt-[9px] pb-[5px] shadow-(--shadow-screen) @min-[434px]:flex-col @min-[434px]:gap-[18px]"
         >
-            <div className="toaster-kit-tint shrink-0 pl-[7px]text-(--kit-tint)" style={padColorStyle(group.color)}>
+            <div className="toaster-kit-tint shrink-0 pl-[7px] text-(--kit-tint)" style={padColorStyle(group.color)}>
                 <h3
                     id={headingId}
                     className={cn('mb-3 text-xs leading-4 font-normal', isEmpty && 'text-text-tertiary')}
