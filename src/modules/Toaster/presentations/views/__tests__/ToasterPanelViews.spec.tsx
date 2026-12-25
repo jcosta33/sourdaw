@@ -220,6 +220,36 @@ describe('Toaster views', () => {
         expect(screen.getByRole('alert')).toHaveTextContent('Could not select the pattern.');
     });
 
+    it('neither writes nor complains when the chosen pattern is chosen again', async () => {
+        // As the real write does: it refuses a pattern that is already chosen.
+        mocks.selectMorphSourcePattern.mockResolvedValue(false);
+        renderPanel();
+        addPatternB();
+
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Pattern A1, choose pattern' }), { key: 'Enter' });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pattern A1' }));
+        });
+
+        expect(mocks.selectMorphSourcePattern).not.toHaveBeenCalled();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('leaves a message on the line when the chosen pattern is chosen again', async () => {
+        mocks.selectMorphSourcePattern.mockResolvedValue(false);
+        renderPanel();
+        addPatternB();
+        await act(async () => press('Next pattern'));
+
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Pattern A1, choose pattern' }), { key: 'Enter' });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitemradio', { name: 'Pattern A1' }));
+        });
+
+        expect(mocks.selectMorphSourcePattern.mock.calls).toEqual([[DEVICE_ID, 'B1']]);
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not select the pattern.');
+    });
+
     it('keeps a row for each of the sixteen pads and marks the selected one', () => {
         renderPanel();
 

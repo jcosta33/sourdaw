@@ -80,9 +80,9 @@ blue). Brass (`--color-primary`) must paint the primary action; the focused skip
 error screen are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
 progress, drop target, or lit readout, and never fill a large area.
 
-The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, the Toaster
-pad grid's Mute tag is white on black, and the clip inspector's Muted checkbox takes the orange
-accent.
+The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, a muted
+Toaster pad says Mute in quiet text on the pad, and the clip inspector's Muted checkbox takes the
+orange accent.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 
