@@ -1,5 +1,5 @@
 import { constants, existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { canonicalDestination, isCustomLaneId } from './customLanePath.ts';
 import { containsPath, fail } from './prContract.ts';
@@ -319,14 +319,14 @@ export function isExpectedReviewLaneName(name: string): boolean {
 export function isCanonicalReviewLanePath(canonicalTarget: string, canonicalRoot: string): boolean {
     const legacyRoot = join(canonicalRoot, '.agents', 'review-worktrees');
     if (canonicalTarget !== legacyRoot && containsPath(legacyRoot, canonicalTarget)) {
-        const segments = relative(legacyRoot, canonicalTarget).replaceAll('\\', '/').split('/').filter(Boolean);
+        const segments = relative(legacyRoot, canonicalTarget).split(sep).filter(Boolean);
         return segments.length === 1;
     }
     const agentWorktreesRoot = join(canonicalRoot, '.agents', 'worktrees');
     if (canonicalTarget === agentWorktreesRoot || !containsPath(agentWorktreesRoot, canonicalTarget)) {
         return false;
     }
-    const segments = relative(agentWorktreesRoot, canonicalTarget).replaceAll('\\', '/').split('/').filter(Boolean);
+    const segments = relative(agentWorktreesRoot, canonicalTarget).split(sep).filter(Boolean);
     if (segments.length === 1) {
         return isExpectedReviewLaneName(segments[0]!);
     }

@@ -151,14 +151,13 @@ export function isExpectedReviewLanePath(target: string, primaryRoot: string): b
     const canonicalTarget = canonicalPath(target);
     const legacyRoot = canonicalPath(join(canonicalPrimaryRoot, '.agents', 'review-worktrees'));
     if (canonicalTarget !== legacyRoot && inside(legacyRoot, canonicalTarget)) {
-        return relative(legacyRoot, canonicalTarget).split('/').length === 1;
+        return relative(legacyRoot, canonicalTarget).split(sep).filter(Boolean).length === 1;
     }
     const agentWorktreesRoot = canonicalPath(join(canonicalPrimaryRoot, '.agents', 'worktrees'));
     if (canonicalTarget === agentWorktreesRoot || !inside(agentWorktreesRoot, canonicalTarget)) {
         return false;
     }
-    const rel = relative(agentWorktreesRoot, canonicalTarget).replaceAll('\\', '/');
-    const segments = rel.split('/').filter(Boolean);
+    const segments = relative(agentWorktreesRoot, canonicalTarget).split(sep).filter(Boolean);
     if (segments.length === 1) {
         return isExpectedReviewLaneName(segments[0]!);
     }
@@ -780,14 +779,16 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
         }
         port.unlock(target);
         releaseOnFailure = false;
+        let removeAttempted = false;
         try {
             // Native, deliberately without --force: Git remains the last dirt/submodule gate.
             assertLocalRemovalState(target, lane, port);
             assertExpectedIdentity(expected, lane, port);
+            removeAttempted = true;
             port.remove(target);
         } catch (error) {
             const relocked = authorLocked ? restoreAuthorLock(target, lane, port, expected) : false;
-            preserveFailedRemoval(!relocked ? preRemoval : undefined, error, port, target);
+            preserveFailedRemoval(removeAttempted && !relocked ? preRemoval : undefined, error, port, target);
             throw error;
         }
         port.ownership?.clear(target);

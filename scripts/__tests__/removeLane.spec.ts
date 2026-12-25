@@ -15,12 +15,12 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 import { AUTHOR_BOT_NODE_ID, AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
-import { administrationDirectory } from '../laneOperationProbe.ts';
+import { administrationDirectory, isCanonicalReviewLanePath } from '../laneOperationProbe.ts';
 import { guardFailureReceiptPath, supersessionCommentBody, type GuardFailureReceipt } from '../prContract.ts';
 import { prunableEntries } from '../pruneLane.ts';
 import {
@@ -573,6 +573,14 @@ describe('isExpectedReviewLanePath', () => {
         ['/repo/.agents/worktrees/..-review', true],
         ['/repo/.agents/worktrees-review/review', false],
     ])('evaluates %s as expected review lane path under /repo: %s', (path, expected) => {
+        expect(isExpectedReviewLanePath(path, '/repo')).toBe(expected);
+    });
+
+    it.skipIf(sep !== '/').each([
+        ['/repo/.agents/worktrees/review\\arbitrary', false],
+        ['/repo/.agents/worktrees/review-foo\\bar', true],
+        ['/repo/.agents/review-worktrees/a\\b', true],
+    ])('treats literal backslash in %s as filename character on POSIX: %s', (path, expected) => {
         expect(isExpectedReviewLanePath(path, '/repo')).toBe(expected);
     });
 });
@@ -4161,6 +4169,7 @@ describe('detached review-probe failed-removal recovery (#5186)', () => {
                 expect(updated.gitfilePresent).toBe(false);
                 expect(updated.remainderDigest).not.toBe(initial.remainderDigest);
                 expect(updated.failureReason).not.toBe('');
+                expect(updated.failureReason).not.toBe(initial.failureReason);
             } finally {
                 chmodSync(lockedDir, 0o755);
             }
@@ -4501,6 +4510,65 @@ describe('detached review-probe failed-removal recovery (#5186)', () => {
             expect(thrown).toBeInstanceOf(LaneSafetyRefusal);
             expect(thrown instanceof Error ? thrown.message : '').toMatch(expectedReason);
             expect(existsSync(resolvedLane)).toBe(true);
+        });
+    });
+
+    it.skipIf(process.platform === 'win32')(
+        'treats literal backslash as a filename character in canonical checks and real detached worktree refusal',
+        () => {
+            expect(isCanonicalReviewLanePath('/repo/.agents/worktrees/review\\arbitrary', '/repo')).toBe(false);
+            expect(isCanonicalReviewLanePath('/repo/.agents/worktrees/review-foo\\bar', '/repo')).toBe(true);
+            expect(isCanonicalReviewLanePath('/repo/.agents/review-worktrees/a\\b', '/repo')).toBe(true);
+
+            withGitFixture(({ repository, git }) => {
+                const repo = realpathSync(repository);
+                const f = setupReviewLane(repo, git, {
+                    relativePath: '.agents/worktrees/review\\arbitrary',
+                    prNumber: 5091,
+                });
+
+                expect(() => removeLane(f.lane, f.makePort())).toThrow('worktree ownership is unknown');
+                expect(existsSync(f.recordPath)).toBe(false);
+                expect(existsSync(f.lane)).toBe(true);
+            });
+        }
+    );
+
+    it('does not preserve ownership when pre-remove validation fails after unlock and registration drops', () => {
+        withGitFixture(({ repository, git }) => {
+            const repo = realpathSync(repository);
+            const f = setupReviewLane(repo, git, {
+                relativePath: '.agents/review-worktrees/5091-pre-remove-race',
+                prNumber: 5091,
+            });
+            const baseUnlock = f.makePort().unlock;
+            let removeCalled = false;
+
+            let thrown: unknown;
+            try {
+                removeLane(
+                    f.lane,
+                    f.makePort({
+                        unlock: (path) => {
+                            baseUnlock(path);
+                            writeFileSync(join(f.lane, 'new-user-work.txt'), 'keep me\n');
+                            rmSync(f.adminPath, { recursive: true, force: true });
+                        },
+                        remove: () => {
+                            removeCalled = true;
+                            throw new Error('should not be called');
+                        },
+                    })
+                );
+            } catch (error) {
+                thrown = error;
+            }
+
+            expect(thrown).toBeInstanceOf(LaneSafetyRefusal);
+            expect(thrown instanceof Error ? thrown.message : '').toBe('worktree identity changed during removal');
+            expect(removeCalled).toBe(false);
+            expect(existsSync(f.recordPath)).toBe(false);
+            expect(readFileSync(join(f.lane, 'new-user-work.txt'), 'utf8')).toBe('keep me\n');
         });
     });
 });
