@@ -975,6 +975,13 @@ const NON_DEFAULT_MODEL_DECLARATIONS: readonly {
             'picture and its drag. Bounds keyed by stage name, so it declares no default.',
     },
     {
+        file: 'src/modules/Fermenter/models/FermenterEffectChain.ts',
+        exportName: 'FERMENTER_EFFECT_NAMES',
+        reason:
+            'The display name of each effect in the chain, for its key and its picture. Keyed by effect name and ' +
+            'valued with strings, so it declares no default.',
+    },
+    {
         file: 'src/modules/Crumbs/models/CrumbsParameterMap.ts',
         exportName: 'CRUMBS_PARAM_TARGETS',
         reason:
