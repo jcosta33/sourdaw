@@ -17,6 +17,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -87,9 +88,7 @@ const { mark: markFixtureTrace, collectMonotonic, renameWithTrace } = createRequ
 const { publishDescendantReady, publishRootPid } = createRequire(import.meta.url)(guardReadinessMarkersPath);
 
 function fixture(): string {
-    const fixtures = resolve('.agents/guard-storage-fixtures');
-    mkdirSync(fixtures, { recursive: true });
-    const root = mkdtempSync(join(fixtures, 'storage-'));
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'sourdaw-guard-storage-'));
     roots.push(root);
     return root;
 }
@@ -916,9 +915,7 @@ describe('guard-owned temporary storage', { timeout: GUARDED_CASE_TIMEOUT_MS }, 
     });
 
     it('owns all child temp paths before startup and removes them after normal exit', async () => {
-        const fixtures = resolve('.agents/guard-storage-fixtures');
-        mkdirSync(fixtures, { recursive: true });
-        const root = mkdtempSync(join(fixtures, 'startup-'));
+        const root = mkdtempSync(join(realpathSync(tmpdir()), 'sourdaw-guard-storage-startup-'));
         const storageRoot = join(root, 'storage');
         try {
             const result = await runGuardedCommand({
