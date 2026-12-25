@@ -664,6 +664,27 @@ describe('EffectsSection', () => {
             expect(Number.parseFloat(within(display).getByText('Mid').style.top)).toBeGreaterThanOrEqual(94);
         });
 
+        it('patches the display’s ground behind only a name that stands on the curve', () => {
+            // The smallest plot, where with all three bands raised the High name finds no clear place.
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(280);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(72);
+            renderSection({ eqLowGain: 24, eqMidGain: 24, eqHighGain: 24 });
+            fireEvent.click(chainKey('EQ'));
+            const display = document.querySelector<HTMLElement>('[data-effect-display]')!;
+            const name = (band: string): HTMLElement => within(display).getByText(band);
+
+            expect(name('High')).toHaveClass(
+                'inline-block',
+                'p-0.5',
+                '-my-0.5',
+                'bg-screen',
+                'forced-colors:bg-[Canvas]'
+            );
+            expect(name('High').parentElement!.parentElement).toHaveClass('pointer-events-none');
+            expect(name('Low')).not.toHaveClass('bg-screen');
+            expect(name('Mid')).not.toHaveClass('bg-screen');
+        });
+
         it('moves the handles’ names when the picture changes size', () => {
             const callbacks: ResizeObserverCallback[] = [];
             // As in a browser, an observer hears of a resize only once it observes something.

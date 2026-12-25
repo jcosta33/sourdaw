@@ -14,6 +14,12 @@ import {
 
 import { placeHandleLabels } from './placeHandleLabels';
 
+/**
+ * The display's own ground, 2px round the text, hiding the line behind a name that found no clear place. The
+ * negative margin leaves the text where it stands without it.
+ */
+const PATCH_CLASS_NAME = 'inline-block -my-0.5 bg-screen p-0.5 align-top forced-colors:bg-[Canvas]';
+
 type HandleLabelsProps = {
     handles: readonly PictureHandle[];
     /** The picture's lines, which the names stand clear of. */
@@ -54,13 +60,13 @@ export const HandleLabels = ({ handles, lines }: HandleLabelsProps): ReactElemen
             className="pointer-events-none absolute inset-x-0"
             style={{ top: PLOT_TOP, bottom: PLOT_FOOT }}
         >
-            {places.map(({ left, top, width }, index) => (
+            {places.map(({ left, top, width, onLine }, index) => (
                 <span
                     key={handles[index]?.name}
                     className="absolute text-center text-[11px] leading-[14px] whitespace-nowrap text-screen-label"
                     style={{ left, top, width }}
                 >
-                    {handles[index]?.name}
+                    {onLine ? <span className={PATCH_CLASS_NAME}>{handles[index]?.name}</span> : handles[index]?.name}
                 </span>
             ))}
         </div>
