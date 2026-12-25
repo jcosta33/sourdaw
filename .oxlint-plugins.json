@@ -629,8 +629,6 @@
                 "src/modules/ElasticAudio/presentations/views/ElasticEditorPanel.tsx",
                 "src/modules/Fermenter/presentations/components/EffectsSection.tsx",
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
-                "src/modules/Fermenter/presentations/components/MacroMatrixEditor.tsx",
-                "src/modules/Fermenter/presentations/components/OscillatorSection.tsx",
                 "src/modules/Fermenter/presentations/components/PresetBrowser.tsx",
                 "src/modules/Fermenter/presentations/components/SignalFlowView.tsx",
                 "src/modules/Fermenter/presentations/components/XYPad.tsx",

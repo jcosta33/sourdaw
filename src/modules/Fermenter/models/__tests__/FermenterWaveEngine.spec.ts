@@ -9,10 +9,10 @@ import fixture from './fixtures/fermenterWaveEngine.json';
 
 /**
  * The engine works in single precision, whose step at 1 is 6e-8. This calculation rounds where the engine
- * rounds, but sums the wavetable harmonics in double precision and takes sines from another library, so a
- * table can differ by the engine's summing error (a few 1e-6 over its 256 harmonics), and FM passes a last-bit
- * difference through three modulators. The fixture holds six decimals. A shape shifted by one sample, a
- * missing normalisation or a wrong harmonic is off by 1e-4 or far more.
+ * rounds, but takes sines from another library, so a sine can differ in its last bit. A wavetable sums 256 of
+ * them, a fold magnifies the difference by up to five, and FM passes it through three modulators. The fixture
+ * holds six decimals. A shape shifted by one sample, a missing normalisation or a wrong harmonic is off by
+ * 1e-4 or far more.
  */
 const TOLERANCE = 2e-5;
 
