@@ -7,8 +7,7 @@ import { effectPicture, type PicturedEffect } from '../effectPicture';
 const picture = (effect: PicturedEffect, overrides: Partial<FermenterEffectValues>) =>
     effectPicture(effect, { ...DEFAULT_PATCH, ...overrides });
 
-const shapes = (effect: PicturedEffect, overrides: Partial<FermenterEffectValues>) =>
-    picture(effect, overrides).shapes;
+const shapes = (effect: PicturedEffect, overrides: Partial<FermenterEffectValues>) => picture(effect, overrides).shapes;
 
 describe('the effect pictures', () => {
     it.each(['voice', 'distortion', 'compressor'] as const)(
