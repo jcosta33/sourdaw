@@ -2854,6 +2854,7 @@ describe('createWebGpuRenderer frame composition', () => {
         const palette = readTimelinePalette();
         const grid = rects.indexOf(rects_in(rects, palette.gridBar.rgba)[0]!);
         const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
+        expect(grid).toBeGreaterThanOrEqual(0);
         expect(grid).toBeLessThan(body);
         // The last draw is the playhead at x 0: the line and the 7 glow columns right of it, after the name.
         expect(handles.draw.mock.calls.at(-1)).toEqual([8 * 6, 1, (rects.length - 8) * 6]);
@@ -3323,7 +3324,9 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(veil.fill.rgba).not.toEqual(take_ink(true).fill.rgba);
             const veiled = rects_in(rects, veil.fill.rgba, veil.fillAlpha);
             expect(veiled.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2])).toEqual(strips);
-            for (const box of rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha)) {
+            const chosen = rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha);
+            expect(chosen).toHaveLength(3);
+            for (const box of chosen) {
                 for (const strip of veiled) {
                     const apart = strip.y2 <= box.y1 || strip.y1 >= box.y2 || strip.x2 <= box.x1 || strip.x1 >= box.x2;
                     expect(apart).toBe(true);
