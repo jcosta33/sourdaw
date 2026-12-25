@@ -3,8 +3,8 @@ import { resolve } from 'node:path';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { GlutenInstance, initSync } from '../../../public/wasm/daw-dsp/daw_dsp.js';
-import { linkedDeviceParameterValues } from '../linkedDeviceParameters';
+import { GlutenInstance, initSync } from '../../../../../public/wasm/daw-dsp/daw_dsp.js';
+import { linkedDeviceParameterValues } from '../LinkedParametersByDeviceType';
 
 const SAMPLE_RATE = 48_000;
 const BLOCK = 128;

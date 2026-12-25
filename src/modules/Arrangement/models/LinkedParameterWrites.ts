@@ -1,7 +1,7 @@
 import { type AppAction } from '#/utils/handlerContract';
-import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 
 import { clampDeviceParameterValue, findDeviceParameterDefault } from './DeviceParameterLaw';
+import { derivedDeviceParameterValue, linkedDeviceParameterValues } from './LinkedParametersByDeviceType';
 import { type Device } from './Track';
 
 type LinkedDevice = Readonly<Pick<Device, 'type' | 'parameterValues'>>;

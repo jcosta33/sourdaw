@@ -1,7 +1,7 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
-import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
+import { linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
 import { isLinkedParameterReplayFor } from '../../models/LinkedParameterWrites';
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 

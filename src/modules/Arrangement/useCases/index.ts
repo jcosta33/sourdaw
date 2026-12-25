@@ -344,6 +344,8 @@ export { getPluginById } from './getPluginById';
 export { isReverbDeviceType } from './isReverbDeviceType';
 export { clampDeviceParameterValue } from './clampDeviceParameterValue';
 export { quantiseDeviceParameterValue } from './quantiseDeviceParameterValue';
+export { derivedDeviceParameterValue } from './derivedDeviceParameterValue';
+export { linkedDeviceParameterValues } from './linkedDeviceParameterValues';
 export { isDeviceParameterAutomatable } from './isDeviceParameterAutomatable';
 export { getAgentBuiltinDeviceFactoryManifest } from './getAgentBuiltinDeviceFactoryManifest';
 export { getMixRecipeCatalog } from './getMixRecipeCatalog';

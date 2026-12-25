@@ -10,14 +10,13 @@ import {
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { setDeviceParameter } from '#/modules/Arrangement/useCases';
+import { linkedDeviceParameterValues, setDeviceParameter } from '#/modules/Arrangement/useCases';
 import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { createDeviceAutomationTargetId } from '#/utils/automationDeviceTarget';
-import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type DeviceParameterView as DeviceParameter } from '../../models/PluginDescriptorViewTypes';

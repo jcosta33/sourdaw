@@ -1,6 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
+import { derivedDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
-import { derivedDeviceParameterValue } from '#/utils/linkedDeviceParameters';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';

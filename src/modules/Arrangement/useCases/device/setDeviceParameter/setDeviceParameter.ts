@@ -2,9 +2,9 @@ import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
-import { derivedDeviceParameterValue } from '#/utils/linkedDeviceParameters';
 
 import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../models/DeviceParameterLaw';
+import { derivedDeviceParameterValue } from '../../../models/LinkedParametersByDeviceType';
 import {
     applyLinkedParameterWrites,
     type LinkedParameterReplay,

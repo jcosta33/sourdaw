@@ -4,11 +4,11 @@ import { captureAutomationRecordingRollback } from '#/modules/Automation/useCase
 import { createHandler } from '#/utils/createHandler';
 import { normalizeDeviceParameterValueUnit, type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
-import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { getPluginById } from '../../models/DeviceParameter';
 import { clampDeviceParameterValue, findDeviceParameterDefault } from '../../models/DeviceParameterLaw';
+import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
 import {
     isLinkedParameterReplayFor,
     type LinkedParameterPlan,
