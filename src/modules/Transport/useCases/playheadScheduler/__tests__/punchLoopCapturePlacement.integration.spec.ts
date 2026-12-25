@@ -5820,16 +5820,12 @@ describe('punch audio capture loop placement', () => {
     ])('aligns comped first loop pass recorded from stop $label', async ({ advanceSeconds, expectedDepthSeconds }) => {
         transportStore.set({ ...transportStore.value!, playheadPosition: 10 });
         const ready = Promise.withResolvers<void>();
-        if (advanceSeconds > 0) {
-            hardware.midiPreparationGate = ready.promise;
-        }
+        hardware.midiPreparationGate = ready.promise;
         toggleRecording();
         try {
-            if (advanceSeconds > 0) {
-                await vi.waitFor(() => expect(hardware.midiPreparationCalls).toBe(1), { interval: 1 });
-                hardware.now += advanceSeconds;
-                ready.resolve();
-            }
+            await vi.waitFor(() => expect(hardware.midiPreparationCalls).toBe(1), { interval: 1 });
+            hardware.now += advanceSeconds;
+            ready.resolve();
             await vi.waitFor(() => expect(schedulerSession.worker?.onmessage).toBeTruthy(), { interval: 1 });
             await vi.waitFor(() => expect(playheadClockRef.audioTimeSeconds).toBeGreaterThan(50), { interval: 1 });
         } finally {
