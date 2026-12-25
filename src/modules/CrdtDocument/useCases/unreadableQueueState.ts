@@ -31,12 +31,16 @@ function ensureInitialized(state: CrdtPersistenceQueueState): void {
 }
 
 function adoptFromSnapshot(state: CrdtPersistenceQueueState, snapshot: CrdtPersistenceSnapshot): void {
-    const records: UnreadableStoredRecordMap = snapshot.unreadableRecords
-        ? new Map(snapshot.unreadableRecords)
-        : new Map();
-    const documents: readonly UnreadableStoredDocument[] = snapshot.unreadableDocuments
-        ? [...snapshot.unreadableDocuments]
-        : [];
+    const records: UnreadableStoredRecordMap = new Map();
+    if (snapshot.unreadableRecords) {
+        for (const [key, value] of snapshot.unreadableRecords) {
+            records.set(key, value);
+        }
+    }
+    const documents: UnreadableStoredDocument[] = [];
+    if (snapshot.unreadableDocuments) {
+        documents.push(...snapshot.unreadableDocuments);
+    }
     state.preservedUnreadableRecords = records;
     state.unreadableStoredDocuments = documents;
     state.persistedPreservedRecordKeys = new Set(records.keys());
