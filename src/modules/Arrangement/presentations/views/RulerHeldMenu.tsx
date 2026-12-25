@@ -39,7 +39,9 @@ export const RulerHeldMenu = ({ menu, model, keyboard }: RulerHeldMenuProps): Re
             onAdd={addMarkerAt}
             onRename={model.startRename}
             onColor={setMarkerFlagColor}
-            onDelete={(markerId, fromKeyboard) => void keyboard.deleteMarker(markerId, fromKeyboard)}
+            onDelete={(markerId, fromKeyboard) => {
+                void keyboard.deleteMarker(markerId, fromKeyboard);
+            }}
         />
     </div>
 );

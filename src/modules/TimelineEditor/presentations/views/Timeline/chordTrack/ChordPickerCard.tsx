@@ -120,6 +120,7 @@ export const ChordPickerCard = ({
         <div
             ref={cardRef}
             className="fixed z-50 w-48"
+            role="presentation"
             onKeyDown={handleKeyDown}
             onBlur={handleBlur}
             {...PICKER_ATTRIBUTE}

@@ -315,6 +315,9 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
 
         beforeEach(() => {
             lines.length = 0;
+            // jsdom has no pointer capture.
+            Element.prototype.setPointerCapture = vi.fn();
+            Element.prototype.hasPointerCapture = () => false;
             for (const [token, color] of Object.entries(COLORS)) {
                 document.documentElement.style.setProperty(token, color);
             }

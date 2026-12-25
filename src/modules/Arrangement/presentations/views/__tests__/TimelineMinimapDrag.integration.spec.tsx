@@ -13,6 +13,9 @@ describe('TimelineMinimap pointer drags', () => {
         trackStore.set({ tracks: [], selectedTrackId: null });
         timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 10, autoScrollEnabled: true });
         vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 40));
+        // jsdom has no pointer capture.
+        Element.prototype.setPointerCapture = vi.fn();
+        Element.prototype.hasPointerCapture = () => false;
     });
 
     afterEach(() => {

@@ -246,6 +246,14 @@ const buildActionContext = (controller: ChordTrackController): ChordTrackActionC
 };
 
 // ── Drag handling ─────────────────────────────────────────────────
+/** The quarter beat a chord dragged this far would land on; before the drag starts, its own. */
+const getDraggedBeat = (beat: number, deltaPx: number | null, pixelsPerBeat: number): number => {
+    if (deltaPx === null) {
+        return beat;
+    }
+    return Math.max(0, Math.round((beat + deltaPx / pixelsPerBeat) * 4) / 4);
+};
+
 // The session owns capture, the Escape cancel, the drag mark and the blur/hidden/unmount
 // teardown; this lane only says what a move, a commit and a cancel do to the chord.
 const handleChordPointerDown = (
@@ -273,11 +281,7 @@ const handleChordPointerDown = (
     let previewBeat = event.beat;
 
     const move = ({ clientX }: LanePointerPosition): void => {
-        const deltaPx = readDelta(clientX);
-        previewBeat =
-            deltaPx === null
-                ? event.beat
-                : Math.max(0, Math.round((event.beat + deltaPx / context.pixelsPerBeatRef.current) * 4) / 4);
+        previewBeat = getDraggedBeat(event.beat, readDelta(clientX), context.pixelsPerBeatRef.current);
         context.setDragState({ eventId: event.id, previewBeat });
     };
 
@@ -332,6 +336,14 @@ type ChordMenuRequest = {
     eventId?: string;
 };
 
+/** The chord the menu was asked for by id, else the one under the point. */
+const findPressedChord = (context: ChordTrackActionContext, eventId: string | undefined, localX: number) => {
+    if (eventId === undefined) {
+        return findChordEventAtLocalX(context.state.events, localX, context.pixelsPerBeat, context.scrollX);
+    }
+    return context.eventsRef.current.find((current) => current.id === eventId);
+};
+
 /** Opens the menu of a chord, or the one that adds at the pointed beat of the empty lane. */
 function openChordMenuAt(context: ChordTrackActionContext, request: ChordMenuRequest): void {
     const { lane, target, clientX, clientY, eventId } = request;
@@ -345,10 +357,7 @@ function openChordMenuAt(context: ChordTrackActionContext, request: ChordMenuReq
     context.menuOpenerRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
     context.menuAnchorRef.current = resolveMenuAnchor(context);
     const localX = clientX - lane.getBoundingClientRect().left;
-    const hitEvent =
-        eventId === undefined
-            ? findChordEventAtLocalX(context.state.events, localX, context.pixelsPerBeat, context.scrollX)
-            : context.eventsRef.current.find((current) => current.id === eventId);
+    const hitEvent = findPressedChord(context, eventId, localX);
 
     if (hitEvent) {
         const opener = target instanceof Element ? target.closest<HTMLButtonElement>('button') : null;

@@ -1,6 +1,7 @@
 /**
- * The overview strip's pointer drag and keys: the only controls that scroll the song sideways. Every
- * step reads the stores, so a zoom, a longer song or a resize that arrives mid-drag counts at once.
+ * The overview strip's pointer drag and keys: while the overview is shown, the only controls that
+ * scroll the song sideways. Every step reads the stores, so a zoom, a longer song or a resize that
+ * arrives mid-drag counts at once.
  */
 
 import {
@@ -154,7 +155,7 @@ export function useTimelineOverviewControls(stripRef: RefObject<HTMLDivElement |
         drag.detach();
         setIsDragging(false);
         const strip = stripRef.current;
-        if (strip?.hasPointerCapture?.(drag.pointerId)) {
+        if (strip?.hasPointerCapture(drag.pointerId)) {
             strip.releasePointerCapture(drag.pointerId);
         }
     };
@@ -177,7 +178,7 @@ export function useTimelineOverviewControls(stripRef: RefObject<HTMLDivElement |
             setTimelineMinimapScrollX(getTimelineOverviewScrollX(strip.scale, frameLeft));
         }
 
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        event.currentTarget.setPointerCapture(event.pointerId);
         dragRef.current = { pointerId: event.pointerId, offset: clickX - frameLeft, detach: watchForAbandonment(end) };
         setIsDragging(true);
     };

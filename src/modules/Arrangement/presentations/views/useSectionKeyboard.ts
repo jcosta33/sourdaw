@@ -101,9 +101,13 @@ export const useSectionKeyboard = ({
                     focusSection(target);
                 }
             },
-            move: (step) => void moveByBeat(section, step),
+            move: (step) => {
+                void moveByBeat(section, step);
+            },
             rename: () => onRename(section.id),
-            remove: () => void deleteSection(section.id, true),
+            remove: () => {
+                void deleteSection(section.id, true);
+            },
             openMenu: (x, y) => onMenu(section.id, x, y),
         });
     };

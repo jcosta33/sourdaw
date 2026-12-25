@@ -13,8 +13,8 @@ import { MIN_TIMELINE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidth
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 
 import { getBeatRulerHeight } from '../arrangementLayout';
-import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTimelinePicker } from '../Timeline/ChordTimelinePicker';
+import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTrackRow } from '../Timeline/ChordTrackRow';
 import { ScratchPadView } from '../Timeline/ScratchPadView';
 import { TimelineMinimapResizeHandle } from '../TimelineMinimapResizeHandle';

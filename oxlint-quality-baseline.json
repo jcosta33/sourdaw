@@ -5709,9 +5709,6 @@
         "eslint/max-lines-per-function": {
             "count": 1
         },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
@@ -18056,7 +18053,7 @@
     },
     "tests/e2e/finalE2EGaps.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
+            "count": 1
         }
     },
     "tests/e2e/firstPaintDiagnostics.ts": {
@@ -18066,7 +18063,7 @@
     },
     "tests/e2e/flowCoverage.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 4
+            "count": 2
         }
     },
     "tests/e2e/fullWorkflowTestId.spec.ts": {
@@ -18229,7 +18226,7 @@
     },
     "tests/e2e/panelDeepCoverage.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
+            "count": 1
         }
     },
     "tests/e2e/panelTogglesTestId.spec.ts": {
@@ -18348,11 +18345,6 @@
     "tests/e2e/trackContextMenuTestId.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 6
-        }
-    },
-    "tests/e2e/trackListHeaderTestId.spec.ts": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 2
         }
     },
     "tests/e2e/tracksTestId.spec.ts": {

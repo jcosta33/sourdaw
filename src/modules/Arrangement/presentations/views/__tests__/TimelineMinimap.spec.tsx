@@ -112,6 +112,9 @@ describe('TimelineMinimap', () => {
         trackStoreMock.value = { tracks: [], selectedTrackId: null };
         storeOverrides.values.clear();
         global.ResizeObserver = MockResizeObserver;
+        // jsdom has no pointer capture.
+        Element.prototype.setPointerCapture = vi.fn();
+        Element.prototype.hasPointerCapture = () => false;
     });
 
     it('should render without crashing', () => {

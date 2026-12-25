@@ -81,12 +81,10 @@ export const isKeySpaceCovered = (bands: LayerBand[], laneWidth: number): boolea
 /** The part of the first band in view that has room for the layer's name, or none. */
 export const findNameSpan = (bands: LayerBand[], laneWidth: number): { left: number; width: number } | null => {
     const rightBound = readRightBound(laneWidth);
-    const spans = bands
-        .filter((band) => band.isInView)
-        .sort((first, second) => first.left - second.left)
-        .map((band) => {
-            const left = Math.max(0, band.left);
-            return { left, width: Math.min(rightBound, band.left + band.width) - left };
-        });
+    const bandsInView = bands.filter((band) => band.isInView).sort((first, second) => first.left - second.left);
+    const spans = bandsInView.map((band) => {
+        const left = Math.max(0, band.left);
+        return { left, width: Math.min(rightBound, band.left + band.width) - left };
+    });
     return spans.find((span) => span.width >= MIN_NAME_BAND_WIDTH) ?? null;
 };

@@ -14,10 +14,10 @@ import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 
 import { ARRANGEMENT_BAR_HEIGHT, getArrangementBarHeight } from './arrangementBarHeight';
 import { describeMarkerPosition } from './markerFlagActions';
+import { renameSection } from './sectionActions';
 import { SectionBarItem } from './SectionBarItem';
 import { SectionBarMenu } from './SectionBarMenu';
 import { getSectionBox } from './sectionBox';
-import { renameSection } from './sectionActions';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import { useSectionDrag } from './useSectionDrag';
 import { useSectionKeyboard } from './useSectionKeyboard';
@@ -264,7 +264,9 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                         setMenu(null);
                     }}
                     onRename={startRename}
-                    onDelete={(sectionId, fromKeyboard) => void keyboard.deleteSection(sectionId, fromKeyboard)}
+                    onDelete={(sectionId, fromKeyboard) => {
+                        void keyboard.deleteSection(sectionId, fromKeyboard);
+                    }}
                 />
             ) : null}
         </>

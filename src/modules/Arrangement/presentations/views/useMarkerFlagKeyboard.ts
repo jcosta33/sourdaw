@@ -77,9 +77,13 @@ export const useMarkerFlagKeyboard = ({
                     focusFlag(target);
                 }
             },
-            move: (step) => void moveByBeat(marker, step),
+            move: (step) => {
+                void moveByBeat(marker, step);
+            },
             rename: () => model.startRename(marker.id, true),
-            remove: () => void deleteMarker(marker.id, true),
+            remove: () => {
+                void deleteMarker(marker.id, true);
+            },
             openMenu: (x, y) => onMenu(marker.id, x, y),
         });
     };

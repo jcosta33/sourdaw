@@ -113,11 +113,6 @@
       "count": 1
     }
   },
-  "src/modules/Arrangement/presentations/views/ArrangementBar.tsx": {
-    "react-hooks/refs": {
-      "count": 1
-    }
-  },
   "src/modules/Arrangement/presentations/views/BeatRulerBar.tsx": {
     "@eslint-react/exhaustive-deps": {
       "count": 1
