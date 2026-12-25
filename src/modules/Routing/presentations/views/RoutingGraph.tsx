@@ -97,7 +97,7 @@ function getNodeCenter(pos: NodePosition, side: 'left' | 'right'): Point {
 
 function hasIntermediateNode(fromPos: NodePosition, toPos: NodePosition, allPositions: NodePosition[]): boolean {
     const fromRight = fromPos.x + NODE_W;
-    return fromRight < toPos.x && allPositions.some((o) => o.x >= fromRight && o.x + NODE_W <= toPos.x);
+    return fromRight < toPos.x && allPositions.some((other) => other.x >= fromRight && other.x + NODE_W <= toPos.x);
 }
 
 function collectRawEdges(params: {

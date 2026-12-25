@@ -93,11 +93,20 @@ function getViewBox(svg: Element): ViewBox {
     if (!raw) {
         throw new Error('Missing viewBox attribute on SVG');
     }
-    const parts = raw.trim().split(/\s+/).map(Number);
-    if (parts.length !== 4 || parts.some((part) => !Number.isFinite(part))) {
+    const [minX, minY, width, height] = raw.trim().split(/\s+/).map(Number);
+    if (
+        minX === undefined ||
+        minY === undefined ||
+        width === undefined ||
+        height === undefined ||
+        !Number.isFinite(minX) ||
+        !Number.isFinite(minY) ||
+        !Number.isFinite(width) ||
+        !Number.isFinite(height)
+    ) {
         throw new Error(`Invalid viewBox "${raw}"`);
     }
-    return { minX: parts[0], minY: parts[1], width: parts[2], height: parts[3] };
+    return { minX, minY, width, height };
 }
 
 function getNodeRect(ariaLabel: string): Rect {
@@ -152,17 +161,21 @@ function sampleLine(p0: Point, p1: Point, steps: number): Point[] {
     return points;
 }
 
-function takeCoords(tokens: string[], startIndex: number, count: number, cmd: string): number[] {
-    const values: number[] = [];
-    for (let i = 0; i < count; i += 1) {
-        const token = tokens[startIndex + i];
-        const num = Number(token);
-        if (token === undefined || !Number.isFinite(num)) {
-            throw new Error(`Invalid coordinate for SVG command "${cmd}" at token index ${startIndex + i}`);
-        }
-        values.push(num);
+function takeCoord(tokens: string[], index: number, cmd: string): number {
+    const token = tokens[index];
+    const num = Number(token);
+    if (token === undefined || !Number.isFinite(num)) {
+        throw new Error(`Invalid coordinate for SVG command "${cmd}" at token index ${index}`);
     }
-    return values;
+    return num;
+}
+
+function firstPoint(points: Point[]): Point {
+    const point = points[0];
+    if (!point) {
+        throw new Error('Expected at least one sampled SVG path point');
+    }
+    return point;
 }
 
 function samplePathPoints(d: string): Point[] {
@@ -183,14 +196,16 @@ function samplePathPoints(d: string): Point[] {
         }
 
         if (cmd === 'M') {
-            const [x, y] = takeCoords(tokens, i, 2, cmd);
+            const x = takeCoord(tokens, i, cmd);
+            const y = takeCoord(tokens, i + 1, cmd);
             i += 2;
             current = { x, y };
             points.push(current);
             continue;
         }
         if (cmd === 'L') {
-            const [x, y] = takeCoords(tokens, i, 2, cmd);
+            const x = takeCoord(tokens, i, cmd);
+            const y = takeCoord(tokens, i + 1, cmd);
             i += 2;
             const end = { x, y };
             points.push(...sampleLine(current, end, SAMPLES_PER_SEGMENT));
@@ -198,7 +213,10 @@ function samplePathPoints(d: string): Point[] {
             continue;
         }
         if (cmd === 'Q') {
-            const [cx, cy, x, y] = takeCoords(tokens, i, 4, cmd);
+            const cx = takeCoord(tokens, i, cmd);
+            const cy = takeCoord(tokens, i + 1, cmd);
+            const x = takeCoord(tokens, i + 2, cmd);
+            const y = takeCoord(tokens, i + 3, cmd);
             i += 4;
             const end = { x, y };
             points.push(...sampleQuad(current, { x: cx, y: cy }, end, SAMPLES_PER_SEGMENT));
@@ -206,7 +224,12 @@ function samplePathPoints(d: string): Point[] {
             continue;
         }
         if (cmd === 'C') {
-            const [c1x, c1y, c2x, c2y, x, y] = takeCoords(tokens, i, 6, cmd);
+            const c1x = takeCoord(tokens, i, cmd);
+            const c1y = takeCoord(tokens, i + 1, cmd);
+            const c2x = takeCoord(tokens, i + 2, cmd);
+            const c2y = takeCoord(tokens, i + 3, cmd);
+            const x = takeCoord(tokens, i + 4, cmd);
+            const y = takeCoord(tokens, i + 5, cmd);
             i += 6;
             const end = { x, y };
             points.push(...sampleCubic(current, { x: c1x, y: c1y }, { x: c2x, y: c2y }, end, SAMPLES_PER_SEGMENT));
@@ -273,7 +296,7 @@ function isOnNodeEdge(point: Point, rect: Rect, side: 'left' | 'right'): boolean
 }
 
 function findEdgePoints(container: HTMLElement, variant: EdgeVariant, fromRect: Rect, toRect: Rect): Point[] {
-    const paths = Array.from(container.querySelectorAll('svg path'));
+    const paths = Array.from(container.querySelectorAll<SVGPathElement>('svg path'));
     const match = paths.find((path) => {
         if (getEdgeVariant(path) !== variant) {
             return false;
@@ -285,6 +308,9 @@ function findEdgePoints(container: HTMLElement, variant: EdgeVariant, fromRect: 
         const points = samplePathPoints(d);
         const start = points[0];
         const end = points[points.length - 1];
+        if (!start || !end) {
+            return false;
+        }
         return isOnNodeEdge(start, fromRect, 'right') && isOnNodeEdge(end, toRect, 'left');
     });
 
@@ -495,7 +521,9 @@ describe('RoutingGraph', () => {
             expect(hitsBusAnalog).toHaveLength(0);
             expect(hitsBusBass).toHaveLength(0);
 
-            expect(Math.abs(analogSend[0].y - analogOut[0].y)).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
+            expect(Math.abs(firstPoint(analogSend).y - firstPoint(analogOut).y)).toBeGreaterThanOrEqual(
+                PARALLEL_EDGE_SEPARATION_PX
+            );
             const gapDistance = minDistanceInXRange(analogSend, analogOut, analogRect.x + analogRect.width, bus1Rect.x);
             expect(gapDistance).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
 
@@ -598,7 +626,9 @@ describe('RoutingGraph', () => {
         const outputPoints = findEdgePoints(container, 'output', srcRect, busRect);
         const sendPoints = findEdgePoints(container, 'send', srcRect, busRect);
 
-        expect(Math.abs(outputPoints[0].y - sendPoints[0].y)).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
+        expect(Math.abs(firstPoint(outputPoints).y - firstPoint(sendPoints).y)).toBeGreaterThanOrEqual(
+            PARALLEL_EDGE_SEPARATION_PX
+        );
         const gapDistance = minDistanceInXRange(outputPoints, sendPoints, srcRect.x + srcRect.width, busRect.x);
         expect(gapDistance).toBeGreaterThanOrEqual(PARALLEL_EDGE_SEPARATION_PX);
     });
@@ -661,6 +691,9 @@ describe('RoutingGraph', () => {
                     return false;
                 }
                 const prev = points[idx - 1];
+                if (!prev) {
+                    return false;
+                }
                 return Math.abs(pt.x - prev.x) < 0.01 && Math.abs(pt.y - prev.y) > 0.1;
             });
             expect(riserPoint).toBeDefined();
