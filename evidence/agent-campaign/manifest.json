@@ -123,7 +123,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/productionBrief.spec.ts",
-                    "digest": "f68862e1d54368e76c894be3631936b3597b64719ec886eab3ec98806dfd871c"
+                    "digest": "3c90de556522638c65d5fc9dde237791c9dafec81f26c614ec5c59c3c89e9e60"
                 }
             ]
         },
