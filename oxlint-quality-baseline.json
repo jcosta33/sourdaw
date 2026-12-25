@@ -860,10 +860,10 @@
     },
     "scripts/recoverPublishReviewLock.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 4
         }
     },
     "scripts/releaseProof.ts": {
