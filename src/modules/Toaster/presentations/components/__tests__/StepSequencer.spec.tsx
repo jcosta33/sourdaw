@@ -788,10 +788,12 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
 
         const cell = screen.getByTestId('toaster-step-0-0');
         expect(cell).toHaveAttribute('data-current', 'true');
-        const hitBar = cell.firstElementChild;
-        expect(hitBar).toHaveStyle({ height: '80%' });
-        expect(cell.className).not.toMatch(/\btransition/);
-        expect(hitBar?.getAttribute('class')).not.toMatch(/\btransition/);
+        // The hit is the cell's own fill: the stylesheet draws it from these two, as strong as the velocity.
+        expect(cell).toHaveAttribute('aria-checked', 'true');
+        expect(cell.style.getPropertyValue('--pad-step-strength')).toBe('0.8');
+        for (const part of [cell, ...cell.querySelectorAll('*')]) {
+            expect(part.getAttribute('class')).not.toMatch(/\btransition|\banimate-/);
+        }
     });
 
     it('keeps the sticky header containing legible edit guidance, live step readout, and ruler', () => {
