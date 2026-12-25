@@ -40,13 +40,7 @@ export type FilterControlRowProps = {
 
 type FilterGroupProps = Pick<
     FilterControlRowProps,
-    | 'rotaryKnob'
-    | 'cutoff'
-    | 'resonance'
-    | 'drive'
-    | 'onCutoffChange'
-    | 'onResonanceChange'
-    | 'onDriveChange'
+    'rotaryKnob' | 'cutoff' | 'resonance' | 'drive' | 'onCutoffChange' | 'onResonanceChange' | 'onDriveChange'
 >;
 
 const FilterGroup = ({

@@ -70,7 +70,9 @@ async function unreachable(page: Page, parts: Locator): Promise<string[]> {
     for (const part of await parts.all()) {
         await part.scrollIntoViewIfNeeded();
         const inner = await box(part);
-        const cut = await part.evaluate((element) => element.clientWidth > 0 && element.scrollWidth > element.clientWidth);
+        const cut = await part.evaluate(
+            (element) => element.clientWidth > 0 && element.scrollWidth > element.clientWidth
+        );
         if (cut || inner.left < outer.left - 0.5 || inner.left + inner.width > outer.left + outer.width + 0.5) {
             bad.push((await part.textContent()) ?? '');
         }
@@ -124,7 +126,10 @@ for (const theme of THEMES) {
                 const starts = await Promise.all(names.map((name) => textLeft(name)));
                 expect(new Set(starts).size).toBe(1);
                 expect(
-                    await unreachable(page, dialog.locator('[role="tabpanel"] button, [data-slot="device-knob"] > span'))
+                    await unreachable(
+                        page,
+                        dialog.locator('[role="tabpanel"] button, [data-slot="device-knob"] > span')
+                    )
                 ).toEqual([]);
             }
         });

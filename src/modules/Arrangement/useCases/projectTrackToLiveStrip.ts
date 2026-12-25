@@ -18,7 +18,7 @@ import { hasRoutingCycle } from '#/utils/routingCycle';
 import { resolveEligibleDeviceWriteTarget } from '../stores/resolveEligibleDeviceWriteTarget';
 import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 import { trackStore } from '../stores/trackStore';
-import { deriveVcaMultiplier, getVcaGroupsState } from '../stores/vcaGroupStore';
+import { deriveVcaMultiplier } from '../stores/vcaGroupStore';
 
 import { captureHostedPluginReloadIdentity } from './captureHostedPluginReloadIdentity';
 import { compileTrackStripInitializationSnapshot } from './compileTrackStripInitializationSnapshot';
@@ -253,10 +253,7 @@ export function projectTrackToLiveStrip(
     }
 
     setTrackGain(track.id, track.gain);
-    setTrackVcaMultiplier(
-        track.id,
-        deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: getVcaGroupsState(), tracks })
-    );
+    setTrackVcaMultiplier(track.id, deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, tracks }));
     setTrackPan(track.id, track.pan);
     applySoloLogic({ trackId: track.id });
 

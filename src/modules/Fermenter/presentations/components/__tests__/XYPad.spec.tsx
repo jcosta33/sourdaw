@@ -1,6 +1,7 @@
+import { useState } from 'react';
+
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { useState } from 'react';
 
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { isDragGestureActive } from '#/utils/UI/activeDragGesture';

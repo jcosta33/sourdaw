@@ -254,10 +254,10 @@ test.describe('Fermenter window row', () => {
                     .split(/,(?![^(]*\))/u)
                     .filter((layer) => !layer.includes('inset'))
                     .map((layer) => Number.parseFloat(layer.match(/-?[\d.]+px/gu)?.[3] ?? '0'));
-                const outline =
-                    style.outlineStyle === 'none'
-                        ? 0
-                        : Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+                let outline = 0;
+                if (style.outlineStyle !== 'none') {
+                    outline = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
+                }
                 const reach = Math.max(0, outline, ...spreads);
                 const box = key.getBoundingClientRect();
                 const cut: string[] = [];

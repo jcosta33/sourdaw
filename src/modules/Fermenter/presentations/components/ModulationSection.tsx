@@ -252,11 +252,7 @@ const LAYOUT = {
 
 const GRID_CLASS_NAME = 'grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5';
 
-export const ModulationSection = ({
-    rotaryKnob = ReachKnob,
-    patch,
-    onParam,
-}: ModulationSectionProps): ReactElement => (
+export const ModulationSection = ({ rotaryKnob = ReachKnob, patch, onParam }: ModulationSectionProps): ReactElement => (
     <NamedKnobBase value={rotaryKnob}>
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
             <ModulationPictures

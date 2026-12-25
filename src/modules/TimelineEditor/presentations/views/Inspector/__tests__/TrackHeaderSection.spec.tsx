@@ -176,6 +176,13 @@ describe('TrackHeaderSection', () => {
         expect(screen.queryByText(/Freeze|Unfreeze/i)).not.toBeInTheDocument();
     });
 
+    it('renders uppercase VCA kind and omits freeze controls for vca tracks', () => {
+        const vcaTrack = { ...mockTrack, kind: 'vca' as const };
+        render(<TrackHeaderSection track={vcaTrack} />);
+        expect(screen.getByText('VCA')).toBeInTheDocument();
+        expect(screen.queryByText(/Freeze|Unfreeze/i)).not.toBeInTheDocument();
+    });
+
     it('should render color picker', () => {
         render(<TrackHeaderSection track={mockTrack} />);
         expect(screen.getByText('Color')).toBeInTheDocument();

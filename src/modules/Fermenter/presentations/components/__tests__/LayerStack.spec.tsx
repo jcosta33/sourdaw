@@ -1,5 +1,6 @@
-import { render, screen, fireEvent } from '@testing-library/react';
 import { type ReactElement, useState } from 'react';
+
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';

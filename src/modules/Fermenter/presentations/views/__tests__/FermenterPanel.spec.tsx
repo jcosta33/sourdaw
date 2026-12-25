@@ -146,7 +146,11 @@ function renderPanelWithTabRow(): HTMLElement {
     };
     hosts.tabs.dataset.testid = 'floating-device-panel-tabs';
     document.body.append(hosts.preset, hosts.actions, hosts.tabs);
-    onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+    onTestFinished(() => {
+        for (const host of Object.values(hosts)) {
+            host.remove();
+        }
+    });
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -310,10 +314,9 @@ describe('FermenterPanel', () => {
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
             const panel = within(screen.getByRole('tabpanel', { name: 'Modulation' }));
             expect(panel.getByRole('img', { name: /^Contour:/u })).toBeInTheDocument();
-            expect(within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')).toHaveAttribute(
-                'data-paramid',
-                'msegToFilter'
-            );
+            expect(
+                within(panel.getByRole('group', { name: 'Contour' })).getByTestId('midi-learn-knob')
+            ).toHaveAttribute('data-paramid', 'msegToFilter');
         });
 
         it('shows the effect controls when the Effects tab is clicked', () => {
@@ -577,9 +580,10 @@ describe('FermenterPanel', () => {
             storeState.value = makeState({ portamentoTime: 0 });
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /modulation/i }));
-            expect(
-                within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')
-            ).toHaveAttribute('data-paramid', 'portamentoTime');
+            expect(within(screen.getByRole('group', { name: 'Glide' })).getByTestId('midi-learn-knob')).toHaveAttribute(
+                'data-paramid',
+                'portamentoTime'
+            );
             expect(screen.getByText('Off')).toBeInTheDocument();
         });
 
@@ -600,7 +604,8 @@ describe('FermenterPanel', () => {
                 expectRouted(paramId, value);
             }
             fireEvent.click(screen.getByRole('button', { name: 'Legato' }));
-            expectRouted('portamentoMode', 1);
+            const legato = setFermenterParamWithAudioMock.mock.calls.find(([, key]) => key === 'portamentoMode');
+            expect(legato?.slice(0, 3)).toEqual(['fermenter-1', 'portamentoMode', 1]);
         });
 
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {

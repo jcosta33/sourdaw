@@ -2,9 +2,9 @@
  * The macro target list: which parameters can be targets, what a new target starts as, and every macro's
  * targets.
  */
+import { FERMENTER_PARAMS } from '../../models/FermenterParams';
 import {
     DEFAULT_MACRO_MAPPINGS,
-    FERMENTER_PARAMS,
     MACRO_LABELS,
     type FermenterMacroMapping,
     type FermenterMacroTarget,
@@ -28,9 +28,10 @@ export function targetLabel(paramId: string): string {
 export function normalizeMacroMappings(
     mappings: readonly FermenterMacroMapping[] | undefined
 ): FermenterMacroMapping[] {
-    return MACRO_LABELS.map((_, index) => ({
-        targets: [...(mappings?.[index]?.targets ?? DEFAULT_MACRO_MAPPINGS[index]?.targets ?? [])],
-    }));
+    return MACRO_LABELS.map((_, index) => {
+        const targets = mappings?.[index]?.targets ?? DEFAULT_MACRO_MAPPINGS[index]?.targets ?? [];
+        return { targets: [...targets] };
+    });
 }
 
 export function createMacroTarget(paramId: string): FermenterMacroTarget {

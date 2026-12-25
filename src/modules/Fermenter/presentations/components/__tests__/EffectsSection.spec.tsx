@@ -127,7 +127,7 @@ describe('EffectsSection', () => {
             renderSection({ voiceDrive: 2, reverbMix: 0.2, masterGain: 0.84, eqMidGain: -3 });
 
             const keys = screen.getByRole('group', { name: 'Effect chain' }).querySelectorAll('button');
-            expect([...keys].map((key) => key.getAttribute('aria-label'))).toEqual([
+            expect(Array.from(keys, (key) => key.getAttribute('aria-label'))).toEqual([
                 'Voice, On',
                 'Distortion, Off',
                 'Compressor, Off',
@@ -360,7 +360,8 @@ describe('EffectsSection', () => {
 
         it('writes nothing for a press that never moves', () => {
             const onParam = vi.fn();
-            renderSection({ onParam });
+            // A macro can leave a value between the drag's steps, which a press must not round.
+            renderSection({ onParam, compThreshold: -20.4 });
             fireEvent.click(chainKey('Compressor'));
 
             drag([100, 100], [100, 100]);
@@ -408,8 +409,9 @@ describe('EffectsSection', () => {
             fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 100, clientY: 90 });
             fireEvent.keyDown(window, { key: 'Escape' });
 
+            // 10 of the plot's 180 pixels are 10/180 of the drive's 0 to 10: 0.56 up from 2, to a tenth.
             expect(onParam.mock.calls).toEqual([
-                ['distDrive', 7],
+                ['distDrive', 2.6],
                 ['distDrive', 2],
             ]);
         });
@@ -573,7 +575,7 @@ describe('EffectsSection', () => {
 
             for (const [band, texts] of [
                 ['Low', ['120 Hz', '+3.5 dB', '0.8']],
-                ['Mid', ['1.3 kHz', '-2.0 dB', '1.4']],
+                ['Mid', ['1.3 kHz', '−2.0 dB', '1.4']],
                 ['High', ['8.0 kHz', '0.0 dB', '1.0']],
             ] as const) {
                 const group = within(controls).getByRole('group', { name: band });
@@ -585,11 +587,15 @@ describe('EffectsSection', () => {
 
         it('moves the handles’ names when the picture changes size', () => {
             const callbacks: ResizeObserverCallback[] = [];
+            // As in a browser, an observer hears of a resize only once it observes something.
             class MockResizeObserver {
+                private readonly callback: ResizeObserverCallback;
                 constructor(callback: ResizeObserverCallback) {
-                    callbacks.push(callback);
+                    this.callback = callback;
                 }
-                observe(): void {}
+                observe(): void {
+                    callbacks.push(this.callback);
+                }
                 unobserve(): void {}
                 disconnect(): void {}
             }
@@ -602,7 +608,11 @@ describe('EffectsSection', () => {
                 Number.parseFloat(
                     within(document.querySelector<HTMLElement>('[data-effect-display]')!).getByText('Mid').style.left
                 );
-            const narrow = midName();
+            // The name stands 6px right of the 1 kHz dot, a share of the width along the 20 Hz to 20 kHz axis.
+            // The DOM keeps a length to six figures.
+            const placed = (pixels: number): number =>
+                Number(((Math.log(1000 / 20) / Math.log(20_000 / 20)) * pixels + 6).toPrecision(6));
+            expect(midName()).toBe(placed(400));
 
             width.mockReturnValue(800);
             act(() => {
@@ -611,8 +621,7 @@ describe('EffectsSection', () => {
                 }
             });
 
-            // The 1 kHz dot stands at the same share of twice the width.
-            expect(midName() - 6).toBeCloseTo(2 * (narrow - 6), 6);
+            expect(midName()).toBe(placed(800));
         });
     });
 

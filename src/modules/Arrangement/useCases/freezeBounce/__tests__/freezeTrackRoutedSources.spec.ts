@@ -41,7 +41,6 @@ import {
     takeLaneStore,
     type TakeLaneStoreState,
     trackStore,
-    vcaGroupStore,
 } from '../../../stores';
 import { createTrack } from '../../createTrack';
 import { addClip, getArrangementHandlers, removeClip, setArrangementEventBus } from '../../index';
@@ -113,7 +112,17 @@ function sidechainRoute(gain: number) {
 }
 
 function setVcaGain(gain: number): void {
-    vcaGroupStore.set({ groups: [{ id: 'vca-1', name: 'VCA', gain, muted: false, trackIds: [SOURCE_ID] }] });
+    const current = trackStore.value?.tracks ?? [];
+    const existing = current.find((track) => track.id === 'vca-1');
+    if (existing) {
+        updateTrack('vca-1', (track) => ({ ...track, gain }));
+        return;
+    }
+    const template = current[0]!;
+    trackStore.set({
+        ...trackStore.value!,
+        tracks: [...current, { ...template, id: 'vca-1', name: 'VCA', kind: 'vca', gain, clips: [], devices: [] }],
+    });
 }
 
 function joinSourceToVca(gain: number): void {
@@ -291,7 +300,6 @@ afterEach(() => {
     resetActionReplayAuthority();
     trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     sidechainStore.set({ routes: [] });
-    vcaGroupStore.set({ groups: [] });
     automationStore.set({ lanes: [] });
     takeLaneStore.set({ lanes: [] });
     adjustmentLayerStore.set({ layers: [] });
@@ -517,7 +525,19 @@ describe('a freeze whose render reads a routed source track', () => {
         expect(findTrack(TRACK_ID).frozen).toBe(true);
     });
 
-    it("refuses the take when the target's send level changes during the render", async () => {
+    it("commits the take when a point on the target's send automation lane is edited during the render", async () => {
+        automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.2)] });
+        vi.mocked(renderTrackOffline).mockImplementation(() => {
+            automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.9)] });
+            return Promise.resolve(renderedBuffer());
+        });
+
+        await executeAppAction({ type: 'freezeTrack', payload: { trackId: TRACK_ID } });
+
+        expect(findTrack(TRACK_ID).frozen).toBe(true);
+    });
+
+    it("commits the take when the target's send level changes during the render", async () => {
         updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId: OTHER_ID, level: 0.8, preFader: false }] }));
         vi.mocked(renderTrackOffline).mockImplementation(() => {
             updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId: OTHER_ID, level: 0.2, preFader: false }] }));
@@ -526,8 +546,7 @@ describe('a freeze whose render reads a routed source track', () => {
 
         await executeAppAction({ type: 'freezeTrack', payload: { trackId: TRACK_ID } });
 
-        expect(findTrack(TRACK_ID).frozen).toBe(false);
-        expect(notifyUser).toHaveBeenCalledWith(CHANGED_MESSAGE, 'error');
+        expect(findTrack(TRACK_ID).frozen).toBe(true);
     });
 
     it("refuses the take when a routed source's VCA group gain changes during the render", async () => {
@@ -548,7 +567,9 @@ describe('a freeze whose render reads a routed source track', () => {
         let renderedGain: number | undefined;
         vi.mocked(renderTrackOffline).mockImplementation((_track, _start, _end, options) => {
             setVcaGain(0.9);
-            renderedGain = options?.captured?.source.project.vcaGroups[0]?.gain;
+            renderedGain = options?.captured?.source.project.tracks?.tracks.find(
+                (candidate) => candidate.id === 'vca-1'
+            )?.gain;
             setVcaGain(0.5);
             return Promise.resolve(renderedBuffer());
         });
@@ -830,6 +851,40 @@ describe('a freeze whose render reads a routed source track', () => {
 
             expect(digestFreezePrintInput).not.toHaveBeenCalled();
             expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
+        });
+
+        it("runs no digest and keeps the freeze when a point on the frozen track's send automation lane is edited", async () => {
+            automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.2)] });
+            await freezeWatched();
+            vi.mocked(digestFreezePrintInput).mockClear();
+
+            automationStore.set({ lanes: [automationLane(TRACK_ID, 'send:bus-1', 0.9)] });
+
+            expect(digestFreezePrintInput).not.toHaveBeenCalled();
+            expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
+        });
+
+        it('keeps the freeze when a send-return bus or the target send level changes, while upstream edits still stale it', async () => {
+            const busId = 'bus-return';
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: [...trackStore.value!.tracks, createTrack({ id: busId, name: 'Return', kind: 'bus' })],
+            });
+            updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId, level: 0.5, preFader: false }] }));
+            await freezeWatched();
+            vi.mocked(digestFreezePrintInput).mockClear();
+
+            updateTrack(busId, (track) => ({ ...track, gain: 0.3 }));
+            updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId, level: 0.2, preFader: false }] }));
+
+            expect(digestFreezePrintInput).not.toHaveBeenCalled();
+            expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
+
+            addLateClip(SOURCE_ID, 'source-upstream-clip');
+
+            await vi.waitFor(() => {
+                expect(findTrack(TRACK_ID).freezeState.status).toBe('stale');
+            });
         });
 
         it('marks a track stale when it is written during a pass that already evaluated it', async () => {

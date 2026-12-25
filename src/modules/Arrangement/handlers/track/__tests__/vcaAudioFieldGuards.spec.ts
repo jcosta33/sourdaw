@@ -27,12 +27,9 @@ import { setTrackPan } from '../../../useCases/setTrackGainPan/setTrackPan';
 import { setSoloSafe } from '../../../useCases/toggleTrackState/setSoloSafe';
 import { toggleChordTrackFollow } from '../../../useCases/toggleTrackState/toggleChordTrackFollow';
 import { toggleSoloSafe } from '../../../useCases/toggleTrackState/toggleSoloSafe';
-import { assignToVca } from '../../../useCases/vca/assignToVca';
-import { createVcaGroup } from '../../../useCases/vca/createVcaGroup';
+import { setTrackVca } from '../../../useCases/vca/setTrackVca';
 import { isRestoreTrackSessionPayload } from '../../restore/isRestoreTrackSessionPayload';
-import { handleAssignToVca } from '../../vca/handleAssignToVca';
-import { handleCreateVcaGroup } from '../../vca/handleCreateVcaGroup';
-import { handleRestoreLegacyVcaState } from '../../vca/handleRestoreLegacyVcaState';
+import { handleSetTrackVca } from '../../vca/handleSetTrackVca';
 import { handleRemoveTrack } from '../handleRemoveTrack';
 import { handleSetMidiOutput } from '../handleSetMidiOutput';
 import { handleSetTrackPan } from '../handleSetTrackPan';
@@ -131,46 +128,18 @@ describe('Canonical VCA guards on audio/MIDI-only track writers', () => {
         expect(isRestoreTrackSessionPayload(removeInverse.payload)).toBe(true);
     });
 
-    it('refuses canonical vca tracks in legacy createVcaGroup, assignToVca, and restoreLegacyVcaState', async () => {
-        const group = createVcaGroup('Legacy Drums', ['t1', 'vca-1'], 'legacy-vca-1');
-        expect(group.trackIds).toEqual(['t1']);
-        expect(trackStore.value?.tracks.find((track) => track.id === 't1')?.vcaGroupId).toBe('legacy-vca-1');
+    it('refuses assigning a canonical vca track to another vca track via setTrackVca', async () => {
+        const result = setTrackVca('vca-1', 'vca-1');
+        expect(result.ok).toBe(false);
         expect(trackStore.value?.tracks.find((track) => track.id === 'vca-1')?.vcaGroupId).toBeNull();
 
-        expect(assignToVca('vca-1', 'legacy-vca-1')).toBe(false);
-        expect(trackStore.value?.tracks.find((track) => track.id === 'vca-1')?.vcaGroupId).toBeNull();
-
-        const assignAction = {
-            type: 'assignToVca',
-            payload: { trackId: 'vca-1', vcaGroupId: 'legacy-vca-1' },
+        const setAction = {
+            type: 'setTrackVca',
+            payload: { trackId: 'vca-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null },
         } as const;
-        expect(handleAssignToVca.isNoop?.(assignAction)).toBe(true);
-        expect(handleAssignToVca.describe(assignAction).inverseAction).toBeNull();
-        expect(await handleAssignToVca.execute(assignAction)).toEqual({ status: 'no-write' });
-
-        const createAction = {
-            type: 'createVcaGroup' as const,
-            payload: { name: 'Legacy Second', trackIds: ['t1', 'vca-1'], vcaGroupId: 'legacy-vca-2' },
-        };
-        const describedCreate = handleCreateVcaGroup.describe(createAction);
-        expect(describedCreate.inverseAction?.type).toBe('restoreLegacyVcaState');
-        await handleCreateVcaGroup.execute(createAction);
-        expect(vcaGroupStore.value?.groups.find((g) => g.id === 'legacy-vca-2')?.trackIds).toEqual(['t1']);
-        expect(trackStore.value?.tracks.find((track) => track.id === 'vca-1')?.vcaGroupId).toBeNull();
-
-        expect(
-            await handleRestoreLegacyVcaState.execute({
-                type: 'restoreLegacyVcaState',
-                payload: {
-                    groupRows: [],
-                    groupGains: [],
-                    groupMemberships: [],
-                    trackMemberships: [
-                        { trackId: 'vca-1', expectedVcaGroupId: null, replacementVcaGroupId: 'legacy-vca-1' },
-                    ],
-                },
-            })
-        ).toEqual({ status: 'conflict' });
+        expect(handleSetTrackVca.validate?.(setAction, { actions: [setAction], actionIndex: 0 })).toBe(false);
+        expect(handleSetTrackVca.describe(setAction).inverseAction).toBeNull();
+        expect(await handleSetTrackVca.execute(setAction)).toMatchObject({ status: 'conflict' });
 
         const vca = trackStore.value?.tracks.find((track) => track.id === 'vca-1');
         expect(vca?.vcaGroupId).toBeNull();

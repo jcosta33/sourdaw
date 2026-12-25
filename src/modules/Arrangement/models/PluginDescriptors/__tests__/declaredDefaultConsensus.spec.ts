@@ -594,7 +594,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
             // the parameter writers. A fourth declaration of every Fermenter default, invisible to this
             // census until the scanner learned to read arrays.
             {
-                file: 'src/modules/Fermenter/models/FermenterPatch.ts',
+                file: 'src/modules/Fermenter/models/FermenterParams.ts',
                 exportName: 'FERMENTER_PARAMS',
                 shape: 'table',
                 resolved: 105,

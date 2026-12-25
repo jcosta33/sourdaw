@@ -1,7 +1,8 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { AlertTriangle, Bell, Check, Info, X, type LucideIcon } from 'lucide-react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
@@ -102,6 +103,7 @@ const NotificationHistory = ({
     runAction,
 }: NotificationHistoryProps): ReactElement | null => {
     const [filter, setFilter] = useState<SeverityFilter>('all');
+    const severityId = useId();
     if (history.length === 0) {
         return null;
     }
@@ -144,11 +146,14 @@ const NotificationHistory = ({
                 >
                     <div className="border-b border-border-soft p-3">
                         <h2 className="text-sm font-medium text-foreground">Notification history</h2>
-                        <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                        <label
+                            className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"
+                            htmlFor={severityId}
+                        >
                             Severity
-                            <select
+                            <DawCompactSelect
+                                id={severityId}
                                 aria-label="Filter notifications by severity"
-                                className="h-6 rounded-sm border border-border-soft bg-surface-inset px-2 text-[11px] text-foreground"
                                 value={filter}
                                 onChange={(event) => setFilter(event.target.value as SeverityFilter)}
                             >
@@ -157,7 +162,7 @@ const NotificationHistory = ({
                                 <option value="success">Success</option>
                                 <option value="warning">Warning</option>
                                 <option value="error">Error</option>
-                            </select>
+                            </DawCompactSelect>
                         </label>
                     </div>
                     {visibleEntries.length > 0 ? (
@@ -199,14 +204,14 @@ export const NotificationToast = (): ReactElement | null => {
     const current = items[0];
     // Only the history copy of a notice follows how its action went.
     const currentEntry = history.find((entry) => entry.id === current?.id);
+    const mark = current ? NOTICE_MARKS[current.level] : undefined;
     // The sheet is solid for every level; the level only tints its edge.
     let levelEdge = '';
     if (current?.level === 'error') {
-        levelEdge = 'border-[var(--color-state-danger)]/40';
+        levelEdge = 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-danger)]/40';
     } else if (current?.level === 'warning') {
-        levelEdge = 'border-[var(--color-state-warning)]/40';
+        levelEdge = 'outline-solid outline-1 -outline-offset-1 outline-[var(--color-state-warning)]/40';
     }
-    const mark = current ? NOTICE_MARKS[current.level] : undefined;
 
     return (
         <>

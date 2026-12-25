@@ -24,9 +24,10 @@ function labelClass(element: Element, theme: Theme): { token: string; alpha: num
     const classes = Array.from(element.classList);
     const prefix = theme === 'light' && classes.some((name) => name.startsWith(LIGHT_VARIANT)) ? LIGHT_VARIANT : '';
     for (const name of classes) {
-        const match = name.startsWith(prefix)
-            ? /^text-(choice|choice-idle|text-tertiary)(?:\/(\d+))?$/u.exec(name.slice(prefix.length))
-            : null;
+        let match: RegExpExecArray | null = null;
+        if (name.startsWith(prefix)) {
+            match = /^text-(choice|choice-idle|text-tertiary)(?:\/(\d+))?$/u.exec(name.slice(prefix.length));
+        }
         if (match) {
             return { token: `--color-${match[1] ?? ''}`, alpha: Number(match[2] ?? '100') / 100 };
         }
