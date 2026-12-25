@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -268,10 +268,29 @@ describe('Toaster real controls', () => {
         fireEvent.click(screen.getByRole('tab', { name: /^Pattern$/ }));
         fireEvent.contextMenu(screen.getByRole('checkbox', { name: /^Kick step 1, off$/ }));
         expect(screen.getByRole('menuitemradio', { name: 'Kick 808' })).toBeInTheDocument();
-        const modalChoices = screen
-            .queryAllByRole('menuitemradio', { name: /^(Tabla|Bongo|Woodblock|Metal)$/ })
+        const soundChoices = within(screen.getByRole('group', { name: 'Sound' }))
+            .getAllByRole('menuitemradio')
             .map((item) => item.textContent);
-        expect(modalChoices).toEqual(voicing === 'named' ? ['Tabla', 'Bongo', 'Woodblock', 'Metal'] : []);
+        const baseSounds = [
+            "Pad's own",
+            'Kick 808',
+            'Snare 808',
+            'Clap',
+            'Closed hat',
+            'Open hat',
+            'Rimshot',
+            'Cowbell',
+            'Clave',
+            'Tom 808',
+            'Kick 909',
+            'Clap 909',
+            'Hat 909',
+            'FM perc',
+            'FM kick',
+        ];
+        expect(soundChoices).toEqual(
+            voicing === 'named' ? [...baseSounds, 'Tabla', 'Bongo', 'Woodblock', 'Metal'] : baseSounds
+        );
     });
     it('maps the closed FM hat Hit control across its audible range', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
