@@ -23,6 +23,7 @@ type ResolveClipsInput = {
     assertedIds: unknown;
     capability: 'editable-clip';
     context: ProjectContext;
+    dependencyId?: unknown;
     prompt: string;
     risk: 'low' | 'medium' | 'high';
 };

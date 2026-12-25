@@ -162,8 +162,8 @@ import { getSectionNameSlot } from './groundingStrategies/getSectionNameSlot';
 import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
-import { groundMoveClipsPlacements } from './groundingStrategies/groundMoveClipsPlacements';
 import { groundStatedNotesRange } from './groundingStrategies/groundStatedNotesRange';
+import { resolveManyTargetRule } from './groundingStrategies/resolveManyTargetRule';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isChordValueRule } from './groundingStrategies/isChordValueRule';
 import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
@@ -5150,45 +5150,24 @@ function groundToolCall({
             continue;
         }
         if (targetRule.cardinality === 'many') {
-            if (call.name === 'moveClips' && targetRule.argument === 'moves') {
-                const res = groundMoveClipsPlacements(actionScope, assertedValue, context, {
-                    risk: getAppActionExecutionPolicy(call.name).risk,
-                    resolveClipIds: resolveAgentReferenceArray,
-                    resolveDestinationTrack: resolveAgentReference,
-                });
-                if (res.status === 'rejected') {
-                    return rejection(index, call.name, res.reason);
-                }
-                groundedArguments[targetRule.argument] = res.moves;
-                continue;
-            }
             const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
-            const result = resolveAgentReferenceArray({
-                assertedIds: assertedValue,
+            const result = resolveManyTargetRule({
+                actionName: call.name,
+                actionScope,
+                argument: targetRule.argument,
+                assertedValue,
                 capability: targetRule.capability,
                 context,
                 dependencyId: dependencyValue,
                 prompt: targetPrompt,
                 risk: getAppActionExecutionPolicy(call.name).risk,
+                resolveReferenceArray: resolveAgentReferenceArray,
+                resolveDestinationTrack: resolveAgentReference,
             });
             if (result.status === 'rejected') {
-                if (result.reason === 'ambiguous-target') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Target ${targetRule.argument} is ambiguous in the user request`
-                    );
-                }
-                if (result.reason === 'asserted-target-mismatch') {
-                    return rejection(
-                        index,
-                        call.name,
-                        `Provider target ${targetRule.argument} does not match the exactly grounded project references`
-                    );
-                }
-                return rejection(index, call.name, `Target ${targetRule.argument} is not grounded in the user request`);
+                return rejection(index, call.name, result.reason);
             }
-            groundedArguments[targetRule.argument] = result.ids;
+            groundedArguments[targetRule.argument] = result.value;
             continue;
         }
         const dependencyValue = targetRule.dependsOn ? groundedArguments[targetRule.dependsOn] : undefined;
