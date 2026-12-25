@@ -8,8 +8,8 @@
  * asked for.
  *
  * Rasterising is far too expensive to redo per frame, so entries are keyed by
- * everything that can change the pixels — the string, the condensed width
- * (which moves with zoom) and the device pixel ratio. A label whose text or
+ * everything that can change the pixels — the string, the font, the fill, the
+ * width it has to fit (which moves with zoom) and the device pixel ratio. A label whose text or
  * zoom changed therefore misses the cache and is redrawn; an unchanged one is
  * reused.
  *
@@ -38,8 +38,8 @@ import {
     CLIP_LABEL_ASCENT_CSS_PX,
     CLIP_LABEL_BLOCK_HEIGHT_CSS_PX,
     CLIP_LABEL_DESCENT_CSS_PX,
-    CLIP_LABEL_FILL_STYLE,
-    CLIP_LABEL_FONT,
+    fitClipLabel,
+    wholeLabelWidth,
 } from './clipLabel';
 
 export type ClipLabelTexture = {
@@ -74,7 +74,10 @@ export type ClipLabelTexture = {
 export type AcquireClipLabelInput = {
     /** The clip name to draw. */
     text: string;
-    /** Width the glyph run is condensed into, in CSS px. */
+    /** Canvas 2D shorthand font and fill colour of the glyphs. */
+    font: string;
+    fill: string;
+    /** Width the text has to fit, in CSS px; a longer one ends in an ellipsis. */
     maxWidthCssPx: number;
     /** Backing-store scale, so the raster is sharp on HiDPI displays. */
     dpr: number;
@@ -163,14 +166,18 @@ export function createClipLabelTextureCache({
     // and reusing it avoids allocating a canvas per measurement.
     let measuringContext: OffscreenCanvasRenderingContext2D | null | undefined;
 
-    function measureLabel(text: string): LabelMetrics {
+    function getMeasuringContext(font: string): OffscreenCanvasRenderingContext2D | null {
         if (measuringContext === undefined) {
             measuringContext = new OffscreenCanvas(1, 1).getContext('2d');
-            if (measuringContext) {
-                measuringContext.font = CLIP_LABEL_FONT;
-            }
         }
-        if (!measuringContext) {
+        if (measuringContext) {
+            measuringContext.font = font;
+        }
+        return measuringContext;
+    }
+
+    function measureLabel(context: OffscreenCanvasRenderingContext2D | null, text: string): LabelMetrics {
+        if (!context) {
             // No 2D context to measure with. Fall back to the caller's bound,
             // which is the pre-existing behaviour: correct, merely wasteful.
             return {
@@ -181,7 +188,7 @@ export function createClipLabelTextureCache({
                 inkDescentCssPx: null,
             };
         }
-        const metrics = measuringContext.measureText(text);
+        const metrics = context.measureText(text);
         return {
             advanceCssPx: metrics.width,
             inkLeftCssPx: reportedOrNull(metrics.actualBoundingBoxLeft),
@@ -191,7 +198,7 @@ export function createClipLabelTextureCache({
         };
     }
 
-    function rasterise(text: string, maxWidthCssPx: number, dpr: number): CacheEntry | null {
+    function rasterise({ text, font, fill, maxWidthCssPx, dpr }: AcquireClipLabelInput): CacheEntry | null {
         if (typeof OffscreenCanvas === 'undefined') {
             return null;
         }
@@ -205,7 +212,12 @@ export function createClipLabelTextureCache({
         //
         // `measureText` runs under the same `scale(dpr, dpr)` the draw does, so
         // its result is already CSS px.
-        const metrics = measureLabel(text);
+        const measurer = getMeasuringContext(font);
+        const fitted = measurer ? fitClipLabel(measurer, text, maxWidthCssPx) : text;
+        if (!fitted) {
+            return null;
+        }
+        const metrics = measureLabel(measurer, fitted);
         const deviceCeilingCssPx = device.limits.maxTextureDimension2D / dpr;
         const usedWidthCssPx = Math.min(metrics.advanceCssPx, maxWidthCssPx, deviceCeilingCssPx);
 
@@ -256,10 +268,10 @@ export function createClipLabelTextureCache({
         // Work in CSS px so the typography constants read the same here as they
         // do in the Canvas2D renderer.
         context.scale(dpr, dpr);
-        context.font = CLIP_LABEL_FONT;
+        context.font = font;
         context.textBaseline = 'alphabetic';
-        context.fillStyle = CLIP_LABEL_FILL_STYLE;
-        context.fillText(text, padLeftCssPx, padTopCssPx + CLIP_LABEL_ASCENT_CSS_PX, usedWidthCssPx);
+        context.fillStyle = fill;
+        context.fillText(fitted, padLeftCssPx, padTopCssPx + CLIP_LABEL_ASCENT_CSS_PX, usedWidthCssPx);
 
         const texture = device.createTexture({
             size: { width: widthDevicePx, height: heightDevicePx },
@@ -333,19 +345,20 @@ export function createClipLabelTextureCache({
     }
 
     return {
-        acquire({ text, maxWidthCssPx, dpr }: AcquireClipLabelInput): ClipLabelTexture | null {
+        acquire({ text, font, fill, maxWidthCssPx, dpr }: AcquireClipLabelInput): ClipLabelTexture | null {
             if (text.length === 0 || maxWidthCssPx <= 0) {
                 return null;
             }
 
             // Quantise the width so sub-pixel zoom jitter does not rasterise a
             // fresh texture on every frame of a drag. The delimiter matters:
-            // concatenating the three parts raw makes dpr 1 / width 23 / "foo"
+            // concatenating the parts raw makes dpr 1 / width 23 / "foo"
             // and dpr 1 / width 2 / "3foo" the same key, which serves one clip
             // the other's raster. NUL is the delimiter because it is the one
             // character a clip name cannot smuggle past the name field.
-            const quantisedWidth = Math.round(maxWidthCssPx);
-            const key = `${dpr}\u0000${quantisedWidth}\u0000${text}`;
+            // The same whole width `fitClipLabel` cuts at.
+            const quantisedWidth = wholeLabelWidth(maxWidthCssPx);
+            const key = `${dpr}\u0000${quantisedWidth}\u0000${font}\u0000${fill}\u0000${text}`;
 
             const cached = entries.get(key);
             if (cached) {
@@ -355,7 +368,7 @@ export function createClipLabelTextureCache({
                 return toPublic(cached);
             }
 
-            const created = rasterise(text, quantisedWidth, dpr);
+            const created = rasterise({ text, font, fill, maxWidthCssPx: quantisedWidth, dpr });
             if (!created) {
                 return null;
             }

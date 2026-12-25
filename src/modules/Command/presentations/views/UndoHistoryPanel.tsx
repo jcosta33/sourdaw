@@ -42,7 +42,7 @@ const UndoHistoryList = (): ReactElement => {
     };
 
     return (
-        <DawUtilityPanel className="absolute right-2 top-10 z-40 w-56">
+        <DawUtilityPanel className="absolute right-2 top-2 z-40 w-56">
             <DawHeaderBand
                 className="rounded-t-lg px-3 py-2"
                 title="Undo History"

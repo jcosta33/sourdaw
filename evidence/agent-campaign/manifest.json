@@ -123,7 +123,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Project/useCases/__tests__/productionBrief.spec.ts",
-                    "digest": "f68862e1d54368e76c894be3631936b3597b64719ec886eab3ec98806dfd871c"
+                    "digest": "3c90de556522638c65d5fc9dde237791c9dafec81f26c614ec5c59c3c89e9e60"
                 }
             ]
         },
@@ -779,7 +779,7 @@
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
-                    "digest": "29b4742805079248066ab93890666a0439557a351126fd38532f74bcf82cd47c"
+                    "digest": "ad98f1ec6c1b0ba3ae11be5bff52c41bb4df224023fddde01de812971434b352"
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/fixture-project.json",
@@ -787,7 +787,7 @@
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/held-out.json",
-                    "digest": "d389e137cd50c585dbc5dd4f400c1e4a9f59481b0176c7107ad80da6530c0af6"
+                    "digest": "6f0680c16f232827627bb7ce2e1bdb520e8107d12e1d960cfdf1d43260d845c8"
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/acceptanceFixtureLifetime.ts",

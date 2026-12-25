@@ -28,11 +28,29 @@ const prefixesWithoutMerging = [
     'slider',
     'double',
     'key',
+    // Plain custom properties that no utility reads: the arrangement track row's light and shares.
+    'track',
     'lamp',
 ];
 
-// Exact names, not a prefix: `daw-inset-surface` reads these as plain var()s and Tailwind builds no utility from them.
-const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
+// Exact custom-property names, not a prefix: each is read by name, as a var() or through resolveToken, and
+// Tailwind builds no utility from it.
+const tokensWithoutMerging = [
+    '--screen-dim-alpha',
+    '--inset-tint-top',
+    '--inset-tint-bottom',
+    '--timeline-section-line-mix',
+    '--signal-top-line-mix',
+    '--timeline-flag-cloth-mix',
+    '--timeline-flag-pole-share',
+    '--timeline-overview-clip-alpha',
+    '--timeline-overview-clip-ink-share',
+    '--timeline-clip-source',
+    '--timeline-clip-edge-weight',
+    '--timeline-clip-body-top-weight',
+    '--timeline-clip-body-bottom-weight',
+    '--timeline-clip-handle-alpha',
+];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;

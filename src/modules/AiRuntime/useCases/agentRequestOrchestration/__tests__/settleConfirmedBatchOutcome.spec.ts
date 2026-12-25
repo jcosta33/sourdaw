@@ -283,7 +283,7 @@ describe('settleConfirmedBatchOutcome', () => {
                 ],
             })
         );
-        expect(mocks.notify).toHaveBeenCalledWith('Confirmed: Add an effect', ['addDevice']);
+        expect(mocks.notify).toHaveBeenCalledWith('Confirmed: Add an effect', ['Approved effect']);
         expect(mocks.updateConfirmation).toHaveBeenCalledWith(
             expect.objectContaining({ status: 'executed', ...(warning ? { error: warning } : {}) })
         );
@@ -315,7 +315,7 @@ describe('settleConfirmedBatchOutcome', () => {
         );
         expect(mocks.createFailure).toHaveBeenCalledWith(input.batchResult.receipt, 'render still pending');
         expect(mocks.notify).toHaveBeenCalledWith('Committed with pending external effects: Add an effect', [
-            'addDevice',
+            'Approved effect',
         ]);
     });
 
