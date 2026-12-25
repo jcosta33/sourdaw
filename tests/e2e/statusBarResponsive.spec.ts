@@ -362,6 +362,15 @@ for (const scale of [0.5, 1, 1.25, 2]) {
             await page.keyboard.press('Escape');
             await expect(card).toHaveCount(0);
             await expect(key).toBeFocused();
+
+            await key.click();
+            await expect(card).toBeVisible();
+            const reopenedMemoryReadout = card.getByText('JS MEM', { exact: true }).locator('..').getByText(/ MB$/);
+            await expect.poll(async () => reopenedMemoryReadout.innerText()).not.toBe('0 MB');
+
+            await page.keyboard.press('Escape');
+            await expect(card).toHaveCount(0);
+            await expect(key).toBeFocused();
         } finally {
             await testInfo.attach('status-footer-geometry', {
                 body: Buffer.from(JSON.stringify(evidence, null, 2)),
