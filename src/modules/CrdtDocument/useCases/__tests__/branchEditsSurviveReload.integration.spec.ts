@@ -275,30 +275,40 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
          */
         async raceNextWrites({
             times,
+            skip = 0,
             rootLineage,
             records = () => {},
         }: {
             times: number;
+            skip?: number;
             rootLineage?: string;
             records?: (store: IDBObjectStore) => void;
         }): Promise<void> {
             const opened = await database();
             const { authority } = await readSnapshot();
             const original = opened.transaction.bind(opened);
+            let seen = 0;
             let raced = 0;
-            vi.spyOn(opened, 'transaction').mockImplementation((...args) => {
-                if (args[1] === 'readwrite' && raced < times) {
-                    raced++;
-                    const store = original(...args).objectStore(STORE_NAME);
-                    records(store);
-                    const newer = {
-                        epoch: authority.epoch,
-                        revision: authority.revision + raced,
-                        rootLineage: rootLineage ?? authority.rootLineage,
-                    };
-                    store.put(encodePersistenceAuthority(newer), PERSISTENCE_AUTHORITY_KEY);
+            const spy = vi.spyOn(opened, 'transaction').mockImplementation((...args) => {
+                const tx = original(...args);
+                if (args[1] === 'readwrite') {
+                    seen++;
+                    if (seen > skip && raced < times) {
+                        raced++;
+                        const store = tx.objectStore(STORE_NAME);
+                        records(store);
+                        const newer = {
+                            epoch: authority.epoch,
+                            revision: authority.revision + raced,
+                            rootLineage: rootLineage ?? authority.rootLineage,
+                        };
+                        store.put(encodePersistenceAuthority(newer), PERSISTENCE_AUTHORITY_KEY);
+                        if (raced === times) {
+                            spy.mockRestore();
+                        }
+                    }
                 }
-                return original(...args);
+                return tx;
             });
         },
         async storedRecords(): Promise<[string, number[]][]> {
@@ -2253,7 +2263,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         });
     });
 
-    it('keeps detached reunion safe for other branches on later saves and compactions (HIGH-1)', async () => {
+    it('keeps detached reunion safe for other branches on later saves and compactions', async () => {
         const manager = createControlledLockManager();
         const tabA = await openPage({ locks: manager.locks });
         tabA.createProject();
@@ -2291,7 +2301,41 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         });
     });
 
-    it('rolls back cleanly without poisoning or corrupting recovery when branching from detached recovery (HIGH-2)', async () => {
+    it('keeps detached root-only persistence after a direct reunion during the initial conflict retry', async () => {
+        const manager = createControlledLockManager();
+        const tabA = await openPage({ locks: manager.locks });
+        tabA.createProject();
+        tabA.edit('shared');
+        await tabA.compactProject();
+        const tabB = await reloadPage({ locks: manager.locks });
+
+        const featureId = await tabB.forkProjectBranch('feature');
+        tabB.edit('featureEditByB');
+        await tabB.compactProject();
+
+        // First readwrite tx conflicts on featureId -> enters persistDetachedRoot with detachedTarget === null.
+        // Second readwrite tx sees lineage flipped back to 'main' -> direct reunion without onTargetResolved.
+        await tabA.raceNextWrites({ times: 1, skip: 1, rootLineage: 'main' });
+
+        tabA.edit('reunitedDirectlyE1');
+        await tabA.persistCrdtProject();
+
+        // Subsequent compaction must still preserve branch_feature instead of overwriting IDB with stale root-only state.
+        tabA.edit('reunitedDirectlyE2');
+        await tabA.compactProject();
+
+        await expect(readDocEditsFromDisk(tabA, 'root')).resolves.toEqual({
+            shared: true,
+            featureEditByB: true,
+            reunitedDirectlyE1: true,
+            reunitedDirectlyE2: true,
+        });
+        await expect(readDocEditsFromDisk(tabA, `branch_${featureId}`)).resolves.toEqual({
+            shared: true,
+        });
+    });
+
+    it('rolls back cleanly without poisoning or corrupting recovery when branching from detached recovery', async () => {
         const manager = createControlledLockManager();
         const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
         const tabB = await reloadPage({ locks: manager.locks });
@@ -2320,7 +2364,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
         await expect(tabB.persistCrdtProject()).resolves.toBeUndefined();
     });
 
-    it('reuses the existing detached recovery branch across a subsequent refused switch (HIGH-3a)', async () => {
+    it('reuses the existing detached recovery branch across a subsequent refused switch', async () => {
         const manager = createControlledLockManager();
         const { page: tabA, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
         const tabB = await reloadPage({ locks: manager.locks });
@@ -2348,7 +2392,7 @@ describe('multi-tab detached persistence, lock ordering, and rollback edit prese
     });
 
     it.each([false, true])(
-        'keeps one recovered branch and unsaved edit when switch fails write-failed after full-storage load (idbStillFull=%s) (HIGH-3b)',
+        'keeps one recovered branch and unsaved edit when switch fails write-failed after full-storage load (idbStillFull=%s)',
         async (idbStillFull) => {
             await crashBetweenListAndRoot();
             const page = await openPage();

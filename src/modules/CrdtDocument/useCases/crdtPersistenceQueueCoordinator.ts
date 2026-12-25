@@ -766,16 +766,24 @@ async function persistDetachedRoot(
     }
 
     if (result.status === 'reunited') {
-        // Keep detachedTarget set: non-root docs in memory may be stale or missing
+        // Always keep detachedTarget set (even on a direct reunion where it was
+        // previously null): non-root docs in memory may be stale or missing
         // compared to durable storage, so subsequent saves must keep merging only
         // DOC_PREFIX_ROOT until this tab reloads or resets.
         persistenceState.authority = result.authority;
-        if (persistenceState.detachedTarget !== null) {
-            persistenceState.detachedTarget = {
-                ...persistenceState.detachedTarget,
-                notifiedDurableLineage: result.authority.rootLineage,
-            };
-        }
+        persistenceState.detachedTarget = persistenceState.detachedTarget
+            ? {
+                  ...persistenceState.detachedTarget,
+                  notifiedDurableLineage: result.authority.rootLineage,
+              }
+            : {
+                  branchId: persistenceState.activeRootLineage,
+                  docId: `branch_${persistenceState.activeRootLineage}`,
+                  branchName: persistenceState.activeRootLineage,
+                  needsListRegistration: false,
+                  wasCreated: false,
+                  notifiedDurableLineage: result.authority.rootLineage,
+              };
         persistenceState.nextRootLineage = null;
         persistenceState.pendingRelabelFrom = null;
         persistenceState.pendingChunks = [];
