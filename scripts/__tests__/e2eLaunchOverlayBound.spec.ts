@@ -99,10 +99,10 @@ function propertyInitializer(options: ts.Expression | undefined, name: string): 
 }
 
 function constInitializerOf(identifier: ts.Identifier, checker: ts.TypeChecker): ts.Expression | undefined {
-    const symbol =
-        ts.isShorthandPropertyAssignment(identifier.parent) && identifier.parent.name === identifier
-            ? checker.getShorthandAssignmentValueSymbol(identifier.parent)
-            : checker.getSymbolAtLocation(identifier);
+    let symbol = checker.getSymbolAtLocation(identifier);
+    if (ts.isShorthandPropertyAssignment(identifier.parent) && identifier.parent.name === identifier) {
+        symbol = checker.getShorthandAssignmentValueSymbol(identifier.parent);
+    }
     const declaration = symbol?.declarations?.[0];
     if (
         declaration === undefined ||
@@ -233,7 +233,10 @@ function resolveTimeoutText(
         const initializer = constInitializerOf(subject, checker);
         return initializer !== undefined && resolvesToBound(initializer, remainingDepth + 1);
     };
-    return resolvesToBound(expression, depth) ? BOUND_NAME : expression.getText(sourceFile);
+    if (resolvesToBound(expression, depth)) {
+        return BOUND_NAME;
+    }
+    return expression.getText(sourceFile);
 }
 
 function waitsForDisappearance(options: ts.Expression | undefined, checker: ts.TypeChecker): boolean {
@@ -298,7 +301,10 @@ function callbackPollsNegated(callback: ts.Expression | undefined): boolean {
         return false;
     }
     let negated = false;
-    let current = returned !== undefined ? unwrap(returned) : undefined;
+    let current: ts.Expression | undefined;
+    if (returned !== undefined) {
+        current = unwrap(returned);
+    }
     while (
         current !== undefined &&
         ts.isPrefixUnaryExpression(current) &&
@@ -324,7 +330,10 @@ function chainAssertsDisappearance(root: ts.Node, callbackNegated: boolean): boo
         if (!ts.isCallExpression(matcher) || matcher.expression !== access) {
             return !callbackNegated && notNegated;
         }
-        const expected = matcher.arguments[0] !== undefined ? unwrap(matcher.arguments[0]) : undefined;
+        let expected: ts.Expression | undefined;
+        if (matcher.arguments[0] !== undefined) {
+            expected = unwrap(matcher.arguments[0]);
+        }
         const matchesFalse =
             access.name.text === 'toBeFalsy' ||
             ((access.name.text === 'toBe' || access.name.text === 'toEqual' || access.name.text === 'toStrictEqual') &&
