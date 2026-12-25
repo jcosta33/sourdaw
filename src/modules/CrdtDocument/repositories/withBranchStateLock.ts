@@ -40,6 +40,7 @@ export type BranchStateLockOutcome<TResult> =
 
 type BranchStateLockRequest<TResult> = {
     name: string;
+    mode?: LockMode;
     /**
      * Ask without waiting. `run` is then called with `false` when another
      * client holds the lock, which is the only way to distinguish a live
@@ -53,8 +54,16 @@ function resolveLockManager(): LockManager | undefined {
     return globalThis.navigator?.locks;
 }
 
+/** Whether a Web Locks manager is available under the current (possibly injected) resolver. */
+export const isBranchStateLockAvailable = inject({ resolveLockManager })(
+    ({ resolveLockManager }) =>
+        function isBranchStateLockAvailable(): boolean {
+            return resolveLockManager() !== undefined;
+        }
+);
+
 /**
- * Run `run` under a named exclusive Web Lock.
+ * Run `run` under a named Web Lock (exclusive by default).
  *
  * The single injection point for branch-state locking — specs replace
  * `resolveLockManager` here (`injectDependencies(withBranchStateLock, {
@@ -64,6 +73,7 @@ export const withBranchStateLock = inject({ resolveLockManager })(
     ({ resolveLockManager }) =>
         async function withBranchStateLock<TResult>({
             name,
+            mode,
             ifAvailable,
             run,
         }: BranchStateLockRequest<TResult>): Promise<BranchStateLockOutcome<TResult>> {
@@ -71,8 +81,9 @@ export const withBranchStateLock = inject({ resolveLockManager })(
             if (locks === undefined) {
                 return { status: 'lock-unavailable' };
             }
+            const lockMode: LockMode = mode ?? 'exclusive';
             const options: LockOptions =
-                ifAvailable === true ? { mode: 'exclusive', ifAvailable: true } : { mode: 'exclusive' };
+                ifAvailable === true ? { mode: lockMode, ifAvailable: true } : { mode: lockMode };
             // Without `ifAvailable` the callback runs only once the lock is
             // granted, so the call itself is the grant; the `Lock` argument is
             // load-bearing only for the availability probe.

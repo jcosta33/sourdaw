@@ -1,5 +1,11 @@
 type PendingLock = {
+    mode: LockMode;
     callback: LockGrantedCallback<unknown>;
+};
+
+type ActiveLockState = {
+    exclusive: boolean;
+    sharedCount: number;
 };
 
 export type ControlledLockManager = {
@@ -10,10 +16,20 @@ export type ControlledLockManager = {
 };
 
 export function createControlledLockManager(): ControlledLockManager {
-    const activeNames = new Set<string>();
+    const activeStates = new Map<string, ActiveLockState>();
     const queues = new Map<string, PendingLock[]>();
     const requestedNames: string[] = [];
     const requestWaiters: { name: string | undefined; resolve: () => void }[] = [];
+
+    const getActiveState = (name: string): ActiveLockState => {
+        const existing = activeStates.get(name);
+        if (existing) {
+            return existing;
+        }
+        const created: ActiveLockState = { exclusive: false, sharedCount: 0 };
+        activeStates.set(name, created);
+        return created;
+    };
 
     const nextRequest = (name?: string): Promise<void> => {
         const { promise, resolve } = Promise.withResolvers<void>();
@@ -33,29 +49,57 @@ export function createControlledLockManager(): ControlledLockManager {
     };
 
     const drain = (name: string): void => {
-        if (activeNames.has(name)) {
-            return;
-        }
         const queue = queues.get(name);
-        const pending = queue?.shift();
-        if (!pending) {
+        if (!queue || queue.length === 0) {
             return;
         }
-        activeNames.add(name);
-        // A granted request gets a lock, a refused `ifAvailable` request gets
-        // `null` — the platform's only signal of which happened, and the one a
-        // liveness probe reads to tell "nobody holds this" from "I waited".
-        void Promise.resolve(pending.callback({ name, mode: 'exclusive' })).finally(() => {
-            activeNames.delete(name);
-            drain(name);
-        });
+        const state = getActiveState(name);
+        while (queue.length > 0) {
+            const next = queue[0]!;
+            if (next.mode === 'exclusive') {
+                if (state.exclusive || state.sharedCount > 0) {
+                    return;
+                }
+                queue.shift();
+                state.exclusive = true;
+                // A granted request gets a lock, a refused `ifAvailable` request gets
+                // `null` — the platform's only signal of which happened, and the one a
+                // liveness probe reads to tell "nobody holds this" from "I waited".
+                void Promise.resolve(next.callback({ name, mode: 'exclusive' })).finally(() => {
+                    state.exclusive = false;
+                    drain(name);
+                });
+                return;
+            }
+            // Strict FIFO: a shared request only checks the active exclusive holder
+            // here because any earlier queued exclusive request is still at queue[0].
+            if (state.exclusive) {
+                return;
+            }
+            queue.shift();
+            state.sharedCount += 1;
+            void Promise.resolve(next.callback({ name, mode: 'shared' })).finally(() => {
+                state.sharedCount -= 1;
+                drain(name);
+            });
+        }
     };
 
-    const isGrantableNow = (name: string): boolean => {
-        return !activeNames.has(name) && (queues.get(name)?.length ?? 0) === 0;
+    const isGrantableNow = (name: string, mode: LockMode): boolean => {
+        if ((queues.get(name)?.length ?? 0) > 0) {
+            return false;
+        }
+        const state = activeStates.get(name);
+        if (!state) {
+            return true;
+        }
+        if (mode === 'exclusive') {
+            return !state.exclusive && state.sharedCount === 0;
+        }
+        return !state.exclusive;
     };
 
-    class ControlledExclusiveLockManager implements Pick<LockManager, 'request'> {
+    class ControlledLockManagerImpl implements Pick<LockManager, 'request'> {
         request<TResult>(name: string, callback: LockGrantedCallback<TResult>): Promise<Awaited<TResult>>;
         request<TResult>(
             name: string,
@@ -72,12 +116,13 @@ export function createControlledLockManager(): ControlledLockManager {
             if (!callback) {
                 return Promise.reject(new TypeError('Lock callback is required'));
             }
-            if (options.mode !== undefined && options.mode !== 'exclusive') {
-                return Promise.reject(new Error('Controlled lock manager supports exclusive locks only'));
+            const mode: LockMode = options.mode ?? 'exclusive';
+            if (mode !== 'exclusive' && mode !== 'shared') {
+                return Promise.reject(new Error(`Controlled lock manager does not support lock mode: ${String(mode)}`));
             }
             requestedNames.push(name);
             notifyRequested(name);
-            if (options.ifAvailable === true && !isGrantableNow(name)) {
+            if (options.ifAvailable === true && !isGrantableNow(name, mode)) {
                 // Not queued, deliberately: `ifAvailable` either takes the lock
                 // now or reports that it could not, and a caller that ends up
                 // waiting has learned nothing about the holder.
@@ -87,6 +132,7 @@ export function createControlledLockManager(): ControlledLockManager {
                 const queue = queues.get(name) ?? [];
                 queues.set(name, queue);
                 queue.push({
+                    mode,
                     callback: async (lock) => Promise.resolve(callback(lock)).then(resolve, reject),
                 });
                 drain(name);
@@ -94,5 +140,5 @@ export function createControlledLockManager(): ControlledLockManager {
         }
     }
 
-    return { locks: new ControlledExclusiveLockManager(), requestedNames, nextRequest };
+    return { locks: new ControlledLockManagerImpl(), requestedNames, nextRequest };
 }

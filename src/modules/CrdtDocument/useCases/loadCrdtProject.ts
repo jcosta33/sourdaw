@@ -1,7 +1,10 @@
+import { clone as cloneDoc, getHeads, load as loadDoc, merge as mergeDocs, type Doc } from '@automerge/automerge';
+
 import { logger } from '#/infra/logger/appLogger';
 import { resetActionReplayAuthority } from '#/modules/Command/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { DOC_PREFIX_ROOT, type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
 import { branchStateAuthority } from '../repositories/branchStateAuthority';
 import { loadPersistenceSnapshotFromIdb } from '../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
@@ -15,6 +18,7 @@ import { decideLoadedRootOwner } from './reconcileLoadedRootBranch/decideLoadedR
 import { isRootOwnerDisputed } from './reconcileLoadedRootBranch/isRootOwnerDisputed';
 import { storeLoadedRootList } from './reconcileLoadedRootBranch/storeLoadedRootList';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
+import { haveSameHeads, saveDetachedBranchRoot, type DetachedRootTarget } from './saveDetachedBranchRoot';
 import { trackProjectLoad } from './trackProjectLoad';
 import { whenBranchStateSettled } from './whenBranchStateSettled';
 
@@ -26,7 +30,13 @@ type StoredProject = { bundle: DocumentBundle; authority: CrdtPersistenceAuthori
 type InstalledProject = StoredProject & { headsByDoc: Map<string, string[]> | undefined };
 
 /** `ownerId` is `null` when the list already agreed with the stored lineage. */
-type OwnedProject = InstalledProject & { ownerId: string | null };
+type OwnedProject = InstalledProject & { ownerId: string | null; storedLineageBeforeReconcile: string };
+
+type RollbackLocalRoot = {
+    branchId: string;
+    branchName?: string;
+    doc: Doc<unknown>;
+};
 
 /** What to install next: the first read, or the one after another writer won. `null` ends the load. */
 type ReadProject = (conflicted: StoredProject | null) => Promise<InstalledProject | null>;
@@ -148,7 +158,7 @@ async function resolveRootOwner(
                 applyLoadedRootOwner(ownerId);
             }
         }
-        return { ...installed, authority, ownerId };
+        return { ...installed, authority, ownerId, storedLineageBeforeReconcile: installed.authority.rootLineage };
     }
     throw new Error('[loadCrdtProject] Persisted project kept changing while its root branch was being stored');
 }
@@ -191,6 +201,158 @@ function resolveInstalledOwner(
     return resolveRootOwner(readOverListInMemory(installed, canCommit), canCommit, rollbackRootOwnerId);
 }
 
+function hasChangesMissingFromDoc(localDoc: Doc<unknown>, durableDoc: Doc<unknown> | undefined): boolean {
+    if (!durableDoc) {
+        return true;
+    }
+    const durableHeads = getHeads(durableDoc).map(String);
+    const mergedDoc = mergeDocs(cloneDoc(durableDoc), cloneDoc(localDoc));
+    const mergedHeads = getHeads(mergedDoc).map(String);
+    return !haveSameHeads(durableHeads, mergedHeads);
+}
+
+function buildDetachedFallbackTarget({
+    rollbackLocalRoot,
+    resolvedTarget,
+    durableLineage,
+}: {
+    rollbackLocalRoot: RollbackLocalRoot;
+    resolvedTarget: DetachedRootTarget | null;
+    durableLineage: string;
+}): DetachedRootTarget {
+    if (resolvedTarget) {
+        return { ...resolvedTarget, notifiedDurableLineage: durableLineage };
+    }
+    const storedState = branchStateAuthority.readStoredState();
+    const existing = storedState?.branches.find((branch) => branch.branchId === rollbackLocalRoot.branchId);
+    if (existing && existing.rootDocId !== DOC_PREFIX_ROOT) {
+        return {
+            branchId: existing.branchId,
+            docId: existing.rootDocId,
+            branchName: existing.name,
+            needsListRegistration: false,
+            wasCreated: false,
+            notifiedDurableLineage: durableLineage,
+        };
+    }
+    return {
+        branchId: rollbackLocalRoot.branchId,
+        docId: `branch_${rollbackLocalRoot.branchId}`,
+        branchName: rollbackLocalRoot.branchName ? `${rollbackLocalRoot.branchName} (recovered)` : 'Recovered branch',
+        needsListRegistration: true,
+        wasCreated: true,
+        notifiedDurableLineage: durableLineage,
+    };
+}
+
+async function reconcileRollbackLocalRoot(
+    owned: OwnedProject,
+    rollbackLocalRoot: RollbackLocalRoot,
+    canCommit: () => boolean
+): Promise<{ owned: OwnedProject; detachedRecovery?: DetachedRootTarget } | null> {
+    if (
+        owned.ownerId === rollbackLocalRoot.branchId ||
+        owned.storedLineageBeforeReconcile === rollbackLocalRoot.branchId
+    ) {
+        const loadedRoot = automergeRepository.getDoc(DOC_PREFIX_ROOT);
+        if (loadedRoot) {
+            const loadedHeads = getHeads(loadedRoot).map(String);
+            const merged = mergeDocs(cloneDoc(loadedRoot), cloneDoc(rollbackLocalRoot.doc));
+            if (!haveSameHeads(loadedHeads, getHeads(merged).map(String))) {
+                automergeRepository.replaceRootContentPreservingIdentity(merged);
+            }
+        }
+        return { owned };
+    }
+
+    const storedState = branchStateAuthority.readStoredState();
+    const existingBranch = storedState?.branches.find((branch) => branch.branchId === rollbackLocalRoot.branchId);
+    const outgoingBackingDocId =
+        existingBranch && existingBranch.rootDocId !== DOC_PREFIX_ROOT
+            ? existingBranch.rootDocId
+            : `branch_${rollbackLocalRoot.branchId}`;
+    const missingFromRoot = hasChangesMissingFromDoc(
+        rollbackLocalRoot.doc,
+        automergeRepository.getDoc(DOC_PREFIX_ROOT)
+    );
+    const missingFromBacking = hasChangesMissingFromDoc(
+        rollbackLocalRoot.doc,
+        automergeRepository.getDoc(outgoingBackingDocId)
+    );
+    if (!missingFromRoot || !missingFromBacking) {
+        return { owned };
+    }
+
+    let resolvedTarget: DetachedRootTarget | null = null;
+    try {
+        const saved = await saveDetachedBranchRoot({
+            localRoot: rollbackLocalRoot.doc,
+            localBranchId: rollbackLocalRoot.branchId,
+            fallbackBranchName: rollbackLocalRoot.branchName,
+            expectedEpoch: owned.authority.epoch,
+            existingTarget: null,
+            initialSnapshot: { authority: owned.authority, bundle: owned.bundle },
+            shouldCommit: canCommit,
+            onTargetResolved: (target) => {
+                resolvedTarget = target;
+            },
+        });
+        if (!canCommit() || saved.status === 'superseded') {
+            return null;
+        }
+        if (saved.status === 'reunited') {
+            const updatedRootBytes = saved.bundle.get(DOC_PREFIX_ROOT);
+            if (updatedRootBytes) {
+                automergeRepository.replaceRootContentPreservingIdentity(loadDoc(updatedRootBytes));
+            }
+            owned.headsByDoc?.set(DOC_PREFIX_ROOT, saved.mergedHeads);
+            return { owned: { ...owned, authority: saved.authority, bundle: saved.bundle } };
+        }
+        if (saved.status === 'saved') {
+            const updatedTargetBytes = saved.bundle.get(saved.target.docId);
+            if (updatedTargetBytes) {
+                const updatedDoc = loadDoc(updatedTargetBytes);
+                if (automergeRepository.hasDoc(saved.target.docId)) {
+                    automergeRepository.replaceDoc(saved.target.docId, updatedDoc);
+                } else {
+                    automergeRepository.insertDoc(saved.target.docId, updatedDoc);
+                }
+            }
+            owned.headsByDoc?.set(saved.target.docId, saved.mergedHeads);
+            if (saved.target.wasCreated) {
+                branchStateAuthority.hydrateFromDurableState();
+            }
+            const sourceName = rollbackLocalRoot.branchName ?? rollbackLocalRoot.branchId;
+            notifyUser(
+                `Another tab changed the active branch. Your unsaved edits from "${sourceName}" were saved to "${saved.target.branchName}".`,
+                'warning'
+            );
+            return { owned: { ...owned, authority: saved.authority, bundle: saved.bundle } };
+        }
+    } catch (error) {
+        if (!canCommit()) {
+            return null;
+        }
+        logger.warn('[loadCrdtProject] Could not save unsaved rollback edits to a detached branch:', error);
+    }
+
+    const detachedRecovery = buildDetachedFallbackTarget({
+        rollbackLocalRoot,
+        resolvedTarget,
+        durableLineage: owned.authority.rootLineage,
+    });
+    automergeRepository.replaceRootContentPreservingIdentity(cloneDoc(rollbackLocalRoot.doc));
+    applyLoadedRootOwner(detachedRecovery.branchId);
+    notifyUser(
+        'Storage is full and another tab changed the active branch. Your edits are kept in this tab until storage is available.',
+        'warning'
+    );
+    return {
+        owned: { ...owned, ownerId: detachedRecovery.branchId },
+        detachedRecovery,
+    };
+}
+
 /**
  * Load a CRDT project from persistence (IndexedDB).
  * Returns true if a project was loaded, false if none was found.
@@ -203,10 +365,20 @@ type LoadCrdtProjectInput = {
      * is then right, and storage still names the failed target.
      */
     rollbackRootOwnerId?: string;
+    /**
+     * Unsaved root edits captured before a failed transition, so rollback keeps
+     * them on the outgoing branch (or saves them detached when another tab moved
+     * the durable root).
+     */
+    rollbackLocalRoot?: RollbackLocalRoot;
 };
 
-export function loadCrdtProject({ shouldCommit, rollbackRootOwnerId }: LoadCrdtProjectInput = {}): Promise<boolean> {
-    const isRollback = rollbackRootOwnerId !== undefined;
+export function loadCrdtProject({
+    shouldCommit,
+    rollbackRootOwnerId,
+    rollbackLocalRoot,
+}: LoadCrdtProjectInput = {}): Promise<boolean> {
+    const isRollback = rollbackRootOwnerId !== undefined || rollbackLocalRoot !== undefined;
     const load = runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue }) => {
         function canCommit(): boolean {
             return shouldCommitQueue() && shouldCommit?.() !== false;
@@ -236,6 +408,21 @@ export function loadCrdtProject({ shouldCommit, rollbackRootOwnerId }: LoadCrdtP
         if (!owned) {
             return superseded;
         }
+
+        if (rollbackLocalRoot) {
+            const reconciled = await reconcileRollbackLocalRoot(owned, rollbackLocalRoot, canCommit);
+            if (!reconciled) {
+                return superseded;
+            }
+            return {
+                loaded: true,
+                durableHeadsByDoc: reconciled.owned.headsByDoc,
+                rootLineage: reconciled.owned.ownerId ?? undefined,
+                detachedRecovery: reconciled.detachedRecovery,
+                snapshot: { authority: reconciled.owned.authority, bundle: reconciled.owned.bundle },
+            };
+        }
+
         return {
             loaded: true,
             durableHeadsByDoc: owned.headsByDoc,

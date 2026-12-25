@@ -7,13 +7,15 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { createBranchError } from '../../errors/BranchError';
-import { type DocId } from '../../models/CrdtDocumentTypes';
+import { DOC_PREFIX_ROOT, type DocId } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStore, type BranchStoreState } from '../../stores/branchStore';
 import { compactProject } from '../compactProject';
 import { currentPersistenceReplacement } from '../currentPersistenceReplacement';
+import { hasPendingRootLineage } from '../hasPendingRootLineage';
 import { heldRootLineage } from '../heldRootLineage';
+import { isDetachedFromDurableRoot } from '../isDetachedFromDurableRoot';
 import { loadCrdtProject } from '../loadCrdtProject';
 import { projectCrdtToStores } from '../projection/projectProjection';
 
@@ -89,7 +91,9 @@ async function stopTransportForRollback(stopTransport: () => Promise<void>): Pro
 
 async function recoverFailedTransition({
     previousState,
+    displacedDurableState,
     capturedRootIdentity,
+    capturedPreTransitionRoot,
     snapshots,
     committedRevision,
     capturedReplacement,
@@ -97,7 +101,9 @@ async function recoverFailedTransition({
     stopTransportBeforeRollback,
 }: {
     previousState: BranchStoreState;
+    displacedDurableState: BranchStoreState;
     capturedRootIdentity: number;
+    capturedPreTransitionRoot: Doc<unknown> | null;
     capturedRootOwnerId: string;
     snapshots: DocumentSnapshot[];
     committedRevision: number | null;
@@ -127,11 +133,21 @@ async function recoverFailedTransition({
         branchStore.set(previousState);
     }
     let recoveredState = previousState;
+    const capturedRootBranchName = previousState.branches.find(
+        (branch) => branch.branchId === capturedRootOwnerId
+    )?.name;
     try {
         // A refused commit left the stored list in memory, so that load settles
         // ownership as any other does.
         const loaded = await loadCrdtProject({
             rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
+            rollbackLocalRoot: capturedPreTransitionRoot
+                ? {
+                      branchId: capturedRootOwnerId,
+                      branchName: capturedRootBranchName,
+                      doc: capturedPreTransitionRoot,
+                  }
+                : undefined,
         });
         if (loaded) {
             recoveredState = branchStore.value ?? previousState;
@@ -151,16 +167,24 @@ async function recoverFailedTransition({
         // landed, so `previousState` is the list it displaced; without that
         // commit whatever the caller captured is stale, and restoring it would
         // show a branch list no revision describes.
-        branchStore.set(recoveredState);
+        //
+        // When the root lineage could not be stored (or stayed detached), keep
+        // the displaced durable list in storage so an unstored recovered branch
+        // is not persisted durably while memory stays usable.
+        const keepDurableList = hasPendingRootLineage() || isDetachedFromDurableRoot();
+        const rollbackCommitState = keepDurableList ? displacedDurableState : recoveredState;
+        branchStore.set(rollbackCommitState);
         const rolledBack = await branchStateAuthority.commit({
             expectedRevision: committedRevision,
-            next: recoveredState,
+            next: rollbackCommitState,
         });
         if (rolledBack.status === 'refused') {
             logger.warn(
                 `[CrdtDocument] Rolled-back branch state was not persisted (${rolledBack.reason}); ` +
                     'durable branch state holds a later revision.'
             );
+        } else if (keepDurableList) {
+            branchStore.set(recoveredState);
         }
     }
 
@@ -193,7 +217,17 @@ export async function runBranchTransition<TResult>({
     // revokes its own execution authority (Audit CC-10).
     const projectionScope = captureAutomergeStorageTransactionScope();
     const capturedReplacement = currentPersistenceReplacement();
+    const displacedDurableState = branchStateAuthority.readDurableState() ?? previousState;
     const snapshots = [...new Set(affectedDocIds)].map(createDocumentSnapshot);
+    const rootSnapshot = snapshots.find((snapshot) => snapshot.id === DOC_PREFIX_ROOT);
+    const capturedPreTransitionRoot = rootSnapshot
+        ? rootSnapshot.doc
+            ? cloneDoc(rootSnapshot.doc)
+            : null
+        : (() => {
+              const rootDoc = automergeRepository.getDoc(DOC_PREFIX_ROOT);
+              return rootDoc ? cloneDoc(rootDoc) : null;
+          })();
     branchTransitionInProgress = true;
 
     let persistence: Promise<void> | null = null;
@@ -227,7 +261,9 @@ export async function runBranchTransition<TResult>({
         void persistence?.catch(() => undefined);
         await recoverFailedTransition({
             previousState,
+            displacedDurableState,
             capturedRootIdentity,
+            capturedPreTransitionRoot,
             snapshots,
             committedRevision,
             capturedReplacement,

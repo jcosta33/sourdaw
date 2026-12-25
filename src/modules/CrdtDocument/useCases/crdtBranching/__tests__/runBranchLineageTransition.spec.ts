@@ -39,6 +39,7 @@ const {
     mockBranchStore: { set: vi.fn() },
     mockBranchStateAuthority: {
         captureRevision: vi.fn(() => 4),
+        readDurableState: vi.fn(() => previousState),
         commit: vi.fn((): Promise<{ status: string; revision?: number; reason?: string }> =>
             Promise.resolve({ status: 'committed', revision: 5 })
         ),
@@ -85,6 +86,8 @@ vi.mock('../../crdtPersistenceQueueCoordinator', () => ({
         currentGeneration: () => persistenceQueue.generation,
         currentReplacement: () => persistenceQueue.replacement,
         heldRootLineage: () => 'branch-a',
+        hasPendingRootLineage: () => false,
+        isDetachedFromDurableRoot: () => false,
     },
 }));
 
@@ -396,7 +399,8 @@ describe('runBranchLineageTransition', () => {
             previousState,
             to: 'b',
         });
-        // 2 unique doc IDs → 2 snapshot calls
-        expect(mockAutomergeRepo.getDoc).toHaveBeenCalledTimes(2);
+        // 2 unique affected doc IDs + 1 capture of root for rollback edit preservation
+        expect(mockAutomergeRepo.getDoc).toHaveBeenCalledTimes(3);
+        expect(mockAutomergeRepo.getDoc.mock.calls).toEqual([['doc-1'], ['doc-2'], ['root']]);
     });
 });

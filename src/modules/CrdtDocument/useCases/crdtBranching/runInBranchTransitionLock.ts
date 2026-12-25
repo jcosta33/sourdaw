@@ -5,12 +5,16 @@ import { BRANCH_TRANSITION_LOCK_NAME, withBranchStateLock } from '../../reposito
 const BUSY_NOTICE_DELAY_MS = 2000;
 
 /** This tab's one request for the transition lock, shared by every caller until the last leaves. */
-type TransitionHold = { users: number; granted: Promise<void>; release: () => void };
+type TransitionHold = { users: number; isGranted: boolean; granted: Promise<void>; release: () => void };
 
 let currentHold: TransitionHold | null = null;
 
 /** Request the lock now, settle `granted` with what came of it, and hold until `released`. */
-async function holdTransitionLock(granted: PromiseWithResolvers<void>, released: Promise<void>): Promise<void> {
+async function holdTransitionLock(
+    hold: TransitionHold,
+    granted: PromiseWithResolvers<void>,
+    released: Promise<void>
+): Promise<void> {
     const busyNotice = setTimeout(() => {
         notifyUser('The project is busy in another tab. This tab will continue when it finishes.', 'info');
     }, BUSY_NOTICE_DELAY_MS);
@@ -20,6 +24,7 @@ async function holdTransitionLock(granted: PromiseWithResolvers<void>, released:
             name: BRANCH_TRANSITION_LOCK_NAME,
             run: async () => {
                 clearTimeout(busyNotice);
+                hold.isGranted = true;
                 granted.resolve();
                 await released;
             },
@@ -32,14 +37,42 @@ async function holdTransitionLock(granted: PromiseWithResolvers<void>, released:
     } catch (error) {
         clearTimeout(busyNotice);
         granted.reject(error);
+    } finally {
+        hold.isGranted = false;
     }
 }
 
 function requestTransitionLock(): TransitionHold {
     const granted = Promise.withResolvers<void>();
     const released = Promise.withResolvers<void>();
-    void holdTransitionLock(granted, released.promise);
-    return { users: 0, granted: granted.promise, release: released.resolve };
+    const hold: TransitionHold = { users: 0, isGranted: false, granted: granted.promise, release: released.resolve };
+    void holdTransitionLock(hold, granted, released.promise);
+    return hold;
+}
+
+/** Whether this tab currently holds the exclusive branch transition lock. */
+export function hasActiveBranchTransitionHold(): boolean {
+    return currentHold !== null && currentHold.isGranted;
+}
+
+/**
+ * Run `operation` while holding a shared lock on the branch transition name,
+ * so ordinary saves wait for another tab's in-flight switch or fork without
+ * blocking each other. Re-enters immediately if this tab already holds exclusive.
+ */
+export async function runWithBranchPersistenceLock<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
+    if (hasActiveBranchTransitionHold()) {
+        return operation();
+    }
+    const outcome = await withBranchStateLock({
+        name: BRANCH_TRANSITION_LOCK_NAME,
+        mode: 'shared',
+        run: () => operation(),
+    });
+    if (outcome.status === 'lock-unavailable') {
+        return operation();
+    }
+    return outcome.value;
 }
 
 /**
@@ -58,6 +91,7 @@ export async function runInBranchTransitionLock<TResult>(operation: () => Promis
     } finally {
         hold.users -= 1;
         if (hold.users === 0) {
+            hold.isGranted = false;
             currentHold = null;
             hold.release();
         }
