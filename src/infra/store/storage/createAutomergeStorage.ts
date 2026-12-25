@@ -1524,7 +1524,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     let committedCacheRevision = 0;
     let absencePresentation: 'null' | 'default' = 'null';
     let committedSlotPresent = false;
-    const sameHeads = createSameHeadsBaselineTracker(canUseSameHeadsStorageFastPath(options ?? {}));
+    const sameHeads = createSameHeadsBaselineTracker(canUseSameHeadsStorageFastPath(options));
     let projectionGeneration = 0;
     let acceptedAuthorityEpoch = 0;
     type InFlightCommittedLocal = {

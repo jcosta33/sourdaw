@@ -62,7 +62,7 @@ export function isSameHeadsExecutionEligible(input: {
     );
 }
 
-export function canUseSameHeadsStorageFastPath(options: {
+export function canUseSameHeadsStorageFastPath(options?: {
     readonly toCrdt?: unknown;
     readonly fromCrdt?: unknown;
     readonly resolveConflicts?: unknown;
@@ -74,6 +74,9 @@ export function canUseSameHeadsStorageFastPath(options: {
     readonly preserveLocalRuntimeStateOnRecompute?: unknown;
     readonly validateBeforeMutation?: unknown;
 }): boolean {
+    if (!options) {
+        return true;
+    }
     return (
         !options.toCrdt &&
         !options.fromCrdt &&
