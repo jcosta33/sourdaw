@@ -274,9 +274,190 @@ describe('handleSetDeviceParameter', () => {
             },
         });
 
-        expect(desc.label).toBe(
-            'Set "Bass DI" (track-bass-di) device "Compressor" (device-bass-di-compressor, builtin-compressor) parameter "Threshold" (comp-threshold) from -24 dB to -18 dB'
-        );
+        expect(desc.label).toBe('Bass DI · Compressor Threshold -24 → -18 dB');
+    });
+
+    it('formats Crust Gain ArrowDown IEEE-754 floats cleanly without IDs', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-bass',
+                    name: 'Bass',
+                    devices: [
+                        {
+                            id: 'device-bass-crust',
+                            name: 'Crust',
+                            type: 'crust',
+                            parameterValues: { gain: 17.799999999999997 },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const desc = handleSetDeviceParameter.describe({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: 'device-bass-crust',
+                paramId: 'gain',
+                value: 17.699999999999996,
+            },
+        });
+
+        expect(desc.label).toBe('Bass · Crust Gain +17.8 → +17.7 dB');
+        expect(desc.label).not.toContain('track-bass');
+        expect(desc.label).not.toContain('device-bass-crust');
+        expect(desc.label).not.toContain('crust');
+    });
+
+    it('formats ratio units on each numeric side', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-bass-di',
+                    name: 'Bass DI',
+                    devices: [
+                        {
+                            id: 'device-bass-di-compressor',
+                            name: 'Compressor',
+                            type: 'builtin-compressor',
+                            parameterValues: { 'comp-ratio': 2 },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const desc = handleSetDeviceParameter.describe({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: 'device-bass-di-compressor',
+                paramId: 'comp-ratio',
+                value: 4,
+            },
+        });
+
+        expect(desc.label).toBe('Bass DI · Compressor Ratio 2:1 → 4:1');
+    });
+
+    it('normalizes negative zero in dB labels', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-bass-di',
+                    name: 'Bass DI',
+                    devices: [
+                        {
+                            id: 'device-bass-di-compressor',
+                            name: 'Compressor',
+                            type: 'builtin-compressor',
+                            parameterValues: { 'comp-threshold': -0.0000001 },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const desc = handleSetDeviceParameter.describe({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: 'device-bass-di-compressor',
+                paramId: 'comp-threshold',
+                value: -3,
+            },
+        });
+
+        expect(desc.label).toBe('Bass DI · Compressor Threshold 0 → -3 dB');
+    });
+
+    it('formats choice parameters with their choice labels', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-vox',
+                    name: 'Vocal',
+                    devices: [
+                        {
+                            id: 'device-filter',
+                            name: 'Filter',
+                            type: 'builtin-filter',
+                            parameterValues: { 'filter-type': 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const desc = handleSetDeviceParameter.describe({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: 'device-filter',
+                paramId: 'filter-type',
+                value: 1,
+            },
+        });
+
+        expect(desc.label).toBe('Vocal · Filter Type Lowpass → Highpass');
+    });
+
+    it('formats bool parameters as Off and On', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-wide',
+                    name: 'Wide',
+                    devices: [
+                        {
+                            id: 'device-widener',
+                            name: 'Widener',
+                            type: 'builtin-stereo-widener',
+                            parameterValues: { 'width-mono-bass-steep': 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const desc = handleSetDeviceParameter.describe({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: 'device-widener',
+                paramId: 'width-mono-bass-steep',
+                value: 1,
+            },
+        });
+
+        expect(desc.label).toBe('Wide · Widener Steep Mono Bass Off → On');
+    });
+
+    it('uses higher precision when distinct sub-0.001 values would otherwise match', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 'track-bass',
+                    name: 'Bass',
+                    devices: [
+                        {
+                            id: 'device-crust',
+                            name: 'Crust',
+                            type: 'crust',
+                            parameterValues: { gain: 0.0001 },
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const desc = handleSetDeviceParameter.describe({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: 'device-crust',
+                paramId: 'gain',
+                value: 0.0002,
+            },
+        });
+
+        expect(desc.label).toBe('Bass · Crust Gain +0.0001 → +0.0002 dB');
     });
 
     it('describes an inverse restoring the previous parameter value', () => {

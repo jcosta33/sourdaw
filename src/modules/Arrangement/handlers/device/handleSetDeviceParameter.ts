@@ -6,7 +6,7 @@ import { normalizeDeviceParameterValueUnit, type DeviceParameterValueUnit } from
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllEffects } from '#/utils/runEffects';
 
-import { getPluginById } from '../../models/DeviceParameter';
+import { getPluginById, type DeviceParameter } from '../../models/DeviceParameter';
 import { clampDeviceParameterValue, findDeviceParameterDefault } from '../../models/DeviceParameterLaw';
 import { type Device } from '../../models/Track';
 import { getPlannedDevicePatchState } from '../../useCases/device/getPlannedDevicePatchState';
@@ -209,14 +209,73 @@ function handleGuardedSetDeviceParameter(
     return toHandlerExecutionResult(didWrite);
 }
 
-function formatParameterValue(value: number, unit: string): string {
+function normalizeRoundedNumber(value: number): number {
+    return Object.is(value, -0) || value === 0 ? 0 : value;
+}
+
+function formatNumericParameterValue(value: number, unit: string, precision: 'default' | 'fine'): string {
+    if (!Number.isFinite(value)) {
+        return String(value);
+    }
+    const rounded = normalizeRoundedNumber(
+        precision === 'default' ? Number(value.toFixed(3)) : Number(value.toPrecision(6))
+    );
+    const sign = (unit === 'dB' || unit === 'dBTP') && rounded > 0 ? '+' : '';
+    return `${sign}${String(rounded)}`;
+}
+
+function resolveParameterLabelValue(value: number, parameter: DeviceParameter): string | null {
+    if (parameter.type === 'choice' && Number.isInteger(value)) {
+        const choice = parameter.choices?.[value];
+        if (choice !== undefined) {
+            return choice;
+        }
+    }
+    if (parameter.type === 'bool' && (value === 0 || value === 1)) {
+        return value === 0 ? 'Off' : 'On';
+    }
+    return null;
+}
+
+function formatParameterTransition(previousValue: number, committedValue: number, parameter: DeviceParameter): string {
+    const unit = parameter.unit;
+    const previousLabel = resolveParameterLabelValue(previousValue, parameter);
+    const committedLabel = resolveParameterLabelValue(committedValue, parameter);
+
+    if (previousLabel !== null && committedLabel !== null) {
+        return `${previousLabel} → ${committedLabel}`;
+    }
+
+    let previousText = previousLabel ?? formatNumericParameterValue(previousValue, unit, 'default');
+    let committedText = committedLabel ?? formatNumericParameterValue(committedValue, unit, 'default');
+
+    if (
+        previousLabel === null &&
+        committedLabel === null &&
+        previousValue !== committedValue &&
+        previousText === committedText
+    ) {
+        previousText = formatNumericParameterValue(previousValue, unit, 'fine');
+        committedText = formatNumericParameterValue(committedValue, unit, 'fine');
+    }
+
     if (unit === ':1') {
-        return `${String(value)}:1`;
+        const fromText = previousLabel === null ? `${previousText}:1` : previousText;
+        const toText = committedLabel === null ? `${committedText}:1` : committedText;
+        return `${fromText} → ${toText}`;
     }
-    if (unit) {
-        return `${String(value)} ${unit}`;
+
+    if (!unit) {
+        return `${previousText} → ${committedText}`;
     }
-    return String(value);
+
+    if (previousLabel === null && committedLabel === null) {
+        return `${previousText} → ${committedText} ${unit}`;
+    }
+
+    const fromText = previousLabel === null ? `${previousText} ${unit}` : previousText;
+    const toText = committedLabel === null ? `${committedText} ${unit}` : committedText;
+    return `${fromText} → ${toText}`;
 }
 
 function describeParameterOutcome(input: { deviceId: string; paramId: string; value: number }): string | null {
@@ -238,7 +297,11 @@ function describeParameterOutcome(input: { deviceId: string; paramId: string; va
         paramId: input.paramId,
         value: input.value,
     });
-    return `Set "${owner.name}" (${owner.id}) device "${device.name}" (${device.id}, ${device.type}) parameter "${parameter.name}" (${parameter.id}) from ${formatParameterValue(previousValue, parameter.unit)} to ${formatParameterValue(committedValue, parameter.unit)}`;
+    const trackName = owner.name?.trim();
+    const deviceName = device.name?.trim() || device.type;
+    const target = `${deviceName} ${parameter.name}`;
+    const transition = formatParameterTransition(previousValue, committedValue, parameter);
+    return trackName ? `${trackName} · ${target} ${transition}` : `${target} ${transition}`;
 }
 
 function createRuntimeParameterRollbackFailure(input: {
