@@ -18,6 +18,46 @@ export type PlannedCallSummary = {
     arguments: Readonly<Record<string, unknown>>;
 };
 
+type ConnectorMatchContext = {
+    actionType: string;
+    argument: string;
+    connector: string;
+    consumedCallIndices: Set<number>;
+    plannedCalls: readonly PlannedCallSummary[];
+    rawQuotes: readonly { start: number; end: number }[];
+    rawSegment: string;
+    searchStart: number;
+};
+
+function findConsumedConnectorQuoteSpans(context: ConnectorMatchContext): { start: number; end: number }[] {
+    const connectorPattern = new RegExp(`\\b${escapeRegExp(context.connector)}\\s+`, 'giu');
+    connectorPattern.lastIndex = context.searchStart;
+    const spans: { start: number; end: number }[] = [];
+    for (const match of context.rawSegment.matchAll(connectorPattern)) {
+        const insideQuote = context.rawQuotes.some((quote) => match.index >= quote.start && match.index < quote.end);
+        if (insideQuote) {
+            continue;
+        }
+        const quoteStart = match.index + match[0].length;
+        const quote = context.rawQuotes.find((candidate) => candidate.start === quoteStart);
+        if (quote === undefined) {
+            continue;
+        }
+        const innerText = context.rawSegment.slice(quote.start + 1, quote.end - 1);
+        const matchingCallIndex = context.plannedCalls.findIndex(
+            (call, callIndex) =>
+                !context.consumedCallIndices.has(callIndex) &&
+                call.name === context.actionType &&
+                call.arguments[context.argument] === innerText
+        );
+        if (matchingCallIndex >= 0) {
+            context.consumedCallIndices.add(matchingCallIndex);
+            spans.push(quote);
+        }
+    }
+    return spans;
+}
+
 /**
  * Blanks quoted `text-after-connector` argument values in `segment` when the raw quote stands directly
  * after the rule's connector and its unquoted text equals a planned call's argument for the same action.
@@ -35,42 +75,24 @@ function blankConsumedQuotedConnectorArgument(
     const connectorRules = rules.filter(
         (rule): rule is Extract<typeof rule, { kind: 'text-after-connector' }> => rule.kind === 'text-after-connector'
     );
-    if (connectorRules.length === 0) {
-        return segment;
-    }
-    const rawQuotes = findQuotedLabelSpans(rawSegment);
+    const rawQuotes = connectorRules.length === 0 ? [] : findQuotedLabelSpans(rawSegment);
     if (rawQuotes.length === 0) {
         return segment;
     }
-    const leadingTrim = segment.length - opening.text.length;
-    const searchStart = leadingTrim + opening.index;
+    const searchStart = segment.length - opening.text.length + opening.index;
     const consumedCallIndices = new Set<number>();
-    const spansToBlank: { start: number; end: number }[] = [];
-    for (const rule of connectorRules) {
-        const connectorPattern = new RegExp(`\\b${escapeRegExp(rule.connector)}\\s+`, 'giu');
-        connectorPattern.lastIndex = searchStart;
-        for (const match of rawSegment.matchAll(connectorPattern)) {
-            if (rawQuotes.some((quote) => match.index >= quote.start && match.index < quote.end)) {
-                continue;
-            }
-            const quoteStart = match.index + match[0].length;
-            const quote = rawQuotes.find((candidate) => candidate.start === quoteStart);
-            if (quote === undefined) {
-                continue;
-            }
-            const innerText = rawSegment.slice(quote.start + 1, quote.end - 1);
-            const matchingCallIndex = plannedCalls.findIndex(
-                (call, callIndex) =>
-                    !consumedCallIndices.has(callIndex) &&
-                    call.name === opening.actionType &&
-                    call.arguments[rule.argument] === innerText
-            );
-            if (matchingCallIndex >= 0) {
-                consumedCallIndices.add(matchingCallIndex);
-                spansToBlank.push(quote);
-            }
-        }
-    }
+    const spansToBlank = connectorRules.flatMap((rule) =>
+        findConsumedConnectorQuoteSpans({
+            actionType: opening.actionType,
+            argument: rule.argument,
+            connector: rule.connector,
+            consumedCallIndices,
+            plannedCalls,
+            rawQuotes,
+            rawSegment,
+            searchStart,
+        })
+    );
     return spansToBlank.length === 0 ? segment : blankRanges(segment, spansToBlank, ' ');
 }
 

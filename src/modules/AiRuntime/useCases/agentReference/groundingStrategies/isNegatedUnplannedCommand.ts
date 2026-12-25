@@ -4,6 +4,7 @@ import { hasChordVocabulary } from './hasChordVocabulary';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
 import { hasOnlyOwnedWords } from './hasOnlyOwnedWords';
 import { hasUnreadMark } from './hasUnreadMark';
+import { type PlannedCommandOpening } from './readPlannedCommandOpening';
 import { readOpeningRawIndex } from './readOpeningRawIndex';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 import { withoutFigureMarks } from './withoutFigureMarks';
@@ -38,11 +39,14 @@ export function isNegatedUnplannedCommand(segment: string, plannedActionNames: r
     if (index === null) {
         return false;
     }
-    return hasOnlyOwnedWords({
+    const opening: PlannedCommandOpening = {
         actionType: intent.actionType,
         text: remainder,
         phrase: intent.phrase,
         index,
-        ...(intent.referenceSlot === undefined ? {} : { referenceSlot: intent.referenceSlot }),
-    });
+    };
+    if (intent.referenceSlot !== undefined) {
+        opening.referenceSlot = intent.referenceSlot;
+    }
+    return hasOnlyOwnedWords(opening);
 }

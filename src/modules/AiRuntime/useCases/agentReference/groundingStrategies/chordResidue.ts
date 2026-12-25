@@ -10,7 +10,7 @@ import { hasUnreadMark } from './hasUnreadMark';
 import { isOwnedByOtherCommand, type PlannedCallSummary } from './isOwnedByOtherCommand';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { readChordSegmentSeparators } from './readChordSegmentSeparators';
-import { splitChordSegmentPairs } from './splitChordSegmentPairs';
+import { type ChordSegmentPair, splitChordSegmentPairs } from './splitChordSegmentPairs';
 
 export const CHORD_OUTSIDE_REASON = 'The request mentions a chord outside the part read for this call';
 export const CHORD_WITHDRAWN_REASON = 'The request withdraws or negates the chord';
@@ -79,12 +79,12 @@ function isClosingCourtesy(words: readonly string[]): boolean {
  * anything.
  */
 function isOwnedSegment(
-    segment: string,
-    rawSegment: string,
+    pair: ChordSegmentPair,
     plannedActionNames: readonly string[],
     plannedCalls: readonly PlannedCallSummary[],
     isBeforeFirstChord: boolean
 ): boolean {
+    const { masked: segment, raw: rawSegment } = pair;
     const words = (segment.match(WORD) ?? []).map((word) => word.toLowerCase());
     if (words.length === 0) {
         return !MASKED_TEXT.test(segment) && !hasUnreadMark(segment);
@@ -126,8 +126,7 @@ export function readChordTalkOutside(
     masked: string,
     raw: string,
     spans: readonly Span[],
-    plannedActionNames: readonly string[],
-    plannedCalls: readonly PlannedCallSummary[] = []
+    planned: { actionNames: readonly string[]; calls?: readonly PlannedCallSummary[] }
 ): string | null {
     const rest = blankRanges(masked, spans, ' ');
     if (getRetractionCues(rest.toLowerCase()).length > 0) {
@@ -145,8 +144,9 @@ export function readChordTalkOutside(
     }
     const restRaw = blankRanges(raw, spans, ' ');
     const firstChordStart = Math.min(...spans.map((span) => span.start));
+    const plannedCalls = planned.calls ?? [];
     return splitChordSegmentPairs(rest, restRaw).every((pair) =>
-        isOwnedSegment(pair.masked, pair.raw, plannedActionNames, plannedCalls, pair.start < firstChordStart)
+        isOwnedSegment(pair, planned.actionNames, plannedCalls, pair.start < firstChordStart)
     )
         ? null
         : CHORD_OUTSIDE_REASON;

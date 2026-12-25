@@ -200,6 +200,30 @@ function resolveBulkMutedEmptyTrackDeletionScope(
     return { text: prompt, masked: prompt, directional: false, matchedIntentPhrase: 'delete track' };
 }
 
+function findTrackPanClause(
+    assertedArguments: Readonly<Record<string, unknown>>,
+    context: ProjectContext,
+    clauses: readonly PromptClause[]
+): { clause: PromptClause; index: number } | null {
+    if (typeof assertedArguments.trackId !== 'string' || typeof assertedArguments.pan !== 'number') {
+        return null;
+    }
+    const track = context.tracks.find((candidate) => candidate.id === assertedArguments.trackId);
+    if (!track) {
+        return null;
+    }
+    const normalizedTrackName = normalizePromptText(track.name);
+    const matches = clauses.flatMap((clause, index) => {
+        const normalizedClause = ` ${normalizePromptText(clause.text)} `;
+        return normalizedClause.includes(` ${normalizedTrackName} `) ? [{ clause, index }] : [];
+    });
+    const only = matches[0];
+    if (matches.length !== 1 || only === undefined) {
+        return null;
+    }
+    return /-?(?:\d+(?:\.\d+)?|\.\d+)%?\s*(?:left|right)\b/iu.test(only.clause.text) ? only : null;
+}
+
 function resolveRepeatedTrackPanScope({
     actionOrdinal,
     prompt,
@@ -217,22 +241,11 @@ function resolveRepeatedTrackPanScope({
     const clauses = getPromptClauses(prompt, maskQuotedLabels(maskProjectReferences(prompt, context)));
     const scopedClauses: Array<{ clause: PromptClause; index: number }> = [];
     for (const assertedArguments of sameActionAssertedArguments) {
-        if (typeof assertedArguments.trackId !== 'string' || typeof assertedArguments.pan !== 'number') {
+        const match = findTrackPanClause(assertedArguments, context, clauses);
+        if (match === null) {
             return null;
         }
-        const track = context.tracks.find((candidate) => candidate.id === assertedArguments.trackId);
-        if (!track) {
-            return null;
-        }
-        const normalizedTrackName = normalizePromptText(track.name);
-        const matches = clauses.flatMap((clause, index) => {
-            const normalizedClause = ` ${normalizePromptText(clause.text)} `;
-            return normalizedClause.includes(` ${normalizedTrackName} `) ? [{ clause, index }] : [];
-        });
-        if (matches.length !== 1 || !/-?(?:\d+(?:\.\d+)?|\.\d+)%?\s*(?:left|right)\b/iu.test(matches[0]!.clause.text)) {
-            return null;
-        }
-        scopedClauses.push(matches[0]!);
+        scopedClauses.push(match);
     }
 
     const firstClause = scopedClauses[0];
@@ -355,6 +368,13 @@ function resolveChordListScope({
     };
 }
 
+function refusesChordBarsBesideMeter(maskedClause: string, changesMeter: boolean, beat: number | null): boolean {
+    if (!changesMeter || !BAR_WORD.test(maskedClause)) {
+        return false;
+    }
+    return BAR_WORD.test(maskedClause.replace(BAR_ONE, ' ')) || beat !== 0;
+}
+
 /**
  * A chord add is read from its own chord clause: the chord phrase to the next chord or the sentence
  * end, so a trailing name or length binds to the chord before it and only that one. A request holding
@@ -381,13 +401,10 @@ function resolveChordClauseScope({
     }
     const clauses = splitChordClauses(prompt, context, plannedActionNames);
     const clause = clauses[actionOrdinal];
-    const outside = readChordTalkOutside(
-        maskChordPrompt(prompt, context),
-        prompt,
-        clauses,
-        plannedActionNames,
-        plannedCalls
-    );
+    const outside = readChordTalkOutside(maskChordPrompt(prompt, context), prompt, clauses, {
+        actionNames: plannedActionNames,
+        calls: plannedCalls,
+    });
     if (clause === undefined) {
         return clauses.length === 0 && outside !== null ? refusedChordScope(prompt, outside) : { status: 'none' };
     }
@@ -398,11 +415,7 @@ function resolveChordClauseScope({
         return refusedChordScope(prompt, outside);
     }
     const chordReading = readChordClause(clause, context, clauses.length === sameActionCallCount);
-    if (
-        changesMeter &&
-        BAR_WORD.test(clause.masked) &&
-        (BAR_WORD.test(clause.masked.replace(BAR_ONE, ' ')) || chordReading.beat !== 0)
-    ) {
+    if (refusesChordBarsBesideMeter(clause.masked, changesMeter, chordReading.beat)) {
         return refusedChordScope(prompt, CHORD_BARS_BESIDE_METER_REASON);
     }
     return {

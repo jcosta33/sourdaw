@@ -38,15 +38,18 @@ export function readPlannedCommandOpening(
     if (index === null) {
         return null;
     }
-    const openingIndex =
-        intent.referenceSlot !== undefined && intent.phrase.trimStart().startsWith(REFERENCE_PLACEHOLDER)
-            ? Math.min(index, intent.referenceSlot.start)
-            : index;
-    return {
+    let openingIndex = index;
+    if (intent.referenceSlot !== undefined && intent.phrase.trimStart().startsWith(REFERENCE_PLACEHOLDER)) {
+        openingIndex = Math.min(index, intent.referenceSlot.start);
+    }
+    const opening: PlannedCommandOpening = {
         actionType: intent.actionType,
         text,
         phrase: intent.phrase,
         index: openingIndex,
-        ...(intent.referenceSlot === undefined ? {} : { referenceSlot: intent.referenceSlot }),
     };
+    if (intent.referenceSlot !== undefined) {
+        opening.referenceSlot = intent.referenceSlot;
+    }
+    return opening;
 }
