@@ -360,12 +360,14 @@ describe('handleSetClipLoopLength atomic integration', () => {
             {
                 action: { type: 'removeClip', payload: { clipId: 'clip-1' } },
                 expectLoopFirst: () => expect(trackStore.value?.tracks[0]?.clips).toHaveLength(0),
-                // Loop length last conflicts on the removed clip, and a per-action
-                // loop has no batch to half-apply: the remove stays committed as
-                // its own undo unit and the conflicting action lands nowhere.
-                expectCompanionFirst: () => expect(trackStore.value?.tracks[0]?.clips).toHaveLength(0),
-                companionFirstRejects: 'Action conflicts with current project state: setClipLoopLength',
-                companionFirstPastLength: 1,
+                // Loop length last conflicts on the removed clip, so macro
+                // playback rolls back the remove and restores pre-macro history.
+                expectCompanionFirst: () => {
+                    expect(trackStore.value?.tracks[0]?.clips).toHaveLength(1);
+                    expect(currentClip().id).toBe('clip-1');
+                },
+                companionFirstRejects: 'Step 2 of 2 (Set clip loop length)',
+                companionFirstPastLength: 0,
             },
             {
                 action: { type: 'setClipLoop', payload: { clipId: 'clip-1', enabled: true } },

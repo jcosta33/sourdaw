@@ -13,7 +13,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
-import { playheadPositionRef, transportStore } from '#/modules/Transport/stores';
+import { transportStore } from '#/modules/Transport/stores';
 import { defaultTransportState } from '#/modules/Transport/useCases';
 import { cn } from '#/utils/Styles/cn';
 
@@ -32,9 +32,9 @@ import { stopSlot } from '../../useCases/loopStation/stopSlot';
 import { toggleArm } from '../../useCases/loopStation/toggleArm';
 import { toggleSync } from '../../useCases/loopStation/toggleSync';
 import { triggerSlot } from '../../useCases/loopStation/triggerSlot';
-import { formatBarBeat } from '../helpers/loopStationProgress';
 
 import { LoopSlotProgressReadout } from './LoopSlotProgressReadout';
+import { LoopStationBarReadout } from './LoopStationBarReadout';
 
 const emptyLoopState: LoopStationState = {
     slots: [],
@@ -339,35 +339,8 @@ export const LoopStationPanel = (): ReactElement => {
     const tracks: TrackRef[] = getLaunchableTracks(trackState.tracks).map(toTrackRef);
     const rowCount = Math.max(8, loopState.sceneCount);
 
-    // Whether *any* slot is active, purely to gate the header's own "Bar X.X"
-    // ticking below (F10). Each cell's own progress readout derives its
-    // activity from its own slot's state instead of this panel-wide flag, so
-    // per-frame ticking is bounded by how many slots are actually active, not
-    // by grid size.
-    const isActive = loopState.slots.some(
-        (slot) => slot.state === 'playing' || slot.state === 'recording' || slot.state === 'overdubbing'
-    );
     const discretePlayheadPosition = transport.playheadPosition;
-
-    // Drives only the header's "Bar X.X" readout below. Per-cell progress
-    // reads `playheadPositionRef` directly via its own isolated rAF loop
-    // (`LoopSlotProgressReadout`) instead of subscribing to this state, so a
-    // tick here no longer invalidates every cell's props on every frame.
-    const [tickPosition, setTickPosition] = useState(0);
-
-    useEffect(() => {
-        if (!isActive) {
-            setTickPosition(discretePlayheadPosition);
-            return undefined;
-        }
-        let raf = 0;
-        const tick = (): void => {
-            setTickPosition(playheadPositionRef.current);
-            raf = window.requestAnimationFrame(tick);
-        };
-        raf = window.requestAnimationFrame(tick);
-        return () => window.cancelAnimationFrame(raf);
-    }, [isActive, discretePlayheadPosition]);
+    const isHeaderTicking = loopState.syncToTransport && transport.isPlaying;
 
     const fixedLoopLength = loopState.fixedLoopLength;
     const [fixedInput, setFixedInput] = useState<string>(String(fixedLoopLength));
@@ -383,10 +356,6 @@ export const LoopStationPanel = (): ReactElement => {
         setFixedInput(String(next));
     };
 
-    const syncIndicator = loopState.syncToTransport
-        ? `Bar ${formatBarBeat(tickPosition, transport.timeSignatureNumerator)}`
-        : 'Free';
-
     return (
         <DawPanelSurface role="region" aria-label="Loop station">
             <DawHeaderBand
@@ -395,15 +364,12 @@ export const LoopStationPanel = (): ReactElement => {
                 titleClassName="text-[11px] font-semibold text-foreground uppercase tracking-wider"
                 actions={
                     <Row gap={1}>
-                        <span
-                            className={cn(
-                                'font-mono text-[10px] tabular-nums',
-                                loopState.syncToTransport ? 'text-[var(--color-accent-mint)]' : 'text-muted-foreground'
-                            )}
-                            aria-live="polite"
-                        >
-                            {syncIndicator}
-                        </span>
+                        <LoopStationBarReadout
+                            syncToTransport={loopState.syncToTransport}
+                            isTicking={isHeaderTicking}
+                            numerator={transport.timeSignatureNumerator}
+                            discretePlayheadPosition={discretePlayheadPosition}
+                        />
                         <Button
                             variant={loopState.syncToTransport ? 'default' : 'ghost'}
                             aria-pressed={loopState.syncToTransport}

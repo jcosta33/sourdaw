@@ -126,9 +126,13 @@ vi.mock('../Inspector/ClipInspector', () => ({
     // component actually remounts, which is exactly what distinguishes "keyed
     // by clip id" from "same instance, new props" for the real ClipInspector's
     // rename-draft state (#2039).
-    ClipInspector: ({ clip }: { clip: { name: string } }) => {
+    ClipInspector: ({ clip, trackName }: { clip: { name: string }; trackName?: string }) => {
         const [mountedName] = useState(clip.name);
-        return <div data-testid="clip-inspector">Clip: {mountedName}</div>;
+        return (
+            <div data-testid="clip-inspector" data-track-name={trackName}>
+                Clip: {mountedName}
+            </div>
+        );
     },
 }));
 
@@ -216,7 +220,9 @@ describe('InspectorPanel', () => {
             selectedTrackId: 'track-1',
         });
         render(<InspectorPanel />);
-        expect(screen.getByTestId('clip-inspector')).toBeInTheDocument();
+        const clipInspector = screen.getByTestId('clip-inspector');
+        expect(clipInspector).toBeInTheDocument();
+        expect(clipInspector).toHaveAttribute('data-track-name', 'Test Track');
     });
 
     it('remounts ClipInspector when the selected clip changes, instead of reusing the instance', () => {
