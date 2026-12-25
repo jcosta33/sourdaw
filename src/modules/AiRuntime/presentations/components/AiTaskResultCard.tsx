@@ -49,7 +49,7 @@ const getTaskIcon = (type: AiTaskResultView['type']): ReactElement => {
 };
 
 export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTaskResultCardProps): ReactElement => (
-    <div className="group rounded-md border border-border/40 bg-surface-raised p-2 text-xs transition-colors hover:border-[var(--color-accent-lavender)]/40">
+    <div className="group rounded-md border border-border/40 bg-surface-raised p-2 text-xs transition-colors hover:bg-accent">
         <DawUtilityListRow
             className="px-0 py-0"
             startSlot={getTaskIcon(task.type)}

@@ -28,6 +28,7 @@ export function DawEffectDisclosure({
             {options.map((option) => (
                 <DawPluginChip
                     key={option}
+                    choice
                     active={tier === option}
                     aria-pressed={tier === option}
                     tone={tone}

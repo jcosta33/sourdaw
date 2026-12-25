@@ -26,16 +26,14 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title={`Clips (${track.clips.length})`} />
+            <DawHeaderBand compact placement="inPanel" title={`Clips (${track.clips.length})`} />
             {track.clips.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {track.clips.map((clip) => (
                         <ChoiceCard
                             key={clip.id}
                             className={`flex flex-col justify-center ${
-                                clip.isGhost
-                                    ? 'border-[var(--color-accent-lavender)]/60 border-dashed'
-                                    : 'border-border/50'
+                                clip.isGhost ? 'border-choice-edge border-dashed' : 'border-border/50'
                             }`}
                             onClick={() => {
                                 onSelectClip(clip.id);

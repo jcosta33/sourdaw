@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -138,6 +139,7 @@ describe('real shell approval context', () => {
                 '-c',
                 `credential.helper=${gitCredentialHelperValue(gitCredentialHelperPath(f.root))}`,
                 'fetch',
+                '--no-tags',
                 '--no-write-fetch-head',
                 GITHUB_HTTPS_REMOTE,
                 f.base,
@@ -155,6 +157,76 @@ describe('real shell approval context', () => {
             f.live.baseRefOid = f.advancedMain;
             expect(f.read()).toEqual(f.context);
             expect(f.calls.some((args) => args.includes('fetch') && args.includes(f.advancedMain))).toBe(true);
+        } finally {
+            removeFixture(f.root);
+        }
+    });
+
+    it('fetches context SHAs via isolated transport without auto-following an annotated tag into the shared object store', () => {
+        const f = fixture();
+        const remote = join(f.root, 'remote.git');
+        const writer = join(f.root, 'writer');
+        const local = join(f.root, 'local');
+        try {
+            spawnCapture('git', ['init', '--bare', remote], { cwd: f.root });
+            spawnCapture('git', ['config', 'uploadpack.allowAnySHA1InWant', 'true'], { cwd: remote });
+            spawnCapture('git', ['clone', remote, writer], { cwd: f.root });
+            spawnCapture('git', ['config', 'user.name', 'Fixture'], { cwd: writer });
+            spawnCapture('git', ['config', 'user.email', 'fixture@example.test'], { cwd: writer });
+            spawnCapture('git', ['checkout', '-b', 'main'], { cwd: writer });
+            writeFileSync(join(writer, 'base'), 'base\n');
+            spawnCapture('git', ['add', 'base'], { cwd: writer });
+            spawnCapture('git', ['commit', '-m', 'base'], { cwd: writer });
+            const base = spawnCapture('git', ['rev-parse', 'HEAD'], { cwd: writer });
+            spawnCapture('git', ['push', '-u', 'origin', 'main'], { cwd: writer });
+            spawnCapture('git', ['clone', remote, local], { cwd: f.root });
+
+            writeFileSync(join(writer, 'child'), 'child\n');
+            spawnCapture('git', ['add', 'child'], { cwd: writer });
+            spawnCapture('git', ['commit', '-m', 'child'], { cwd: writer });
+            const head = spawnCapture('git', ['rev-parse', 'HEAD'], { cwd: writer });
+            spawnCapture('git', ['tag', '-a', 'v-child', '-m', 'annotated child'], { cwd: writer });
+            const tagSha = spawnCapture('git', ['rev-parse', 'refs/tags/v-child'], { cwd: writer });
+            spawnCapture('git', ['push', 'origin', 'main', 'refs/tags/v-child'], { cwd: writer });
+            expect(spawnSync('git', ['cat-file', '-e', head], { cwd: local }).status).not.toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+
+            const bundle = join(local, '.agents', 'review-bundles', `42-${head}`);
+            mkdirSync(bundle, { recursive: true });
+            const context = { pr: 42, headSha: head, baseRefName: 'main', baseSha: base };
+            writeFileSync(join(bundle, 'manifest.json'), JSON.stringify(context));
+            const live = {
+                number: 42,
+                state: 'OPEN',
+                headRefOid: head,
+                headRefName: 'agent/child',
+                baseRefName: 'main',
+                baseRefOid: base,
+            };
+            const port = shellPort(
+                { configDir: local, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined },
+                local,
+                (command, args, options) => {
+                    if (command === 'gh') {
+                        return JSON.stringify(live);
+                    }
+                    const rewritten = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                    if (args.includes('fetch')) {
+                        const result = spawnSync(command, rewritten, {
+                            cwd: options?.cwd ?? local,
+                            encoding: 'utf8',
+                        });
+                        if (result.status !== 0) {
+                            throw new Error(result.stderr || `${command} exited ${String(result.status ?? 'signal')}`);
+                        }
+                        return result.stdout.trim();
+                    }
+                    return spawnCapture(command, rewritten, options);
+                }
+            );
+            expect(port.assertApprovalContext?.(42, head, bundle)).toEqual(context);
+            expect(spawnCapture('git', ['for-each-ref', 'refs/tags'], { cwd: local })).toBe('');
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
         } finally {
             removeFixture(f.root);
         }

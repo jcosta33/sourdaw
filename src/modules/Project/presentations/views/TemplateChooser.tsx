@@ -194,7 +194,7 @@ const LoadingState = ({ name }: { name: string }): ReactElement => {
             {/* Progress shimmer */}
             <div className="w-48 h-1 rounded-full overflow-hidden bg-border/20">
                 <div
-                    className="h-full w-1/3 rounded-full"
+                    className="h-full w-1/3 rounded-full forced-colors:!bg-[Highlight]"
                     style={{
                         background:
                             'linear-gradient(90deg, transparent, var(--color-accent-orange, #d97706), transparent)',

@@ -40,7 +40,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     vcaGroupStore: { value: null, subscribe: () => () => undefined },
     soloModeStore: { value: null, subscribe: () => () => undefined },
     deriveVcaMultiplier: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     gainEnvelopeStore: { value: null, subscribe: () => () => undefined },
     warpStates: new Map(),
     getWarpState: vi.fn(),

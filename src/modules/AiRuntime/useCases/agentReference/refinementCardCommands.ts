@@ -40,11 +40,7 @@ function intersects(left: ReadonlySet<string>, right: ReadonlySet<string>): bool
 }
 
 function nameObject(context: ProjectContext, id: string): string {
-    return (
-        context.tracks.find((track) => track.id === id)?.name ??
-        context.vcaGroups?.find((group) => group.id === id)?.name ??
-        id
-    );
+    return context.tracks.find((track) => track.id === id)?.name ?? id;
 }
 
 function viewCommands(basis: ProposalGroundingBasis, context: ProjectContext): CommandView[] {

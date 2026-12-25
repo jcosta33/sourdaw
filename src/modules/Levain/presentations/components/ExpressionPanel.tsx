@@ -72,6 +72,7 @@ export const ExpressionPanel = ({
                     {(['linear', 's-curve', 'logarithmic'] as const).map((c) => (
                         <DawPluginChip
                             key={c}
+                            choice
                             active={expression.cc1Curve === c}
                             tone="amber"
                             size="xs"

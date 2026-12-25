@@ -30,7 +30,8 @@ describe('DawPluginRail', () => {
 
         expect(rail.tagName).toBe('DIV');
         expect(rail).toHaveClass('flex', 'min-h-0', 'flex-col', 'gap-3');
-        expect(rail).not.toHaveClass('overflow-y-auto', 'pr-1');
+        expect(rail).not.toHaveClass('overflow-y-auto');
+        expect(rail).not.toHaveClass('pr-1');
     });
 
     it('forwards native props and events', () => {

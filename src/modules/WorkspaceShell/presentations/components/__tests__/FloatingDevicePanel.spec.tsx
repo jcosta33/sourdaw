@@ -1,12 +1,19 @@
 import { useState, type ReactNode } from 'react';
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { BacteriaPanel } from '#/modules/Bacteria/presentations/views';
 import { beginDragGesture, isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { FloatingDevicePanel, type DevicePanelGeometry } from '../FloatingDevicePanel';
+
+// The frame's behaviour cases run with the plain title row and again with the device window's row.
+const FRAMES: { frame: string; deviceColor?: string }[] = [
+    { frame: 'with its title row' },
+    { frame: 'with a device colour', deviceColor: 'var(--color-device-gluten)' },
+];
+let frameColor: string | undefined;
 
 function Workspace({ children }: { children?: ReactNode }) {
     const [open, setOpen] = useState(false);
@@ -21,7 +28,7 @@ function Workspace({ children }: { children?: ReactNode }) {
                 <FloatingDevicePanel
                     label="Sampler"
                     labelColor="text-lit"
-                    borderColor="border-lit"
+                    deviceColor={frameColor}
                     otherSurfaceOwnsEscape={() => false}
                     geometry={geometry}
                     setGeometry={setGeometry}
@@ -58,7 +65,11 @@ function mockPointerCapture(element: HTMLElement): void {
     Object.defineProperty(element, 'hasPointerCapture', { value: (id: number) => captured.has(id) });
 }
 
-describe('FloatingDevicePanel', () => {
+describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
+    beforeEach(() => {
+        frameColor = deviceColor;
+    });
+
     afterEach(() => {
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
@@ -80,6 +91,17 @@ describe('FloatingDevicePanel', () => {
         timeline.focus();
         expect(timeline).toHaveFocus();
         fireEvent.keyDown(timeline, { key: 'Escape', code: 'Escape' });
+        expect(panel).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
+    });
+
+    it('returns focus to the opener when Close is pressed with focus outside the window', () => {
+        render(<Workspace />);
+        const panel = openEditor();
+        screen.getByRole('main').focus();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close Sampler' }));
+
         expect(panel).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Open editor' })).toHaveFocus();
     });
@@ -423,7 +445,7 @@ describe('FloatingDevicePanel', () => {
             <FloatingDevicePanel
                 label="Sampler"
                 labelColor="text-lit"
-                borderColor="border-lit"
+                deviceColor={frameColor}
                 otherSurfaceOwnsEscape={() => false}
                 geometry={null}
                 setGeometry={setGeometry}
@@ -530,7 +552,6 @@ describe('FloatingDevicePanel — Bacteria faceplate containment (#2311)', () =>
             <FloatingDevicePanel
                 label="Bacteria"
                 labelColor="text-rose-400"
-                borderColor="border-rose-500/20"
                 otherSurfaceOwnsEscape={() => false}
                 geometry={null}
                 setGeometry={vi.fn()}
