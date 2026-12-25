@@ -1,162 +1,99 @@
-import { hasChordVocabulary } from './hasChordVocabulary';
+import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+
+import { blankRanges } from '../blankRanges';
+
+import { escapeRegExp } from './escapeRegExp';
+import { findQuotedLabelSpans } from './findQuotedLabelSpans';
 import { hasMaskedQuotation } from './hasMaskedQuotation';
+import { hasOnlyOwnedWords } from './hasOnlyOwnedWords';
 import { hasUnreadMark } from './hasUnreadMark';
-import {
-    NAMED_KIND_NOUNS,
-    OWNED_ARGUMENT_WORDS,
-    OWNED_OPENER_WORDS,
-    UNIT_WORDS,
-    WORDS_AFTER_ROOT,
-} from './ownedArgumentVocabulary';
+import { isNegatedUnplannedCommand } from './isNegatedUnplannedCommand';
+import { isReferencedPercentLevelClause } from './isReferencedPercentLevelClause';
 import { type PlannedCommandOpening, readPlannedCommandOpening } from './readPlannedCommandOpening';
-/** A figure: a number, optionally followed by a unit of the vocabulary ("100", "6db", "50%"). */
-const FIGURE = /^\p{N}+(?:db|%|percent|hz|khz|ms|bpm)?$/u;
+import { withoutFigureMarks } from './withoutFigureMarks';
 
-const CHORD_QUALITY = '(?:maj|min|dim|aug|sus|add|m)';
-/** One suffix part: a quality with its digits ("m7", "sus4"), a flat degree ("b5"), digits ("7") or a bare quality. */
-const CHORD_SUFFIX_PART = `(?:(?:${CHORD_QUALITY}|b)?\\d+|${CHORD_QUALITY})`;
+/** Minimal shape of a planned tool call needed to verify consumed quoted arguments. */
+export type PlannedCallSummary = {
+    name: string;
+    arguments: Readonly<Record<string, unknown>>;
+};
 
-/**
- * A chord shorthand in either case: a root letter, an optional accidental (# b ♯ ♭) and suffix parts ("am7",
- * "Cmaj7", "g7", "Bbm7", "G7sus4", "Dm7b5", "f#", "dm"). A bare letter ("B") or a letter with a bare ASCII
- * flat ("Db") is no shorthand, since it may be a name or a unit.
- */
-const CHORD_SHORTHAND = new RegExp(`^[a-g](?:[#♯♭]\\d*|[#♯♭b]?(?:${CHORD_SUFFIX_PART})+)$`, 'iu');
+type ConnectorMatchContext = {
+    actionType: string;
+    argument: string;
+    connector: string;
+    consumedCallIndices: Set<number>;
+    plannedCalls: readonly PlannedCallSummary[];
+    rawQuotes: readonly { start: number; end: number }[];
+    rawSegment: string;
+    searchStart: number;
+};
 
-/** Whether the token is a word of the chord vocabulary, so it is never dropped as a name. */
-function isChordWord(token: string): boolean {
-    return CHORD_SHORTHAND.test(token) || hasChordVocabulary(token);
-}
-
-/** A masked project reference, as the tokens carry it. */
-const MASKED_TOKEN = /^□/u;
-
-/** Words that stand between a name slot and the name: "mute the Drums". */
-const NAME_ARTICLES: ReadonlySet<string> = new Set(['the', 'a', 'an']);
-
-/**
- * The tokens of the text, lower-cased, in order. A token that mixes letters and digits ("Am7") stays one,
- * and a masked project reference, quoted or not, is a token of its own, never split away.
- */
-function readTokens(text: string): string[] {
-    return (text.match(/□+|[\p{L}\p{N}%]+/gu) ?? []).map(readToken);
-}
-
-/** The exact spelling of the D flat chord root, which no decibel unit is written as ("dB", "db", "DB"). */
-const D_FLAT_SPELLING = 'Db';
-
-/** A token lower-cased, except the D flat spelling, which reads as a chord root and never as the unit "db". */
-function readToken(token: string): string {
-    return token === D_FLAT_SPELLING ? 'd♭' : token.toLowerCase();
-}
-
-/**
- * Where the opening phrase ends among the tokens: the position of its last matched word, the words of the
- * phrase read in order from the first token ("turn □ down" ends at "down").
- */
-function findPhraseEnd(tokens: readonly string[], phraseTokens: readonly string[]): number {
-    let matched = 0;
-    let end = 0;
-    for (const [position, token] of tokens.entries()) {
-        if (matched < phraseTokens.length && token === phraseTokens[matched]) {
-            end = position;
-            matched += 1;
+function findConsumedConnectorQuoteSpans(context: ConnectorMatchContext): { start: number; end: number }[] {
+    const connectorPattern = new RegExp(`\\b${escapeRegExp(context.connector)}\\s+`, 'giu');
+    connectorPattern.lastIndex = context.searchStart;
+    const spans: { start: number; end: number }[] = [];
+    for (const match of context.rawSegment.matchAll(connectorPattern)) {
+        const insideQuote = context.rawQuotes.some((quote) => match.index >= quote.start && match.index < quote.end);
+        if (insideQuote) {
+            continue;
+        }
+        const quoteStart = match.index + match[0].length;
+        const quote = context.rawQuotes.find((candidate) => candidate.start === quoteStart);
+        if (quote === undefined) {
+            continue;
+        }
+        const innerText = context.rawSegment.slice(quote.start + 1, quote.end - 1);
+        const matchingCallIndex = context.plannedCalls.findIndex(
+            (call, callIndex) =>
+                !context.consumedCallIndices.has(callIndex) &&
+                call.name === context.actionType &&
+                call.arguments[context.argument] === innerText
+        );
+        if (matchingCallIndex >= 0) {
+            context.consumedCallIndices.add(matchingCallIndex);
+            spans.push(quote);
         }
     }
-    return end;
+    return spans;
 }
 
 /**
- * Whether the masked reference at the position stands in a name slot. Inside the matched opening phrase's own
- * span (between its first and last matched word, as in "turn □ down") or directly after the phrase's last
- * word, past articles ("mute the Drums"), it is the command's name. Past that point it counts only directly
- * after a kind noun ("marker B"), past articles. Anywhere else it may be a chord root that the masking hid ("mute Drums D"), so it is unread.
+ * Blanks quoted `text-after-connector` argument values in `segment` when the raw quote stands directly
+ * after the rule's connector and its unquoted text equals a planned call's argument for the same action.
  */
-function isInNameSlot(tokens: readonly string[], position: number, phraseEnd: number): boolean {
-    if (position < phraseEnd) {
-        return true;
+function blankConsumedQuotedConnectorArgument(
+    segment: string,
+    rawSegment: string | undefined,
+    opening: PlannedCommandOpening,
+    plannedCalls: readonly PlannedCallSummary[] | undefined
+): string {
+    if (rawSegment === undefined || rawSegment.length !== segment.length || plannedCalls === undefined) {
+        return segment;
     }
-    let governorPosition = position - 1;
-    while (governorPosition >= 0 && NAME_ARTICLES.has(tokens[governorPosition] ?? '')) {
-        governorPosition -= 1;
-    }
-    const governor = tokens[governorPosition];
-    return governor !== undefined && (governorPosition === phraseEnd || NAMED_KIND_NOUNS.has(governor));
-}
-
-/** Whether the token at the position is a figure, so a unit word right after it folds into that figure. */
-function isFigureAt(tokens: readonly string[], position: number): boolean {
-    const token = tokens[position];
-    return token !== undefined && FIGURE.test(token);
-}
-
-/** The words of the text: its tokens without the figures, which state no word. */
-function readWords(text: string): string[] {
-    return readTokens(text).filter((token) => !FIGURE.test(token));
-}
-
-/**
- * The one kind noun whose name stays unmasked: marker names are not project references, so a single bare
- * token after it is the name. The names of a track, a bus or a clip are masked, so after those only a masked
- * token counts as a name and any bare word is read as the words it is.
- */
-const BARE_NAME_KIND_NOUN = 'marker';
-
-/**
- * The words of the tokens with each unquoted name dropped: the one token a marker directly governs
- * ("marker B"), read in the original order before any figure is removed, so a figure between the noun and a
- * word ("marker 3 chord") never lets that word pass as a name. A word of the chord vocabulary is never a name.
- * The name of a track, a bus or a clip is dropped only as a masked token.
- */
-function withoutNameWords(tokens: readonly string[], phraseEnd: number): string[] {
-    return tokens
-        .filter((token, position) => {
-            if (UNIT_WORDS.has(token) && isFigureAt(tokens, position - 1)) {
-                return false;
-            }
-            if (MASKED_TOKEN.test(token)) {
-                return !isInNameSlot(tokens, position, phraseEnd);
-            }
-            const governor = tokens[position - 1];
-            const isName = governor === BARE_NAME_KIND_NOUN && !OWNED_ARGUMENT_WORDS.has(token) && !isChordWord(token);
-            return !isName;
-        })
-        .filter((token) => !FIGURE.test(token));
-}
-
-/**
- * Whether an article stands as one: a word follows "a" or "an", and it is no preposition that a chord root
- * takes. A segment-final "a" has nothing to introduce, so it may be a root ("set tempo to 100 A").
- */
-function isArticleAt(words: readonly string[], index: number): boolean {
-    if (words[index] !== 'a' && words[index] !== 'an') {
-        return true;
-    }
-    const next = words[index + 1];
-    return next !== undefined && !WORDS_AFTER_ROOT.has(next);
-}
-
-/**
- * Whether every word of the segment is the command's own: the courtesy before its phrase, the words of
- * the phrase, and the closed argument vocabulary after it.
- */
-function hasOnlyOwnedWords({ text, phrase, index }: PlannedCommandOpening): boolean {
-    const before = readWords(text.slice(0, index));
-    if (!before.every((word) => OWNED_OPENER_WORDS.has(word))) {
-        return false;
-    }
-    const phraseTokens = readWords(phrase);
-    const phraseWords = new Set(phraseTokens);
-    const tokens = readTokens(text.slice(index));
-    const words = withoutNameWords(tokens, findPhraseEnd(tokens, phraseTokens));
-    return words.every(
-        (word, position) => (OWNED_ARGUMENT_WORDS.has(word) || phraseWords.has(word)) && isArticleAt(words, position)
+    const rules = getExecutableAppActionGroundingRules(opening.actionType)?.valueRules ?? [];
+    const connectorRules = rules.filter(
+        (rule): rule is Extract<typeof rule, { kind: 'text-after-connector' }> => rule.kind === 'text-after-connector'
     );
-}
-
-/** The segment without the marks a figure carries: a percent sign and a slash directly between two digits. */
-function withoutFigureMarks(segment: string): string {
-    return segment.replaceAll('%', '').replaceAll(/(?<=\p{N})\/(?=\p{N})/gu, '');
+    const rawQuotes = connectorRules.length === 0 ? [] : findQuotedLabelSpans(rawSegment);
+    if (rawQuotes.length === 0) {
+        return segment;
+    }
+    const searchStart = segment.length - opening.text.length + opening.index;
+    const consumedCallIndices = new Set<number>();
+    const spansToBlank = connectorRules.flatMap((rule) =>
+        findConsumedConnectorQuoteSpans({
+            actionType: opening.actionType,
+            argument: rule.argument,
+            connector: rule.connector,
+            consumedCallIndices,
+            plannedCalls,
+            rawQuotes,
+            rawSegment,
+            searchStart,
+        })
+    );
+    return spansToBlank.length === 0 ? segment : blankRanges(segment, spansToBlank, ' ');
 }
 
 /**
@@ -164,19 +101,38 @@ function withoutFigureMarks(segment: string): string {
  * batch holds a call of that command, the segment holds no masked quotation (quote marks around blanks, which
  * is free text the masking hid), and every word after the opening words belongs to the closed argument
  * vocabulary. Any other word may carry a chord, so it leaves the segment unowned. A quotation that holds only
- * project names stays unblanked and is admitted, since each name sits in a name slot (`mute "Drums"`). Beside
- * a chord, another command's segment also holds no naming phrase ("named", "called", "titled" are not in the
- * vocabulary): named words are free text that may carry a chord request, and refusing a command that names
- * what it creates is a kept over-refusal. A percent sign is the unit of a figure ("50%") and a slash directly
- * between two digits joins the figures of a time signature ("3/4"); the token reader judges each figure, so
- * both are taken out before the mark check here and nowhere else.
+ * project names stays unblanked and is admitted, since each name sits in a name slot (`mute "Drums"`). A
+ * quoted `text-after-connector` argument is blanked before these checks when it exactly equals the planned
+ * call's argument value for that action. Beside a chord, another command's segment also holds no naming
+ * phrase ("named", "called", "titled" are not in the vocabulary): named words are free text that may carry a
+ * chord request, and refusing a command that names what it creates is a kept over-refusal. A percent sign is
+ * the unit of a figure ("50%") and a slash directly between two digits joins the figures of a time signature
+ * ("3/4"); the token reader judges each figure, so both are taken out before the mark check here and nowhere
+ * else.
  */
-export function isOwnedByOtherCommand(segment: string, plannedActionNames: readonly string[]): boolean {
+export function isOwnedByOtherCommand(
+    segment: string,
+    plannedActionNames: readonly string[],
+    rawSegment?: string,
+    plannedCalls?: readonly PlannedCallSummary[]
+): boolean {
+    if (plannedActionNames.includes('setTrackGain') && isReferencedPercentLevelClause(segment)) {
+        return true;
+    }
+    if (isNegatedUnplannedCommand(segment, plannedActionNames)) {
+        return true;
+    }
     const opening = readPlannedCommandOpening(segment, plannedActionNames);
+    if (opening === null) {
+        return false;
+    }
+    const cleanedSegment = blankConsumedQuotedConnectorArgument(segment, rawSegment, opening, plannedCalls);
+    const leadingTrim = segment.length - opening.text.length;
+    const cleanedOpening: PlannedCommandOpening =
+        cleanedSegment === segment ? opening : { ...opening, text: cleanedSegment.slice(leadingTrim) };
     return (
-        opening !== null &&
-        !hasMaskedQuotation(segment) &&
-        !hasUnreadMark(withoutFigureMarks(segment)) &&
-        hasOnlyOwnedWords(opening)
+        !hasMaskedQuotation(cleanedSegment) &&
+        !hasUnreadMark(withoutFigureMarks(cleanedSegment)) &&
+        hasOnlyOwnedWords(cleanedOpening)
     );
 }
