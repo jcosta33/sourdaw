@@ -66,6 +66,12 @@ export const speakDensity = (value: number): string => `${exact(value)} /s`;
 export const formatMilliseconds = (value: number): string => `${Math.round(value)} ms`;
 export const speakMilliseconds = (value: number): string => `${exact(value)} ms`;
 
+/** A time held in seconds: printed in ms, and in s from a thousand ms up, and always said in ms. */
+export function formatSeconds(value: number): string {
+    return Math.round(value * 1000) >= 1000 ? `${value.toFixed(2)} s` : formatMilliseconds(value * 1000);
+}
+export const speakSeconds = (value: number): string => speakMilliseconds(value * 1000);
+
 /** How far either side, in semitones. */
 export const formatSpan = (value: number): string => `±${formatTenth(value)} st`;
 export const speakSpan = (value: number): string => `±${speakTenth(value)} st`;
@@ -78,6 +84,22 @@ export function formatDecibels(value: number): string {
 export function speakDecibels(value: number): string {
     const digits = speakTenth(value);
     return `${signed(Number(digits), digits)} dB`;
+}
+
+/** A glide time in seconds: off, in milliseconds, or from a second up in seconds. */
+export function formatGlide(seconds: number): string {
+    return seconds === 0 ? 'Off' : formatSeconds(seconds);
+}
+/** The knob's Shift step is a millisecond. */
+export function speakGlide(seconds: number): string {
+    if (seconds === 0) {
+        return 'Off';
+    }
+    if (Math.round(seconds * 1000) < 1000) {
+        return speakMilliseconds(seconds * 1000);
+    }
+    const spoken = Number(seconds.toFixed(3));
+    return spoken === twoDecimals(seconds) ? formatGlide(seconds) : `${spoken} s`;
 }
 
 /** A fraction too small to read in whole percent. */

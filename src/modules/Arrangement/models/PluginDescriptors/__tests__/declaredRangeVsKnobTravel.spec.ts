@@ -1546,7 +1546,7 @@ const KNOWN_RANGE_DISAGREEMENTS: readonly RangeDisagreement[] = [
         reason:
             'The **mirror** of #1474, not a repeat of it. #1474 found three ranges declared *narrower* than the knob, ' +
             'where a clamp against the declaration would truncate the sweep. This one is declared 250× *wider*: the ' +
-            'LFO Rate knob travels 0..20 Hz (`Fermenter/presentations/components/LfoSection.tsx:123`) while ' +
+            'LFO Rate knob travels 0..20 Hz (`Fermenter/presentations/components/LfoSection.tsx`) while ' +
             '`FERMENTER_DESCRIPTOR` declares 0..5000 (`FermenterDescriptor.ts`, `lfoRate`). Nothing truncates — the ' +
             'defect points the other way. An automation lane drawn on LFO Rate offers a curve up to 5000, the lane ' +
             'picker scales its editor to that span, and 99.6% of the drawable range is travel the panel never ' +
@@ -2097,14 +2097,16 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // scanner bound to exactly one knob with two numeric bounds. Two fewer
         // since #2076: the XY morph position is UI-resolved and no longer a
         // descriptor parameter with a knob. Retiring inert breakdown depth removes one more.
-        expect(CENSUS.compared.length).toBe(192);
-        expect(CENSUS.agree.length).toBe(191);
+        // Fermenter's Modulation tab adds four knobs: chaos amount and speed, drift and glide time.
+        // Its Layers tab names two that were already there: level and pan.
+        expect(CENSUS.compared.length).toBe(198);
+        expect(CENSUS.agree.length).toBe(197);
         expect(CENSUS.disagree.length).toBe(1);
         expect(CENSUS.ambiguous).toStrictEqual([]);
 
         // threeWay = the subset of `compared` that ALSO has a derivable engine
-        // clamp. 119 of 192 is the honest size of the three-way census; the
-        // other 73 are two-way only, for the shapes named in
+        // clamp. 123 of 198 is the honest size of the three-way census; the
+        // other 75 are two-way only, for the shapes named in
         // `ENGINE_CLAMP_COVERAGE.notDerivable`. Distribution is pinned
         // separately, by identity, in `threeWayPerDevice`.
         //
@@ -2114,7 +2116,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // (`(value as u32).clamp(1, MAX_SR_DIVIDER)`, `MAX_SR_DIVIDER = 64`
         // authored in both `distortion.rs` and `lofi.rs`). Coverage grew by
         // resolving a real bound; no leg moved down.
-        expect(CENSUS.threeWay.length).toBe(119);
+        expect(CENSUS.threeWay.length).toBe(123);
 
         // The findings themselves, **by identity**. This was a bare count, which
         // is the wrong shape for a list of named defects: one row leaving while
@@ -2167,7 +2169,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         expect(Object.fromEntries(CENSUS.comparedPerDevice)).toStrictEqual({
             'builtin-crumbs': 13,
             'dutch-oven': 17,
-            fermenter: 59,
+            fermenter: 65,
             gluten: 24,
             // Two fewer since #2076: the XY morph position is UI-resolved and
             // no longer a descriptor parameter with a knob.
@@ -2209,7 +2211,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
         // edits, so a low total reads as one more expected change. Per device it
         // is a named zero that has to be justified.
         expect(Object.fromEntries(CENSUS.threeWayPerDevice)).toStrictEqual({
-            fermenter: 55,
+            fermenter: 59,
             gluten: 21,
             // One higher than before const references resolved:
             // `sampleRateReduce` clamps to a file-local literal const
@@ -2532,10 +2534,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             'native-scoring': ['a4_hz', 'mute', 'tone'],
             // Fermenter is the largest gap by far, and the reason is a single
             // shape rather than 48 unrelated omissions: several sections drive
-            // knobs from a config array — `{ label: 'A', key: 'Attack',
-            // min: 0.001, max: 5 }` mapped over at `EnvelopeSection.tsx:101-114`
-            // — and compose the id at runtime as `${activeEnv}${key}` (`:60`), so
-            // the id `ampAttack` exists in no literal the scanner can read.
+            // knobs from a config array — the stages mapped over in
+            // `EnvelopeKnobs.tsx` — and take the id at runtime from a key table,
+            // so the id `ampAttack` exists in no literal the scanner can read.
             // Travel IS derivable there; the binding is not. Making these
             // comparable means either binding the config rows to full ids in the
             // panel, or driving the panel under jsdom and reading `aria-valuemin`
@@ -2548,8 +2549,6 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'ampRelease',
                 'ampSustain',
                 'audioModTarget',
-                'chaosAmount',
-                'chaosSpeed',
                 'eqHighFreq',
                 'eqHighGain',
                 'eqHighQ',
@@ -2574,16 +2573,12 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'fmRatio2',
                 'fmRatio3',
                 'fmRatio4',
-                'layerLevel',
-                'layerPan',
                 'lfoShape',
                 'noiseColor',
                 'numLayers',
-                'oscDrift',
                 'oscEngine',
                 'oscWaveform',
                 'portamentoMode',
-                'portamentoTime',
                 'reverbType',
                 'samplerMode',
                 'voiceDrive',
@@ -2703,7 +2698,7 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // function name (`setA4Reference`), the same deliberately-unread
             // shape as GrandBoule's, so it stays unbound rather than guessed.
             'native-scoring': 1,
-            fermenter: 6,
+            fermenter: 3,
             // The morph position in ToasterPanel is persisted kit state, not a
             // DSP descriptor parameter, so its range input has no parameter id.
             toaster: 1,
