@@ -19,7 +19,7 @@ const ON_TEXT = 'active:text-text-primary';
 const KEY_LABEL =
     'text-(--key-text) [--key-text:var(--color-text-secondary)] hover:[--key-text:var(--color-text-primary)] active:[--key-text:var(--color-text-primary)] aria-pressed:[--key-text:var(--color-text-primary)] aria-checked:[--key-text:var(--color-text-primary)] aria-selected:[--key-text:var(--color-text-primary)]';
 const NEUTRAL_KEY = `${KEY_LABEL} ${KEY_SURFACE}`;
-/** A `secondary` key that has something open is pressed in too, with no lamp or line. */
+/** A `default` key that has something open is pressed in too, with no lamp or line. */
 const OPEN_KEY = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
