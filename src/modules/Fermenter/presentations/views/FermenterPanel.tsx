@@ -685,7 +685,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     }
                                 }}
                                 placeholder="Name…"
-                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                                 autoFocus
                             />
                             <Button variant="ghost" size="icon-sm" onClick={handleSave} aria-label="Save preset">

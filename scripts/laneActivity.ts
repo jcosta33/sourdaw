@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs';
 
 import { canonicalPath, containsPath } from './prContract.ts';
-import { parseLsofCensus, sameUserProcessIds } from './resourceGuardStorage.ts';
+import { parseLsofCensus } from './resourceGuardStorage.ts';
 
 import type { ShellRunner } from './removeLane.ts';
 
@@ -14,6 +14,8 @@ export const CENSUS_ATTEMPTS = 4;
 type Census = { kind: 'conclusive'; active: boolean } | { kind: 'inconclusive'; reason: string };
 
 type DirectInspection = { kind: 'observed'; pids: ReadonlySet<number>; gone: number[] } | Census;
+
+type SameUserProcesses = { pids: number[]; defunct: ReadonlySet<number> };
 
 type Shell = Pick<ShellRunner, 'capture'>;
 
@@ -28,12 +30,50 @@ function processIsGone(pid: number): boolean {
     }
 }
 
-function sameUserProcesses(shell: Shell, uid: number): number[] {
-    const pids = sameUserProcessIds(shell.capture('ps', ['-axo', 'pid=,uid=']), uid, process.pid, []);
-    if (pids === undefined) {
+function parseSameUserProcesses(output: string, uid: number, supervisorPid: number): SameUserProcesses | undefined {
+    const users = new Map<number, { uid: number; defunct: boolean }>();
+    for (const line of output.trim().split('\n')) {
+        // macOS ps emits `?` / `?+` for processes in transient fork/exit states;
+        // `stat.startsWith('Z')` is false, so they are treated as live (fail-closed).
+        const match = /^\s*(\d+)\s+(\d+)\s+([A-Za-z?]\S*)\s*$/.exec(line);
+        if (match === null) {
+            return undefined;
+        }
+        const [, pidText, userText, stat] = match;
+        if (pidText === undefined || userText === undefined || stat === undefined) {
+            return undefined;
+        }
+        const pid = Number(pidText);
+        const user = Number(userText);
+        if (!Number.isSafeInteger(pid) || pid <= 0 || !Number.isSafeInteger(user) || users.has(pid)) {
+            return undefined;
+        }
+        users.set(pid, { uid: user, defunct: stat.startsWith('Z') });
+    }
+    const self = users.get(supervisorPid);
+    if (self === undefined || self.uid !== uid || self.defunct) {
+        return undefined;
+    }
+    const pids: number[] = [];
+    const defunct = new Set<number>();
+    for (const [pid, entry] of users) {
+        if (entry.uid !== uid) {
+            continue;
+        }
+        pids.push(pid);
+        if (entry.defunct) {
+            defunct.add(pid);
+        }
+    }
+    return { pids, defunct };
+}
+
+function sameUserProcesses(shell: Shell, uid: number): SameUserProcesses {
+    const parsed = parseSameUserProcesses(shell.capture('ps', ['-axo', 'pid=,uid=,stat=']), uid, process.pid);
+    if (parsed === undefined) {
         throw new Error('open-file process inspection was incomplete');
     }
-    return pids;
+    return parsed;
 }
 
 function referencesPath(output: string, target: string): boolean {
@@ -43,14 +83,18 @@ function referencesPath(output: string, target: string): boolean {
 }
 
 /** Splits processes a catalog omitted into those still running and those that have exited. */
-function uncataloged(pids: Iterable<number>, catalog: ReadonlySet<number>): { live: number[]; gone: number[] } {
+function uncataloged(
+    pids: Iterable<number>,
+    catalog: ReadonlySet<number>,
+    defunct: ReadonlySet<number> = new Set()
+): { live: number[]; gone: number[] } {
     const live: number[] = [];
     const gone: number[] = [];
     for (const pid of new Set(pids)) {
         if (catalog.has(pid)) {
             continue;
         }
-        if (processIsGone(pid)) {
+        if (defunct.has(pid) || processIsGone(pid)) {
             gone.push(pid);
         } else {
             live.push(pid);
@@ -98,7 +142,7 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
         return { kind: 'inconclusive', reason: INCOMPLETE };
     }
     const after = sameUserProcesses(shell, uid);
-    const omitted = uncataloged([...before, ...after], census.pids);
+    const omitted = uncataloged([...before.pids, ...after.pids], census.pids, after.defunct);
     const direct = inspectDirectly(target, omitted.live, shell, 'open-file inspection omitted a live process');
     if (direct.kind !== 'observed') {
         return direct;
@@ -110,7 +154,8 @@ function inspectOnce(target: string, uid: number, shell: Shell): Census {
     // A missed holder can fork and exit before the liveness check. Sample again after proving it
     // gone, so its heir cannot inherit an absence claim from the earlier process catalog.
     const observed = new Set([...census.pids, ...direct.pids, ...missed]);
-    const successors = uncataloged(sameUserProcesses(shell, uid), observed);
+    const successorsSample = sameUserProcesses(shell, uid);
+    const successors = uncataloged(successorsSample.pids, observed, successorsSample.defunct);
     const heirs = inspectDirectly(
         target,
         successors.live,
