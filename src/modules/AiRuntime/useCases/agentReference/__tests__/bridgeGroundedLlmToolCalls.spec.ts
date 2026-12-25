@@ -10796,6 +10796,68 @@ describe('clip protection reading beside a verb only the track reader knows', ()
         expect(compiled.actions).toEqual([]);
         expect(compiled.rejections).not.toEqual([]);
     });
+
+    it.each([
+        { prompt: 'maintain Bass as it was and lower Guitar 2 dB', protectedTrack: bass },
+        { prompt: 'hold Drums unchanged and lower Guitar 2 dB', protectedTrack: drums },
+    ])('protects $protectedTrack.name while grounding lowering Guitar: $prompt', ({ prompt, protectedTrack }) => {
+        const guitarDirect = bridge(lower(guitar.id), prompt, besideDrums);
+        const guitarCompiled = lowerCompiled(prompt, guitar, besideDrums);
+        const protectedDirect = bridge(lower(protectedTrack.id), prompt, besideDrums);
+        const protectedCompiled = lowerCompiled(prompt, protectedTrack, besideDrums);
+
+        expect(guitarDirect.rejections).toEqual([]);
+        expect(guitarDirect.actions).toEqual(lowerGuitar);
+        expect(guitarCompiled.rejections).toEqual([]);
+        expect(guitarCompiled.actions).toEqual(lowerGuitar);
+
+        expect(readExplicitProtections(prompt, besideDrums).protectedTrackIds).toEqual([protectedTrack.id]);
+        expect(protectedDirect.actions).toEqual([]);
+        expect(protectedDirect.rejections).not.toEqual([]);
+        expect(protectedCompiled.actions).toEqual([]);
+        expect(protectedCompiled.rejections).not.toEqual([]);
+    });
+
+    it.each([
+        { prompt: 'turn the Guitar down 2 dB to maintain safe headroom', deltaDb: -2 },
+        { prompt: 'set the gate hold value to fixed and turn the Guitar down 3 dB', deltaDb: -3 },
+    ])('still grounds lowering Guitar without false refusal: $prompt', ({ prompt, deltaDb }) => {
+        const direct = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: guitar.id, deltaDb } }],
+            prompt,
+            besideDrums
+        );
+        const compiled = bridgeCompiledCommand({
+            prompt,
+            revision: 'revision-clip-verbs',
+            track: guitar,
+            command: { name: 'setTrackGain', arguments: { deltaDb } },
+            context: besideDrums,
+        });
+        const expected = [{ type: 'setTrackGain', payload: { trackId: guitar.id, deltaDb } }];
+
+        expect(direct.rejections).toEqual([]);
+        expect(direct.actions).toEqual(expected);
+        expect(compiled.rejections).toEqual([]);
+        expect(compiled.actions).toEqual(expected);
+    });
+
+    it('preserves existing protections for gate hold and mixed maintain prompts', () => {
+        const keys = createTrack({ id: 'track-keys', name: 'Keys' });
+        const withKeys = { ...besideDrums, tracks: [...besideDrums.tracks, keys] };
+
+        const gateHoldPrompt = 'keep the Vocals and the gate hold setting unchanged';
+        const gateHold = readExplicitProtections(gateHoldPrompt, withKeys);
+        expect(gateHold.protectedTrackIds).toEqual([vocals.id]);
+        expect(gateHold.unresolved).toEqual([]);
+        expect(gateHold.unreadHeldClauses).toEqual([]);
+
+        const mixedPrompt = "don't touch the Drums and maintain Vocals and Keys";
+        const mixed = readExplicitProtections(mixedPrompt, withKeys);
+        expect(mixed.protectedTrackIds.toSorted()).toEqual([drums.id, keys.id].toSorted());
+        expect(bridge(lower(drums.id), mixedPrompt, withKeys).actions).toEqual([]);
+        expect(bridge(lower(keys.id), mixedPrompt, withKeys).actions).toEqual([]);
+    });
 });
 
 describe('VCA protection and grounding edge cases', () => {
