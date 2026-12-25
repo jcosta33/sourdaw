@@ -1315,6 +1315,53 @@ async function mergeFullSnapshotConflict({
     return { kind: 'retry', pending: updated };
 }
 
+type FullSnapshotStepResult =
+    | { kind: 'committed' }
+    | { kind: 'outcome'; outcome: FlushOutcome }
+    | { kind: 'retry'; pending: PendingFullSnapshot };
+
+async function attemptPersistFullSnapshotStep({
+    currentPending,
+    attempt,
+    allowDetached,
+    generationSignal,
+}: {
+    currentPending: PendingFullSnapshot;
+    attempt: PersistenceAttempt;
+    allowDetached: boolean;
+    generationSignal: AbortSignal;
+}): Promise<FullSnapshotStepResult> {
+    const authorityCheck = await ensureAuthorityOrDetached(currentPending.generation, allowDetached);
+    const earlyOutcome = detachedOutcomeFromCheck(authorityCheck);
+    if (earlyOutcome || authorityCheck.kind !== 'ready') {
+        return { kind: 'outcome', outcome: earlyOutcome ?? { kind: 'done' } };
+    }
+    const expectedAuthority = authorityCheck.authority;
+    const result = await saveAllToIdb(currentPending.bundle, {
+        expectedAuthority,
+        nextEpoch: persistenceState.replacementEpoch ?? expectedAuthority.epoch,
+        nextRootLineage: persistenceState.nextRootLineage ?? expectedAuthority.rootLineage,
+        signal: generationSignal,
+    });
+    if (result.status === 'committed') {
+        recordPersistenceCommit(attempt, result.authority, currentPending.generation);
+    }
+    if (currentPending.generation !== persistenceState.persistenceGeneration) {
+        observeSupersededPersistenceCommit(result);
+        return { kind: 'outcome', outcome: { kind: 'done' } };
+    }
+    if (result.status === 'committed') {
+        setCrdtPersistenceAuthority(result.authority);
+        return { kind: 'committed' };
+    }
+    return mergeFullSnapshotConflict({
+        expectedAuthority,
+        conflict: result,
+        currentPending,
+        allowDetached,
+    });
+}
+
 /** Keep a serialized full bundle pending until its replace transaction commits. */
 async function persistFullSnapshot(
     pending: PendingFullSnapshot,
@@ -1331,39 +1378,19 @@ async function persistFullSnapshot(
 
     try {
         while (currentPending.generation === persistenceState.persistenceGeneration) {
-            const authorityCheck = await ensureAuthorityOrDetached(currentPending.generation, allowDetached);
-            const earlyOutcome = detachedOutcomeFromCheck(authorityCheck);
-            if (earlyOutcome || authorityCheck.kind !== 'ready') {
-                return earlyOutcome ?? { kind: 'done' };
-            }
-            const expectedAuthority = authorityCheck.authority;
-            const result = await saveAllToIdb(currentPending.bundle, {
-                expectedAuthority,
-                nextEpoch: persistenceState.replacementEpoch ?? expectedAuthority.epoch,
-                nextRootLineage: persistenceState.nextRootLineage ?? expectedAuthority.rootLineage,
-                signal: generationSignal,
+            const step = await attemptPersistFullSnapshotStep({
+                currentPending,
+                attempt,
+                allowDetached,
+                generationSignal,
             });
-            if (result.status === 'committed') {
-                recordPersistenceCommit(attempt, result.authority, currentPending.generation);
+            if (step.kind === 'outcome') {
+                return step.outcome;
             }
-            if (currentPending.generation !== persistenceState.persistenceGeneration) {
-                observeSupersededPersistenceCommit(result);
-                return { kind: 'done' };
-            }
-            if (result.status === 'committed') {
-                setCrdtPersistenceAuthority(result.authority);
+            if (step.kind === 'committed') {
                 break;
             }
-            const next = await mergeFullSnapshotConflict({
-                expectedAuthority,
-                conflict: result,
-                currentPending,
-                allowDetached,
-            });
-            if (next.kind === 'outcome') {
-                return next.outcome;
-            }
-            currentPending = next.pending;
+            currentPending = step.pending;
         }
     } catch (error: unknown) {
         if (pending.generation !== persistenceState.persistenceGeneration && generationSignal.aborted) {

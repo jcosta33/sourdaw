@@ -108,7 +108,7 @@ async function reloadRecoveredBranch({
     const capturedRootBranchName = previousState.branches.find(
         (branch) => branch.branchId === capturedRootOwnerId
     )?.name;
-    let rollbackLocalRoot: Parameters<typeof loadCrdtProject>[0]['rollbackLocalRoot'];
+    let rollbackLocalRoot: NonNullable<Parameters<typeof loadCrdtProject>[0]>['rollbackLocalRoot'];
     if (capturedPreTransitionRoot) {
         rollbackLocalRoot = {
             branchId: capturedRootOwnerId,
