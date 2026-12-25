@@ -25,8 +25,8 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Clip, type Track } from '../../../models/Track';
-import { crossfadeClips } from '../crossfadeClips';
 import { liveTempoTimeline } from '../../liveTempoTimeline';
+import { crossfadeClips } from '../crossfadeClips';
 import { restoreCrossfadeClips } from '../restoreCrossfadeClips';
 
 import type * as trackStateRepo from '../../../repositories/track/getTrackState';
@@ -258,6 +258,36 @@ describe('crossfadeClips', () => {
 
             expect(after.startBeat).toBe(9.5);
             expect(after.audioUnwrappedOffsetSeconds).toBeCloseTo(-0.5, 12);
+            for (const beat of [10, 11]) {
+                expect(resolvedAfter.offsetSecondsAt(beat), `beat ${beat}`).toBeCloseTo(
+                    resolvedBefore.offsetSecondsAt(beat),
+                    12
+                );
+            }
+        });
+
+        it('ignores a dormant stretchRatio when stretchMode is off for audioUnwrappedOffsetSeconds', () => {
+            const before = makeClip('b', 10, 14, {
+                audioOffsetSeconds: 3,
+                audioUnwrappedOffsetSeconds: 2,
+                stretchMode: 'off',
+                stretchRatio: 2,
+            });
+            const take = { sourceOffsetSeconds: 0.25 };
+            const resolvedBefore = resolveAudioTakeSource(take, before, liveTempoTimeline);
+            if (!resolvedBefore || 'status' in resolvedBefore) {
+                throw new Error('expected resolved take source before crossfade');
+            }
+
+            const after = crossfadeB(before, 10, 1);
+            const resolvedAfter = resolveAudioTakeSource(take, after, liveTempoTimeline);
+            if (!resolvedAfter || 'status' in resolvedAfter) {
+                throw new Error('expected resolved take source after crossfade');
+            }
+
+            expect(after.startBeat).toBe(9.5);
+            expect(after.audioOffsetSeconds).toBeCloseTo(2.5, 12);
+            expect(after.audioUnwrappedOffsetSeconds).toBeCloseTo(1.5, 12);
             for (const beat of [10, 11]) {
                 expect(resolvedAfter.offsetSecondsAt(beat), `beat ${beat}`).toBeCloseTo(
                     resolvedBefore.offsetSecondsAt(beat),
