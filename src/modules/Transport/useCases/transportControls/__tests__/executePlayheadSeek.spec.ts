@@ -112,6 +112,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getTrackStoreState: vi.fn(() => ({ tracks: [{ id: 'record-track', kind: 'audio', armed: true }] })),
     startRecording: vi.fn(() => []),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     commitRecording: vi.fn(),
 }));
 vi.mock('../../ensureTrackStrips', () => ({

@@ -82,6 +82,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     takeOwnsRecordingRoot: vi.fn(() => true),
     getTrackStoreState: mocks.getTrackStoreState,
     commitRecording: mocks.commitRecording,
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     startRecording: mocks.startRecording,
     stopRecording: mocks.stopRecording,
     discardRecording: mocks.discardRecording,

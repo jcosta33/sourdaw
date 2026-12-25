@@ -1,5 +1,10 @@
 import { logger } from '#/infra/logger/appLogger';
-import { getTrackStoreState, startRecording, discardRecording } from '#/modules/Arrangement/useCases';
+import {
+    getTrackStoreState,
+    placeRecordingClipStart,
+    startRecording,
+    discardRecording,
+} from '#/modules/Arrangement/useCases';
 import {
     readAudioEngine,
     resumeEngine,
@@ -39,6 +44,7 @@ import { runAfterPreviewOutputRestored } from './runAfterPreviewOutputRestored';
 import { scheduleCountInClicks, type CountIn } from './scheduleCountInClicks';
 import { startPlayback } from './startPlayback';
 import { stopActiveRecording } from './stopActiveRecording';
+import { trimPreRollHead } from './trimPreRollHead';
 
 import type { TransportState } from '../../models/TransportState';
 
@@ -187,13 +193,18 @@ type CapturePlacement = {
  * Clamping the clip to the timeline must not take the media with it: the clip
  * starts at 0 and its content offset skips the pre-origin samples (#4662).
  *
- * Pre-roll audio is a non-destructive handle in the same way: the clip opens at
- * the record point and the pre-roll head is trimmed through the same offset, so
- * the take neither shifts nor grows by the pre-roll.
+ * Non-wrapped pre-roll takes keep the pre-roll head as a non-destructive
+ * handle: the clip opens at the record point and the pre-roll head is skipped
+ * through the same offset, so the take neither shifts nor grows by the
+ * pre-roll.
  *
- * A loop recording begun inside the loop has passes reaching before this beat;
- * the commit opens the clip at its earliest pass instead, writing the offset in
- * the same unit, so no pass sounds outside its clip.
+ * A loop recording begun inside the loop has passes reaching before the record
+ * point; the commit opens the clip at its earliest pass instead, writing the
+ * offset in the same unit, so no pass sounds outside its clip. For wrapped
+ * pre-roll takes, `completeManualRecording` trims the pre-roll head up to the
+ * record point before caching so the clip opens silently from the loop start to
+ * the record point (matching a take without pre-roll) instead of playing the
+ * pre-roll audio.
  *
  * The offset is in the unit the readers seek in, not a timeline span.
  * `scheduleAudioClips` and `projectOfflineAudioClipPlaybacks` turn
@@ -365,14 +376,32 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
             originSeconds =
                 relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec;
         }
+        const recordPointBeat = recClip.startBeat;
+        let captureBuffer = buffer;
+        let trimSeconds = 0;
+        if (rollLeadBeats > 0 && placeRecordingClipStart(recClip.id, recordPointBeat) < recordPointBeat) {
+            const recordPointSeconds = secondsBetweenBeats(tempoChanges, 0, recordPointBeat, defaultTempo);
+            const trimmed = trimPreRollHead(buffer, recordPointSeconds - originSeconds, getAudioContext());
+            if (trimmed.kind === 'empty') {
+                notifyUser(
+                    'Recording discarded — the take was shorter than its pre-roll, so nothing audible was captured.',
+                    'warning'
+                );
+                discardRecording(recClip.id);
+                return;
+            }
+            captureBuffer = trimmed.buffer;
+            trimSeconds = trimmed.trimmedSeconds;
+            originSeconds += trimSeconds;
+        }
         const { startBeat, audioOffsetBeats, capture } = placeCapture({
             originSeconds,
-            recordPointBeat: recClip.startBeat,
+            recordPointBeat,
             rollLeadBeats,
             tempoChanges,
             defaultTempo,
         });
-        const exactEndBeat = samplesToBeat(tempoChanges, originSeconds + buffer.duration, defaultTempo, 1);
+        const exactEndBeat = samplesToBeat(tempoChanges, originSeconds + captureBuffer.duration, defaultTempo, 1);
         // A capture shorter than the offset that precedes it ends
         // before the timeline begins: `startBeat` clamps to 0 and
         // nothing audible remains. Committing it would write an
@@ -397,7 +426,7 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
         // The take stays resident until its commit places it or fails.
         const takeHold = openCachedAudioBufferHold();
         takeHold.retain(bufferId);
-        cacheAudioBuffer({ buffer, bufferId });
+        cacheAudioBuffer({ buffer: captureBuffer, bufferId });
 
         const recordedClip = {
             ...recClip,
@@ -420,8 +449,9 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
         // and says so the way the capture-failure sibling does.
         const captureEvidence = {
             ...capture,
-            sourceContextOriginSeconds: result.sampleZeroContextFrame / result.sampleRate - totalLatencySec,
-            sourceDurationSeconds: buffer.duration,
+            sourceContextOriginSeconds:
+                result.sampleZeroContextFrame / result.sampleRate - totalLatencySec + trimSeconds,
+            sourceDurationSeconds: captureBuffer.duration,
         };
         recordingLifecycle.trackCommit(
             commitManualTake(recordedClip, captureEvidence, stillOwnsCaptureRoot).finally(takeHold.release)
