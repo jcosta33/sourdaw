@@ -86,7 +86,7 @@ describe('MidiStatusBadge', () => {
 
         renderBadge();
 
-        expect(screen.getByRole('button', { name: 'No MIDI device connected' })).toHaveTextContent('No MIDI');
+        expect(screen.getByRole('button', { name: 'No MIDI. No MIDI device connected' })).toHaveTextContent('No MIDI');
     });
 
     it('shows the connected device name when a known input is selected', () => {
@@ -99,7 +99,7 @@ describe('MidiStatusBadge', () => {
 
         renderBadge();
 
-        const button = screen.getByRole('button', { name: 'MIDI: Launchkey Mini (Novation)' });
+        const button = screen.getByRole('button', { name: 'Launchkey Mini. MIDI: Launchkey Mini (Novation)' });
         expect(button).toHaveTextContent('Launchkey Mini');
     });
 
@@ -114,7 +114,9 @@ describe('MidiStatusBadge', () => {
         renderBadge();
 
         expect(screen.getByText('Extremely Long…')).toBeInTheDocument();
-        expect(screen.getByRole('button')).toHaveAccessibleName('MIDI: Extremely Long Controller Name');
+        expect(screen.getByRole('button')).toHaveAccessibleName(
+            'Extremely Long Controller Name. MIDI: Extremely Long Controller Name'
+        );
     });
 
     it('omits the manufacturer suffix when it is Unknown', () => {
@@ -127,7 +129,7 @@ describe('MidiStatusBadge', () => {
 
         renderBadge();
 
-        expect(screen.getByRole('button')).toHaveAccessibleName('MIDI: Launchkey Mini');
+        expect(screen.getByRole('button')).toHaveAccessibleName('Launchkey Mini. MIDI: Launchkey Mini');
     });
 
     it('shows a denied permission as blocked, not as an error', () => {
@@ -141,7 +143,7 @@ describe('MidiStatusBadge', () => {
 
         renderBadge();
 
-        const button = screen.getByRole('button', { name: 'MIDI access was not allowed for this site' });
+        const button = screen.getByRole('button', { name: 'MIDI blocked. MIDI access was not allowed for this site' });
         expect(button).toHaveTextContent('MIDI blocked');
         expect(button).not.toHaveTextContent('MIDI error');
     });

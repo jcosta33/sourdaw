@@ -121,12 +121,12 @@ describe('StatusBar frame tick', () => {
         return screen.getByRole('dialog', { name: 'Audio status' });
     };
 
-    /** One frame that left `100 - load` percent of itself idle. */
-    const runFrame = (load: number): void => {
+    /** One frame that left `100 - load` percent of itself idle, `elapsed` after the one before. */
+    const runFrame = (load: number, elapsed = FRAME_MS): void => {
         act(() => {
             idleCallback?.({ didTimeout: false, timeRemaining: () => (FRAME_MS * (100 - load)) / 100 });
-            now += FRAME_MS;
-            scheduled.tick?.(now, FRAME_MS);
+            now += elapsed;
+            scheduled.tick?.(now, elapsed);
         });
     };
 
@@ -221,34 +221,58 @@ describe('StatusBar frame tick', () => {
         changes.disconnect();
     });
 
-    it('asks for Stop then Play once playback starts while the context stays suspended', () => {
+    it('waits for a context to wake after Play before asking for Stop then Play', () => {
         renderStatusBar();
         openAudioStatus();
         const help = screen.getByTestId('status-engine-help');
         runFrame(0);
-        expect(help).toHaveTextContent('It starts when you press Play.');
+        const key = screen.getByRole('button', { name: 'Audio ready' });
 
         transportStore.set({ ...defaultTransportState, isPlaying: true });
         runFrame(0);
+        expect(key).toHaveAccessibleName('Audio ready');
+        expect(help).toHaveTextContent('It starts when you press Play.');
 
-        expect(screen.getByRole('button', { name: 'Audio suspended' })).toBeInTheDocument();
+        runFrame(0, 300);
+        expect(key).toHaveAccessibleName('Audio starting');
+        expect(help).not.toBeVisible();
+
+        runFrame(0, 2_700);
+        expect(key).toHaveAccessibleName('Audio suspended');
         expect(help).toHaveTextContent('Press Stop, then Play, to start the sound again.');
+    });
+
+    it('says the true state in the tooltip while the word is held', () => {
+        renderStatusBar();
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        engine.state = 'running';
+        runFrame(0);
+        const key = screen.getByRole('button', { name: 'Audio running' });
+
+        engine.state = 'suspended';
+        runFrame(0);
+
+        expect(key).toHaveAccessibleName('Audio running');
+        expect(key.getAttribute('title')).toMatch(/^Engine: Web Audio suspended/);
     });
 
     it('renders nothing in React over many frames, with the card open', async () => {
         const onRender = vi.fn();
         renderStatusBar(onRender);
-        openAudioStatus();
+        const card = openAudioStatus();
         // Lets the popover settle its position, so that only the frames are counted.
         await act(async () => {});
         runFrame(0);
         onRender.mockClear();
+        const drawnFirst = card.textContent;
 
         for (let frame = 0; frame < 120; frame++) {
             engine.state = frame % 2 === 0 ? 'running' : 'suspended';
             runFrame(frame % 100);
         }
 
+        // The frames did write, so React was given the chance to render and did not.
+        expect(card.textContent).not.toBe(drawnFirst);
         expect(onRender).not.toHaveBeenCalled();
     });
 });

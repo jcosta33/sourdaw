@@ -226,6 +226,24 @@ for (const scale of [0.5, 1, 1.25, 2]) {
     });
 }
 
+/** A footer width inside each band between the floors, where only the readouts under their floor have left. */
+const BAND_WIDTHS = [865, 800, 725] as const;
+
+test('drops the drawn meter after latency and rate, and keeps the keys, as the footer narrows', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+    await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
+    await runPaletteCommand(page, app, 'Add CV Pitch Output');
+
+    for (const width of BAND_WIDTHS) {
+        await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
+        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
+        const geometry = await statusGeometry(frame);
+        expect(requireValue(geometry.footer, 'status footer').width).toBeCloseTo(width, 0);
+        expectStatusLayout(geometry);
+    }
+});
+
 test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
     test.setTimeout(240_000);
     const { frame, app } = await openScaledApplication(page);

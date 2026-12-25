@@ -38,11 +38,18 @@ export const StatusBar = (): ReactElement => {
                 <AudioStatus refs={refs} onOpenLicenses={openThirdPartyLicenses} />
                 {/* Shown by the frame tick only while the main thread is busy. */}
                 <span ref={refs.cpuAlert} data-testid="status-cpu-alert" className="min-w-0 truncate" hidden />
-                <span ref={refs.sampleRate} data-testid="status-sample-rate" className="@max-[830px]:hidden">
-                    –
+                {/* The names are spoken and not drawn, and stand outside the figures, which scripts read bare. */}
+                <span className="@max-[830px]:hidden">
+                    <span className="sr-only">Sample rate </span>
+                    <span ref={refs.sampleRate} data-testid="status-sample-rate">
+                        –
+                    </span>
                 </span>
-                <span ref={refs.latency} data-testid="status-latency" className="@max-[900px]:hidden">
-                    –
+                <span className="@max-[900px]:hidden">
+                    <span className="sr-only">Output latency </span>
+                    <span ref={refs.latency} data-testid="status-latency">
+                        –
+                    </span>
                 </span>
                 <DawMetricCluster
                     aria-hidden="true"
@@ -55,7 +62,13 @@ export const StatusBar = (): ReactElement => {
                         />
                     }
                     value={
-                        <span ref={refs.masterLevelText} data-testid="status-level" className="w-[9ch] text-right">
+                        <span
+                            ref={refs.masterLevelText}
+                            data-testid="status-level"
+                            // The word "Out" leaves a narrow bar, so the figure names itself on hover.
+                            title="Output level"
+                            className="w-[9ch] text-right"
+                        >
                             {/* Before the first meter tick, no output level has been measured. */}
                             n/a
                         </span>

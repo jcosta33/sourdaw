@@ -24,7 +24,7 @@ test.describe('Status bar', () => {
     });
 
     test('undo history opens empty and the status-bar toggle dismisses it', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle undo history panel', exact: true });
+        const toggle = page.getByRole('button', { name: /Toggle undo history panel$/ });
         const close = page.getByRole('button', { name: 'Close undo history', exact: true });
 
         await open_audio_status(page);
@@ -42,7 +42,7 @@ test.describe('Status bar', () => {
     });
 
     test('adding a MIDI track shows Last action and lists it in undo history', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle undo history panel', exact: true });
+        const toggle = page.getByRole('button', { name: /Toggle undo history panel$/ });
         const lastAction = 'Add midi track "MIDI 1"';
 
         const emptyCard = await open_audio_status(page);

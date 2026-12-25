@@ -214,7 +214,7 @@ async function trial(
             trustedDown: true,
             trustedUp: releaseFrame !== null,
             nativeRunning:
-                (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
+                (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith(
                     'Engine: native running'
                 ) === true,
             advancing: before !== null && after !== null && after > before,
@@ -273,7 +273,7 @@ async function startTrials(
         await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor();
         await until(
             async () =>
-                (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
+                (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith(
                     'Engine: native running'
                 ) === true
         );
@@ -306,9 +306,8 @@ async function importControl(
     await playback.getByRole('button', { name: 'Pause', exact: true }).waitFor();
     await until(
         async () =>
-            (await page.locator('span[title^="Engine: "]').getAttribute('title'))?.startsWith(
-                'Engine: native running'
-            ) === true
+            (await page.locator('[title^="Engine: "]').getAttribute('title'))?.startsWith('Engine: native running') ===
+            true
     );
     observations.control619 = await captureWindow(observer, observations);
     assert(observations.control619.tone619 >= 0.00001, 'control tone missing');

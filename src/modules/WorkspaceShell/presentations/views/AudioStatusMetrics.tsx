@@ -1,7 +1,6 @@
 import { type ReactElement } from 'react';
 
 import { DawMeterBar } from '#/components/daw/DawMeterBar';
-import { DawMetricCluster } from '#/components/daw/DawMetricCluster';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -45,7 +44,7 @@ const AiRenderCount = (): ReactElement | null => {
         return null;
     }
     return (
-        <DawMetricCluster
+        <DawReadoutRow
             label="AI Render"
             value={
                 <span className="animate-pulse text-[var(--color-accent-cyan)]">
@@ -67,33 +66,34 @@ export const AudioStatusMetrics = ({ refs }: { refs: StatusBarMetricRefs }): Rea
         <p ref={refs.cardEngineHelp} data-testid="status-engine-help" hidden />
         {/* UI CPU is a main-thread busyness estimate. The lamp on the audio key
             carries audio-thread deadline health, so this stays explicitly qualified. */}
-        <DawMetricCluster
+        <DawReadoutRow
             aria-hidden="true"
             label="UI CPU"
             title="Main-thread load estimate (idle time and frame overrun). Not audio-thread load — see the audio lamp's tooltip for missed render deadlines."
-            meter={
-                // The tick toggles the fill's colour class, so the fill must start on one of the three it owns.
-                <DawMeterBar className="w-10" fillClassName="bg-[var(--color-state-success)]" fillRef={refs.cpuBar} />
-            }
             value={
-                <span ref={refs.cpuText} className="w-7 text-right">
-                    –
+                <span className="inline-flex items-center gap-1">
+                    {/* The tick toggles the fill's colour class, so the fill must start on one of the three it owns. */}
+                    <DawMeterBar
+                        className="w-10"
+                        fillClassName="bg-[var(--color-state-success)]"
+                        fillRef={refs.cpuBar}
+                    />
+                    <span ref={refs.cpuText} className="w-7 text-right">
+                        –
+                    </span>
                 </span>
             }
         />
-        <div ref={refs.memContainer} className="shrink-0" style={{ display: 'none' }}>
-            <DawMetricCluster
+        {/* A column, so that the row still spans the card when the tick shows it as a flex box. */}
+        <div ref={refs.memContainer} className="shrink-0 flex-col" style={{ display: 'none' }}>
+            <DawReadoutRow
                 aria-hidden="true"
                 label="JS MEM"
                 title="Renderer JavaScript heap (performance.memory.usedJSHeapSize). Not total process usage — excludes native audio, plugins, sample pools, workers, and GPU memory."
                 value={<span ref={refs.memText}>–</span>}
             />
         </div>
-        <DawMetricCluster
-            label="AI Model"
-            title="Local AI model state — not GPU utilisation."
-            value={<AiModelValue />}
-        />
+        <DawReadoutRow label="AI Model" title="Local AI model state — not GPU utilisation." value={<AiModelValue />} />
         <AiRenderCount />
         <DawReadoutRow label="Sample rate" value={<span ref={refs.cardSampleRate}>–</span>} />
         <DawReadoutRow label="Output latency" value={<span ref={refs.cardLatency}>–</span>} />

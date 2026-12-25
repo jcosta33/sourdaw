@@ -123,7 +123,7 @@ describe('StatusBar', () => {
         // bottoms out near 1.4e-45, which is -897.1 dB, so no readout is wider than this.
         const widestReadout = '-897.1 dB';
 
-        it('reserves a monospace width in ch that holds the widest level readout', () => {
+        it('reserves a width in ch that holds the widest level readout', () => {
             renderWithTooltip(<StatusBar />);
 
             const readout = screen.getByText('n/a');
@@ -153,7 +153,7 @@ describe('StatusBar', () => {
             for (const label of ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency']) {
                 expect(card).toHaveTextContent(label);
             }
-            for (const name of ['Toggle undo history panel', 'Third-party licenses']) {
+            for (const name of [/Toggle undo history panel$/, 'Third-party licenses']) {
                 expect(within(card).getByRole('button', { name })).toBeInTheDocument();
             }
         });
@@ -161,6 +161,10 @@ describe('StatusBar', () => {
         it('closes on Escape and gives focus back to its key', async () => {
             renderWithTooltip(<StatusBar />);
             const card = openAudioStatus();
+
+            expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveClass(
+                'focus-visible:daw-forced-focus'
+            );
 
             fireEvent.keyDown(card, { key: 'Escape' });
 
@@ -171,14 +175,49 @@ describe('StatusBar', () => {
         });
     });
 
+    describe('card layout', () => {
+        it('draws every metric as the one readout row', () => {
+            renderWithTooltip(<StatusBar />);
+            const card = openAudioStatus();
+
+            for (const label of ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency']) {
+                const text = within(card).getByText(label);
+                expect(text).toHaveClass('text-muted-foreground');
+                expect(text.parentElement).toHaveClass('justify-between');
+            }
+        });
+
+        it('draws the rule over the card actions to both edges', () => {
+            renderWithTooltip(<StatusBar />);
+            const card = openAudioStatus();
+
+            const licenses = within(card).getByRole('button', { name: 'Third-party licenses' });
+            expect(licenses.parentElement?.parentElement).toHaveClass('-mx-2', 'px-2', 'border-t');
+        });
+
+        it('gives the links the height of a menu row', () => {
+            renderWithTooltip(<StatusBar />);
+            const card = openAudioStatus();
+
+            const links = [
+                within(card).getByRole('button', { name: 'Third-party licenses' }),
+                ...['Source', 'Discussions', 'Report a bug'].map((name) => within(card).getByRole('link', { name })),
+            ];
+            for (const link of links) {
+                expect(link).toHaveClass('h-7');
+            }
+        });
+    });
+
     describe('narrow footer', () => {
         it('draws no compact mode and lets only latency, rate and the drawn meter leave', () => {
             setViewportWidth(256);
             renderWithTooltip(<StatusBar />);
 
             expect(screen.queryByRole('button', { name: 'More application status' })).not.toBeInTheDocument();
-            expect(screen.getByTestId('status-latency')).toHaveClass('@max-[900px]:hidden');
-            expect(screen.getByTestId('status-sample-rate')).toHaveClass('@max-[830px]:hidden');
+            // Each figure leaves with its spoken name, which shares its wrapper.
+            expect(screen.getByTestId('status-latency').parentElement).toHaveClass('@max-[900px]:hidden');
+            expect(screen.getByTestId('status-sample-rate').parentElement).toHaveClass('@max-[830px]:hidden');
             expect(screen.getByText('Out')).toHaveClass('@max-[770px]:hidden');
             expect(screen.getByTestId('status-cpu-alert')).toHaveClass('min-w-0', 'truncate');
             expect(screen.getByTestId('status-cpu-alert')).not.toHaveClass('shrink-0');
@@ -280,6 +319,25 @@ describe('StatusBar', () => {
             }
         });
 
+        it.each([
+            ['Sample rate', 'status-sample-rate'],
+            ['Output latency', 'status-latency'],
+        ])('names the bar figure spoken as "%s" outside the figure itself', (name, testId) => {
+            renderWithTooltip(<StatusBar />);
+
+            const label = screen.getByText(name);
+            const figure = screen.getByTestId(testId);
+            expect(label).toHaveClass('sr-only');
+            expect(label.nextElementSibling).toBe(figure);
+            expect(figure).toHaveTextContent(/^–$/);
+        });
+
+        it('names the level on hover, for a bar too narrow to draw its word', () => {
+            renderWithTooltip(<StatusBar />);
+
+            expect(screen.getByTestId('status-level')).toHaveAttribute('title', 'Output level');
+        });
+
         it('keeps the stable device readouts exposed to the accessibility tree', () => {
             renderWithTooltip(<StatusBar />);
 
@@ -331,7 +389,7 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
             openAudioStatus();
 
-            const btn = screen.getByLabelText('Toggle undo history panel');
+            const btn = screen.getByLabelText('1 undo. Toggle undo history panel');
             expect(btn.textContent).toMatch(/1 undo(?!s)/);
         });
 
@@ -339,7 +397,7 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
             openAudioStatus();
 
-            fireEvent.click(screen.getByLabelText('Toggle undo history panel'));
+            fireEvent.click(screen.getByLabelText(/Toggle undo history panel$/));
             expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
         });
     });
@@ -369,7 +427,8 @@ describe('StatusBar', () => {
             ],
             ['joining', { isEnabled: true, connectionStatus: 'connecting' }, 'Connecting…'],
             ['cut off from the host', { isEnabled: true, connectionStatus: 'disconnected' }, 'Connection lost'],
-            ['failed to join', { connectionStatus: 'error' }, 'Connection lost'],
+            ['failed to join', { connectionStatus: 'error' }, 'Join failed'],
+            ['in a session that errored', { isEnabled: true, connectionStatus: 'error' }, 'Connection lost'],
         ])('says it when %s', (_situation, facts, words) => {
             Object.assign(collab, facts);
             renderWithTooltip(<StatusBar />);
@@ -377,6 +436,7 @@ describe('StatusBar', () => {
             const key = collaborationKey();
             expect(key).toHaveTextContent(words);
             expect(key).toHaveAccessibleName(`${words}. Toggle collaboration panel`);
+            expect(key).toHaveAttribute('title', words);
             expect(key).toHaveAttribute('data-testid', 'toggle-collaboration');
         });
     });

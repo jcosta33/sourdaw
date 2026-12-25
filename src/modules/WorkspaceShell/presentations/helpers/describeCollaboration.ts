@@ -10,6 +10,10 @@ export function describeCollaboration({ isEnabled, isHost, connectionStatus, pee
     if (connectionStatus === 'connecting') {
         return 'Connecting…';
     }
+    // A join that failed leaves the session off, so there was no connection to lose.
+    if (connectionStatus === 'error' && !isEnabled) {
+        return 'Join failed';
+    }
     // A host reads "disconnected" while it waits for someone to answer, so only a joiner has lost anything.
     const joinerCutOff = connectionStatus === 'disconnected' && isEnabled && !isHost;
     if (connectionStatus === 'error' || joinerCutOff) {

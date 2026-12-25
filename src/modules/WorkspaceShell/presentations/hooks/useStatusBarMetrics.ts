@@ -14,6 +14,7 @@ import { transportStore } from '#/modules/Transport/stores';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { createCpuAlert } from '../helpers/createCpuAlert';
+import { createEngineWordHold } from '../helpers/createEngineWordHold';
 import { describeEngineIndicator } from '../helpers/describeEngineIndicator';
 import { getEngineLampClassName } from '../helpers/getEngineLampClassName';
 import { writeCpuMeter, writeEngineWords, writeMemory, writeReadout } from '../helpers/statusBarWriters';
@@ -46,6 +47,31 @@ export type StatusBarMetricRefs = {
 
 /** Read by the tick as it stands: a subscription would render the footer on every transport change. */
 const readIsPlaying = (): boolean => transportStore.value?.isPlaying === true;
+
+type PaintEngineInput = Omit<Parameters<typeof describeEngineIndicator>[0], 'isPlaying'> & {
+    refs: StatusBarMetricRefs;
+    hold: ReturnType<typeof createEngineWordHold>;
+    now: number;
+};
+
+/** The lamp, the word and the card's sentence, held back where a state passes on its own, and the tooltip. */
+function paintEngine({ refs, hold, now, ...facts }: PaintEngineInput): void {
+    const { nativeStatus, engineInfo } = facts;
+    const isPlaying = readIsPlaying();
+    const indicator = describeEngineIndicator({ ...facts, isPlaying });
+    const native = nativeStatus.audibleCarrier ? { running: nativeStatus.diagnostics?.running ?? null } : null;
+    const shown = hold({ indicator, native, webAudioState: engineInfo.state, isPlaying }, now);
+
+    const lamp = refs.engineLamp.current;
+    const lampClassName = getEngineLampClassName(shown.tone);
+    if (lamp && lamp.className !== lampClassName) {
+        lamp.className = lampClassName;
+    }
+    writeEngineWords([refs.engineWord.current, refs.cardEngineWord.current], refs.cardEngineHelp.current, shown);
+    if (refs.engineState.current && refs.engineState.current.title !== indicator.title) {
+        refs.engineState.current.title = indicator.title;
+    }
+}
 
 type DescribeDropoutsInput = {
     playback: ReturnType<typeof getEngineDiagnostics>['playback'];
@@ -234,6 +260,7 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
     const lastDiagnosticsAtRef = useRef(Number.NEGATIVE_INFINITY);
     const engineDiagnosticsTitleRef = useRef('');
     const cpuAlertRef = useRef(createCpuAlert());
+    const engineHoldRef = useRef(createEngineWordHold());
 
     useEffect(() => {
         const animationId = `status-${crypto.randomUUID()}`;
@@ -427,27 +454,14 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
                 latencyTitle
             );
 
-            const indicator = describeEngineIndicator({
+            paintEngine({
+                refs,
+                hold: engineHoldRef.current,
+                now,
                 nativeStatus,
                 engineInfo,
                 diagnosticsSummary: engineDiagnosticsTitleRef.current,
-                isPlaying: readIsPlaying(),
             });
-            if (refs.engineLamp.current) {
-                const lamp = refs.engineLamp.current;
-                const nextClassName = getEngineLampClassName(indicator.tone);
-                if (lamp.className !== nextClassName) {
-                    lamp.className = nextClassName;
-                }
-            }
-            writeEngineWords(
-                [refs.engineWord.current, refs.cardEngineWord.current],
-                refs.cardEngineHelp.current,
-                indicator
-            );
-            if (refs.engineState.current && refs.engineState.current.title !== indicator.title) {
-                refs.engineState.current.title = indicator.title;
-            }
 
             // ── Master level ────────────────────────────────────────────
             // `null` is not zero. It means the engine has no meter tap at all —

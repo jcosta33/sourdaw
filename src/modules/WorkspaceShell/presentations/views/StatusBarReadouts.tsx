@@ -36,15 +36,16 @@ export const LastActionReadout = ({ className }: { className: string }): ReactEl
 
 export const UndoHistoryButton = (): ReactElement => {
     const { undoCount } = useUndoState();
+    const words = `${String(undoCount)} undo${undoCount !== 1 ? 's' : ''}`;
     return (
         <Button
             variant="ghost"
             size="xs"
             onClick={toggleUndoHistory}
-            aria-label="Toggle undo history panel"
+            aria-label={`${words}. Toggle undo history panel`}
             title="Undo history"
         >
-            {undoCount} undo{undoCount !== 1 ? 's' : ''}
+            {words}
         </Button>
     );
 };
@@ -56,7 +57,7 @@ export const CollaborationButton = (): ReactElement => {
             onClick={toggleCollaborationPanel}
             aria-label={`${words}. Toggle collaboration panel`}
             data-testid="toggle-collaboration"
-            title="Collaboration"
+            title={words}
         >
             <span className="truncate">{words}</span>
         </StatusBarKey>

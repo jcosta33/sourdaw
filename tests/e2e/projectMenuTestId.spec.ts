@@ -42,16 +42,14 @@ test.describe('Project menu', () => {
         const trackList = page.getByRole('grid', { name: /Track list/i });
         await expect(trackList.first()).toBeVisible();
         await open_audio_status(page);
-        await expect(page.getByRole('button', { name: 'Toggle undo history panel', exact: true })).toHaveText('1 undo');
+        await expect(page.getByRole('button', { name: /Toggle undo history panel$/ })).toHaveText('1 undo');
 
         await page.getByRole('button', { name: 'Project menu', exact: true }).click();
         await page.getByRole('menuitem', { name: 'New Project', exact: true }).click();
 
         await expect(trackList).toHaveCount(0);
         await open_audio_status(page);
-        await expect(page.getByRole('button', { name: 'Toggle undo history panel', exact: true })).toHaveText(
-            '0 undos'
-        );
+        await expect(page.getByRole('button', { name: /Toggle undo history panel$/ })).toHaveText('0 undos');
         await expect(page.getByRole('group', { name: 'Playback controls' })).toBeVisible();
     });
 
