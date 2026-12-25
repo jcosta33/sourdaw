@@ -10,7 +10,7 @@ import {
     MASTER_BARS_LEFT,
     type MasterBar,
 } from './masterBars';
-import { type MasterSpectrum } from './masterDisplayFrames';
+import { type MasterSpectrum } from './masterDisplaySource';
 
 export type MasterCanvasShape = {
     bars: readonly MasterBar[];

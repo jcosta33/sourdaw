@@ -244,6 +244,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(() => 0),
         getDeviceChainTailSeconds: vi.fn(() => 0),
         getMasterAnalyser: vi.fn(() => null),
+        getMasterPeakLevel: vi.fn(() => null),
+        isNativeCarryingTracks: vi.fn(() => false),
         getRuntimeGraphRevision: vi.fn(() => 0),
         getTrackAnalyser: vi.fn(() => null),
         getTrackStrip: vi.fn(),

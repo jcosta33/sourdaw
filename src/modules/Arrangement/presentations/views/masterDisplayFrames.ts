@@ -5,13 +5,9 @@
 
 import { dbToGain, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
-export type MasterSpectrum = { data: Uint8Array<ArrayBuffer>; sampleRate: number };
+import { type MasterDisplaySource, type MasterSpectrum } from './masterDisplaySource';
 
-export type MasterDisplayEffects = {
-    /** The output meter's reading for this frame, or `null` where nothing measures. */
-    readLevel: (frameTime: DOMHighResTimeStamp) => number | null;
-    /** `null` where there is no analyser to read. */
-    readSpectrum: () => MasterSpectrum | null;
+export type MasterDisplayEffects = MasterDisplaySource & {
     /** `null` draws the display at rest. */
     paint: (spectrum: MasterSpectrum | null) => void;
     clear: () => void;
@@ -34,6 +30,11 @@ const QUIET_INTERVAL_MS = 1000 / 30 - 1;
 const SETTLING_READS = 40;
 /** An analyser's first frame trails the level, so it is empty this long before the bars go. */
 const EMPTY_BEFORE_BLANK_MS = 250;
+/**
+ * The bars go as soon as the spectrum misses part of the mix, and come back only once it has missed
+ * nothing this long, so tracks changing engine never make them flicker.
+ */
+const WHOLE_MIX_BEFORE_BARS_MS = 250;
 
 export type MasterDisplayFrames = {
     step: (frameTime: DOMHighResTimeStamp, viewer: MasterDisplayViewer) => void;
@@ -51,9 +52,12 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
     let emptySince: number | null = null;
     let drawnAt = Number.NEGATIVE_INFINITY;
     let readsSinceSilence = 0;
+    /** While the bars are withheld from a partial mix, the frame time from which they may return. */
+    let withheldUntil: number | null = null;
 
     const rest = (): void => {
-        if (isBlank) {
+        // Asked here too, so that a redraw ahead of the next frame never shows a partial mix.
+        if (isBlank || withheldUntil !== null || !effects.isSpectrumWholeMix()) {
             effects.clear();
         } else {
             effects.paint(null);
@@ -116,9 +120,35 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
         isStale = false;
     };
 
+    /** Clears the bars the moment the mix is partial and says whether they are still withheld. */
+    const withholdsBars = (frameTime: number): boolean => {
+        if (!effects.isSpectrumWholeMix()) {
+            if (withheldUntil === null) {
+                isAwake = false;
+                isDrawingSpectrum = false;
+                isStale = false;
+                isBlank = false;
+                isRefused = false;
+                emptySince = null;
+                effects.clear();
+            }
+            withheldUntil = frameTime + WHOLE_MIX_BEFORE_BARS_MS;
+            return true;
+        }
+        if (withheldUntil === null) {
+            return false;
+        }
+        if (frameTime < withheldUntil) {
+            return true;
+        }
+        withheldUntil = null;
+        isStale = true;
+        return false;
+    };
+
     return {
         step: (frameTime, { isSelected, prefersReducedMotion, isHidden }) => {
-            if (isHidden) {
+            if (isHidden || withholdsBars(frameTime)) {
                 return;
             }
 

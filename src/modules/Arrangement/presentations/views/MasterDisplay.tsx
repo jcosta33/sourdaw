@@ -4,7 +4,6 @@ import { cn } from '#/utils/Styles/cn';
 
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 
-import { claimPressKeys } from './claimPressKeys';
 import { getMasterBarRoom, MASTER_BARS_LEFT } from './masterBars';
 import { useMasterDisplayDrawing } from './useMasterDisplayDrawing';
 
@@ -35,7 +34,6 @@ export const MasterDisplay = ({ masterTrackId, isSelected, height, keyRef }: Mas
             aria-pressed={isSelected}
             data-master-display
             onClick={() => selectTrack(masterTrackId)}
-            onKeyDown={claimPressKeys}
             className={cn(
                 'absolute inset-0 cursor-pointer outline-none focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
                 isSelected &&

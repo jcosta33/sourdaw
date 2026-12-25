@@ -5,7 +5,12 @@ import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { getMasterAnalyser, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
+import { getMasterAnalyser, getMasterPeakLevel, isNativeCarryingTracks } from '#/modules/AudioEngine/useCases';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { executeUserAppAction } from '#/modules/Command/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { stopPlayback } from '#/modules/Transport/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
@@ -31,6 +36,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getMasterAnalyser: vi.fn(),
     getMasterPeakLevel: vi.fn(),
+    isNativeCarryingTracks: vi.fn(),
+}));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: vi.fn(),
+}));
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
+    stopPlayback: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('../../hooks/useTracks', () => ({ useTracks: vi.fn() }));
@@ -38,7 +52,7 @@ vi.mock('../../../useCases/toggleTrackState/selectTrack', () => ({ selectTrack: 
 vi.unmock('#/components/ui/tooltip');
 
 /** What the engine measures and hears, set by each case. */
-const output = { level: 0 as number | null, bin: 0, sampleRate: 48_000 };
+const output = { level: 0 as number | null, bin: 0, sampleRate: 48_000, isNativeCarrying: false };
 const readBins = vi.fn((data: Uint8Array) => data.fill(output.bin));
 const analyser = {
     frequencyBinCount: 128,
@@ -162,7 +176,8 @@ beforeEach(() => {
     layoutReads = 0;
     clock = 0;
     isHidden = false;
-    Object.assign(output, { level: 0, bin: 0, sampleRate: 48_000 });
+    Object.assign(output, { level: 0, bin: 0, sampleRate: 48_000, isNativeCarrying: false });
+    vi.mocked(isNativeCarryingTracks).mockImplementation(() => output.isNativeCarrying);
     showTracks([audio, master]);
     vi.mocked(getMasterAnalyser).mockReturnValue(analyser);
     vi.mocked(getMasterPeakLevel).mockImplementation(() => output.level);
@@ -191,6 +206,43 @@ afterEach(() => {
     resetResolvedTokenCache();
     vi.restoreAllMocks();
 });
+
+function ShortcutHost(): null {
+    useGlobalKeyboardShortcuts();
+    return null;
+}
+
+/** The header beside the real shortcut layer, with a project loaded and a transport to toggle. */
+const renderWithShortcuts = (): void => {
+    projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+    clearHandlerRegistry();
+    registerHandlerMap({
+        togglePlayback: {
+            executionKind: 'runtime',
+            undoable: false,
+            execute: () => {},
+            describe: () => ({ label: 'togglePlayback' }),
+        },
+    });
+    render(
+        <>
+            <ShortcutHost />
+            {header(62)}
+        </>
+    );
+};
+
+/**
+ * jsdom performs no default action for a key, so this presses the focused button as a browser
+ * would: Enter on keydown and Space on keyup, unless something prevented the key.
+ */
+const press = (button: HTMLElement, pressed: 'Enter' | ' '): void => {
+    const keyDownAllowed = fireEvent.keyDown(button, { key: pressed });
+    const keyUpAllowed = fireEvent.keyUp(button, { key: pressed });
+    if (keyDownAllowed && (pressed === 'Enter' || keyUpAllowed)) {
+        fireEvent.click(button, { detail: 0 });
+    }
+};
 
 describe('the master key', () => {
     it.each([
@@ -247,16 +299,31 @@ describe('the master key', () => {
         expect(selectTrack).toHaveBeenCalledExactlyOnceWith('master-1');
     });
 
-    it.each(['Enter', ' '])("leaves %j to the button's own press and keeps it from the window", (pressed) => {
-        const reached = vi.fn();
-        window.addEventListener('keydown', reached);
-        render(header(62));
+    it.each(['Enter', ' '] as const)(
+        'selects on %j when focused from the keyboard, and runs no shortcut',
+        (pressed) => {
+            renderWithShortcuts();
+            act(() => key().focus());
 
-        const kept = fireEvent.keyDown(key(), { key: pressed });
-        window.removeEventListener('keydown', reached);
+            press(key(), pressed);
 
-        expect(kept).toBe(true);
-        expect(reached).not.toHaveBeenCalled();
+            expect(selectTrack).toHaveBeenCalledExactlyOnceWith('master-1');
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(stopPlayback).not.toHaveBeenCalled();
+        }
+    );
+
+    it('lets Space play after a mouse press on it, without selecting again', () => {
+        renderWithShortcuts();
+        fireEvent.pointerDown(key());
+        act(() => key().focus());
+        fireEvent.click(key(), { detail: 1 });
+        vi.mocked(selectTrack).mockClear();
+
+        press(key(), ' ');
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+        expect(selectTrack).not.toHaveBeenCalled();
     });
 
     it('leaves other keys to the window and selects nothing', () => {
@@ -334,6 +401,79 @@ describe('the master key', () => {
 
         expect(line?.classList.contains('mt-[7px]')).toBe(atTop);
         expect(line?.classList.contains('self-start')).toBe(atTop);
+    });
+});
+
+describe('the master spectrum while the native engine carries tracks', () => {
+    it('draws while Web Audio carries every track', () => {
+        render(header(62));
+        sound();
+
+        frames(2);
+
+        expect(bars()[0]?.height).toBe(34);
+    });
+
+    it('shows no bars and reads no analyser while the native engine carries tracks', () => {
+        output.isNativeCarrying = true;
+        render(header(62));
+        output.level = 0.5;
+
+        frames(30);
+
+        expect(bars()).toHaveLength(0);
+        expect(readBins).not.toHaveBeenCalled();
+    });
+
+    it('takes the bars away at once and brings them back once, however often a track changes engine', () => {
+        render(header(62));
+        sound();
+        frames(2);
+        const shown: boolean[] = [];
+        const follow = (count: number): void => {
+            for (let index = 0; index < count; index += 1) {
+                frames(1);
+                shown.push(bars().length > 0);
+            }
+        };
+
+        output.isNativeCarrying = true;
+        follow(1);
+        expect(shown).toEqual([false]);
+        // A native track silent between its clips is still carried, while Web Audio plays on.
+        follow(30);
+        for (let change = 0; change < 3; change += 1) {
+            output.isNativeCarrying = false;
+            follow(10);
+            output.isNativeCarrying = true;
+            follow(2);
+        }
+        expect(shown).not.toContain(true);
+
+        output.isNativeCarrying = false;
+        // 14 frames on from the last carried one is 233 ms.
+        follow(14);
+        expect(shown).not.toContain(true);
+        follow(20);
+
+        expect(shown.filter((visible, index) => visible !== shown[index - 1])).toEqual([false, true]);
+    });
+
+    it('stays without bars while stopped and selected, and shows them again when nothing is carried', () => {
+        output.isNativeCarrying = true;
+        const { rerender } = render(header(62));
+        frames(5);
+
+        showTracks([master], 'master-1');
+        rerender(header(62));
+
+        expect(bars()).toHaveLength(0);
+        expect(key()).toHaveAttribute('aria-pressed', 'true');
+
+        output.isNativeCarrying = false;
+        frames(20);
+
+        expect(bars()).toHaveLength(47);
     });
 });
 

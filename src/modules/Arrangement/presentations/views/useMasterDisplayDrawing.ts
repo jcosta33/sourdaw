@@ -2,14 +2,14 @@
 
 import { type RefObject, useEffect, useId, useRef } from 'react';
 
-import { getMasterAnalyser, getMasterPeakLevel } from '#/modules/AudioEngine/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { getMasterBars } from './masterBars';
 import { createMasterDisplayCanvas, type MasterDisplayCanvas } from './masterDisplayCanvas';
-import { createMasterDisplayFrames, type MasterDisplayFrames, type MasterSpectrum } from './masterDisplayFrames';
+import { createMasterDisplayFrames, type MasterDisplayFrames } from './masterDisplayFrames';
+import { createMasterDisplaySource } from './masterDisplaySource';
 
 type MasterDisplayDrawing = {
     /** The box whose size the bars follow. */
@@ -23,23 +23,6 @@ type MasterDisplayDrawing = {
 };
 
 type Running = { canvas: MasterDisplayCanvas; frames: MasterDisplayFrames };
-
-/** One buffer for as long as the display runs; it is made again only if the analyser's size changes. */
-function createSpectrumReader(): () => MasterSpectrum | null {
-    let spectrum: MasterSpectrum | null = null;
-    return () => {
-        const analyser: AnalyserNode | undefined = getMasterAnalyser();
-        if (!analyser) {
-            return null;
-        }
-        if (spectrum?.data.length !== analyser.frequencyBinCount) {
-            spectrum = { data: new Uint8Array(analyser.frequencyBinCount), sampleRate: 0 };
-        }
-        spectrum.sampleRate = analyser.context.sampleRate;
-        analyser.getByteFrequencyData(spectrum.data);
-        return spectrum;
-    };
-}
 
 function getDevicePixelRatio(): number {
     return window.devicePixelRatio || 1;
@@ -63,8 +46,7 @@ export function useMasterDisplayDrawing({ boxRef, canvasRef, keyRef, room, isSel
         }
 
         const frames = createMasterDisplayFrames({
-            readLevel: getMasterPeakLevel,
-            readSpectrum: createSpectrumReader(),
+            ...createMasterDisplaySource(),
             paint: canvas.paint,
             clear: canvas.clear,
         });
