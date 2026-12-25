@@ -95,6 +95,28 @@ const contextCache: {
     context: null,
 };
 
+type ContextCacheSnapshot = Omit<typeof contextCache, 'context'>;
+
+function matchesContextCache(snapshot: ContextCacheSnapshot): boolean {
+    if (contextCache.context === null) {
+        return false;
+    }
+    const keys = Object.keys(snapshot) as Array<keyof ContextCacheSnapshot>;
+    return keys.every((key) => contextCache[key] === snapshot[key]);
+}
+
+function projectModulators(modulationState: typeof modulationStore.value) {
+    return (modulationState?.modulators ?? []).map((modulator) => ({
+        id: modulator.id,
+        trackId: modulator.trackId,
+        mappings: modulator.mappings.map((mapping) => ({
+            targetTrackId: mapping.targetTrackId,
+            targetDeviceId: mapping.targetDeviceId,
+            targetParamId: mapping.targetParamId,
+        })),
+    }));
+}
+
 function readRecordingLeadIn(transportState: typeof transportStore.value) {
     return {
         countInEnabled: transportState?.countInEnabled ?? false,
@@ -125,21 +147,22 @@ export function getProjectContext(): ProjectContext {
     const glueEligibleClipPairs = getGlueEligibleClipPairs();
     const glueEligibilitySignature = JSON.stringify(glueEligibleClipPairs);
 
-    if (
-        contextCache.context !== null &&
-        contextCache.track === trackState &&
-        contextCache.adjustmentLayer === adjustmentLayerState &&
-        contextCache.automation === automationState &&
-        contextCache.modulation === modulationState &&
-        contextCache.transport === transportState &&
-        contextCache.workspace === workspaceState &&
-        contextCache.selection === selectionState &&
-        contextCache.midi === midiState &&
-        contextCache.sidechain === sidechainState &&
-        contextCache.marker === markerState &&
-        contextCache.project === projectState &&
-        contextCache.glueEligibilitySignature === glueEligibilitySignature
-    ) {
+    const cacheSnapshot: ContextCacheSnapshot = {
+        track: trackState,
+        adjustmentLayer: adjustmentLayerState,
+        automation: automationState,
+        modulation: modulationState,
+        transport: transportState,
+        workspace: workspaceState,
+        selection: selectionState,
+        midi: midiState,
+        sidechain: sidechainState,
+        marker: markerState,
+        project: projectState,
+        glueEligibilitySignature,
+    };
+
+    if (contextCache.context !== null && matchesContextCache(cacheSnapshot)) {
         return contextCache.context;
     }
 
@@ -222,15 +245,7 @@ export function getProjectContext(): ProjectContext {
             targetParameterId: route.targetParameterId,
             gain: route.gain,
         })),
-        modulators: (modulationState?.modulators ?? []).map((modulator) => ({
-            id: modulator.id,
-            trackId: modulator.trackId,
-            mappings: modulator.mappings.map((mapping) => ({
-                targetTrackId: mapping.targetTrackId,
-                targetDeviceId: mapping.targetDeviceId,
-                targetParamId: mapping.targetParamId,
-            })),
-        })),
+        modulators: projectModulators(modulationState),
         sections: (markerState?.sections ?? []).map((section) => ({
             id: section.id,
             name: section.name,
