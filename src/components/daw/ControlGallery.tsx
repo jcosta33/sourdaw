@@ -280,8 +280,8 @@ function ChoiceBoxGallery(): ReactElement {
                         </label>
                     ))}
                     {type === 'checkbox' ? (
-                        <label className="flex items-center gap-1.5">
-                            <DawCompactCheckbox ref={markMixed} />
+                        <label className="flex items-center gap-1.5" htmlFor="gallery-mixed-checkbox">
+                            <DawCompactCheckbox id="gallery-mixed-checkbox" ref={markMixed} />
                             Mixed checkbox
                         </label>
                     ) : null}
