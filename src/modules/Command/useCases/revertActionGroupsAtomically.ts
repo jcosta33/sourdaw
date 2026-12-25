@@ -2,6 +2,7 @@ import { type ExecuteOptions } from '#/utils/handlerContract';
 
 import { type AppActionCommittedError } from '../errors/AppActionExecutionError';
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
+import { getUndoEditEpoch, getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
 import { commitRevertedEntries } from './commitRevertedEntries';
@@ -42,6 +43,8 @@ async function revertActionGroupsAtomicallyImpl(
     options: AtomicActionGroupRevertOptions | undefined
 ): Promise<AtomicActionGroupRevert> {
     const state = undoStore.value;
+    const startEpoch = getUndoHistoryEpoch();
+    const startEditEpoch = getUndoEditEpoch();
     const groupIds = new Set(requestedGroupIds);
     const entries = (state?.past ?? []).filter((entry) => isMemberOf(groupIds, entry));
     if (!holdsEveryGroupApplied(groupIds, entries, state?.future ?? [])) {
@@ -66,7 +69,7 @@ async function revertActionGroupsAtomicallyImpl(
         // History follows publication before an asynchronous effect can clear it or a later
         // musician edit can invalidate its Redo, including an ambiguous publication's effects.
         historyFinalized = true;
-        commitRevertedEntries(entries);
+        commitRevertedEntries(entries, { startEpoch, startEditEpoch, initialPast: state?.past ?? [] });
     };
     const outcome = await executeActionGroupUndo(entries, {
         ...options,

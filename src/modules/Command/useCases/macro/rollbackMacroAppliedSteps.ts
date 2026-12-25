@@ -2,6 +2,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { type UndoEntry } from '../../models/UndoEntry';
+import { getUndoHistoryEpoch } from '../../stores/undoHistoryEpoch';
 import { undoStore } from '../../stores/undoStore';
 import { undoTreeStore } from '../../stores/undoTree';
 import { executeAppAction } from '../executeAppAction';
@@ -67,6 +68,9 @@ function restoreCleanUndoState(
     liveFuture: readonly UndoEntry[],
     nextPast: UndoEntry[]
 ): void {
+    if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+        return;
+    }
     const canRestorePriorSnapshot = isSamePastIds(nextPast, snapshot.priorPast) && liveFuture.length === 0;
     undoStore.set({
         past: nextPast,
@@ -84,6 +88,9 @@ function reconcileRolledBackUndoState(
     revertedEntries: readonly UndoEntry[],
     rollbackFailure: string | null
 ): void {
+    if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+        return;
+    }
     const live = undoStore.value;
     if (!live) {
         return;
@@ -108,6 +115,9 @@ function reconcileRolledBackUndoState(
  */
 export async function rollbackMacroAppliedSteps(snapshot: MacroUndoSnapshot): Promise<string | null> {
     return runUndoRedoExclusive(async () => {
+        if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+            return null;
+        }
         const appliedEntries = (undoStore.value?.past ?? []).filter((entry) => !snapshot.priorPastIds.has(entry.id));
         if (appliedEntries.length === 0) {
             return null;
@@ -119,11 +129,17 @@ export async function rollbackMacroAppliedSteps(snapshot: MacroUndoSnapshot): Pr
                 let rollbackFailure: string | null = null;
 
                 for (let index = appliedEntries.length - 1; index >= 0; index -= 1) {
+                    if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+                        break;
+                    }
                     const entry = appliedEntries[index];
                     if (!entry) {
                         continue;
                     }
                     const result = await replaySingleRollbackEntry(entry);
+                    if (getUndoHistoryEpoch() !== snapshot.historyEpoch) {
+                        break;
+                    }
                     if (result.reverted) {
                         revertedEntries.unshift(entry);
                     }

@@ -8,6 +8,7 @@ import {
 import { type UndoEntry } from '../models/UndoEntry';
 import { isActionEntry } from '../models/UndoEntry';
 import { nextUndoUnit, undoEntryLabel } from '../models/UndoUnit';
+import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
 import { executeAppAction } from './executeAppAction';
@@ -17,35 +18,20 @@ import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { REDO_NOT_APPLIED } from './redoResult';
 import { runCallbackTransition } from './runCallbackTransition';
+import { commitRedoTransition } from './undoHistoryTransition';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
-import { undoTreeMoveTo } from './undoTree/undoTreeMoveTo';
-
-/** The undo entry now at the top of `past`, or `null` when `past` is empty. */
-function currentEntryId(past: readonly UndoEntry[]): string | null {
-    return past.length > 0 ? past[past.length - 1]!.id : null;
-}
 
 function notifySkippedRedoConflict(skippedLabel: string, redoneLabel: string): void {
     notifyUser(`Skipped "${skippedLabel}": project state has changed; redid "${redoneLabel}"`, 'warning');
 }
 
-function commitRedoTransition(
-    initialFuture: readonly UndoEntry[],
-    retainedFuture: readonly UndoEntry[],
-    pastEntries: readonly UndoEntry[]
-): void {
-    const live = undoStore.value;
-    if (!live) {
-        return;
+function handleStaleRedoOutcome(outcome: RedoOutcome): RedoResult {
+    if (outcome.status === 'committed') {
+        throw outcome.error;
     }
-    const retainedIds = new Set(retainedFuture.map((entry) => entry.id));
-    const removedIds = new Set(initialFuture.filter((entry) => !retainedIds.has(entry.id)).map((entry) => entry.id));
-    const past = [...live.past, ...pastEntries];
-    const future = live.future.filter((entry) => !removedIds.has(entry.id));
-    undoStore.set({ past, future });
-    undoTreeMoveTo(currentEntryId(past));
+    return { headConsumed: false };
 }
 
 /**
@@ -276,14 +262,24 @@ function takeRedoCandidate(future: readonly UndoEntry[]): RedoCandidate | null {
 /** Nothing was redone. Conflicted entries stay exactly where they were; only a
  *  purge of not-applied entries made earlier in the scan needs persisting. */
 function settleWithoutRedo({
+    startEpoch,
+    initialPast,
     initialFuture,
     futureAtConflict,
 }: {
+    readonly startEpoch: number;
+    readonly initialPast: readonly UndoEntry[];
     readonly initialFuture: readonly UndoEntry[];
     readonly futureAtConflict: readonly UndoEntry[];
 }): void {
     if (futureAtConflict.length !== initialFuture.length) {
-        commitRedoTransition(initialFuture, futureAtConflict, []);
+        commitRedoTransition({
+            startEpoch,
+            initialPast,
+            initialFuture,
+            retainedFuture: futureAtConflict,
+            pastEntries: [],
+        });
     }
 }
 
@@ -307,6 +303,8 @@ function completeRedo(outcome: RedoOutcome, onCommitted?: () => void): RedoResul
 }
 
 type StepOverRedoInput = {
+    readonly startEpoch: number;
+    readonly initialPast: readonly UndoEntry[];
     readonly initialFuture: readonly UndoEntry[];
     /** The running `future`, positioned at the conflicted unit's first entry. */
     readonly futureAtConflict: readonly UndoEntry[];
@@ -348,6 +346,8 @@ type StepOverRedoInput = {
  * recoverable.
  */
 async function stepOverConflictedRedoOrSettle({
+    startEpoch,
+    initialPast,
     initialFuture,
     futureAtConflict,
     conflictedEntries,
@@ -355,30 +355,39 @@ async function stepOverConflictedRedoOrSettle({
 }: StepOverRedoInput): Promise<RedoResult> {
     const next = takeRedoCandidate(futureAtConflict.slice(conflictedEntries.length));
     if (!next || !next.entries.every(isRedoStepOverCapableMember)) {
-        settleWithoutRedo({ initialFuture, futureAtConflict });
+        settleWithoutRedo({ startEpoch, initialPast, initialFuture, futureAtConflict });
         return { headConsumed: false };
     }
 
     const outcome = next.head.groupId ? await executeActionGroupRedo(next.entries) : await executeRedo(next.head);
+    if (getUndoHistoryEpoch() !== startEpoch) {
+        return handleStaleRedoOutcome(outcome);
+    }
 
     if (outcome.status === 'conflict') {
         // The step target refused too. Nothing was written by either unit,
         // both stay redoable at the head of `future`, and the conflict
         // notification already reported the blocked redo. No third unit is
         // touched.
-        settleWithoutRedo({ initialFuture, futureAtConflict });
+        settleWithoutRedo({ startEpoch, initialPast, initialFuture, futureAtConflict });
         return { headConsumed: false };
     }
     if (outcome.status === 'not-applied') {
         // Unreachable — the gate admits only action entries whose replay runs
         // a flagged handler — but settling keeps everything in place rather
         // than guess at a purge.
-        settleWithoutRedo({ initialFuture, futureAtConflict });
+        settleWithoutRedo({ startEpoch, initialPast, initialFuture, futureAtConflict });
         return { headConsumed: false };
     }
 
     notifySkippedRedoConflict(undoEntryLabel(conflictedEntries[0]!), undoEntryLabel(next.head));
-    commitRedoTransition(initialFuture, [...conflictedEntries, ...next.behind], next.entries);
+    commitRedoTransition({
+        startEpoch,
+        initialPast,
+        initialFuture,
+        retainedFuture: [...conflictedEntries, ...next.behind],
+        pastEntries: next.entries,
+    });
     return completeRedo(outcome, onCommitted);
 }
 
@@ -418,11 +427,13 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
     if (!stored || stored.future.length === 0) {
         return { headConsumed: false };
     }
+    const startEpoch = getUndoHistoryEpoch();
     const state = normalizeSingletonUndoGroups(stored);
     if (state !== stored) {
         undoStore.set(state);
     }
 
+    const initialPast = state.past;
     let future = state.future;
 
     // Scan forwards until something is actually re-applied. Callback entries that
@@ -444,8 +455,13 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
             }
             if (groupEntries.every(isActionEntry)) {
                 const outcome = await executeActionGroupRedo(groupEntries);
+                if (getUndoHistoryEpoch() !== startEpoch) {
+                    return handleStaleRedoOutcome(outcome);
+                }
                 if (outcome.status === 'conflict') {
                     return settleConflictedRedo({
+                        startEpoch,
+                        initialPast,
                         initialFuture: state.future,
                         futureAtConflict: future,
                         conflictedEntries: groupEntries,
@@ -457,15 +473,26 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
                 }
 
                 future = future.slice(groupEntries.length);
-                commitRedoTransition(state.future, future, groupEntries);
+                commitRedoTransition({
+                    startEpoch,
+                    initialPast,
+                    initialFuture: state.future,
+                    retainedFuture: future,
+                    pastEntries: groupEntries,
+                });
                 return completeRedo(outcome, onCommitted);
             }
         }
 
         const outcome = await executeRedo(entry);
+        if (getUndoHistoryEpoch() !== startEpoch) {
+            return handleStaleRedoOutcome(outcome);
+        }
 
         if (outcome.status === 'conflict') {
             return settleConflictedRedo({
+                startEpoch,
+                initialPast,
                 initialFuture: state.future,
                 futureAtConflict: future,
                 conflictedEntries: [entry],
@@ -478,7 +505,13 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
 
         future = remainingFuture;
         if (outcome.status === 'applied' || outcome.status === 'committed') {
-            commitRedoTransition(state.future, future, [entry]);
+            commitRedoTransition({
+                startEpoch,
+                initialPast,
+                initialFuture: state.future,
+                retainedFuture: future,
+                pastEntries: [entry],
+            });
             return completeRedo(outcome, onCommitted);
         }
         // Not-applied entry: dropped; keep scanning.
@@ -486,7 +519,13 @@ async function redoImpl(stepOverConflicts: boolean, onCommitted?: () => void): P
 
     // The whole future stack was not-applied: persist the purge so the wedge is gone.
     if (future.length !== state.future.length) {
-        commitRedoTransition(state.future, future, []);
+        commitRedoTransition({
+            startEpoch,
+            initialPast,
+            initialFuture: state.future,
+            retainedFuture: future,
+            pastEntries: [],
+        });
     }
     return { headConsumed: false };
 }
