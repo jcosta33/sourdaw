@@ -75,7 +75,8 @@ export const ToasterPad = ({ index, view, struck, press }: ToasterPadProps): Rea
             data-testid={`toaster-pad-${index}`}
             className={cn(
                 'pad-tint toaster-pad relative block min-h-0 min-w-0 rounded-sm text-left font-normal whitespace-normal text-text-secondary transition-[color] select-none hover:text-text-primary aria-pressed:text-text-primary',
-                'focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid'
+                // A pad's edge can be as light as the ring, so 1px of sheet parts the two.
+                'focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid'
             )}
             style={padColorStyle(view.color)}
             aria-label={view.label}

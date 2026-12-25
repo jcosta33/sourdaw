@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PAD_COLORS } from '#/utils/UI/padColors';
 
 import { stylesheetRules } from '../testing/mainStylesheetRules';
+import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 import {
     PAD_LIGHT_REST,
@@ -84,6 +85,13 @@ describe.each(THEMES)('%s Toaster pads', (theme) => {
         expect(worst(ratios)).toBeLessThan(3.1);
         for (const pad of PAD_COLORS) {
             expect(drawnEdgeRatio(theme, pad), pad).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it("keeps a focused pad's ring at 3:1 or better on the sheet round the pads", () => {
+        const ring = readThemeToken(theme, '--color-ring');
+        for (const sheet of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            expect(contrastRatio(ring, sheet), sheet).toBeGreaterThanOrEqual(3);
         }
     });
 
