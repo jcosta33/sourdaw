@@ -356,6 +356,12 @@ describe('Toaster views', () => {
         expect(screen.getByTestId('toaster-step-ruler')).toHaveClass('h-[15px]');
     });
 
+    it("has 1px of scroll padding right and below, clear of the frame's line", () => {
+        renderPanel();
+
+        expect(screen.getByRole('region', { name: 'Pattern steps' })).toHaveClass('scroll-pr-px', 'scroll-pb-px');
+    });
+
     it('follows the playhead in the step readout and the ruler', () => {
         renderPanel();
         act(() => writeRecord({ isPlaying: true, currentStep: 0 }));
