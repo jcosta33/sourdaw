@@ -402,6 +402,14 @@ describe('a long word in a Toaster mixer strip name', () => {
         expect(text).not.toHaveClass('hyphens-auto');
     });
 
+    it("is given a width short of the strip's edge, which a longer word may widen up to the button's", () => {
+        render(<PadMixer pads={[makePad(0, { name: 'Low Tom' })]} onPadParam={vi.fn()} onSelectPad={vi.fn()} />);
+
+        const text = screen.getByRole('button', { name: 'Low Tom' }).querySelector('span');
+
+        expect(text).toHaveClass('w-min', 'min-w-[calc(100%-6px)]', 'max-w-full');
+    });
+
     it('offers a line break between the two words of "Woodblock", and changes no text', () => {
         render(<PadMixer pads={[makePad(0, { name: 'Woodblock' })]} onPadParam={vi.fn()} onSelectPad={vi.fn()} />);
 
