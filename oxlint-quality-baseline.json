@@ -1185,9 +1185,6 @@
         "eslint/max-lines-per-function": {
             "count": 1
         },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
