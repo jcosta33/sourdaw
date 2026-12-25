@@ -88,6 +88,7 @@ const supersessionPaths = [
     'scripts/trustedGithubWriteBootstrap.ts',
     'scripts/supersedePullRequest.ts',
     'scripts/supersedePullRequestGh.ts',
+    'scripts/supersedeStaleLineageRecovery.ts',
     'scripts/stackedLanes.ts',
     'scripts/laneStackForkMarkers.ts',
     'scripts/findingLineage.ts',

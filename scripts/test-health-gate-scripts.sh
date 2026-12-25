@@ -332,6 +332,7 @@ function runResolveScope(event, scopes) {
             SERVER: scopes.server,
             E2E: scopes.e2e,
             WEB: scopes.web,
+            GUARD: scopes.guard ?? 'false',
             UNCLASSIFIED: scopes.unclassified ?? 'false',
             GITHUB_OUTPUT: outputPath,
         },
@@ -456,6 +457,7 @@ const expectedValidationJobs = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
+    'guard-storage-macos',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -567,10 +569,10 @@ expect(
 // leaves the reusable caller with an empty output while the decide pins stay green.
 expect(
     JSON.stringify(Object.keys(validationEvents?.workflow_call?.outputs ?? {}).sort()) ===
-        JSON.stringify(['code', 'e2e', 'heavy', 'rust', 'server', 'tooling', 'web']),
-    'validation.yml must export exactly the seven scope outputs to its callers'
+        JSON.stringify(['code', 'e2e', 'guard', 'heavy', 'rust', 'server', 'tooling', 'web']),
+    'validation.yml must export exactly the eight scope outputs to its callers'
 );
-for (const exportName of ['heavy', 'rust', 'server', 'e2e', 'web', 'code', 'tooling']) {
+for (const exportName of ['heavy', 'rust', 'server', 'e2e', 'web', 'code', 'tooling', 'guard']) {
     expect(
         validationEvents?.workflow_call?.outputs?.[exportName]?.value === `\${{ jobs.decide.outputs.${exportName} }}`,
         `the ${exportName} caller output must forward jobs.decide.outputs.${exportName}`
@@ -657,38 +659,38 @@ for (const eventName of ['schedule', 'workflow_dispatch']) {
     );
 }
 expect(
-    runResolveScope('pull_request', pullRequestScopes) === 'heavy=false\nrust=true\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\n',
+    runResolveScope('pull_request', pullRequestScopes) === 'heavy=false\nrust=true\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\nguard=false\n',
     'pull_request must preserve the path-filter outputs, including the browser-surface verdict'
 );
 expect(
-    runResolveScope('pull_request', { ...allFalseScopes, profile: 'docs' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',
+    runResolveScope('pull_request', { ...allFalseScopes, profile: 'docs' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\nguard=false\n',
     'a documentation head that claims no scope must report no code-bearing change'
 );
 // A broad profile whose paths no filter claims (docs/manual/coverage-exceptions.json) is still code:
 // without this, lint and boundaries skip a head the planner judged broad.
 expect(
-    runResolveScope('pull_request', { ...allFalseScopes, profile: 'broad' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=false\n',
+    runResolveScope('pull_request', { ...allFalseScopes, profile: 'broad' }) === 'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=false\nguard=false\n',
     'a broad pull-request head with every path verdict false must still be code-bearing'
 );
 expect(
-    runResolveScope('pull_request', unclassifiedScopes) === 'heavy=false\nrust=true\nserver=true\ne2e=true\nweb=true\ncode=true\ntooling=false\n',
+    runResolveScope('pull_request', unclassifiedScopes) === 'heavy=false\nrust=true\nserver=true\ne2e=true\nweb=true\ncode=true\ntooling=false\nguard=true\n',
     'an unclassified path must force every fast scope rather than skipping the checks that would observe it'
 );
 expect(
     runResolveScope('pull_request', { ...unclassifiedScopes, web: 'true', profile: 'tooling' }) ===
-        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=true\n',
+        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=true\ntooling=true\nguard=false\n',
     'known review tooling must retain script checks without product work'
 );
 // A head touching only tests/e2e or playwright.config.ts matches the browser-surface filter alone. It
 // still carries code, so lint and boundaries run, and no smoke or browser job exists to select.
 expect(
     runResolveScope('pull_request', { rust: 'false', server: 'false', e2e: 'true', web: 'false' }) ===
-        'heavy=false\nrust=false\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\n',
+        'heavy=false\nrust=false\nserver=false\ne2e=true\nweb=false\ncode=true\ntooling=false\nguard=false\n',
     'a head that touches only the browser surface must still be code-bearing'
 );
 expect(
     runResolveScope('pull_request', { ...unclassifiedScopes, profile: 'docs' }) ===
-        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\n',
+        'heavy=false\nrust=false\nserver=false\ne2e=false\nweb=false\ncode=false\ntooling=false\nguard=false\n',
     'agent documentation must not promote unclassified product work'
 );
 expect(
@@ -724,6 +726,32 @@ expect(
     validationWorkflow.jobs?.['native-windows-crate']?.if === "(needs.decide.outputs.rust == 'true')",
     'the native Windows crate leg must answer to the Rust scope alone'
 );
+const validationGuardStorage = validationWorkflow.jobs?.['guard-storage-macos'];
+const nightlyGuardStorage = nightly.jobs?.['guard-storage-macos'];
+expect(
+    validationGuardStorage?.if === "(needs.decide.outputs.guard == 'true')",
+    'the macOS guard storage census leg must answer to the guard scope alone'
+);
+expect(
+    nightlyGuardStorage?.if === "needs.decide.outputs.heavy == 'true'",
+    'the nightly macOS guard storage census leg must run on the heavy path'
+);
+for (const [label, job] of [
+    ['validation.yml guard-storage-macos', validationGuardStorage],
+    ['nightly.yml guard-storage-macos', nightlyGuardStorage],
+]) {
+    const testStep = stepNamed(job, 'Run guard storage census specs');
+    expect(
+        job?.['runs-on'] === 'macos-latest' &&
+            job?.['timeout-minutes'] === 20 &&
+            job?.['continue-on-error'] === undefined &&
+            stepNamed(job, 'Checkout')?.with?.['persist-credentials'] === false &&
+            testStep?.['continue-on-error'] === undefined &&
+            testStep?.env?.VITEST_MAX_WORKERS === 1 &&
+            testStep?.run === 'pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts',
+        `${label} must run the whole guard storage census spec on macos-latest with one worker and no softening`
+    );
+}
 const deviceWriteBoundaryCensusRun =
     'pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
 expect(
@@ -1759,8 +1787,9 @@ const nightlyJobIds = Object.keys(nightly.jobs ?? {});
 expect(
     nightlyJobIds.indexOf('native-windows') < nightlyJobIds.indexOf('native-linux') &&
         nightlyJobIds.indexOf('native-linux') < nightlyJobIds.indexOf('native-windows-crate') &&
-        nightlyJobIds.indexOf('native-windows-crate') < nightlyJobIds.indexOf('desktop-measure'),
-    'nightly native-crate jobs must sit after native-windows and before desktop-measure'
+        nightlyJobIds.indexOf('native-windows-crate') < nightlyJobIds.indexOf('guard-storage-macos') &&
+        nightlyJobIds.indexOf('guard-storage-macos') < nightlyJobIds.indexOf('desktop-measure'),
+    'nightly native-crate and guard-storage jobs must sit after native-windows and before desktop-measure'
 );
 const nightlyMacosLint = stepNamed(nightly.jobs?.['native-macos'], 'Lint the native crate');
 expect(
@@ -1848,12 +1877,15 @@ const nightlyReportNeeds = nightlyReport?.needs ?? [];
 const reportNativeWindowsIndex = nightlyReportNeeds.indexOf('native-windows');
 expect(
     nightlyReportNeeds[reportNativeWindowsIndex + 1] === 'native-linux' &&
-        nightlyReportNeeds[reportNativeWindowsIndex + 2] === 'native-windows-crate',
-    'nightly-report must need both native-crate jobs directly after native-windows'
+        nightlyReportNeeds[reportNativeWindowsIndex + 2] === 'native-windows-crate' &&
+        nightlyReportNeeds[reportNativeWindowsIndex + 3] === 'guard-storage-macos',
+    'nightly-report must need both native-crate jobs and guard-storage-macos directly after native-windows'
 );
 expect(
-    !deployWebNeeds.includes('native-linux') && !deployWebNeeds.includes('native-windows-crate'),
-    'deploy-web must not wait on the desktop native-crate legs'
+    !deployWebNeeds.includes('native-linux') &&
+        !deployWebNeeds.includes('native-windows-crate') &&
+        !deployWebNeeds.includes('guard-storage-macos'),
+    'deploy-web must not wait on the desktop native-crate legs or guard-storage-macos'
 );
 
 const maliciousHelperMarker = `${process.env.TEST_TEMP_ROOT}/pr-owned-helper-invoked.log`;

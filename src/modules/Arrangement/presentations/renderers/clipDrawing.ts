@@ -5,6 +5,8 @@
  */
 
 import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+import { LOOP_MODULO_NOISE_TOLERANCE, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import {
     forEachMidiNoteRect,
@@ -14,7 +16,7 @@ import {
 } from '../../models/InlineMidiGeometry';
 import { type TimelineRenderModel, type ClipRenderModel } from '../../models/TimelineRenderModel';
 
-import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
+import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
 import { CLIP_LABEL_FILL_STYLE, CLIP_LABEL_FONT, computeClipLabelLayout } from './clipLabel';
 
 export const drawClip = (
@@ -224,30 +226,43 @@ const drawClipLoopMarkers = (
     padding: number
 ): void => {
     const clipLength = clip.endBeat - clip.startBeat;
-    const loopLen = clip.loopLength ?? clipLength;
-    if (loopLen <= 0 || loopLen >= clipLength) {
+    const expansion = projectClipLoopExpansion({
+        clipDurationBeats: clipLength,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled: true,
+    });
+    const loopLen = expansion.loopLengthBeats;
+    if (loopLen <= 0) {
         drawLoopIcon(ctx, clipX, trackY, clipW, padding);
         return;
     }
-
+    const grid = resolveClipLoopPassGrid({
+        startBeat: clip.startBeat,
+        endBeat: clip.endBeat,
+        loopOriginBeat: clip.loopOriginBeat,
+        loopEnabled: true,
+        loopLengthBeats: loopLen,
+        iterationCount: expansion.iterationCount,
+    });
     const { pixelsPerBeat } = model;
-    const loopPixels = loopLen * pixelsPerBeat;
-
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
-
-    let markerX = clipX + loopPixels;
-    while (markerX < clipX + clipW) {
+    for (let pass = 1; pass < grid.passCount; pass++) {
+        const seamBeat = grid.firstPassStartBeat + pass * loopLen;
+        if (seamBeat <= clip.startBeat + LOOP_MODULO_NOISE_TOLERANCE) {
+            continue;
+        }
+        if (seamBeat >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
+            break;
+        }
+        const markerX = clipX + (seamBeat - clip.startBeat) * pixelsPerBeat;
         ctx.beginPath();
         ctx.moveTo(markerX, trackY + padding);
         ctx.lineTo(markerX, trackY + trackHeight - padding);
         ctx.stroke();
-        markerX += loopPixels;
     }
-
     ctx.setLineDash([]);
-
     drawLoopIcon(ctx, clipX, trackY, clipW, padding);
 };
 
@@ -486,16 +501,17 @@ const drawWaveformPeaks = (
         if (peaks.length === 0) {
             continue;
         }
-        const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
+        const beats = getAudioWaveformPeakBeats({ clip, model, occurrence, binCount: peaks.length });
+        const { viewportStartBeat, pixelsPerBeat } = model;
         ctx.beginPath();
-        ctx.moveTo(positions[0]! + padding, midY);
+        ctx.moveTo((beats[0]! - viewportStartBeat) * pixelsPerBeat + padding, midY);
         for (let index = 0; index < peaks.length; index++) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]! + padding, midY - peak * amplitude);
+            ctx.lineTo((beats[index]! - viewportStartBeat) * pixelsPerBeat + padding, midY - peak * amplitude);
         }
         for (let index = peaks.length - 1; index >= 0; index--) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]! + padding, midY + peak * amplitude);
+            ctx.lineTo((beats[index]! - viewportStartBeat) * pixelsPerBeat + padding, midY + peak * amplitude);
         }
         ctx.closePath();
         ctx.fill();

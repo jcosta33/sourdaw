@@ -82,7 +82,7 @@ export const ChordTrackControls = ({
     onQuickAdd,
     onClear,
 }: ChordTrackControlsProps): ReactElement => (
-    <Row gap={1.5} shrink={false} className="px-2 z-10 bg-surface-base/90 border-r border-border/30 h-full">
+    <Row gap={1.5} shrink={false}>
         <Music2 className="size-3 text-[var(--color-accent-peach)]/80" aria-hidden="true" />
         <span className="text-[9px] font-semibold text-muted-foreground/70 uppercase tracking-wider whitespace-nowrap">
             Chords
@@ -120,9 +120,9 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
         statusText = actionStatus;
     }
     return (
-        <>
+        <Row gap={2} className="min-w-0 justify-end">
             <span
-                className="absolute right-2 z-40 text-[9px] text-muted-foreground"
+                className="whitespace-nowrap truncate text-[9px] text-muted-foreground"
                 role="status"
                 aria-atomic="true"
                 aria-live="polite"
@@ -130,13 +130,13 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
                 {statusText ?? ''}
             </span>
             <span
-                className="absolute right-2 z-40 text-[9px] text-destructive"
+                className="whitespace-nowrap truncate text-[9px] text-destructive"
                 role="alert"
                 aria-atomic="true"
                 aria-live="assertive"
             >
                 {actionError ?? ''}
             </span>
-        </>
+        </Row>
     );
 };

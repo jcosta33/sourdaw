@@ -11,7 +11,7 @@ import { type TimelineRenderer } from '../../models/RendererBackend';
 import { type TimelineRenderModel, type TrackRenderModel } from '../../models/TimelineRenderModel';
 import { getRenderedTrackExtent, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
 
-import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
+import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
 import { computeClipLabelLayout } from './clipLabel';
 import { createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
@@ -600,7 +600,7 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                                     if (peaks.length === 0) {
                                         continue;
                                     }
-                                    const positions = getAudioWaveformPeakPositions({
+                                    const beats = getAudioWaveformPeakBeats({
                                         clip,
                                         model,
                                         occurrence,
@@ -610,9 +610,9 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                                         const peakHeight = (peaks[index] ?? 0) * amplitude;
                                         if (peakHeight > 0.5) {
                                             addRect(
-                                                positions[index]! * dpr,
+                                                beatToX(beats[index]!),
                                                 midY - peakHeight,
-                                                positions[index + 1]! * dpr,
+                                                beatToX(beats[index + 1]!),
                                                 midY + peakHeight,
                                                 wfColor,
                                                 alpha * 0.18

@@ -1187,6 +1187,7 @@ describe('package scripts and gitignore', () => {
         const files = [
             'openLane.ts',
             'publishLane.ts',
+            'pullRequestReadiness.ts',
             'prepareReview.ts',
             'publishReview.ts',
             'recoverPublishReviewLock.ts',
@@ -1271,6 +1272,7 @@ describe('package scripts and gitignore', () => {
             'scripts/resourceGuardDarwinFileProof.ts',
             'scripts/resourceGuardDisk.ts',
             'scripts/resourceGuardE2eStop.ts',
+            'scripts/resourceGuardLintRecovery.ts',
             'scripts/resourceGuardLsofCensus.ts',
             'scripts/resourceGuardLsofDiagnostics.ts',
             'scripts/resourceGuardLsofRefusals.ts',
@@ -1465,6 +1467,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/resourceGuardDarwinFileProof.ts',
                     'scripts/resourceGuardDisk.ts',
                     'scripts/resourceGuardE2eStop.ts',
+                    'scripts/resourceGuardLintRecovery.ts',
                     'scripts/resourceGuardLsofCensus.ts',
                     'scripts/resourceGuardLsofDiagnostics.ts',
                     'scripts/resourceGuardLsofRefusals.ts',
@@ -1727,7 +1730,10 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
+                    'scripts/syncParentFailureAccounting.ts',
+                    'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
+                    'scripts/pullRequestReadiness.ts',
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
                     'scripts/githubAppIdentity.ts',
@@ -2748,6 +2754,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
             'scripts/githubAppIdentity.ts',

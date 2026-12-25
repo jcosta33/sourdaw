@@ -823,7 +823,7 @@
             "count": 23
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 4
         }
     },
     "scripts/publishReview.ts": {
@@ -907,7 +907,7 @@
             "count": 9
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 14
+            "count": 13
         },
         "sourdaw-craft/no-external-data-assertion": {
             "count": 4
@@ -3617,14 +3617,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/agentReference/readProtectionSlots.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentReference/readStoredCardRemoval.ts": {
         "eslint/complexity": {
             "count": 2
@@ -5111,7 +5103,7 @@
     },
     "src/modules/Arrangement/handlers/clip/midiRowCoordinateReplay.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -5218,14 +5210,11 @@
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 6
+            "count": 3
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
@@ -5475,7 +5464,7 @@
             "count": 1
         },
         "eslint/max-params": {
-            "count": 5
+            "count": 4
         }
     },
     "src/modules/Arrangement/models/MusicalRange.ts": {
@@ -5659,11 +5648,8 @@
         }
     },
     "src/modules/Arrangement/presentations/renderers/audioWaveformSpan.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/presentations/renderers/clipDrawing.ts": {
@@ -7078,14 +7064,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/useCases/freezeBounce/bounceSelection.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/useCases/freezeBounce/captureSelectionBounceSource.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -7471,11 +7449,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/toggleTrackState/applySoloLogic.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/toggleTrackState/reorderTrack.ts": {
         "typescript/no-non-null-assertion": {
             "count": 2
@@ -7777,7 +7750,7 @@
             "count": 5
         },
         "typescript/no-non-null-assertion": {
-            "count": 4
+            "count": 3
         }
     },
     "src/modules/AudioEngine/engine/TransientShaperNode.ts": {
@@ -14089,11 +14062,6 @@
             "count": 1
         }
     },
-    "src/modules/Metering/presentations/views/Goniometer.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Metering/presentations/views/LUFSMeter.tsx": {
         "eslint/max-lines-per-function": {
             "count": 3
@@ -14108,15 +14076,7 @@
         }
     },
     "src/modules/Metering/presentations/views/Oscilloscope.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/Metering/presentations/views/PhaseCorrelationDisplay.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -14126,22 +14086,13 @@
         }
     },
     "src/modules/Metering/presentations/views/Spectrogram.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
             "count": 6
         }
     },
     "src/modules/Metering/presentations/views/SpectrumAnalyzer.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 3
-        },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/Metering/presentations/views/Wavetable3D.tsx": {

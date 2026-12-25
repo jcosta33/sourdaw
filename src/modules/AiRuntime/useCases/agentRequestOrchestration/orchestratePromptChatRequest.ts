@@ -40,11 +40,13 @@ import { agentWorkBudget } from '../agentWorkBudget';
 import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
+import { formatEmptyBatchNotice } from '../formatEmptyBatchNotice';
 import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
 import { getProjectContext } from '../getProjectContext';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
 import { readChatThreadContext } from '../readChatThreadContext';
+import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
 
@@ -852,6 +854,7 @@ async function dispatchPromptPlan(input: {
             }
             return undefined;
         }
+        const notice = readUnplannedChordMentionNotice({ prompt: request.userText, actions: result.actions, context });
         const receipt = await executeImmediatePromptCommand({
             runId: admission.runId,
             prompt: request.userText,
@@ -861,6 +864,7 @@ async function dispatchPromptPlan(input: {
             projectRevision,
             executionMode: result.executionMode,
             group: commandGroup,
+            unplannedChordNotice: notice,
             agentApproval: compiledActionExecution.allowApproval,
             commandBatch,
             parsedCommandBatch,
@@ -907,10 +911,12 @@ async function dispatchPromptPlan(input: {
         isCommandAction: true,
     });
     const declineText = describePlanningOutcome(result.planningOutcome);
+    const baseText = declineText ?? 'No actions were matched or executed for your command.';
+    const noticeArgs = { baseText, outcome: result.planningOutcome, prompt: request.userText, context };
     appendChatMessage({
         id: `msg-${crypto.randomUUID()}`,
         role: 'assistant',
-        content: declineText ?? 'No actions were matched or executed for your command.',
+        content: formatEmptyBatchNotice(noticeArgs),
         timestamp: Date.now(),
         error: declineText ?? 'No actions matched',
     });
