@@ -5413,3 +5413,88 @@ describe('bounding a purpose clause with a plural subject', () => {
         ],
     ])('reads "%s"', readsAs);
 });
+
+describe('recording unresolvable objects in a keep chain later part unsupported', () => {
+    it.each<ReadingRow>([
+        [
+            'keep the vocal from getting louder and every track from getting wider',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and every track from getting wider',
+                    onTracks('vocal')
+                ),
+            ],
+            [
+                unread(
+                    'keep the vocal from getting louder and every track from getting wider',
+                    '“every track” names no track or mix whose stereo width can be measured.'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting harsher and every track from getting louder',
+            [],
+            [
+                unread(
+                    'keep the vocal from getting harsher and every track from getting louder',
+                    '“every track” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting harsher and "Lead" from getting louder',
+            [],
+            [
+                unread(
+                    'keep the vocal from getting harsher and "Lead" from getting louder',
+                    '“"Lead"” names no track or mix whose loudness can be measured.'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting louder and "Lead" from getting wider',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting louder and "Lead" from getting wider',
+                    onTracks('vocal')
+                ),
+            ],
+            [
+                unread(
+                    'keep the vocal from getting louder and "Lead" from getting wider',
+                    '“"Lead"” names no track or mix whose stereo width can be measured.'
+                ),
+            ],
+        ],
+        [
+            'keep the vocal from getting harsher and the drums from getting louder',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the vocal from getting harsher and the drums from getting louder',
+                    onTracks('drums')
+                ),
+            ],
+            [unread('keep the vocal from getting harsher and the drums from getting louder', unmeasured('harsher'))],
+        ],
+        ['keep the vocal from getting harsher', [], []],
+        [
+            "keep the vocal from getting louder and don't make the drums wider",
+            [
+                measured('stereo-width-not-widened-v1', "don't make the drums wider", onTracks('drums')),
+                measured('loudness-not-raised-v1', 'keep the vocal from getting louder', onTracks('vocal')),
+            ],
+            [],
+        ],
+        [
+            'keep the vocal from getting louder and stop the drums from getting wider',
+            [
+                measured('loudness-not-raised-v1', 'keep the vocal from getting louder', onTracks('vocal')),
+                measured('stereo-width-not-widened-v1', 'stop the drums from getting wider', onTracks('drums')),
+            ],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
