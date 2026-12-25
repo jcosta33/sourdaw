@@ -16497,7 +16497,7 @@
     },
     "src/modules/Transport/useCases/playheadScheduler/startPlayheadScheduler.ts": {
         "eslint/complexity": {
-            "count": 7
+            "count": 6
         },
         "eslint/max-depth": {
             "count": 1
