@@ -486,7 +486,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                             });
                             if (clip.type === 'audio') {
                                 audioSources.set(clip.id, structuredClone(clip));
-                            } else if (clip.type === 'midi') {
+                            } else {
                                 midiSources.set(clip.id, structuredClone(clip));
                             }
                             types.set(clip.id, clip.type);
