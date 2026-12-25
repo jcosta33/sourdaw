@@ -56,19 +56,33 @@ const RECORD_KEYS = [
 ] as const;
 const ALLOWED_RECORD_KEYS = new Set<string>(RECORD_KEYS);
 
-export type PreRemovalOwnership = {
-    repository: string;
-    primaryRoot: string;
-    path: string;
-    head: string;
-    branch: string;
-    detached: false;
-    lockReason: typeof AUTHOR_LOCK_REASON;
-    customLaneId?: string;
-    directory: DirectoryStat;
-    administrationPath: string;
-    gitfileContent: string;
-};
+export type PreRemovalOwnership =
+    | {
+          repository: string;
+          primaryRoot: string;
+          path: string;
+          head: string;
+          branch: string;
+          detached: false;
+          lockReason: typeof AUTHOR_LOCK_REASON;
+          customLaneId?: string;
+          directory: DirectoryStat;
+          administrationPath: string;
+          gitfileContent: string;
+      }
+    | {
+          repository: string;
+          primaryRoot: string;
+          path: string;
+          head: string;
+          branch?: undefined;
+          detached: true;
+          lockReason?: typeof AUTHOR_LOCK_REASON;
+          customLaneId?: undefined;
+          directory: DirectoryStat;
+          administrationPath: string;
+          gitfileContent: string;
+      };
 
 export type FailedRemovalOwnershipRecord = PreRemovalOwnership & {
     version: 1;
@@ -224,8 +238,8 @@ function hasControlCharacters(value: string): boolean {
     return false;
 }
 
-function hasValidRecordStrings(record: Record<string, unknown>): boolean {
-    const nonEmptyKeys = ['repository', 'head', 'branch'] as const;
+function hasValidRecordStrings(record: Record<string, unknown>, detached: boolean): boolean {
+    const nonEmptyKeys = detached ? (['repository', 'head'] as const) : (['repository', 'head', 'branch'] as const);
     const absKeys = ['primaryRoot', 'path', 'administrationPath'] as const;
     const checkedKeys = [...nonEmptyKeys, ...absKeys, 'gitfileContent'] as const;
     const noControls = checkedKeys.every(
@@ -259,16 +273,28 @@ function isValidOwnershipRecord(value: unknown): value is FailedRemovalOwnership
         return false;
     }
     const record = value as Record<string, unknown>;
+    if (
+        !Object.keys(record).every((key) => ALLOWED_RECORD_KEYS.has(key)) ||
+        record.version !== 1 ||
+        typeof record.detached !== 'boolean' ||
+        !isValidDirectoryStat(record.directory) ||
+        typeof record.gitfilePresent !== 'boolean' ||
+        !isValidIsoTimestamp(record.recordedAt)
+    ) {
+        return false;
+    }
+    if (record.detached) {
+        return (
+            record.branch === undefined &&
+            record.customLaneId === undefined &&
+            (record.lockReason === undefined || record.lockReason === AUTHOR_LOCK_REASON) &&
+            hasValidRecordStrings(record, true)
+        );
+    }
     return (
-        Object.keys(record).every((key) => ALLOWED_RECORD_KEYS.has(key)) &&
-        record.version === 1 &&
-        record.detached === false &&
         record.lockReason === AUTHOR_LOCK_REASON &&
         (record.customLaneId === undefined || isCustomLaneId(record.customLaneId)) &&
-        isValidDirectoryStat(record.directory) &&
-        typeof record.gitfilePresent === 'boolean' &&
-        isValidIsoTimestamp(record.recordedAt) &&
-        hasValidRecordStrings(record)
+        hasValidRecordStrings(record, false)
     );
 }
 

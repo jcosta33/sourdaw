@@ -1,4 +1,5 @@
 import { getRangeFirstSectionNameSlot, SECTION_REMOVAL_PATTERN } from './getRangeFirstSectionNameSlot';
+import { getSectionRenameParts } from './getSectionRenameParts';
 import { readSectionRange } from './readSectionRange';
 
 import type { SectionNameSlot } from './sectionNameSlot';
@@ -15,6 +16,10 @@ export function getSectionNameSlot(promptText: string): SectionNameSlot | null {
     const rangeFirstSlot = getRangeFirstSectionNameSlot(promptText);
     if (rangeFirstSlot !== null) {
         return rangeFirstSlot;
+    }
+    const renameParts = getSectionRenameParts(promptText);
+    if (renameParts !== null) {
+        return { readsToClauseEnd: true, text: renameParts.oldSlotText };
     }
     const intent = SECTION_INTENT_PATTERN.exec(promptText);
     const range = readSectionRange(promptText);

@@ -363,7 +363,7 @@ const KEPT_MOVE_ADVERB = words([
     'still',
 ]);
 export const MOVE_LEAD_ADVERB = String.raw`(?:(?:${STRESSING_ADVERB}|${KEPT_MOVE_ADVERB})\s+)?`;
-const TRAILING_MOVE_ADVERB = words(['again']);
+const TRAILING_MOVE_ADVERB = words(['again', 'together', 'altogether', 'forever']);
 export const TRAILING_MOVE_TAIL = String.raw`(?:\s+${TRAILING_MOVE_ADVERB})?`;
 /**
  * Any number of stressing adverbs after a negation, modal or wish, each set off by commas or not: "never

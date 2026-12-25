@@ -7014,11 +7014,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/freezeBounce/freezeStateSnapshot.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2
