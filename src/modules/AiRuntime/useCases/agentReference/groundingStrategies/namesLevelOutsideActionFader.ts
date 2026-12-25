@@ -1,7 +1,6 @@
 import { type ProjectContext } from '../../../models/ProjectContext';
 
-import { maskProjectReferences } from './maskProjectReferences';
-import { normalizePromptText } from './normalizePromptText';
+import { maskNonMasterReferences } from './maskNonMasterReferences';
 import { type PromptClause } from './promptScope';
 
 /**
@@ -15,35 +14,9 @@ function namesSendOrMaster(clause: PromptClause, context: ProjectContext): boole
     return namesMaster(clause, context);
 }
 
-function isBareMasterReference(reference: string): boolean {
-    return normalizePromptText(reference) === 'master';
-}
-
-/**
- * The project's objects other than the master, less any whose whole name is the bare word "master":
- * a synth parameter named "Master" cannot tell the master apart from itself, so it never hides it.
- */
-function getOtherThanMasterReferences(context: ProjectContext): ProjectContext {
-    return {
-        ...context,
-        tracks: context.tracks
-            .filter((track) => track.kind !== 'master' && !isBareMasterReference(track.name))
-            .map((track) => ({
-                ...track,
-                clips: track.clips.filter((clip) => !isBareMasterReference(clip.name)),
-                devices: track.devices.map((device) => ({
-                    ...device,
-                    parameters: device.parameters?.filter(
-                        (parameter) => !isBareMasterReference(parameter.id) && !isBareMasterReference(parameter.name)
-                    ),
-                })),
-            })),
-    };
-}
-
 /** Whether a clause names the master itself, outside a longer name of another project object ("Master Keys"). */
 function namesMaster(clause: PromptClause, context: ProjectContext): boolean {
-    return /\bmaster\b/iu.test(maskProjectReferences(clause.text, getOtherThanMasterReferences(context)));
+    return /\bmaster\b/iu.test(maskNonMasterReferences(clause.text, context));
 }
 
 /**
