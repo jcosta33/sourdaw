@@ -1199,7 +1199,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Crust/presentations/components/CrustControlZone.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/AdditiveSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/EffectsSection.tsx', declared: 22, readable: 21 },
+    { file: 'src/modules/Fermenter/presentations/components/EffectKnobs.tsx', declared: 22, readable: 22 },
     { file: 'src/modules/Fermenter/presentations/components/EnvelopeSection.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/FilterControlRow.tsx', declared: 5, readable: 5 },
     { file: 'src/modules/Fermenter/presentations/components/FmSection.tsx', readable: 0 },

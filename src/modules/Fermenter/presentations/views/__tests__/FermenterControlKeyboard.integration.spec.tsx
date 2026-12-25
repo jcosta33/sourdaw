@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -151,21 +151,21 @@ describe('Fermenter real controls', () => {
     it('switches Dist to Comp and back with the real controls', () => {
         renderPanel();
         fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
-        const dist = screen.getByRole('button', { name: 'Dist' });
-        const comp = screen.getByRole('button', { name: 'Comp' });
+        const dist = screen.getByRole('button', { name: 'Distortion, Off' });
+        const comp = screen.getByRole('button', { name: 'Compressor, Off' });
         expect(dist).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('slider', { name: 'Drive' })).toBeVisible();
-        expect(screen.queryByRole('slider', { name: 'Ratio' })).toBeNull();
+        expect(screen.getByRole('slider', { name: 'Distortion drive' })).toBeVisible();
+        expect(screen.queryByRole('slider', { name: 'Compressor ratio' })).toBeNull();
         fireEvent.click(comp);
         expect(comp).toHaveAttribute('aria-pressed', 'true');
         expect(dist).not.toHaveAttribute('aria-pressed', 'true');
-        expect(screen.queryByRole('slider', { name: 'Drive' })).toBeNull();
-        expect(screen.getByRole('slider', { name: 'Ratio' })).toBeVisible();
+        expect(screen.queryByRole('slider', { name: 'Distortion drive' })).toBeNull();
+        expect(screen.getByRole('slider', { name: 'Compressor ratio' })).toBeVisible();
         fireEvent.click(dist);
         expect(dist).toHaveAttribute('aria-pressed', 'true');
         expect(comp).not.toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('slider', { name: 'Drive' })).toBeVisible();
-        expect(screen.queryByRole('slider', { name: 'Ratio' })).toBeNull();
+        expect(screen.getByRole('slider', { name: 'Distortion drive' })).toBeVisible();
+        expect(screen.queryByRole('slider', { name: 'Compressor ratio' })).toBeNull();
     });
 
     it.each([
@@ -230,10 +230,10 @@ describe('Fermenter real controls', () => {
         [
             'Comp',
             'Effects',
-            'Comp',
+            'Compressor',
             [
-                ['Thresh', 'compThreshold', -20, -19],
-                ['Ratio', 'compRatio', 4, 4.5],
+                ['Compressor threshold', 'compThreshold', -20, -19],
+                ['Compressor ratio', 'compRatio', 4, 4.5],
             ],
         ],
         [
@@ -241,8 +241,8 @@ describe('Fermenter real controls', () => {
             'Effects',
             'Delay',
             [
-                ['Time', 'delayTime', 375, 376],
-                ['Feedback', 'delayFeedback', 0.35, 0.36],
+                ['Delay time', 'delayTime', 375, 376],
+                ['Delay feedback', 'delayFeedback', 0.35, 0.36],
             ],
         ],
         [
@@ -250,17 +250,17 @@ describe('Fermenter real controls', () => {
             'Effects',
             '',
             [
-                ['Drive', 'distDrive', 0, 0.1],
-                ['Mix', 'distMix', 0, 0.01],
+                ['Distortion drive', 'distDrive', 0, 0.1],
+                ['Distortion mix', 'distMix', 0, 0.01],
             ],
         ],
         [
             'Master',
             'Effects',
-            'Master',
+            'Output',
             [
-                ['stereoWidth', 'stereoWidth', 1, 1.01],
-                ['masterGain', 'masterGain', 1, 1.01],
+                ['Output width', 'stereoWidth', 1, 1.01],
+                ['Output master', 'masterGain', 1, 1.01],
             ],
         ],
         [
@@ -268,30 +268,35 @@ describe('Fermenter real controls', () => {
             'Effects',
             'Reverb',
             [
-                ['Mix', 'reverbMix', 0.2, 0.21],
-                ['Decay', 'reverbDecay', 0.5, 0.51],
+                ['Reverb mix', 'reverbMix', 0.2, 0.21],
+                ['Reverb decay', 'reverbDecay', 0.5, 0.51],
             ],
         ],
         [
             'Chorus',
             'Effects',
-            'Chorus/Phaser',
+            'Chorus',
             [
-                ['Chorus Rate', 'chorusRate', 1.2, 1.3],
-                ['Chorus Mix', 'chorusMix', 0, 0.01],
+                ['Chorus rate', 'chorusRate', 1.2, 1.3],
+                ['Chorus mix', 'chorusMix', 0, 0.01],
             ],
         ],
-    ] as const)('routes %s keyboard steps to their matching parameters', async (name, section, tab, controls) => {
+        [
+            'Voice drive',
+            'Effects',
+            'Voice',
+            [['Voice drive', 'voiceDrive', 0, 0.1]],
+        ],
+    ] as const)('routes %s keyboard steps to their matching parameters', async (_name, section, tab, controls) => {
         renderPanel();
         if (section) {
             fireEvent.click(screen.getAllByRole('tab', { name: section })[0]!);
         }
         if (tab) {
-            fireEvent.click(screen.getByRole('button', { name: tab }));
+            fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${tab},`, 'u') }));
         }
-        const scope = name === 'Chorus' ? within(screen.getByText('Chorus', { exact: true }).parentElement!) : screen;
         for (const [label, key, before, after] of controls) {
-            const control = scope.getByRole('slider', { name: label });
+            const control = screen.getByRole('slider', { name: label });
             const previousPatch = getFermenterState(DEVICE).patch;
             const previousValues = trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
             expect(control).toHaveAttribute('aria-valuenow', String(before));

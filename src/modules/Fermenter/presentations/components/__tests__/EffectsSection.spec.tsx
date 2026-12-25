@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
@@ -8,41 +8,14 @@ import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { DEFAULT_PATCH as F } from '../../../models/FermenterPatch';
 import { EffectsSection } from '../EffectsSection';
 
-// Capture the most recent onParamChange handed to each visualizer so the
-// section's paramId → onParam routing (the if/else chains) can be asserted
-// without rendering the real canvas visualisers.
-let distortionProps: { onParamChange?: (id: string, v: number) => void };
-let compressorProps: {
-    onParamChange?: (id: string, v: number) => void;
-    threshold?: number;
-    ratio?: number;
-    makeup?: number;
-};
-let delayProps: { onParamChange?: (id: string, v: number) => void };
+// Capture the most recent props handed to the EQ curve so its paramId → onParam routing can be asserted
+// without rendering the real canvas.
 let eqProps: {
     onParamChange?: (id: string, v: number) => void;
     width?: number;
     onActiveBandChange?: (band: 'low' | 'mid' | 'high' | null) => void;
 };
 
-vi.mock('#/components/daw/visualizers/DistortionCurve', () => ({
-    DistortionCurve: (props: typeof distortionProps) => {
-        distortionProps = props;
-        return <div role="img" aria-label="distortion" onClick={() => props.onParamChange?.('fire', 0)} />;
-    },
-}));
-vi.mock('#/components/daw/visualizers/CompressorCurve', () => ({
-    CompressorCurve: (props: typeof compressorProps) => {
-        compressorProps = props;
-        return <div role="img" aria-label="compressor" />;
-    },
-}));
-vi.mock('#/components/daw/visualizers/DelayTaps', () => ({
-    DelayTaps: (props: typeof delayProps) => {
-        delayProps = props;
-        return <div role="img" aria-label="delay" />;
-    },
-}));
 vi.mock('#/components/daw/visualizers/EQCurve', () => ({
     EQCurve: (props: typeof eqProps) => {
         eqProps = props;
@@ -81,6 +54,7 @@ const knob = TestKnob as unknown as RotaryKnobComponent;
 function baseProps(overrides: Record<string, unknown> = {}) {
     return {
         rotaryKnob: knob,
+        voiceDrive: F.voiceDrive,
         reverbType: F.reverbType,
         reverbMix: F.reverbMix,
         reverbDecay: F.reverbDecay,
@@ -123,9 +97,14 @@ function renderSection(overrides: Record<string, unknown> = {}) {
     return { onParam, ...render(<EffectsSection {...props} />) };
 }
 
-/** Select a sub-tab by label and return all knobs rendered afterwards. */
-function selectTab(label: string): HTMLElement[] {
-    fireEvent.click(screen.getByText(label));
+/** The chain's key for an effect, whose name also carries what the effect is doing. */
+function chainKey(effect: string): HTMLElement {
+    return screen.getByRole('button', { name: new RegExp(`^${effect},`, 'u') });
+}
+
+/** Choose an effect in the chain and return all knobs rendered afterwards. */
+function selectTab(effect: string): HTMLElement[] {
+    fireEvent.click(chainKey(effect));
     return screen.getAllByTestId('knob');
 }
 
@@ -140,8 +119,9 @@ describe('EffectsSection', () => {
     describe('sub-tab navigation', () => {
         it('renders the Dist tab content by default and exposes its knobs', () => {
             renderSection();
+            expect(chainKey('Distortion')).toHaveAttribute('aria-pressed', 'true');
             const knobs = screen.getAllByTestId('knob');
-            // Dist tab exposes Mix, Drive, Tone in that order.
+            // Distortion exposes Drive, Tone, Mix.
             expect(knobs.some((k) => k.dataset.paramid === 'distMix')).toBe(true);
             expect(knobs.some((k) => k.dataset.paramid === 'distDrive')).toBe(true);
             expect(knobs.some((k) => k.dataset.paramid === 'distTone')).toBe(true);
@@ -152,8 +132,35 @@ describe('EffectsSection', () => {
             // Dist is active → no comp knobs yet.
             expect(screen.queryAllByTestId('knob').some((k) => k.dataset.paramid === 'compRatio')).toBe(false);
 
-            fireEvent.click(screen.getByText('Comp'));
+            fireEvent.click(chainKey('Compressor'));
             expect(screen.getAllByTestId('knob').some((k) => k.dataset.paramid === 'compRatio')).toBe(true);
+            expect(screen.getAllByTestId('knob').some((k) => k.dataset.paramid === 'distMix')).toBe(false);
+        });
+
+        it('names each key of the chain with what the effect is doing, in the engine’s order', () => {
+            renderSection({ voiceDrive: 2, reverbMix: 0.2, masterGain: 0.84, eqMidGain: -3 });
+
+            const keys = screen.getByRole('group', { name: 'Effect chain' }).querySelectorAll('button');
+            expect([...keys].map((key) => key.getAttribute('aria-label'))).toEqual([
+                'Voice, On',
+                'Distortion, Off',
+                'Compressor, Off',
+                'Reverb, 20%',
+                'Delay, Off',
+                'Chorus, Off',
+                'Phaser, Off',
+                'EQ, On',
+                'Output, 84%',
+            ]);
+        });
+
+        it('routes the voice drive knob to onParam', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam });
+            const knobs = selectTab('Voice');
+
+            fireEvent.click(knobByParamId(knobs, 'voiceDrive')!);
+            expect(onParam).toHaveBeenLastCalledWith('voiceDrive', 0.9);
         });
     });
 
@@ -176,7 +183,7 @@ describe('EffectsSection', () => {
         it('routes Mix/Thresh/Ratio/Attack/Release knobs to onParam', () => {
             const onParam = vi.fn();
             renderSection({ onParam });
-            const knobs = selectTab('Comp');
+            const knobs = selectTab('Compressor');
 
             for (const paramId of ['compMix', 'compThreshold', 'compRatio', 'compAttack', 'compRelease']) {
                 const k = knobByParamId(knobs, paramId);
@@ -241,99 +248,20 @@ describe('EffectsSection', () => {
         it('routes chorus and phaser knobs to onParam', () => {
             const onParam = vi.fn();
             renderSection({ onParam });
-            const knobs = selectTab('Chorus/Phaser');
+            const knobs = selectTab('Chorus');
             fireEvent.click(knobByParamId(knobs, 'chorusMix')!);
             expect(onParam).toHaveBeenLastCalledWith('chorusMix', 0.9);
             fireEvent.click(knobByParamId(knobs, 'chorusRate')!);
             expect(onParam).toHaveBeenLastCalledWith('chorusRate', 0.9);
             fireEvent.click(knobByParamId(knobs, 'chorusDepth')!);
             expect(onParam).toHaveBeenLastCalledWith('chorusDepth', 0.9);
-            fireEvent.click(knobByParamId(knobs, 'phaserMix')!);
+            const phaserKnobs = selectTab('Phaser');
+            fireEvent.click(knobByParamId(phaserKnobs, 'phaserMix')!);
             expect(onParam).toHaveBeenLastCalledWith('phaserMix', 0.9);
-            fireEvent.click(knobByParamId(knobs, 'phaserRate')!);
+            fireEvent.click(knobByParamId(phaserKnobs, 'phaserRate')!);
             expect(onParam).toHaveBeenLastCalledWith('phaserRate', 0.9);
-            fireEvent.click(knobByParamId(knobs, 'phaserDepth')!);
+            fireEvent.click(knobByParamId(phaserKnobs, 'phaserDepth')!);
             expect(onParam).toHaveBeenLastCalledWith('phaserDepth', 0.9);
-        });
-    });
-
-    describe('distortion visualizer onParamChange routing', () => {
-        it('maps dist-drive/dist-tone/dist-mix ids to onParam', () => {
-            const onParam = vi.fn();
-            renderSection({ onParam });
-            // Dist is the default tab, so distortionProps is already captured.
-            distortionProps.onParamChange!('dist-drive', 3);
-            expect(onParam).toHaveBeenLastCalledWith('distDrive', 3);
-            distortionProps.onParamChange!('dist-tone', 0.4);
-            expect(onParam).toHaveBeenLastCalledWith('distTone', 0.4);
-            distortionProps.onParamChange!('dist-mix', 0.5);
-            expect(onParam).toHaveBeenLastCalledWith('distMix', 0.5);
-        });
-
-        it('ignores unknown distortion ids (no onParam call)', () => {
-            const onParam = vi.fn();
-            renderSection({ onParam });
-            distortionProps.onParamChange!('dist-unknown', 1);
-            expect(onParam).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('compressor visualizer onParamChange routing', () => {
-        it('maps comp-threshold/comp-ratio ids and ignores unknown', () => {
-            const onParam = vi.fn();
-            renderSection({ onParam });
-            fireEvent.click(screen.getByText('Comp'));
-            compressorProps.onParamChange!('comp-threshold', -18);
-            expect(onParam).toHaveBeenLastCalledWith('compThreshold', -18);
-            compressorProps.onParamChange!('comp-ratio', 6);
-            expect(onParam).toHaveBeenLastCalledWith('compRatio', 6);
-            const calls = onParam.mock.calls.length;
-            compressorProps.onParamChange!('comp-unknown', 1);
-            expect(onParam.mock.calls.length).toBe(calls);
-        });
-    });
-
-    describe('compressor visualizer auto-makeup law', () => {
-        /// The engine compressor boosts its output by
-        /// makeup = (1 − 1/ratio)·(−threshold)/2 for ratio > 1
-        /// (crates/daw-dsp/src/fermenter/effects.rs). The curve must be fed
-        /// that same amount or it shows a makeup=0 gain law the engine no
-        /// longer applies (#4865).
-        it('feeds the curve the engine auto-makeup at the defaults (−20 dB, 4:1 → +7.5 dB)', () => {
-            renderSection();
-            fireEvent.click(screen.getByText('Comp'));
-            expect(compressorProps.threshold).toBe(F.compThreshold);
-            expect(compressorProps.ratio).toBe(F.compRatio);
-            expect(compressorProps.makeup).toBeCloseTo(7.5, 10);
-        });
-
-        it('feeds the curve the engine auto-makeup at the extremes (−60 dB, 20:1 → +28.5 dB)', () => {
-            renderSection({ compThreshold: -60, compRatio: 20 });
-            fireEvent.click(screen.getByText('Comp'));
-            expect(compressorProps.makeup).toBeCloseTo(28.5, 10);
-        });
-
-        it('feeds the curve zero makeup at 1:1, where the engine applies none', () => {
-            renderSection({ compRatio: 1 });
-            fireEvent.click(screen.getByText('Comp'));
-            expect(compressorProps.makeup).toBe(0);
-        });
-    });
-
-    describe('delay visualizer onParamChange routing', () => {
-        it('maps delay-time/delay-feedback/delay-mix ids and ignores unknown', () => {
-            const onParam = vi.fn();
-            renderSection({ onParam });
-            fireEvent.click(screen.getByText('Delay'));
-            delayProps.onParamChange!('delay-time', 250);
-            expect(onParam).toHaveBeenLastCalledWith('delayTime', 250);
-            delayProps.onParamChange!('delay-feedback', 0.3);
-            expect(onParam).toHaveBeenLastCalledWith('delayFeedback', 0.3);
-            delayProps.onParamChange!('delay-mix', 0.4);
-            expect(onParam).toHaveBeenLastCalledWith('delayMix', 0.4);
-            const calls = onParam.mock.calls.length;
-            delayProps.onParamChange!('delay-unknown', 1);
-            expect(onParam.mock.calls.length).toBe(calls);
         });
     });
 
@@ -341,7 +269,7 @@ describe('EffectsSection', () => {
         it('maps all nine eq band ids to onParam and ignores unknown', () => {
             const onParam = vi.fn();
             renderSection({ onParam });
-            fireEvent.click(screen.getByText('EQ'));
+            fireEvent.click(chainKey('EQ'));
             eqProps.onParamChange!('eq-low-gain', 2);
             expect(onParam).toHaveBeenLastCalledWith('eqLowGain', 2);
             eqProps.onParamChange!('eq-low-freq', 120);
@@ -384,7 +312,7 @@ describe('EffectsSection', () => {
                     }}
                 />
             );
-            fireEvent.click(screen.getByText('EQ'));
+            fireEvent.click(chainKey('EQ'));
             // Routing still works with defaults in play.
             eqProps.onParamChange!('eq-low-freq', 200);
             expect(onParam).toHaveBeenLastCalledWith('eqLowFreq', 200);
@@ -402,7 +330,7 @@ describe('EffectsSection', () => {
                 eqHighGain: 0,
                 eqHighQ: 1,
             });
-            fireEvent.click(screen.getByText('EQ'));
+            fireEvent.click(chainKey('EQ'));
 
             const lowRow = screen.getByTestId('eq-band-readout-low');
             const midRow = screen.getByTestId('eq-band-readout-mid');
@@ -450,7 +378,7 @@ describe('EffectsSection', () => {
             vi.stubGlobal('ResizeObserver', MockResizeObserver);
 
             renderSection();
-            fireEvent.click(screen.getByText('EQ'));
+            fireEvent.click(chainKey('EQ'));
 
             act(() => {
                 resizeCallback?.(
@@ -466,28 +394,29 @@ describe('EffectsSection', () => {
     describe('master tab', () => {
         it('formats the stereoWidth readout as Mono when below 1%', () => {
             renderSection({ stereoWidth: 0.005 });
-            fireEvent.click(screen.getByText('Master'));
+            fireEvent.click(chainKey('Output'));
             expect(screen.getByText('Mono')).toBeInTheDocument();
         });
 
         it('formats the stereoWidth readout as a whole-number percentage', () => {
             renderSection({ stereoWidth: 1.235 });
-            fireEvent.click(screen.getByText('Master'));
+            fireEvent.click(chainKey('Output'));
             // 1.235 * 100 = 123.5 → rounds to 124
             expect(screen.getByText('124%')).toBeInTheDocument();
         });
 
         it('formats the masterGain readout as a whole-number percentage', () => {
             renderSection({ masterGain: 0.837 });
-            fireEvent.click(screen.getByText('Master'));
+            fireEvent.click(chainKey('Output'));
             // 0.837 * 100 = 83.7 → toFixed(0) → "84"
-            expect(screen.getByText('84%')).toBeInTheDocument();
+            const knobRow = screen.getByRole('group', { name: 'Output controls' });
+            expect(within(knobRow).getByText('84%')).toBeInTheDocument();
         });
 
         it('routes the stereoWidth and masterGain knobs to onParam', () => {
             const onParam = vi.fn();
             renderSection({ onParam });
-            fireEvent.click(screen.getByText('Master'));
+            fireEvent.click(chainKey('Output'));
             const knobs = screen.getAllByTestId('knob');
             fireEvent.click(knobs.find((k) => k.dataset.paramid === 'stereoWidth')!);
             expect(onParam).toHaveBeenLastCalledWith('stereoWidth', 0.9);
@@ -503,7 +432,7 @@ describe('EffectsSection', () => {
             const props = { ...baseProps({}), rotaryKnob: undefined };
             delete (props as Record<string, unknown>).rotaryKnob;
             render(<EffectsSection {...props} />);
-            fireEvent.click(screen.getByText('Master'));
+            fireEvent.click(chainKey('Output'));
             // The master tab's stereoWidth readout appears once the tab is active.
             expect(screen.getByText('Width')).toBeInTheDocument();
         });

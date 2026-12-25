@@ -80,6 +80,26 @@ export function speakDecibels(value: number): string {
     return `${signed(Number(digits), digits)} dB`;
 }
 
+/** A length of time, in seconds from a thousand milliseconds up. */
+export function formatDuration(value: number): string {
+    return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${exact(value)} ms`;
+}
+export const speakDuration = (value: number): string => `${twoDecimals(value)} ms`;
+
+export const formatRate = (value: number): string => `${formatTenth(value)} Hz`;
+export const speakRate = (value: number): string => `${speakTenth(value)} Hz`;
+
+/** A level in dB below full scale, whose sign is the number's own. */
+export const formatThreshold = (value: number): string => `${exact(value)} dB`;
+export const speakThreshold = (value: number): string => `${twoDecimals(value)} dB`;
+
+/** A compression ratio, input to one of output. */
+export const formatCompression = (value: number): string => `${twoDecimals(value)}:1`;
+
+/** Stereo width: none at all reads as mono. */
+export const formatWidth = (value: number): string => (value < 0.01 ? 'Mono' : formatPercent(value));
+export const speakWidth = (value: number): string => (value < 0.01 ? 'Mono' : speakPercent(value));
+
 /** A fraction too small to read in whole percent. */
 export const formatFinePercent = (value: number): string => `${(value * 100).toFixed(1)}%`;
 export const speakFinePercent = (value: number): string => `${twoDecimals(value * 100)}%`;

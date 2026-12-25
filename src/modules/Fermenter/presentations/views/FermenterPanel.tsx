@@ -293,43 +293,7 @@ function SectionContent({
         );
     }
 
-    return (
-        <EffectsSection
-            rotaryKnob={MacroReachKnob}
-            reverbType={patch.reverbType}
-            reverbMix={patch.reverbMix}
-            reverbDecay={patch.reverbDecay}
-            delayTime={patch.delayTime}
-            delayFeedback={patch.delayFeedback}
-            delayMix={patch.delayMix}
-            chorusRate={patch.chorusRate}
-            chorusDepth={patch.chorusDepth}
-            chorusMix={patch.chorusMix}
-            phaserRate={patch.phaserRate}
-            phaserDepth={patch.phaserDepth}
-            phaserMix={patch.phaserMix}
-            distDrive={patch.distDrive}
-            distTone={patch.distTone}
-            distMix={patch.distMix}
-            compThreshold={patch.compThreshold}
-            compRatio={patch.compRatio}
-            compAttack={patch.compAttack}
-            compRelease={patch.compRelease}
-            compMix={patch.compMix}
-            stereoWidth={patch.stereoWidth}
-            masterGain={patch.masterGain}
-            eqLowFreq={patch.eqLowFreq}
-            eqLowGain={patch.eqLowGain}
-            eqLowQ={patch.eqLowQ}
-            eqMidFreq={patch.eqMidFreq}
-            eqMidGain={patch.eqMidGain}
-            eqMidQ={patch.eqMidQ}
-            eqHighFreq={patch.eqHighFreq}
-            eqHighGain={patch.eqHighGain}
-            eqHighQ={patch.eqHighQ}
-            onParam={onParam}
-        />
-    );
+    return <EffectsSection key={`${deviceId}:${patchOwner}`} rotaryKnob={MacroReachKnob} {...patch} onParam={onParam} />;
 }
 
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -467,8 +431,8 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }, [leftView]);
 
     const modified = !fermenterPatchesEqual(patch, referencePatch);
-    // The Oscillator and Filter tabs fill the editor's height, so each box down to them hands the height on.
-    const tabFillsHeight = (section === 'osc' || section === 'filter') && !presetsOpen;
+    // The Oscillator, Filter and Effects tabs fill the editor's height, so each box down to them hands it on.
+    const tabFillsHeight = (section === 'osc' || section === 'filter' || section === 'fx') && !presetsOpen;
 
     function closePresets(): void {
         setLeftView('section');

@@ -527,7 +527,7 @@ function readParenthesised(source: string, openIndex: number): string {
  *                                                  a table member since the constants
  *                                                  campaign; read through
  *                                                  `readImportedReferences`
- *   - `paramId="distMix"`                          Fermenter (`EffectsSection.tsx:131`)
+ *   - `paramId="distMix"`                          Fermenter (`EffectKnobs.tsx`)
  *   - `k="mix"`                                    Bacteria (`BacteriaPanel.tsx:552`)
  *   - `onChange={(v) => setParam(CRUST_PARAM_IDS.lookahead, v)}`
  *                                                  Crumbs, Crust, ProofChamber
@@ -2586,7 +2586,6 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'portamentoTime',
                 'reverbType',
                 'samplerMode',
-                'voiceDrive',
                 'warpMode',
             ],
             // All four kit parameters are covered. **The comment that used to sit

@@ -113,6 +113,7 @@ describe('Fermenter rotary accessible names', () => {
     it('distinguishes every Chorus and Phaser rotary control', () => {
         render(
             <EffectsSection
+                voiceDrive={0}
                 reverbType={0}
                 reverbMix={0.2}
                 reverbDecay={0.5}
@@ -138,8 +139,10 @@ describe('Fermenter rotary accessible names', () => {
                 onParam={vi.fn()}
             />
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Chorus/Phaser' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Chorus, Off' }));
+        expectSliders(['Chorus mix', 'Chorus rate', 'Chorus depth']);
 
-        expectSliders(['Chorus Mix', 'Chorus Rate', 'Chorus Depth', 'Phaser Mix', 'Phaser Rate', 'Phaser Depth']);
+        fireEvent.click(screen.getByRole('button', { name: 'Phaser, Off' }));
+        expectSliders(['Phaser mix', 'Phaser rate', 'Phaser depth']);
     });
 });
