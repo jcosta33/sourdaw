@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -129,6 +129,43 @@ describe('ProjectName', () => {
         expect(renameProject).not.toHaveBeenCalled();
         // Edit input is gone, name readout is back.
         expect(screen.queryByDisplayValue('Discarded')).not.toBeInTheDocument();
+    });
+
+    it.each(['Enter', 'Escape'])('returns focus to the name key after %s', (key) => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+
+        // A key left to its default would go on to press the newly focused key and reopen the field.
+        const defaultAllowed = fireEvent.keyDown(screen.getByRole('textbox', { name: 'Project name' }), { key });
+
+        expect(defaultAllowed).toBe(false);
+        expect(screen.getByTestId('project-name')).toHaveFocus();
+    });
+
+    it('leaves focus where it went after the rename field blurs', () => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+
+        fireEvent.blur(screen.getByRole('textbox', { name: 'Project name' }));
+
+        expect(screen.getByTestId('project-name')).not.toHaveFocus();
+    });
+
+    it.each([
+        { key: 'Enter', renames: 1 },
+        { key: 'Escape', renames: 0 },
+    ])('closes once when a blur follows $key before the field is gone', ({ key, renames }) => {
+        renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
+        fireEvent.click(screen.getByTestId('project-name'));
+        const input = screen.getByRole('textbox', { name: 'Project name' });
+        fireEvent.change(input, { target: { value: 'Typed' } });
+
+        act(() => {
+            fireEvent.keyDown(input, { key });
+            fireEvent.blur(input);
+        });
+
+        expect(renameProject).toHaveBeenCalledTimes(renames);
     });
 
     it('seeds the editor with the current name when re-opened', () => {

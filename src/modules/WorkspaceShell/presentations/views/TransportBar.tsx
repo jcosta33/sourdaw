@@ -54,6 +54,16 @@ const findOpenNestedTrigger = (surface: HTMLElement): HTMLElement | null => {
     return trigger instanceof HTMLElement ? trigger : null;
 };
 
+/** Focus that fell with a control of the old layout stays in open transport settings; otherwise Stop takes it. */
+const restoreTransportFocus = (bar: HTMLElement | null): void => {
+    const settings = document.querySelector('[role="dialog"][aria-label="Transport settings"]');
+    if (settings !== null) {
+        settings.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+        return;
+    }
+    bar?.querySelector<HTMLElement>('[aria-label="Stop"]')?.focus();
+};
+
 export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => void }): ReactElement => {
     const moreContainerRef = useRef<HTMLElement>(null);
     const moreTriggerRef = useRef<HTMLButtonElement>(null);
@@ -152,7 +162,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     moreSurfaceRef.current?.contains(activeElement) === true ||
                     (activeElement instanceof Element &&
                         activeElement.closest(
-                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"]'
+                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"]'
                         ) !== null));
             layoutRef.current = nextLayout;
             if (compactChanged && moreOpenRef.current) {
@@ -177,7 +187,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
         if (document.activeElement !== document.body) {
             return;
         }
-        moreContainerRef.current?.querySelector<HTMLElement>('[aria-label="Stop"]')?.focus();
+        restoreTransportFocus(moreContainerRef.current);
     }, [layout]);
 
     const setMorePopoverOpen = (open: boolean): void => {
@@ -270,12 +280,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}
                 >
                     <Row gap={1} className="transport-bar__title-project min-w-0">
-                        <Row
-                            gap={0}
-                            shrink={false}
-                            className="transport-bar__project-menu-control"
-                            data-testid="project-menu-control"
-                        >
+                        <Row gap={0} className="transport-bar__project-menu-control" data-testid="project-menu-control">
                             <ProjectName name={project.name} dirty={project.dirty} />
                             <RecentProjectsMenu />
                             {compactMode ? (

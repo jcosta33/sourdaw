@@ -805,7 +805,7 @@ describe('TransportBar', () => {
         const projectName = screen.getByTestId('project-name');
         const menuTrigger = screen.getByTestId('recent-projects');
 
-        expect(splitControl).toHaveClass('gap-0', 'shrink-0');
+        expect(splitControl).toHaveClass('gap-0');
         expect(Array.from(splitControl.children)).toEqual([projectName, menuTrigger]);
         expect(screen.queryByRole('button', { name: 'Project controls' })).not.toBeInTheDocument();
     });
@@ -908,6 +908,52 @@ describe('TransportBar', () => {
         expect(settingsDialog.contains(document.activeElement)).toBe(true);
         expect(screen.getByRole('button', { name: 'Stop' })).not.toHaveFocus();
     });
+
+    it.each([
+        { control: 'a Solo mode', testId: 'solo-mode-pfl' },
+        { control: 'the punch recording settings', testId: null },
+    ])('moves focus within open transport settings when $control leaves them', ({ testId }) => {
+        renderTransportBar();
+        screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
+        const settings = screen.getByRole('dialog', { name: 'Transport settings' });
+        const leaving =
+            testId === null
+                ? within(settings).getByRole('button', { name: 'Punch recording settings' })
+                : within(settings).getByTestId(testId);
+        act(() => leaving.focus());
+
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(leaving).not.toBeInTheDocument();
+        expect(settings).toBeInTheDocument();
+        expect(within(settings).getByRole('button', { name: 'Metronome' })).toHaveFocus();
+    });
+
+    it.each(['Arrangement menu', 'Tempo map editor'])(
+        'returns focus to Stop when the portaled %s closes with a mode change',
+        (label) => {
+            renderTransportBar();
+            screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+            const surface = document.createElement('div');
+            surface.setAttribute('aria-label', label);
+            const control = document.createElement('button');
+            surface.appendChild(control);
+            document.body.appendChild(surface);
+            control.focus();
+
+            setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+            act(() => {
+                window.dispatchEvent(new Event('resize'));
+                surface.remove();
+            });
+
+            expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+        }
+    );
 
     it('keeps More open when the window goes from 1024 to 819', () => {
         setViewportWidth(VIEWPORT_COMPACT_WIDTH);
