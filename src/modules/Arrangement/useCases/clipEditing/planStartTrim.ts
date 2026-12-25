@@ -61,11 +61,14 @@ function mintStartTrimLoopOriginBeat(context: Clip, hasNotesBeforeOffset: boolea
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
 function withTrimmedHead(
     context: Clip,
-    startBeat: number,
-    restoreAnchorBeat: number | null | undefined,
-    restoreAudioOffsetBeats: number | null | undefined,
-    hasNotesBeforeOffset: boolean | undefined
+    options: {
+        startBeat: number;
+        restoreAnchorBeat: number | null | undefined;
+        restoreAudioOffsetBeats: number | null | undefined;
+        hasNotesBeforeOffset: boolean | undefined;
+    }
 ): Clip {
+    const { startBeat, restoreAnchorBeat, restoreAudioOffsetBeats, hasNotesBeforeOffset } = options;
     const delta = startBeat - context.startBeat;
     // A trim advances the content offset but never the loop anchor:
     // the loop window and the pass count stay anchored to the source
@@ -189,13 +192,12 @@ export function planStartTrim(
     const restoreAudioOffsetBeats = normalizeTrimRestoration(restoration.audioOffsetBeats);
     const restoreMidiOffsetBeats = normalizeTrimRestoration(restoration.midiOffsetBeats);
     const startBeat = Math.max(0, newStartBeat);
-    const updated = withTrimmedHead(
-        context,
+    const updated = withTrimmedHead(context, {
         startBeat,
         restoreAnchorBeat,
         restoreAudioOffsetBeats,
-        restoration.hasNotesBeforeOffset
-    );
+        hasNotesBeforeOffset: restoration.hasNotesBeforeOffset,
+    });
     let plan: StartTrimPlan | 'refused';
     if (context.type !== 'midi') {
         plan = { clip: updated, rowShiftBeats: null };

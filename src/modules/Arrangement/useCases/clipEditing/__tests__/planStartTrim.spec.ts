@@ -212,8 +212,10 @@ describe('planStartTrim', () => {
             endBeat: testCase.endBeat,
             midiOffsetBeats: testCase.midiOffsetBeats ?? 3,
             loopEnabled: true,
-            ...(testCase.loopLength !== undefined ? { loopLength: testCase.loopLength } : {}),
         });
+        if (testCase.loopLength !== undefined) {
+            clip.loopLength = testCase.loopLength;
+        }
         delete clip.loopOriginBeat;
         const track = createTrack({ id: 't-keys', name: 'Keys', kind: 'midi', withoutDefaultDevice: true });
         trackStore.set({ ...defaultTrackState, tracks: [{ ...track, clips: [clip] }] });
