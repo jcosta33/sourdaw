@@ -329,17 +329,14 @@ describe('the Gluten tab panel', () => {
         fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name }));
     }
 
-    /** Chooses Routing and stands its section at `sectionTop` in a workspace from 100 to 300. */
-    function placeRoutingSection(sectionTop: number): HTMLElement {
+    /** Chooses Routing and stands its tab panel at `panelTop` in a workspace from 100 to 300. */
+    function placeRoutingPanel(panelTop: number): HTMLElement {
         renderPanel();
         const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
         chooseTab('Routing');
-        const section = screen.getByRole('tabpanel', { name: 'Routing' }).lastElementChild;
-        if (!section) {
-            throw new Error('Expected the Routing section');
-        }
+        const panel = screen.getByRole('tabpanel', { name: 'Routing' });
         vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
-        vi.spyOn(section, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, sectionTop, 300, 400));
+        vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, panelTop, 300, 400));
         workspace.scrollTop = 30;
         return workspace;
     }
@@ -349,8 +346,8 @@ describe('the Gluten tab panel', () => {
         ['66px', 186, 30],
         ['', 250, 30],
         ['auto', 252, 30],
-    ])('with a scroll padding of "%s", a section at %s leaves the scroll at %s', (padding, sectionTop, scrollTop) => {
-        const workspace = placeRoutingSection(sectionTop);
+    ])('with a scroll padding of "%s", a panel at %s leaves the scroll at %s', (padding, panelTop, scrollTop) => {
+        const workspace = placeRoutingPanel(panelTop);
         // jsdom does not resolve the stylesheet, so the padding stands on the element.
         workspace.style.setProperty('scroll-padding-bottom', padding);
 
