@@ -50,11 +50,11 @@ function collectEntryNodes(entry: WarmupDeviceEntry, nodes: WarmupCompressorNode
     if (!DYNAMICS_COMPRESSOR_TYPE_SET.has(entry.deviceType) || !entry.node) {
         return;
     }
-    const main = toWarmupCompressorNode(
-        entry.deviceType === 'builtin-limiter'
-            ? (entry.node.namedNodes?.comp ?? entry.node.nodes?.[0])
-            : entry.node.nodes?.[0]
-    );
+    let rawMain: unknown = entry.node.nodes?.[0];
+    if (entry.deviceType === 'builtin-limiter') {
+        rawMain = entry.node.namedNodes?.comp ?? entry.node.nodes?.[0];
+    }
+    const main = toWarmupCompressorNode(rawMain);
     if (main) {
         nodes.push(main);
     }
