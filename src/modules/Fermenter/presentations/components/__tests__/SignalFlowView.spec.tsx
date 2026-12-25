@@ -28,10 +28,11 @@ const stageNames = (list: string): (string | null)[] =>
 const layerLines = (): HTMLElement[] =>
     Array.from(screen.getByRole('list', { name: 'Layers' }).querySelectorAll<HTMLElement>(':scope > li'));
 
-/** The stage says `state` on screen and to a screen reader. */
-function expectState(name: string, state: string): void {
-    expect(stage(name)).toHaveAccessibleName(`${name}, ${state}, open`);
-    expect(within(stage(name)).getByText(state)).toBeInTheDocument();
+/** The stage, once it has been seen to print `state`; the case asserts what it says to a screen reader. */
+function stagePrinting(name: string, state: string): HTMLElement {
+    const button = stage(name);
+    expect(within(button).getByText(state)).toBeInTheDocument();
+    return button;
 }
 
 describe('SignalFlowView', () => {
@@ -47,17 +48,17 @@ describe('SignalFlowView', () => {
 
         it('names the engine that plays when oscEngine is out of range', () => {
             renderFlow({ oscEngine: 99 });
-            expectState('Oscillator', 'Sampler');
+            expect(stagePrinting('Oscillator', 'Sampler')).toHaveAccessibleName('Oscillator, Sampler, open');
         });
 
         it('shows the Warp stage as "Off" when warpMode/amount are inactive', () => {
             renderFlow({ warpMode: 0, warpAmount: 0 });
-            expectState('Warp', 'Off');
+            expect(stagePrinting('Warp', 'Off')).toHaveAccessibleName('Warp, Off, open');
         });
 
         it('shows the Warp stage with its mode name when active', () => {
             renderFlow({ warpMode: 2, warpAmount: 0.5 });
-            expectState('Warp', 'Quantize');
+            expect(stagePrinting('Warp', 'Quantize')).toHaveAccessibleName('Warp, Quantize, open');
         });
 
         it.each([
@@ -65,7 +66,7 @@ describe('SignalFlowView', () => {
             [1, 'Moog'],
         ])('shows the Filter stage with the name of model %i', (filterModel, name) => {
             renderFlow({ filterModel });
-            expectState('Filter', name);
+            expect(stagePrinting('Filter', name)).toHaveAccessibleName(`Filter, ${name}, open`);
         });
 
         it.each([
@@ -73,7 +74,7 @@ describe('SignalFlowView', () => {
             [0.5, 'On'],
         ])('shows Voice at drive %f as %s', (voiceDrive, state) => {
             renderFlow({ voiceDrive });
-            expectState('Voice', state);
+            expect(stagePrinting('Voice', state)).toHaveAccessibleName(`Voice, ${state}, open`);
         });
 
         it.each([
@@ -81,7 +82,7 @@ describe('SignalFlowView', () => {
             [0.25, '25%'],
         ])('shows Distortion at mix %f as %s', (distMix, state) => {
             renderFlow({ distMix });
-            expectState('Distortion', state);
+            expect(stagePrinting('Distortion', state)).toHaveAccessibleName(`Distortion, ${state}, open`);
         });
 
         it.each([
@@ -89,12 +90,12 @@ describe('SignalFlowView', () => {
             [0.5, '50%'],
         ])('shows Compressor at mix %f as %s', (compMix, state) => {
             renderFlow({ compMix, compRatio: 7 });
-            expectState('Compressor', state);
+            expect(stagePrinting('Compressor', state)).toHaveAccessibleName(`Compressor, ${state}, open`);
         });
 
         it.each([0, 1])('names the reverb stage Reverb for algorithm %i', (reverbType) => {
             renderFlow({ reverbType, reverbMix: 0.3 });
-            expectState('Reverb', '30%');
+            expect(stagePrinting('Reverb', '30%')).toHaveAccessibleName('Reverb, 30%, open');
         });
 
         it.each([
@@ -102,7 +103,7 @@ describe('SignalFlowView', () => {
             [0.2, '20%'],
         ])('shows Reverb at mix %f as %s', (reverbMix, state) => {
             renderFlow({ reverbMix });
-            expectState('Reverb', state);
+            expect(stagePrinting('Reverb', state)).toHaveAccessibleName(`Reverb, ${state}, open`);
         });
 
         it.each([
@@ -110,7 +111,7 @@ describe('SignalFlowView', () => {
             [3, 'On'],
         ])('shows EQ with a high gain of %i dB as %s', (eqHighGain, state) => {
             renderFlow({ eqLowGain: 0, eqMidGain: 0, eqHighGain });
-            expectState('EQ', state);
+            expect(stagePrinting('EQ', state)).toHaveAccessibleName(`EQ, ${state}, open`);
         });
 
         it.each([
@@ -118,22 +119,22 @@ describe('SignalFlowView', () => {
             [0.5, '50%'],
         ])('shows Delay at mix %f as %s', (delayMix, state) => {
             renderFlow({ delayMix, delayTime: 420 });
-            expectState('Delay', state);
+            expect(stagePrinting('Delay', state)).toHaveAccessibleName(`Delay, ${state}, open`);
         });
 
         it('shows Chorus and Phaser mix percentages when active, else Off', () => {
             const { rerender } = renderFlow({ chorusMix: 0, phaserMix: 0 });
-            expectState('Chorus', 'Off');
-            expectState('Phaser', 'Off');
+            expect(stagePrinting('Chorus', 'Off')).toHaveAccessibleName('Chorus, Off, open');
+            expect(stagePrinting('Phaser', 'Off')).toHaveAccessibleName('Phaser, Off, open');
 
             rerender(<SignalFlowView patch={patch({ chorusMix: 0.4, phaserMix: 0.6 })} onOpen={vi.fn()} />);
-            expectState('Chorus', '40%');
-            expectState('Phaser', '60%');
+            expect(stagePrinting('Chorus', '40%')).toHaveAccessibleName('Chorus, 40%, open');
+            expect(stagePrinting('Phaser', '60%')).toHaveAccessibleName('Phaser, 60%, open');
         });
 
         it('shows Output as the master gain percentage', () => {
             renderFlow({ stereoWidth: 1.5, masterGain: 0.8 });
-            expectState('Output', '80%');
+            expect(stagePrinting('Output', '80%')).toHaveAccessibleName('Output, 80%, open');
         });
 
         it.each([
@@ -143,7 +144,7 @@ describe('SignalFlowView', () => {
             ['a warp amount at the engine threshold', { warpMode: 1, warpAmount: 0.001 }, 'Warp', 'Off'],
         ])('leaves %s off, as the engine does', (_case, overrides, name, state) => {
             renderFlow(overrides);
-            expectState(name, state);
+            expect(stagePrinting(name, state)).toHaveAccessibleName(`${name}, ${state}, open`);
         });
     });
 

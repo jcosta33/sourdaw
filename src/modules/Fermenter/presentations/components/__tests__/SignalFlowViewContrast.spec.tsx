@@ -22,8 +22,8 @@ const hoveredStages = (theme: Theme): string[] =>
     restingStages(theme).map((ground) => tintOver(theme, '--color-choice-fill-hover', ground));
 const HOVER_CLASS = 'hover:bg-[linear-gradient(var(--color-choice-fill-hover),var(--color-choice-fill-hover))]';
 
+/** The token's ratio on each ground, and no fade above the text. The case asserts that the text wears the token. */
 function expectReadable(element: Element, theme: Theme, token: string, on: readonly string[]): void {
-    expect(element).toHaveClass(`text-${token}`);
     for (let node: Element | null = element; node; node = node.parentElement) {
         expect(Array.from(node.classList).filter((name) => name.startsWith('opacity-'))).toEqual([]);
     }
@@ -47,7 +47,7 @@ describe.each(THEMES)('Signal Flow contrast in the %s theme', (theme) => {
         renderFlow();
         const button = screen.getByRole('button', { name });
 
-        expect(button).toHaveClass('bg-choice-fill', HOVER_CLASS);
+        expect(button).toHaveClass('bg-choice-fill', HOVER_CLASS, `text-${token}`);
         expectReadable(button, theme, token, [...restingStages(theme), ...hoveredStages(theme)]);
     });
 
@@ -57,7 +57,10 @@ describe.each(THEMES)('Signal Flow contrast in the %s theme', (theme) => {
         ['Patch settings may differ from individual layers', 'text-tertiary'],
     ])('keeps “%s” at 4.5:1', (text, token) => {
         renderFlow();
-        expectReadable(screen.getByText(text), theme, token, plates(theme));
+        const line = screen.getByText(text);
+
+        expect(line).toHaveClass(`text-${token}`);
+        expectReadable(line, theme, token, plates(theme));
     });
 
     it('fades no stage’s name or state, by any element from the text up to the tab', () => {
@@ -77,7 +80,10 @@ describe.each(THEMES)('Signal Flow contrast in the %s theme', (theme) => {
 
     it('keeps the name of a chosen layer that does not play at 4.5:1', () => {
         render(<SignalFlowView patch={{ ...DEFAULT_PATCH, numLayers: 1, activeLayer: 2 }} onOpen={vi.fn()} />);
-        expectReadable(screen.getByText('Layer 3, not in use'), theme, 'text-tertiary', plates(theme));
+        const name = screen.getByText('Layer 3, not in use');
+
+        expect(name).toHaveClass('text-text-tertiary');
+        expectReadable(name, theme, 'text-tertiary', plates(theme));
     });
 
     it('keeps the lines between stages at 3:1', () => {
