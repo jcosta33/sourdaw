@@ -135,10 +135,24 @@ type AttachBufferOwnershipInput = {
     decodedDurabilitySources?: Record<string, PortableBundleDurabilitySource>;
 };
 
-function assertExactZipInventory(entryOrder: readonly string[], manifest: PortableProjectManifest): void {
+function assertManifestPhysicallyLast(zip: RandomAccessZipReader): void {
+    const manifestEntry = zip.entries.get('manifest.json');
+    if (!manifestEntry) {
+        throw new Error('Portable project bundle is missing manifest.json');
+    }
+    for (const [path, entry] of zip.entries) {
+        if (path !== 'manifest.json' && entry.localHeaderOffset >= manifestEntry.localHeaderOffset) {
+            throw new Error('Portable project bundle must write manifest.json physically last in the archive');
+        }
+    }
+}
+
+function assertExactZipInventory(zip: RandomAccessZipReader, manifest: PortableProjectManifest): void {
+    const { entryOrder } = zip;
     if (entryOrder.at(-1) !== 'manifest.json') {
         throw new Error('Portable project bundle must commit manifest.json as its final ZIP entry');
     }
+    assertManifestPhysicallyLast(zip);
     const expected = new Set<string>(['manifest.json', manifest.snapshot.path]);
     if (manifest.document !== undefined) {
         expected.add(manifest.document.path);
@@ -168,7 +182,10 @@ function attachBufferOwnership({
 }: AttachBufferOwnershipInput): void {
     for (const bufferId of asset.bufferIds) {
         decodedAudioBuffers[bufferId] = buffer;
-        const owner = asset.freezeProjectIds?.[bufferId];
+        const owner =
+            asset.freezeProjectIds && Object.hasOwn(asset.freezeProjectIds, bufferId)
+                ? asset.freezeProjectIds[bufferId]
+                : undefined;
         if (owner !== undefined) {
             decodedFreezeProjectIds[bufferId] = owner;
         } else if (durabilitySource && decodedDurabilitySources) {
@@ -279,7 +296,7 @@ export async function readPortableProjectBundle<TProjectData>(
     }
     const manifestBytes = await zip.readEntryBytes('manifest.json', { maxBytes: MAX_MANIFEST_BYTES, checkContinue });
     const manifest = parsePortableProjectManifest(JSON.parse(TEXT_DECODER.decode(manifestBytes)) as unknown);
-    assertExactZipInventory(zip.entryOrder, manifest);
+    assertExactZipInventory(zip, manifest);
 
     const snapshotBytes = await readVerifiedEntry(zip, manifest.snapshot, MAX_SNAPSHOT_BYTES, checkContinue);
     const snapshotRaw: unknown = JSON.parse(TEXT_DECODER.decode(snapshotBytes));

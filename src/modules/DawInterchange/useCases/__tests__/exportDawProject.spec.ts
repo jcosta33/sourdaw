@@ -44,7 +44,15 @@ type BuildDawProjectZipInput = {
 };
 
 const mocks = vi.hoisted(() => ({
-    audio_buffer_to_wav: vi.fn<(buffer: AudioBuffer, bitDepth: 16 | 24 | 32) => Promise<ArrayBuffer>>(),
+    audio_buffer_to_wav:
+        vi.fn<
+            (
+                buffer: AudioBuffer,
+                bitDepth: 16 | 24 | 32,
+                onProgress?: unknown,
+                dither?: { mode: 'none' | 'tpdf' }
+            ) => Promise<ArrayBuffer>
+        >(),
     build_daw_project_zip: vi.fn<(input: BuildDawProjectZipInput) => Uint8Array>(),
     build_project_data: vi.fn<(input?: { includeAudioBuffers?: boolean }) => Promise<BuiltProjectData | null>>(),
     capture_cached_audio_buffers_for_export:
@@ -150,7 +158,7 @@ describe('exportDawProject', () => {
         expect(mocks.get_cached_audio_buffer).toHaveBeenNthCalledWith(2, { bufferId: 'missing:buffer' });
         expect(mocks.capture_cached_audio_buffers_for_export).toHaveBeenCalledWith({ bufferIds: ['missing:buffer'] });
         expect(mocks.audio_buffer_to_wav).toHaveBeenCalledTimes(1);
-        expect(mocks.audio_buffer_to_wav).toHaveBeenCalledWith(present_buffer, 24);
+        expect(mocks.audio_buffer_to_wav).toHaveBeenCalledWith(present_buffer, 24, undefined, { mode: 'none' });
         expect(mocks.serialize_project_xml).toHaveBeenCalledWith(
             expect.objectContaining({
                 audioPathByBufferId: new Map([['drum loop/1?', expectedPath]]),

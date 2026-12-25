@@ -343,9 +343,25 @@ describe('streamingStoreZip and float32WavCodec', () => {
             buildEocd(1, pastCdCentral.byteLength, localA.byteLength),
         ]);
         await expect(readRandomAccessZip(bytesToSource(pastCdZip))).rejects.toThrow(/overlap|central directory/i);
+
+        // Local header with extraField pushing entry A's data past entry B's localHeaderOffset.
+        const inflatedLocalA = localEntry(nameA, payload);
+        new DataView(inflatedLocalA.buffer).setUint16(28, 12, true);
+        const extraOverlapCentral = concatChunks([
+            centralEntry(nameA, payload.byteLength, 0, crc),
+            centralEntry(nameB, payload.byteLength, inflatedLocalA.byteLength, crc),
+        ]);
+        const extraOverlapZip = concatChunks([
+            inflatedLocalA,
+            localB,
+            extraOverlapCentral,
+            buildEocd(2, extraOverlapCentral.byteLength, inflatedLocalA.byteLength + localB.byteLength),
+        ]);
+        const extraOverlapReader = await readRandomAccessZip(bytesToSource(extraOverlapZip));
+        await expect(extraOverlapReader.readEntryBytes('a.bin')).rejects.toThrow(/overlap/i);
     });
 
-    it('caps createFloat32WavChannelStreamDecoder output slices to 256 KiB when fed 512 KiB chunks', async () => {
+    it('caps createFloat32WavChannelStreamDecoder output slices to 256 KiB when fed 1 MiB stereo chunks', async () => {
         const frames = 200_000;
         const left = new Float32Array(frames);
         const right = new Float32Array(frames);
@@ -374,11 +390,13 @@ describe('streamingStoreZip and float32WavCodec', () => {
             emittedSizes.push(bytes.byteLength);
             emittedChunks.push(bytes);
         });
-        for (let offset = 0; offset < wav.byteLength; offset += 512 * 1024) {
-            await decoder.push(wav.subarray(offset, Math.min(offset + 512 * 1024, wav.byteLength)));
+        const ONE_MIB = 1024 * 1024;
+        for (let offset = 0; offset < wav.byteLength; offset += ONE_MIB) {
+            await decoder.push(wav.subarray(offset, Math.min(offset + ONE_MIB, wav.byteLength)));
         }
         await decoder.finish();
-        expect(emittedSizes.length).toBeGreaterThan(2);
+        // A 1 MiB stereo Float32 chunk holds 512 KiB per channel; without batching this would emit > 256 KiB.
+        expect(emittedSizes.length).toBeGreaterThanOrEqual(4);
         expect(emittedSizes.every((size) => size <= 256 * 1024)).toBe(true);
         const merged = concatChunks(emittedChunks);
         expect(new Float32Array(merged.buffer)).toEqual(right);

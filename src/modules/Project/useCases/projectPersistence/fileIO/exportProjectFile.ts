@@ -196,13 +196,12 @@ export async function exportProjectFile(): Promise<void> {
         return agentProjectRepairStateStore.value === null && captureProjectRevision() === snapshotRevision;
     }
 
-    if (!isSnapshotCurrent()) {
-        return;
-    }
-
     const allBufferIds = collectProjectAllBufferIds(data);
     let audioResult: Awaited<ReturnType<typeof captureAudioForExport>>;
     try {
+        if (!isSnapshotCurrent()) {
+            return;
+        }
         audioResult = await captureAudioForExport(data, allBufferIds, isSnapshotCurrent);
     } catch (error) {
         logger.error(new Error('Project export failed', { cause: error }));

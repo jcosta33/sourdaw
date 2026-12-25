@@ -15,7 +15,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         ...actual,
-        clearRuntimeCachedAudioBuffers: vi.fn(),
         getAudioContext: () => ({
             createBuffer: (numberOfChannels: number, length: number, sampleRate: number) => {
                 const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
@@ -128,6 +127,28 @@ function makeAudioBuffer(samples: Float32Array, sampleRate = 48_000): AudioBuffe
 }
 
 describe('portableProjectRoundTrip integration', () => {
+    let activeIdb: ReturnType<typeof installMultiDatabaseIndexedDb>;
+
+    async function clearAudioIdbStores(): Promise<void> {
+        const database = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open('sourdaw-audio', 5);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error ?? new Error('Failed to open sourdaw-audio IDB'));
+        });
+        try {
+            const transaction = database.transaction(['buffers', 'bufferMeta'], 'readwrite');
+            transaction.objectStore('buffers').clear();
+            transaction.objectStore('bufferMeta').clear();
+            await new Promise<void>((resolve, reject) => {
+                transaction.oncomplete = () => resolve();
+                transaction.onabort = () => reject(transaction.error ?? new Error('IDB clear aborted'));
+                transaction.onerror = () => reject(transaction.error ?? new Error('IDB clear failed'));
+            });
+        } finally {
+            database.close();
+        }
+    }
+
     beforeEach(async () => {
         capturedFile.blob = null;
         capturedFile.media.clear();
@@ -189,7 +210,7 @@ describe('portableProjectRoundTrip integration', () => {
         Container.clear();
         fillAudioEngineToken();
         localStorage.clear();
-        installMultiDatabaseIndexedDb();
+        activeIdb = installMultiDatabaseIndexedDb();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('portable round-trip bootstrap');
         registerCrdtStorageRuntime();
@@ -421,8 +442,19 @@ describe('portableProjectRoundTrip integration', () => {
         expect(zip.entryOrder.some((path) => /^document\.[a-f0-9]{64}\.automerge$/.test(path))).toBe(true);
 
         // Simulate importing into a completely empty cache & IndexedDB & original media store
+        const expectedSamples: Record<string, Float32Array> = {
+            'buf-active': activeSamples,
+            'buf-active-alt': activeAltSamples,
+            'buf-active-frozen': activeFrozenSamples,
+            'buf-alt': altSamples,
+            'buf-frozen': frozenSamples,
+        };
         clearCachedAudioBuffers();
-        installMultiDatabaseIndexedDb();
+        await clearAudioIdbStores();
+        for (const bufferId of Object.keys(expectedSamples)) {
+            expect(getCachedAudioBuffer({ bufferId })).toBeNull();
+            expect(activeIdb.get('sourdaw-audio', 'buffers', bufferId)).toBeUndefined();
+        }
         capturedFile.media.clear();
         missingMediaStore.set({ items: [] });
         projectStore.set(null);
@@ -438,15 +470,11 @@ describe('portableProjectRoundTrip integration', () => {
             Array.from(activeSamples)
         );
 
-        // Clear RAM cache only and verify every buffer persisted to IDB with exact samples and freezeProjectId
+        // Clear RAM cache only and verify every buffer is genuinely evicted from RAM before reloading from IDB
         await clearRuntimeCachedAudioBuffers();
-        const expectedSamples: Record<string, Float32Array> = {
-            'buf-active': activeSamples,
-            'buf-active-alt': activeAltSamples,
-            'buf-active-frozen': activeFrozenSamples,
-            'buf-alt': altSamples,
-            'buf-frozen': frozenSamples,
-        };
+        for (const bufferId of Object.keys(expectedSamples)) {
+            expect(getCachedAudioBuffer({ bufferId }), `expected ${bufferId} evicted from RAM`).toBeNull();
+        }
         const reloaded = await captureCachedAudioBuffersForExport({ bufferIds: Object.keys(expectedSamples) });
         for (const [bufferId, samples] of Object.entries(expectedSamples)) {
             const reader = reloaded[bufferId];

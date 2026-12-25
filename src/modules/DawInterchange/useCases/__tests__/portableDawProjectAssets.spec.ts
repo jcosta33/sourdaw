@@ -1,14 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { formatContentAddressedWavPath, hashBytesSha256 } from '#/infra/archive/contentHash';
-
 const mocks = vi.hoisted(() => ({
     decodeAudioData: vi.fn(),
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: vi.fn(),
     captureCachedAudioBuffersForExport: vi.fn(),
     buildProjectData: vi.fn(),
-    audioBufferToWav: vi.fn(),
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -17,16 +14,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     captureCachedAudioBuffersForExport: mocks.captureCachedAudioBuffersForExport,
 }));
-vi.mock('#/modules/AudioRendering/useCases', () => ({
-    audioBufferToWav: mocks.audioBufferToWav,
-}));
 vi.mock('#/modules/Project/useCases', () => ({
     buildProjectData: mocks.buildProjectData,
+    isNativeProjectRuntimeAvailable: () => false,
 }));
 vi.mock('../../repositories/extractDawProjectZipEntries', async () => {
     const { extractDawProjectZipEntriesInProcess } = await import('../../testing/extractDawProjectZipEntriesInProcess');
     return { extractDawProjectZipEntries: extractDawProjectZipEntriesInProcess };
 });
+
+import { formatContentAddressedWavPath, hashBytesSha256 } from '#/infra/archive/contentHash';
+import { audioBufferToWav } from '#/modules/AudioRendering/useCases';
 
 import { decodeDawProjectAssets } from '../decodeDawProjectAssets';
 import { exportDawProject } from '../exportDawProject';
@@ -167,8 +165,10 @@ describe('DAWproject content-addressed audio and external reference mode', () =>
 
     it('deduplicates identical WAV bytes, exports evicted buffers, verifies content-addressed hashes, and propagates assetHash', async () => {
         const shared = new Float32Array([0.1, -0.2, 0.3, -0.4]);
-        const wavArrayBuffer = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]).buffer;
-        const expectedHash = hashBytesSha256(new Uint8Array(wavArrayBuffer));
+        const expectedWavBytes = new Uint8Array(
+            await audioBufferToWav(createAudioBuffer(shared), 24, undefined, { mode: 'none' })
+        );
+        const expectedHash = hashBytesSha256(expectedWavBytes);
         const expectedPath = formatContentAddressedWavPath('audio', expectedHash);
 
         mocks.buildProjectData.mockResolvedValueOnce({
@@ -218,15 +218,15 @@ describe('DAWproject content-addressed audio and external reference mode', () =>
                 readChannelSlice: (_ch: number, s: number, c: number) => shared.subarray(s, s + c),
             },
         });
-        mocks.audioBufferToWav.mockResolvedValue(wavArrayBuffer);
 
         const exported = await exportDawProject();
         expect(exported.missingAudioCount).toBe(0);
 
         const parsed = await parseDawProject(exported.bytes.slice().buffer);
-        // Resident and evicted buffers with identical PCM share one 24-bit WAV entry and SHA-256 hash.
+        // Resident and evicted buffers with identical PCM share one deterministic 24-bit WAV entry and SHA-256 hash.
         expect(parsed.audioAssets.size).toBe(1);
         expect(parsed.audioAssets.has(expectedPath)).toBe(true);
+        expect(Array.from(parsed.audioAssets.get(expectedPath) ?? [])).toEqual(Array.from(expectedWavBytes));
 
         const corruptedPath = formatContentAddressedWavPath('audio', hashBytesSha256(new Uint8Array([9, 9, 9])));
         mocks.getAudioContext.mockReturnValue({ decodeAudioData: mocks.decodeAudioData });
@@ -234,7 +234,7 @@ describe('DAWproject content-addressed audio and external reference mode', () =>
 
         const decoded = await decodeDawProjectAssets({
             audioAssets: new Map([
-                [expectedPath, new Uint8Array(wavArrayBuffer)],
+                [expectedPath, expectedWavBytes],
                 [corruptedPath, new Uint8Array([0, 0, 0])],
             ]),
         });
@@ -250,5 +250,6 @@ describe('DAWproject content-addressed audio and external reference mode', () =>
         const track = mapped.arrangement.tracks.find((t) => t.kind === 'audio');
         expect(track?.clips[0]?.assetHash).toBe(expectedHash);
         expect(track?.clips[1]?.assetHash).toBe(expectedHash);
+        expect(track?.clips[2]?.assetHash).toBe(expectedHash);
     });
 });

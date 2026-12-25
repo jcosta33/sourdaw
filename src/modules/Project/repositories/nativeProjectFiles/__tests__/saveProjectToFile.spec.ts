@@ -73,9 +73,14 @@ describe('saveProjectToFile', () => {
         expect(bridgeMocks.abortExportFiles).not.toHaveBeenCalled();
     });
 
-    it.each(['after-begin', 'mid-chunk', 'before-seal', 'before-commit'] as const)(
-        'aborts the native transaction when authority turns stale %s',
-        async (point) => {
+    it.each([
+        { point: 'after-begin', expectedAppendCalls: 0, expectedSealCalls: 0 },
+        { point: 'mid-chunk', expectedAppendCalls: 1, expectedSealCalls: 0 },
+        { point: 'before-seal', expectedAppendCalls: 1, expectedSealCalls: 0 },
+        { point: 'before-commit', expectedAppendCalls: 1, expectedSealCalls: 1 },
+    ] as const)(
+        'aborts the native transaction when authority turns stale $point',
+        async ({ point, expectedAppendCalls, expectedSealCalls }) => {
             let shouldWrite = true;
             if (point === 'after-begin') {
                 bridgeMocks.beginExportFile.mockImplementationOnce(async () => {
@@ -83,12 +88,7 @@ describe('saveProjectToFile', () => {
                     return 'tok-1';
                 });
             }
-            if (point === 'mid-chunk') {
-                bridgeMocks.appendExportFile.mockImplementationOnce(async () => {
-                    shouldWrite = false;
-                });
-            }
-            if (point === 'before-seal') {
+            if (point === 'mid-chunk' || point === 'before-seal') {
                 bridgeMocks.appendExportFile.mockImplementationOnce(async () => {
                     shouldWrite = false;
                 });
@@ -110,6 +110,8 @@ describe('saveProjectToFile', () => {
             );
 
             expect(outcome).toBe('rejected-stale');
+            expect(bridgeMocks.appendExportFile).toHaveBeenCalledTimes(expectedAppendCalls);
+            expect(bridgeMocks.sealExportFile).toHaveBeenCalledTimes(expectedSealCalls);
             expect(bridgeMocks.abortExportFiles).toHaveBeenCalledExactlyOnceWith(['tok-1']);
             expect(bridgeMocks.commitExportFiles).not.toHaveBeenCalled();
         }

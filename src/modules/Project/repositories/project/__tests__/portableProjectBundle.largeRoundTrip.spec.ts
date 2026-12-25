@@ -170,7 +170,7 @@ function createMemoryAudioBuffer(numberOfChannels: number, length: number, sampl
 }
 
 describe('portableProjectBundle large round-trip and safety', () => {
-    it('streams 8 distinct 3-minute stereo 48 kHz stems (>552 MiB PCM) to disk and verifies bit-for-bit with bounded heap', async () => {
+    it('streams 8 distinct 3-minute stereo 48 kHz stems (>552 MB / 527 MiB PCM) to disk and verifies bit-for-bit with bounded peak memory', async () => {
         const tempPath = join(tmpdir(), `sourdaw-3778-stems-${crypto.randomUUID()}.sourdaw`);
         const STEMS = 8;
         const LENGTH = 180 * 48_000;
@@ -186,6 +186,15 @@ describe('portableProjectBundle large round-trip and safety', () => {
         let handleClosed = false;
         try {
             const startMemory = process.memoryUsage();
+            let peakHeapDelta = 0;
+            let peakArrayBuffersDelta = 0;
+            let sinkWrites = 0;
+            let copyCalls = 0;
+            function recordPeak(): void {
+                const now = process.memoryUsage();
+                peakHeapDelta = Math.max(peakHeapDelta, now.heapUsed - startMemory.heapUsed);
+                peakArrayBuffersDelta = Math.max(peakArrayBuffersDelta, now.arrayBuffers - startMemory.arrayBuffers);
+            }
             const manifest = await writePortableProjectBundle({
                 projectId,
                 snapshot: createMinimalSnapshot(projectId, bufferIds),
@@ -197,10 +206,15 @@ describe('portableProjectBundle large round-trip and safety', () => {
                 sink: async (chunk) => {
                     expect(chunk.byteLength).toBeLessThanOrEqual(512 * 1024);
                     await handle.write(chunk);
+                    sinkWrites += 1;
+                    if (sinkWrites % 64 === 0) {
+                        recordPeak();
+                    }
                 },
             });
             await handle.close();
             handleClosed = true;
+            recordPeak();
 
             const info = await stat(tempPath);
             expect(info.size).toBeGreaterThan(552_960_000);
@@ -234,6 +248,10 @@ describe('portableProjectBundle large round-trip and safety', () => {
                                         mismatchCount += 1;
                                     }
                                 }
+                                copyCalls += 1;
+                                if (copyCalls % 64 === 0) {
+                                    recordPeak();
+                                }
                             },
                         };
                     },
@@ -255,9 +273,12 @@ describe('portableProjectBundle large round-trip and safety', () => {
                 await opened.close();
             }
 
-            const endMemory = process.memoryUsage();
-            expect(endMemory.heapUsed - startMemory.heapUsed).toBeLessThan(64 * 1024 * 1024);
-            expect(endMemory.arrayBuffers - startMemory.arrayBuffers).toBeLessThan(64 * 1024 * 1024);
+            recordPeak();
+            console.info(
+                `[portableProjectBundle.largeRoundTrip] peakHeapDelta=${String(Math.round(peakHeapDelta / (1024 * 1024)))}MiB peakArrayBuffersDelta=${String(Math.round(peakArrayBuffersDelta / (1024 * 1024)))}MiB`
+            );
+            expect(peakHeapDelta).toBeLessThan(128 * 1024 * 1024);
+            expect(peakArrayBuffersDelta).toBeLessThan(128 * 1024 * 1024);
         } finally {
             if (!handleClosed) {
                 await handle.close();
@@ -535,18 +556,166 @@ describe('portableProjectBundle large round-trip and safety', () => {
             })
         ).rejects.toThrow(/Invalid or duplicate portable manifest bufferId/i);
 
-        // 4. Writer rejects entry > 512 MiB and archive > 2 GiB
+        // 4. Writer rejects entry > 512 MiB and cumulative archive limit (including finish CD preflight)
         const limitWriter = createStreamingStoreZipWriter({ sink: () => undefined });
         await expect(
             limitWriter.beginEntry({ path: 'huge.bin', byteLength: MAX_ENTRY_UNCOMPRESSED_BYTES + 1, crc32: 0 })
         ).rejects.toThrow(/uncompressed byte limit/i);
 
-        const archiveLimitWriter = createStreamingStoreZipWriter({ sink: () => undefined });
-        const chunk512 = 512 * 1024 * 1024;
-        expect(chunk512 * 4).toBe(MAX_GUARDED_ZIP_BYTES);
+        expect(MAX_GUARDED_ZIP_BYTES).toBe(2 * 1024 * 1024 * 1024);
+        const chunk400k = new Uint8Array(new ArrayBuffer(400 * 1024));
+        const crc400k = createCrc32();
+        crc400k.update(chunk400k);
+        const archiveLimitWriter = createStreamingStoreZipWriter({
+            sink: () => undefined,
+            maxArchiveBytes: 1024 * 1024,
+        });
+        await archiveLimitWriter.beginEntry({
+            path: 'part-1.bin',
+            byteLength: chunk400k.byteLength,
+            crc32: crc400k.digest(),
+        });
+        await archiveLimitWriter.write(chunk400k);
+        await archiveLimitWriter.endEntry();
+        await archiveLimitWriter.beginEntry({
+            path: 'part-2.bin',
+            byteLength: chunk400k.byteLength,
+            crc32: crc400k.digest(),
+        });
+        await archiveLimitWriter.write(chunk400k);
+        await archiveLimitWriter.endEntry();
         await expect(
-            archiveLimitWriter.beginEntry({ path: 'too-big.bin', byteLength: MAX_GUARDED_ZIP_BYTES + 1, crc32: 0 })
-        ).rejects.toThrow(/uncompressed byte limit|archive limit|archive byte limit/i);
+            archiveLimitWriter.beginEntry({
+                path: 'part-3.bin',
+                byteLength: chunk400k.byteLength,
+                crc32: crc400k.digest(),
+            })
+        ).rejects.toThrow(/archive byte limit/i);
+
+        // finish() rejects before emitting central directory headers if CD + EOCD push past maxArchiveBytes
+        const cdPayload = new Uint8Array(new ArrayBuffer(100));
+        const cdCrc = createCrc32();
+        cdCrc.update(cdPayload);
+        const cdBytesBeforeFinish: Uint8Array[] = [];
+        const cdEntryHeaderLen = 30 + 'small.bin'.length;
+        const cdFinishWriter = createStreamingStoreZipWriter({
+            sink: (chunk) => {
+                cdBytesBeforeFinish.push(chunk);
+            },
+            maxArchiveBytes: cdEntryHeaderLen + cdPayload.byteLength + 10,
+        });
+        await cdFinishWriter.beginEntry({
+            path: 'small.bin',
+            byteLength: cdPayload.byteLength,
+            crc32: cdCrc.digest(),
+        });
+        await cdFinishWriter.write(cdPayload);
+        await cdFinishWriter.endEntry();
+        const countBeforeFinish = cdBytesBeforeFinish.length;
+        await expect(cdFinishWriter.finish()).rejects.toThrow(/archive byte limit/i);
+        expect(cdBytesBeforeFinish.length).toBe(countBeforeFinish);
+
+        // 4b. manifest.json physically at offset 0 while listed last in central directory is rejected
+        const physicalFirstEntries = [manifestEntry, ...nonManifestEntries];
+        const localParts: Uint8Array<ArrayBuffer>[] = [];
+        const centralParts: Uint8Array<ArrayBuffer>[] = [];
+        let physicalOffset = 0;
+        const recordByPath = new Map<
+            string,
+            { pathBytes: Uint8Array; byteLength: number; crc: number; offset: number }
+        >();
+        for (const entry of physicalFirstEntries) {
+            const pathBytes = new TextEncoder().encode(entry.path);
+            const crc = createCrc32();
+            crc.update(entry.bytes);
+            const entryCrc = crc.digest();
+            const local = new Uint8Array(new ArrayBuffer(30 + pathBytes.byteLength + entry.bytes.byteLength));
+            const lv = new DataView(local.buffer);
+            lv.setUint32(0, 0x04034b50, true);
+            lv.setUint16(4, 20, true);
+            lv.setUint16(6, 0x0800, true);
+            lv.setUint16(8, 0, true);
+            lv.setUint32(14, entryCrc, true);
+            lv.setUint32(18, entry.bytes.byteLength, true);
+            lv.setUint32(22, entry.bytes.byteLength, true);
+            lv.setUint16(26, pathBytes.byteLength, true);
+            local.set(pathBytes, 30);
+            local.set(entry.bytes, 30 + pathBytes.byteLength);
+            localParts.push(local);
+            recordByPath.set(entry.path, {
+                pathBytes,
+                byteLength: entry.bytes.byteLength,
+                crc: entryCrc,
+                offset: physicalOffset,
+            });
+            physicalOffset += local.byteLength;
+        }
+        // Central directory lists manifest.json LAST even though it sits physically at offset 0
+        for (const entry of [...nonManifestEntries, manifestEntry]) {
+            const rec = recordByPath.get(entry.path)!;
+            const central = new Uint8Array(new ArrayBuffer(46 + rec.pathBytes.byteLength));
+            const cv = new DataView(central.buffer);
+            cv.setUint32(0, 0x02014b50, true);
+            cv.setUint16(4, 20, true);
+            cv.setUint16(6, 20, true);
+            cv.setUint16(8, 0x0800, true);
+            cv.setUint16(10, 0, true);
+            cv.setUint32(16, rec.crc, true);
+            cv.setUint32(20, rec.byteLength, true);
+            cv.setUint32(24, rec.byteLength, true);
+            cv.setUint16(28, rec.pathBytes.byteLength, true);
+            cv.setUint32(42, rec.offset, true);
+            central.set(rec.pathBytes, 46);
+            centralParts.push(central);
+        }
+        const cdSize = centralParts.reduce((s, p) => s + p.byteLength, 0);
+        const eocd = new Uint8Array(new ArrayBuffer(22));
+        const ev = new DataView(eocd.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(8, physicalFirstEntries.length, true);
+        ev.setUint16(10, physicalFirstEntries.length, true);
+        ev.setUint32(12, cdSize, true);
+        ev.setUint32(16, physicalOffset, true);
+        const spoofedAll = [...localParts, ...centralParts, eocd];
+        const spoofedBytes = new Uint8Array(new ArrayBuffer(spoofedAll.reduce((s, p) => s + p.byteLength, 0)));
+        let spoofedOff = 0;
+        for (const p of spoofedAll) {
+            spoofedBytes.set(p, spoofedOff);
+            spoofedOff += p.byteLength;
+        }
+        await expect(
+            readPortableProjectBundle(
+                { size: spoofedBytes.byteLength, slice: async (s, e) => spoofedBytes.slice(s, e) },
+                {
+                    createAudioBuffer: createMemoryAudioBuffer,
+                    validateSnapshot: (raw) => ({
+                        data: raw as ProjectData,
+                        expectedBufferIds: ['buf-a'],
+                        expectedOriginalHashes: [],
+                    }),
+                }
+            )
+        ).rejects.toThrow(/physically last/i);
+
+        // 4c. bufferId 'toString' with freezeProjectIds: {} does not inherit Object.prototype.toString
+        const toStringManifest = {
+            ...manifest,
+            assets: manifest.assets.map((asset) => ({ ...asset, bufferIds: ['toString'], freezeProjectIds: {} })),
+        };
+        const toStringSource = await rebuildZip([
+            ...nonManifestEntries,
+            { path: 'manifest.json', bytes: new TextEncoder().encode(JSON.stringify(toStringManifest)) },
+        ]);
+        const toStringLoaded = await readPortableProjectBundle(toStringSource, {
+            createAudioBuffer: createMemoryAudioBuffer,
+            validateSnapshot: (raw) => ({
+                data: raw as ProjectData,
+                expectedBufferIds: ['toString'],
+                expectedOriginalHashes: [],
+            }),
+        });
+        expect(Object.hasOwn(toStringLoaded.decodedFreezeProjectIds, 'toString')).toBe(false);
+        expect(toStringLoaded.decodedDurabilitySources.toString).toBeDefined();
 
         // 5. Writer rejects > MAX_ENTRIES (10,000)
         const manyWriter = createStreamingStoreZipWriter({ sink: () => undefined });

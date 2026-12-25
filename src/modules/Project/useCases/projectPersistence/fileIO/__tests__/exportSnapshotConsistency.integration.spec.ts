@@ -65,6 +65,7 @@ import { createFloat32WavStreamDecoder } from '#/infra/archive/float32WavCodec';
 import { Container } from '#/infra/di/Container';
 import {
     configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -463,10 +464,13 @@ describe('project export snapshot consistency integration', () => {
 
         const exporting = exportProjectFile();
         await vi.waitFor(() => expect(audioRuntime.captureCachedAudioBuffersForExport).toHaveBeenCalledOnce());
-        await executeAppAction({
-            type: 'addMarker',
-            payload: { markerId: 'marker-unflushed', beat: 20, name: 'Unflushed Marker' },
+        // Mutate the persisted store directly so the Automerge write stays queued/unflushed
+        // until isSnapshotCurrent() calls flushAutomergeStorageWrites().
+        const currentTempoMap = tempoMapStore.value ?? { changes: [] };
+        tempoMapStore.set({
+            changes: [...currentTempoMap.changes, { id: 'tempo-unflushed', beat: 8, tempo: 145, curve: 'instant' }],
         });
+        expect(countPendingAutomergeStorageWrites()).toBeGreaterThan(0);
         pcm.resolve({});
         await exporting;
 

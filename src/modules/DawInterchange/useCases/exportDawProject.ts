@@ -87,11 +87,15 @@ async function materializeAudioBufferFromSource(
     };
 }
 
+async function encodeBufferToWav24(buffer: AudioBuffer): Promise<Uint8Array<ArrayBuffer>> {
+    return new Uint8Array(await audioBufferToWav(buffer, 24, undefined, { mode: 'none' }));
+}
+
 async function encodeCapturedBufferToWav(
     source: Awaited<ReturnType<typeof captureCachedAudioBuffersForExport>>[string]
 ): Promise<Uint8Array<ArrayBuffer>> {
     const buffer = await materializeAudioBufferFromSource(source);
-    return new Uint8Array(await audioBufferToWav(buffer, 24));
+    return encodeBufferToWav24(buffer);
 }
 
 export async function exportDawProject(): ExportDawProjectOutput {
@@ -125,7 +129,7 @@ export async function exportDawProject(): ExportDawProjectOutput {
         const resident = residentById.get(id);
         let wavBytes: Uint8Array<ArrayBuffer>;
         if (resident) {
-            wavBytes = new Uint8Array(await audioBufferToWav(resident, 24));
+            wavBytes = await encodeBufferToWav24(resident);
         } else {
             const evicted = capturedEvicted[id];
             if (!evicted) {

@@ -621,6 +621,80 @@ describe('pickAndImportProjectFile', () => {
         );
     });
 
+    it('warns on unresolved external reference audio assets after importing', async () => {
+        const samples = new Float32Array([0.1, -0.2, 0.3, -0.4]);
+        const data = makeProjectData('Ref Audio Song', {
+            arrangement: {
+                tracks: [
+                    {
+                        id: 'track',
+                        name: 'Audio',
+                        kind: 'audio',
+                        clips: [
+                            {
+                                id: 'clip',
+                                trackId: 'track',
+                                name: 'Ref Audio Take',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'audio',
+                                bufferId: 'pcm-ref-audio',
+                                fadeInBeats: 0,
+                                fadeOutBeats: 0,
+                                gain: 1,
+                                color: '#fff',
+                                locked: false,
+                                muted: false,
+                            },
+                        ],
+                    },
+                ],
+            },
+        });
+        const baseFile = await buildPortableSourdawFile(data, {
+            audioBuffers: {
+                'pcm-ref-audio': {
+                    sampleRate: 48_000,
+                    numberOfChannels: 1,
+                    length: samples.length,
+                    readChannelSlice: (_ch, start, count) => samples.subarray(start, start + count),
+                },
+            },
+        });
+        const refFile = await rewriteManifest(baseFile, (manifest) => ({
+            ...manifest,
+            assets: manifest.assets.map((asset) => ({ ...asset, mode: 'reference' })),
+        }));
+        const zipReader = await readPortableBundleBlob(refFile);
+        const strippedChunks: Uint8Array<ArrayBuffer>[] = [];
+        const writer = createStreamingStoreZipWriter({
+            sink: (chunk) => {
+                strippedChunks.push(chunk);
+            },
+        });
+        for (const path of zipReader.entryOrder) {
+            if (path.startsWith('media/')) {
+                continue;
+            }
+            const entryBytes = await zipReader.zip.readEntryBytes(path);
+            const crc = createCrc32();
+            crc.update(entryBytes);
+            await writer.beginEntry({ path, byteLength: entryBytes.byteLength, crc32: crc.digest() });
+            await writer.write(entryBytes);
+            await writer.endEntry();
+        }
+        await writer.finish();
+        mocks.pickFiles.mockResolvedValue([new File([concatBundleChunks(strippedChunks)], 'ref-audio.sourdaw')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            expect.stringContaining('1 external audio reference(s)'),
+            'warning'
+        );
+    });
+
     it('isolates post-commit original media activation failure without returning false or blaming the file', async () => {
         const bytes = new Uint8Array([1, 2, 3, 4]);
         const hash = hashBytesSha256(bytes);
