@@ -94,6 +94,17 @@ async function cutText(page: Page): Promise<string[]> {
     );
 }
 
+/** The width the canvas is shown at, beside the width inside its screen's edges. */
+async function canvasAndScreenWidths(page: Page): Promise<{ canvas: number; screen: number }> {
+    return picture(page).evaluate((screen) => {
+        const canvas = screen.querySelector('canvas');
+        if (!canvas) {
+            throw new Error('Expected the filter canvas');
+        }
+        return { canvas: canvas.getBoundingClientRect().width, screen: screen.clientWidth };
+    });
+}
+
 /** Whether the canvas holds more than one colour, so that something is drawn on it. */
 async function drawnColours(page: Page): Promise<number> {
     return picture(page)
@@ -145,6 +156,8 @@ test.describe('Fermenter Filter tab', () => {
         expect(screen.height).toBeGreaterThanOrEqual(150);
         const knob = fermenter(page).getByRole('slider', { name: 'Cutoff', exact: true });
         within((await box(knob)).width, 38);
+        const widths = await canvasAndScreenWidths(page);
+        within(widths.canvas, widths.screen);
         expect(await cutText(page)).toEqual([]);
     });
 
@@ -155,6 +168,8 @@ test.describe('Fermenter Filter tab', () => {
 
         expect(movement!.top).toBeGreaterThanOrEqual(filter!.top + filter!.height);
         expect(type!.top).toBeGreaterThanOrEqual(movement!.top + movement!.height);
+        const widths = await canvasAndScreenWidths(page);
+        within(widths.canvas, widths.screen);
         expect(await cutText(page)).toEqual([]);
     });
 
