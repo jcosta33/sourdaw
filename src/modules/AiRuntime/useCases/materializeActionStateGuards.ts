@@ -4,6 +4,7 @@ import { type MaterializableRuntimeAction } from '../models/ExecutableRuntimeAct
 import { type RuntimeActionType } from '../models/RuntimeAction';
 
 import { guardTrackAction } from './actionStateGuards/guardTrackAction';
+import { listBatchParameterWrites } from './actionStateGuards/listBatchParameterWrites';
 import {
     type MaterializationState,
     type MaterializationStep,
@@ -295,6 +296,8 @@ export function materializeActionStateGuards(
         reservedAdjustmentRegionIds,
         projectedAdjustmentLayers,
         deviceIdsByTrack,
+        batchParameterWrites: listBatchParameterWrites(actions),
+        heldParameterValues: new Map(),
     };
     const materialized: AppAction[] = [];
 

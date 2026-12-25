@@ -9,6 +9,8 @@ type FormPattern = {
     leaveAlone: boolean;
     /** The imperative `leave` … `alone`, which removes the one pending object it names. */
     removalForm: boolean;
+    /** A held-state form with no protection or stay verb, rejected when its slot looks like a copula or action. */
+    verblessHeld: boolean;
 };
 
 type StatedForm = { kind: 'rest' } | { kind: 'objects'; stated: string; leaveAlone: boolean; removalForm: boolean };
@@ -36,7 +38,13 @@ const form = (pattern: RegExp, options: Partial<Omit<FormPattern, 'pattern'>> = 
     restOnly: options.restOnly ?? false,
     leaveAlone: options.leaveAlone ?? false,
     removalForm: options.removalForm ?? false,
+    verblessHeld: options.verblessHeld ?? false,
 });
+
+const VERBLESS_COPULA_OR_LINKING_END =
+    /(?:\b(?:is|are|was|were|be|been|being|get|gets|got|getting|sounds?|feels?|seems?|looks?|becomes?|became|isn\s+t|aren\s+t|wasn\s+t|weren\s+t|don\s+t|doesn\s+t|didn\s+t|can\s+t|won\s+t))(?:\s+(?:not|never|still|already))?$/u;
+const VERBLESS_PARTICLE_END = /\b(?:to|back)$/u;
+const VERBLESS_ACTION_HEAD = /^(?:make|set|put|restore|revert|record|render|bounce|export|duplicate|print)\b/u;
 
 /** The words a protection closes on after the object it keeps ("keep the Drum Bus unchanged"). */
 const CLOSING_PHRASE = `(?:${refinementActionWords.protectionStateClosingPhrases.join('|')})`;
@@ -58,10 +66,12 @@ const PROTECTION_FORMS: readonly FormPattern[] = [
     form(/^leave\s+(.+?)\s+alone$/u, { leaveAlone: true, removalForm: true }),
     form(/^leave\s+(.+?)\s+be$/u, { leaveAlone: true }),
     form(/^with\s+(.+?)\s+unchanged$/u),
+    form(new RegExp(String.raw`^with\s+(.+?)\s+${HELD_STATE_PHRASE}$`, 'u'), { verblessHeld: true }),
     form(/^without\s+(?:touching|changing)\s+(.+)$/u),
     form(/^(.+?)\s+should\s+(?:stay\s+the\s+same|not\s+change)$/u),
     form(new RegExp(String.raw`^(.+?)\s+(?:(?:stays|stay|remains|remain)\s+)?${CLOSING_PHRASE}$`, 'u')),
     form(new RegExp(String.raw`^(.+?)\s+(?:stays|stay|remains|remain)\s+${HELD_STATE_PHRASE}$`, 'u')),
+    form(new RegExp(String.raw`^(.+?)\s+${HELD_STATE_PHRASE}$`, 'u'), { verblessHeld: true }),
     form(/^no\s+changes?\s+to\s+(.+)$/u),
     form(/^(?:keep|keeping)\s+(.+)$/u, { restOnly: true }),
     form(/^(.+?)\s+(?:stays|stay|remains|remain)$/u, { restOnly: true }),
@@ -88,13 +98,24 @@ function readStatedForm(words: string): StatedForm | null {
     return closed === words ? null : readWholeForm(closed);
 }
 
+function isBlockedVerblessHeld(candidate: FormPattern, stated: string): boolean {
+    if (!candidate.verblessHeld) {
+        return false;
+    }
+    return (
+        VERBLESS_COPULA_OR_LINKING_END.test(stated) ||
+        VERBLESS_PARTICLE_END.test(stated) ||
+        VERBLESS_ACTION_HEAD.test(stated)
+    );
+}
+
 function readWholeForm(words: string): StatedForm | null {
     if (REST_CLAUSE.test(words)) {
         return { kind: 'rest' };
     }
     for (const candidate of PROTECTION_FORMS) {
         const stated = candidate.pattern.exec(words)?.[1];
-        if (stated === undefined) {
+        if (stated === undefined || isBlockedVerblessHeld(candidate, stated)) {
             continue;
         }
         if (REST_OF_MIX.test(stated)) {

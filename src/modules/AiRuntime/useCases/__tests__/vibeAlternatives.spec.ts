@@ -513,18 +513,18 @@ describe('a single selection whose characters oppose', () => {
         );
 
         const names = result.mixAlternatives?.map(({ name }) => name);
-        expect(names).toEqual(['warm and intimate', 'bright and controlled']);
+        expect(names).toEqual(['warm', 'bright']);
         expect(names?.every((name) => name.length <= BRIEF_ALTERNATIVE_NAME_MAX_LENGTH)).toBe(true);
     });
 
     it('offers a reading whose name is exactly as long as a card holds', () => {
         cheapRecipes.enabled = true;
-        const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'intimate'];
-        const prompt = 'make the vocals warm, dark, vintage, controlled, tight, bright, airy and intimate';
+        const characters = ['warm', 'dark', 'vintage', 'controlled', 'tight', 'bright', 'airy', 'thin'];
+        const prompt = 'make the vocals warm, dark, vintage, controlled, tight, bright, airy and thin';
         const result = compileOpposing(characters, prompt, createLiveRun());
 
         const names = result.mixAlternatives?.map(({ name }) => name);
-        expect(names).toEqual(['warm and dark and vintage and intimate', 'controlled and tight and bright and airy']);
+        expect(names).toEqual(['warm and dark and vintage and thin', 'controlled and tight and bright and airy']);
         expect(names?.[1]).toHaveLength(BRIEF_ALTERNATIVE_NAME_MAX_LENGTH);
         expect(result.mixIntent?.requestedDescriptors).toEqual([]);
     });

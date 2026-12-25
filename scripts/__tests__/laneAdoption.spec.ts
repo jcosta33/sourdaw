@@ -5,6 +5,7 @@ import {
     mkdtempSync,
     readFileSync,
     readdirSync,
+    realpathSync,
     rmSync,
     symlinkSync,
     unlinkSync,
@@ -39,7 +40,7 @@ import {
     type AdoptedPullRequest,
     type LaneAdoption,
 } from '../prContract.ts';
-import { parsePublishLaneArgs } from '../publishLane.ts';
+import { localAdoptionPort, parsePublishLaneArgs } from '../publishLane.ts';
 import { resolveTrustedExecutable, trustedDependencyGraphs } from '../trustedGithubWriteBootstrap.ts';
 
 import { writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
@@ -848,4 +849,75 @@ describe('real pinned publisher package with a stale physical primary', () => {
         },
         30_000
     );
+});
+
+describe('real localAdoptionPort checkout and node_modules containment guards', () => {
+    function checkoutFixture() {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'lane-adoption-checkout-')));
+        roots.push(root);
+        const primary = join(root, 'primary');
+        const foreign = join(root, 'foreign');
+        const ownedLane = join(root, 'owned-lane');
+        const foreignLane = join(root, 'foreign-lane');
+        const gitPath = resolveTrustedExecutable('git');
+        const env = githubAuthorizationGitEnv();
+        const gitIn = (cwd: string, ...args: string[]) =>
+            execFileSync(gitPath, ['-c', 'core.hooksPath=/dev/null', ...args], {
+                cwd,
+                env,
+                encoding: 'utf8',
+                stdio: ['ignore', 'pipe', 'pipe'],
+            }).trim();
+        mkdirSync(primary);
+        gitIn(primary, 'init', '-b', 'main');
+        gitIn(primary, 'config', 'user.name', AUTHOR_BOT_COMMIT_NAME);
+        gitIn(primary, 'config', 'user.email', AUTHOR_BOT_COMMIT_EMAIL);
+        writeFileSync(join(primary, '.gitignore'), 'node_modules\n');
+        gitIn(primary, 'add', '.gitignore');
+        gitIn(primary, 'commit', '-m', 'feat: initial');
+        const head = gitIn(primary, 'rev-parse', 'HEAD');
+        gitIn(primary, 'branch', PR.branch, head);
+        execFileSync(gitPath, ['clone', primary, foreign], { env, stdio: 'pipe' });
+        gitIn(foreign, 'branch', PR.branch, head);
+        gitIn(primary, 'worktree', 'add', ownedLane, PR.branch);
+        gitIn(foreign, 'worktree', 'add', foreignLane, PR.branch);
+        const port = localAdoptionPort(
+            {
+                primaryRoot: primary,
+                commonDir: join(primary, '.git'),
+                gitPath,
+                ghPath: join(root, 'unused-gh'),
+                originCommit: head,
+            },
+            env
+        );
+        const recordFor = (lanePath: string): LaneAdoption => ({
+            version: 1,
+            kind: 'present-pr-custody',
+            pullRequest: { ...PR, head },
+            lanePath,
+            model: MODEL,
+            sourceCommit: head,
+            nonce: NONCE,
+            createdAt: '2026-10-30T15:00:00.000Z',
+        });
+        return { ownedLane, foreignLane, port, recordFor };
+    }
+    it('accepts a real owned worktree and rejects a foreign worktree matching path, branch and HEAD', () => {
+        const { ownedLane, foreignLane, port, recordFor } = checkoutFixture();
+        expect(() => port.assertCheckout(recordFor(ownedLane))).not.toThrow();
+        expect(() => port.assertCheckout(recordFor(foreignLane))).toThrow(
+            'adoption checkout identity or common repository changed'
+        );
+    });
+    it('accepts a real gitignored node_modules directory and rejects a symlink escaping to a prefix-sharing sibling', () => {
+        const { ownedLane, port } = checkoutFixture();
+        mkdirSync(join(ownedLane, 'node_modules'));
+        expect(port.clean(ownedLane)).toBe(true);
+        rmSync(join(ownedLane, 'node_modules'), { recursive: true, force: true });
+        const sibling = `${ownedLane}-other`;
+        mkdirSync(sibling);
+        symlinkSync(sibling, join(ownedLane, 'node_modules'));
+        expect(() => port.clean(ownedLane)).toThrow('adoption node_modules redirects to another checkout');
+    });
 });

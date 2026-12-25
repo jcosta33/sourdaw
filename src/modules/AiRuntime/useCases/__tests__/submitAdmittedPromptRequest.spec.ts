@@ -578,6 +578,29 @@ describe('submitAdmittedPromptRequest', () => {
         );
     });
 
+    it('hides provider-planning internals from the Prompt Bar rejection notification', async () => {
+        mocks.planPromptActions.mockResolvedValue({
+            context: { tracks: [] },
+            result: {
+                actions: [],
+                rawText: 'Make the bass warmer',
+                requiresConfirmation: false,
+                rejectionReason:
+                    'Provider planning rejected: Provider mixed the creative interpretation with other tool calls in one turn.',
+            },
+            projectRevision: 'revision-1',
+        });
+
+        await expect(
+            submitAdmittedPromptRequest({ prompt: 'Make the bass warmer', source: 'prompt-bar' })
+        ).resolves.toEqual({ status: 'rejected', runId: RUN_ID });
+
+        expect(mocks.notifyAiChange).toHaveBeenCalledExactlyOnceWith(
+            'Command not executed: The assistant could not complete this request. Try rephrasing or submitting it again.',
+            []
+        );
+    });
+
     it('asks the provider questions back to the user instead of the generic no-match advice', async () => {
         mocks.planPromptActions.mockResolvedValue({
             context: { tracks: [] },
