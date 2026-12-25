@@ -653,6 +653,17 @@ describe('EffectsSection', () => {
             expect(top('High')).toBeLessThanOrEqual(90 - 4 - 14);
         });
 
+        it('stands a flat band’s name under its point where a neighbour lifts the curve over it', () => {
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(180);
+            // A broad 6 dB low bell is still about 5 dB up at the mid band's 2 kHz, where its name would stand.
+            renderSection({ eqLowFreq: 500, eqLowGain: 6, eqLowQ: 0.1, eqMidFreq: 2000 });
+            fireEvent.click(chainKey('EQ'));
+            const display = document.querySelector<HTMLElement>('[data-effect-display]')!;
+
+            expect(Number.parseFloat(within(display).getByText('Mid').style.top)).toBeGreaterThanOrEqual(94);
+        });
+
         it('moves the handles’ names when the picture changes size', () => {
             const callbacks: ResizeObserverCallback[] = [];
             // As in a browser, an observer hears of a resize only once it observes something.
