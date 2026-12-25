@@ -430,6 +430,85 @@ impl StoredPedals {
         }
     }
 
+    /// Clear queued, owed, and edge bookkeeping for pedal/CC121 events that a
+    /// direct `SendMidiControl` write stripped from `pending_midi`.
+    ///
+    /// For a single-pedal write, flags are left untouched if a non-superseded
+    /// `CC_RESET_ALL_CONTROLLERS` on the matching channel still remains in
+    /// `remaining_pending`. For `CC_RESET_ALL_CONTROLLERS`, bend queue flags
+    /// on that channel are cleared only when no bend event remains queued.
+    pub fn clear_superseded_queued_state(
+        &mut self,
+        event: &MidiNoteEvent,
+        remaining_pending: &[MidiNoteEvent],
+    ) {
+        match event.message {
+            MidiChannelMessage::ControlChange {
+                controller: CC_RESET_ALL_CONTROLLERS,
+                ..
+            } => {
+                let Some((channel, bit)) = channel_slot(self.normalize_channel(event.channel))
+                else {
+                    return;
+                };
+                for pedal in 0..PEDALS.len() {
+                    self.clear_pedal_queued_state(pedal, channel, bit);
+                }
+                if let Some(raw_bit) = channel_bit(event.channel) {
+                    let has_queued_bend = remaining_pending.iter().any(|queued| {
+                        matches!(queued.message, MidiChannelMessage::PitchBend { .. })
+                            && queued.channel == event.channel
+                    });
+                    if !has_queued_bend {
+                        self.queued_bends &= !raw_bit;
+                        self.reset_is_latest_bend &= !raw_bit;
+                        self.paying_bends &= !raw_bit;
+                    }
+                }
+            }
+            _ => {
+                let Some(PedalReading {
+                    pedal,
+                    channel,
+                    bit,
+                    ..
+                }) = self.pedal_reading_for(event)
+                else {
+                    return;
+                };
+                let has_queued_reset = remaining_pending.iter().any(|queued| {
+                    matches!(
+                        queued.message,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_RESET_ALL_CONTROLLERS,
+                            ..
+                        }
+                    ) && self.channel_bit_for(queued.channel) == Some(bit)
+                });
+                if has_queued_reset {
+                    return;
+                }
+                self.clear_pedal_queued_state(pedal, channel, bit);
+            }
+        }
+    }
+
+    fn clear_pedal_queued_state(&mut self, pedal: usize, channel: usize, bit: u16) {
+        self.queued_live[pedal] &= !bit;
+        self.queued_live_down[pedal] &= !bit;
+        self.queued_live_lift[pedal] &= !bit;
+        self.queued_live_pressed[pedal] &= !bit;
+        self.queued_live_held_press[pedal] &= !bit;
+        self.spared_live_press[pedal] &= !bit;
+        self.queued_claim_ended[pedal] &= !bit;
+        self.stored_presses_behind_live[pedal][channel] = 0;
+        self.owed_live[pedal] &= !bit;
+        self.paying_live[pedal] &= !bit;
+        self.edge_answered[pedal] &= !bit;
+        self.edge_spared[pedal] &= !bit;
+        self.pressed_after_edge[pedal] &= !bit;
+    }
+
     /// Note one live channel message queued for the device, with the same
     /// engaged reading a stored event gets. It moves the pedals the player
     /// holds only once [`Self::confirm_queued_live`] finds it delivered; a
@@ -597,7 +676,7 @@ impl StoredPedals {
     /// player's own, and the caller sends it as such
     /// ([`Self::queue_live`], [`Self::refuse_live`]).
     pub fn release_pedal(&mut self, channel: i16, pedal: usize) -> Option<MidiNoteEvent> {
-        let (_, bit) = channel_slot(channel)?;
+        let bit = self.channel_bit_for(channel)?;
         if !self.player_holds_pedal(pedal, bit) {
             return None;
         }
@@ -3549,5 +3628,76 @@ mod tests {
 
             assert!(!pedals.owes_lifts(), "{label}: the payment arrived");
         });
+    }
+
+    #[test]
+    fn clearing_superseded_queued_lift_keeps_live_claim_on_empty_confirm() {
+        let mut pedals = StoredPedals::default().with_channel_agnostic_pedals(true);
+        let queued_lift = control(9, CC_SUSTAIN, 0);
+        pedals.queue_live(&queued_lift);
+        let live_press = control(0, CC_SUSTAIN, 127);
+
+        assert!(pedals.apply_live_control(&live_press));
+        pedals.clear_superseded_queued_state(&live_press, &[]);
+        pedals.confirm_queued_live(&[]);
+
+        assert_ne!(
+            pedals.live[0] & 1,
+            0,
+            "stripped queued lift must not clear live[0] on confirm_queued_live(&[])"
+        );
+    }
+
+    #[test]
+    fn clearing_superseded_queued_held_press_does_not_resurrect_phantom_live_claim() {
+        let mut pedals = StoredPedals::default().with_channel_agnostic_pedals(true);
+        let queued_held_press = control(9, CC_SUSTAIN, 32);
+        pedals.queue_live(&queued_held_press);
+        let live_lift = control(0, CC_SUSTAIN, 0);
+
+        assert!(pedals.apply_live_control(&live_lift));
+        pedals.clear_superseded_queued_state(&live_lift, &[]);
+        pedals.confirm_queued_live(&[]);
+
+        assert_eq!(
+            pedals.live[0] & 1,
+            0,
+            "stripped queued held press must not resurrect a phantom live[0] on confirm_queued_live(&[])"
+        );
+    }
+
+    #[test]
+    fn clearing_superseded_single_pedal_preserves_queued_cc121_flags() {
+        let mut pedals = StoredPedals::default().with_channel_agnostic_pedals(true);
+        let queued_reset = control(9, CC_RESET_ALL_CONTROLLERS, 0);
+        pedals.queue_live(&queued_reset);
+        let live_press = control(0, CC_SUSTAIN, 127);
+
+        assert!(pedals.apply_live_control(&live_press));
+        pedals.clear_superseded_queued_state(&live_press, &[queued_reset]);
+
+        assert_ne!(
+            pedals.queued_live_lift[0] & 1,
+            0,
+            "a remaining CC121 in pending_midi must keep its queued lift flags"
+        );
+    }
+
+    #[test]
+    fn channel_agnostic_release_pedal_releases_live_pedal_from_another_channel() {
+        let mut pedals = StoredPedals::default().with_channel_agnostic_pedals(true);
+        assert!(pedals.apply_live_control(&control(0, CC_SUSTAIN, 127)));
+
+        let released = pedals
+            .release_pedal(9, 0)
+            .expect("release_pedal(9, 0) must release live pedal folded onto bit 0");
+        assert_eq!(released.channel, 9);
+        assert_eq!(
+            released.message,
+            MidiChannelMessage::ControlChange {
+                controller: CC_SUSTAIN,
+                value: 0,
+            }
+        );
     }
 }

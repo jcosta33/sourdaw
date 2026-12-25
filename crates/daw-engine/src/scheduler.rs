@@ -7921,29 +7921,40 @@ impl AudioScheduler {
                     // let go of, with no message left anywhere to lift it.
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
-                            let live_event = MidiNoteEvent::channel_message(
-                                event.channel,
-                                MidiChannelMessage::ControlChange {
-                                    controller: event.controller,
-                                    value: event.value,
-                                },
-                            );
                             effect.instance.control_change(event);
-                            if effect.stored_pedals.apply_live_control(&live_event) {
-                                let pedals = &effect.stored_pedals;
-                                let old_prefix = effect.spared_midi_prefix;
-                                let mut read_index = 0usize;
-                                let mut removed_in_prefix = 0usize;
-                                effect.pending_midi.retain_mut(|queued| {
-                                    let keep = !pedals.live_control_supersedes(&live_event, queued);
-                                    if !keep && read_index < old_prefix {
-                                        removed_in_prefix += 1;
-                                    }
-                                    read_index += 1;
-                                    keep
-                                });
-                                effect.spared_midi_prefix =
-                                    old_prefix.saturating_sub(removed_in_prefix);
+                            if effect
+                                .instance
+                                .builtin_type()
+                                .is_some_and(BuiltinEffectType::takes_stored_controllers)
+                            {
+                                let live_event = MidiNoteEvent::channel_message(
+                                    event.channel,
+                                    MidiChannelMessage::ControlChange {
+                                        controller: event.controller,
+                                        value: event.value,
+                                    },
+                                );
+                                if effect.stored_pedals.apply_live_control(&live_event) {
+                                    let pedals = &effect.stored_pedals;
+                                    let old_prefix = effect.spared_midi_prefix;
+                                    let mut read_index = 0usize;
+                                    let mut removed_in_prefix = 0usize;
+                                    effect.pending_midi.retain_mut(|queued| {
+                                        let keep =
+                                            !pedals.live_control_supersedes(&live_event, queued);
+                                        if !keep && read_index < old_prefix {
+                                            removed_in_prefix += 1;
+                                        }
+                                        read_index += 1;
+                                        keep
+                                    });
+                                    effect.spared_midi_prefix =
+                                        old_prefix.saturating_sub(removed_in_prefix);
+                                    effect.stored_pedals.clear_superseded_queued_state(
+                                        &live_event,
+                                        effect.pending_midi.as_slice(),
+                                    );
+                                }
                             }
                         }
                     }
