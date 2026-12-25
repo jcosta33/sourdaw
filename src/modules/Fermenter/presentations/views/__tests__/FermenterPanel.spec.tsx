@@ -569,10 +569,9 @@ describe('FermenterPanel', () => {
         });
 
         it('routes the unison section knobs (engine 0 default) to their param keys', () => {
-            // oscEngine 0 → renderEngineControls falls through to UnisonSection.
+            // oscEngine 0 has no controls of its own, so the source row shows its Unison group.
             storeState.value = makeState({ oscEngine: 0, unisonVoices: 2, unisonDetune: 0.1, unisonSpread: 0.5 });
             renderPanel();
-            // Unison section renders in the oscillator section's engine-controls pane.
             for (const paramId of ['unisonVoices', 'unisonDetune', 'unisonSpread']) {
                 clickKnobByParamId(paramId);
             }
