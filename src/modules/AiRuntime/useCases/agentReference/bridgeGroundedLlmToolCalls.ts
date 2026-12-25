@@ -4894,6 +4894,7 @@ function groundToolCall({
         admitsCreativeCall &&
         !refusesCreativeWholePromptScope({
             actionName: call.name,
+            assertedArguments: call.arguments,
             catalog,
             context,
             groundingRules,
