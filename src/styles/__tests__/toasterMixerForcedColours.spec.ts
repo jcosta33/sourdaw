@@ -59,13 +59,22 @@ describe('the Toaster mixer under forced colours', () => {
         expect([width, offset]).toEqual(['2', 1]);
     });
 
-    // The mixer scrolls, so it clips: it needs room for the ring under every name and beside the end ones,
-    // whose fill stands 1px inside the strip.
+    // The mixer scrolls, so it clips: it needs room for the ring under every name and beside the end ones. Room
+    // at the scroller's sides would only be scrolled out of sight, so the end names are narrower instead.
     it("leaves the ring room inside the mixer's scroller, moving nothing above it", () => {
         const mixer = forced('.toaster-mixer');
+        const ring = forced(".toaster-strip-name[aria-pressed='true']:focus-visible");
+        const reach =
+            Number.parseInt(ring.get('outline') ?? '', 10) + Number.parseInt(ring.get('outline-offset') ?? '', 10);
 
-        expect(mixer.get('padding')).toBe('0 2px 3px');
-        expect(mixer.get('height')).toBe('calc(100% + 3px)');
+        expect(reach).toBe(3);
+        expect(mixer.get('padding-bottom')).toBe(`${reach}px`);
+        expect(mixer.get('height')).toBe(`calc(100% + ${reach}px)`);
+        expect(mixer.has('padding')).toBe(false);
+        for (const end of ['first', 'last']) {
+            const name = forced(`.toaster-strip:${end}-child .toaster-strip-name`);
+            expect(name.get('width'), end).toBe(`calc(100% - ${2 * reach}px)`);
+        }
     });
 
     // A key held down takes the thicker foot before it latches, and a click that lands there must still count.
