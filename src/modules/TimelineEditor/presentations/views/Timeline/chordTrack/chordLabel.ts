@@ -1,7 +1,7 @@
 /** How a chord's name reads on screen, and which form of it a chip shows, so a name is never cut. */
 
 import { formatChordName } from '#/modules/MIDI/useCases';
-import { resolveToken } from '#/utils/UI/resolveToken';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type ChordQuality, type ChordTrackEvent } from './chordTrackModel';
 /** A character's rough advance at that size, for where there is no canvas to measure with. */
@@ -69,7 +69,7 @@ export function measureChordLabel(text: string, fontRevision: number): number {
         measuredFontRevision = fontRevision;
     }
     // The chip inherits the app's sans face at 11px and the regular weight.
-    const font = `400 11px ${resolveToken('--font-sans', 'sans-serif')}`;
+    const font = canvasFont({ family: 'sans', sizePx: 11 });
     const key = `${font}|${text}`;
     const known = measuredWidths.get(key);
     if (known !== undefined) {

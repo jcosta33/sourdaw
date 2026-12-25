@@ -8,8 +8,10 @@ import {
     TIMELINE_MINIMAP_COMPACT_HEIGHT,
     TIMELINE_MINIMAP_DEFAULT_HEIGHT,
 } from '#/utils/TimelineMinimap/timelineMinimapHeight';
+import { canvasFont } from '#/utils/UI/canvasFont';
 import { resolveToken } from '#/utils/UI/resolveToken';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
+import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
@@ -97,6 +99,7 @@ export const TimelineMinimap = ({
     const shapeRef = useRef<{ tracks: TrackStoreState['tracks']; steps: BusyTrackStep[] } | null>(null);
     const [canvasMetrics, setCanvasMetrics] = useState<CanvasMetrics>({ width: 0, dpr: 1 });
     const themeRevision = useThemeRevision();
+    const fontRevision = useFontRevision();
     const [isPointerOver, setIsPointerOver] = useState(false);
     const { isDragging, stripHandlers } = useTimelineOverviewControls(containerRef);
     const isFrameBright = isPointerOver || isDragging;
@@ -233,7 +236,7 @@ export const TimelineMinimap = ({
 
         const orderedSections = getOrderedSections(sections);
         const sectionLabelColor = resolveToken('--color-text-primary', UNSTYLED_TOKEN_COLOR);
-        ctx.font = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+        ctx.font = canvasFont({ family: 'sans', sizePx: 11, weight: 450 });
         ctx.textBaseline = 'middle';
         let previousLabelRight = -Infinity;
         for (const [index, section] of orderedSections.entries()) {
@@ -279,6 +282,7 @@ export const TimelineMinimap = ({
         activeHeight,
         isCompact,
         themeRevision,
+        fontRevision,
         isFrameBright,
     ]);
 

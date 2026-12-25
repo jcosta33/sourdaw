@@ -185,6 +185,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
     afterEach(() => {
         cleanup();
         document.documentElement.style.removeProperty('--color-text-primary');
+        document.documentElement.style.removeProperty('--font-sans');
         resetResolvedTokenCache();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
@@ -453,6 +454,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
 
     it('resolves label color from the theme and sets the font before every measurement', () => {
         document.documentElement.style.setProperty('--color-text-primary', '#123456');
+        document.documentElement.style.setProperty('--font-sans', '"Token Sans", sans-serif');
         stores.markers.sections = [
             { id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' },
             { id: 'verse', name: 'Verse', startBeat: 16, endBeat: 32, color: '#00aa33' },
@@ -462,8 +464,28 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         render(<TimelineMinimap height={29} />);
 
         expect(labelFillStyles).toEqual(['#123456', '#123456']);
-        const labelFont = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+        const labelFont = '450 11px "Token Sans", sans-serif';
         expect(measuredLabelFonts).toEqual([labelFont, labelFont]);
+    });
+
+    it('draws the section labels again when a font finishes loading', () => {
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
+        cssWidth = 800;
+
+        try {
+            render(<TimelineMinimap height={29} />);
+            expect(context.fillText).toHaveBeenCalledTimes(1);
+
+            act(() => {
+                fonts.dispatchEvent(new Event('loadingdone'));
+            });
+
+            expect(context.fillText).toHaveBeenCalledTimes(2);
+        } finally {
+            Reflect.deleteProperty(document, 'fonts');
+        }
     });
 
     it('repaints section labels on a document theme change without resizing', async () => {

@@ -1,4 +1,4 @@
-import { resolveToken } from '#/utils/UI/resolveToken';
+import { canvasFont } from '#/utils/UI/canvasFont';
 
 import { type RulerTextKind } from './rulerFlagLayout';
 
@@ -8,9 +8,9 @@ const ESTIMATED_CHARACTER_WIDTH = 6.5;
 /** The font the ruler draws each kind of text in. */
 export function getRulerFont(kind: RulerTextKind): string {
     if (kind === 'number') {
-        return `400 11px ${resolveToken('--font-mono', 'monospace')}`;
+        return canvasFont({ family: 'mono', sizePx: 11 });
     }
-    return `400 11px ${resolveToken('--font-sans', 'sans-serif')}`;
+    return canvasFont({ family: 'sans', sizePx: 11 });
 }
 
 /** Measures ruler text; `fontRevision` makes a late web font measure again. */
