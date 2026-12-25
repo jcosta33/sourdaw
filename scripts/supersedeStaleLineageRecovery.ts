@@ -152,7 +152,8 @@ export function parseSupersedeInvocationArgs(args: string[], usage: string): Sup
         baseArgs[2] === undefined ||
         !COMMIT_SHA_PATTERN.test(baseArgs[2]) ||
         lineagePath === undefined ||
-        lineagePath.trim() === ''
+        lineagePath.trim() === '' ||
+        lineagePath === '--recover-stale-lineage'
     ) {
         fail(usage);
     }
@@ -197,7 +198,12 @@ function assertRecoveryReceiptBinding(
     if (record.version !== 1 || record.number !== number || record.ownerOid !== normalizedOwnerOid) {
         fail(`PR #${number} stale finding lineage recovery receipt does not match owner ${normalizedOwnerOid}`);
     }
-    if (typeof record.adoptedOwnerOid !== 'string' || !OID_PATTERN.test(record.adoptedOwnerOid)) {
+    if (
+        typeof record.adoptedOwnerOid !== 'string' ||
+        !OID_PATTERN.test(record.adoptedOwnerOid) ||
+        record.adoptedOwnerOid.length !== normalizedOwnerOid.length ||
+        record.adoptedOwnerOid === normalizedOwnerOid
+    ) {
         fail(`PR #${number} stale finding lineage recovery receipt adopted owner is malformed`);
     }
     if (record.ownerPhase !== 'remote-mutation-attempted') {
@@ -211,8 +217,8 @@ function assertRecoveryReceiptBinding(
     }
     if (
         typeof record.head !== 'string' ||
-        !COMMIT_SHA_PATTERN.test(record.head) ||
-        record.head.toLowerCase() !== expectedHead.toLowerCase()
+        !LOWER_SHA_PATTERN.test(record.head) ||
+        record.head !== expectedHead.toLowerCase()
     ) {
         fail(`PR #${number} stale finding lineage recovery receipt head does not match ${expectedHead}`);
     }
@@ -383,9 +389,13 @@ export function cleanupStaleLineage<PR extends { comments: IssueComment[] }>(
     }
     hooks.validateRemaining(remaining);
     stale.beforeStaleDelete(afterMarkers);
-    hooks.markAttempted();
+    let marked = false;
     for (const comment of stale.expectedStale) {
         hooks.assertLocalProof?.();
+        if (!marked) {
+            hooks.markAttempted();
+            marked = true;
+        }
         hooks.deleteComment(comment.id);
     }
     const afterCleanup = hooks.reinspect();

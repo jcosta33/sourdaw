@@ -57,9 +57,10 @@ author-Bot comment must be a canonical `sourdaw-lineage-v1` marker for the same
 finding set. Recovery posts the complete replacement lineage (and any missing
 expected markers) before deleting the stale lineage markers, revalidates the
 live findings, any stacked parent proof, authority witnesses, and recovery
-receipt before deletion, and then converges and closes normally. If a refusal
-occurs before stale deletion is attempted, verified rollback deletes only the
-comments created by that invocation and preserves the stale marker. Once stale
+receipt before deletion, and then converges and closes normally. If a deterministic refusal occurs before stale deletion is attempted (with no
+ambiguous comment write), verified rollback deletes only the comments created by
+that invocation and preserves the stale marker; ambiguous comment writes
+preserve markers and retain the lock. Once stale
 deletion is attempted, any failure preserves all markers as durable evidence and
 retains the lock owner for another `deliver --recover-lock`. Ordinary
 `pr:supersede` and `CLOSED` replay remain unchanged.
