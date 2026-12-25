@@ -19,7 +19,6 @@ import { SectionBarMenu } from './SectionBarMenu';
 import { getSectionBox } from './sectionBox';
 import { renameSection } from './sectionActions';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
-import { type NameEditEnding } from './useItemFocusRecovery';
 import { useSectionDrag } from './useSectionDrag';
 import { useSectionKeyboard } from './useSectionKeyboard';
 import { useSectionMenuAndNaming } from './useSectionMenuAndNaming';
@@ -154,13 +153,13 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         drag.start(event, section);
     };
 
-    const finishRename = (section: ArrangementSection, name: string | null, ending: NameEditEnding): void => {
+    const finishRename = (section: ArrangementSection, name: string | null, focusStayed: boolean): void => {
         if (name !== null) {
             renameSection(section.id, name);
         }
         setEditing(null);
-        // Where only the window lost the focus, the section takes over from its field and stays the owner.
-        if (ending === 'window-blur' || (ending === 'key' && editing?.fromKeyboard)) {
+        // A field a key opened hands the focus back to its section; the pointer moves it to none.
+        if (focusStayed && editing?.fromKeyboard) {
             keyboard.focusSection(section);
         } else {
             keyboard.releaseFocus();
@@ -242,7 +241,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                                     onKeyDown: (event) => keyboard.handleKeyDown(event, section),
                                 }}
                                 onNameFocus={() => keyboard.holdFocus(section.id)}
-                                onNameDone={(name, ending) => finishRename(section, name, ending)}
+                                onNameDone={(name, focusStayed) => finishRename(section, name, focusStayed)}
                             />
                         );
                     })}

@@ -9,7 +9,6 @@ import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { type ArrangementSection } from '../../models/Marker';
 
 import { type NameFieldPlace, SectionNameField } from './SectionNameField';
-import { type NameEditEnding } from './useItemFocusRecovery';
 
 const NAME_FIELD_MIN_WIDTH = 144;
 
@@ -59,7 +58,7 @@ type SectionBarItemProps = {
     >;
     buttonProps: Pick<ComponentProps<'button'>, 'ref' | 'tabIndex' | 'aria-label' | 'onFocus' | 'onBlur' | 'onKeyDown'>;
     onNameFocus: () => void;
-    onNameDone: (name: string | null, ending: NameEditEnding) => void;
+    onNameDone: (name: string | null, focusStayed: boolean) => void;
 };
 
 export const SectionBarItem = ({

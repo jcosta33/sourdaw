@@ -6,9 +6,6 @@ import { useLayoutEffect, useRef } from 'react';
  */
 export const isFocusStillOn = (blurred: EventTarget): boolean => document.activeElement === blurred;
 
-/** What ended a name edit: a key, the focus going elsewhere, or the window losing the focus. */
-export type NameEditEnding = 'key' | 'blur' | 'window-blur';
-
 type ItemFocusRecoveryInput = {
     /** The ids of a header row's items, in the order they stand. */
     orderedIds: readonly string[];
@@ -48,6 +45,8 @@ export const useItemFocusRecovery = ({ orderedIds, focusItem, focusAfterLast }: 
             focusAfterLast();
             return;
         }
+        // Named here: a window without the focus sends no focus event to name it by.
+        focusOwnerRef.current = neighbour;
         focusItem(neighbour);
     });
 

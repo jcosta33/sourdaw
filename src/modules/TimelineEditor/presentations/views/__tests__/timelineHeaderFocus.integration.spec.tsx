@@ -632,6 +632,58 @@ describe('the timeline header items against the real shortcut listener and actio
         }
     );
 
+    const thirdItems = [
+        { ...rows[0]!, second: named(/^Break, bar/), secondId: 'mk-2', third: named(/^Fill, bar/) },
+        { ...rows[1]!, second: verse, secondId: 'sec-2', third: named(/^Outro, bar/) },
+    ];
+
+    it.each(thirdItems)(
+        'makes the neighbour of $rowName the owner though the window has not told of its focus',
+        async ({ item, itemId, second, secondId, third }) => {
+            renderHeader();
+            addHeaderItems();
+            await act(async () => {});
+            act(() => item().focus());
+            await blurWindow();
+
+            const neighbour = second();
+            const hearFocusAgain = withholdFocusEvents(neighbour);
+            await removeFromOutside(itemId);
+            await expect.poll(() => document.activeElement).toBe(neighbour);
+            hearFocusAgain();
+            await removeFromOutside(secondId);
+
+            await expect.poll(() => document.activeElement).toBe(third());
+            await expectDeleteToTakeNoClip();
+        }
+    );
+
+    it.each(rows)(
+        'saves the name and leaves the focus on no item when the window blurs a field a double-click opened on $rowName',
+        async ({ item, itemId }) => {
+            const toggled = renderHeader();
+            await act(async () => {
+                fireEvent.doubleClick(item());
+            });
+            fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Bridge' } });
+
+            await blurWindow();
+
+            const { markers, sections } = markerStore.value!;
+            await expect
+                .poll(() => [...markerStore.value!.markers, ...markerStore.value!.sections])
+                .toContainEqual(expect.objectContaining({ id: itemId, name: 'Bridge' }));
+            expect(screen.queryByRole('textbox')).toBeNull();
+            expect(document.body).toHaveFocus();
+            await pressKey(' ');
+            await expect.poll(() => toggled.mock.calls.length).toBe(1);
+            await pressKey('Delete');
+            await expect.poll(clipIds).toEqual([]);
+            expect(markerStore.value!.markers).toHaveLength(markers.length);
+            expect(markerStore.value!.sections).toHaveLength(sections.length);
+        }
+    );
+
     const heldRows = [
         {
             rowName: 'a marker flag',

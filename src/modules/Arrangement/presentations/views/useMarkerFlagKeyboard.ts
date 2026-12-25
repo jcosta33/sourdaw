@@ -15,7 +15,6 @@ import {
 } from './markerFlagActions';
 import { type RulerFlag, sortMarkersByBeat } from './rulerFlagLayout';
 import { useBeatMoves } from './useBeatMoves';
-import { type NameEditEnding } from './useItemFocusRecovery';
 import { FLAG_REACH_PX, useMarkerFlagFocus } from './useMarkerFlagFocus';
 import { type RulerMarkerFlagsModel } from './useRulerMarkerFlags';
 
@@ -94,17 +93,17 @@ export const useMarkerFlagKeyboard = ({
         }
     };
 
-    const finishRename = (marker: Marker, name: string | null, ending: NameEditEnding): void => {
+    const finishRename = (marker: Marker, name: string | null, focusStayed: boolean): void => {
         if (name !== null) {
             renameMarkerFlag(marker.id, name);
         }
         model.endRename();
-        // Where only the window lost the focus, the flag takes over from its field and stays the owner.
-        if (ending !== 'window-blur') {
-            releaseFocus();
-        }
-        if (ending === 'window-blur' || (ending === 'key' && model.isNamedFromKeyboard)) {
+        // A field a key opened hands the focus back to its flag, which stays the owner; the pointer moves
+        // the focus to none.
+        if (focusStayed && model.isNamedFromKeyboard) {
             focusFlag(marker);
+        } else {
+            releaseFocus();
         }
     };
 

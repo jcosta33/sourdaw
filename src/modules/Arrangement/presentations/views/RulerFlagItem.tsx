@@ -106,7 +106,7 @@ export const RulerFlagItem = ({
                     name={marker.name}
                     left={Math.max(0, Math.min(flag.poleX + FLAG_REACH_PX, viewWidth - NAME_FIELD_WIDTH))}
                     onFocus={() => keyboard.holdFocus(marker.id)}
-                    onDone={(name, ending) => keyboard.finishRename(marker, name, ending)}
+                    onDone={(name, focusStayed) => keyboard.finishRename(marker, name, focusStayed)}
                 />
             ) : null}
         </>

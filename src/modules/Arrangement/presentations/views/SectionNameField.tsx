@@ -3,7 +3,7 @@ import { type ReactElement, type SyntheticEvent, useEffect, useRef, useState } f
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { cn } from '#/utils/Styles/cn';
 
-import { isFocusStillOn, type NameEditEnding } from './useItemFocusRecovery';
+import { isFocusStillOn } from './useItemFocusRecovery';
 
 export type NameFieldPlace = { left: number; width: number };
 
@@ -12,8 +12,11 @@ type SectionNameFieldProps = {
     /** Set when the section's box is too narrow for the field, which then stands over its neighbours. */
     widened: NameFieldPlace | null;
     onFocus: () => void;
-    /** `name` is null when the edit is cancelled. */
-    onDone: (name: string | null, ending: NameEditEnding) => void;
+    /**
+     * `name` is null when the edit is cancelled. `focusStayed` when the focus had gone nowhere else: a
+     * key ended the edit, or only the window lost the focus.
+     */
+    onDone: (name: string | null, focusStayed: boolean) => void;
 };
 
 /** A press in the field is never a drag or a long press, and a double-click selects a word there. */
@@ -33,12 +36,12 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
         inputRef.current?.select();
     }, []);
 
-    const finish = (value: string | null, ending: NameEditEnding): void => {
+    const finish = (value: string | null, focusStayed: boolean): void => {
         if (doneRef.current) {
             return;
         }
         doneRef.current = true;
-        onDone(value, ending);
+        onDone(value, focusStayed);
     };
 
     return (
@@ -55,7 +58,7 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
             value={draft ?? name}
             onChange={(event) => setDraft(event.target.value)}
             onFocus={onFocus}
-            onBlur={(event) => finish(draft, isFocusStillOn(event.target) ? 'window-blur' : 'blur')}
+            onBlur={(event) => finish(draft, isFocusStillOn(event.target))}
             onPointerDown={keepFromSection}
             onMouseDown={keepFromSection}
             onDoubleClick={keepFromSection}
@@ -65,7 +68,7 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
                     return;
                 }
                 event.preventDefault();
-                finish(event.key === 'Enter' ? draft : null, 'key');
+                finish(event.key === 'Enter' ? draft : null, true);
             }}
         />
     );
