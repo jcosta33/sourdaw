@@ -6431,3 +6431,81 @@ describe('kept moves with manner and trailing adverbs', () => {
         expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
     });
 });
+
+describe('non-comparative "-er" words trailing a kept move', () => {
+    it.each([
+        [
+            'keep the drums and vocal from getting louder together',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the drums and vocal from getting louder together',
+                    onTracks('drums', 'vocal')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the drums from getting louder together',
+            [measured('loudness-not-raised-v1', 'keep the drums from getting louder together', onTracks('drums'))],
+            [],
+        ],
+        [
+            'keep the drums and vocal from getting louder altogether',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the drums and vocal from getting louder altogether',
+                    onTracks('drums', 'vocal')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the drums and vocal from getting louder forever',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the drums and vocal from getting louder forever',
+                    onTracks('drums', 'vocal')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the drums from getting louder and the vocal from getting brighter together',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the drums from getting louder and the vocal from getting brighter together',
+                    onTracks('drums')
+                ),
+                measured(
+                    'brightness-not-raised-v1',
+                    'keep the drums from getting louder and the vocal from getting brighter together',
+                    onTracks('vocal')
+                ),
+            ],
+            [],
+        ],
+        [
+            'keep the drums from getting louder, from getting brighter together',
+            [
+                measured(
+                    'loudness-not-raised-v1',
+                    'keep the drums from getting louder, from getting brighter together',
+                    onTracks('drums')
+                ),
+                measured(
+                    'brightness-not-raised-v1',
+                    'keep the drums from getting louder, from getting brighter together',
+                    onTracks('drums')
+                ),
+            ],
+            [],
+        ],
+        ['keep the drums from getting harsher together', [], []],
+    ])('reads "%s"', (prompt, constraints, unsupported) => {
+        expect(readOnFixture(prompt)).toEqual({ constraints, unsupported });
+    });
+});
