@@ -23,7 +23,11 @@ vi.mock('../../../repositories/automergeRepository', () => ({
     automergeRepository: { removeDoc: mocks.removeDoc },
 }));
 vi.mock('../../../repositories/branchStateAuthority', () => ({
-    branchStateAuthority: { captureRevision: mocks.captureRevision, commit: mocks.commit },
+    branchStateAuthority: {
+        captureRevision: mocks.captureRevision,
+        readDurableState: () => mocks.storeValue,
+        commit: mocks.commit,
+    },
 }));
 vi.mock('../../../stores/branchStore', () => ({
     get branchStore() {

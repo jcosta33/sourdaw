@@ -116,6 +116,8 @@ export type TrackCollectionFieldsSnapshot = {
      *  restore refuses when a device was added, removed, reordered, bypassed or
      *  reparameterised since capture, and it can only see that through these fields. */
     readonly devices: readonly DeviceSnapshot[];
+    readonly gain?: number;
+    readonly pan?: number;
     readonly frozen: boolean;
     readonly frozenBufferId?: string;
     readonly freezeState: FreezeStateSnapshot['freezeState'];
@@ -149,6 +151,8 @@ export type TrackClipStateSnapshot = {
     readonly clipSatellites: readonly ClipSatelliteEntrySnapshot[];
     /** Clip-scoped automation lanes, deleted by the same `removeClipSatelliteData` path. */
     readonly clipAutomationLanes: readonly ClipAutomationLaneSnapshot[];
+    /** Track-level mixer (`gain`/`pan`) automation lanes retired when a consolidation bakes them into audio. */
+    readonly mixerAutomationLanes?: readonly ClipAutomationLaneSnapshot[];
     /**
      * The take lanes this snapshot's forward action retires — `removeClip` takes
      * the retired clip's takes with it, and only a capture made before that write

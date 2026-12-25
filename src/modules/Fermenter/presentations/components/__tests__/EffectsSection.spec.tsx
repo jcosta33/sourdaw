@@ -127,7 +127,7 @@ describe('EffectsSection', () => {
             renderSection({ voiceDrive: 2, reverbMix: 0.2, masterGain: 0.84, eqMidGain: -3 });
 
             const keys = screen.getByRole('group', { name: 'Effect chain' }).querySelectorAll('button');
-            expect([...keys].map((key) => key.getAttribute('aria-label'))).toEqual([
+            expect(Array.from(keys, (key) => key.getAttribute('aria-label'))).toEqual([
                 'Voice, On',
                 'Distortion, Off',
                 'Compressor, Off',
@@ -360,7 +360,8 @@ describe('EffectsSection', () => {
 
         it('writes nothing for a press that never moves', () => {
             const onParam = vi.fn();
-            renderSection({ onParam });
+            // A macro can leave a value between the drag's steps, which a press must not round.
+            renderSection({ onParam, compThreshold: -20.4 });
             fireEvent.click(chainKey('Compressor'));
 
             drag([100, 100], [100, 100]);
@@ -408,6 +409,7 @@ describe('EffectsSection', () => {
             fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 100, clientY: 90 });
             fireEvent.keyDown(window, { key: 'Escape' });
 
+            // 10 of the plot's 180 pixels are 10/180 of the drive's 0 to 10: 0.56 up from 2, to a tenth.
             expect(onParam.mock.calls).toEqual([
                 ['distDrive', 2.6],
                 ['distDrive', 2],

@@ -13,16 +13,27 @@ type KeyColumns = {
 
 type DawKeySlotLayout =
     | {
-          /** `panel` draws a line round the keys, and fills its parent so that they grow from their own widths. */
-          size?: 'panel';
+          size?: never;
           /** Fill the parent and give every key the same width. */
           fullWidth?: boolean;
+          /** Draw the line that makes the keys read as one control. Off for tabs and lists. */
+          outlined?: boolean;
+          columns?: never;
+          keepKeyWidths?: never;
+      }
+    | {
+          /** `panel` draws a line round the keys, and fills its parent so that they grow from their own widths. */
+          size: 'panel';
+          /** Fill the parent and give every key the same width. */
+          fullWidth?: boolean;
+          outlined?: never;
           columns?: never;
           keepKeyWidths?: never;
       }
     | {
           size: 'panel';
           fullWidth?: never;
+          outlined?: never;
           /** Fill the parent with equal columns, lined up from row to row. */
           columns: KeyColumns;
           keepKeyWidths?: never;
@@ -30,6 +41,7 @@ type DawKeySlotLayout =
     | {
           size: 'panel';
           fullWidth?: never;
+          outlined?: never;
           columns?: never;
           /**
            * Pack the keys to the left at their own widths, wrapping when narrow. Each key's text starts where a
@@ -39,6 +51,9 @@ type DawKeySlotLayout =
       };
 
 type DawKeySlotProps = ClosedProps<ComponentProps<'div'>> & DawKeySlotLayout;
+
+// Keys are 24px inside the line, so a lined group stands 28px high. A panel's keys carry their own size.
+const LINED_CLASS_NAME = cn(KEY_GROUP_LINE_CLASS_NAME, '*:h-6 *:data-[size=icon-sm]:w-6');
 
 /** The `gap-0.5` between keys, which the column width has to leave room for. */
 const GAP_PX = 2;
@@ -78,9 +93,29 @@ function layoutClassName({
     return size === 'panel' ? 'flex flex-wrap *:flex-auto' : 'inline-flex w-fit max-w-full flex-wrap';
 }
 
-/** The layout that groups the `segment` buttons of one choice. It draws nothing of its own. */
+function lineClassName({
+    outlined,
+    keepKeyWidths,
+    size,
+}: {
+    outlined: boolean;
+    keepKeyWidths: boolean;
+    size: 'panel' | undefined;
+}): string | undefined {
+    if (keepKeyWidths) {
+        // A packed row of categories has no line and no side padding, so its end keys meet the slot's edges.
+        return 'py-0.5';
+    }
+    if (size === 'panel') {
+        return KEY_GROUP_LINE_CLASS_NAME;
+    }
+    return outlined ? LINED_CLASS_NAME : undefined;
+}
+
+/** The layout that groups the `segment` buttons of one choice. */
 export const DawKeySlot = ({
     fullWidth = false,
+    outlined = true,
     keepKeyWidths = false,
     size,
     columns,
@@ -95,9 +130,7 @@ export const DawKeySlot = ({
             className={cn(
                 'gap-0.5',
                 layoutClassName({ inColumns: template !== undefined, fullWidth, keepKeyWidths, size }),
-                // Keys that are one control get a line round them. A packed row of categories does not, and has no
-                // side padding, so its end keys meet the slot's edges.
-                size === 'panel' && (keepKeyWidths ? 'py-0.5' : KEY_GROUP_LINE_CLASS_NAME)
+                lineClassName({ outlined, keepKeyWidths, size })
             )}
             style={template ? { gridTemplateColumns: template } : undefined}
         />

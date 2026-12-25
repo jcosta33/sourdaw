@@ -36,7 +36,7 @@ export const BandStrip = ({ index, band, isActive, onSelect, onParamChange }: Ba
         tabIndex={isActive ? 0 : -1}
         aria-selected={isActive}
         aria-label={`Band ${index + 1}`}
-        className={`flex flex-col gap-1 p-1.5 rounded-md border transition-colors cursor-pointer min-w-[104px] outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70 ${
+        className={`flex flex-col gap-1 p-1.5 rounded-md border transition-colors cursor-pointer min-w-[104px] outline-none focus-visible:ring-1 focus-visible:ring-border-focus ${
             isActive ? 'border-rose-500/40 bg-rose-500/5' : 'border-border/20 hover:border-border/40'
         }`}
         onClick={onSelect}

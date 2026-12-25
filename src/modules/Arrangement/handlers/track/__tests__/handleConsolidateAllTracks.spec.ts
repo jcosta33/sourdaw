@@ -211,6 +211,59 @@ describe('handleConsolidateAllTracks', () => {
             expect(mocks.bounceInPlace).toHaveBeenCalledTimes(2);
             expect(result).toEqual({ status: 'written' });
         });
+
+        it('forwards retiredAutomationLaneIds from deferred bounce writes into commitValidation', async () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: mixedTracks() });
+            const commitValidation = vi.fn().mockReturnValue({
+                documentId: 'root',
+                beforeCommit: () => null,
+                beforeMutation: () => null,
+                validateDocument: () => null,
+                release: () => undefined,
+            });
+            mocks.captureBounceTrackSource.mockReturnValue({
+                track: TrackDummy.create({ id: 't1', kind: 'audio', clips: [ClipDummy.create()] }),
+                isCurrentProject: () => true,
+                matches: () => true,
+                commitValidation,
+            });
+            mocks.bounceInPlace
+                .mockImplementationOnce(async (_trackId, options) => {
+                    options?.deferTrackWrite?.({
+                        trackId: 't1',
+                        applyWrite: () => ({
+                            trackId: 't1',
+                            addedClipId: 'bounced-t1',
+                            retiredAutomationLaneIds: ['lane-gain-t1', 'lane-pan-t1'],
+                        }),
+                    });
+                    return true;
+                })
+                .mockImplementationOnce(async (_trackId, options) => {
+                    options?.deferTrackWrite?.({
+                        trackId: 't2',
+                        applyWrite: () => ({
+                            trackId: 't2',
+                            addedClipId: 'bounced-t2',
+                            retiredAutomationLaneIds: ['lane-gain-t2'],
+                        }),
+                    });
+                    return true;
+                });
+
+            const result = await handleConsolidateAllTracks.execute({
+                type: 'consolidateAllTracks',
+                payload: undefined,
+            });
+
+            expect(result).toMatchObject({ status: 'written' });
+            expect(commitValidation).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    addedClipIds: ['bounced-t1', 'bounced-t2'],
+                    retiredAutomationLaneIds: ['lane-gain-t1', 'lane-pan-t1', 'lane-gain-t2'],
+                })
+            );
+        });
     });
 
     describe('describe', () => {
@@ -239,7 +292,9 @@ describe('handleConsolidateAllTracks', () => {
 
             const desc = handleConsolidateAllTracks.describe({ type: 'consolidateAllTracks', payload: undefined });
 
-            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array));
+            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array), {
+                includeMixerState: true,
+            });
             if (!desc.inverseAction || desc.inverseAction.type !== 'restoreTrackClipStates') {
                 throw new Error('expected a restoreTrackClipStates inverse action');
             }
@@ -304,7 +359,7 @@ describe('handleConsolidateAllTracks', () => {
 
         expect(result).toEqual({ status: 'written' });
         expect(mocks.bounceInPlace).toHaveBeenCalledTimes(2);
-        expect(mocks.captureTrackClipStates).toHaveBeenLastCalledWith(['t1', 't2']);
+        expect(mocks.captureTrackClipStates).toHaveBeenLastCalledWith(['t1', 't2'], [], { includeMixerState: true });
         expect(desc.inverseAction.payload.expected).toEqual(postConsolidateState);
         expect(desc.inverseAction.payload.replacement).toEqual(preConsolidateState);
         expect(desc.redoAction.payload.expected).toEqual(preConsolidateState);
@@ -396,7 +451,9 @@ describe('handleConsolidateAllTracks', () => {
             handleConsolidateAllTracks.describe({ type: 'consolidateAllTracks', payload: undefined });
 
             const [, capturedRetiringIds] = mocks.captureTrackClipStates.mock.calls[0]!;
-            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array));
+            expect(mocks.captureTrackClipStates).toHaveBeenCalledWith(['t1', 't2'], expect.any(Array), {
+                includeMixerState: true,
+            });
             expect(capturedRetiringIds).toEqual(expect.arrayContaining(['t1-clip', 't2-clip']));
             expect(capturedRetiringIds).not.toContain('t1-hidden');
         });

@@ -391,7 +391,7 @@ describe('Fermenter engine row', () => {
     it('writes every warp mode, target and knob to its own project parameter', async () => {
         seedProjectPatch({ ...DEFAULT_PATCH, ...SEEDED_WARP });
         renderPanel();
-        let expected = { ...SEEDED_WARP };
+        let expected = SEEDED_WARP;
         const writes = async (change: Partial<typeof SEEDED_WARP>, act: () => void): Promise<void> => {
             expected = { ...expected, ...change };
             act();

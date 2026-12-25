@@ -2,7 +2,7 @@
  * How a macro target's numbers are written and read back, from the parameter's one definition. The project
  * keeps raw values; only the text changes unit.
  */
-import { FERMENTER_PARAMS } from '../../models/FermenterPatch';
+import { FERMENTER_PARAMS } from '../../models/FermenterParams';
 
 const MINUS = '−';
 

@@ -423,7 +423,7 @@ export const StatusBar = (): ReactElement => {
                             <Button
                                 ref={moreTriggerRef}
                                 variant="ghost"
-                                size="icon-sm"
+                                size="icon-transport"
                                 className="shrink-0"
                                 aria-label="More application status"
                             >

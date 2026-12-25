@@ -36,13 +36,14 @@ function expectUnfaded(element: Element): void {
     }
 }
 
-/** The element's text colour is `token`, by its own class, and that colour reads at 4.5:1 on each ground. */
-function expectReadable(element: Element, theme: Theme, token: string, grounds: readonly string[]): void {
+/**
+ * Holds the element to `token` as its text colour, by its own class and unfaded, and reads that colour on
+ * whichever of the grounds it reads worst on.
+ */
+function lowestContrast(element: Element, theme: Theme, token: string, grounds: readonly string[]): number {
     expect(element).toHaveClass(`text-${token}`);
     expectUnfaded(element);
-    for (const ground of grounds) {
-        expect(contrastRatio(color(theme, token), ground), `${token} on ${ground}`).toBeGreaterThanOrEqual(4.5);
-    }
+    return Math.min(...grounds.map((ground) => contrastRatio(color(theme, token), ground)));
 }
 
 /** The name and the value printed under a knob. */
@@ -64,7 +65,7 @@ describe.each(THEMES)('Modulation tab contrast in the %s theme', (theme) => {
 
         expect(headings.map((heading) => heading.textContent)).toEqual(['Contour', 'Steps', 'Chaos', 'Glide']);
         for (const heading of headings) {
-            expectReadable(heading, theme, 'text-primary', plates(theme));
+            expect(lowestContrast(heading, theme, 'text-primary', plates(theme))).toBeGreaterThanOrEqual(4.5);
         }
         const values = [
             ['MSEG to filter', 'text-primary'],
@@ -77,23 +78,30 @@ describe.each(THEMES)('Modulation tab contrast in the %s theme', (theme) => {
         ] as const;
         for (const [knob, valueToken] of values) {
             const [name, value] = knobLines(knob);
-            expectReadable(name!, theme, 'text-tertiary', plates(theme));
-            expectReadable(value!, theme, valueToken, plates(theme));
+            expect(lowestContrast(name!, theme, 'text-tertiary', plates(theme)), knob).toBeGreaterThanOrEqual(4.5);
+            expect(lowestContrast(value!, theme, valueToken, plates(theme)), knob).toBeGreaterThanOrEqual(4.5);
         }
     });
 
     it('keeps the glide keys at 4.5:1, chosen and not', () => {
         renderSection(LIVE);
 
-        expectReadable(modeKey('Legato'), theme, 'choice', chosenPlates(theme));
-        expectReadable(modeKey('Always'), theme, 'choice-idle', plates(theme));
+        const chosen = lowestContrast(modeKey('Legato'), theme, 'choice', chosenPlates(theme));
+        const unchosen = lowestContrast(modeKey('Always'), theme, 'choice-idle', plates(theme));
+
+        expect(chosen, 'chosen key').toBeGreaterThanOrEqual(4.5);
+        expect(unchosen, 'unchosen key').toBeGreaterThanOrEqual(4.5);
     });
 
     it('keeps the glide keys at 4.5:1 while Time is off', () => {
         renderSection(DIMMED);
 
-        expectReadable(modeKey('Legato').firstElementChild!, theme, 'text-tertiary', chosenPlates(theme));
-        expectReadable(modeKey('Always'), theme, 'choice-idle', plates(theme));
+        const legatoWord = modeKey('Legato').firstElementChild!;
+        const chosen = lowestContrast(legatoWord, theme, 'text-tertiary', chosenPlates(theme));
+        const unchosen = lowestContrast(modeKey('Always'), theme, 'choice-idle', plates(theme));
+
+        expect(chosen, 'chosen key').toBeGreaterThanOrEqual(4.5);
+        expect(unchosen, 'unchosen key').toBeGreaterThanOrEqual(4.5);
     });
 
     it('keeps the words on the pictures at 4.5:1', () => {
@@ -103,13 +111,14 @@ describe.each(THEMES)('Modulation tab contrast in the %s theme', (theme) => {
         for (const title of ['Contour', 'Steps']) {
             const word = screen.getByText(title, { selector: '[data-modulation-picture] > span' });
             expect(word.parentElement).toHaveClass('daw-screen');
-            expectReadable(word, theme, 'device-fermenter', ground);
+            expect(lowestContrast(word, theme, 'device-fermenter', ground), title).toBeGreaterThanOrEqual(4.5);
         }
         // The four segment times share one row, which carries their colour.
         const times = screen.getByText('10 ms').parentElement!;
         expect(times).toHaveTextContent('10 ms200 msHeld300 ms');
-        expectReadable(times, theme, 'screen-label', ground);
-        expectReadable(screen.getByText('2.0 s'), theme, 'screen-label', ground);
+        const glide = screen.getByText('2.0 s');
+        expect(lowestContrast(times, theme, 'screen-label', ground), 'segment times').toBeGreaterThanOrEqual(4.5);
+        expect(lowestContrast(glide, theme, 'screen-label', ground), 'glide time').toBeGreaterThanOrEqual(4.5);
     });
 
     it.each([

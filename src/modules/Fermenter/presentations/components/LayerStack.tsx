@@ -38,13 +38,7 @@ type ActionButtonProps = {
 };
 
 const ActionButton = ({ action, number, buttonRef, onClick }: ActionButtonProps): ReactElement => (
-    <Button
-        ref={buttonRef}
-        type="button"
-        size="panel-sm"
-        className="self-center"
-        onClick={onClick}
-    >
+    <Button ref={buttonRef} type="button" size="panel-sm" className="self-center" onClick={onClick}>
         {action === 'add' ? 'Add layer' : `Remove layer ${number}`}
     </Button>
 );
@@ -60,16 +54,7 @@ type LayerRowProps = {
     onAction: (action: LayerAction) => void;
 };
 
-const LayerRow = ({
-    index,
-    inUse,
-    chosen,
-    engine,
-    action,
-    focus,
-    onChoose,
-    onAction,
-}: LayerRowProps): ReactElement => {
+const LayerRow = ({ index, inUse, chosen, engine, action, focus, onChoose, onAction }: LayerRowProps): ReactElement => {
     const number = index + 1;
 
     return (
@@ -93,8 +78,11 @@ const LayerRow = ({
                     <span className="sr-only">, not in use</span>
                 </span>
             )}
+            {/* Keyed, so that a row whose button changes gets a new one: a reused element would keep the focus
+                and hand the pressed key to the other action. */}
             {action === null ? null : (
                 <ActionButton
+                    key={action}
                     action={action}
                     number={number}
                     buttonRef={focus.actionRef(action)}

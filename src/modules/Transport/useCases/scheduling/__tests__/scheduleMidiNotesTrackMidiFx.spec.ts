@@ -55,7 +55,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
         getTrackEligibility: actual.getTrackEligibility,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,

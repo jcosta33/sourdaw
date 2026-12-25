@@ -48,10 +48,10 @@ function textColor(element: Element, theme: Theme): string {
     let color: string | undefined;
     for (let node: Element | null = element; node; node = node.parentElement) {
         const classes = Array.from(node.classList);
-        const unknown = [
-            ...classes.filter((name) => name.startsWith('opacity-')),
-            ...(color ? [] : classes.filter((name) => isTextColor(name) && !COLOR_CLASS.test(name))),
-        ];
+        const unknown = classes.filter((name) => name.startsWith('opacity-'));
+        if (!color) {
+            unknown.push(...classes.filter((name) => isTextColor(name) && !COLOR_CLASS.test(name)));
+        }
         if (unknown.length > 0) {
             throw new Error(`Cannot tell how "${unknown.join(' ')}" paints`);
         }
@@ -83,10 +83,9 @@ function renderRig(): void {
     );
 }
 
-function expectReadable(element: Element, theme: Theme, grounds: readonly string[]): void {
-    for (const ground of grounds) {
-        expect(contrastRatio(textColor(element, theme), ground), ground).toBeGreaterThanOrEqual(4.5);
-    }
+/** The element's contrast on the ground it reads worst on. */
+function lowestContrast(element: Element, theme: Theme, grounds: readonly string[]): number {
+    return Math.min(...grounds.map((ground) => contrastRatio(textColor(element, theme), ground)));
 }
 
 describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
@@ -110,17 +109,20 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
             ]),
         ];
         for (const text of texts) {
-            expectReadable(text, theme, screenGrounds(theme));
+            expect(lowestContrast(text, theme, screenGrounds(theme)), text.outerHTML).toBeGreaterThanOrEqual(4.5);
         }
     });
 
     it('keeps every macro name and the heading at 4.5:1 on the faceplate', () => {
         renderRig();
 
-        for (const name of MACRO_LABELS) {
-            expectReadable(screen.getByRole('button', { name }), theme, plateGrounds(theme));
+        const texts = [
+            ...MACRO_LABELS.map((name) => screen.getByRole('button', { name })),
+            screen.getByRole('heading', { name: 'Brightness moves' }),
+        ];
+        for (const text of texts) {
+            expect(lowestContrast(text, theme, plateGrounds(theme)), text.outerHTML).toBeGreaterThanOrEqual(4.5);
         }
-        expectReadable(screen.getByRole('heading', { name: 'Brightness moves' }), theme, plateGrounds(theme));
     });
 
     it('keeps the lavender dash, foot line and knob arcs at 3:1', () => {

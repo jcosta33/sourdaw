@@ -250,11 +250,12 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
             onScheduled: (tally) => {
                 scheduleTally = tally;
             },
-            // The buffer is replayed through this track's own fader and panner —
-            // live attaches it to `preFaderTap`, the mixdown to the fader node —
-            // so those two values must stay out of the print or they are applied
-            // twice.
+            // The buffer is replayed through this track's own fader, panner and
+            // sends — live attaches it to `preFaderTap`, the mixdown to
+            // `preFaderTap` too — so fader, pan and outgoing sends must stay out
+            // of the print or they are applied twice.
             targetMixer: 'keepLive',
+            includeSends: false,
             abortSignal: abortController.signal,
             onProgress: (param) => {
                 if (!isCurrentFreezeTask(taskIdentity)) {
