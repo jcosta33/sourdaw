@@ -85,9 +85,10 @@ describe('planMidiSlip', () => {
         for (const offset of [-4, 4, -8, 8, 0]) {
             const plan = planMidiSlip(clip, offset);
             expect(plan).toEqual({ clip, rowShiftBeats: 0 });
-            if (plan !== 'refused') {
-                expect(Object.is(plan.clip.midiOffsetBeats, 0)).toBe(true);
+            if (plan === 'refused') {
+                throw new Error('Expected a valid plan');
             }
+            expect(Object.is(plan.clip.midiOffsetBeats, 0)).toBe(true);
         }
     });
 

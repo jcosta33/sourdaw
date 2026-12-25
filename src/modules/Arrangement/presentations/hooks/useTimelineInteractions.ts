@@ -622,17 +622,13 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const current = preview?.positions.get(clipId);
                 const orig = preview?.originals.get(clipId);
                 if (preview && current && orig) {
-                    const midiPlan =
-                        clipType === 'midi' && clip
-                            ? planMidiSlip(
-                                  {
-                                      ...clip,
-                                      midiOffsetBeats: orig.midiOffsetBeats,
-                                      loopOriginBeat: orig.loopOriginBeat,
-                                  },
-                                  newOffset
-                              )
-                            : 'refused';
+                    let midiPlan: ReturnType<typeof planMidiSlip> = 'refused';
+                    if (clipType === 'midi' && clip) {
+                        midiPlan = planMidiSlip(
+                            { ...clip, midiOffsetBeats: orig.midiOffsetBeats, loopOriginBeat: orig.loopOriginBeat },
+                            newOffset
+                        );
+                    }
                     preview.positions.set(clipId, {
                         ...current,
                         audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,

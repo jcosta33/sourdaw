@@ -93,11 +93,10 @@ describe('planStartTrim', () => {
                 loopLength: 4,
             });
             const plan = planStartTrim(clip, 9);
-            expect(plan).not.toBeNull();
-            expect(plan).not.toBe('refused');
-            if (plan !== null && plan !== 'refused') {
-                expect(plan.clip.loopOriginBeat).toBe(8);
+            if (plan === null || plan === 'refused') {
+                throw new Error(`Expected valid plan for offset ${midiOffsetBeats}`);
             }
+            expect(plan.clip.loopOriginBeat).toBe(8);
         }
     });
 });

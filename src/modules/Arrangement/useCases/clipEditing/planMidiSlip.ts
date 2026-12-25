@@ -15,6 +15,28 @@ type MidiSlipRestoration = {
     loopOriginBeat?: number | null;
 };
 
+function restoreRecordedSlip(
+    context: Clip,
+    newOffset: number,
+    rowLiftBeats: number,
+    restoreLoopOriginBeat: number | null | undefined
+): MidiSlipPlan | 'refused' {
+    if (!Number.isFinite(rowLiftBeats)) {
+        return 'refused';
+    }
+    const clip: Clip = { ...context, midiOffsetBeats: newOffset };
+    if (restoreLoopOriginBeat === null) {
+        delete clip.loopOriginBeat;
+    } else if (restoreLoopOriginBeat !== undefined) {
+        clip.loopOriginBeat = restoreLoopOriginBeat;
+    }
+    return { clip, rowShiftBeats: rowLiftBeats };
+}
+
+function normalizeZero(value: number): number {
+    return value === 0 ? 0 : value;
+}
+
 /**
  * The clip a MIDI slip leaves, and the shift of its stored rows, as a pure law over
  * the clip as it stands. Returns `'refused'` when the resulting offset or anchor is
@@ -40,20 +62,9 @@ export function planMidiSlip(
     }
     const restoreLoopOriginBeat = normalizeTrimRestoration(restoration.loopOriginBeat);
     if (restoration.rowLiftBeats !== undefined) {
-        if (!Number.isFinite(restoration.rowLiftBeats)) {
-            return 'refused';
-        }
-        const clip: Clip = { ...context, midiOffsetBeats: newOffset };
-        if (restoreLoopOriginBeat === null) {
-            delete clip.loopOriginBeat;
-        } else if (restoreLoopOriginBeat !== undefined) {
-            clip.loopOriginBeat = restoreLoopOriginBeat;
-        }
-        return { clip, rowShiftBeats: restoration.rowLiftBeats };
+        return restoreRecordedSlip(context, newOffset, restoration.rowLiftBeats, restoreLoopOriginBeat);
     }
-
-    const loopEnabled = context.loopEnabled ?? false;
-    if (!loopEnabled) {
+    if (!(context.loopEnabled ?? false)) {
         return { clip: { ...context, midiOffsetBeats: newOffset }, rowShiftBeats: 0 };
     }
 
@@ -66,18 +77,16 @@ export function planMidiSlip(
     if (!Number.isFinite(wrappedOffsetBeats)) {
         return 'refused';
     }
-    const midiOffsetBeats = wrappedOffsetBeats === 0 ? 0 : wrappedOffsetBeats;
+    const midiOffsetBeats = normalizeZero(wrappedOffsetBeats);
     const clip: Clip = { ...context, midiOffsetBeats };
-
     const oldOffset = context.midiOffsetBeats ?? 0;
-    const hasFiniteAnchor = context.loopOriginBeat !== undefined && Number.isFinite(context.loopOriginBeat);
-    if (hasFiniteAnchor && midiOffsetBeats !== oldOffset) {
-        const nextLoopOriginBeat = context.loopOriginBeat! - (midiOffsetBeats - oldOffset);
+    const originBeat = context.loopOriginBeat;
+    if (originBeat !== undefined && Number.isFinite(originBeat) && midiOffsetBeats !== oldOffset) {
+        const nextLoopOriginBeat = originBeat - (midiOffsetBeats - oldOffset);
         if (!Number.isFinite(nextLoopOriginBeat)) {
             return 'refused';
         }
-        clip.loopOriginBeat = nextLoopOriginBeat === 0 ? 0 : nextLoopOriginBeat;
+        clip.loopOriginBeat = normalizeZero(nextLoopOriginBeat);
     }
-
     return { clip, rowShiftBeats: 0 };
 }

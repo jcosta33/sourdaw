@@ -141,15 +141,15 @@ const resolveLoopContext = (clip: InlineMidiTimingClip, clipDuration: number): R
         loopLengthBeats: loopLen,
         iterationCount: expansion.iterationCount,
     });
-    const anchorGeometry =
-        loopAdvanceBeats !== 0
-            ? resolveClipLoopAnchorGeometry({
-                  clipStartBeat: clip.startBeat,
-                  midiOffsetBeats: clip.midiOffsetBeats ?? 0,
-                  loopLengthBeats: loopLen,
-                  loopAdvanceBeats,
-              })
-            : undefined;
+    let anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    if (loopAdvanceBeats !== 0) {
+        anchorGeometry = resolveClipLoopAnchorGeometry({
+            clipStartBeat: clip.startBeat,
+            midiOffsetBeats: clip.midiOffsetBeats ?? 0,
+            loopLengthBeats: loopLen,
+            loopAdvanceBeats,
+        });
+    }
     return { loopLen, grid, anchorGeometry };
 };
 
@@ -228,90 +228,86 @@ const anchorClosingTolerance = (remainderBeats: number): number => {
     return 0;
 };
 
-const resolveAnchorPassEntryBeat = (
-    clipStartBeat: number,
-    clipEndBeat: number,
-    iterationStartBeat: number,
-    firstPassStartBeat: number,
-    loopLengthBeats: number
-): number => {
-    const passIndex = Math.round((iterationStartBeat - firstPassStartBeat) / loopLengthBeats);
-    const entryBeat = clipStartBeat + passIndex * loopLengthBeats;
-    if (entryBeat >= clipEndBeat - LOOP_MODULO_NOISE_TOLERANCE && entryBeat < clipEndBeat) {
-        return clipEndBeat;
+const resolveAnchorPassEntryBeat = (input: {
+    clipStartBeat: number;
+    clipEndBeat: number;
+    iterationStartBeat: number;
+    firstPassStartBeat: number;
+    loopLengthBeats: number;
+}): number => {
+    const passIndex = Math.round((input.iterationStartBeat - input.firstPassStartBeat) / input.loopLengthBeats);
+    const entryBeat = input.clipStartBeat + passIndex * input.loopLengthBeats;
+    if (entryBeat >= input.clipEndBeat - LOOP_MODULO_NOISE_TOLERANCE && entryBeat < input.clipEndBeat) {
+        return input.clipEndBeat;
     }
     return entryBeat;
 };
 
-const isWrappedSubNoiseSegment = (
-    anchorGeometry: ClipLoopAnchorGeometry | undefined,
-    eventStartBeat: number,
-    clipEndBeat: number,
-    iterationStartBeat: number,
-    loopLengthBeats: number
-): boolean => {
+const isWrappedSubNoiseSegment = (input: {
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    eventStartBeat: number;
+    clipEndBeat: number;
+    iterationStartBeat: number;
+    loopLengthBeats: number;
+}): boolean => {
+    const { anchorGeometry } = input;
     if (!anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
         return false;
     }
     const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
     const isWrappedEvent =
-        eventStartBeat < anchorGeometry.entryOffsetBeat &&
-        eventStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats);
+        input.eventStartBeat < anchorGeometry.entryOffsetBeat &&
+        input.eventStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats);
     if (!isWrappedEvent) {
         return false;
     }
-    const headSegmentEndBeats = loopLengthBeats - anchorGeometry.remainderBeats;
-    const passSpanBeats = Math.min(clipEndBeat, iterationStartBeat + loopLengthBeats) - iterationStartBeat;
+    const headSegmentEndBeats = input.loopLengthBeats - anchorGeometry.remainderBeats;
+    const passSpanBeats =
+        Math.min(input.clipEndBeat, input.iterationStartBeat + input.loopLengthBeats) - input.iterationStartBeat;
     return passSpanBeats - headSegmentEndBeats <= LOOP_MODULO_NOISE_TOLERANCE;
 };
 
-const resolveNoteTimelineStartBeat = (
-    noteStartBeat: number,
-    anchorGeometry: ClipLoopAnchorGeometry | undefined,
-    iterationStartBeat: number,
-    clipStartBeat: number,
-    clipEndBeat: number,
-    loopLen: number,
-    midiOffset: number
-): number => {
+const resolveNoteTimelineStartBeat = (input: {
+    noteStartBeat: number;
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    iterationStartBeat: number;
+    clipStartBeat: number;
+    clipEndBeat: number;
+    loopLen: number;
+    midiOffset: number;
+}): number => {
+    const { anchorGeometry, noteStartBeat, iterationStartBeat, clipStartBeat, clipEndBeat, loopLen, midiOffset } =
+        input;
     if (!anchorGeometry) {
         return placeClipContentBeat(noteStartBeat, iterationStartBeat, midiOffset);
     }
+    const entryInput = {
+        clipStartBeat,
+        clipEndBeat,
+        iterationStartBeat,
+        firstPassStartBeat: anchorGeometry.firstPassStartBeat,
+        loopLengthBeats: loopLen,
+    };
     if (noteStartBeat >= anchorGeometry.entryOffsetBeat) {
-        const entryBeat = resolveAnchorPassEntryBeat(
-            clipStartBeat,
-            clipEndBeat,
-            iterationStartBeat,
-            anchorGeometry.firstPassStartBeat,
-            loopLen
+        return placeClipContentBeat(
+            noteStartBeat,
+            resolveAnchorPassEntryBeat(entryInput),
+            anchorGeometry.entryOffsetBeat
         );
-        return placeClipContentBeat(noteStartBeat, entryBeat, anchorGeometry.entryOffsetBeat);
     }
     if (anchorGeometry.remainderBeats > 0) {
         const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
         if (noteStartBeat >= wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats)) {
-            return resolveAnchorPassEntryBeat(
-                clipStartBeat,
-                clipEndBeat,
-                iterationStartBeat,
-                anchorGeometry.firstPassStartBeat,
-                loopLen
-            );
+            return resolveAnchorPassEntryBeat(entryInput);
         }
     }
     if (anchorGeometry.remainderBeats === 0) {
-        return resolveAnchorPassEntryBeat(
-            clipStartBeat,
-            clipEndBeat,
-            iterationStartBeat,
-            anchorGeometry.firstPassStartBeat,
-            loopLen
-        );
+        return resolveAnchorPassEntryBeat(entryInput);
     }
-    const wrappedStartBeat =
-        anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0
-            ? iterationStartBeat + (loopLen - anchorGeometry.remainderBeats)
-            : iterationStartBeat;
+    let wrappedStartBeat = iterationStartBeat;
+    if (anchorGeometry.headOnSeam && anchorGeometry.remainderBeats > 0) {
+        wrappedStartBeat = iterationStartBeat + (loopLen - anchorGeometry.remainderBeats);
+    }
     if (noteStartBeat < anchorGeometry.regionStartBeat) {
         return wrappedStartBeat;
     }
@@ -335,22 +331,23 @@ const resolveVisiblePassRange = (
     return { first, last: Math.min(last, first + MAX_VISIBLE_LOOP_PASSES - 1) };
 };
 
-const shouldPreserveSubToleranceStart = (
-    anchorGeometry: ClipLoopAnchorGeometry | undefined,
-    noteStartBeat: number,
-    rawStart: number,
-    iterationStartBeat: number,
-    loopLen: number
-): boolean => {
+const shouldPreserveSubToleranceStart = (input: {
+    anchorGeometry: ClipLoopAnchorGeometry | undefined;
+    noteStartBeat: number;
+    rawStart: number;
+    iterationStartBeat: number;
+    loopLen: number;
+}): boolean => {
+    const { anchorGeometry } = input;
     if (!anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
         return false;
     }
     const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
     return (
-        noteStartBeat < anchorGeometry.entryOffsetBeat &&
-        noteStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats) &&
-        rawStart >= iterationStartBeat &&
-        rawStart < iterationStartBeat + loopLen
+        input.noteStartBeat < anchorGeometry.entryOffsetBeat &&
+        input.noteStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats) &&
+        input.rawStart >= input.iterationStartBeat &&
+        input.rawStart < input.iterationStartBeat + input.loopLen
     );
 };
 
@@ -360,14 +357,15 @@ type NoteSegmentEmitter = (
     segDurationBeats: number
 ) => void;
 
-const emitLoopedNotePass = (
-    clip: InlineMidiGeometryClip,
-    loop: ResolvedLoopContext,
-    iterationStartBeat: number,
-    passEndBeat: number,
-    midiOffset: number,
-    emitSegment: NoteSegmentEmitter
-): void => {
+const emitLoopedNotePass = (input: {
+    clip: InlineMidiGeometryClip;
+    loop: ResolvedLoopContext;
+    iterationStartBeat: number;
+    passEndBeat: number;
+    midiOffset: number;
+    emitSegment: NoteSegmentEmitter;
+}): void => {
+    const { clip, loop, iterationStartBeat, passEndBeat, midiOffset, emitSegment } = input;
     for (const note of clip.midiNotes) {
         if (
             !isBeatInClipLoopWindow({
@@ -381,35 +379,36 @@ const emitLoopedNotePass = (
             continue;
         }
         if (
-            isWrappedSubNoiseSegment(
-                loop.anchorGeometry,
-                note.startBeat,
-                clip.endBeat,
+            isWrappedSubNoiseSegment({
+                anchorGeometry: loop.anchorGeometry,
+                eventStartBeat: note.startBeat,
+                clipEndBeat: clip.endBeat,
                 iterationStartBeat,
-                loop.loopLen
-            )
+                loopLengthBeats: loop.loopLen,
+            })
         ) {
             continue;
         }
-        const rawStart = resolveNoteTimelineStartBeat(
-            note.startBeat,
-            loop.anchorGeometry,
+        const rawStart = resolveNoteTimelineStartBeat({
+            noteStartBeat: note.startBeat,
+            anchorGeometry: loop.anchorGeometry,
             iterationStartBeat,
-            clip.startBeat,
-            clip.endBeat,
-            loop.loopLen,
-            midiOffset
-        );
-        const preserveStart = shouldPreserveSubToleranceStart(
-            loop.anchorGeometry,
-            note.startBeat,
+            clipStartBeat: clip.startBeat,
+            clipEndBeat: clip.endBeat,
+            loopLen: loop.loopLen,
+            midiOffset,
+        });
+        const preserveStart = shouldPreserveSubToleranceStart({
+            anchorGeometry: loop.anchorGeometry,
+            noteStartBeat: note.startBeat,
             rawStart,
             iterationStartBeat,
-            loop.loopLen
-        );
-        const wrappedStart = preserveStart
-            ? rawStart
-            : loopPassProducedNoteStartBeat(rawStart, iterationStartBeat, loop.loopLen);
+            loopLen: loop.loopLen,
+        });
+        let wrappedStart = rawStart;
+        if (!preserveStart) {
+            wrappedStart = loopPassProducedNoteStartBeat(rawStart, iterationStartBeat, loop.loopLen);
+        }
         const inPassEnd = Math.min(
             passEndBeat,
             loopPassNoteEndBeat(wrappedStart, note.duration, iterationStartBeat, loop.loopLen)
@@ -495,14 +494,14 @@ export const forEachMidiNoteRect = (
         if (iterationStartBeat > clip.startBeat && iterationStartBeat >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
             break;
         }
-        emitLoopedNotePass(
+        emitLoopedNotePass({
             clip,
             loop,
             iterationStartBeat,
-            Math.min(clip.endBeat, iterationStartBeat + loop.loopLen),
+            passEndBeat: Math.min(clip.endBeat, iterationStartBeat + loop.loopLen),
             midiOffset,
-            emitSegment
-        );
+            emitSegment,
+        });
     }
 };
 

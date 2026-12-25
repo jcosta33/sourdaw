@@ -76,14 +76,14 @@ function withTrimmedHead(
     // results — an explicit-undefined key is a shape no clip writer
     // may leave behind (#4988).
     let restoredAnchorBeat: number | null | undefined;
-    if (restoreAnchorBeat === undefined) {
-        restoredAnchorBeat =
-            context.loopOriginBeat ??
-            (context.loopEnabled === true && startBeat >= context.startBeat
-                ? mintStartTrimLoopOriginBeat(context)
-                : undefined);
-    } else {
+    if (restoreAnchorBeat !== undefined) {
         restoredAnchorBeat = restoreAnchorBeat;
+    } else if (context.loopOriginBeat !== undefined) {
+        restoredAnchorBeat = context.loopOriginBeat;
+    } else if (context.loopEnabled === true && startBeat >= context.startBeat) {
+        restoredAnchorBeat = mintStartTrimLoopOriginBeat(context);
+    } else {
+        restoredAnchorBeat = undefined;
     }
     let audioOffsetBeats: number;
     if (restoreAudioOffsetBeats === undefined) {
