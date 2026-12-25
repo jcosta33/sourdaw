@@ -15,6 +15,13 @@ import { describe, expect, it } from 'vitest';
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
+const tokensSource = readFileSync(resolve(stylesDirectory, 'tokens.css'), 'utf8');
+
+// Every `--text-<name>: <n>rem` size token, in source order. Weight variants (`--text-<name>--font-weight`) do not match.
+const sizeTokens = [...tokensSource.matchAll(/^\s*--text-(\w+):\s*([\d.]+)rem;/gmu)].map(([, name, rem]) => ({
+    name,
+    px: Number(rem) * 16,
+}));
 
 const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
     base: stylesDirectory,
@@ -34,24 +41,45 @@ const css = compiler.build([
     'text-lg',
     'text-nano',
     'text-[10px]',
+    ...sizeTokens.map(({ name }) => `text-${name}`),
 ]);
 
+// The weight an on-screen size calls for: up to 13px is 500, 14 to 17px is 400, 18px and up is 300.
+function weightForPx(px: number): string {
+    if (px <= 13) {
+        return '500';
+    }
+    if (px < 18) {
+        return '400';
+    }
+    return '300';
+}
+
+function escapeRegExp(text: string): string {
+    return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+// Tailwind writes a class selector with its special characters escaped, so `text-[10px]` appears as `text-\[10px\]`.
+function cssEscape(className: string): string {
+    return className.replaceAll(/[^\w-]/gu, '\\$&');
+}
+
 // The rule body that a class selector opens, or undefined when Tailwind emitted no rule for it.
-function ruleBodyFor(selector: string): string | undefined {
-    const escaped = selector.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    return new RegExp(`\\.${escaped}\\s*\\{([^}]*)\\}`, 'u').exec(css)?.[1];
+function ruleBodyFor(className: string): string | undefined {
+    const selector = escapeRegExp(`.${cssEscape(className)}`);
+    return new RegExp(`${selector}\\s*\\{([^}]*)\\}`, 'u').exec(css)?.[1];
 }
 
 // The value a custom property holds in the compiled sheet.
 function declaredValue(property: string): string | undefined {
-    const escaped = property.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const escaped = escapeRegExp(property);
     return new RegExp(`${escaped}:\\s*([^;}]+);`, 'u').exec(css)?.[1]?.trim();
 }
 
 // The weight a class's own rule ends up with, following each var() to its value. The rule reads
 // `--tw-font-weight` first, which only a font-weight utility sets, and then the size's weight.
-function weightOfClass(selector: string): string | undefined {
-    const body = ruleBodyFor(selector);
+function weightOfClass(className: string): string | undefined {
+    const body = ruleBodyFor(className);
     const reference = /font-weight:\s*var\(--tw-font-weight,\s*var\((--[\w-]+)\)\)/u.exec(body ?? '')?.[1];
     if (reference === undefined) {
         return undefined;
@@ -59,6 +87,27 @@ function weightOfClass(selector: string): string | undefined {
     const value = declaredValue(reference);
     const next = /^var\((--[\w-]+)\)$/u.exec(value ?? '')?.[1];
     return next === undefined ? value : declaredValue(next);
+}
+
+// The name of the innermost `@layer` block around an index of the compiled sheet. It walks the braces before the
+// index: a block opened after `@layer <name>` is named by it, and blocks of any other kind are skipped.
+function innermostLayerAt(index: number): string | undefined {
+    const openBlocks: (string | undefined)[] = [];
+    let headerStart = 0;
+    for (let position = 0; position < index; position += 1) {
+        const character = css[position];
+        if (character === '{') {
+            const header = css.slice(headerStart, position);
+            openBlocks.push(/@layer\s+([\w-]+)\s*$/u.exec(header)?.[1]);
+            headerStart = position + 1;
+        } else if (character === '}') {
+            openBlocks.pop();
+            headerStart = position + 1;
+        } else if (character === ';') {
+            headerStart = position + 1;
+        }
+    }
+    return [...openBlocks].reverse().find((layer) => layer !== undefined);
 }
 
 describe('text weight utilities', () => {
@@ -83,28 +132,58 @@ describe('text weight utilities', () => {
     });
 });
 
+describe('every size token', () => {
+    it('reads the size tokens from tokens.css', () => {
+        expect(sizeTokens.length).toBeGreaterThan(0);
+    });
+
+    it.each(sizeTokens)('sets text-$name to the weight its $px px calls for', ({ name, px }) => {
+        expect(weightOfClass(`text-${name}`)).toBe(weightForPx(px));
+    });
+});
+
 describe('arbitrary pixel sizes', () => {
     // The selector list holds parentheses of its own (`var(--text-nano)`), so it is read up to the `) {` that closes it.
-    const sizeRuleSelector = /:where\(([\s\S]*?)\)\s*\{\s*font-weight:\s*var\(--weight-small\)/u.exec(css)?.[1];
+    // A selector list has no braces, so the match cannot run past the start of an earlier rule.
+    const whereRule = /:where\(([^{]*?)\)\s*\{\s*font-weight:\s*var\(--weight-small\)/u.exec(css);
+    const sizeRuleSelector = whereRule?.[1] ?? '';
 
     it('sets the small weight on each size up to 13px through a zero-specificity :where rule', () => {
-        expect(sizeRuleSelector, 'no :where rule sets the small weight').toBeDefined();
+        expect(whereRule, 'no :where rule sets the small weight').toBeDefined();
         for (const size of [5, 6, 7, 8, 9, 10, 11, 12, 13]) {
             expect(sizeRuleSelector, `${size}px`).toContain(`[class*='text-[${size}px]']`);
         }
     });
 
-    it('places that rule in the base layer, below utilities', () => {
-        const whereRule = css.indexOf("[class*='text-[5px]']");
-        const baseLayer = css.lastIndexOf('@layer base', whereRule);
-        const utilitiesLayer = css.indexOf('@layer utilities', whereRule);
+    it('lists the nano and metadata token sizes in that rule', () => {
+        expect(sizeRuleSelector).toContain("[class*='text-[length:var(--text-nano)]']");
+        expect(sizeRuleSelector).toContain("[class*='text-[length:var(--text-metadata)]']");
+    });
 
-        expect(whereRule).toBeGreaterThanOrEqual(0);
-        expect(baseLayer).toBeGreaterThanOrEqual(0);
-        expect(utilitiesLayer).toBeGreaterThan(whereRule);
+    it('lists no size of 14px or more in that rule', () => {
+        const pixelSizes = [...sizeRuleSelector.matchAll(/text-\[(\d+)px\]/gu)].map(([, px]) => Number(px));
+        const tokenNames = [...sizeRuleSelector.matchAll(/text-\[length:var\(--text-(\w+)\)\]/gu)].map(
+            ([, name]) => name
+        );
+        const tokenSizes = tokenNames.map((name) => sizeTokens.find((token) => token.name === name)?.px);
+
+        expect(pixelSizes.filter((px) => px >= 14)).toEqual([]);
+        expect(tokenSizes.filter((px) => px === undefined || px >= 14)).toEqual([]);
+    });
+
+    it('places that rule in the base layer, below utilities', () => {
+        const ruleIndex = whereRule?.index ?? -1;
+        const utilitiesLayer = css.indexOf('@layer utilities', ruleIndex);
+
+        expect(ruleIndex).toBeGreaterThanOrEqual(0);
+        expect(innermostLayerAt(ruleIndex)).toBe('base');
+        expect(utilitiesLayer).toBeGreaterThan(ruleIndex);
     });
 
     it('gives a 10px utility no weight of its own, so the rule supplies it', () => {
-        expect(ruleBodyFor('text-[10px]')).toBeUndefined();
+        const body = ruleBodyFor('text-[10px]');
+
+        expect(body, 'no rule for text-[10px]').toBeDefined();
+        expect(body).not.toContain('font-weight');
     });
 });
