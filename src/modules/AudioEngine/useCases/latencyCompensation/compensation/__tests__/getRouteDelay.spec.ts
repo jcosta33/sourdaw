@@ -6,8 +6,8 @@ import { getSendRouteDelayMs } from '../getSendRouteDelayMs';
 import { getSendRouteDelaySeconds } from '../getSendRouteDelaySeconds';
 import { getStripDownstreamLatenciesMs } from '../getStripDownstreamLatenciesMs';
 import { getStripRouteDelays } from '../getStripRouteDelays';
-import { roundRouteDelayToWholeFrames } from '../roundRouteDelayToWholeFrames';
 import { type LatencyCompensationInput } from '../LatencyCompensationInput';
+import { roundRouteDelayToWholeFrames } from '../roundRouteDelayToWholeFrames';
 
 function makeDevice(id: string, type = 'knead', bypassed = false) {
     return { id, name: id, type, bypassed, parameterValues: {} };

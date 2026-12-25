@@ -1,6 +1,6 @@
 import { getSendRouteDelayMs } from './getSendRouteDelayMs';
-import { type RouteDelayOptions } from './RouteDelayOptions';
 import { roundRouteDelayToWholeFrames } from './roundRouteDelayToWholeFrames';
+import { type RouteDelayOptions } from './RouteDelayOptions';
 
 export function getSendRouteDelaySeconds(
     sourceTrackId: string,

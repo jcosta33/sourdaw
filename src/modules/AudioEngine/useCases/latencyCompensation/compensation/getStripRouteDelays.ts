@@ -1,6 +1,6 @@
 import { getStripDownstreamLatenciesMs } from './getStripDownstreamLatenciesMs';
-import { type RouteDelayOptions } from './RouteDelayOptions';
 import { roundRouteDelayToWholeFrames } from './roundRouteDelayToWholeFrames';
+import { type RouteDelayOptions } from './RouteDelayOptions';
 
 export type StripRouteDelays = {
     outputDelaySeconds: number;

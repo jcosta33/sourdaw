@@ -1,6 +1,6 @@
 import { getOutputRouteDelayMs } from './getOutputRouteDelayMs';
-import { type RouteDelayOptions } from './RouteDelayOptions';
 import { roundRouteDelayToWholeFrames } from './roundRouteDelayToWholeFrames';
+import { type RouteDelayOptions } from './RouteDelayOptions';
 
 export function getOutputRouteDelaySeconds(trackId: string, sampleRate: number, options?: RouteDelayOptions): number {
     if (options?.bypass) {
