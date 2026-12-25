@@ -525,7 +525,7 @@ describe('a freeze whose render reads a routed source track', () => {
         expect(findTrack(TRACK_ID).frozen).toBe(true);
     });
 
-    it("refuses the take when the target's send level changes during the render", async () => {
+    it("commits the take when the target's send level changes during the render", async () => {
         updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId: OTHER_ID, level: 0.8, preFader: false }] }));
         vi.mocked(renderTrackOffline).mockImplementation(() => {
             updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId: OTHER_ID, level: 0.2, preFader: false }] }));
@@ -534,8 +534,7 @@ describe('a freeze whose render reads a routed source track', () => {
 
         await executeAppAction({ type: 'freezeTrack', payload: { trackId: TRACK_ID } });
 
-        expect(findTrack(TRACK_ID).frozen).toBe(false);
-        expect(notifyUser).toHaveBeenCalledWith(CHANGED_MESSAGE, 'error');
+        expect(findTrack(TRACK_ID).frozen).toBe(true);
     });
 
     it("refuses the take when a routed source's VCA group gain changes during the render", async () => {
@@ -840,6 +839,29 @@ describe('a freeze whose render reads a routed source track', () => {
 
             expect(digestFreezePrintInput).not.toHaveBeenCalled();
             expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
+        });
+
+        it('keeps the freeze when a send-return bus or the target send level changes, while upstream edits still stale it', async () => {
+            const busId = 'bus-return';
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: [...trackStore.value!.tracks, createTrack({ id: busId, name: 'Return', kind: 'bus' })],
+            });
+            updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId, level: 0.5, preFader: false }] }));
+            await freezeWatched();
+            vi.mocked(digestFreezePrintInput).mockClear();
+
+            updateTrack(busId, (track) => ({ ...track, gain: 0.3 }));
+            updateTrack(TRACK_ID, (track) => ({ ...track, sends: [{ busId, level: 0.2, preFader: false }] }));
+
+            expect(digestFreezePrintInput).not.toHaveBeenCalled();
+            expect(findTrack(TRACK_ID).freezeState.status).toBe('frozen');
+
+            addLateClip(SOURCE_ID, 'source-upstream-clip');
+
+            await vi.waitFor(() => {
+                expect(findTrack(TRACK_ID).freezeState.status).toBe('stale');
+            });
         });
 
         it('marks a track stale when it is written during a pass that already evaluated it', async () => {
