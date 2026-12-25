@@ -39,7 +39,9 @@ describe('gateFor', () => {
     it('names the control by the label it is given', () => {
         const patch = patchWith({ topology: 'diode' });
 
-        expect(gateFor(patch, 'release', 'Let go').explanation).toMatch(/^Let go comes from Recovery on Diode\./);
+        expect(gateFor(patch, 'release', 'Let go').explanation).toMatch(
+            /^Let go comes from Recovery on Diode, in five fixed steps\./
+        );
     });
 });
 
