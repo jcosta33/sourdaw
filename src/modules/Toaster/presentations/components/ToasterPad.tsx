@@ -1,8 +1,8 @@
 import { type ReactElement, useId } from 'react';
 
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import { getDrumEngineLabel } from '../../models/getDrumEngineLabel';
 

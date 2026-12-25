@@ -1,9 +1,9 @@
 import { useId, type ReactElement } from 'react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
+import { padColorStyle } from '#/components/daw/padColorStyle';
 import { Row, Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
-import { padColorStyle } from '#/utils/UI/padColors';
 
 import { type PadState } from '../../models/ToasterKit';
 

@@ -109,7 +109,10 @@ describe('StepSequencer cells', () => {
         rerender(sequencer({ isPlaying: true, currentStep: 1 }));
         const changes = observer
             .takeRecords()
-            .map((record) => `${(record.target as Element).getAttribute('data-testid')} ${record.attributeName}`);
+            .map(
+                (record) =>
+                    `${String((record.target as Element).getAttribute('data-testid'))} ${String(record.attributeName)}`
+            );
         observer.disconnect();
 
         expect(changes.sort()).toEqual(
