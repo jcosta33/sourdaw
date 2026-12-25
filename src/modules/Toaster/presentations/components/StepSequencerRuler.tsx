@@ -26,7 +26,7 @@ function StepSequencerRulerStep({ stepIndex, isCurrent }: { stepIndex: number; i
             data-beat-start={isBeatStart(stepIndex) ? 'true' : undefined}
             data-current={isCurrent ? 'true' : undefined}
             aria-current={isCurrent ? 'step' : undefined}
-            className={`min-w-[19px] flex-1 text-center font-mono text-[11px] leading-[15px] text-text-tertiary tabular-nums data-current:text-(--color-accent-peach) ${getStepGroupMarginClass(stepIndex)}`}
+            className={`min-w-[19px] flex-1 text-center font-mono text-[11px] leading-[15px] text-text-tertiary tabular-nums data-current:text-(--color-screen-lit) ${getStepGroupMarginClass(stepIndex)}`}
         >
             {stepIndex + 1}
         </div>
@@ -37,7 +37,7 @@ export const StepSequencerRuler = ({ stepCount, currentStep, isPlaying }: StepSe
     const stepIndices = Array.from({ length: Math.max(0, stepCount) }, (_, index) => index);
 
     return (
-        <div data-testid="toaster-step-header" className="sticky top-0 z-10 -mr-2.5 bg-(--color-bg-well) pt-2 pr-2.5">
+        <div data-testid="toaster-step-header" className="sticky top-0 z-10 -mr-2.5 bg-(--color-screen) pt-2 pr-2.5">
             <Row data-testid="toaster-step-ruler" className="h-[15px] gap-[3px]">
                 <span aria-hidden="true" className={cn(STEP_NAME_COLUMN_CLASS_NAME, 'self-stretch')} />
                 {stepIndices.map((stepIndex) => (

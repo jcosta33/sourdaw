@@ -314,8 +314,20 @@ const LEFT_ONLY_STATE = words(['alone', 'untouched']);
 export const LEFT_STATE = String.raw`(?:${LEFT_ONLY_STATE}|${UNCHANGED_STATE})`;
 /** "the same", which a held noun stays and a level is kept at: "keep the Keys at the same level". */
 export const THE_SAME = String.raw`${THE}\s+same`;
-/** The states a kept measured noun stays in: "keep the level the same", "where it is". */
-export const HELD_STATE = String.raw`(?:${THE_SAME}|${words([`where ${IT} ${IS}`])}|${UNCHANGED_STATE})`;
+/**
+ * The states a kept measured noun stays in: "keep the level the same", "where it is", "locked",
+ * "frozen", "fixed", "safe", "as it was", "as they were".
+ */
+const HELD_ONLY_STATE = words([
+    `where ${IT} ${IS}`,
+    'locked',
+    'frozen',
+    'fixed',
+    'safe',
+    `${AS_WORD} ${IT} was`,
+    `${AS_WORD} they were`,
+]);
+export const HELD_STATE = String.raw`(?:${THE_SAME}|${HELD_ONLY_STATE}|${UNCHANGED_STATE})`;
 
 /**
  * What joins a contraction's two halves, each listed contraction written to the builder as two words
@@ -347,7 +359,7 @@ const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';
 /** "do not" and "don't", the negation of a plain verb, which a stressing adverb may follow. */
-const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
+export const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
 export const NEGATION = String.raw`(?:${words([NEVER, WITHOUT])}|${DO_NOT})${STRESSED}`;
 /** "without" alone, which may name the subject of the move it rules out: "without the mix getting louder". */
 export const WITHOUT_WORD = words([WITHOUT]);
@@ -424,10 +436,10 @@ export const MODAL_NEGATION = String.raw`(?:${MODAL_VERB_NEGATION}|${DOES_NEGATI
 /** A copula's own negation, which describes the sound as it is: "the vocal isn't louder". */
 const COPULA_NEGATION = String.raw`(?:${words([`${IS} ${NOT}`, `are ${NOT}`])}|${words(['isn t', 'aren t'], CONTRACTION)})${STRESSED}`;
 /**
- * The words that make what follows a request: after "make sure" or "ensure" a copula negation asks for
- * a bound ("make sure the vocal isn't any louder") rather than describing the sound.
+ * The words that make what follows a request: after "make sure", "make certain" or "ensure" a copula
+ * negation asks for a bound ("make sure the vocal isn't any louder") rather than describing the sound.
  */
-export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'ensure', 'ensuring', 'be sure'])}(?:\s+${words([THAT])})?`;
+export const ASSURING_LEAD = String.raw`${words(['make sure', 'making sure', 'make certain', 'making certain', 'ensure', 'ensuring', 'be sure', 'be certain'])}(?:\s+${words([THAT])})?`;
 /**
  * The negations an assured clause states its bound through: "isn't", "doesn't get", "won't get", and a
  * plural subject's "don't get" ("make sure the drums don't get louder").

@@ -27,6 +27,7 @@ export type ScheduleOfflineTracksVcaAutomationInput = Readonly<{
     regionStartBeat?: number;
     projectPpqEndpoints: OfflinePpqEndpointProjector;
     sampleRate: number;
+    warmupDelaySeconds?: number;
 }>;
 
 function resolveExcludedTrackId(input: ScheduleOfflineTracksVcaAutomationInput): string | undefined {
@@ -53,6 +54,7 @@ export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksV
         regionStartBeat = 0,
         projectPpqEndpoints,
         sampleRate,
+        warmupDelaySeconds = 0,
     } = input;
     if (lanes.length === 0 || !projectTracks.some((track) => track.kind === 'vca' && !track.disabled)) {
         return;
@@ -71,7 +73,8 @@ export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksV
             {
                 track,
                 strip,
-                compensationDelaySec: latency ? getCompensationDelay(track.id, undefined, undefined, latency) : 0,
+                compensationDelaySec:
+                    (latency ? getCompensationDelay(track.id, undefined, undefined, latency) : 0) + warmupDelaySeconds,
             },
         ];
     });

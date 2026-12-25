@@ -220,7 +220,7 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
 
     it("keeps a focused row name's ring at 3:1 or better on the well, under the chosen fill or not", () => {
         const ring = readThemeToken(theme, '--color-ring');
-        const well = readThemeToken(theme, '--color-bg-well');
+        const well = readThemeToken(theme, '--color-screen');
         const { hex, alpha } = readColour(theme, 'var(--color-choice-fill)');
 
         for (const ground of [well, mix(hex, well, alpha)]) {
@@ -229,23 +229,23 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
     });
 
     it('tells the upper edge of the weakest hit of every pad from the well round it at 3:1 or better', () => {
-        const well = readThemeToken(theme, '--color-bg-well');
+        const well = readThemeToken(theme, '--color-screen');
         const ratios = PAD_COLORS.map((pad) => contrastRatio(fill(theme, pad, 'top', 0.05), well));
 
         expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
     });
 
-    it.each(['--color-text-tertiary', '--color-text-primary', '--color-accent-peach'])(
+    it.each(['--color-text-tertiary', '--color-text-primary', '--color-screen-lit'])(
         'reads the row names and ruler numbers in %s at 4.5:1 or better on the well',
         (token) => {
-            const well = readThemeToken(theme, '--color-bg-well');
+            const well = readThemeToken(theme, '--color-screen');
 
             expect(contrastRatio(readThemeToken(theme, token), well)).toBeGreaterThanOrEqual(4.5);
         }
     );
 
     it("reads the chosen row's name at 4.5:1 or better on its fill over the well", () => {
-        const well = readThemeToken(theme, '--color-bg-well');
+        const well = readThemeToken(theme, '--color-screen');
         const { hex, alpha } = readColour(theme, 'var(--color-choice-fill)');
         const name = readThemeToken(theme, '--color-choice');
 
@@ -256,7 +256,7 @@ describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
 describe('a dark Toaster pattern step on the well', () => {
     it('stands off it at least as far as the drawn empty step stands off the drawn ground', () => {
         const drawn = contrastRatio('#100e0d', '#040303');
-        const well = readThemeToken('dark', '--color-bg-well');
+        const well = readThemeToken('dark', '--color-screen');
 
         for (const selector of [EMPTY, CHOSEN]) {
             const empty = tokenColour('dark', selector, 'background');

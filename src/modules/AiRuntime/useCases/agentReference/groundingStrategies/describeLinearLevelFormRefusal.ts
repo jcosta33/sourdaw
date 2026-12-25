@@ -3,6 +3,7 @@ import { describeRelativePercentLevelRefusal } from './describeRelativePercentLe
 import { findPromptNumbers } from './findPromptNumbers';
 import { findRelativePercentFigure } from './findRelativePercentFigure';
 import { getPercentUnitEnd } from './getPercentUnitEnd';
+import { hasAmbiguousWordedLevelTarget } from './hasAmbiguousWordedLevelTarget';
 import { type PromptNumber } from './levelFigureWords';
 
 /**
@@ -29,21 +30,32 @@ function quoteFigureWithUnit(maskedScope: string, number: PromptNumber): string 
  * level form is not linear or the request states nothing the argument misreads.
  *
  * A linear argument is where the control lands, so a decibel figure (a different unit, converted
- * by nobody who can be checked) and a percent change (two readings) are both refused here.
+ * by nobody who can be checked), a percent change (two readings), and an ambiguous worded target
+ * ("to max" on a fader with headroom above unity) are all refused here.
  */
 export function describeLinearLevelFormRefusal(
     levelForm: string | undefined,
     argument: string,
     maskedScope: string,
-    continuationStarts?: readonly number[]
+    options?: {
+        continuationStarts?: readonly number[];
+        trailingRelativePercent?: string;
+    }
 ): string | null {
     if (levelForm !== 'linear') {
         return null;
     }
+    if (options?.trailingRelativePercent !== undefined) {
+        return describeRelativePercentLevelRefusal(argument, options.trailingRelativePercent);
+    }
     if (statesDecibelFigure(maskedScope)) {
         return `Provider value ${argument} must use the decibel form the request states`;
     }
-    const relativePercent = findRelativePercentFigure(maskedScope, continuationStarts);
+    const ambiguousTarget = hasAmbiguousWordedLevelTarget(maskedScope);
+    if (ambiguousTarget !== null) {
+        return `Provider value ${argument} cannot read "${ambiguousTarget}" as a linear level because a fader has headroom above unity: state an explicit target such as "to 100%" or "to 0 dB"`;
+    }
+    const relativePercent = findRelativePercentFigure(maskedScope, options?.continuationStarts);
     if (relativePercent !== null) {
         return describeRelativePercentLevelRefusal(argument, quoteFigureWithUnit(maskedScope, relativePercent));
     }

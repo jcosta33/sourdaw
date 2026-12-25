@@ -1539,6 +1539,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await page
             .getByRole('grid', { name: /Track list/i })
             .locator(`[role="row"][data-track-id="${selected.trackId}"]`)
+            .locator('[data-track-menu-anchor] > span')
+            .first()
             .click();
         const inspectorToggle = page.getByRole('button', { name: 'Toggle inspector' });
         if ((await inspectorToggle.getAttribute('aria-pressed')) !== 'true') {
@@ -1570,7 +1572,8 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 .getByRole('grid', { name: 'Track list' })
                 .locator(`[role="row"][data-track-id="${target.trackId}"]`);
             await expect(row).toBeVisible();
-            await row.click();
+            // A drum folder's row: a click near its left edge lands on the fold arrow, so press its name.
+            await row.locator('[data-track-menu-anchor] > span').first().click();
             await expect(row).toHaveAttribute('aria-selected', 'true');
             await page.getByTestId(`device-card-${target.deviceId}`).click();
             await expect(page.getByRole('button', { name: 'Close Toaster', exact: true })).toBeVisible();

@@ -1,5 +1,8 @@
 import { onPluginStateDirty } from '../../repositories/pluginBridge/onPluginStateDirty';
 
+import { locallyEditedExternalInstances } from './acceptedExternalPluginStates';
+import { loadedExternalInstances } from './loadedExternalInstances';
+
 /**
  * Call `onChanged` whenever a hosted plugin reports that its own state changed,
  * and answer with how to stop.
@@ -11,7 +14,10 @@ import { onPluginStateDirty } from '../../repositories/pluginBridge/onPluginStat
  * what, so the only consumer of this is project-level.
  */
 export function watchPluginStateDirty(onChanged: () => void): Promise<() => void> {
-    return onPluginStateDirty(() => {
+    return onPluginStateDirty((dirty) => {
+        if (loadedExternalInstances.has(dirty.instance_id)) {
+            locallyEditedExternalInstances.add(dirty.instance_id);
+        }
         onChanged();
     });
 }

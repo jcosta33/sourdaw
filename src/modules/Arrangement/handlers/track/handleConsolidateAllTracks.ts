@@ -13,6 +13,7 @@ import { BOUNCE_SOURCE_CHANGED_MESSAGE } from '../../useCases/freezeBounce/bounc
 import { bounceInPlace } from '../../useCases/freezeBounce/bounceInPlace';
 import { type PreparedBounceTrackWrite } from '../../useCases/freezeBounce/bounceTrack';
 import { captureBounceTrackSource } from '../../useCases/freezeBounce/captureBounceTrackSource';
+import { isDrumPadTrack } from '../../useCases/freezeBounce/isDrumPadTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 type PendingConsolidateSnapshot = {
@@ -35,12 +36,17 @@ const pendingConsolidateSnapshots = new WeakMap<object, PendingConsolidateSnapsh
  * tracks `execute` actually bounces would drift apart, silently dropping a
  * track from the undo unit.
  */
-function isConsolidateEligibleTrack(track: Track): boolean {
-    return (track.kind === 'audio' || track.kind === 'midi') && track.clips.length > 0;
+function isConsolidateEligibleTrack(track: Track, allTracks: readonly Track[]): boolean {
+    return (
+        (track.kind === 'audio' || track.kind === 'midi') &&
+        track.clips.length > 0 &&
+        !isDrumPadTrack(allTracks, track.id)
+    );
 }
 
 function resolveEligibleTrackIds(): string[] {
-    return (getTrackStoreState()?.tracks ?? []).filter(isConsolidateEligibleTrack).map((track) => track.id);
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    return tracks.filter((track) => isConsolidateEligibleTrack(track, tracks)).map((track) => track.id);
 }
 
 /**
@@ -55,7 +61,8 @@ function resolveEligibleTrackIds(): string[] {
  */
 function collectReplacedClipIdsByTrack(): ReadonlyMap<string, readonly string[]> {
     const replaced = new Map<string, readonly string[]>();
-    for (const track of (getTrackStoreState()?.tracks ?? []).filter(isConsolidateEligibleTrack)) {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    for (const track of tracks.filter((candidate) => isConsolidateEligibleTrack(candidate, tracks))) {
         replaced.set(
             track.id,
             track.clips.map((clip) => clip.id)

@@ -29,6 +29,7 @@ import { selectOfflineRenderSubgraph } from '../selectOfflineRenderSubgraph';
 
 import { BOUNCE_OUTPUT_MISMATCH_PREFIX, BOUNCE_SOURCE_CHANGED_REASON } from './bounceAuthorityConstants';
 import { captureBounceSourceWitnessFacts } from './bounceSourceWitnessFacts';
+import { isDrumPadTrack } from './isDrumPadTrack';
 import { selectionBounceSourceProjection } from './selectionBounceSourceProjection';
 
 type ProjectSource = ReturnType<typeof captureOfflineRenderProjectSource>;
@@ -119,7 +120,12 @@ function areTargetTracksBounceable(targetTrackIds: readonly string[]): boolean {
     }
     return targetTrackIds.every((trackId) => {
         const current = liveTracks.find((candidate) => candidate.id === trackId);
-        return current !== undefined && current.clips.length > 0 && getTrackEligibility(current.kind).acceptsBounce;
+        return (
+            current !== undefined &&
+            current.clips.length > 0 &&
+            getTrackEligibility(current.kind).acceptsBounce &&
+            !isDrumPadTrack(liveTracks, trackId)
+        );
     });
 }
 
@@ -316,7 +322,12 @@ function resolveSampledTargetTracks(
     const sampled: Track[] = [];
     for (const id of requestedIds) {
         const candidate = allTracks.find((row) => row.id === id);
-        if (!candidate || candidate.clips.length === 0 || !getTrackEligibility(candidate.kind).acceptsBounce) {
+        if (
+            !candidate ||
+            candidate.clips.length === 0 ||
+            !getTrackEligibility(candidate.kind).acceptsBounce ||
+            isDrumPadTrack(allTracks, id)
+        ) {
             return null;
         }
         sampled.push(candidate);
