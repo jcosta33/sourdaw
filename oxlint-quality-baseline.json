@@ -3468,11 +3468,8 @@
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/commandScopeOverrideStrategy.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/groundingStrategies/findPromptNumbers.ts": {
@@ -7682,7 +7679,7 @@
             "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
-            "count": 5
+            "count": 4
         },
         "typescript/no-non-null-assertion": {
             "count": 3
@@ -15565,9 +15562,6 @@
         }
     },
     "src/modules/TimelineEditor/presentations/helpers/automationDrag.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 2
         }
@@ -15738,11 +15732,6 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Inspector/ClipGainEnvelopeSection.tsx": {
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
@@ -16834,14 +16823,6 @@
     },
     "src/modules/Transport/useCases/transportControls/resolveRollStartBeat.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Transport/useCases/transportControls/startPlayback.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
