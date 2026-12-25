@@ -727,7 +727,10 @@ describe('useTimelineInteractions', () => {
 
         const midiPos = clipDragPreviewRef.current?.positions.get('clip-u');
         expect(midiPos?.midiOffsetBeats).toBe(3);
-        expect(Object.hasOwn(midiPos!, 'loopOriginBeat')).toBe(false);
+        if (!midiPos) {
+            throw new Error('Expected MIDI slip preview');
+        }
+        expect(Object.hasOwn(midiPos, 'loopOriginBeat')).toBe(false);
         unmount();
 
         clipDragPreviewRef.current = null;
@@ -747,7 +750,10 @@ describe('useTimelineInteractions', () => {
         });
         const audioPos = clipDragPreviewRef.current?.positions.get('clip-a');
         expect(audioPos?.audioSlipOffsetBeats).toBe(2);
-        expect(Object.hasOwn(audioPos!, 'loopOriginBeat')).toBe(false);
+        if (!audioPos) {
+            throw new Error('Expected audio slip preview');
+        }
+        expect(Object.hasOwn(audioPos, 'loopOriginBeat')).toBe(false);
     });
 
     const pointer = (pointerId: number, clientX: number, clientY: number) =>
