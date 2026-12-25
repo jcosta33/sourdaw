@@ -1201,7 +1201,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Fermenter/presentations/components/CrumbsSection.tsx', declared: 2, readable: 2 },
     { file: 'src/modules/Fermenter/presentations/components/EffectsSection.tsx', declared: 22, readable: 21 },
     { file: 'src/modules/Fermenter/presentations/components/EnvelopeSection.tsx', readable: 0 },
-    { file: 'src/modules/Fermenter/presentations/components/FilterSection.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Fermenter/presentations/components/FilterControlRow.tsx', declared: 5, readable: 5 },
     { file: 'src/modules/Fermenter/presentations/components/FmSection.tsx', declared: 4, readable: 2 },
     { file: 'src/modules/Fermenter/presentations/components/GranularSection.tsx', declared: 7, readable: 6 },
     { file: 'src/modules/Fermenter/presentations/components/KarplusSection.tsx', readable: 0 },

@@ -12714,11 +12714,6 @@
             "count": 1
         }
     },
-    "src/modules/Fermenter/presentations/components/FilterSection.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Fermenter/presentations/components/FmSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
