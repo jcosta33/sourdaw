@@ -451,5 +451,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         lightValue: 'var(--color-surface-panel)',
     },
     { name: '--color-track-strip-mix', darkValue: '#131211', lightValue: '#2a1a0e' },
+    { name: '--color-track-focus', darkValue: '#4e8586', lightValue: 'var(--color-border-focus)' },
     { name: '--color-meter-unlit', darkValue: 'rgba(6, 5, 5, 0.88)', lightValue: 'rgba(190, 184, 176, 0.86)' },
 ];

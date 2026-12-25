@@ -664,7 +664,7 @@ const AdjustmentLayerRow = ({
             aria-label={`${layer.name} adjustment layer`}
             aria-keyshortcuts="Enter ContextMenu Shift+F10"
             // The focus ring is its own layer, above the opaque region bands.
-            className="absolute left-0 right-0 border-b border-border-soft outline-none after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focus/70 focus-visible:after:ring-1"
+            className="absolute left-0 right-0 border-b border-border-soft outline-none after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focusfocus-visible:after:ring-1"
             style={{ top: yOffset, height: ROW_HEIGHT }}
             onClick={(e) => onLaneClick(e, layer)}
             onContextMenu={(e) => onLayerContextMenu(e, layer)}

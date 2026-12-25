@@ -704,6 +704,9 @@
     .track-row-ground {
         /* With no `--track-color` this is invalid too, so the wash and strip take their fallback. */
         --track-color-shown: oklch(from var(--track-color) l min(c, var(--track-color-max-chroma)) h);
+        /* The shared focus colour is too dim on a selected row's wash; utilities and the outline read these. */
+        --color-border-focus: var(--color-track-focus);
+        --color-ring: var(--color-track-focus);
 
         background: var(--color-surface-panel);
         border-bottom: 1px solid var(--color-recess-cut);

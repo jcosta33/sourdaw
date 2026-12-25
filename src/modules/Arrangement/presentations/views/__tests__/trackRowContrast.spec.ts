@@ -70,12 +70,29 @@ const groundToken = (selector: string): string => {
     return name;
 };
 
-/** The colour the strip and the wash mix, as `main.css` derives it from the track's own. */
-const shownColor = (theme: Theme, color: Rgba): Rgba => {
-    const derived = stylesheetRules()
+/** What the row's own rules set a property to. */
+const rowDeclaration = (name: string): string | undefined =>
+    stylesheetRules()
         .filter((rule) => rule.selector === '.track-row-ground')
         .flatMap((rule) => rule.declarations)
-        .find(({ property }) => property === '--track-color-shown')?.value;
+        .find(({ property }) => property === name)?.value;
+
+/** The token a custom property carries inside a row: what the row sets it to, else the theme's own. */
+const tokenInRow = (name: string): string => {
+    const declared = rowDeclaration(name);
+    if (declared === undefined) {
+        return name;
+    }
+    const reference = /^var\((--[\w-]+)\)$/u.exec(declared)?.[1];
+    if (reference === undefined) {
+        throw new Error(`the row does not set ${name} to one token`);
+    }
+    return reference;
+};
+
+/** The colour the strip and the wash mix, as `main.css` derives it from the track's own. */
+const shownColor = (theme: Theme, color: Rgba): Rgba => {
+    const derived = rowDeclaration('--track-color-shown');
     const limit = /^oklch\(from var\(--track-color\) l min\(c, var\((--[\w-]+)\)\) h\)$/u.exec(derived ?? '')?.[1];
     if (limit === undefined) {
         throw new Error('the row does not derive its shown colour by limiting the chroma');
@@ -194,6 +211,13 @@ describe('the selected track row', () => {
     it('fades into the overlay in the dark theme', () => {
         expect(readThemeToken('dark', washEndToken())).toBe('#171615');
     });
+
+    it('gives its keys and its outline the track focus colour', () => {
+        expect([rowDeclaration('--color-border-focus'), rowDeclaration('--color-ring')]).toEqual([
+            'var(--color-track-focus)',
+            'var(--color-track-focus)',
+        ]);
+    });
 });
 
 describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
@@ -222,9 +246,12 @@ describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
         }
     });
 
-    it('keeps the focus ring at 3:1 or better on every row ground', () => {
-        expect(worst(theme, () => token(theme, '--color-border-focus'))).toBeGreaterThanOrEqual(3);
-    });
+    it.each(['--color-border-focus', '--color-ring'])(
+        'keeps the focus ring drawn in %s at 3:1 or better on every row ground',
+        (name) => {
+            expect(worst(theme, () => token(theme, tokenInRow(name)))).toBeGreaterThanOrEqual(3);
+        }
+    );
 });
 
 describe('the chroma a track row shows', () => {
