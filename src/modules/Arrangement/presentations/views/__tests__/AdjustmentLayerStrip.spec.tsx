@@ -864,6 +864,22 @@ describe('AdjustmentLayerStrip', () => {
             expect(getEdge('Region end')).toHaveAttribute('aria-valuemin', '2.25');
         });
 
+        it('draws the focus ring of a layer row on its own layer in the focus colour', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            expect(getLayerRow('EQ Layer')).toHaveClass('focus-visible:after:ring-1', 'after:ring-border-focus');
+        });
+
+        it('draws the focus ring of each region edge in the focus colour', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            for (const edge of [getEdge('Region start'), getEdge('Region end')]) {
+                expect(edge).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-border-focus');
+            }
+        });
+
         it.each([
             { edge: 'Region start' as const, key: 'ArrowRight', shiftKey: false, startBeat: 2.25, endBeat: 8 },
             { edge: 'Region start' as const, key: 'ArrowLeft', shiftKey: true, startBeat: 1, endBeat: 8 },
