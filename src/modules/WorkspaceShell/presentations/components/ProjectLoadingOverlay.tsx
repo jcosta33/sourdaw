@@ -32,6 +32,11 @@ const LOADING_QUIPS = [
 export const ProjectLoadingOverlay = (): ReactElement => {
     const [quipIndex, setQuipIndex] = useState(() => Math.floor(Math.random() * LOADING_QUIPS.length));
     const intervalRef = useRef<ReturnType<typeof setInterval>>(undefined);
+    const overlayRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        overlayRef.current?.focus({ preventScroll: true });
+    }, []);
 
     useEffect(() => {
         intervalRef.current = setInterval(() => {
@@ -42,9 +47,15 @@ export const ProjectLoadingOverlay = (): ReactElement => {
 
     return (
         <Stack
+            ref={overlayRef}
+            tabIndex={-1}
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+            aria-label="Loading project"
             align="center"
             justify="center"
-            className="fixed inset-0 z-[9999]"
+            className="fixed inset-0 z-[9999] outline-none"
             style={{
                 background:
                     'radial-gradient(ellipse at 50% 40%, rgba(217,119,6,0.06) 0%, rgba(0,0,0,0) 60%), hsl(220,14%,8%)',

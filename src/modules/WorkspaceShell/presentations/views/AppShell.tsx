@@ -85,6 +85,7 @@ const useShellState = (selectedClipId: string | null) => {
         branchManagerOpen: workspaceState.branchManagerOpen,
         commandPaletteOpen: workspaceState.commandPaletteOpen,
         showAlphaNotice,
+        isProjectLoading: project.loading,
         showLaunch: launch.showLaunch,
         onboardingActive: onboarding.active,
         hasLoadFailure: projectLoadFailure !== null,
@@ -180,7 +181,11 @@ const AppShellFrame = ({
         aiPanelOpen: shell.aiPanelOpen,
         viewportWidth: shell.viewportWidth,
     };
-    const shellInert = shell.projectLoadFailure !== null || shell.dialogs.cheatSheetOpen || shell.onboarding.active;
+    const shellInert =
+        shell.project.loading ||
+        shell.projectLoadFailure !== null ||
+        shell.dialogs.cheatSheetOpen ||
+        shell.onboarding.active;
     return (
         <>
             <Stack className="h-full w-full overflow-hidden bg-surface-app" data-testid="app-shell" inert={shellInert}>
@@ -234,7 +239,6 @@ const AppShellFrame = ({
                 <AppShellDialogs
                     dialogs={shell.dialogs}
                     showAlphaNotice={shell.showAlphaNotice}
-                    isProjectLoading={shell.project.loading}
                     showLaunch={shell.launch.showLaunch}
                     launchExiting={shell.launch.launchExiting}
                     collaborationPanelOpen={shell.workspaceState.collaborationPanelOpen}
@@ -244,6 +248,8 @@ const AppShellFrame = ({
 
             <AppShellGlobalChannels
                 cheatSheetOnOpenChange={shell.dialogs.setCheatSheetOpen}
+                isProjectLoading={shell.project.loading}
+                canRestoreFocusToWorkspace={!shellInert && !shell.dialogs.anyDialogOpen}
                 onboardingActive={shell.onboarding.active}
                 projectLoadFailure={shell.projectLoadFailure}
             />
