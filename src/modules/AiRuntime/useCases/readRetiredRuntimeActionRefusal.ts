@@ -30,8 +30,9 @@ function formatRetiredRuntimeActionRefusal(types: readonly string[]): string | n
         return null;
     }
 
-    if (retiredTypes.length === 1) {
-        return `This proposal contains an action the AI agent can no longer propose or execute: ${retiredTypes[0]}.`;
+    const [singleRetiredType] = retiredTypes;
+    if (retiredTypes.length === 1 && singleRetiredType !== undefined) {
+        return `This proposal contains an action the AI agent can no longer propose or execute: ${singleRetiredType}.`;
     }
 
     return `This proposal contains actions the AI agent can no longer propose or execute: ${retiredTypes.join(', ')}.`;
