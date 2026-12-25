@@ -71,14 +71,17 @@ function send(drag: Drag, next: Values): void {
     drag.sent = next;
 }
 
+type DragStart = {
+    /** The picture's size at the press. */
+    bounds: DOMRect;
+    held: Values;
+    write: Drag['write'];
+    onEscape: () => void;
+};
+
 /** Captures the pointer on the picture and notes where the drag starts from. */
-function beginDrag(
-    event: PointerEvent<HTMLElement>,
-    { width, height }: DOMRect,
-    held: Values,
-    write: Drag['write'],
-    onEscape: () => void
-): Drag {
+function beginDrag(event: PointerEvent<HTMLElement>, { bounds, held, write, onEscape }: DragStart): Drag {
+    const { width, height } = bounds;
     const target = event.currentTarget;
     const pointerId = event.pointerId;
     target.setPointerCapture(pointerId);
@@ -144,7 +147,7 @@ export function useFilterDrag({
         event.preventDefault();
 
         const write = { onCutoffChange, onResonanceChange };
-        dragRef.current = beginDrag(event, bounds, { cutoff, resonance }, write, cancel);
+        dragRef.current = beginDrag(event, { bounds, held: { cutoff, resonance }, write, onEscape: cancel });
     }
 
     function onPointerMove(event: PointerEvent<HTMLElement>): void {
