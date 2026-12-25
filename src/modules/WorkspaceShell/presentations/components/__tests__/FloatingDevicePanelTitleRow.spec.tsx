@@ -556,8 +556,14 @@ describe('FloatingDevicePanel window edge', () => {
 
             const handle = screen.getByRole('separator', { name: `Resize Gluten ${axis}` });
             expect(handle).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
-            // Forced colours would paint its transparent border as a bar along the window's edge.
-            expect(handle).toHaveClass('forced-colors:border-[Canvas]');
+            // Forced colours paint a border of any colour, so it has none until pointed at or dragged.
+            expect(handle).toHaveClass('forced-colors:border-none');
+            expect(handle).not.toHaveClass('forced-colors:border-[Canvas]');
+            expect(handle).toHaveClass('forced-colors:hover:border-solid', 'forced-colors:active:border-solid');
+            expect(handle).toHaveClass(
+                'forced-colors:hover:border-[CanvasText]',
+                'forced-colors:active:border-[CanvasText]'
+            );
             // A border in transition there is painted in the text colour, and the line stays when it ends.
             expect(handle).toHaveClass('transition-colors', 'forced-colors:transition-none');
         }
