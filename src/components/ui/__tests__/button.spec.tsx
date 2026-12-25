@@ -432,9 +432,9 @@ describe('Button', () => {
 
         expect(keyWith(true).outerHTML).toBe(plain.outerHTML);
         expect([...plain.classList]).toContain(lampClass);
-        expect([...lampless.classList]).toEqual([...plain.classList].filter((name) => name !== lampClass));
+        expect([...lampless.classList]).toEqual(Array.from(plain.classList).filter((name) => name !== lampClass));
         expect(lampless).toHaveAttribute('aria-pressed', 'true');
-        expect([...lampless.attributes].map((a) => a.name)).toEqual([...plain.attributes].map((a) => a.name));
+        expect(Array.from(lampless.attributes, (a) => a.name)).toEqual(Array.from(plain.attributes, (a) => a.name));
     });
 
     it('should forward click handlers', () => {
