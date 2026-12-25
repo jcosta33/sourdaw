@@ -113,12 +113,20 @@ async function installStoredProject(
  * Store the root's owner as its lineage. `null` when storage rejected the write:
  * the project still opens, and the queue keeps the lineage pending.
  */
-async function storeRootOwner(stored: StoredProject, ownerId: string): Promise<SaveAllToIdbResult | null> {
+async function storeRootOwner(
+    stored: StoredProject,
+    ownerId: string,
+    adoptInstalledSnapshot: AdoptInstalledSnapshot
+): Promise<SaveAllToIdbResult | null> {
     try {
-        return await saveAllToIdb(stored.bundle, {
+        const saved = await saveAllToIdb(stored.bundle, {
             expectedAuthority: stored.authority,
             nextRootLineage: ownerId,
         });
+        if (saved.status === 'committed') {
+            adoptInstalledSnapshot({ snapshot: { authority: saved.authority, bundle: stored.bundle } });
+        }
+        return saved;
     } catch (error) {
         logger.warn('[loadCrdtProject] Could not store the loaded root branch; the next save will:', error);
         return null;
@@ -146,10 +154,7 @@ async function resolveRootOwner(
             if (!canCommit()) {
                 return null;
             }
-            const saved = await storeRootOwner(installed, ownerId);
-            if (saved?.status === 'committed') {
-                adoptInstalledSnapshot({ snapshot: { authority: saved.authority, bundle: installed.bundle } });
-            }
+            const saved = await storeRootOwner(installed, ownerId, adoptInstalledSnapshot);
             if (!canCommit()) {
                 return null;
             }

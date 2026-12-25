@@ -898,7 +898,7 @@ describe('crdtPersistenceQueueCoordinator / preserving lineage across withdrawn 
         };
 
         // Transition mutates active lineage and sets rootLineageTransitionFrom.
-        crdtPersistenceQueueCoordinator.runOperation({
+        await crdtPersistenceQueueCoordinator.runOperation({
             type: 'root-lineage-transition',
             from: 'feature',
             to: 'main',
