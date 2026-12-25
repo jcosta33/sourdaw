@@ -4347,7 +4347,7 @@
     },
     "src/modules/AiRuntime/useCases/getAgentApprovalView.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/getAgentExecutionModeFailure.ts": {
