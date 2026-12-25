@@ -123,26 +123,29 @@ export const LfoSection = ({
             <PartGroup name="LFO" className="">
                 <div className="flex min-w-0 flex-wrap items-start gap-x-[18px] gap-y-3.5">
                     <LfoKnobs {...props} />
-                    <div className="w-[158px]">
-                        <DawKeySlot
-                            size="panel"
-                            role="group"
-                            aria-label="LFO shape"
-                            columns={{ most: 2, minWidth: 64 }}
-                        >
-                            {LFO_SHAPE_NAMES.map((name, index) => (
-                                <Button
-                                    key={name}
-                                    type="button"
-                                    variant="segment"
-                                    size="panel-segment"
-                                    aria-pressed={lfoShapeOf(shape) === index}
-                                    onClick={() => onShapeChange(index)}
-                                >
-                                    {name}
-                                </Button>
-                            ))}
-                        </DawKeySlot>
+                    {/* Centred on the height of the knobs beside them, as Warp's keys are. */}
+                    <div className="flex w-[158px] items-center self-stretch">
+                        <div className="min-w-0 flex-1">
+                            <DawKeySlot
+                                size="panel"
+                                role="group"
+                                aria-label="LFO shape"
+                                columns={{ most: 2, minWidth: 64 }}
+                            >
+                                {LFO_SHAPE_NAMES.map((name, index) => (
+                                    <Button
+                                        key={name}
+                                        type="button"
+                                        variant="segment"
+                                        size="panel-segment"
+                                        aria-pressed={lfoShapeOf(shape) === index}
+                                        onClick={() => onShapeChange(index)}
+                                    >
+                                        {name}
+                                    </Button>
+                                ))}
+                            </DawKeySlot>
+                        </div>
                     </div>
                 </div>
             </PartGroup>
