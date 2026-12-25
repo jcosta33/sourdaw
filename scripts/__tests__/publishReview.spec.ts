@@ -88,8 +88,10 @@ import {
     type RecoveryReceipt,
 } from '../reviewPublicationRecoveryReceipt.ts';
 import {
+    exactOrDismissedCopy,
     exactPublishedReview,
     inspectReviewPublicationRemote,
+    landedPublishedReview,
     type RemotePublishedReview,
 } from '../reviewPublicationRemoteInspection.ts';
 import { planReviewRisk } from '../reviewRiskPolicy.ts';
@@ -1914,7 +1916,8 @@ describe('review publish', () => {
                 ],
             },
         ],
-        ['path', { comments: [{ path: 'other.ts', line: 10, side: 'RIGHT' as const, body: 'a. b. c.' }] }],
+        ['empty path', { comments: [{ path: '', line: 10, side: 'RIGHT' as const, body: 'a. b. c.' }] }],
+        ['whitespace path', { comments: [{ path: '   ', line: 10, side: 'RIGHT' as const, body: 'a. b. c.' }] }],
         [
             'line',
             {
@@ -1970,6 +1973,72 @@ describe('review publish', () => {
         };
 
         expect(exactPublishedReview(review, document, 'a'.repeat(40), REVIEWER_BOT_NODE_ID)).toBe(false);
+    });
+
+    it('accepts a renamed non-empty path when comment order, line, side, and body match across recovery matchers', () => {
+        const head = 'a'.repeat(40);
+        const movedHead = 'b'.repeat(40);
+        const first = {
+            ...validComment,
+            path: 'scripts/one.ts',
+            line: 10,
+            defect: 'd1',
+            consequence: 'c1',
+            done: 'x1',
+        };
+        const second = {
+            ...validComment,
+            path: 'scripts/two.ts',
+            line: 20,
+            defect: 'd2',
+            consequence: 'c2',
+            done: 'x2',
+        };
+        const document = {
+            event: 'REQUEST_CHANGES' as const,
+            body: 'Review body.',
+            comments: [first, second],
+        };
+        const renamed: RemotePublishedReview = {
+            id: 1,
+            state: 'CHANGES_REQUESTED',
+            body: document.body,
+            commitId: head,
+            actorNodeId: REVIEWER_BOT_NODE_ID,
+            comments: [
+                { path: 'scripts/one-renamed.ts', line: 10, side: 'RIGHT', body: composeReviewCommentBody(first) },
+                { path: 'scripts/two-renamed.ts', line: 20, side: 'RIGHT', body: composeReviewCommentBody(second) },
+            ],
+        };
+
+        expect(exactPublishedReview(renamed, document, head, REVIEWER_BOT_NODE_ID)).toBe(true);
+        expect(landedPublishedReview(renamed, document, head, REVIEWER_BOT_NODE_ID, movedHead)).toBe(true);
+        expect(exactOrDismissedCopy(renamed, document, head, REVIEWER_BOT_NODE_ID)).toBe(true);
+
+        const rejected: RemotePublishedReview[] = [
+            { ...renamed, comments: [renamed.comments[1]!, renamed.comments[0]!] },
+            {
+                ...renamed,
+                comments: [{ ...renamed.comments[0]!, line: 11 }, renamed.comments[1]!],
+            },
+            {
+                ...renamed,
+                comments: [{ ...renamed.comments[0]!, side: 'LEFT' }, renamed.comments[1]!],
+            },
+            {
+                ...renamed,
+                comments: [{ ...renamed.comments[0]!, body: 'different' }, renamed.comments[1]!],
+            },
+            {
+                ...renamed,
+                comments: [{ ...renamed.comments[0]!, path: '' }, renamed.comments[1]!],
+            },
+        ];
+        for (const candidate of rejected) {
+            expect(exactPublishedReview(candidate, document, head, REVIEWER_BOT_NODE_ID)).toBe(false);
+            expect(landedPublishedReview(candidate, document, head, REVIEWER_BOT_NODE_ID, movedHead)).toBe(false);
+            expect(exactOrDismissedCopy(candidate, document, head, REVIEWER_BOT_NODE_ID)).toBe(false);
+        }
     });
 
     it('flattens paginated reviewer responses while excluding prior-head and non-reviewer records', () => {
@@ -7000,7 +7069,13 @@ describe('fresh reviewer dossier publication', () => {
                     draws,
                 },
                 reviewComments: [
-                    { id: 2329000042, path: 'scripts/target.ts', line: 5, side: 'RIGHT', body: 'rendered' },
+                    {
+                        id: 2329000042,
+                        path: 'scripts/target.ts',
+                        line: 5,
+                        side: 'RIGHT',
+                        body: composeReviewCommentBody(parseReviewDocument(changesDocument()).comments[0]!),
+                    },
                 ],
             });
             fixture.port.sameModelBlindSessionsPolicy = () => true;
@@ -7167,7 +7242,13 @@ describe('fresh reviewer dossier publication', () => {
                 document: changesDocument(),
                 diff: targetDiff,
                 reviewComments: [
-                    { id: 2329000044, path: 'scripts/target.ts', line: 5, side: 'RIGHT', body: 'rendered' },
+                    {
+                        id: 2329000044,
+                        path: 'scripts/target.ts',
+                        line: 5,
+                        side: 'RIGHT',
+                        body: composeReviewCommentBody(parseReviewDocument(changesDocument()).comments[0]!),
+                    },
                 ],
             });
             try {
@@ -7305,7 +7386,13 @@ describe('fresh reviewer dossier publication', () => {
                     ],
                 },
                 reviewComments: [
-                    { id: 2329000042, path: 'scripts/target.ts', line: 5, side: 'RIGHT', body: 'rendered' },
+                    {
+                        id: 2329000042,
+                        path: 'scripts/target.ts',
+                        line: 5,
+                        side: 'RIGHT',
+                        body: composeReviewCommentBody(parseReviewDocument(changesDocument()).comments[0]!),
+                    },
                 ],
                 publicReviews: requestChangesRounds(rounds),
             });
@@ -7900,7 +7987,13 @@ describe('fresh reviewer dossier publication', () => {
                     return { id: 100, actorNodeId: REVIEWER_BOT_NODE_ID, login: 'reviewer', commitId: postedHead };
                 },
                 reviewComments: () => [
-                    { id: 101, path: 'scripts/target.ts', line: 5, side: 'RIGHT', body: 'rendered' },
+                    {
+                        id: 101,
+                        path: 'scripts/target.ts',
+                        line: 5,
+                        side: 'RIGHT',
+                        body: composeReviewCommentBody(parseReviewDocument(changesDocument()).comments[0]!),
+                    },
                 ],
                 reviewState: () => ({
                     latestReviewerStateOnHead: posts === 0 ? 'APPROVED' : 'CHANGES_REQUESTED',
@@ -8448,7 +8541,7 @@ describe('fresh reviewer dossier publication', () => {
             path: comment.path,
             line: comment.line,
             side: comment.side,
-            body: 'rendered',
+            body: composeReviewCommentBody(comment),
         };
         const fixture = dossierFixture({
             plan: toolingRiskPlan(),
@@ -8526,7 +8619,7 @@ describe('fresh reviewer dossier publication', () => {
         }
     });
 
-    it('refuses the binding when a landed comment does not match the document positionally', () => {
+    it('accepts a renamed non-empty path when binding landed comments matching order, line, side, and body', () => {
         const comment = {
             path: 'scripts/target.ts',
             line: 5,
@@ -8558,11 +8651,176 @@ describe('fresh reviewer dossier publication', () => {
                 reviewerModel: 'claude-sonnet-4.5',
             },
             diff,
-            reviewComments: [{ id: 2329000043, path: 'scripts/other.ts', line: 5, side: 'RIGHT', body: 'rendered' }],
+            reviewComments: [
+                {
+                    id: 2329000043,
+                    path: 'scripts/renamed-target.ts',
+                    line: 5,
+                    side: 'RIGHT',
+                    body: composeReviewCommentBody(comment),
+                },
+            ],
+        });
+        try {
+            expect(publishReview(number, fixture.port)).toBe(99);
+            const persisted = parseReviewDossier(fixture.readDossier());
+            expect(publishedReviewId(persisted)).toBe(99);
+            expect(publishedFindings(persisted)).toEqual([
+                { findingId: 'comment-0', reviewId: 99, commentId: 2329000043 },
+            ]);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it.each([
+        [
+            'mismatched line',
+            (first: ReviewDocument['comments'][number], second: ReviewDocument['comments'][number]) => [
+                {
+                    id: 2329000043,
+                    path: 'scripts/renamed-target.ts',
+                    line: 6,
+                    side: 'RIGHT' as const,
+                    body: composeReviewCommentBody(first),
+                },
+                {
+                    id: 2329000044,
+                    path: 'scripts/renamed-target.ts',
+                    line: second.line,
+                    side: second.side,
+                    body: composeReviewCommentBody(second),
+                },
+            ],
+            /review 99 comment 0 \(scripts\/renamed-target\.ts:6:RIGHT\) does not match the document/u,
+        ],
+        [
+            'mismatched side',
+            (first: ReviewDocument['comments'][number], second: ReviewDocument['comments'][number]) => [
+                {
+                    id: 2329000043,
+                    path: 'scripts/renamed-target.ts',
+                    line: first.line,
+                    side: 'LEFT' as const,
+                    body: composeReviewCommentBody(first),
+                },
+                {
+                    id: 2329000044,
+                    path: 'scripts/renamed-target.ts',
+                    line: second.line,
+                    side: second.side,
+                    body: composeReviewCommentBody(second),
+                },
+            ],
+            /review 99 comment 0 \(scripts\/renamed-target\.ts:5:LEFT\) does not match the document/u,
+        ],
+        [
+            'mismatched body',
+            (first: ReviewDocument['comments'][number], second: ReviewDocument['comments'][number]) => [
+                {
+                    id: 2329000043,
+                    path: 'scripts/renamed-target.ts',
+                    line: first.line,
+                    side: first.side,
+                    body: 'different',
+                },
+                {
+                    id: 2329000044,
+                    path: 'scripts/renamed-target.ts',
+                    line: second.line,
+                    side: second.side,
+                    body: composeReviewCommentBody(second),
+                },
+            ],
+            /review 99 comment 0 \(scripts\/renamed-target\.ts:5:RIGHT\) does not match the document/u,
+        ],
+        [
+            'swapped order',
+            (first: ReviewDocument['comments'][number], second: ReviewDocument['comments'][number]) => [
+                {
+                    id: 2329000044,
+                    path: 'scripts/renamed-target.ts',
+                    line: second.line,
+                    side: second.side,
+                    body: composeReviewCommentBody(second),
+                },
+                {
+                    id: 2329000043,
+                    path: 'scripts/renamed-target.ts',
+                    line: first.line,
+                    side: first.side,
+                    body: composeReviewCommentBody(first),
+                },
+            ],
+            /review 99 comment 0 \(scripts\/renamed-target\.ts:6:RIGHT\) does not match the document/u,
+        ],
+        [
+            'empty path',
+            (first: ReviewDocument['comments'][number], second: ReviewDocument['comments'][number]) => [
+                {
+                    id: 2329000043,
+                    path: '   ',
+                    line: first.line,
+                    side: first.side,
+                    body: composeReviewCommentBody(first),
+                },
+                {
+                    id: 2329000044,
+                    path: 'scripts/renamed-target.ts',
+                    line: second.line,
+                    side: second.side,
+                    body: composeReviewCommentBody(second),
+                },
+            ],
+            /review 99 comment 0 \( {3}:5:RIGHT\) does not match the document/u,
+        ],
+    ])('refuses the binding on %s', (_label, makeComments, expectedMessage) => {
+        const first = {
+            path: 'scripts/target.ts',
+            line: 5,
+            side: 'RIGHT' as const,
+            defect: 'the gate reads the wrong base',
+            consequence: 'a foreign commit slips the authorship gate',
+            done: 'read the comparison base',
+            sources: findingSources,
+        };
+        const second = {
+            path: 'scripts/target.ts',
+            line: 6,
+            side: 'RIGHT' as const,
+            defect: 'the second defect',
+            consequence: 'the second consequence',
+            done: 'fix the second defect',
+            sources: findingSources,
+        };
+        const diff = [
+            'diff --git a/scripts/target.ts b/scripts/target.ts',
+            'index 1111111..2222222 100644',
+            '--- a/scripts/target.ts',
+            '+++ b/scripts/target.ts',
+            '@@ -2,3 +2,5 @@',
+            ' context2',
+            ' context3',
+            ' context4',
+            '+added',
+            '+second',
+            '',
+        ].join('\n');
+        const fixture = dossierFixture({
+            plan: toolingRiskPlan(),
+            document: {
+                event: 'REQUEST_CHANGES',
+                draws: findingDraws,
+                body: 'Two blocking findings.',
+                comments: [first, second],
+                reviewerModel: 'claude-sonnet-4.5',
+            },
+            diff,
+            reviewComments: makeComments(first, second),
         });
         try {
             const message = refusalMessage(() => publishReview(number, fixture.port));
-            expect(message).toMatch(/review 99 comment 0 \(scripts\/other\.ts:5:RIGHT\) does not match the document/u);
+            expect(message).toMatch(expectedMessage);
             expect(fixture.calls).toContain('post');
             // The refusal lands before the binding write, so only the pre-POST canonical record persisted.
             expect(fixture.writes).toHaveLength(1);

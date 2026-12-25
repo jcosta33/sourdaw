@@ -377,6 +377,7 @@ describe('FloatingDevicePanel device window row', () => {
         expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
             'var(--color-device-gluten)'
         );
+        expect(screen.getByTestId('floating-device-panel-mark')).toHaveClass('forced-colors:bg-[CanvasText]!');
     });
 
     it("draws the device's name at weight 500", () => {

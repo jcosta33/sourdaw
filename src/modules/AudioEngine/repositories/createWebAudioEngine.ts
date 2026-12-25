@@ -441,6 +441,28 @@ export function composeWebAudioEngine(
         removeSend: sends.removeSend,
         wireSidechainRoute: sidechains.wireRoute,
         refreshSidechainAlignment: sidechains.refreshAlignment,
+        refreshRouteDelays: (resolve) => {
+            if (isFallback()) {
+                return;
+            }
+            const { outputDelaySeconds, sendDelaySeconds, crossfade } = resolve({
+                sampleRate: readContext().sampleRate,
+            });
+            for (const [trackId, trackNode] of trackNodes) {
+                trackNode.setOutputRouteDelay(outputDelaySeconds(trackId, trackNode.strip.nativeCarried), {
+                    crossfade,
+                });
+            }
+            for (const send of sends.sendNodes.values()) {
+                const nativeCarried = trackNodes.get(send.sourceTrackId)?.strip.nativeCarried ?? false;
+                sends.setSendRouteDelay(
+                    send.sourceTrackId,
+                    send.busId,
+                    sendDelaySeconds(send.sourceTrackId, send.busId, nativeCarried),
+                    { crossfade }
+                );
+            }
+        },
         unwireSidechainRoute: sidechains.unwireRoute,
 
         scheduleOscillator: (frequency, startTime, duration, gain = 0.3) =>
