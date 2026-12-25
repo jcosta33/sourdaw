@@ -23,9 +23,11 @@ const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-t
 // A scrollbar thumb carries no text, the card header's gradient is a one-pixel rule and a groove is a
 // 2px divider, the lamp line is a 10px mark under a label, and a switch's bulb is a 4px dot.
 // controlContrast.spec measures the lamp and the bulb. The fader's cap carries only its line,
-// which the same spec measures, and its marks are 1px rules beside the slot.
+// which the same spec measures, and its marks are 1px rules beside the slot. A select's chevron is a
+// 8x4px arrow drawn over the select's recess floor, not a backdrop for text.
 const gradientsWithoutText = [
     'daw-scrollbar-thumb',
+    'daw-select-chevron',
     'daw-analysis-card-header',
     'daw-groove-x',
     'daw-groove-y',
@@ -36,10 +38,23 @@ const gradientsWithoutText = [
     'daw-fader-mark',
 ];
 // Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
-const controlFaces = CONTROL_FACES.map(({ utility }) => utility);
+const controlFaces: readonly string[] = CONTROL_FACES.map(({ utility }) => utility);
 const textBearingGradientSurfaces = gradientSurfaceNames.filter(
     (name) => !gradientsWithoutText.includes(name) && !controlFaces.includes(name)
 );
+
+describe('transparent gradient layers', () => {
+    const insetTints = ['--inset-tint-top', '--inset-tint-bottom'];
+
+    it('throws on a transparent token the caller does not name', () => {
+        expect(() => surfaceBackdrops('dark', 'daw-inset-surface')).toThrow('is transparent');
+    });
+
+    it('reads a transparent token the caller names as adding nothing', () => {
+        const panel = readThemeToken('dark', '--color-bg-panelInset');
+        expect(surfaceBackdrops('dark', 'daw-inset-surface', insetTints)).toEqual([panel, panel]);
+    });
+});
 
 describe('gradient surfaces', () => {
     it('reads the shared surfaces that draw a gradient', () => {
@@ -55,10 +70,16 @@ describe('gradient surfaces', () => {
         );
     });
 
+    // The inset surface's tint is transparent in the dark theme by design; no other surface or theme may be.
+    const darkTransparentTokens: Record<string, readonly string[]> = {
+        'daw-inset-surface': ['--inset-tint-top', '--inset-tint-bottom'],
+    };
+
     it.each(THEMES.flatMap((theme) => textBearingGradientSurfaces.map((surface) => ({ theme, surface }))))(
         'keeps every text level at 4.5:1 or better on the $theme $surface backdrop',
         ({ theme, surface }) => {
-            for (const backdrop of surfaceBackdrops(theme, surface)) {
+            const transparentTokens = theme === 'dark' ? darkTransparentTokens[surface] : undefined;
+            for (const backdrop of surfaceBackdrops(theme, surface, transparentTokens)) {
                 for (const text of textLevels) {
                     const ratio = contrastRatio(readThemeToken(theme, text), backdrop);
                     expect(ratio, `${text} on ${backdrop}`).toBeGreaterThanOrEqual(4.5);
@@ -133,6 +154,29 @@ describe.each(THEMES)('%s device window marks', (theme) => {
         for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
             expect(contrastRatio(mark, backdrop), `${device} on ${backdrop}`).toBeGreaterThanOrEqual(3);
         }
+    });
+});
+
+// A dark outline is the only edge some controls have, so it must stay visible on every dark ground a control
+// sits on, the lightest raised one and the keys and slots too.
+const darkOutlineBackdrops = [
+    ...surfaces,
+    ...wells,
+    '--color-recess-floor',
+    '--color-key-bottom',
+    '--color-key-hover-bottom',
+    '--color-fader-slot',
+    '--color-slider-slot',
+];
+
+describe('dark outline contrast', () => {
+    it.each(darkOutlineBackdrops)('keeps the dark focus outline at 3:1 or better on %s', (surface) => {
+        const focus = readThemeToken('dark', '--color-border-focus');
+        expect(contrastRatio(focus, readThemeToken('dark', surface))).toBeGreaterThanOrEqual(3);
+    });
+
+    it('resolves --color-ring to the focus colour the outline is measured in', () => {
+        expect(readThemeToken('dark', '--color-ring')).toBe(readThemeToken('dark', '--color-border-focus'));
     });
 });
 

@@ -57,8 +57,8 @@ describe('projectClipFields', () => {
             projected
         );
 
-        expect(audio).toMatchObject({ fadeInBeats: 0, fadeOutBeats: 1.5 });
-        expect(midi).toMatchObject({ fadeInBeats: 0, fadeOutBeats: 0 });
+        expect(projected.clips[0]).toMatchObject({ fadeInBeats: 0, fadeOutBeats: 1.5 });
+        expect(projected.clips[1]).toMatchObject({ fadeInBeats: 0, fadeOutBeats: 0 });
     });
 
     it('projects a clip end only when it is finite and after the start', () => {

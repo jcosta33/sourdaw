@@ -25,6 +25,8 @@ const surfaces = [
     ['daw-readout-well', 'recoloured'],
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
+    // A select's chevron draws no fill or border, so every colour class on the select still applies.
+    ['daw-select-chevron', 'fullyRecoloured'],
     ['daw-flush', 'shadowOnly'],
     // Forced colours draw the foot of a selected item; a border colour class on the same element still wins.
     ['daw-forced-on', 'fullyRecoloured'],
@@ -59,6 +61,10 @@ const surfaces = [
     ['daw-fader-mark', 'fullyRecoloured'],
     // The bulb is a switch's own light, which only its `before:` variant draws.
     ['daw-bulb', 'recolouredBorderless'],
+    // A lit LED's lamp and socket. Its rim is the LED's own border class.
+    ['daw-led', 'recolouredBorderless'],
+    // A ghost key's edge. It declares nothing outside forced colours, where its system colour stands.
+    ['daw-ghost-edge', 'fixed'],
 ] as const;
 
 type Winner = 'class' | 'surface';
@@ -79,8 +85,8 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
     shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
 };
 
-// These only name a colour for another rule to paint, so they win or lose against no colour class.
-const layerDefinitions = ['daw-lamp-tone'];
+// These only set a value for another rule to paint with, so they win or lose against no colour class.
+const layerDefinitions = ['daw-lamp-tone', 'daw-cap-line-lying'];
 
 // These draw only under forced colours, where no colour class of a theme applies.
 const forcedColourMarks = ['daw-forced-on'];

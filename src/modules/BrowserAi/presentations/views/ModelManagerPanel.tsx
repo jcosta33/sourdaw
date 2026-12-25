@@ -80,7 +80,7 @@ function DdspModelAction({ id, name, sizeBytes, status, downloadProgress }: Ddsp
                         style={{ width: `${String(progressPercent)}%` }}
                     />
                 </div>
-                <span className="text-[9px] text-muted-foreground tabular-nums">{progressPercent}%</span>
+                <span className="text-caption text-muted-foreground tabular-nums">{progressPercent}%</span>
             </Row>
         );
     }
@@ -142,11 +142,10 @@ function DdspModelAction({ id, name, sizeBytes, status, downloadProgress }: Ddsp
 
     return (
         <Button
-            variant="bare"
-            size="bare"
+            variant="default"
+            size="xs"
             type="button"
             onClick={() => void runAction('download')}
-            className="px-2 py-0.5 text-[9px] border border-border/50 rounded hover:bg-surface-hover transition-colors text-muted-foreground hover:text-foreground"
             aria-label={`Download ${name} (${formatBytes(sizeBytes)})`}
         >
             Download
@@ -205,7 +204,7 @@ function ModelAction({
                         style={{ width: `${Math.round(downloadProgress * 100)}%` }}
                     />
                 </div>
-                <span className="text-[9px] text-muted-foreground tabular-nums">
+                <span className="text-caption text-muted-foreground tabular-nums">
                     {Math.round(downloadProgress * 100)}%
                 </span>
             </Row>
@@ -252,11 +251,10 @@ function ModelAction({
 
     return (
         <Button
-            variant="bare"
-            size="bare"
+            variant="default"
+            size="xs"
             type="button"
             onClick={handleDownload}
-            className="px-2 py-0.5 text-[9px] border border-border/50 rounded hover:bg-surface-hover transition-colors text-muted-foreground hover:text-foreground"
             aria-label={`Download ${name} (${formatBytes(sizeBytes)})`}
         >
             Download
@@ -362,10 +360,10 @@ export function ModelManagerPanel(): ReactElement {
             <Stack
                 as="section"
                 gap={0.5}
-                className="text-[9px] text-muted-foreground/55 border-t border-border/20 pt-2"
+                className="text-caption text-text-tertiary border-t border-border/20 pt-2"
                 aria-labelledby="credits-heading"
             >
-                <p id="credits-heading" className="font-medium text-muted-foreground/70 mb-1">
+                <p id="credits-heading" className="font-medium text-muted-foreground mb-1">
                     AI Model Credits
                 </p>
                 {MODEL_RELEASE_ADMISSION.kokoro ? <p>Kokoro TTS: hexgrad. Apache 2.0.</p> : null}

@@ -224,11 +224,14 @@
 }
 
 @utility daw-floating-surface {
+    /* The metal gradient paints the padding box only. The solid sheet colour is the last layer, and the
+       last clip applies to the colour, so it paints under the border too. The see-through hairline then
+       sits on that solid colour, so what lies behind the sheet never shows through the edge. */
     background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
-    /* Transparent, so the sheet keeps its size and its colour classes still recolour the same edges. */
-    border: 1px solid transparent;
-    border-top-color: transparent;
-    box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu));
+    background-clip: padding-box, border-box;
+    border: 1px solid var(--color-edge-sheet);
+    border-top-color: var(--color-edge-sheet);
+    box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
 /* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the
@@ -397,6 +400,7 @@
         height: 14px;
         appearance: none;
         border-radius: 3px;
+        cursor: pointer;
         --tw-inset-ring-shadow: inset 0 0 0 1px var(--color-choice-edge);
     }
 
@@ -408,12 +412,16 @@
         --tw-inset-ring-shadow: inset 0 0 0 1px var(--color-choice-idle);
     }
 
+    /* A box that can't be used lies flat, as a disabled key does, and its mark goes quiet. */
     .daw-choice-box:disabled {
-        opacity: 0.5;
+        --tw-shadow: 0 0 #0000;
+        --tw-inset-ring-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-choice-idle) 50%, transparent);
+        background-color: transparent;
+        cursor: default;
     }
 
     .daw-choice-box:focus-visible {
-        outline: 2px solid var(--color-ring);
+        outline: 1px solid var(--color-ring);
         outline-offset: 2px;
     }
 
@@ -433,6 +441,11 @@
     .daw-choice-box[type='radio']:checked::after {
         inset: 4px;
         border-radius: 50%;
+    }
+
+    .daw-choice-box:disabled:checked::after,
+    .daw-choice-box:disabled:indeterminate::after {
+        background-color: var(--color-choice-idle);
     }
 
     /* A radio group with nothing chosen also matches `:indeterminate`, so the bar is the checkbox's alone. */
@@ -455,27 +468,23 @@
     }
 }
 
-/* A select that draws its own chevron, from a token so that both themes colour it. A mark on a native control,
- * not a surface: the select's right padding keeps its label clear of it. */
-@layer components {
-    .daw-select-chevron {
-        appearance: none;
-        background-image:
-            linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
-            linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);
-        background-position:
-            right 14px center,
-            right 10px center;
-        background-size: 4px 4px;
-        background-repeat: no-repeat;
-    }
+/* A select's own arrow: a small solid triangle pointing down, two 4px gradient halves side by side. The
+   halves sit at --select-chevron-inset from the right edge (10px by default, 6px on micro), and the
+   component keeps the lane free. Forced colours keep the browser's arrow, which they can draw. */
+@utility daw-select-chevron {
+    appearance: none;
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--color-text-tertiary) 0),
+        linear-gradient(-45deg, transparent 50%, var(--color-text-tertiary) 0);
+    background-repeat: no-repeat;
+    background-size: 4px 4px;
+    background-position:
+        right calc(var(--select-chevron-inset, 10px) + 4px) center,
+        right var(--select-chevron-inset, 10px) center;
 
-    /* Forced colours drop gradients, so the system's own control and its arrow take over. */
     @media (forced-colors: active) {
-        .daw-select-chevron {
-            appearance: auto;
-            background-image: none;
-        }
+        appearance: auto;
+        background-image: none;
     }
 }
 
@@ -520,6 +529,14 @@
 /* ── Control utilities ──────────────────────────────────────────────────── */
 /* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
  * the recess instead of replacing it, whichever of the two rules comes last. */
+/* A ghost key draws no edge until forced colours, where it needs the one a key has. Unprefixed, so the
+ * thicker foot of a key that is on comes after it and wins. */
+@utility daw-ghost-edge {
+    @media (forced-colors: active) {
+        border: 1px solid ButtonBorder;
+    }
+}
+
 /* An idle key: a flat face level with its sheet, told from it by the seam. */
 @utility daw-key {
     @apply daw-flush;
@@ -557,8 +574,9 @@
 }
 
 /* The lamp of a key that says by itself whether it is on: a dot before the label, dark while off so the
- * label never moves. It draws nothing on a key with no `aria-pressed`, or on one of several. `daw-lamp-over`
- * is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
+ * label never moves. It draws nothing on a key with no `aria-pressed`, or on a radio or tab; a group of
+ * several that still uses `aria-pressed` keeps it, except a `DawPluginChip` marked `choice`, which has none.
+ * `daw-lamp-over` is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
  * stylesheet scanner reads, in the utilities layer so that their specificity settles the gap. */
 @layer utilities {
     :is(.daw-lamp, .daw-lamp-over):is([aria-pressed], [role='switch'], [role='checkbox']) {
@@ -642,6 +660,106 @@
     }
 }
 
+/* A lit LED: the lamp in `--lamp`, seated like the bulb. */
+@utility daw-led {
+    background-color: var(--lamp, var(--color-lamp));
+    box-shadow:
+        0 0 0 1px var(--color-lamp-seat),
+        0 1px 0 1px var(--color-lamp-seat-lip),
+        0 0 4px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+    @media (forced-colors: active) {
+        background-color: Highlight;
+    }
+}
+
+/* A key that can't be used keeps its full strength and goes quiet: one colour for its label and icons, over
+ * any that the variant or a caller set, and no halo round a lamp that is still lit. These rules are in no
+ * layer, so they outrank every utility. */
+button.daw-key-quiet:disabled,
+button.daw-key-quiet:disabled * {
+    color: var(--quiet-label, var(--color-label-unavailable));
+}
+
+button.daw-key-quiet:disabled {
+    text-decoration-color: currentcolor;
+    --lamp-glow: 0%;
+}
+
+button.daw-key-quiet:disabled[data-variant='destructive'] {
+    --lamp: var(--color-lamp);
+}
+
+/* A key with a face lies flat on its sheet, and in light keeps half an outline. */
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+    --tw-shadow: var(--shadow-seam);
+    background-color: transparent;
+}
+
+:root.light button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+    --tw-shadow: inset 0 0 0 1px rgba(58, 46, 34, 0.17), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+}
+
+/* A ghost key that is on lies flat too and gains no outline: its lamp says that it is on. */
+button.daw-key-quiet:disabled[data-variant='ghost']:is([aria-pressed], [role='switch'], [role='checkbox']) {
+    --tw-shadow: 0 0 #0000;
+    background-color: transparent;
+}
+
+/* The chosen key of a pick-one group has no lamp, so a flat fill says what is set. Segments and rows keep the
+ * chosen look they have. */
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+        [role='radio'][aria-checked='true'],
+        [aria-selected='true']
+    ) {
+    --tw-shadow: 0 0 #0000;
+    background-color: var(--color-choice-fill);
+}
+
+/* What is chosen says what is set, so it is a value: it takes the idle choice colour rather than the unavailable
+ * one, stepped a little toward the chosen colour to hold 4.5:1 on the chosen fill. */
+button.daw-key-quiet:disabled[data-variant='segment']:is(
+        [aria-pressed='true'],
+        [aria-checked='true'],
+        [aria-selected='true']
+    ),
+button.daw-key-quiet:disabled[data-variant='row']:is(
+        [aria-pressed='true'],
+        [aria-checked='true'],
+        [aria-selected='true'],
+        [aria-current]:not([aria-current='false'])
+    ),
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+        [role='radio'][aria-checked='true'],
+        [aria-selected='true']
+    ),
+.daw-quiet-chosen {
+    --quiet-label: color-mix(in srgb, var(--color-choice-idle) 88%, var(--color-choice));
+}
+
+@media (forced-colors: active) {
+    button.daw-key-quiet:disabled,
+    button.daw-key-quiet:disabled * {
+        color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled {
+        border-color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled.daw-forced-on::after,
+    button.daw-key-quiet:disabled:is(
+            [aria-pressed='true'],
+            [role='switch'][aria-checked='true'],
+            [role='checkbox'][aria-checked='true']
+        )::before {
+        background-color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled::before {
+        border-color: GrayText;
+    }
+}
+
 /* The image only, so the button's primary fill class stays underneath it. */
 @utility daw-brass {
     background-image:
@@ -694,6 +812,11 @@
         border: 1px solid Highlight;
         border-bottom: 3px solid Highlight;
     }
+}
+
+/* Lays a cap's line down, across a cap that travels up and down. */
+@utility daw-cap-line-lying {
+    --cap-line-turn: 180deg;
 }
 
 /* The slider's cap. The line crosses the direction of travel: `--cap-line-turn` lays it down on a standing one. */
@@ -1294,7 +1417,7 @@
 /* ── Global scrollbar styling ───────────────────────────────────────────── */
 * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-muted-foreground) var(--color-background);
+    scrollbar-color: var(--color-scrollbar-thumb) transparent;
 }
 
 @media (prefers-contrast: more) {

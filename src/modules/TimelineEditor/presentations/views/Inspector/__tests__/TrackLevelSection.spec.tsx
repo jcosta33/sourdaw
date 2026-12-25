@@ -278,4 +278,12 @@ describe('TrackLevelSection', () => {
         const surfaceCards = screen.getAllByTestId('surface-card');
         expect(surfaceCards.length).toBe(2);
     });
+
+    it('omits the pan card and renders only gain for vca tracks', () => {
+        render(<TrackLevelSection track={{ ...mockTrack, kind: 'vca' }} />);
+        expect(screen.getByTestId('slider')).toBeInTheDocument();
+        expect(screen.queryByTestId('rotary-knob')).not.toBeInTheDocument();
+        expect(screen.queryByText('Pan')).not.toBeInTheDocument();
+        expect(screen.getAllByTestId('surface-card')).toHaveLength(1);
+    });
 });
