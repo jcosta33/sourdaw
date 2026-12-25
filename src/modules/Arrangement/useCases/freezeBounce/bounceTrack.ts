@@ -23,6 +23,7 @@ import {
 } from './captureBounceTrackSource';
 import { type CommittedMixerAutomation } from './commitMixerAutomation';
 import { detectSilentBake } from './detectSilentBake';
+import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
 import { type BouncedClipMicroFadeFlags, resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
@@ -262,7 +263,12 @@ function resolveLiveBounceTarget(trackId: string): {
     }
     const targetTrackIndex = freshState.tracks.findIndex((candidate) => candidate.id === trackId);
     const targetTrack = targetTrackIndex === -1 ? undefined : freshState.tracks[targetTrackIndex];
-    if (!targetTrack || targetTrack.clips.length === 0 || !getTrackEligibility(targetTrack.kind).acceptsBounce) {
+    if (
+        !targetTrack ||
+        targetTrack.clips.length === 0 ||
+        !getTrackEligibility(targetTrack.kind).acceptsBounce ||
+        isDrumPadTrack(freshState.tracks, trackId)
+    ) {
         notifyUser(BOUNCE_SOURCE_CHANGED_MESSAGE, 'warning');
         return null;
     }
@@ -388,11 +394,14 @@ async function renderBounceAudio(
 }
 
 function isEligibleBounceTarget(trackId: string): boolean {
-    const initialTrack = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
+    const tracks = trackStore.value?.tracks;
+    const initialTrack = tracks?.find((candidate) => candidate.id === trackId);
     return (
+        tracks !== undefined &&
         initialTrack !== undefined &&
         initialTrack.clips.length > 0 &&
-        getTrackEligibility(initialTrack.kind).acceptsBounce
+        getTrackEligibility(initialTrack.kind).acceptsBounce &&
+        !isDrumPadTrack(tracks, trackId)
     );
 }
 
@@ -422,6 +431,11 @@ function resolveBounceEdgeMicroFadeFlags(
 
 export async function bounceTrack(trackId: string, options: BounceOptions): Promise<boolean> {
     if (options.signal?.aborted) {
+        return false;
+    }
+
+    if (isDrumPadTrack(trackStore.value?.tracks ?? [], trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
         return false;
     }
 

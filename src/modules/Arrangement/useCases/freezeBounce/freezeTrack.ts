@@ -37,6 +37,7 @@ import { freezeHeadsDiscarded } from './freezeHeadsDiscarded';
 import { captureFreezeStateSnapshot } from './freezeStateSnapshot';
 import { freezeStateSnapshotMatches } from './freezeStateSnapshotMatches';
 import { getFreezeRenderSpan } from './getFreezeRenderSpan';
+import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
 import { refuseFreezeCommit } from './refuseFreezeCommit';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
@@ -83,7 +84,8 @@ function isEligibleActiveProjectTrack({
     return (
         activeTrack !== undefined &&
         activeTrack.freezeState.status !== 'frozen' &&
-        getTrackEligibility(activeTrack.kind).acceptsFreeze
+        getTrackEligibility(activeTrack.kind).acceptsFreeze &&
+        !isDrumPadTrack(activeState.tracks, trackId)
     );
 }
 
@@ -198,6 +200,10 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
         return false;
     }
     if (!getTrackEligibility(track.kind).acceptsFreeze) {
+        return false;
+    }
+    if (isDrumPadTrack(state.tracks, trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
         return false;
     }
     const previousFreeze = rememberSettledFreezeState(track);
