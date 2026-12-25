@@ -10,6 +10,7 @@ import {
     type ChordTrackEvent,
     type DragState,
     CHORD_BLOCK_COMPACT_WIDTH_THRESHOLD,
+    CHORD_BLOCK_DIVIDER_MIN_WIDTH,
     CHORD_BLOCK_LABEL_MIN_WIDTH,
     CHORD_TRACK_BLOCKS_HEIGHT,
     beatToX,
@@ -64,7 +65,10 @@ const ChordTrackBlock = ({
         'text-[9px] font-bold text-white/90 tracking-tight whitespace-nowrap overflow-hidden text-ellipsis px-1.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.5)]';
 
     if (!showLabel) {
-        surfaceClass = 'rounded-[1px] border-y border-r border-black/30 hover:border-white/40';
+        surfaceClass =
+            width < CHORD_BLOCK_DIVIDER_MIN_WIDTH
+                ? 'rounded-[1px] hover:brightness-125'
+                : 'rounded-[1px] border-y border-r border-black/30 hover:border-white/40';
         labelClass = 'sr-only';
     } else if (isCompact) {
         surfaceClass = 'rounded-[2px] border border-white/15 hover:border-white/30';
@@ -79,7 +83,7 @@ const ChordTrackBlock = ({
             type="button"
             className={cn(
                 'absolute top-1 bottom-1 flex items-center p-0 text-left cursor-grab active:cursor-grabbing',
-                'transition-colors',
+                'transition-colors focus-visible:ring-inset',
                 'shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
                 surfaceClass
             )}

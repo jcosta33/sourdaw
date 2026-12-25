@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
 
 import { ChordTrackLane } from '../ChordTrackLane';
+import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
 
 let mockChordState: { enabled: boolean; events: Array<Record<string, unknown>> } = { enabled: false, events: [] };
 
@@ -767,9 +768,90 @@ describe('ChordTrackLane', () => {
 
         const headerRow = blocksContainer?.previousElementSibling;
         expect(headerRow).not.toBeNull();
+        expect(headerRow).not.toHaveClass('z-10');
         expect(headerRow).toContainElement(screen.getByLabelText('Harmonic following'));
         expect(headerRow).toContainElement(screen.getByLabelText('Add chord event'));
         expect(headerRow).toContainElement(status);
         expect(headerRow).toContainElement(alert);
+        expect(status.parentElement).not.toHaveClass('shrink-0');
+    });
+
+    it('does not open the chord context menu when right-clicking the header row', () => {
+        mockChordState = {
+            enabled: false,
+            events: [{ id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' }],
+        };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        const addButton = screen.getByLabelText('Add chord event');
+        const headerRow = addButton.closest('div.border-b');
+        expect(headerRow).not.toBeNull();
+
+        fireEvent.contextMenu(addButton, { clientX: 20, clientY: 10 });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+        fireEvent.contextMenu(headerRow!, { clientX: 200, clientY: 10 });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('uses inset focus rings and drops right divider borders on ultra-narrow blocks', () => {
+        mockChordState = {
+            enabled: false,
+            events: [{ id: 'c1', beat: 0, duration: 1, root: 0, quality: 'major' }],
+        };
+        const { rerender } = render(<ChordTrackLane pixelsPerBeat={0.4} scrollX={0} viewportWidth={1000} />);
+
+        const microBlock = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(microBlock).toHaveStyle({ width: '1px' });
+        expect(microBlock).not.toHaveClass('border-r');
+        expect(microBlock).toHaveClass('focus-visible:ring-inset');
+        expect(within(microBlock).getByText('C')).toHaveClass('sr-only');
+
+        mockChordState = {
+            enabled: false,
+            events: [{ id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' }],
+        };
+        rerender(<ChordTrackLane pixelsPerBeat={2} scrollX={0} viewportWidth={1000} />);
+        const songZoomBlock = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(songZoomBlock).toHaveStyle({ width: '8px' });
+        expect(songZoomBlock).toHaveClass('border-r');
+        expect(songZoomBlock).toHaveClass('focus-visible:ring-inset');
+    });
+
+    it('keeps compact chord labels visible with tighter padding', () => {
+        mockChordState = {
+            enabled: false,
+            events: [{ id: 'c1', beat: 0, duration: 4, root: 0, quality: 'major' }],
+        };
+        render(<ChordTrackLane pixelsPerBeat={5} scrollX={0} viewportWidth={1000} />);
+
+        const compactBlock = screen.getByRole('button', { name: 'C chord at beat 0' });
+        expect(compactBlock).toHaveStyle({ width: '20px' });
+        const label = within(compactBlock).getByText('C');
+        expect(label).not.toHaveClass('sr-only');
+        expect(label).toHaveClass('px-0.5');
+    });
+
+    it('aligns scrolled chord blocks with the ruler at song zoom', () => {
+        mockChordState = {
+            enabled: false,
+            events: [{ id: 'c2', beat: 4, duration: 4, root: 7, quality: 'major' }],
+        };
+        render(<ChordTrackLane pixelsPerBeat={2} scrollX={8} viewportWidth={1000} />);
+
+        const blockG = screen.getByRole('button', { name: 'G chord at beat 4' });
+        expect(blockG).toHaveStyle({ left: '0px', width: '8px' });
+    });
+
+    it('clamps non-positive or non-finite durations to 0 and matches hit-testing to rendered width', () => {
+        expect(resolveChordBlockWidth(0, 16)).toBe(0);
+        expect(resolveChordBlockWidth(-4, 16)).toBe(0);
+        expect(resolveChordBlockWidth(Number.NaN, 16)).toBe(0);
+        expect(resolveChordBlockWidth(Number.POSITIVE_INFINITY, 16)).toBe(0);
+        expect(resolveChordBlockWidth(1, 0.4)).toBe(1);
+
+        const clampedEvents = [{ id: 'c1', beat: 0, duration: 1, root: 0, quality: 'major' as const }];
+        expect(findChordEventAtLocalX(clampedEvents, 0.8, 0.4, 0)?.id).toBe('c1');
+        expect(findChordEventAtLocalX(clampedEvents, 1.2, 0.4, 0)).toBeUndefined();
     });
 });

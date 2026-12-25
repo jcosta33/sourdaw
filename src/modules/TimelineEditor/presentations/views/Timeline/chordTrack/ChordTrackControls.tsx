@@ -120,7 +120,7 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
         statusText = actionStatus;
     }
     return (
-        <Row shrink={false} gap={2} className="min-w-0 justify-end">
+        <Row gap={2} className="min-w-0 justify-end">
             <span
                 className="whitespace-nowrap truncate text-[9px] text-muted-foreground"
                 role="status"

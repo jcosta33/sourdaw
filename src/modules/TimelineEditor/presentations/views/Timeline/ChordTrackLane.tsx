@@ -6,7 +6,7 @@
  * and a compact control strip matching the deep-black metallic DAW aesthetic.
  */
 
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
@@ -44,21 +44,28 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
     const handlers = buildChordTrackHandlers(controller);
     const { contextMenu, pending, actionStatus, actionError } = controller;
     const { menuRef, addRef } = controller;
+    const headerRef = useRef<HTMLDivElement>(null);
 
     return (
         <Stack
             shrink={false}
             className="relative border-b border-border/40 bg-surface-base/60 select-none"
             style={{ height: CHORD_TRACK_LANE_HEIGHT }}
-            onContextMenu={handlers.handleContextMenu}
+            onContextMenu={(event) => {
+                if (event.target instanceof Node && headerRef.current?.contains(event.target)) {
+                    return;
+                }
+                handlers.handleContextMenu(event);
+            }}
             role="region"
             aria-label="Chord track"
             aria-busy={pending}
         >
             <Row
+                ref={headerRef}
                 shrink={false}
                 justify="between"
-                className="relative z-10 border-b border-border/30 bg-surface-base/90 px-2"
+                className="relative border-b border-border/30 bg-surface-base/90 px-2"
                 style={{ height: CHORD_TRACK_HEADER_HEIGHT }}
             >
                 <ChordTrackControls {...buildChordTrackControlsProps(controller, handlers)} addRef={addRef} />
