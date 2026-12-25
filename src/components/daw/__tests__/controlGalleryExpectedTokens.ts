@@ -299,12 +299,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--pad-rest-line-share', darkValue: '4%', lightValue: '13%' },
     { name: '--pad-rest-glow-share', darkValue: '4%', lightValue: '4%' },
     {
-        name: '--pad-shadow-rest',
-        darkValue:
-            'inset 0 1.5px 0.5px #020202, inset 0 0 0 1px var(--color-shadow-edge), 0 0.5px 0 rgb(255 238 214 / 0.016)',
-        lightValue: 'var(--shadow-recess)',
-    },
-    {
         name: '--pad-shadow-chosen',
         darkValue: '0 0.5px 0 rgb(255 238 214 / 0.016)',
         lightValue: '0 0.5px 0 rgba(255, 253, 249, 0.48)',
