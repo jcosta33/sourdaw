@@ -1,5 +1,3 @@
-import { type CSSProperties } from 'react';
-
 /** The pad colours of Toaster and Crumbs, one per pad. */
 export const PAD_COLORS = [
     '#9d3c38',
@@ -43,11 +41,4 @@ const FORMER_PAD_COLORS: readonly string[] = [
 export function resolvePadColor(color: string): string {
     const formerIndex = FORMER_PAD_COLORS.indexOf(color.toUpperCase());
     return PAD_COLORS[formerIndex] ?? color;
-}
-
-type PadColorStyle = CSSProperties & { '--pad': string };
-
-/** For an element with the `pad-tint` class, which derives the drawn colours from `--pad`. */
-export function padColorStyle(color: string): PadColorStyle {
-    return { '--pad': resolvePadColor(color) };
 }

@@ -15,7 +15,7 @@ export function getStepCellName(padName: string, stepIndex: number, step: Step):
     if (step.retriggerCount > 0) {
         name += `, ratchet ${step.retriggerCount + 1}x`;
     }
-    if (step.condition && step.condition !== 'always') {
+    if (step.condition !== 'always') {
         name += `, condition ${step.condition}`;
     }
     if (step.probability < 1) {

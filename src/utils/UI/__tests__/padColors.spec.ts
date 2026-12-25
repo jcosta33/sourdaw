@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PAD_COLORS, padColorStyle, resolvePadColor } from '../padColors';
+import { PAD_COLORS, resolvePadColor } from '../padColors';
 
 // The colours saved kits hold, in pad order.
 const SAVED_COLORS = [
@@ -40,9 +40,5 @@ describe('pad colours', () => {
 
     it.each([...PAD_COLORS, '#112233', '#888', 'rebeccapurple'])('leaves %s as it is', (color) => {
         expect(resolvePadColor(color)).toBe(color);
-    });
-
-    it('sets --pad to the drawn colour', () => {
-        expect(padColorStyle('#e06060')).toEqual({ '--pad': '#9d3c38' });
     });
 });
