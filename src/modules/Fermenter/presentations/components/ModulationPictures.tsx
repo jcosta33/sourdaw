@@ -8,6 +8,7 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { isAboveEngineFloor, sequencePassSeconds } from '../../models/FermenterModulation';
+import { ENVELOPE_INSET } from '../renderers/drawEnvelopes';
 import { CONTOUR_SHARES, contourPath, stepsPath } from '../renderers/modulationPaths';
 
 import { formatTenth } from './knobValueText';
@@ -23,13 +24,15 @@ type ScreenProps = {
     name: string;
     path: string;
     live: boolean;
+    /** The clear width either side of the curve, in pixels; at 0 it runs from edge to edge. */
+    margin: number;
     /** Drawn under the curve. */
     ground?: ReactNode;
     /** The labels at the foot of the picture. */
     children: ReactNode;
 };
 
-const Screen = ({ title, name, path, live, ground, children }: ScreenProps): ReactElement => (
+const Screen = ({ title, name, path, live, margin, ground, children }: ScreenProps): ReactElement => (
     <div
         data-modulation-picture={title}
         className={cn(
@@ -43,8 +46,13 @@ const Screen = ({ title, name, path, live, ground, children }: ScreenProps): Rea
             viewBox="0 0 100 100"
             preserveAspectRatio="none"
             fill="none"
-            // 1px in from the sides, off the line round the display; the curve's stroke may still pass the top and foot.
-            className="absolute top-7 left-0 h-[calc(100%-48px)] w-full overflow-visible [clip-path:inset(-4px_1px)]"
+            className={cn(
+                'absolute top-7 h-[calc(100%-48px)] overflow-visible',
+                // Edge to edge, it stops 1px in from the sides, off the line round the display; the curve's stroke
+                // may still pass the top and foot.
+                margin === 0 && 'left-0 w-full [clip-path:inset(-4px_1px)]'
+            )}
+            style={margin === 0 ? undefined : { left: margin, width: `calc(100% - ${2 * margin}px)` }}
         >
             {ground}
             <path
@@ -74,10 +82,16 @@ const ContourPicture = ({ amount }: { amount: number }): ReactElement => {
             name={live ? CONTOUR_NAME : `${CONTOUR_NAME}. No effect while Filter is at 0%`}
             path={contourPath()}
             live={live}
+            margin={ENVELOPE_INSET}
         >
             <div
-                className={cn(LABEL_CLASS_NAME, 'inset-x-0 bottom-[3px] grid text-center text-screen-label')}
-                style={{ gridTemplateColumns: CONTOUR_SHARES.map((share) => `${share}fr`).join(' ') }}
+                className={cn(LABEL_CLASS_NAME, 'bottom-[3px] grid text-center text-screen-label')}
+                // The curve's own margin, so that each time stands under its part.
+                style={{
+                    left: ENVELOPE_INSET,
+                    right: ENVELOPE_INSET,
+                    gridTemplateColumns: CONTOUR_SHARES.map((share) => `${share}fr`).join(' '),
+                }}
             >
                 {CONTOUR_TIMES.map((time) => (
                     <span key={time}>{time}</span>
@@ -98,6 +112,7 @@ const StepsPicture = ({ amount, rate }: { amount: number; rate: number }): React
             name={live ? shown : `${shown}. No effect while Pitch is at 0%`}
             path={stepsPath()}
             live={live}
+            margin={0}
             ground={
                 <line
                     data-zero
@@ -106,7 +121,7 @@ const StepsPicture = ({ amount, rate }: { amount: number; rate: number }): React
                     x2={100}
                     y2={50}
                     vectorEffect="non-scaling-stroke"
-                    className="stroke-screen-reference forced-colors:stroke-[GrayText]"
+                    className="stroke-screen-grid forced-colors:stroke-[GrayText]"
                 />
             }
         >
