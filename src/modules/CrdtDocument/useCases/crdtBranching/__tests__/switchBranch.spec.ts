@@ -127,6 +127,7 @@ vi.mock('../../../repositories/automergeRepository', () => ({
     automergeRepository: {
         getDoc: mocks.getDoc,
         getDocIds: mocks.getDocIds,
+        getDocumentIdentityEpoch: () => mocks.rootIdentityEpoch,
         getHeads: mocks.getHeads,
         getRootId: () => 'root',
         getRootIdentityEpoch: () => mocks.rootIdentityEpoch,
