@@ -1,0 +1,102 @@
+import { type ReactElement } from 'react';
+
+import { Plus } from 'lucide-react';
+
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { Row, Stack } from '#/components/layout';
+import { Button } from '#/components/ui/button';
+
+import { type TempoEditorState } from '../hooks/useTempoEditorState';
+
+type NumberColumnProps = {
+    id: string;
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    min: number;
+    max?: number;
+    step: number;
+    name: string;
+};
+
+const NumberColumn = ({ id, label, value, onChange, min, max, step, name }: NumberColumnProps): ReactElement => (
+    <Stack gap={0.5} className="w-[4.5rem] shrink-0">
+        <label htmlFor={id} className="text-[10px] font-medium leading-none text-muted-foreground">
+            {label}
+        </label>
+        <DawCompactInput
+            id={id}
+            type="number"
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            size="micro"
+            align="center"
+            className="w-full tabular-nums"
+            min={min}
+            max={max}
+            step={step}
+            placeholder={label}
+            aria-label={name}
+        />
+    </Stack>
+);
+
+const CurveColumn = ({ time }: { time: TempoEditorState }): ReactElement => (
+    <Stack gap={0.5} className="min-w-0 flex-1">
+        <label htmlFor="tempo-map-new-curve" className="text-[10px] font-medium leading-none text-muted-foreground">
+            Curve
+        </label>
+        <DawCompactSelect
+            id="tempo-map-new-curve"
+            value={time.newCurve}
+            onChange={(event) => {
+                // The two options below are the only values this select can report.
+                if (event.target.value === 'linear') {
+                    time.setNewCurve('linear');
+                    return;
+                }
+                time.setNewCurve('instant');
+            }}
+            className="w-full"
+            aria-label="New tempo change curve type"
+        >
+            <option value="instant">instant</option>
+            <option value="linear">linear</option>
+        </DawCompactSelect>
+    </Stack>
+);
+
+export const TempoMapAddRow = ({ time }: { time: TempoEditorState }): ReactElement => (
+    <Row gap={1} className="mt-2 items-end border-t border-border pt-2">
+        <NumberColumn
+            id="tempo-map-new-beat"
+            label="Beat"
+            value={time.newBeat}
+            onChange={time.setNewBeat}
+            min={0}
+            step={1}
+            name="New tempo change beat"
+        />
+        <NumberColumn
+            id="tempo-map-new-bpm"
+            label="BPM"
+            value={time.newTempo}
+            onChange={time.setNewTempo}
+            min={20}
+            max={999}
+            step={0.1}
+            name="New tempo change BPM"
+        />
+        <CurveColumn time={time} />
+        <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={time.handleAddTempoChange}
+            aria-label="Add tempo change"
+            className="size-6 shrink-0"
+        >
+            <Plus className="size-3" />
+        </Button>
+    </Row>
+);

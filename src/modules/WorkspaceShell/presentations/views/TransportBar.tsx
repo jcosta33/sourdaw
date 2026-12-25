@@ -166,7 +166,7 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
                     moreSurfaceRef.current?.contains(activeElement) === true ||
                     (activeElement instanceof Element &&
                         activeElement.closest(
-                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"]'
+                            '[aria-label="Transport controls"], [aria-label="More transport controls"], [aria-label="Transport settings"], [aria-label="Project controls"], [aria-label="View and panel controls"], [aria-label="Punch recording settings"], [aria-label="Editing tools"], [aria-label="Solo mode"], [aria-label="Arrangement menu"], [aria-label="Tempo map editor"], [aria-label="Tempo"], [aria-label="Time signature"]'
                         ) !== null));
             layoutRef.current = nextLayout;
             if (compactChanged && moreOpenRef.current) {
@@ -228,6 +228,12 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             }
             const moreSurface = moreSurfaceRef.current;
             if (moreSurface === null) {
+                return;
+            }
+            // An open readout popover decides for itself what Escape cancels, wherever the focus is.
+            // Clicking its trigger shut from here would commit the time signature instead.
+            const readoutPopover = '[role="dialog"][aria-label="Tempo"], [role="dialog"][aria-label="Time signature"]';
+            if (document.querySelector(readoutPopover) !== null) {
                 return;
             }
             const openNestedTrigger = findOpenNestedTrigger(moreSurface);

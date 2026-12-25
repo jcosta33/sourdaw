@@ -49,13 +49,13 @@ export const PlayheadDisplay = ({ tempo, timeDisplayMode }: PlayheadDisplayProps
             <div className="transport-bar__section grid w-[74px] shrink-0 gap-px">
                 <span
                     ref={readout.sectionRef}
-                    className="min-w-0 truncate text-xs font-medium"
+                    className="min-w-0 truncate text-xs leading-4 font-medium"
                     title={readout.sectionName}
                     data-testid="transport-section"
                 >
                     {readout.sectionName}
                 </span>
-                <span className="text-[11px] tracking-[0.01em] text-text-tertiary">Section</span>
+                <span className="text-[11px] leading-[14px] tracking-[0.01em] text-text-tertiary">Section</span>
             </div>
         </>
     );

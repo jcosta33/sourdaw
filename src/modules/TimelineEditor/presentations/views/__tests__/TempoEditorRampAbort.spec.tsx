@@ -160,6 +160,12 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
         vi.unstubAllGlobals();
     });
 
+    /** The value field lives in the Tempo popover, which the BPM readout opens. */
+    const renderWithTempoOpen = (): void => {
+        render(<TempoEditor />);
+        fireEvent.click(screen.getByTestId('transport-tempo'));
+    };
+
     const startDragAt = (field: HTMLElement): void => {
         fireEvent.pointerDown(field, { button: 0, pointerId: 71, clientY: 100 });
         // 20px up × 0.5 sensitivity × step 1 → +10 BPM held pending, because the
@@ -168,8 +174,8 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
     };
 
     it('should follow the ramp per frame once the lock aborts the drag, instead of freezing at the dragged-to value', () => {
-        render(<TempoEditor />);
-        const field = screen.getByRole('spinbutton');
+        renderWithTempoOpen();
+        const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
 
         // Beat 0 is the ramp's own start point, so the field is writable and
         // reads that event's tempo.
@@ -216,8 +222,8 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
         // sibling test below lifts while the ramp still holds, where the guard
         // does catch it; that one stays green without the abort, and this one
         // does not.
-        render(<TempoEditor />);
-        const field = screen.getByRole('spinbutton');
+        renderWithTempoOpen();
+        const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
 
         startDragAt(field);
         advancePlayheadTo(2.5);
@@ -231,8 +237,8 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
     });
 
     it('should write nothing when the aborted gesture is released while the ramp still holds', () => {
-        render(<TempoEditor />);
-        const field = screen.getByRole('spinbutton');
+        renderWithTempoOpen();
+        const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
 
         startDragAt(field);
         advancePlayheadTo(5);
@@ -249,8 +255,8 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
         // itself the signal that the control went inert. It cannot be: the value
         // already changes on every animation frame, so one more change carries no
         // information. This is the control case with no gesture in flight.
-        render(<TempoEditor />);
-        const field = screen.getByRole('spinbutton');
+        renderWithTempoOpen();
+        const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
         const reported: (string | null)[] = [];
 
         for (const beat of [1, 2, 3, 4, 5, 6]) {
@@ -268,8 +274,8 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
         // more change in that stream. `aria-readonly` flipping is not announced.
         // Without a status message and a referenced reason, a screen-reader user
         // gets a control that silently stops responding.
-        render(<TempoEditor />);
-        const field = screen.getByRole('spinbutton');
+        renderWithTempoOpen();
+        const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
 
         expect(screen.getByRole('status')).toHaveTextContent('');
         expect(field).toHaveAccessibleDescription(
@@ -302,8 +308,8 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
     it('should keep an adjustment key it owns while the ramp holds, instead of leaking it to the workspace', () => {
         // A keyboard user stepping the tempo crosses into a ramp; before this the
         // next arrow scrolled the workspace, unannounced.
-        render(<TempoEditor />);
-        const field = screen.getByRole('spinbutton');
+        renderWithTempoOpen();
+        const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
 
         advancePlayheadTo(5);
         expect(field).toHaveAttribute('aria-readonly', 'true');
@@ -318,8 +324,8 @@ describe('TempoEditor — a tempo drag aborted by the playhead entering a ramp',
         // The abort must not strand the control: `handlePointerDown` refuses a
         // field that still records a pointer owner, so a half-cleared abort
         // would leave the tempo field dead for the rest of the session.
-        render(<TempoEditor />);
-        const field = screen.getByRole('spinbutton');
+        renderWithTempoOpen();
+        const field = screen.getByRole('spinbutton', { name: 'Tempo BPM' });
 
         startDragAt(field);
         advancePlayheadTo(5);

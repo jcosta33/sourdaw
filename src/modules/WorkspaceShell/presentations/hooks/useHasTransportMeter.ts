@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 
 /** From this window width the output meter sits in the transport bar, below it in the status bar. */
-const TRANSPORT_METER_MIN_WIDTH = 1296;
+// The drawn 1296 returns when the clips key leaves the bar.
+const TRANSPORT_METER_MIN_WIDTH = 1320;
 
 function subscribeToWindowResize(onResize: () => void): () => void {
     window.addEventListener('resize', onResize);

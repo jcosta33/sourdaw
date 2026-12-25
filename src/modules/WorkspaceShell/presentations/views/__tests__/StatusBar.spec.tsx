@@ -122,8 +122,8 @@ describe('StatusBar', () => {
             expect(screen.queryByText('−∞ dB')).not.toBeInTheDocument();
         });
 
-        it('leaves the master output to the transport bar from 1296 up', () => {
-            setViewportWidth(1296);
+        it('leaves the master output to the transport bar from 1320 up', () => {
+            setViewportWidth(1320);
             renderWithTooltip(<StatusBar />);
 
             expect(screen.queryByText('Output', { exact: true })).not.toBeInTheDocument();

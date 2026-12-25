@@ -232,13 +232,6 @@
     }
 }
 
-/* The section column is the first of the readouts to go. */
-@container (max-width: 1359px) {
-    .transport-bar__section {
-        display: none;
-    }
-}
-
 @container (max-width: 1279px) {
     .transport-bar__title-project:has([data-missing-media='key']) > .daw-seam {
         display: none;
@@ -272,6 +265,11 @@
 @container (max-width: 739px) {
     .transport-bar__project-menu-control {
         max-width: 7.5rem;
+    }
+
+    /* The section column is the first of the readouts to go. */
+    .transport-bar__section {
+        display: none;
     }
 }
 

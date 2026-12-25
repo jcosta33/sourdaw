@@ -147,8 +147,8 @@ describe('visible tempo-map command entry', () => {
                 <TempoEditor />
             </TooltipProvider>
         );
-        fireEvent.click(screen.getByRole('button', { name: 'Toggle tempo map' }));
-        expect(screen.getByRole('dialog', { name: 'Tempo map editor' })).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Tempo: 120 BPM. Click to edit.' }));
+        expect(screen.getByRole('region', { name: 'Tempo map editor' })).toBeTruthy();
         fireEvent.change(screen.getByRole('spinbutton', { name: 'New tempo change beat' }), { target: { value: '0' } });
         fireEvent.change(screen.getByRole('spinbutton', { name: 'New tempo change BPM' }), {
             target: { value: '240' },
