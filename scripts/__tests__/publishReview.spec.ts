@@ -395,6 +395,9 @@ async function runFailingReviewPublication(root: string, number: number, head: s
                     if (command === 'git' && args.includes('for-each-ref')) {
                         return '';
                     }
+                    if (command === 'git' && args.includes('refs/sourdaw-review-base^{commit}')) {
+                        return 'b'.repeat(40);
+                    }
                     if (command === 'git' && args[0] === 'rev-parse') {
                         return `${root}/.git`;
                     }
@@ -422,6 +425,29 @@ async function runFailingReviewPublication(root: string, number: number, head: s
                         return '[]';
                     }
                     if (command === 'gh' && args[0] === 'api' && args[1] === 'graphql') {
+                        if (args.some((arg) => arg.includes('baseRef'))) {
+                            return JSON.stringify({
+                                data: {
+                                    repository: {
+                                        nameWithOwner: 'jcosta33/sourdaw',
+                                        pullRequest: {
+                                            number,
+                                            state: 'OPEN',
+                                            headRefName: 'agent/test',
+                                            headRefOid: head,
+                                            baseRefName: 'main',
+                                            baseRefOid: 'b'.repeat(40),
+                                            baseRef: {
+                                                name: 'main',
+                                                prefix: 'refs/heads/',
+                                                repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                                target: { __typename: 'Commit', oid: 'b'.repeat(40) },
+                                            },
+                                        },
+                                    },
+                                },
+                            });
+                        }
                         // The approval-thread gate reads the live review state before the
                         // post; this head carries no reviews and no open threads.
                         return JSON.stringify({
