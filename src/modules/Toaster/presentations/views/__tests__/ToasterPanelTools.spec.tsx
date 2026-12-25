@@ -619,6 +619,37 @@ describe('Toaster footer tools', () => {
         expect(document.body).toHaveFocus();
     });
 
+    // In the desktop app a mouse press focuses the button, and Space then still plays the transport.
+    it('leaves the B list alone when a mouse press gave the copy button its focus', async () => {
+        renderPanel();
+        const button = copyButton();
+        fireEvent.pointerDown(button);
+        button.focus();
+        fireEvent.pointerUp(button);
+        await act(async () => {
+            fireEvent.click(button);
+        });
+
+        addMorphTarget();
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).not.toHaveFocus();
+    });
+
+    it('hands on keyboard focus even when the copy button is then clicked with the mouse', async () => {
+        renderPanel();
+        const button = copyButton();
+        button.focus();
+        fireEvent.pointerDown(button);
+        fireEvent.pointerUp(button);
+        await act(async () => {
+            fireEvent.click(button);
+        });
+
+        addMorphTarget();
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).toHaveFocus();
+    });
+
     it('asks for one copy however often the button is pressed before it lands', async () => {
         const copy = Promise.withResolvers<boolean>();
         mocks.copyMorphTargetPattern.mockReturnValueOnce(copy.promise);
