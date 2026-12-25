@@ -376,7 +376,7 @@ impl PersistedPluginEntry {
     /// The registry row this persisted row resolves to, carrying the
     /// fingerprint it was persisted with — which hydration has just compared
     /// against the file on disk, so it is the file's fingerprint now.
-    fn as_registry_entry(&self) -> PluginRegistryEntry {
+    pub(crate) fn as_registry_entry(&self) -> PluginRegistryEntry {
         PluginRegistryEntry::from_scanned(&self.plugin, self.recorded_fingerprint())
     }
 
@@ -937,8 +937,7 @@ impl PluginRegistryStore {
             plugin_registry
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .entry(plugin_id.to_string())
-                .or_insert_with(|| entry.as_registry_entry());
+                .insert(plugin_id.to_string(), entry.as_registry_entry());
             return;
         }
     }
@@ -5093,6 +5092,57 @@ mod tests {
                 .get("aaaa1111")
                 .is_none(),
             "stale unquarantined adoption must not insert a quarantined plugin into plugin_registry after quarantine-only adoption"
+        );
+    }
+
+    #[test]
+    fn adopt_entry_written_elsewhere_replaces_stale_in_memory_row_when_file_has_newer_valid_row() {
+        let test_root = TestRegistryRoot::create("registry-adopt-replaces-stale-row");
+        let old_path = test_root.write_plugin_file("OldReverb.clap", b"clap-bytes");
+        let other_process = test_root.store();
+        other_process.persist(&one_row(&old_path, "aaaa1111"));
+
+        let session = test_root.store();
+        let session_registry = Mutex::new(HashMap::new());
+        session.hydrate_into(&session_registry, &test_root.scan_policy());
+        assert_eq!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .expect("hydrated row should be in session_registry")
+                .path,
+            old_path.display().to_string()
+        );
+
+        let new_path = test_root.root.join("plugins").join("NewReverb.clap");
+        fs::rename(&old_path, &new_path).expect("bundle should move within scan root");
+        other_process.persist(&one_row(&new_path, "aaaa1111"));
+
+        session.adopt_entry_written_elsewhere(
+            &session_registry,
+            &test_root.scan_policy(),
+            "aaaa1111",
+        );
+
+        let expected_path = new_path.display().to_string();
+        assert_eq!(
+            session_registry
+                .lock()
+                .expect("registry lock")
+                .get("aaaa1111")
+                .expect("adopted row should remain in session_registry")
+                .path,
+            expected_path,
+            "adoption must replace the stale in-memory path P with the newer valid path Q"
+        );
+        assert_eq!(
+            session
+                .last_known_entry("aaaa1111")
+                .expect("last-known entry should be updated")
+                .plugin
+                .path,
+            expected_path
         );
     }
 
