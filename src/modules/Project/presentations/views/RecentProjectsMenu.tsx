@@ -199,7 +199,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     loop
                     sideOffset={4}
                     aria-label="Project menu"
-                    className="w-64 max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain"
+                    className="w-[236px] max-h-[calc(100vh-3rem)] overflow-y-auto overscroll-contain"
                 >
                     {/* ── Create ── */}
                     <DropdownMenuItem className={ITEM_CLASS} data-testid="menu-new-project" onSelect={handleNewProject}>
