@@ -14087,11 +14087,6 @@
             "count": 6
         }
     },
-    "src/modules/Metering/presentations/views/SpectrumAnalyzer.tsx": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Metering/presentations/views/Wavetable3D.tsx": {
         "typescript/no-non-null-assertion": {
             "count": 2
