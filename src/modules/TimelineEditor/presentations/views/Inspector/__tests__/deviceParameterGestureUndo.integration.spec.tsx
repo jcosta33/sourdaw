@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -45,6 +45,8 @@ import { defaultTransportState, setGestureClockSource, transportStore } from '#/
 import { seekPlayhead, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { useDeviceParameterGesture } from '../../../hooks/useDeviceParameterGesture';
+import { formatDisplayValue } from '../deviceParameter/deviceParameterValueModel';
 import { DeviceParameterControl } from '../DeviceParameterControl';
 
 beforeEach(() => {
@@ -771,6 +773,88 @@ describe('Inspector continuous parameter gestures through real history', () => {
         expect(writes(GLUTEN_ID)).toEqual([-36, -48, playing]);
         expect(values(GLUTEN_ID)).toEqual(saved);
         expect(depth()).toBe(0);
+    });
+
+    it.each<{ name: string; saved: Record<string, number>; paramId: string; shown: number }>([
+        { name: 'the Threshold its Amount sets', saved: { amount: 90 }, paramId: 'threshold', shown: -36.5 },
+        { name: 'the Ratio its Amount sets', saved: { amount: 90 }, paramId: 'ratio', shown: 7.4 },
+        {
+            name: 'a saved Threshold over its Amount',
+            saved: { amount: 90, threshold: -10 },
+            paramId: 'threshold',
+            shown: -10,
+        },
+        { name: 'the default with nothing saved', saved: {}, paramId: 'threshold', shown: -18 },
+        { name: 'the default of a parameter Amount does not set', saved: { amount: 90 }, paramId: 'attack', shown: 10 },
+    ])('shows $name', ({ saved, paramId, shown }) => {
+        placeGluten(saved);
+        const param = getPluginById('gluten')?.parameters.find((candidate) => candidate.id === paramId);
+        if (!param) {
+            throw new Error(`Missing declared parameter ${paramId}`);
+        }
+
+        render(<Control deviceId={GLUTEN_ID} paramId={paramId} />);
+
+        const unit = param.unit ? ` ${param.unit}` : '';
+        expect(screen.getAllByText(`${formatDisplayValue(shown, param)}${unit}`)).toHaveLength(1);
+    });
+
+    it.each<{
+        name: string;
+        saved: Record<string, number>;
+        end: number;
+        kept: Record<string, number>;
+        entries: number;
+    }>([
+        {
+            name: 'on the value its Amount sets',
+            saved: { amount: 90 },
+            end: -36.5,
+            kept: { amount: 90 },
+            entries: 0,
+        },
+        {
+            name: 'on the plain default',
+            saved: { amount: 90 },
+            end: -18,
+            kept: { amount: 90, threshold: -18 },
+            entries: 1,
+        },
+        {
+            name: 'on the saved value',
+            saved: { amount: 90, threshold: -10 },
+            end: -10,
+            kept: { amount: 90, threshold: -10 },
+            entries: 0,
+        },
+    ])('settles a Threshold gesture that ends $name', async ({ saved, end, kept, entries }) => {
+        placeGluten(saved);
+        const param = getPluginById('gluten')?.parameters.find((candidate) => candidate.id === 'threshold');
+        const device = trackStore.value?.tracks[0]?.devices.find((candidate) => candidate.id === GLUTEN_ID);
+        if (!param || !device) {
+            throw new Error('Missing the Gluten Threshold');
+        }
+        const { result } = renderHook(() => useDeviceParameterGesture({ param, device, trackId: 'track-1' }));
+
+        act(() => {
+            result.current.startGesture();
+        });
+        act(() => {
+            result.current.change(end, true);
+        });
+        act(() => {
+            result.current.settleGesture();
+        });
+        await act(async () => {
+            await executeUserAppAction({
+                type: 'setDeviceParameter',
+                payload: { deviceId: compressor.id, paramId: 'comp-ratio', value: 4 },
+            });
+        });
+
+        expect(values(GLUTEN_ID)).toEqual(kept);
+        expect(depth()).toBe(entries);
+        expect(writes(GLUTEN_ID).at(-1)).toBe(end);
     });
 
     it('still saves a parameter that sets nothing along when its drag returns to an unsaved default', async () => {

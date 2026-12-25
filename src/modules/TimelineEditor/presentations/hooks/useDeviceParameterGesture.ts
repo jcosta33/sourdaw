@@ -89,12 +89,12 @@ function readGestureDevice(gesture: ParameterGesture, requireStartingValue: bool
     return device;
 }
 
-/** What plays for the gesture's parameter: its saved value, else what a saved parameter sets, else its default. */
-function playingValue(gesture: ParameterGesture, device: NonNullable<ReturnType<typeof readGestureDevice>>): number {
+/** What plays for a device's parameter: its saved value, else what a saved parameter sets, else its default. */
+function playingValue(device: Pick<Device, 'type' | 'parameterValues'>, paramId: string, defaultValue: number): number {
     return (
-        device.parameterValues[gesture.paramId] ??
-        derivedDeviceParameterValue(device.type, gesture.paramId, device.parameterValues) ??
-        gesture.defaultValue
+        device.parameterValues[paramId] ??
+        derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ??
+        defaultValue
     );
 }
 
@@ -106,7 +106,7 @@ function restoreGesturePreview(gesture: ParameterGesture): void {
     if (!device || gesture.previewValue === undefined) {
         return;
     }
-    const value = playingValue(gesture, device);
+    const value = playingValue(device, gesture.paramId, gesture.defaultValue);
     if (gesture.previewValue !== value) {
         setDeviceParameter(gesture.deviceId, gesture.paramId, value, {
             transient: true,
@@ -372,12 +372,13 @@ function settleGesture(context: GestureContext): void {
     if (!gesture || gesture.invalidated || gesture.settling) {
         return;
     }
-    if (!gesture.runtimeAuthority.canCommit() || !readGestureDevice(gesture, true)) {
+    const device = gesture.runtimeAuthority.canCommit() ? readGestureDevice(gesture, true) : undefined;
+    if (!device) {
         cancelGesture(context, gesture);
         return;
     }
     const nextValue = gesture.previewValue;
-    if (nextValue === undefined || nextValue === (gesture.value ?? gesture.defaultValue)) {
+    if (nextValue === undefined || nextValue === playingValue(device, gesture.paramId, gesture.defaultValue)) {
         releaseGestureTouchAutomation(gesture);
         finishGesture(context, gesture);
         return;
@@ -422,7 +423,7 @@ export function useDeviceParameterGesture({ param, device, trackId }: GesturePro
         () => readDeviceParameterPreview(previewKey)
     );
     const previewValue = preview?.isCurrent() ? preview.value : undefined;
-    const value = previewValue ?? device.parameterValues[param.id] ?? param.value;
+    const value = previewValue ?? playingValue(device, param.id, param.value);
     const context: GestureContext = {
         param,
         device,
