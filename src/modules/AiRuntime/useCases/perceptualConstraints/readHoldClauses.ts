@@ -14,6 +14,7 @@ import {
     DIRECTION_LEAD,
     DIRECTION_LIST,
     DOES_NOT,
+    DO_NOT,
     HELD_STATE,
     IN_CLAUSE_CHARACTER,
     KEEP,
@@ -263,8 +264,11 @@ const HOLD_PATTERNS: readonly HoldPattern[] = [
         String.raw`\b${WITHOUT_WORD}\s+(?!${ANY}\b)${OBJECT_LIST}${STRESSED}\s+(?=${MOVE_LEAD_VERB}\s)${DIRECTION_CLAUSE}`,
         DIRECTION_CONTINUATIONS
     ),
-    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" bounds, even through a linking verb
-    holdPattern(String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+${DOES_NOT}\s+${DIRECTION_CLAUSE}`, DIRECTION_CONTINUATIONS),
+    // "add some warmth so it doesn't sound louder": a purpose's "doesn't" or "don't" bounds, even through a linking verb
+    holdPattern(
+        String.raw`${PURPOSE_HEAD}${OBJECT_LIST}\s+(?:${DOES_NOT}|${DO_NOT})\s+${DIRECTION_CLAUSE}`,
+        DIRECTION_CONTINUATIONS
+    ),
     // "don't raise the level of the drums", "don't change the drums volume", "don't widen the stereo image"
     holdPattern(String.raw`\b${NEGATION}\s+${NOUN_VERB}\s+${nounList(HOLD_NOUN_WORD)}${LIST_TAIL}${CLAUSE_END}`, [
         NOUN_CONTINUATION,

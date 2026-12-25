@@ -5376,6 +5376,44 @@ describe('reading make-certain assured requests', () => {
     ])('reads "%s"', readsAs);
 });
 
+describe('bounding a purpose clause with a plural subject', () => {
+    it.each<ReadingRow>([
+        [
+            "make the vocal punchier so the drums don't get louder",
+            [measured('loudness-not-raised-v1', "the drums don't get louder", onTracks('drums'))],
+            [],
+        ],
+        [
+            "add warmth so the drums don't get louder or the vocal louder",
+            [
+                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('drums')),
+                measured('loudness-not-raised-v1', "the drums don't get louder or the vocal louder", onTracks('vocal')),
+            ],
+            [],
+        ],
+        [
+            "add warmth so the drums don't get punchier or the vocal louder",
+            [measured('loudness-not-raised-v1', "the drums don't get punchier or the vocal louder", onTracks('vocal'))],
+            [unread("the drums don't get punchier or the vocal louder", unmeasured('punchier'))],
+        ],
+        [
+            "make the vocal punchier so the drums don't get punchier or louder",
+            [measured('loudness-not-raised-v1', "the drums don't get punchier or louder", onTracks('drums'))],
+            [unread("the drums don't get punchier or louder", unmeasured('punchier'))],
+        ],
+        [
+            'add warmth so the drums do not get louder',
+            [measured('loudness-not-raised-v1', 'the drums do not get louder', onTracks('drums'))],
+            [],
+        ],
+        [
+            "add warmth so that the drums don't sound louder",
+            [measured('loudness-not-raised-v1', "the drums don't sound louder", onTracks('drums'))],
+            [],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
 describe('linear scaling on stressing adverbs and unmeasured list members', () => {
     const VOCAL_LOUDER = measured('loudness-not-raised-v1', "don't make the vocal louder", onTracks('vocal'));
     const VOCAL_BRIGHT = measured('brightness-held-v1', 'keep the vocal bright', onTracks('vocal'));

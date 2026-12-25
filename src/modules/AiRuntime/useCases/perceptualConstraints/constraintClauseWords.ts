@@ -360,7 +360,7 @@ const WITHOUT = 'without';
 const NOT = 'not';
 const NEVER = 'never';
 /** "do not" and "don't", the negation of a plain verb, which a stressing adverb may follow. */
-const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
+export const DO_NOT = String.raw`(?:${words([`do ${NOT}`])}|${words(['don t'], CONTRACTION)})`;
 export const NEGATION = String.raw`(?:${words([NEVER, WITHOUT])}|${DO_NOT})${STRESSED}`;
 /** "without" alone, which may name the subject of the move it rules out: "without the mix getting louder". */
 export const WITHOUT_WORD = words([WITHOUT]);

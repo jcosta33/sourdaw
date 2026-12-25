@@ -823,7 +823,7 @@
             "count": 23
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 4
         }
     },
     "scripts/publishReview.ts": {

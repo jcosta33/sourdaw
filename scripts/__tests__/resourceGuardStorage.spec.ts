@@ -5687,7 +5687,7 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         }
     );
 
-    it.each(['FIFO', 'unix', 'CHR', 'BLK', 'PSXSHM', 'PIPE'])(
+    it.each(['FIFO', 'unix', 'vsock', 'CHR', 'BLK', 'PSXSHM', 'PIPE'])(
         'retains absolute storage paths for known non-file Darwin $type records',
         (type) => {
             const root = fixture();
@@ -5705,17 +5705,20 @@ else if(fs.existsSync(fixture.childPath))catalog+=entry(Number(fs.readFileSync(f
         }
     );
 
-    it.each(['f3\0tFIFO', 'f3\0tunix\0n->0x1234abcd', 'f3\0tIPv4\0n127.0.0.1:8080', 'f3\0tPIPE\0n->0xdeadbeef'])(
-        'keeps non-path Darwin record valid with no storage paths: %j',
-        (record) => {
-            const reasons: string[] = [];
-            expect(parseLsofCensus(`p123\0\n${record}\0\n`, (reason) => reasons.push(reason))).toEqual({
-                pids: new Set([123]),
-                files: [],
-            });
-            expect(reasons).toEqual([]);
-        }
-    );
+    it.each([
+        'f3\0tFIFO',
+        'f3\0tunix\0n->0x1234abcd',
+        'f3\0tvsock\0n2:1234',
+        'f3\0tIPv4\0n127.0.0.1:8080',
+        'f3\0tPIPE\0n->0xdeadbeef',
+    ])('keeps non-path Darwin record valid with no storage paths: %j', (record) => {
+        const reasons: string[] = [];
+        expect(parseLsofCensus(`p123\0\n${record}\0\n`, (reason) => reasons.push(reason))).toEqual({
+            pids: new Set([123]),
+            files: [],
+        });
+        expect(reasons).toEqual([]);
+    });
 
     it('rejects unrecognized type and missing type records even when carrying an absolute storage path', async () => {
         const root = fixture();

@@ -55,6 +55,8 @@
  */
 import { useRef, useEffect, useLayoutEffect } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
+
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
 import { type PianoRollLassoPath } from '../helpers/pianoRollConstants';
 import {
@@ -69,7 +71,7 @@ import {
 
 type RendererDeps = PianoRollRendererDeps;
 
-function usePianoRollRendererMirror(deps: RendererDeps): PianoRollRendererMirrorRefs {
+function usePianoRollRendererMirror(deps: RendererDeps, themeRevision: number): PianoRollRendererMirrorRefs {
     // ── Mirror all layout/config props into refs so the rAF loop always
     //    reads the current value without being re-created on every render. ──
     const notesRef = useRef(deps.notes);
@@ -88,6 +90,7 @@ function usePianoRollRendererMirror(deps: RendererDeps): PianoRollRendererMirror
     const clipIdRef = useRef(deps.clipId);
     const trackIdRef = useRef(deps.trackId);
     const openedClipIdsRef = useRef(deps.openedClipIds ?? []);
+    const themeRevisionRef = useRef(themeRevision);
 
     // Sync props into refs after every render so the rAF closure always sees
     // the latest values. useLayoutEffect runs synchronously before the browser
@@ -109,6 +112,7 @@ function usePianoRollRendererMirror(deps: RendererDeps): PianoRollRendererMirror
         clipIdRef.current = deps.clipId;
         trackIdRef.current = deps.trackId;
         openedClipIdsRef.current = deps.openedClipIds ?? [];
+        themeRevisionRef.current = themeRevision;
     });
 
     return {
@@ -128,6 +132,7 @@ function usePianoRollRendererMirror(deps: RendererDeps): PianoRollRendererMirror
         clipIdRef,
         trackIdRef,
         openedClipIdsRef,
+        themeRevisionRef,
     };
 }
 
@@ -175,7 +180,8 @@ function usePianoRollRendererCache(deps: RendererDeps): PianoRollRendererCache {
 }
 
 export const usePianoRollRenderer = (deps: RendererDeps): (() => void) => {
-    const mirror = usePianoRollRendererMirror(deps);
+    const themeRevision = useThemeRevision();
+    const mirror = usePianoRollRendererMirror(deps, themeRevision);
     const { cache, sentinels } = usePianoRollRendererCache(deps);
     // ── Stable draw() ref — updated each rAF tick ───────────────────────
     const drawFnRef = useRef<() => void>(() => {});
