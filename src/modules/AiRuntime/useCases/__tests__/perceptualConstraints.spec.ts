@@ -45,6 +45,7 @@ import {
 } from '../perceptualConstraints/constraintClauseWords';
 import { findExcludedDimensionEdit } from '../perceptualConstraints/findExcludedDimensionEdit';
 import { PERCEPTUAL_CONSTRAINT_INVARIANTS } from '../perceptualConstraints/perceptualConstraintInvariants';
+import { resolveConstraintObject } from '../perceptualConstraints/resolveConstraintObject';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
 
@@ -5322,4 +5323,35 @@ describe('reading held-state closers', () => {
             [],
         ],
     ])('reads "%s"', readsAs);
+});
+
+describe('telling tracks apart whose names differ by a leading determiner', () => {
+    it.each<[string, string]>([
+        ["make sure the Pad doesn't get louder", 'extra-0'],
+        ["make sure That Pad doesn't get louder", 'extra-1'],
+        ["don't make The Band louder", 'extra-3'],
+        ["don't make the Band louder", 'extra-3'],
+        ["don't make Band louder", 'extra-2'],
+    ])('resolves "%s" to %s alone', (request, trackId) => {
+        const result = compilePerceptualConstraints(request, grammarContext('Pad', 'That Pad', 'Band', 'The Band'));
+        expect(result.constraints).toMatchObject([
+            { constraintId: 'loudness-not-raised-v1', scope: onTracks(trackId) },
+        ]);
+        expect(result.unsupported).toEqual([]);
+    });
+
+    it('falls back to stripping the leading determiner when only "The Band" exists', () => {
+        expect(resolveConstraintObject('Band', grammarContext('The Band'))).toMatchObject({
+            kind: 'tracks',
+            trackIds: ['extra-0'],
+        });
+    });
+
+    it('keeps the leading determiner check after dropping a bracketed aside', () => {
+        const result = compilePerceptualConstraints("don't make (the) Pad louder", grammarContext('Pad', 'That Pad'));
+        expect(result.constraints).toMatchObject([
+            { constraintId: 'loudness-not-raised-v1', scope: onTracks('extra-0') },
+        ]);
+        expect(result.unsupported).toEqual([]);
+    });
 });
