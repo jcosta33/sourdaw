@@ -16,13 +16,17 @@ function findRefusal(action: SetTrackHeightAction, context: HandlerValidationCon
     if (track === null) {
         return describeMissingTrack(trackId);
     }
-    if (expectedHeight !== undefined) {
-        return track.height === expectedHeight ? null : `Track "${trackId}" was resized after the edit this restores`;
+    // Only a history replay is exempt: an undo puts back a height a saved project already held.
+    // The writer would clamp a fresh write, silently landing on a height the request never named.
+    if (
+        context.replaysRecordedHistory !== true &&
+        !(Number.isFinite(height) && height >= MIN_TRACK_HEIGHT && height <= MAX_TRACK_HEIGHT)
+    ) {
+        return `Track height ${height} is outside ${MIN_TRACK_HEIGHT} to ${MAX_TRACK_HEIGHT}`;
     }
-    // The writer would clamp this, silently landing on a height the request never named.
-    return Number.isFinite(height) && height >= MIN_TRACK_HEIGHT && height <= MAX_TRACK_HEIGHT
+    return expectedHeight === undefined || track.height === expectedHeight
         ? null
-        : `Track height ${height} is outside ${MIN_TRACK_HEIGHT} to ${MAX_TRACK_HEIGHT}`;
+        : `Track "${trackId}" was resized after the edit this restores`;
 }
 
 function readLiveHeight(trackId: string): number | undefined {

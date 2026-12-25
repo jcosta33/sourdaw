@@ -88,9 +88,7 @@ export const ChordTrackControls = ({
     onQuickAdd,
     onClear,
 }: ChordTrackControlsProps): ReactElement => (
-    // The column's width places every chord block against the ruler: the tight gap and untracked
-    // label make up for the 11px label.
-    <Row gap={1} shrink={false} className="px-2 z-10 bg-surface-base border-r border-border-soft h-full">
+    <Row gap={1.5} shrink={false}>
         <Music2 className="size-3 text-text-tertiary" aria-hidden="true" />
         <span className="text-[11px] font-medium text-text-tertiary uppercase whitespace-nowrap">Chords</span>
         <ChordPowerToggle enabled={enabled} pending={pending} onToggle={onToggleEnabled} />
@@ -130,9 +128,9 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
         statusText = actionStatus;
     }
     return (
-        <>
+        <Row gap={2} className="min-w-0 justify-end">
             <span
-                className="absolute right-2 z-40 text-[11px] text-text-secondary"
+                className="whitespace-nowrap truncate text-[11px] text-text-secondary"
                 role="status"
                 aria-atomic="true"
                 aria-live="polite"
@@ -140,13 +138,13 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
                 {statusText ?? ''}
             </span>
             <span
-                className="absolute right-2 z-40 text-[11px] text-destructive"
+                className="whitespace-nowrap truncate text-[11px] text-destructive"
                 role="alert"
                 aria-atomic="true"
                 aria-live="assertive"
             >
                 {actionError ?? ''}
             </span>
-        </>
+        </Row>
     );
 };

@@ -14,9 +14,9 @@ function findRefusal(action: HideTrackAction, context: HandlerValidationContext)
     if (track === null) {
         return describeMissingTrack(trackId);
     }
-    // Only a fresh hide is refused: a restore carrying expectedHidden puts back state a saved project held,
+    // Only a history replay is exempt: an undo puts back state a saved project held,
     // so a master saved hidden can still be shown, and that show can be undone and redone.
-    if (track.kind === 'master' && hidden && expectedHidden === undefined) {
+    if (track.kind === 'master' && hidden && context.replaysRecordedHistory !== true) {
         return 'The master track cannot be hidden';
     }
     return expectedHidden === undefined || track.hidden === expectedHidden

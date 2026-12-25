@@ -35,8 +35,9 @@ const prefixesWithoutMerging = [
     'lamp',
 ];
 
-// Exact names, not a prefix: `daw-inset-surface` reads these as plain var()s and Tailwind builds no utility from them.
-const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
+// Exact names, not a prefix: `daw-inset-surface` reads the two inset tints as plain var()s, LUFSMeter reads
+// `--screen-dim-alpha` through resolveToken, and Tailwind builds no utility from any of them.
+const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom', '--screen-dim-alpha'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;

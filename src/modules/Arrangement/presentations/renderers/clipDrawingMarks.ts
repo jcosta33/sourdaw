@@ -1,5 +1,8 @@
 /** A clip's loop marks and fades on Canvas 2D. */
 
+import { LOOP_MODULO_NOISE_TOLERANCE, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
+import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+
 import {
     type FadeLine,
     fadeInEndY,
@@ -59,11 +62,20 @@ export function drawClipLoopMarkers(drawn: DrawnCanvasClip): void {
     const { ctx, clip, model, ink, right, dpr, top, height, musicalX } = drawn;
     const drawnRight = right / dpr;
     const clipLength = clip.endBeat - clip.startBeat;
-    const loopLen = clip.loopLength ?? clipLength;
-    if (loopLen <= 0 || loopLen >= clipLength) {
-        drawLoopIcon(drawn);
-        return;
-    }
+    const expansion = projectClipLoopExpansion({
+        clipDurationBeats: clipLength,
+        configuredLoopLengthBeats: clip.loopLength,
+        loopEnabled: true,
+    });
+    const loopLen = expansion.loopLengthBeats;
+    const grid = resolveClipLoopPassGrid({
+        startBeat: clip.startBeat,
+        endBeat: clip.endBeat,
+        loopOriginBeat: clip.loopOriginBeat,
+        loopEnabled: true,
+        loopLengthBeats: loopLen,
+        iterationCount: expansion.iterationCount,
+    });
 
     const { pixelsPerBeat } = model;
     const loopPixels = loopLen * pixelsPerBeat;
@@ -80,15 +92,24 @@ export function drawClipLoopMarkers(drawn: DrawnCanvasClip): void {
     ctx.lineWidth = 1;
     ctx.setLineDash(stroke.solid ? [] : [SEAM_DASH_CSS_PX, SEAM_DASH_CSS_PX]);
 
-    let markerX = musicalX + loopPixels;
-    while (markerX < Math.min(drawnRight, visibleRight)) {
+    for (let pass = 1; pass < grid.passCount; pass++) {
+        const seamBeat = grid.firstPassStartBeat + pass * loopLen;
+        if (seamBeat <= clip.startBeat + LOOP_MODULO_NOISE_TOLERANCE) {
+            continue;
+        }
+        if (seamBeat >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
+            break;
+        }
+        const markerX = musicalX + (seamBeat - clip.startBeat) * pixelsPerBeat;
+        if (markerX >= Math.min(drawnRight, visibleRight)) {
+            break;
+        }
         if (markerX >= 0) {
             ctx.beginPath();
             ctx.moveTo(markerX, top);
             ctx.lineTo(markerX, top + height);
             ctx.stroke();
         }
-        markerX += loopPixels;
     }
 
     ctx.setLineDash([]);

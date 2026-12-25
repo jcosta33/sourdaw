@@ -371,7 +371,7 @@ describe('the mounted ruler follows committed meter-map history', () => {
         expect(paints.at(-1)?.lines).toContainEqual({ x: 160, y: 11, endX: 160, endY: 18 });
     });
 
-    it('draws left-clipped bar lines in CSS coordinates and no hint text', async () => {
+    it('keeps left-clipped bar lines in CSS coordinates without drawing a gesture hint over bar numbers', async () => {
         timelineViewStore.set({ scrollX: 66, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true });
         timeSignatureMapStore.set({
             changes: [
@@ -383,6 +383,6 @@ describe('the mounted ruler follows committed meter-map history', () => {
         await expectFreshBar(0, 3, 10);
         expect(paints.at(-1)?.lines).toContainEqual({ x: -18, y: 0, endX: -18, endY: 18 });
         expect(paints.at(-1)?.lines).toContainEqual({ x: 6, y: 0, endX: 6, endY: 18 });
-        expect(paints.at(-1)?.labels.some(({ text }) => text.startsWith('Drag'))).toBe(false);
+        expect(paints.at(-1)?.labels.every(({ text }) => /^\d+$/.test(text))).toBe(true);
     });
 });

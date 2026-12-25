@@ -439,6 +439,22 @@
 
     /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
     --color-meter-unlit: rgba(6, 5, 5, 0.88);
+
+    /* Instrument screens: dark bed in Dark, light well in Light; each theme meets the screen contrast limits */
+    --color-screen: #040303;
+    --color-screen-grid: rgba(255, 255, 255, 0.06);
+    --color-screen-grid-strong: rgba(255, 255, 255, 0.12);
+    --color-screen-label: #a39e98;
+    --color-screen-trace: #7fa6c9;
+    --color-screen-trace-wave: #7fbf93;
+    --color-screen-trace-stereo: #b0a2cc;
+    --color-screen-meter-safe: #5f9c74;
+    --color-screen-meter-hot: #cda75a;
+    --color-screen-meter-clip: #c4574a;
+    --color-screen-heat: #cda75a;
+    --color-screen-lit: #f4c480;
+    /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
+    --screen-dim-alpha: 0.75;
 }
 
 :root {
@@ -650,4 +666,19 @@
     --track-strip-min-lightness: 0;
     --track-strip-max-lightness: 0.56;
     --color-meter-unlit: rgba(190, 184, 176, 0.86);
+
+    /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */
+    --color-screen: var(--color-bg-well);
+    --color-screen-grid: rgba(70, 55, 40, 0.14);
+    --color-screen-grid-strong: rgba(70, 55, 40, 0.28);
+    --color-screen-label: #5f5750;
+    --color-screen-trace: #2f6390;
+    --color-screen-trace-wave: #2d673f;
+    --color-screen-trace-stereo: #5c497d;
+    --color-screen-meter-safe: #2d673f;
+    --color-screen-meter-hot: #745716;
+    --color-screen-meter-clip: #983c32;
+    --color-screen-heat: #654509;
+    --color-screen-lit: #5a2c12;
+    --screen-dim-alpha: 0.85;
 }

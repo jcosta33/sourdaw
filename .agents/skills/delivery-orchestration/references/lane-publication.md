@@ -189,6 +189,10 @@ conventional` when it fails. Every title source is also refused when it carries 
 - **Body flags.** The body follows [`.github/pull_request_template.md`](../../../../.github/pull_request_template.md);
   the script controls format and rejects malformed bodies. A new PR requires explicit `--summary`
   and `--test`; on later runs a supplied flag replaces its section and an omitted flag preserves it.
+  Updates also preserve existing prose under `Related issues & additional notes`, and refuse
+  unsupported bodies (non-whitespace preamble before `What`, non-`None.` retired `Screenshots`
+  content, content after `Related`) or bodies exceeding 4000 bytes before any remote write — shorten
+  `--summary`/`--test`, or move lengthy notes into a PR comment and trim the PR body before retrying.
 - **Product-scope How to test.** A product-scope change — any handwritten path under
   `src/modules/`, `src/components/`, or `electron/` — refuses a `--test` in which any sentence,
   clause, or line narrates a command or names specs, suites, or CI; it must teach only
@@ -349,5 +353,17 @@ reset, force-push, cascade to siblings, or silently adopt a replacement parent. 
 bottom-up and main-only; sync the child, then publish and obtain fresh Gate and review.
 Keep earlier slices related with `--relates` until closure is warranted, and verify the original
 end-to-end outcome on the final combined head.
+
+When a merge fails without conflicts (for example a missing or corrupted object), synchronization
+leaves files untouched, records a bounded manifest under `.agents/lane-stacks/` naming each
+materialized file's `(dev, ino, mode, size, sha256)` and Git state, and refuses subsequent syncs
+until recovered. When the manifest is marked recoverable (`HEAD` unchanged, no `MERGE_HEAD`, no
+unmerged paths, only verified regular untracked files), resolve the underlying fault first, then run
+`pnpm lane:sync-parent --lane <absolute-child-lane> --recover-failure <failure-id>` (offline, no
+GitHub auth required) to move only the verified accounted files by same-volume rename into the
+manifest's quarantine directory, write `recovery-receipt.json`, and archive the manifest to
+`manifest.json`. Foreign
+untracked files and gitignored files remain untouched. Never run `git clean`, `git reset`, or retry
+synchronization before resolving the underlying fault.
 
 See [historical stack admission](../historical-stack-admission.md) for a child without a descriptor or fork marker.

@@ -490,6 +490,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         setPluginParameter: actual.setPluginParameter,
         getAgentDeviceFactoryManifest: vi.fn(() => ({ devices: [] })),
         activateExternalPlugin: vi.fn(() => Promise.resolve()),
+        reconcileExternalPluginState: vi.fn(() => Promise.resolve('not-loaded' as const)),
+        recordAcceptedExternalPluginState: vi.fn(),
         beginProjectSessionPluginRetirement: vi.fn(),
         clearExternalPluginRestoreFailure: vi.fn(),
         findSupportedPlugin: vi.fn(),
@@ -979,18 +981,38 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         fireEvent.doubleClick(fader);
 
         await vi.waitFor(() => {
-            expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+            expect(storedTrack()?.gain).toBeCloseTo(1, 5);
             expect(undoLabels().length).toBe(2);
         });
 
-        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(storedTrack()?.gain).toBeCloseTo(1, 5);
 
         await undo();
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(undoLabels()).toEqual([]);
 
         await redo();
+        expect(storedTrack()?.gain).toBeCloseTo(1, 5);
+    });
+
+    it('resets the channel fader from 0.8 to unity (1 / 0.0 dB) on double-click in a single undo entry', async () => {
+        render(<MixerStripRow />);
+
+        const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(within(strip()).getByText('-1.9 dB')).toBeTruthy();
+
+        fireEvent.doubleClick(fader);
+
+        await vi.waitFor(() => {
+            expect(storedTrack()?.gain).toBeCloseTo(1, 5);
+            expect(undoLabels()).toEqual(['Set track gain']);
+        });
+        expect(within(strip()).getByText('0.0 dB')).toBeTruthy();
+
+        await undo();
+        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(within(strip()).getByText('-1.9 dB')).toBeTruthy();
     });
 
     it('draws the pan gesture while it is in flight and commits it once', async () => {
