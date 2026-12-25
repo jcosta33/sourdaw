@@ -5356,6 +5356,26 @@ describe('telling tracks apart whose names differ by a leading determiner', () =
     });
 });
 
+describe('reading make-certain assured requests', () => {
+    it.each<ReadingRow>([
+        whole("make certain the vocal doesn't get louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole("make certain the drums and the bass doesn't get louder", [
+            'loudness-not-raised-v1',
+            onTracks('drums', 'bass'),
+        ]),
+        whole("making certain the vocal doesn't get louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole("be certain the vocal doesn't get louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole('make certain that the drums do not get louder', LOUDER_ON_DRUMS),
+        whole("make certain the vocal isn't any louder", ['loudness-not-raised-v1', onTracks('vocal')]),
+        whole('make certain not to make the drums louder', LOUDER_ON_DRUMS),
+        [
+            "make certain the vocal isn't louder in the chorus",
+            [],
+            [unread("make certain the vocal isn't louder in the chorus", NET_REASON)],
+        ],
+    ])('reads "%s"', readsAs);
+});
+
 describe('bounding a purpose clause with a plural subject', () => {
     it.each<ReadingRow>([
         [
