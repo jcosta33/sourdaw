@@ -143,6 +143,24 @@ describe('resolveMidiClipFrame', () => {
         expect(frame.contentHeight).toBe(height);
         expect(isMidiFrameDrawable(frame)).toBe(drawable);
     });
+
+    // Scales where insets in device px do not add back to whole numbers.
+    const displayScales = [0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 1.8, 2, 2.2, 2.4, 2.5, 3];
+
+    it.each([
+        { trackHeight: 23, drawable: false },
+        { trackHeight: 23.99, drawable: false },
+        { trackHeight: 24, drawable: true },
+        { trackHeight: 25, drawable: true },
+        { trackHeight: 26, drawable: true },
+    ])('decides the same for a row of $trackHeight at every display scale', ({ trackHeight, drawable }) => {
+        const drawableAt = displayScales.filter((scale) => {
+            const frame = resolveMidiClipFrame(false, 0, 100, 0, trackHeight * scale, scale);
+            return isMidiFrameDrawable(frame, scale);
+        });
+
+        expect(drawableAt).toEqual(drawable ? displayScales : []);
+    });
 });
 
 describe('resolveInlineNoteBeat', () => {

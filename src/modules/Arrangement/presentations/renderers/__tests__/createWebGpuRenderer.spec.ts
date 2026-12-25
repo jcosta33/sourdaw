@@ -3971,6 +3971,29 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         expect(Math.max(...clip_rows(rects, 50, 149, 2).map((row) => row[3]!))).toBe(bottom);
     });
 
+    it('draws the notes of a clip in a variation lane at 1.8 device px to one', async () => {
+        set_device_pixel_ratio(1.8);
+        try {
+            const clip = full_width_clip('v', {
+                startBeat: 2,
+                endBeat: 6,
+                type: 'midi',
+                audioBufferId: undefined,
+                midiNotes: [
+                    { id: 'lo', pitch: 60, velocity: 100, startBeat: 0, duration: 1 },
+                    { id: 'hi', pitch: 64, velocity: 100, startBeat: 2, duration: 1 },
+                ],
+            });
+            const track = one_clip_track(0, 40, full_width_clip('main', { startBeat: 8, endBeat: 9 }));
+
+            const { rects } = await frame([{ ...track, variationLanes: [{ id: 'v', name: 'V', clips: [clip] }] }]);
+
+            expect(rects_in(rects, content_ink('#336699'), 1)).toHaveLength(2);
+        } finally {
+            set_device_pixel_ratio(original_device_pixel_ratio);
+        }
+    });
+
     it('leaves a clip no wider than two corner radii square', async () => {
         // 0.2 beats at 25 px a beat, less the 1 px gap: the clip spans x 50 to 54.
         const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.2, audioBufferId: undefined });

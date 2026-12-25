@@ -1,7 +1,12 @@
 /** What a clip looks like, decided once for both timeline renderers. Sizes are CSS px. */
 
 import { TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
-import { clipBottomInsetCssPx, CLIP_TOP_INSET_CSS_PX, resolveMidiClipFrame } from '../../models/InlineMidiGeometry';
+import {
+    clipBottomInsetCssPx,
+    CLIP_TOP_INSET_CSS_PX,
+    isNoteAreaAtLeast,
+    resolveMidiClipFrame,
+} from '../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { type ClipInkVariant } from './timelinePalette';
@@ -207,7 +212,7 @@ export function waveformGeometry(
     pxScale: number
 ): { midY: number; amplitude: number } {
     let { contentTop, contentHeight } = resolveMidiClipFrame(false, 0, 0, trackTop, trackHeight, pxScale);
-    if (contentHeight < MIN_WAVEFORM_AREA_CSS_PX * pxScale) {
+    if (!isNoteAreaAtLeast(contentHeight, MIN_WAVEFORM_AREA_CSS_PX, pxScale)) {
         ({ top: contentTop, height: contentHeight } = clipBodySpan(trackTop, trackHeight, pxScale, false));
     }
     return { midY: contentTop + contentHeight / 2, amplitude: contentHeight / 2 };

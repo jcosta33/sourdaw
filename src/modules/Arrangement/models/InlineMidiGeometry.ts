@@ -78,9 +78,9 @@ export const clipBottomInsetCssPx = (inline: boolean): number => (inline ? INLIN
  * Where a MIDI clip's note area sits inside its track row: inset from the row
  * while inline editing, under the clip's name and clear of its bottom edge
  * otherwise. A row too short for both gives up that clearance first, then the room
- * under the name down to where its line ends. Every renderer and the hit test place the area from here, and a
- * closed audio clip places its waveform from it. `pixelScale` converts the
- * CSS-pixel insets for a renderer working in device pixels.
+ * under the name down to where its line ends. Every renderer and the hit test place
+ * the area from here, and a closed audio clip places its waveform from it.
+ * `pixelScale` converts the CSS-pixel insets for a renderer working in device pixels.
  */
 export const resolveMidiClipFrame = (
     inline: boolean,
@@ -101,9 +101,16 @@ export const resolveMidiClipFrame = (
     return { x, width, contentTop: trackY + top, contentHeight: room - gap };
 };
 
+/** Insets scaled to device px do not add back to whole numbers: 4 px of room can read 3.999999999999999. */
+const FLOAT_ERROR_PX = 1e-6;
+
+/** Whether a note area `height` high, in device px, is at least `leastCssPx` high. */
+export const isNoteAreaAtLeast = (height: number, leastCssPx: number, pixelScale = 1): boolean =>
+    height >= leastCssPx * pixelScale - FLOAT_ERROR_PX;
+
 /** False when the note area is too short to draw, so nothing in it can be hit. */
 export const isMidiFrameDrawable = (frame: InlineMidiFrame, pixelScale = 1): boolean =>
-    frame.contentHeight >= MIN_MIDI_CONTENT_HEIGHT * pixelScale;
+    isNoteAreaAtLeast(frame.contentHeight, MIN_MIDI_CONTENT_HEIGHT, pixelScale);
 
 /** Backstop for a degenerate loop length; a real loop never has this many passes in view. */
 const MAX_VISIBLE_LOOP_PASSES = 4096;

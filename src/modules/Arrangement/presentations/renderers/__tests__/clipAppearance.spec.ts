@@ -31,6 +31,21 @@ describe('waveformGeometry', () => {
     it('fills the whole clip on a variation lane, too short to hold the name above it', () => {
         expect(waveformGeometry(100, 24, 1)).toEqual({ midY: 111, amplitude: 10 });
     });
+
+    // Scales where insets in device px do not add back to whole numbers. A row of 29.99 has an area
+    // just under the least one, so its waveform fills the body from 1 to 26.99.
+    it.each([
+        { trackHeight: 30, midY: 21.5, amplitude: 2.5 },
+        { trackHeight: 29.99, midY: 13.995, amplitude: 12.995 },
+        { trackHeight: 24, midY: 11, amplitude: 10 },
+    ])('places the waveform of a $trackHeight px row alike at every display scale', (row) => {
+        for (const scale of [0.8, 0.9, 1, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6, 1.75, 1.8, 2, 2.2, 2.4, 2.5, 3]) {
+            const { midY, amplitude } = waveformGeometry(0, row.trackHeight * scale, scale);
+
+            expect(midY, `centre at ${scale}`).toBeCloseTo(row.midY * scale);
+            expect(amplitude, `reach at ${scale}`).toBeCloseTo(row.amplitude * scale);
+        }
+    });
 });
 
 describe('a clip in a 40 px row', () => {
