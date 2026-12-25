@@ -274,7 +274,7 @@ function skippedStretchUnread(
  */
 function leadStretchUnread(
     input: {
-        slot: { lead: unknown; skipped: Range | null; clause: Range };
+        slot: { lead: unknown; skipped: Range | null; clause: Range; closerRange: Range | null };
         masked: string;
         firstMemberStart: number | undefined;
     },
@@ -285,7 +285,9 @@ function leadStretchUnread(
     if (slot.lead !== null || slot.skipped !== null || firstMemberStart === undefined) {
         return false;
     }
-    const lead = { start: readLeadStart(masked, slot.clause.start), end: firstMemberStart };
+    const leadEnd =
+        slot.closerRange !== null && slot.closerRange.end <= firstMemberStart ? slot.clause.start : firstMemberStart;
+    const lead = { start: readLeadStart(masked, slot.clause.start), end: leadEnd };
     if (!holdsContent(masked, lead, quoted, readByEarlierSlots)) {
         return false;
     }

@@ -74,10 +74,22 @@ describe('readProtectionClauseShapes (#8574)', () => {
 
         // Additional valid shapes
         ['keep the following tracks unchanged: Drums, Bass', ['track-drums', 'track-bass']],
+        ['keep these unchanged:\nDrums, Bass', ['track-drums', 'track-bass']],
+        ['keep these locked:\nDrums, Bass', ['track-drums', 'track-bass']],
+        ['keep these unchanged: Drums, Bass unchanged', ['track-drums', 'track-bass']],
+        ['keep these unchanged: Drums, Bass alone', ['track-drums', 'track-bass']],
         ['do not change these: Drums, Bass', ['track-drums', 'track-bass']],
+        ['do not change these: Drums, Bass locked', ['track-drums', 'track-bass']],
         ['these stay unchanged: Drums, Bass', ['track-drums', 'track-bass']],
+        ['these stay locked: Drums, Bass', ['track-drums', 'track-bass']],
+        ['turn Vocals down 3 dB and these stay locked: Drums, Bass', ['track-drums', 'track-bass']],
         ['keep Drums completely unchanged and Bass just as is', ['track-drums', 'track-bass']],
         ['keep Drums (and Bass) unchanged', ['track-drums', 'track-bass']],
+        ['keep Drums (plus Bass) unchanged', ['track-drums', 'track-bass']],
+        ['keep Drums (as well as Bass) unchanged', ['track-drums', 'track-bass']],
+        ['keep Drums (along with Bass) unchanged', ['track-drums', 'track-bass']],
+        ['keep Drums (together with Bass) unchanged', ['track-drums', 'track-bass']],
+        ['keep Drums (as well as Bass) locked', ['track-drums', 'track-bass']],
         ['keep Drums (Bass, Keys) unchanged', ['track-drums', 'track-bass', 'track-keys']],
         ['keep Drums (already mixed) unchanged', ['track-drums']],
         ['keep Drums (Bass) stay unchanged', ['track-drums', 'track-bass']],
@@ -111,20 +123,27 @@ describe('readProtectionClauseShapes (#8574)', () => {
     });
 
     it.each([
-        'keep Drums (not Bass) locked',
-        'keep these locked: the loud Drums',
-        'keep Drums while Bass stays locked',
-        'keep: Drums locked',
-    ])('refuses "%s" via unreadHeldClauses', (prompt) => {
+        ['keep Drums (not Bass) locked', ['keep Drums (not Bass) locked']],
+        ['keep these locked: the loud Drums', ['keep these locked']],
+        ['keep Drums while Bass stays locked', ['keep Drums while Bass stays locked']],
+        ['keep: Drums locked', ['keep: Drums locked']],
+        ['turn Vocals down 3 dB and keep Bass locked while muting Keys. Keep Drums unchanged.', ['keep Bass locked']],
+        ['keep Bass, these stay locked: Drums', ['keep Bass, these stay locked']],
+        ['Bass and these stay locked: Drums', ['Bass and these stay locked']],
+        ['keep these unchanged: Drums, Bass locked', ['keep these unchanged: Drums, Bass locked']],
+    ])('refuses "%s" via unreadHeldClauses', (prompt, expectedClauses) => {
         const reading = readExplicitProtections(prompt, context);
 
-        expect(reading.unreadHeldClauses.length).toBeGreaterThan(0);
+        expect(reading.unreadHeldClauses).toEqual(expectedClauses);
+        expect(reading.unresolved).toEqual([]);
     });
 
     it('reports Ghost unresolved for "keep these unchanged: the Ghost track"', () => {
         const reading = readExplicitProtections('keep these unchanged: the Ghost track', context);
 
         expect(reading.unresolved).toEqual(['Ghost']);
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
     });
 
     it.each(['keep Drums completely', 'turn the Vocals down 3 dB while Drums are muted'])(
@@ -144,7 +163,7 @@ describe('readProtectionClauseShapes (#8574)', () => {
         ['turn the Vocals down 3 dB and keep Drums just as is', 'track-drums'],
         ['turn the Vocals down 3 dB and keep Drums (Bass) unchanged', 'track-bass'],
         ['turn the Vocals down 3 dB, while Drums stay unchanged', 'track-drums'],
-    ])('allows Vocals and rejects protected track %s ("%s")', (prompt, protectedId) => {
+    ])('allows Vocals in "%s" and rejects protected track %s', (prompt, protectedId) => {
         const editVocals = bridge(
             [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: -3 } }],
             prompt

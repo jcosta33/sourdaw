@@ -296,6 +296,11 @@ function collectEvents(masked: string, names: readonly Range[]): Event[] {
     );
 }
 
+function clauseEndAfter(masked: string, index: number): number {
+    const boundary = masked.slice(index).search(hardBoundaryPattern);
+    return boundary === -1 ? masked.length : index + boundary;
+}
+
 /** A closed object-form member remains an owner even when its first word can also begin an instruction. */
 function continuesProtectionOwner(masked: string, event: Event, lead: Piece['lead']): boolean {
     if (lead === null || lead.kind === 'carve-out') {
@@ -304,9 +309,7 @@ function continuesProtectionOwner(masked: string, event: Event, lead: Piece['lea
     if (findCloser(masked, lead.end, event.index, closerPattern, lead.text) !== null) {
         return false;
     }
-    const boundary = masked.slice(event.end).search(hardBoundaryPattern);
-    const end = boundary === -1 ? masked.length : event.end + boundary;
-    const closer = findCloser(masked, event.end, end, closerPattern, lead.text);
+    const closer = findCloser(masked, event.end, clauseEndAfter(masked, event.end), closerPattern, lead.text);
     if (closer === null) {
         return false;
     }
@@ -326,13 +329,21 @@ function insideOpenProtection(masked: string, event: Event, lead: Piece['lead'])
     return lead?.kind === 'verb' || lead?.kind === 'prohibition';
 }
 
+/** Whether a `while`/`whilst` cut stays inside the open protection before it rather than opening a new clause. */
+function continuesWhileProtection(masked: string, event: Event, lead: NonNullable<Piece['lead']>): boolean {
+    if (lead.kind === 'verb' && findCloser(masked, lead.end, event.index, closerPattern, lead.text) === null) {
+        return true;
+    }
+    return !STAY_OR_PROTECTION_VERB.test(masked.slice(event.end, clauseEndAfter(masked, event.end)));
+}
+
 /** Whether an instruction verb, coordinated "not", or non-clause `while` belongs to the open protection before it. */
 function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead']): boolean {
     if (event.kind === 'instruction') {
         return continuesProtectionOwner(masked, event, lead);
     }
     if (event.kind === 'cut' && lead !== null && WHILE_WORD.test(masked.slice(event.index, event.end))) {
-        return !STAY_OR_PROTECTION_VERB.test(masked.slice(event.end));
+        return continuesWhileProtection(masked, event, lead);
     }
     return insideOpenProtection(masked, event, lead);
 }
@@ -385,10 +396,6 @@ function readCompleteRange(masked: string, piece: Piece, closer: Closer | null, 
     return tail.test(masked.slice(closer.end, piece.end)) ? { start: piece.start, end: piece.end } : null;
 }
 
-function isHeldStateWord(word: string): boolean {
-    return HELD_STATE_WORD.test(word);
-}
-
 /**
  * Whether a held-state word closes the clause: it must end the clause, after a protection verb or, with no verb,
  * after a stay verb.
@@ -420,7 +427,7 @@ function findCloser(masked: string, from: number, end: number, pattern: RegExp, 
             continue;
         }
         if (
-            isHeldStateWord(word) &&
+            HELD_STATE_WORD.test(word) &&
             !closesAsHeldState(masked, { from, matchIndex: match.index, closerEnd, end }, verb)
         ) {
             continue;
@@ -554,7 +561,8 @@ function readSlot(
 
 const colonHelpers = {
     intensifierWords: INTENSIFIER_WORDS,
-    findProhibitionCloser: (m: string, from: number, end: number) => findCloser(m, from, end, closerPattern, null),
+    findCloser: (m: string, from: number, end: number, verb: string | null) =>
+        findCloser(m, from, end, closerPattern, verb),
     readCompleteRange,
 };
 
@@ -571,15 +579,9 @@ function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
             continue;
         }
         const otherwise = protectionSlotContext.readsOtherwise(masked, pieces, index);
-        const merged = colonProtectionSlot.read({
-            masked,
-            piece,
-            next: pieces[index + 1],
-            slot: baseSlot,
-            helpers: colonHelpers,
-        });
+        const merged = colonProtectionSlot.read({ masked, pieces, index, slot: baseSlot, helpers: colonHelpers });
         const { lead } = merged.slot;
-        index += merged.consumedNext ? 1 : 0;
+        index += merged.consumedCount;
         slots.push({ ...merged.slot, exempts: lead === 'carve-out' && previousProtects, otherwise });
         previousProtects = lead === 'verb' || lead === 'prohibition';
     }

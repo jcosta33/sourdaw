@@ -26,6 +26,7 @@ const STAY_OR_INTENSIFIER_ONLY = new RegExp(
     'iu'
 );
 const PAREN_SEPARATOR = /[()]/gu;
+const LEADING_PAREN_JOINER = /^\s*(?:(?:and|or|as\s+well\s+as|along\s+with|together\s+with|plus)\b\s*|&\s*)/iu;
 const COURTESY_WORDS = String.raw`${FILLER_WORDS}|ok|okay`;
 const TRAILING_COURTESY = new RegExp(String.raw`(?<![^\s,])(?:(?:${COURTESY_WORDS})(?![^\s,])[\s,]*)+$`, 'iu');
 
@@ -64,6 +65,18 @@ function readCourtesyEnd(masked: string, start: number, end: number): number {
 
 export type MemberRange = Range & { afterThen: boolean; resetsOwner: boolean; stripped: Range };
 
+function readParenJoinerStart(masked: string, start: number, end: number, afterOpenParen: boolean): number {
+    if (!afterOpenParen) {
+        return start;
+    }
+    const match = LEADING_PAREN_JOINER.exec(masked.slice(start, end));
+    if (match === null) {
+        return start;
+    }
+    const nextStart = start + match[0].length;
+    return masked.slice(nextStart, end).trim() === '' ? start : nextStart;
+}
+
 /** Split the original UTF16 slot at list members, retaining then boundaries that reset control ownership. */
 function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
     const hasCloser = slot.closer !== null;
@@ -72,31 +85,49 @@ function readMemberRanges(masked: string, slot: Slot): MemberRange[] {
             start: slot.start + separator.index,
             end: slot.start + separator.index + separator[0].length,
             continues: false,
+            opensParen: false,
         })),
         ...Array.from(masked.slice(slot.start, slot.end).matchAll(PAREN_SEPARATOR), (separator) => ({
             start: slot.start + separator.index,
             end: slot.start + separator.index + separator[0].length,
             continues: false,
+            opensParen: separator[0] === '(',
         })),
         ...slot.memberSeparators
             .filter((separator) => separator.start >= slot.start && separator.end <= slot.end)
-            .map((separator) => ({ ...separator, continues: true })),
+            .map((separator) => ({ ...separator, continues: true, opensParen: false })),
     ].toSorted((left, right) => left.start - right.start);
     const bounds: MemberRange[] = [];
     let start = slot.start;
     let afterThen = false;
     let resetsOwner = false;
+    let afterOpenParen = false;
     for (const separator of separators) {
-        const closerStart = readMemberEnd(masked, start, separator.start, { isLast: false, hasCloser });
-        const end = readCourtesyEnd(masked, start, closerStart);
-        bounds.push({ start, end, afterThen, resetsOwner, stripped: { start: closerStart, end: separator.start } });
+        const memberStart = readParenJoinerStart(masked, start, separator.start, afterOpenParen);
+        const closerStart = readMemberEnd(masked, memberStart, separator.start, { isLast: false, hasCloser });
+        const end = readCourtesyEnd(masked, memberStart, closerStart);
+        bounds.push({
+            start: memberStart,
+            end,
+            afterThen,
+            resetsOwner,
+            stripped: { start: closerStart, end: separator.start },
+        });
         start = separator.end;
         afterThen ||= separator.continues;
         resetsOwner = separator.continues;
+        afterOpenParen = separator.opensParen;
     }
-    const lastCloserStart = readMemberEnd(masked, start, slot.end, { isLast: true, hasCloser });
-    const lastEnd = readCourtesyEnd(masked, start, lastCloserStart);
-    bounds.push({ start, end: lastEnd, afterThen, resetsOwner, stripped: { start: lastCloserStart, end: slot.end } });
+    const lastStart = readParenJoinerStart(masked, start, slot.end, afterOpenParen);
+    const lastCloserStart = readMemberEnd(masked, lastStart, slot.end, { isLast: true, hasCloser });
+    const lastEnd = readCourtesyEnd(masked, lastStart, lastCloserStart);
+    bounds.push({
+        start: lastStart,
+        end: lastEnd,
+        afterThen,
+        resetsOwner,
+        stripped: { start: lastCloserStart, end: slot.end },
+    });
     const members = bounds.filter((range) => {
         const text = masked.slice(range.start, range.end);
         return text.trim() !== '' && !findTrailingCourtesy(text)?.isWholeText;
