@@ -12941,14 +12941,6 @@
             "count": 1
         }
     },
-    "src/modules/Gluten/presentations/components/GlutenCurve.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Gluten/presentations/components/GrHistory.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -12978,9 +12970,6 @@
     },
     "src/modules/Gluten/presentations/views/__tests__/glutenTopologyControlGating.spec.tsx": {
         "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        },
-        "vitest/no-conditional-expect": {
             "count": 1
         }
     },

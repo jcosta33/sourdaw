@@ -25,7 +25,7 @@ const ReasonArea = ({ 'aria-describedby': _tooltipDescription, ...areaProps }: C
 export const GlutenControlReason = ({ reason, children }: GlutenControlReasonProps): ReactElement => {
     const reasonId = useId();
     const [isOpen, setIsOpen] = useState(false);
-    const pressedWith = useRef('');
+    const pressedWithRef = useRef('');
     // The device window the control stands in, which the tooltip must not reach out of.
     const [reasonNode, setReasonNode] = useState<HTMLSpanElement | null>(null);
     const deviceWindow = reasonNode?.closest('[role="dialog"]') ?? null;
@@ -35,12 +35,12 @@ export const GlutenControlReason = ({ reason, children }: GlutenControlReasonPro
             <TooltipTrigger
                 asChild
                 onPointerDown={(event) => {
-                    pressedWith.current = event.pointerType;
+                    pressedWithRef.current = event.pointerType;
                 }}
                 // A tooltip never opens for a finger, and closes itself on a click unless that is prevented.
                 // Radix already closes it on a press outside.
                 onClick={(event) => {
-                    if (reason !== null && pressedWith.current === 'touch') {
+                    if (reason !== null && pressedWithRef.current === 'touch') {
                         event.preventDefault();
                         setIsOpen(true);
                     }
