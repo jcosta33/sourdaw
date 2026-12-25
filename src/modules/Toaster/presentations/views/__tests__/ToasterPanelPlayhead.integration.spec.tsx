@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 
 import {
     registerToasterDevice,
@@ -23,31 +24,7 @@ function writeRecord(changes: Partial<ToasterState>): void {
 }
 
 function track(id: string, parentId: string | null, devices: Track['devices']): Track {
-    return {
-        id,
-        name: id,
-        kind: 'midi',
-        muted: false,
-        soloed: false,
-        armed: false,
-        gain: 1,
-        pan: 0,
-        color: '#00ff88',
-        clips: [],
-        devices,
-        midiFx: [],
-        sends: [],
-        frozen: false,
-        freezeState: { status: 'unfrozen' },
-        parentId,
-        collapsed: false,
-        inputMonitoring: 'auto',
-        hidden: false,
-        disabled: false,
-        height: 80,
-        outputId: 'master',
-        automationLanes: [],
-    };
+    return { ...createTrack({ id, name: id, kind: 'midi' }), parentId, devices };
 }
 
 function stepTile(): HTMLElement {
