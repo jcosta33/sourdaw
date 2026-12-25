@@ -55,7 +55,7 @@ const lines = (value: number) => Array.from({ length: 15 }, () => new Float32Arr
 
 function draw(
     samples: readonly Float32Array[],
-    size: { width: number; height: number; fade?: boolean; pixelRatio?: number } = { width: 760, height: 226 }
+    size: { width: number; height: number; fade?: boolean; pixelRatio?: number } = { width: 760, height: 220 }
 ) {
     const recording = recordingContext();
     drawOscillatorLines(recording.context, {
@@ -90,27 +90,27 @@ describe('drawOscillatorLines', () => {
         const front = strokes[14].path;
 
         expect(front[0][1]).toBeCloseTo(164, 5);
-        expect(front[1][1]).toBeCloseTo(104, 5);
-        expect(front[13][1]).toBeCloseTo(104, 5);
+        expect(front[1][1]).toBeCloseTo(110, 5);
+        expect(front[13][1]).toBeCloseTo(110, 5);
         expect(front[14][1]).toBeCloseTo(164, 5);
-        expect(strokes[0].path[7][1]).toBeCloseTo(66 - 28, 5);
+        expect(strokes[0].path[7][1]).toBeCloseTo(66 - 25.2, 5);
     });
 
     it('stretches the lines to the picture and keeps their width', () => {
-        const { strokes } = draw(lines(0), { width: 380, height: 452 });
+        const { strokes } = draw(lines(0), { width: 380, height: 440 });
 
         expect(strokes[14].path[0]).toEqual([15, 328]);
         expect(strokes[14].lineWidth).toBe(1.4);
     });
 
     it('draws at the pixel ratio of the screen', () => {
-        const { transforms } = draw(lines(0), { width: 760, height: 226, pixelRatio: 2 });
+        const { transforms } = draw(lines(0), { width: 760, height: 220, pixelRatio: 2 });
 
         expect(transforms).toEqual([[2, 0, 0, 2, 0, 0]]);
     });
 
     it('fills the ground from each line to the bottom before stroking it, so it hides the lines behind', () => {
-        const { operations } = draw(lines(0), { width: 760, height: 452 });
+        const { operations } = draw(lines(0), { width: 760, height: 440 });
 
         expect(operations.map((operation) => operation.kind)).toEqual(
             Array.from({ length: 15 }, () => ['fill', 'stroke']).flat()
@@ -119,8 +119,8 @@ describe('drawOscillatorLines', () => {
         expect(front?.style).toBe('ground');
         expect(front?.alpha).toBe(1);
         expect(front?.path.slice(-2)).toEqual([
-            [730, 452],
-            [30, 452],
+            [730, 440],
+            [30, 440],
         ]);
         expect(operations.at(-1)?.style).toBe('ink');
     });
@@ -134,7 +134,7 @@ describe('drawOscillatorLines', () => {
     });
 
     it('draws every line at full strength where fading is off', () => {
-        const { strokes } = draw(lines(0), { width: 760, height: 226, fade: false });
+        const { strokes } = draw(lines(0), { width: 760, height: 220, fade: false });
 
         expect(strokes.map((operation) => operation.alpha)).toEqual(Array.from({ length: 15 }, () => 1));
     });

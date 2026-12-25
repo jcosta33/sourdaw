@@ -189,6 +189,8 @@ test.describe('Fermenter oscillator picture', () => {
 
     test('keeps the labels and keys apart in a window 320 wide', async ({ page }) => {
         await openFermenter(page);
+        // The right label prints only for two or more unison voices.
+        await fermenter(page).getByRole('slider', { name: 'Voices', exact: true }).press('ArrowUp');
         await openAt(page, 320, 656);
         const well = picture(page).locator('..');
         await well.scrollIntoViewIfNeeded();
@@ -197,7 +199,7 @@ test.describe('Fermenter oscillator picture', () => {
         const labels = [
             await box(well.getByText('Layer 1', { exact: true })),
             await box(well.getByText('Wavetable', { exact: true })),
-            await box(well.getByText(/voice/u)),
+            await box(well.getByText(/voices,/u)),
         ];
 
         expect(display.height).toBeGreaterThanOrEqual(150);

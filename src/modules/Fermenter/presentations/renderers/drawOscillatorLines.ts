@@ -1,12 +1,11 @@
 /**
  * Draws the oscillator picture: lines one behind the other, back to front, each hiding what lies behind it.
- * The lines are laid out on a 760 by 226 field that is stretched to the picture's size, and keep their own
+ * The lines are laid out on a 760 by 220 field that is stretched to the picture's size, and keep their own
  * width however the field is stretched.
  */
 
 const FIELD_WIDTH = 760;
-/** The front line reaches 224 at full height; the rest is room for its stroke. */
-const FIELD_HEIGHT = 226;
+const FIELD_HEIGHT = 220;
 const LINE_WIDTH = 1.4;
 /** The share of a line, at each end, over which it fades in from its baseline. */
 const FADE_SHARE = 1 / 14;
@@ -48,7 +47,8 @@ function linePoints(samples: Float32Array, depth: number, scale: Point): Point[]
     const start = 118 - 88 * depth;
     const end = 642 + 88 * depth;
     const baseline = 66 + 98 * depth;
-    const height = 28 + 32 * depth;
+    // Nine tenths of the drawn heights 28 to 60, so that a full front line ends at 218, inside the field.
+    const height = 25.2 + 28.8 * depth;
     const last = samples.length - 1;
 
     return Array.from(samples, (sample, index) => {

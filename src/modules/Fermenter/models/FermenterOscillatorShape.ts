@@ -1,6 +1,6 @@
 import { type FermenterAdditivePatch, additiveShape } from './FermenterAdditiveShape';
 import { analogShape } from './FermenterAnalogShape';
-import { engineSelector } from './FermenterEngineSelector';
+import { engineSelector, oscillatorEngine } from './FermenterEngineSelector';
 import { type FermenterFmPatch, fmShape } from './FermenterFmShape';
 import { type FermenterPatch } from './FermenterPatch';
 import { effectiveUnisonVoices } from './FermenterUnisonVoices';
@@ -40,13 +40,13 @@ const STANDING_PHASES: Readonly<Float32Array> = new Float32Array(REFERENCE_SAMPL
  * grains from the saw table whatever the patch says.
  */
 export function usesWaveShape(oscEngine: number): boolean {
-    const engine = engineSelector(oscEngine, 6);
+    const engine = oscillatorEngine(oscEngine);
     return engine === WAVETABLE_ENGINE || engine === ANALOG_ENGINE;
 }
 
 /** String, Granular and Sampler have no shape to calculate, so their picture is what they put out. */
 export function playsRealOutput(oscEngine: number): boolean {
-    const engine = engineSelector(oscEngine, 6);
+    const engine = oscillatorEngine(oscEngine);
     return engine === STRING_ENGINE || engine === GRANULAR_ENGINE || engine === SAMPLER_ENGINE;
 }
 
@@ -55,7 +55,7 @@ export function fermenterOscillatorShape(patch: FermenterOscillatorPatch): Ferme
         return { kind: 'realOutput' };
     }
 
-    const engine = engineSelector(patch.oscEngine, 6);
+    const engine = oscillatorEngine(patch.oscEngine);
     const waveform = engineSelector(patch.oscWaveform, 3);
     const hasUnison = effectiveUnisonVoices(patch.unisonVoices) > 1;
 

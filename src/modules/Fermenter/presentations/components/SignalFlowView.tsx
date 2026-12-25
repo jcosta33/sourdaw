@@ -12,6 +12,7 @@ import { Button } from '#/components/ui/button';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { ENGINE_NAMES, FILTER_MODEL_NAMES, WARP_MODE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
+import { appliedWarp } from '../../models/FermenterWarp';
 
 import type { FermenterSection } from './SectionNav';
 
@@ -170,7 +171,7 @@ function buildLayerRows(
 function buildEffectRows(p: FermenterPatch, c: SignalFlowPalette): NodeRow[] {
     const pct = (v: number): string => `${Math.round(v * 100)}%`;
     const active = (cond: boolean, text: string): string => (cond ? text : 'Off');
-    const warpOn = p.warpMode > 0 && p.warpAmount > 0.001;
+    const warp = appliedWarp(p.warpMode, p.warpAmount);
     const eqOn = Math.abs(p.eqLowGain) > 0.1 || Math.abs(p.eqMidGain) > 0.1 || Math.abs(p.eqHighGain) > 0.1;
     const vdOn = p.voiceDrive > 0.001;
     const distOn = p.distMix > 0.001;
@@ -180,7 +181,7 @@ function buildEffectRows(p: FermenterPatch, c: SignalFlowPalette): NodeRow[] {
     const chrOn = p.chorusMix > 0.001;
     const phOn = p.phaserMix > 0.001;
     return [
-        ['warp', 1, 0, 'Warp', warpOn ? WARP_MODE_NAMES[p.warpMode] : 'Off', warpOn, c.peach],
+        ['warp', 1, 0, 'Warp', warp ? WARP_MODE_NAMES[warp.mode] : 'Off', warp !== null, c.peach],
         ['filter', 2, 0, 'Filter', FILTER_MODEL_NAMES[p.filterModel] ?? 'SVF', true, c.cyan],
         ['voicefx', 3, 0, 'Voice FX', active(vdOn, `Drive ${p.voiceDrive.toFixed(1)}`), vdOn, c.coral],
         ['dist', 4, 0, 'Distortion', active(distOn, pct(p.distMix)), distOn, c.coral],

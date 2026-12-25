@@ -461,6 +461,11 @@ describe('OscillatorDisplay words and keys', () => {
             'Oscillator shape, Analog square, Formant warp 42%',
         ],
         [{ oscEngine: WAVETABLE, oscWaveform: 0, warpMode: 1, warpAmount: 0.001 }, 'Oscillator shape, Wavetable sine'],
+        // Above 0.001 as written, and 0.001 in the single precision the engine receives.
+        [
+            { oscEngine: WAVETABLE, oscWaveform: 1, warpMode: 1, warpAmount: 0.00100000001 },
+            'Oscillator shape, Wavetable saw',
+        ],
         [
             { oscEngine: WAVETABLE, oscWaveform: 3, warpMode: 0, warpAmount: 0.5 },
             'Oscillator shape, Wavetable triangle',
@@ -490,12 +495,19 @@ describe('OscillatorDisplay words and keys', () => {
 
     it.each([
         [{ oscEngine: WAVETABLE, unisonVoices: 16, unisonDetune: 40 }, '16 voices, 40 ct'],
-        [{ oscEngine: ANALOG, unisonVoices: 1, unisonDetune: 40 }, '1 voice'],
+        [{ oscEngine: ANALOG, unisonVoices: 2, unisonDetune: 40 }, '2 voices, 40 ct'],
         [{ oscEngine: ANALOG, unisonVoices: 40, unisonDetune: 7 }, '16 voices, 7 ct'],
     ])('prints the voices of %o', (overrides, text) => {
         renderDisplay(overrides);
 
         expect(screen.getByText(text)).toBeInTheDocument();
+    });
+
+    // One unison voice would read as the number of notes sounding, which the tab row counts.
+    it.each([WAVETABLE, ANALOG])('prints no voices for engine %s with a single unison voice', (oscEngine) => {
+        renderDisplay({ oscEngine, unisonVoices: 1 });
+
+        expect(screen.queryByText(/voice/u)).not.toBeInTheDocument();
     });
 
     it.each([2, STRING, 4, 5, SAMPLER])('prints no voices for engine %s, which has no unison', (oscEngine) => {

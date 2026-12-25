@@ -1,4 +1,3 @@
-import { engineSelector } from './FermenterEngineSelector';
 import { type FermenterOscillatorPatch, fermenterOscillatorShape } from './FermenterOscillatorShape';
 import { type FermenterPatch } from './FermenterPatch';
 import { warpShape } from './FermenterWarp';
@@ -68,10 +67,9 @@ export function fermenterWaveLines(patch: FermenterWaveLinesPatch): FermenterWav
         return shape;
     }
 
-    const mode = engineSelector(patch.warpMode, 6);
     const amount = Math.min(1, Math.max(0, patch.warpAmount));
     const lines = Array.from({ length: LINE_COUNT }, (_, line) =>
-        centred(warpShape(shape.samples, shape.warpPhases, mode, (amount * line) / (LINE_COUNT - 1)))
+        centred(warpShape(shape.samples, shape.warpPhases, patch.warpMode, (amount * line) / (LINE_COUNT - 1)))
     );
 
     return { kind: 'calculated', lines: scaledTogether(lines) };

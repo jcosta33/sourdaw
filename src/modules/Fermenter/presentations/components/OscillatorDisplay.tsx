@@ -7,7 +7,7 @@ import { type ReactElement, useRef } from 'react';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { engineSelector } from '../../models/FermenterEngineSelector';
+import { oscillatorEngine } from '../../models/FermenterEngineSelector';
 import { playsRealOutput } from '../../models/FermenterOscillatorShape';
 import { ENGINE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
 import { effectiveUnisonVoices } from '../../models/FermenterUnisonVoices';
@@ -27,14 +27,14 @@ type OscillatorDisplayProps = {
     onParam: (key: string, value: number) => void;
 };
 
-/** How many voices play and how far apart, for the engines that have unison. */
+/** How many unison voices play and how far apart, or nothing where a note has one. */
 function voicesText(patch: FermenterPatch): string | null {
     if (engineHasOwnControls(patch.oscEngine)) {
         return null;
     }
     const voices = effectiveUnisonVoices(patch.unisonVoices);
-    // Detune does nothing to a single voice.
-    return voices === 1 ? '1 voice' : `${voices} voices, ${formatCents(patch.unisonDetune)}`;
+    // "1 voice" would read as the number of notes sounding, which the tab row counts.
+    return voices === 1 ? null : `${voices} voices, ${formatCents(patch.unisonDetune)}`;
 }
 
 export const OscillatorDisplay = ({ deviceId, patch, onParam }: OscillatorDisplayProps): ReactElement => {
@@ -83,7 +83,7 @@ export const OscillatorDisplay = ({ deviceId, patch, onParam }: OscillatorDispla
                 <div className="flex min-w-0 gap-2">
                     <span className="text-device-fermenter">Layer {patch.activeLayer + 1}</span>
                     <span className="truncate text-screen-label">
-                        {ENGINE_NAMES[engineSelector(patch.oscEngine, 6)]}
+                        {ENGINE_NAMES[oscillatorEngine(patch.oscEngine)]}
                     </span>
                 </div>
                 {voices === null ? null : <span className="text-screen-label">{voices}</span>}

@@ -1,3 +1,5 @@
+import { engineSelector } from './FermenterEngineSelector';
+
 const TAU = Math.fround(2 * Math.PI);
 
 /** The engine leaves the sample untouched at or below this amount (`Voice::render`, `SpectralWarp::process`). */
@@ -88,6 +90,16 @@ const WARPS: readonly (((amount: number) => SampleWarp) | null)[] = [
 ];
 
 /**
+ * The warp the engine applies for a stored mode and amount, both as it receives them, or null where it leaves
+ * the sample untouched.
+ */
+export function appliedWarp(mode: number, amount: number): { mode: number; amount: number } | null {
+    const choice = engineSelector(mode, WARPS.length - 1);
+    const received = Math.min(1, Math.max(0, Math.fround(amount)));
+    return choice > 0 && received > SILENT_AMOUNT ? { mode: choice, amount: received } : null;
+}
+
+/**
  * The oscillator samples as the voice hears them after the warp. `phases` is the phase the engine hands the
  * warp at each sample, which is not always the phase of the oscillator that made the sample.
  */
@@ -97,13 +109,13 @@ export function warpShape(
     mode: number,
     amount: number
 ): Float32Array {
-    const received = Math.min(1, Math.max(0, Math.fround(amount)));
-    const createWarp = WARPS[mode];
-    if (!createWarp || received <= SILENT_AMOUNT) {
+    const applied = appliedWarp(mode, amount);
+    const createWarp = applied ? WARPS[applied.mode] : null;
+    if (!applied || !createWarp) {
         return Float32Array.from(samples);
     }
 
-    const warp = createWarp(received);
+    const warp = createWarp(applied.amount);
     return Float32Array.from(samples, (sample, index) => {
         // The voice runs one warp over left then right and filters their mean, so a warp with state
         // advances twice per sample.
