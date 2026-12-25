@@ -460,6 +460,10 @@ describe('forbidsDeviceBypass', () => {
                 'balance the levels without bypassing the Keys EQ and Drums Comp',
                 "balance the levels, don't turn off the Keys EQ and Drums Comp",
                 "balance the levels, don't turn the Keys EQ and Drums Comp off",
+                "balance the levels, don't turn the Keys EQ and Drums Comp off (for now)",
+                "balance the levels, don't turn the Keys EQ and Drums Comp off — please",
+                "balance the levels, don't turn the Keys EQ and Drums Comp off at all",
+                "balance the levels, don't turn the Keys EQ and Drums Comp off as is",
                 "balance the levels, don't touch the Keys EQ and the Drums Comp",
                 'balance the levels, also keep the Keys EQ and Drums Comp on',
                 'balance the levels, make sure the Keys EQ and Drums Comp stay on',
@@ -467,6 +471,18 @@ describe('forbidsDeviceBypass', () => {
                 expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
                 expect(checkForbids(prompt, { deviceId: 'drums-comp', bypassed: true })).toBe(true);
                 expect(checkForbids(prompt, { deviceId: 'vocals-eq', bypassed: true })).toBe(false);
+            }
+        });
+
+        it('merges universal coordinated objects in Category 1', () => {
+            for (const prompt of [
+                "balance the levels, don't turn off the Keys EQ and anything",
+                "balance the levels, don't turn the Keys EQ and anything off",
+                "balance the levels, don't bypass the Keys EQ and everything",
+            ]) {
+                expect(checkForbids(prompt, { deviceId: 'keys-eq', bypassed: true })).toBe(true);
+                expect(checkForbids(prompt, { deviceId: 'vocals-eq', bypassed: true })).toBe(true);
+                expect(checkForbids(prompt, { deviceId: 'drums-comp', bypassed: true })).toBe(true);
             }
         });
 

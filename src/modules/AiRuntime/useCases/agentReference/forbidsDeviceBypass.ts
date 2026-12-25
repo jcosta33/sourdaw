@@ -711,16 +711,24 @@ function matchesNegatedBypassCategory(input: {
         const rawEnd = mapSearchToRaw(next.end, overlaid.map, input.prompt.length, true);
         const stripped = input.prompt
             .slice(rawStart, rawEnd)
+            .replace(/\s*\([^)]*\)\s*$/u, '')
+            .replace(/\s+[\u2013\u2014-]\s.*$/u, '')
             .replace(OBJECT_TAIL_STOP_PATTERN, '')
+            .replace(/\s+(?:as\s+is|as\s+it\s+is|as\s+they\s+are|at\s+all)\s*$/iu, '')
             .replace(/[.!?]+$/u, '')
             .replace(/\s+off$/iu, '')
             .trim();
         if (stripped.length === 0) {
             return false;
         }
-        return splitSubjectItems(stripped).every(
-            (item) => isNonDeviceControlOnly(item) || resolveDeviceSubject(item, input.context) !== null
-        );
+        return splitSubjectItems(stripped).every((item) => {
+            const canonical = stripLeadingQuantifiers(canonicalizePhrase(item));
+            return (
+                isNonDeviceControlOnly(item) ||
+                UNIVERSAL_OBJECT_WORDS.has(canonical) ||
+                resolveDeviceSubject(item, input.context) !== null
+            );
+        });
     };
     const clauses = mergeCoordinatedClauses(
         searchText,
