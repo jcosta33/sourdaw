@@ -7749,7 +7749,10 @@ describe('health gates workflow contract', () => {
             /\.ya?ml$/.test(file)
         )) {
             const candidate = loadWorkflow(file).parsed;
-            callers += assertVerifiedPnpmCallers(candidate, file === 'wasm-artifacts.yml');
+            callers += assertVerifiedPnpmCallers(
+                candidate,
+                file === 'wasm-artifacts.yml' || file === 'quantum-measurements.yml'
+            );
         }
         expect(callers).toBe(25);
 
@@ -7768,6 +7771,16 @@ describe('health gates workflow contract', () => {
         const sourceAction = structuredClone(hostedWasm);
         stepNamed(jobAt(sourceAction, 'build-artifacts'), PNPM_SETUP_STEP).uses = './source/.github/actions/setup-pnpm';
         expect(() => assertVerifiedPnpmCallers(sourceAction, true)).toThrow('verified pnpm acquisition');
+
+        for (const uses of ['./.github/actions/setup-pnpm', './source/.github/actions/setup-pnpm']) {
+            const mutatedMeasurement = structuredClone(hostedQuantumMeasurement);
+            stepNamed(jobAt(mutatedMeasurement, 'measure'), PNPM_SETUP_STEP).uses = uses;
+            expect(() => assertVerifiedPnpmCallers(mutatedMeasurement, true)).toThrow('verified pnpm acquisition');
+        }
+        const controlManifest = structuredClone(hostedQuantumMeasurement);
+        recordAt(stepNamed(jobAt(controlManifest, 'measure'), PNPM_SETUP_STEP), 'with').package_json_file =
+            'control/package.json';
+        expect(() => assertVerifiedPnpmCallers(controlManifest, true)).toThrow('must select the source pnpm manifest');
     });
 
     it('requires Set up pnpm immediately before Set up Node on every pnpm-cached nightly job', () => {

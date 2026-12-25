@@ -54,7 +54,7 @@ export const TempoEditor = (): ReactElement => {
     const tempoFieldDescription = tempoField.governedByMap || tempoField.lockReason !== null ? tempoFieldHint : '';
 
     return (
-        <Row gap={2} className="daw-readout-well relative h-8 rounded-sm px-2">
+        <Row gap={2} className="daw-readout-well relative h-8 shrink-0 rounded-sm px-2">
             {/*
              * The lock arriving is a status message, and it was not one. The badge
              * below names the reason but is referenced by nothing, and
@@ -75,7 +75,7 @@ export const TempoEditor = (): ReactElement => {
             </span>
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <div data-testid="transport-tempo-bpm">
+                    <div data-testid="transport-tempo-bpm" className="shrink-0">
                         <ValueField
                             value={tempoField.tempo}
                             onChange={time.setTempoValue}
@@ -89,7 +89,7 @@ export const TempoEditor = (): ReactElement => {
                             step={1}
                             fineStep={0.01}
                             unit=" BPM"
-                            className="w-16"
+                            className="min-w-24 shrink-0"
                         />
                     </div>
                 </TooltipTrigger>

@@ -225,6 +225,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     },
     'quantum-measurements.yml': {
         measure: [
+            'Checkout workflow control',
             'Checkout source head',
             'Set up pnpm',
             'Set up Node',
