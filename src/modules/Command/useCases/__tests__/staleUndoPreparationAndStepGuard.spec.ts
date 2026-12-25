@@ -288,4 +288,118 @@ describe('stale undo preparation and step guards (#9153 review)', () => {
         expect(undoStore.value).toEqual({ past: [], future: [] });
         expect(undoTreeStore.value).not.toEqual(priorTree);
     });
+
+    it('reports reverted when clearUndoHistory runs after atomic revert finalizes history', async () => {
+        const enteredPostCommit = createDeferred<void>();
+        const releasePostCommit = createDeferred<void>();
+        mocks.executeAppActionBatch.mockImplementationOnce(
+            async (
+                actions: readonly AppAction[],
+                options?: { onCommitted?: (committed: readonly AppAction[]) => void }
+            ) => {
+                options?.onCommitted?.(actions);
+                enteredPostCommit.resolve();
+                await releasePostCommit.promise;
+                return { status: 'committed' };
+            }
+        );
+
+        seedTree([makeActionEntry('a1', 'g-post'), makeActionEntry('a2', 'g-post')]);
+        const pendingRevert = revertActionGroupsAtomically(['g-post']);
+        await enteredPostCommit.promise;
+
+        clearUndoHistory();
+        releasePostCommit.resolve();
+        const result = await pendingRevert;
+
+        expect(result).toEqual({ status: 'reverted', warning: null });
+        expect(undoStore.value).toEqual({ past: [], future: [] });
+    });
+
+    it('stops moveHistoryToStep undo loop when history is replaced mid-undo with target still in past', async () => {
+        const entered = createDeferred<void>();
+        const deferred = createDeferred<void>();
+        mocks.executeAppAction.mockImplementationOnce(async (_action, options?: { onCommitted?: () => void }) => {
+            entered.resolve();
+            await deferred.promise;
+            options?.onCommitted?.();
+        });
+
+        seedTree([makeActionEntry('target'), makeActionEntry('old-u2'), makeActionEntry('old-u1')]);
+        const pendingMove = moveHistoryToStep('target');
+        await entered.promise;
+
+        clearUndoHistory();
+        seedTree([makeActionEntry('target'), makeActionEntry('new-u1')]);
+        deferred.resolve();
+        await pendingMove;
+
+        expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
+        expect(undoStore.value?.past.map((entry) => entry.id)).toEqual(['target', 'new-u1']);
+    });
+
+    it('skips flushAutomergeStorageWrites and suppresses refused-prep error after clear during macro rollback', async () => {
+        seedTree([makeActionEntry('prior')]);
+        const snapshot = captureMacroUndoSnapshot();
+        commitUndoEntry(makeActionEntry('applied-1'));
+
+        const entered = createDeferred<void>();
+        const deferred = createDeferred<void>();
+        mocks.executeAppAction.mockImplementationOnce(async () => {
+            entered.resolve();
+            await deferred.promise;
+        });
+
+        const pendingRollback = rollbackMacroAppliedSteps(snapshot);
+        await entered.promise;
+        mocks.flushAutomergeStorageWrites.mockClear();
+        clearUndoHistory();
+        deferred.resolve();
+        const failure = await pendingRollback;
+
+        expect(failure).toBeNull();
+        expect(mocks.flushAutomergeStorageWrites).not.toHaveBeenCalled();
+
+        const snapshot2 = captureMacroUndoSnapshot();
+        commitUndoEntry(makeActionEntry('applied-2'));
+        const enteredPrep = createDeferred<void>();
+        const deferredPrep = createDeferred<{ readonly status: 'refused'; readonly reason: string }>();
+        undoReplayPreparationPort.setProvider(() => {
+            enteredPrep.resolve();
+            return deferredPrep.promise;
+        });
+
+        const pendingRefused = rollbackMacroAppliedSteps(snapshot2);
+        await enteredPrep.promise;
+        clearUndoHistory();
+        deferredPrep.resolve({ status: 'refused', reason: 'missing buffer' });
+        const refusedFailure = await pendingRefused;
+
+        expect(refusedFailure).toBeNull();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('skips afterRedoReplay when clearUndoHistory runs during redo executeAppAction', async () => {
+        const afterRedoReplay = vi.fn();
+        mocks.getCommandHandler.mockReturnValue({ afterRedoReplay });
+
+        const entered = createDeferred<void>();
+        const deferred = createDeferred<void>();
+        mocks.executeAppAction.mockImplementationOnce(async (_action, options?: { onCommitted?: () => void }) => {
+            entered.resolve();
+            await deferred.promise;
+            options?.onCommitted?.();
+        });
+
+        seedTree([], [makeActionEntry('r1')]);
+        const pendingRedo = redo();
+        await entered.promise;
+        clearUndoHistory();
+        deferred.resolve();
+        await pendingRedo;
+
+        expect(mocks.recordAction).not.toHaveBeenCalled();
+        expect(afterRedoReplay).not.toHaveBeenCalled();
+        expect(undoStore.value).toEqual({ past: [], future: [] });
+    });
 });
