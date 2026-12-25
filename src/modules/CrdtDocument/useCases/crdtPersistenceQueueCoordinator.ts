@@ -174,10 +174,10 @@ if (persistenceState.version !== CRDT_PERSISTENCE_QUEUE_STATE_VERSION) {
 if (!(persistenceState.exportFrontiers instanceof Map)) {
     persistenceState.exportFrontiers = new Map();
 }
-if (!('pendingRelabelFrom' in persistenceState)) {
+if (!Reflect.has(persistenceState, 'pendingRelabelFrom')) {
     persistenceState.pendingRelabelFrom = null;
 }
-if (!('detachedTarget' in persistenceState)) {
+if (!Reflect.has(persistenceState, 'detachedTarget')) {
     persistenceState.detachedTarget = null;
 }
 
