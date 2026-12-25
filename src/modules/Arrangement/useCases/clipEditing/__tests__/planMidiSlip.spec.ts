@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { type MidiNote } from '#/modules/MIDI/models/MidiNote';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { getNotesForClip, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
-import { type MidiNote } from '#/modules/MIDI/models/MidiNote';
 
 import { createTrack } from '../../../models/Track';
 import { planMidiSlip } from '../planMidiSlip';

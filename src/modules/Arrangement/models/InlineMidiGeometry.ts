@@ -335,6 +335,95 @@ const resolveVisiblePassRange = (
     return { first, last: Math.min(last, first + MAX_VISIBLE_LOOP_PASSES - 1) };
 };
 
+const shouldPreserveSubToleranceStart = (
+    anchorGeometry: ClipLoopAnchorGeometry | undefined,
+    noteStartBeat: number,
+    rawStart: number,
+    iterationStartBeat: number,
+    loopLen: number
+): boolean => {
+    if (!anchorGeometry?.headOnSeam || anchorGeometry.remainderBeats <= 0) {
+        return false;
+    }
+    const wrappedEndBeat = anchorGeometry.regionStartBeat + anchorGeometry.remainderBeats;
+    return (
+        noteStartBeat < anchorGeometry.entryOffsetBeat &&
+        noteStartBeat < wrappedEndBeat - anchorClosingTolerance(anchorGeometry.remainderBeats) &&
+        rawStart >= iterationStartBeat &&
+        rawStart < iterationStartBeat + loopLen
+    );
+};
+
+type NoteSegmentEmitter = (
+    note: InlineMidiGeometryClip['midiNotes'][number],
+    segStartBeat: number,
+    segDurationBeats: number
+) => void;
+
+const emitLoopedNotePass = (
+    clip: InlineMidiGeometryClip,
+    loop: ResolvedLoopContext,
+    iterationStartBeat: number,
+    passEndBeat: number,
+    midiOffset: number,
+    emitSegment: NoteSegmentEmitter
+): void => {
+    for (const note of clip.midiNotes) {
+        if (
+            !isBeatInClipLoopWindow({
+                relativeBeat: note.startBeat - midiOffset,
+                startBeat: clip.startBeat,
+                loopOriginBeat: clip.loopOriginBeat,
+                loopLengthBeats: loop.loopLen,
+                loopEnabled: true,
+            })
+        ) {
+            continue;
+        }
+        if (
+            isWrappedSubNoiseSegment(
+                loop.anchorGeometry,
+                note.startBeat,
+                clip.endBeat,
+                iterationStartBeat,
+                loop.loopLen
+            )
+        ) {
+            continue;
+        }
+        const rawStart = resolveNoteTimelineStartBeat(
+            note.startBeat,
+            loop.anchorGeometry,
+            iterationStartBeat,
+            clip.startBeat,
+            clip.endBeat,
+            loop.loopLen,
+            midiOffset
+        );
+        const preserveStart = shouldPreserveSubToleranceStart(
+            loop.anchorGeometry,
+            note.startBeat,
+            rawStart,
+            iterationStartBeat,
+            loop.loopLen
+        );
+        const wrappedStart = preserveStart
+            ? rawStart
+            : loopPassProducedNoteStartBeat(rawStart, iterationStartBeat, loop.loopLen);
+        const inPassEnd = Math.min(
+            passEndBeat,
+            loopPassNoteEndBeat(wrappedStart, note.duration, iterationStartBeat, loop.loopLen)
+        );
+        const overflowBeats = loopPassNoteOverflowBeats(wrappedStart, note.duration, iterationStartBeat, loop.loopLen);
+        if (overflowBeats > 0) {
+            emitSegment(note, iterationStartBeat, Math.min(overflowBeats, passEndBeat - iterationStartBeat));
+        }
+        if (inPassEnd > wrappedStart) {
+            emitSegment(note, wrappedStart, inPassEnd - wrappedStart);
+        }
+    }
+};
+
 /**
  * Calls `visit` for every note rectangle the clip draws, loop repeats included,
  * in iteration order. Scalars rather than objects: a clip can hold very many
@@ -363,15 +452,10 @@ export const forEachMidiNoteRect = (
     const pixelScale = style.pixelScale ?? 1;
     const minWidth = (style.inline ? INLINE_NOTE_MIN_WIDTH : PREVIEW_NOTE_MIN_WIDTH) * pixelScale;
     const heightInset = (style.inline ? 1 : 0) * pixelScale;
-    const rowHeight = contentHeight / (pitchRange + 1);
-    const nh = Math.max(1, rowHeight) - heightInset;
+    const nh = Math.max(1, contentHeight / (pitchRange + 1)) - heightInset;
+    const minBarBeats = clipW > 0 ? (minWidth * clipDuration) / clipW : 0;
 
-    const emitSegment = (
-        note: InlineMidiGeometryClip['midiNotes'][number],
-        segStartBeat: number,
-        segDurationBeats: number,
-        minBarBeats: number
-    ): void => {
+    const emitSegment: NoteSegmentEmitter = (note, segStartBeat, segDurationBeats) => {
         if (
             style.visibleBeats &&
             (segStartBeat > style.visibleBeats.to ||
@@ -397,11 +481,10 @@ export const forEachMidiNoteRect = (
         }
     };
 
-    const minBarBeats = clipW > 0 ? (minWidth * clipDuration) / clipW : 0;
     const loop = resolveLoopContext(clip, clipDuration);
     if (!loop) {
         for (const note of clip.midiNotes) {
-            emitSegment(note, clip.startBeat + note.startBeat - midiOffset, note.duration, minBarBeats);
+            emitSegment(note, clip.startBeat + note.startBeat - midiOffset, note.duration);
         }
         return;
     }
@@ -412,74 +495,14 @@ export const forEachMidiNoteRect = (
         if (iterationStartBeat > clip.startBeat && iterationStartBeat >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
             break;
         }
-        const passEndBeat = Math.min(clip.endBeat, iterationStartBeat + loop.loopLen);
-        for (const note of clip.midiNotes) {
-            if (
-                !isBeatInClipLoopWindow({
-                    relativeBeat: note.startBeat - midiOffset,
-                    startBeat: clip.startBeat,
-                    loopOriginBeat: clip.loopOriginBeat,
-                    loopLengthBeats: loop.loopLen,
-                    loopEnabled: true,
-                })
-            ) {
-                continue;
-            }
-            if (
-                isWrappedSubNoiseSegment(
-                    loop.anchorGeometry,
-                    note.startBeat,
-                    clip.endBeat,
-                    iterationStartBeat,
-                    loop.loopLen
-                )
-            ) {
-                continue;
-            }
-            const rawStart = resolveNoteTimelineStartBeat(
-                note.startBeat,
-                loop.anchorGeometry,
-                iterationStartBeat,
-                clip.startBeat,
-                clip.endBeat,
-                loop.loopLen,
-                midiOffset
-            );
-            const preserveSubToleranceStart =
-                !!loop.anchorGeometry?.headOnSeam &&
-                loop.anchorGeometry.remainderBeats > 0 &&
-                note.startBeat < loop.anchorGeometry.entryOffsetBeat &&
-                note.startBeat <
-                    loop.anchorGeometry.regionStartBeat +
-                        loop.anchorGeometry.remainderBeats -
-                        anchorClosingTolerance(loop.anchorGeometry.remainderBeats) &&
-                rawStart >= iterationStartBeat &&
-                rawStart < iterationStartBeat + loop.loopLen;
-            const wrappedStart = preserveSubToleranceStart
-                ? rawStart
-                : loopPassProducedNoteStartBeat(rawStart, iterationStartBeat, loop.loopLen);
-            const inPassEnd = Math.min(
-                passEndBeat,
-                loopPassNoteEndBeat(wrappedStart, note.duration, iterationStartBeat, loop.loopLen)
-            );
-            const overflowBeats = loopPassNoteOverflowBeats(
-                wrappedStart,
-                note.duration,
-                iterationStartBeat,
-                loop.loopLen
-            );
-            if (overflowBeats > 0) {
-                emitSegment(
-                    note,
-                    iterationStartBeat,
-                    Math.min(overflowBeats, passEndBeat - iterationStartBeat),
-                    minBarBeats
-                );
-            }
-            if (inPassEnd > wrappedStart) {
-                emitSegment(note, wrappedStart, inPassEnd - wrappedStart, minBarBeats);
-            }
-        }
+        emitLoopedNotePass(
+            clip,
+            loop,
+            iterationStartBeat,
+            Math.min(clip.endBeat, iterationStartBeat + loop.loopLen),
+            midiOffset,
+            emitSegment
+        );
     }
 };
 
