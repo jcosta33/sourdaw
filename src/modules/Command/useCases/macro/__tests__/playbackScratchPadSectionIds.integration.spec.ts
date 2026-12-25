@@ -8,17 +8,17 @@ import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, markerStore, scratchPadStore } from '#/modules/Arrangement/stores';
 import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    executeAppAction,
-    isAppActionConflictError,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-    startMacroRecording,
-    stopMacroRecording,
-} from '#/modules/Command/useCases';
+import { clearHandlerRegistry } from '../../../stores/handlerRegistry';
+import { macroStore } from '../../../stores/macroStore';
+import { undoStore as undoHistoryStore } from '../../../stores/undoStore';
+import { clearUndoHistory } from '../../clearUndoHistory';
+import { executeAppAction } from '../../executeAppAction';
+import { isAppActionConflictError } from '../../isAppActionConflictError';
+import { registerProductionCommandHandlers } from '../../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../../resetActionReplayAuthority';
+import { setActionHistoryMetadataPort } from '../../actionHistoryMetadataPort';
+import { startMacroRecording } from '../recording/startMacroRecording';
+import { stopMacroRecording } from '../recording/stopMacroRecording';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,

@@ -35,15 +35,16 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Track } from '../../../models/Track';
 import { updateTrack } from '../../../repositories/track/updateTrack';
-import {
-    type AdjustmentLayer,
-    adjustmentLayerStore,
-    takeLaneStore,
-    type TakeLaneStoreState,
-    trackStore,
-} from '../../../stores';
+import type { AdjustmentLayer } from '../../../stores/adjustmentLayer';
+import { adjustmentLayerStore } from '../../../stores/adjustmentLayer';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import type { TakeLaneStoreState } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
 import { createTrack } from '../../createTrack';
-import { addClip, getArrangementHandlers, removeClip, setArrangementEventBus } from '../../index';
+import { addClip } from '../../clip/addClip';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { removeClip } from '../../clip/removeClip';
+import { setArrangementEventBus } from '../../arrangementEventBus';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { digestFreezePrintInput } from '../digestFreezePrintInput';
 import { initStalenessDetection } from '../initStalenessDetection';

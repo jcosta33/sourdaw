@@ -5,7 +5,7 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { markerStore } from '#/modules/Arrangement/stores';
+import { markerStore } from '../../../stores/markerStore';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

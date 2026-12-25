@@ -6,7 +6,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { trackStore } from '../../../stores/trackStore';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {

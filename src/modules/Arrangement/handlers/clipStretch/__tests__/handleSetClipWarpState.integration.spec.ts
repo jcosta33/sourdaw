@@ -5,8 +5,9 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { getStoredWarpState, trackStore, warpStateStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getStoredWarpState, warpStateStore } from '../../../stores/warpStates';
+import { trackStore } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

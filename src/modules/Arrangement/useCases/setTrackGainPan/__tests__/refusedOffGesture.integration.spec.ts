@@ -7,8 +7,9 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, toggleInputMonitoring } from '#/modules/Arrangement/useCases';
+import { trackStore } from '../../../stores/trackStore';
+import { createTrack } from '../../createTrack';
+import { toggleInputMonitoring } from '../../toggleTrackState/toggleInputMonitoring';
 import {
     configureInputMonitoringProjectAccess,
     ensureTrackStrip,

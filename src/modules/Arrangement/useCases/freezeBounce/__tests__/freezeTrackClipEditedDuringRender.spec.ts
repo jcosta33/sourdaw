@@ -30,9 +30,12 @@ import {
 } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
 import { createTrack } from '../../createTrack';
-import { addClip, getArrangementHandlers, removeClip, setArrangementEventBus } from '../../index';
+import { addClip } from '../../clip/addClip';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { removeClip } from '../../clip/removeClip';
+import { setArrangementEventBus } from '../../arrangementEventBus';
 import { runtimeGraphTopology } from '../../runtimeGraphTopology';
 import { renderTrackOffline } from '../renderOffline';
 

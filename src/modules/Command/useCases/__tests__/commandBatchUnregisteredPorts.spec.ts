@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
-import { registerHandlerMap } from '#/modules/Command/stores';
+import { registerHandlerMap } from '../../stores/handlerRegistry';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import { COMMAND_BATCH_IDEMPOTENCY_REGISTRAR } from '../../testing/registerInMemoryCommandBatchIdempotency';

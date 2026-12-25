@@ -5,8 +5,10 @@ import { registerProjectSlotProjections } from '#/app/registerProjectSlotProject
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { getStoredWarpState, getWarpState, setWarpState, trackStore } from '#/modules/Arrangement/stores';
-import { addManualWarpMarker, getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getStoredWarpState, getWarpState, setWarpState } from '../../../stores/warpStates';
+import { trackStore } from '../../../stores/trackStore';
+import { addManualWarpMarker } from '../../../useCases/warp/addManualWarpMarker';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     executeAppAction,

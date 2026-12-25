@@ -19,7 +19,7 @@ import {
     replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
+import { midiStore, type MidiStoreState } from '../../../stores/midiStore';
 
 import { appendRecordedMidiNote } from '../../appendRecordedMidiNote';
 import { getMidiClipNotesSnapshot } from '../../midiNoteTransforms/getMidiClipNotesSnapshot';

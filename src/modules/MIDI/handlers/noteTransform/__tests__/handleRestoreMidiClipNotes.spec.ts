@@ -22,8 +22,8 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
-import { setMidiStoreState } from '#/modules/MIDI/useCases';
+import { midiStore } from '../../../stores/midiStore';
+import { setMidiStoreState } from '../../../useCases/setMidiStoreState';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type MidiClipNoteSnapshot } from '../../../events/midiClipDataSnapshots';

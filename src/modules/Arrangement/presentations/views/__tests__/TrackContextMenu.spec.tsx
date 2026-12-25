@@ -39,8 +39,10 @@ import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { takeLaneStore, trackStore, type Track } from '../../../stores';
-import { getArrangementHandlers } from '../../../useCases';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
+import type { Track } from '../../../stores/trackStore';
+import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { addClip } from '../../../useCases/clip/addClip';
 import { bounceTrack } from '../../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../../useCases/freezeBounce/cancelFreezeTrack';

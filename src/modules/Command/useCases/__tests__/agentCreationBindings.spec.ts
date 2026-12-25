@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';

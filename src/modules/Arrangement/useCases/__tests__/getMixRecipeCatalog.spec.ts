@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { buildMixRecipeCatalog } from '#/modules/Arrangement/repositories/mixRecipes/mixRecipeCatalog';
 import { buildPresetMixRecipes } from '#/modules/Arrangement/services/buildPresetMixRecipes';
-import { getMixRecipeCatalog as getMixRecipeCatalogFromBarrel } from '#/modules/Arrangement/useCases';
+import { getMixRecipeCatalog as getMixRecipeCatalogFromBarrel } from '../getMixRecipeCatalog';
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases/getMixRecipeCatalog';
 import { getFactoryPresets } from '#/modules/Arrangement/useCases/soundPresetLibrary';
 

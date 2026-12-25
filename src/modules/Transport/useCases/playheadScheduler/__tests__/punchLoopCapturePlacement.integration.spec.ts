@@ -83,7 +83,9 @@ import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { secondsBetweenBeats } from '../../../models/TempoMap';
-import { defaultTransportState, setGestureClockSource, tempoMapStore, transportStore } from '../../../stores';
+import { defaultTransportState, transportStore } from '../../../stores/transportStore';
+import { setGestureClockSource } from '../../../stores/gestureClockSource';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { playheadClockRef } from '../../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';

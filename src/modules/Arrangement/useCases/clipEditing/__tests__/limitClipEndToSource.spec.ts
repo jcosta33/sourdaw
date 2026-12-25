@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Clip } from '#/modules/Arrangement/stores';
+import type { Clip } from '../../../stores/trackStore';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 

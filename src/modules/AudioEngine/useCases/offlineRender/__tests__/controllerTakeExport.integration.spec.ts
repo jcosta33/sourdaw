@@ -42,7 +42,7 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { readAudioEngine } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

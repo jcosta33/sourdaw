@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { activeRecordingRef } from '#/modules/Arrangement/stores';
 
-import { defaultTransportState, transportStore } from '../../../stores';
+import { defaultTransportState, transportStore } from '../../../stores/transportStore';
 import { hasActiveRecording } from '../hasActiveRecording';
 import { recordingLifecycle } from '../recordingLifecycle';
 

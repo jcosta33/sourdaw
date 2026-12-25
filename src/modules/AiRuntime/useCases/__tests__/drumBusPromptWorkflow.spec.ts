@@ -10,7 +10,7 @@ import {
     configureAutomergeStoragePort,
     countPendingAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import * as aiRuntimeUseCases from '#/modules/AiRuntime/useCases';
+import * as getProjectContextModule from '../getProjectContext';
 import { markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, runtimeGraphTopology, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
@@ -1493,7 +1493,7 @@ describe('drum bus prompt workflow', () => {
             throw new Error('document inspection touched ambient preflight state');
         };
         const ambientSpies = [
-            vi.spyOn(aiRuntimeUseCases, 'getProjectContext').mockImplementation(ambientFailure),
+            vi.spyOn(getProjectContextModule, 'getProjectContext').mockImplementation(ambientFailure),
             vi.spyOn(audioBufferCache, 'has').mockImplementation(ambientFailure),
             vi.spyOn(collaborationUseCases, 'getAssetTransfer').mockImplementation(ambientFailure),
             vi.spyOn(crdtDocumentUseCases, 'captureProjectRevision').mockImplementation(ambientFailure),

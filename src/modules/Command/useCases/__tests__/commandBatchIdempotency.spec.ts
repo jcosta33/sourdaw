@@ -8,7 +8,7 @@ import {
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import {

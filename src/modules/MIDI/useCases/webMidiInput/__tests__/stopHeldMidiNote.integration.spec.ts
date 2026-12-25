@@ -47,14 +47,13 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore, selectMidiNotesForRecordingPass } from '#/modules/MIDI/stores';
-import {
-    getMidiNoteTransformHandlers,
-    getWebMidiInputHandlers,
-    setMidiInputTrack,
-    setRecordingMidiAdmissionPort,
-    waitForOverdubLanding,
-} from '#/modules/MIDI/useCases';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
+import { selectMidiNotesForRecordingPass } from '../../../stores/selectMidiNotesForRecordingPass';
+import { getMidiNoteTransformHandlers } from '../../getMidiNoteTransformHandlers';
+import { getWebMidiInputHandlers } from '../../getWebMidiInputHandlers';
+import { waitForOverdubLanding } from '../../recordedControllerTake/waitForOverdubLanding';
+import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
+import { setMidiInputTrack } from '../setMidiInputTrack';
 import {
     playheadPositionRef,
     playheadClockRef,

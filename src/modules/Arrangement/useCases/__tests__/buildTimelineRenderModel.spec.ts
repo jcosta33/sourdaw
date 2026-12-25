@@ -276,38 +276,34 @@ describe('buildTimelineRenderModel', () => {
         expect(timeline.beatAtSeconds(2)).toBe(4);
     });
 
-    it('keeps the shared track fixture reactive through both read channels', async () => {
-        const [{ trackStore: definingTrackStore }, { trackStore: barrelTrackStore }] = await Promise.all([
-            import('../../stores/trackStore'),
-            import('#/modules/Arrangement/stores'),
-        ]);
-        const previous = definingTrackStore.value;
+    it('keeps the shared track fixture reactive across subscribers, value, and getSnapshot', async () => {
+        const { trackStore } = await import('../../stores/trackStore');
+        const previous = trackStore.value;
         const subscriber = vi.fn();
         const reactSubscriber = vi.fn();
-        const unsubscribe = definingTrackStore.subscribe(subscriber);
-        const unsubscribeReact = definingTrackStore.subscribeReact(reactSubscriber);
+        const unsubscribe = trackStore.subscribe(subscriber);
+        const unsubscribeReact = trackStore.subscribeReact(reactSubscriber);
         const next: TrackStoreState = { tracks: [], selectedTrackId: null, ghostClips: [] };
 
         try {
-            expect(barrelTrackStore).toBe(definingTrackStore);
-            definingTrackStore.set(next);
+            trackStore.set(next);
             expect(subscriber).toHaveBeenCalledOnce();
             expect(subscriber).toHaveBeenCalledWith(next);
             expect(reactSubscriber).toHaveBeenCalledOnce();
-            expect(barrelTrackStore.getSnapshot()).toBe(next);
-            expect(barrelTrackStore.value).toBe(next);
+            expect(trackStore.getSnapshot()).toBe(next);
+            expect(trackStore.value).toBe(next);
 
             unsubscribe();
             unsubscribeReact();
-            barrelTrackStore.set(previous);
+            trackStore.set(previous);
             expect(subscriber).toHaveBeenCalledOnce();
             expect(reactSubscriber).toHaveBeenCalledOnce();
-            expect(definingTrackStore.getSnapshot()).toBe(previous);
-            expect(definingTrackStore.value).toBe(previous);
+            expect(trackStore.getSnapshot()).toBe(previous);
+            expect(trackStore.value).toBe(previous);
         } finally {
             unsubscribe();
             unsubscribeReact();
-            definingTrackStore.set(previous);
+            trackStore.set(previous);
         }
     });
 

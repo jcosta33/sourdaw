@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { splitClip } from '#/modules/Arrangement/useCases';
+import type { Clip } from '../../../stores/trackStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { splitClip } from '../splitClip';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents } from '#/modules/MIDI/useCases';
 import { readSecondsAtBeat, readTempoAtBeat, tempoMapStore } from '#/modules/Transport/stores';

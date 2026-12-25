@@ -5,13 +5,10 @@ import {
     createAutomergeStorage,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    clearHandlerRegistry,
-    registerHandlerMap,
-    undoHistoryStore,
-    undoStore,
-    undoTreeStore,
-} from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { undoStore as undoHistoryStore } from '../../stores/undoStore';
+import { undoStore } from '../../stores/undo-store-facade';
+import { undoTreeStore } from '../../stores/undoTree';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import {

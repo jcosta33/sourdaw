@@ -66,7 +66,9 @@ import {
     triggerLiveNoteOn,
 } from '#/modules/MIDI/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
-import { playheadClockRef, playheadWrapCountRef, transportStore } from '#/modules/Transport/stores';
+import { playheadClockRef } from '../../../stores/playheadClockRef';
+import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';
+import { transportStore } from '../../../stores/transportStore';
 
 import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { countSettledTakes } from '../countSettledTakes';

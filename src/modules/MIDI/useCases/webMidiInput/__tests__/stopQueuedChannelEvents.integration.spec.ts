@@ -40,8 +40,9 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
-import { setMidiInputTrack, setRecordingMidiAdmissionPort } from '#/modules/MIDI/useCases';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
+import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
+import { setMidiInputTrack } from '../setMidiInputTrack';
 import {
     playheadClockRef,
     playheadPositionRef,

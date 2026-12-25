@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import type { Clip } from '../../../stores/trackStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { slipClipContent } from '#/modules/Arrangement/useCases/clipEditing/slipClipContent';
 import { normalizeLegacyLoopAnchorInverse } from '#/modules/Command/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';

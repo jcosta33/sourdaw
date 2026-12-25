@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { type Clip, type Track, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import type { Clip, Track } from '../../../stores/trackStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { setClipLoop } from '#/modules/Arrangement/useCases/clipLoop/setClipLoop';
 import { prepareAutomationTimeOperation, prepareAutomationTimeStateRestore } from '#/modules/Automation/useCases';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';

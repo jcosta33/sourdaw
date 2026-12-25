@@ -6,13 +6,13 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, gainEnvelopeStore, markerStore, trackStore } from '#/modules/Arrangement/stores';
-import {
-    createTrack,
-    setArrangementEventBus,
-    setTrackStoreState,
-    setVcaRuntimeProjectionDependencies,
-} from '#/modules/Arrangement/useCases';
+import { defaultTrackState, trackStore } from '../../stores/trackStore';
+import { gainEnvelopeStore } from '../../stores/gainEnvelopeStore';
+import { markerStore } from '../../stores/markerStore';
+import { createTrack } from '../createTrack';
+import { setArrangementEventBus } from '../arrangementEventBus';
+import { setTrackStoreState } from '../setTrackStoreState';
+import { setVcaRuntimeProjectionDependencies } from '../vca/vcaRuntimeProjectionDependencies';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {

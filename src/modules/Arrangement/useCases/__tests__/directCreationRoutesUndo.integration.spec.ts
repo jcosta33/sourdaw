@@ -6,16 +6,15 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
+import { defaultTrackState, trackStore } from '../../stores/trackStore';
+import { markerStore } from '../../stores/markerStore';
 import { __resetGainEnvelopesForTest, getEnvelope, setEnvelope } from '#/modules/Arrangement/stores/gainEnvelopeStore';
 import { __resetWarpStatesForTest, getStoredWarpState, setWarpState } from '#/modules/Arrangement/stores/warpStates';
-import {
-    copySelectedClip,
-    createTrack,
-    selectClip,
-    setArrangementEventBus,
-    setTrackStoreState,
-} from '#/modules/Arrangement/useCases';
+import { copySelectedClip } from '../clipboard/copySelectedClip';
+import { createTrack } from '../createTrack';
+import { selectClip } from '../clipSelection/selectClip';
+import { setArrangementEventBus } from '../arrangementEventBus';
+import { setTrackStoreState } from '../setTrackStoreState';
 import { automationStore } from '#/modules/Automation/stores';
 import { createAutomationLane, getAutomationLanes } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';

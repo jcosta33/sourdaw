@@ -8,15 +8,14 @@ import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutom
 import { defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    executeAppAction,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-    undo,
-} from '#/modules/Command/useCases';
+import { clearHandlerRegistry } from '../../stores/handlerRegistry';
+import { macroStore } from '../../stores/macroStore';
+import { clearUndoHistory } from '../clearUndoHistory';
+import { executeAppAction } from '../executeAppAction';
+import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
+import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
+import { undo } from '../undo';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,

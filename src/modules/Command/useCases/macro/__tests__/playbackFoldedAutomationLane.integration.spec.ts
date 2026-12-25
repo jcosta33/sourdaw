@@ -10,14 +10,13 @@ import { defaultTrackState, markerStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { addAutomationLane } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-    undo,
-} from '#/modules/Command/useCases';
+import { clearHandlerRegistry } from '../../../stores/handlerRegistry';
+import { macroStore } from '../../../stores/macroStore';
+import { clearUndoHistory } from '../../clearUndoHistory';
+import { registerProductionCommandHandlers } from '../../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../../resetActionReplayAuthority';
+import { setActionHistoryMetadataPort } from '../../actionHistoryMetadataPort';
+import { undo } from '../../undo';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,

@@ -38,7 +38,8 @@ import {
     stopRecording,
     takeOwnsRecordingRoot,
 } from '#/modules/Arrangement/useCases';
-import { createAudioEngine, readAudioEngine } from '#/modules/AudioEngine/useCases';
+import { createAudioEngine } from '../../engineAccess/createAudioEngine';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

@@ -26,7 +26,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
+import { midiStore } from '../../../stores/midiStore';
 import {
     type ConfirmPayload,
     type NotifyPayload,

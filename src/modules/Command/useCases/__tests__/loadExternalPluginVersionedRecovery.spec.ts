@@ -11,7 +11,7 @@ import {
     hostedPluginProjectIdentity,
     setTrackState,
 } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import {
     activateExternalPlugin,
     clearLoadedExternalPlugins,

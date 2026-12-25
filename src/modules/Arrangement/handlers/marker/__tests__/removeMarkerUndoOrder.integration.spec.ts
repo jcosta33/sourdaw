@@ -5,8 +5,10 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore } from '#/modules/Arrangement/stores';
-import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { defaultTrackState } from '../../../stores/trackStore';
+import { markerStore } from '../../../stores/markerStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

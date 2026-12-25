@@ -6,7 +6,8 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, trackStore } from '#/modules/Arrangement/stores';
+import type { Clip } from '../../../stores/trackStore';
+import { trackStore } from '../../../stores/trackStore';
 import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,

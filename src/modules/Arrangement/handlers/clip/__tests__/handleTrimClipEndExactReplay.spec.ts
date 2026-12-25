@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import type { Clip } from '../../../stores/trackStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 
 import { createTrack } from '../../../models/Track';

@@ -26,8 +26,11 @@ import {
     hasCrdtDoc,
     mutateCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
-import { setlistStore, type SetlistItem, type SetlistState } from '#/modules/Setlist/stores';
-import { getSetlistHandlers, goToItem, reorderSetlistItems, updateSetlistItem } from '#/modules/Setlist/useCases';
+import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { getSetlistHandlers } from '../../getSetlistHandlers';
+import { goToItem } from '../goToItem';
+import { reorderSetlistItems } from '../reorderSetlistItems';
+import { updateSetlistItem } from '../updateSetlistItem';
 import {
     defaultTransportState,
     playheadPositionRef,

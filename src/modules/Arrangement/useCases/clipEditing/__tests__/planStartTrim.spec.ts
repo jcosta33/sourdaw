@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { getNotesForClip, projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 

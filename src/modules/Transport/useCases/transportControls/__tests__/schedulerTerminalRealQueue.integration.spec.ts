@@ -38,7 +38,8 @@ import {
     resetCrdtProjectAuthority,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, transportStore } from '../../../stores/transportStore';
+import { tempoMapStore } from '../../../stores/tempoMapStore';
 
 import { fillTransportRegisteredPorts } from '../../../__tests__/fillRegisteredPorts';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';

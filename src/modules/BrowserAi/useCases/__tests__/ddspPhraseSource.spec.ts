@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { renderQueueStore } from '#/modules/BrowserAi/stores';
+import { renderQueueStore } from '../../stores/renderQueueStore';
 
 import { invalidateDdspPhraseIfSourceChanged } from '../invalidateDdspPhraseIfSourceChanged';
 import { recordDdspPhraseSource } from '../recordDdspPhraseSource';
