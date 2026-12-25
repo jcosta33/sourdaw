@@ -726,6 +726,23 @@ describe('AppShell', () => {
         expect(screen.queryByText(accessibleName)).not.toBeInTheDocument();
     });
 
+    it('renders UndoHistoryPanel inside the workspace row below TransportBar', () => {
+        workspaceState = createWorkspaceState({ undoHistoryOpen: true });
+        render(<AppShell>Content</AppShell>);
+
+        const transportBar = screen.getByTestId('transport-bar');
+        const mainContent = document.getElementById('main-content');
+        const heading = screen.getByText('Undo History');
+        const closeButton = screen.getByRole('button', { name: 'Close undo history' });
+
+        expect(mainContent).not.toBeNull();
+        const workspaceRow = mainContent?.closest('.relative.overflow-hidden');
+        expect(workspaceRow).not.toBeNull();
+        expect(workspaceRow).toContainElement(heading);
+        expect(workspaceRow).toContainElement(closeButton);
+        expect(workspaceRow).not.toContainElement(transportBar);
+    });
+
     it('should not render sidebar when closed', () => {
         vi.mocked(useWorkspaceState).mockReturnValue(
             createWorkspaceState({
