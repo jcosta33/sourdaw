@@ -662,8 +662,9 @@ export const MEMBER_JOIN = String.raw`(?:${LIST_JOIN}|\s*${AMPERSAND}\s*)`;
  * drums" is one list while "the vocal and brighten the drums" ends at "and"; "or" lists as "and" does,
  * since a clause naming either member holds both ("don't raise the level of the vocal or the drums").
  */
+export const LIST_OPENING = words(['both']);
 function objectMembers(member: string): string {
-    return String.raw`${member}(?:${MEMBER_JOIN}${member})*`;
+    return String.raw`(?:${LIST_OPENING}\s+)?${member}(?:${MEMBER_JOIN}${member})*`;
 }
 export const OBJECT_MEMBERS = objectMembers(OBJECT_MEMBER);
 export const OBJECT_LIST = String.raw`(?<object>${OBJECT_MEMBERS})`;

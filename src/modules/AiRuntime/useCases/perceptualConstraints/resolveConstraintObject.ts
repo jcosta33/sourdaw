@@ -2,7 +2,14 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { type SemanticCommandListRoleFamily } from '../../models/SemanticCommandList';
 import { resolveRoleFamily } from '../canonicalRoleFamilies';
 
-import { BRACKET, MIX_WORDS, OBJECT_MEMBER_SEPARATOR, QUOTE_MARK, ROLE_WORDS } from './constraintClauseWords';
+import {
+    BRACKET,
+    LIST_OPENING,
+    MIX_WORDS,
+    OBJECT_MEMBER_SEPARATOR,
+    QUOTE_MARK,
+    ROLE_WORDS,
+} from './constraintClauseWords';
 import { normalizeObjectName } from './normalizeObjectName';
 import { normalizeObjectText } from './normalizeObjectText';
 import { normalizePhrase } from './normalizePhrase';
@@ -14,6 +21,7 @@ export type ObjectResolution =
 
 const MEASURABLE_TRACK_KINDS = new Set(['audio', 'midi', 'bus']);
 const BRACKETS = new RegExp(BRACKET, 'gu');
+const LEADING_LIST_OPENING = new RegExp(String.raw`^${LIST_OPENING}\s+`, 'iu');
 
 function normalizeWholeName(text: string): string {
     return normalizePhrase(text.replaceAll(QUOTE_MARK, ''));
@@ -91,6 +99,9 @@ function resolveMember(member: string, context: ProjectContext): ObjectResolutio
 /** A list ("the Bass and the Keys") resolves member by member; any unresolved member leaves the whole unresolved. */
 function resolveMemberList(object: string, context: ProjectContext): ObjectResolution {
     const members = object.split(OBJECT_MEMBER_SEPARATOR).filter((member) => member.trim().length > 0);
+    if (members.length > 1 && members[0] !== undefined) {
+        members[0] = members[0].replace(LEADING_LIST_OPENING, '');
+    }
     const trackIds: string[] = [];
     const families: (SemanticCommandListRoleFamily | null)[] = [];
     for (const member of members) {

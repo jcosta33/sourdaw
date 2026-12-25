@@ -1,16 +1,25 @@
-import { CLAUSE_HEAD, CLAUSE_SEPARATOR, MEMBER_JOIN, MODAL_NEGATION, OBJECT_MEMBER } from './constraintClauseWords';
+import {
+    CLAUSE_HEAD,
+    CLAUSE_SEPARATOR,
+    LIST_OPENING,
+    MEMBER_JOIN,
+    MODAL_NEGATION,
+    OBJECT_MEMBER,
+} from './constraintClauseWords';
 import { objectMemberEnds } from './objectMemberEnds';
 
 const FULL_OBJECT_MEMBER = String.raw`${OBJECT_MEMBER}(?=${MEMBER_JOIN}|$)`;
+const LIST_OPENING_Y = new RegExp(String.raw`${LIST_OPENING}\s+`, 'dyiu');
 const MEMBER_JOIN_Y = new RegExp(MEMBER_JOIN, 'dyiu');
 const CLAUSE_HEAD_Y = new RegExp(CLAUSE_HEAD, 'dyiu');
 const CLAUSE_SEP_G = new RegExp(CLAUSE_SEPARATOR, 'dgu');
 const MAXIMAL_OBJECT_LIST = new RegExp(
-    String.raw`${CLAUSE_HEAD}(?<object>${FULL_OBJECT_MEMBER}(?:${MEMBER_JOIN}${FULL_OBJECT_MEMBER})*)`,
+    String.raw`${CLAUSE_HEAD}(?<object>(?:${LIST_OPENING}\s+)?${FULL_OBJECT_MEMBER}(?:${MEMBER_JOIN}${FULL_OBJECT_MEMBER})*)`,
     'dgiu'
 );
 
 function resetSubjectPatterns(): void {
+    LIST_OPENING_Y.lastIndex = 0;
     MEMBER_JOIN_Y.lastIndex = 0;
     CLAUSE_HEAD_Y.lastIndex = 0;
     CLAUSE_SEP_G.lastIndex = 0;
@@ -37,8 +46,12 @@ function matchObjectListToEnd(prefix: string, start: number, failedMember: Uint8
         return null;
     }
 
+    LIST_OPENING_Y.lastIndex = start;
+    const opening = LIST_OPENING_Y.exec(prefix);
+    const memberStart = opening === null ? start : opening.index + opening[0].length;
+
     const stack: number[] = [];
-    pushUnseen(stack, objectMemberEnds(prefix, start), failedMember);
+    pushUnseen(stack, objectMemberEnds(prefix, memberStart), failedMember);
 
     while (stack.length > 0) {
         const objEnd = stack.pop();
