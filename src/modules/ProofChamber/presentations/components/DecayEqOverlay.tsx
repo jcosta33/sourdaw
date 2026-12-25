@@ -173,8 +173,13 @@ export const DecayEqOverlay = ({
             ctx.fillText(DECAY_EQ_BAND_LABELS[b]!, x, y - 10);
 
             // Value
+            const multiplier = multipliers[b];
+            if (multiplier === undefined) {
+                throw new Error(`Missing decay EQ multiplier for band ${b}`);
+            }
+
             ctx.fillStyle = 'rgba(140,200,220,0.6)';
-            fillTabularText(ctx, `${multipliers[b]!.toFixed(1)}×`, x, y + 14);
+            fillTabularText(ctx, `${multiplier.toFixed(1)}×`, x, y + 14);
         }
     }, [multipliers, width, height, fontRevision]);
 
