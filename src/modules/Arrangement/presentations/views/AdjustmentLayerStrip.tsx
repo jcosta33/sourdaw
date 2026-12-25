@@ -584,7 +584,7 @@ const AdjustmentLayerRow = ({
             // Clip, not hidden, so that focusing a band out of view scrolls nothing. The focus ring is its own
             // layer, above the region bands.
             // Forced colours drop the ring, which is a shadow, so the row keeps an outline, drawn inwards.
-            className="group/layer absolute left-0 right-0 overflow-clip focus-visible:outline-hidden focus-visible:-outline-offset-2 after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-ring focus-visible:after:ring-1"
+            className="group/layer absolute left-0 right-0 overflow-clip focus-visible:outline-hidden focus-visible:-outline-offset-2 after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focus focus-visible:after:ring-1"
             style={{ top: yOffset, height: ROW_HEIGHT }}
             onClick={(e) => {
                 if (!isFromPortal(e)) {
