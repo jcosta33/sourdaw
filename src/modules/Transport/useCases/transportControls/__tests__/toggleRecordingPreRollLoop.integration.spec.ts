@@ -7,7 +7,12 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { takeLaneStore, trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, resolveClipsWithComping, stageRecordingTake } from '#/modules/Arrangement/useCases';
+import {
+    getArrangementHandlers,
+    resolveClipsWithComping,
+    stageRecordingTake,
+    stopRecording,
+} from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -120,8 +125,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCompensationDelay: () => 0,
 }));
 vi.mock('../startPlayback', () => ({
-    startPlayback: async () => {
-        await mocks.startPlayback();
+    startPlayback: async (onRoll?: (contextSeconds: number, beat: number) => void) => {
+        await mocks.startPlayback(onRoll);
         playheadClockRef.beat = resolveRollStartBeat(transportStore.value!, timeSignatureMapStore.value?.changes ?? []);
         playheadClockRef.audioTimeSeconds = mocks.audioClock.currentTime;
     },
@@ -291,6 +296,12 @@ function openRecordingProject(): void {
         mocks.cachedBuffers.set(bufferId, buffer);
     });
     mocks.startAudioRecording.mockResolvedValue(true);
+    mocks.startPlayback.mockImplementation(async (onRoll) => {
+        onRoll?.(
+            mocks.audioClock.currentTime,
+            resolveRollStartBeat(transportStore.value!, timeSignatureMapStore.value?.changes ?? [])
+        );
+    });
     tempoMapStore.set({ changes: [] });
     timeSignatureMapStore.set({ changes: [] });
     transportStore.set({
@@ -544,6 +555,7 @@ describe('a loop recording begun inside the loop with pre-roll', () => {
         flushAutomergeStorageWrites();
 
         expect(trackStore.value?.tracks[0]?.clips).toHaveLength(0);
+        expect(takeLaneStore.value?.lanes ?? []).toEqual([]);
         expect(mocks.cacheAudioBuffer).not.toHaveBeenCalled();
         expect(undoHistoryStore.value?.past).toHaveLength(0);
     });
@@ -601,6 +613,174 @@ describe('a loop recording begun inside the loop with pre-roll', () => {
         expect(soundingAt(4)).toBeCloseTo(0, 9);
         const cached = cachedBufferForRecordedClip();
         expect(cached.getChannelData(0)[0]).toBeCloseTo(secondsBetweenBeats([], 0, 4, TEMPO_BPM), 5);
+
+        await executeAppAction({
+            type: 'setCompRegion',
+            payload: {
+                trackId: TRACK_ID,
+                takeId: takeLaneStore.value!.lanes[0]!.takes.find((candidate) => candidate.name === 'Take 3')!.id,
+                startBeat: 0,
+                endBeat: 8,
+            },
+        });
+        flushAutomergeStorageWrites();
+        expect(soundingAt(0)).toBeCloseTo(4, 9);
+        expect(soundingAt(2)).toBeCloseTo(6, 9);
+        expect(soundingAt(3.5)).toBeCloseTo(7.5, 9);
+    });
+
+    it('keeps contextSeconds source origin and duration aligned through finalPass after trimming pre-roll', async () => {
+        toggleRecording();
+        await vi.waitFor(() => expect(mocks.startPlayback).toHaveBeenCalledOnce());
+        const provisional = recordedClip();
+        stageRecordingTake({
+            trackId: TRACK_ID,
+            clipId: provisional.id,
+            name: 'Take 2',
+            startBeat: LOOP_START_BEAT,
+            endBeat: LOOP_END_BEAT,
+            sourceOffsetBeats: 0,
+            passEndContextSeconds: 6,
+        });
+        await stopRecording(9, { contextSeconds: 6.5, beatAtContextSeconds: (s) => 8 + (s - 6) * 2 }, true);
+        const finishCapture = mocks.startAudioRecording.mock.calls[0]?.[1];
+        if (!finishCapture) {
+            throw new Error('Expected the recording callback to be registered');
+        }
+        // 4.02 s pre-roll + 2 s pass 1 (beats 12..16) + 0.5 s pass 2 (beats 8..9).
+        finishCapture({
+            kind: 'completed',
+            buffer: createMarkedCaptureBuffer(6.52, MEDIA_ORIGIN_SECONDS),
+            sampleZeroContextFrame: 0,
+            sampleRate: 48_000,
+        });
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        flushAutomergeStorageWrites();
+
+        expect(recordedClip().startBeat).toBe(LOOP_START_BEAT);
+        expect(recordedClip().endBeat).toBe(LOOP_END_BEAT);
+        const take2 = takeLaneStore.value?.lanes[0]?.takes.find((candidate) => candidate.name === 'Take 2');
+        const take1 = takeLaneStore.value?.lanes[0]?.takes.find((candidate) => candidate.name === 'Take 1');
+        expect(take2?.passDepthSeconds).toBeCloseTo(0, 9);
+        expect(take2?.passSourceEndSeconds).toBeCloseTo(2, 9);
+        expect(take1?.startBeat).toBe(8);
+        expect(take1?.endBeat).toBe(9);
+        expect(take1?.passDepthSeconds).toBeCloseTo(2, 9);
+        expect(take1?.passSourceEndSeconds).toBeCloseTo(2.5, 9);
+    });
+
+    it('does not trim pre-roll when the only planned loop-wrap take never sounded before stop', async () => {
+        toggleRecording();
+        await vi.waitFor(() => expect(mocks.startPlayback).toHaveBeenCalledOnce());
+        const provisional = recordedClip();
+        stageRecordingTake({
+            trackId: TRACK_ID,
+            clipId: provisional.id,
+            name: 'Take 2',
+            startBeat: LOOP_START_BEAT,
+            endBeat: LOOP_END_BEAT,
+            sourceOffsetBeats: 0,
+            passEndContextSeconds: 6,
+            plannedPassEnd: true,
+        });
+        await stopRecording(15.9, { contextSeconds: 5.95, beatAtContextSeconds: (s) => 12 + (s - 4) * 2 }, true);
+        const finishCapture = mocks.startAudioRecording.mock.calls[0]?.[1];
+        if (!finishCapture) {
+            throw new Error('Expected the recording callback to be registered');
+        }
+        const original = createMarkedCaptureBuffer(5.97, MEDIA_ORIGIN_SECONDS);
+        finishCapture({
+            kind: 'completed',
+            buffer: original,
+            sampleZeroContextFrame: 0,
+            sampleRate: 48_000,
+        });
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        flushAutomergeStorageWrites();
+
+        expect(cachedBufferForRecordedClip()).toBe(original);
+        expect(recordedClip().startBeat).toBe(RECORD_POINT_BEAT);
+    });
+
+    it('uses the roll-time tempo map for pre-roll trimming after a mid-recording tempo edit', async () => {
+        toggleRecording();
+        await vi.waitFor(() => expect(mocks.startPlayback).toHaveBeenCalledOnce());
+        const provisional = recordedClip();
+        for (const [name, sourceOffsetBeats] of [
+            ['Take 2', 0],
+            ['Take 3', 4],
+        ] as const) {
+            stageRecordingTake({
+                trackId: TRACK_ID,
+                clipId: provisional.id,
+                name,
+                startBeat: LOOP_START_BEAT,
+                endBeat: LOOP_END_BEAT,
+                sourceOffsetBeats,
+            });
+        }
+        // Slow the project down after onRoll captured 120 BPM.
+        tempoMapStore.set({
+            changes: [
+                { id: 'tempo-0', beat: 0, tempo: 120, curve: 'instant' },
+                { id: 'tempo-4', beat: 4, tempo: 60, curve: 'instant' },
+            ],
+        });
+        const finishCapture = mocks.startAudioRecording.mock.calls[0]?.[1];
+        if (!finishCapture) {
+            throw new Error('Expected the recording callback to be registered');
+        }
+        finishCapture({
+            kind: 'completed',
+            buffer: createMarkedCaptureBuffer(10.02, MEDIA_ORIGIN_SECONDS),
+            sampleZeroContextFrame: 0,
+            sampleRate: 48_000,
+        });
+        expect(vi.mocked(notifyUser).mock.calls.filter(([, level]) => level === 'warning')).toEqual([]);
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        flushAutomergeStorageWrites();
+
+        const cached = cachedBufferForRecordedClip();
+        // Trimmed by roll-time 4.02 s (not 8.02 s under completion-time 60 BPM).
+        expect(cached.length).toBe(Math.round((10.02 - 4.02) * 48_000));
+        expect(cached.getChannelData(0)[0]).toBeCloseTo(6, 5);
+    });
+
+    it('does not trim pass-2 audio when sample zero arrives after a browser loop wrap', async () => {
+        toggleRecording();
+        await vi.waitFor(() => expect(mocks.startPlayback).toHaveBeenCalledOnce());
+        const provisional = recordedClip();
+        for (const [name, sourceOffsetBeats] of [
+            ['Take 2', 0],
+            ['Take 3', 4],
+        ] as const) {
+            stageRecordingTake({
+                trackId: TRACK_ID,
+                clipId: provisional.id,
+                name,
+                startBeat: LOOP_START_BEAT,
+                endBeat: LOOP_END_BEAT,
+                sourceOffsetBeats,
+            });
+        }
+        // Sound a browser loop wrap at 6.0 s before sample zero arrives at 6.02 s.
+        recordingLifecycle.observeCaptureClock(LOOP_START_BEAT, 6, true, undefined, 4);
+        const finishCapture = mocks.startAudioRecording.mock.calls[0]?.[1];
+        if (!finishCapture) {
+            throw new Error('Expected the recording callback to be registered');
+        }
+        const original = createMarkedCaptureBuffer(4, 4);
+        finishCapture({
+            kind: 'completed',
+            buffer: original,
+            sampleZeroContextFrame: Math.round(6.02 * 48_000),
+            sampleRate: 48_000,
+        });
+        await vi.waitFor(() => expect(undoHistoryStore.value?.past).toHaveLength(1));
+        flushAutomergeStorageWrites();
+
+        expect(cachedBufferForRecordedClip()).toBe(original);
+        expect(cachedBufferForRecordedClip().length).toBe(original.length);
     });
 });
 

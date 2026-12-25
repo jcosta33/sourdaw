@@ -30,6 +30,35 @@ function incomingAnchor(boundary: NativeCaptureBoundary): NativeCaptureSnapshot 
     };
 }
 
+function hasWrapBoundaryAtOrBefore(boundaries: ReadonlyMap<string, NativeCaptureBoundary>, target: number): boolean {
+    for (const boundary of boundaries.values()) {
+        if (boundary.key.includes(':wrap:') && boundary.contextSeconds <= target) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function hasLoopWrapsAdvanceAtOrBefore(epochs: ReadonlyMap<string, Epoch>, target: number): boolean {
+    let earliestWraps: number | null = null;
+    let earliestTime = Infinity;
+    let latestWraps: number | null = null;
+    let latestTime = -Infinity;
+    for (const epoch of epochs.values()) {
+        for (const snapshot of [epoch.first, epoch.last]) {
+            if (snapshot.contextSeconds < earliestTime) {
+                earliestTime = snapshot.contextSeconds;
+                earliestWraps = snapshot.observedFrom?.loopWraps ?? snapshot.loopWraps;
+            }
+            if (snapshot.contextSeconds <= target && snapshot.contextSeconds >= latestTime) {
+                latestTime = snapshot.contextSeconds;
+                latestWraps = snapshot.loopWraps;
+            }
+        }
+    }
+    return earliestWraps !== null && latestWraps !== null && latestWraps > earliestWraps;
+}
+
 /** Confirmed native occurrences stay with the input that captured their PCM. */
 class NativeRecordingCaptureHistory {
     private projectionKnown = false;
@@ -238,6 +267,14 @@ class NativeRecordingCaptureHistory {
             }
         }
         return nativeRecordingEntry(anchor, target, this.witnessedWrapsAfter(anchor, target));
+    }
+
+    hasWrappedBefore(sampleZeroContextSeconds: number): boolean {
+        if (!this.historyComplete) {
+            return true;
+        }
+        const target = sampleZeroContextSeconds - this.latencySeconds;
+        return hasWrapBoundaryAtOrBefore(this.boundaries, target) || hasLoopWrapsAdvanceAtOrBefore(this.epochs, target);
     }
 
     private witnessedWrapsAfter(anchor: NativeCaptureSnapshot, target: number): number {

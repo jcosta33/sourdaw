@@ -28,6 +28,7 @@ type CaptureClock = {
     readStart: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0] | null;
     readProgress: Parameters<NonNullable<Parameters<typeof startAudioRecording>[3]>>[0] | null;
     relocation: CaptureRelocation | null;
+    lastWrapAtContextSeconds: number | null;
     pendingRelocations: CaptureRelocation[];
     frozen: boolean;
     freeze: (sampleZeroContextSeconds: number, sourceDurationSeconds?: number) => void;
@@ -48,6 +49,15 @@ function observeSoundedTerminalSeam(context: Pick<AudioContext, 'currentTime'>, 
     observe(playheadClockRef.beat, context.currentTime, false);
 }
 
+function noteWrapRelocation(clock: CaptureClock, relocation: CaptureRelocation): void {
+    if (relocation.effectiveFromContextSeconds === undefined) {
+        clock.lastWrapAtContextSeconds = Math.max(
+            clock.lastWrapAtContextSeconds ?? -Infinity,
+            relocation.contextSeconds
+        );
+    }
+}
+
 function freezeCaptureClock(
     clock: CaptureClock,
     sampleZeroContextSeconds: number,
@@ -61,6 +71,9 @@ function freezeCaptureClock(
             (!clock.relocation || pending.contextSeconds >= clock.relocation.contextSeconds)
         ) {
             clock.relocation = pending;
+        }
+        if (pending.contextSeconds <= sampleZeroContextSeconds) {
+            noteWrapRelocation(clock, pending);
         }
     }
     clock.pendingRelocations.length = 0;
@@ -80,6 +93,7 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
             (relocation.effectiveFromContextSeconds ?? relocation.contextSeconds) <= start.contextSeconds
         ) {
             clock.relocation = relocation;
+            noteWrapRelocation(clock, relocation);
         }
         clock.freeze(start.contextSeconds);
         return;
@@ -103,6 +117,7 @@ function retainCaptureRelocation(clock: CaptureClock, relocation: CaptureRelocat
         // Before reader admission, as with a stable empty publication,
         // sample zero is still ahead of this sounded occurrence.
         clock.relocation = relocation;
+        noteWrapRelocation(clock, relocation);
         clock.pendingRelocations.length = 0;
     }
 }
@@ -329,6 +344,7 @@ class RecordingCaptureClocks {
             readStart: null,
             readProgress: null,
             relocation: null,
+            lastWrapAtContextSeconds: null,
             pendingRelocations: [],
             frozen: false,
             setReader: (readStart) => {

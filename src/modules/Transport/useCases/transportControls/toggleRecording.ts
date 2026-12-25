@@ -58,6 +58,8 @@ type TransportHold = {
     requestedAtContextSeconds: number | null;
     rolledAtContextSeconds: number | null;
     rollLeadBeats: number | null;
+    rollTempoChanges: readonly TempoChange[] | null;
+    rollDefaultTempo: number | null;
     captureStartSongSeconds: number | null;
     firstPassContextSeconds: number | null;
     endedAtContextSeconds: number | null;
@@ -240,6 +242,22 @@ function retireFailedManualRecording({
     );
 }
 
+function hasSampleZeroWrapped(
+    captureClock: CaptureClock,
+    transportHold: TransportHold,
+    sampleZeroContextSeconds: number
+): boolean {
+    if (captureClock.nativeOwned) {
+        return captureClock.nativeHistory.hasWrappedBefore(sampleZeroContextSeconds);
+    }
+    return (
+        captureClock.lastWrapAtContextSeconds !== null &&
+        transportHold.rolledAtContextSeconds !== null &&
+        captureClock.lastWrapAtContextSeconds > transportHold.rolledAtContextSeconds &&
+        captureClock.lastWrapAtContextSeconds <= sampleZeroContextSeconds
+    );
+}
+
 function completeManualRecording(input: ManualRecordingTerminalInput): void {
     const {
         result,
@@ -306,11 +324,20 @@ function completeManualRecording(input: ManualRecordingTerminalInput): void {
             rawOriginSeconds =
                 relocation.songSeconds + sampleZeroContextSeconds - relocation.contextSeconds - totalLatencySec;
         }
+        const sampleZeroWrapped = hasSampleZeroWrapped(captureClock, transportHold, sampleZeroContextSeconds);
+        const recordPointSeconds = secondsBetweenBeats(
+            transportHold.rollTempoChanges ?? admissionChanges,
+            0,
+            recClip.startBeat,
+            transportHold.rollDefaultTempo ?? admissionTempo
+        );
         const prepared = prepareManualCapture({
             buffer,
             clipId: recClip.id,
             recordPointBeat: recClip.startBeat,
+            recordPointSeconds,
             rollLeadBeats,
+            sampleZeroWrapped,
             originSeconds: rawOriginSeconds,
             tempoChanges,
             defaultTempo,
@@ -530,6 +557,8 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
         requestedAtContextSeconds: null,
         rolledAtContextSeconds: null,
         rollLeadBeats: null,
+        rollTempoChanges: null,
+        rollDefaultTempo: null,
         captureStartSongSeconds: null,
         firstPassContextSeconds: null,
         endedAtContextSeconds: null,
@@ -553,6 +582,8 @@ function beginRecordingAndMaybePlayback(anchorBeat?: number): void {
                     const changes = structuredClone(tempoMapStore.value?.changes ?? []);
                     const tempo = rolled?.tempo ?? DEFAULT_TEMPO_BPM;
                     transportHold.rolledAtContextSeconds = contextSeconds;
+                    transportHold.rollTempoChanges = changes;
+                    transportHold.rollDefaultTempo = tempo;
                     transportHold.captureStartSongSeconds = secondsBetweenBeats(changes, 0, beat, tempo);
                     const firstPassBeat = Math.max(recordPointBeat, rolled?.loopStart ?? recordPointBeat);
                     transportHold.firstPassContextSeconds =

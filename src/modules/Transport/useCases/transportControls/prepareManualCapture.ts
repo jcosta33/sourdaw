@@ -73,7 +73,9 @@ type PrepareManualCaptureInput = {
     buffer: AudioBuffer;
     clipId: string;
     recordPointBeat: number;
+    recordPointSeconds: number;
     rollLeadBeats: number;
+    sampleZeroWrapped: boolean;
     originSeconds: number;
     tempoChanges: readonly TempoChange[];
     defaultTempo: number;
@@ -98,13 +100,22 @@ type PrepareManualCaptureResult =
  * and discard empty captures before anything is cached or committed.
  */
 export function prepareManualCapture(input: PrepareManualCaptureInput): PrepareManualCaptureResult {
-    const { buffer, clipId, recordPointBeat, rollLeadBeats, tempoChanges, defaultTempo, audioContext } = input;
+    const {
+        buffer,
+        clipId,
+        recordPointBeat,
+        recordPointSeconds,
+        rollLeadBeats,
+        sampleZeroWrapped,
+        tempoChanges,
+        defaultTempo,
+        audioContext,
+    } = input;
     let captureBuffer = buffer;
     let originSeconds = input.originSeconds;
     let trimSeconds = 0;
 
-    if (rollLeadBeats > 0 && placeRecordingClipStart(clipId, recordPointBeat) < recordPointBeat) {
-        const recordPointSeconds = secondsBetweenBeats(tempoChanges, 0, recordPointBeat, defaultTempo);
+    if (!sampleZeroWrapped && rollLeadBeats > 0 && placeRecordingClipStart(clipId, recordPointBeat) < recordPointBeat) {
         const trimmed = trimPreRollHead(buffer, recordPointSeconds - originSeconds, audioContext);
         if (trimmed.kind === 'empty') {
             return {
@@ -131,10 +142,10 @@ export function prepareManualCapture(input: PrepareManualCaptureInput): PrepareM
     // Refuse it before anything is cached or committed, matching the
     // scheduler's own `playDuration <= 0` do-not-start rule.
     if (exactEndBeat <= startBeat) {
+        const reason = trimSeconds > 0 ? 'pre-roll' : 'latency offset';
         return {
             kind: 'discard',
-            warning:
-                'Recording discarded — the take was shorter than its latency offset, so nothing audible was captured.',
+            warning: `Recording discarded — the take was shorter than its ${reason}, so nothing audible was captured.`,
         };
     }
 
