@@ -987,4 +987,182 @@ describe('track and master level list grounding', () => {
             { index: 1, name: 'setMasterGain', reason: UNGROUNDED },
         ]);
     });
+
+    it('rejects percent continuations after a dB switch and split coordinated lists with level verbs or level nouns', () => {
+        const vocalsMasterDbDrumsPercent = bothRoutes(
+            'set Vocals volume to 75%, the master to -3 dB, and Drums to 60%',
+            {
+                direct: [
+                    { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } },
+                    { name: 'setMasterGain', arguments: { gainDb: -3 } },
+                    { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.6 } },
+                ],
+                compiled: [
+                    trackItem('vocals', vocals, { gain: 0.75 }),
+                    masterItem('master', { gainDb: -3 }),
+                    trackItem('drums', drums, { gain: 0.6 }),
+                ],
+                targetIds: [vocals.id, master.id, drums.id],
+            }
+        );
+        expect(vocalsMasterDbDrumsPercent.direct.actions).toEqual([{ type: 'setMasterGain', payload: { gainDb: -3 } }]);
+        expect(vocalsMasterDbDrumsPercent.direct.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 2, name: 'setTrackGain', reason: UNGROUNDED },
+        ]);
+        expect(vocalsMasterDbDrumsPercent.compiled.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.75 } },
+            { type: 'setMasterGain', payload: { gainDb: -3 } },
+        ]);
+        expect(vocalsMasterDbDrumsPercent.compiled.rejections).toEqual([
+            { index: 2, name: 'setTrackGain', reason: GAIN_MISMATCH },
+        ]);
+
+        const fourItemSwitch = directBridge(
+            'set Vocals volume to 75%, Drums to 65%, the master to -3 dB, and Keys to 50%',
+            [
+                { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } },
+                { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.65 } },
+                { name: 'setMasterGain', arguments: { gainDb: -3 } },
+                { name: 'setTrackGain', arguments: { trackId: keys.id, gain: 0.5 } },
+            ]
+        );
+        expect(fourItemSwitch.actions).toEqual([{ type: 'setMasterGain', payload: { gainDb: -3 } }]);
+        expect(fourItemSwitch.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 1, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 3, name: 'setTrackGain', reason: UNGROUNDED },
+        ]);
+
+        const masterDrumsDbMasterPercent = directBridge(
+            'set the master volume to 75%, Drums to -3 dB, and the master to 60%',
+            [
+                { name: 'setMasterGain', arguments: { gain: 0.75 } },
+                { name: 'setTrackGain', arguments: { trackId: drums.id, gainDb: -3 } },
+                { name: 'setMasterGain', arguments: { gain: 0.6 } },
+            ]
+        );
+        expect(masterDrumsDbMasterPercent.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: drums.id, gainDb: -3 } },
+        ]);
+        expect(masterDrumsDbMasterPercent.rejections).toEqual([
+            { index: 0, name: 'setMasterGain', reason: UNGROUNDED },
+            { index: 2, name: 'setMasterGain', reason: UNGROUNDED },
+        ]);
+
+        const vocalsMasterDbDrumsDb = directBridge(
+            'set Vocals volume to 75%, the master to -3 dB, and Drums to -2 dB',
+            [
+                { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } },
+                { name: 'setMasterGain', arguments: { gainDb: -3 } },
+                { name: 'setTrackGain', arguments: { trackId: drums.id, gainDb: -2 } },
+            ]
+        );
+        expect(vocalsMasterDbDrumsDb.rejections).toEqual([]);
+        expect(vocalsMasterDbDrumsDb.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.75 } },
+            { type: 'setMasterGain', payload: { gainDb: -3 } },
+            { type: 'setTrackGain', payload: { trackId: drums.id, gainDb: -2 } },
+        ]);
+
+        const turnDownSplit = directBridge('turn down Vocals and Drums volume to 75% and the master to 60%', [
+            { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } },
+            { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.75 } },
+            { name: 'setMasterGain', arguments: { gain: 0.6 } },
+        ]);
+        expect(turnDownSplit.actions).toEqual([]);
+        expect(turnDownSplit.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 1, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 2, name: 'setMasterGain', reason: UNGROUNDED },
+        ]);
+
+        const raiseSplit = bothRoutes('raise Vocals and Drums volume to 75% and the master to 60%', {
+            direct: [
+                { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } },
+                { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.75 } },
+                { name: 'setMasterGain', arguments: { gain: 0.6 } },
+            ],
+            compiled: [
+                trackItem('vocals', vocals, { gain: 0.75 }),
+                trackItem('drums', drums, { gain: 0.75 }),
+                masterItem('master', { gain: 0.6 }),
+            ],
+            targetIds: [vocals.id, drums.id, master.id],
+        });
+        expect(raiseSplit.direct.actions).toEqual([]);
+        expect(raiseSplit.direct.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 1, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 2, name: 'setMasterGain', reason: UNGROUNDED },
+        ]);
+        expect(raiseSplit.compiled.actions).toEqual([]);
+        expect(raiseSplit.compiled.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 1, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 2, name: 'setMasterGain', reason: UNGROUNDED },
+        ]);
+
+        const lowerSplit = directBridge('lower Vocals and Drums volume to 75% and the master to 60%', [
+            { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } },
+            { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.75 } },
+            { name: 'setMasterGain', arguments: { gain: 0.6 } },
+        ]);
+        expect(lowerSplit.actions).toEqual([]);
+        expect(lowerSplit.rejections).toEqual([
+            { index: 0, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 1, name: 'setTrackGain', reason: UNGROUNDED },
+            { index: 2, name: 'setMasterGain', reason: UNGROUNDED },
+        ]);
+
+        const repeatedVolumeNounSplit = directBridge(
+            'set Vocals volume and Drums volume to 75% and the master to 60%',
+            [
+                { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.75 } },
+                { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.75 } },
+                { name: 'setMasterGain', arguments: { gain: 0.6 } },
+            ]
+        );
+        expect(repeatedVolumeNounSplit.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.75 } },
+            { type: 'setTrackGain', payload: { trackId: drums.id, gain: 0.75 } },
+        ]);
+        expect(repeatedVolumeNounSplit.rejections).toEqual([{ index: 2, name: 'setMasterGain', reason: UNGROUNDED }]);
+
+        const muteThenSet = directBridge('Mute Vocals and set Drums volume to 75% and the master to 60%', [
+            { name: 'muteTrack', arguments: { trackId: vocals.id, muted: true } },
+            { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.75 } },
+            { name: 'setMasterGain', arguments: { gain: 0.6 } },
+        ]);
+        expect(muteThenSet.rejections).toEqual([]);
+        expect(muteThenSet.actions).toEqual([
+            { type: 'muteTrack', payload: { trackId: vocals.id, muted: true } },
+            { type: 'setTrackGain', payload: { trackId: drums.id, gain: 0.75 } },
+            { type: 'setMasterGain', payload: { gain: 0.6 } },
+        ]);
+
+        const turnUpThenSet = directBridge('Turn Vocals up 2 dB and set Drums volume to 75% and the master to 60%', [
+            { name: 'setTrackGain', arguments: { trackId: vocals.id, deltaDb: 2 } },
+            { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.75 } },
+            { name: 'setMasterGain', arguments: { gain: 0.6 } },
+        ]);
+        expect(turnUpThenSet.rejections).toEqual([]);
+        expect(turnUpThenSet.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, deltaDb: 2 } },
+            { type: 'setTrackGain', payload: { trackId: drums.id, gain: 0.75 } },
+            { type: 'setMasterGain', payload: { gain: 0.6 } },
+        ]);
+
+        const lowerCoordinatedDb = directBridge('lower Vocals and Drums to -6 dB and the master to -3 dB', [
+            { name: 'setTrackGain', arguments: { trackId: vocals.id, gainDb: -6 } },
+            { name: 'setTrackGain', arguments: { trackId: drums.id, gainDb: -6 } },
+            { name: 'setMasterGain', arguments: { gainDb: -3 } },
+        ]);
+        expect(lowerCoordinatedDb.rejections).toEqual([]);
+        expect(lowerCoordinatedDb.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gainDb: -6 } },
+            { type: 'setTrackGain', payload: { trackId: drums.id, gainDb: -6 } },
+            { type: 'setMasterGain', payload: { gainDb: -3 } },
+        ]);
+    });
 });

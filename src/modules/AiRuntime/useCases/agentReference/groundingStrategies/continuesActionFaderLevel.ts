@@ -21,7 +21,7 @@ export function continuesActionFaderLevel(input: {
     targetRules: readonly { capability: string }[];
 }): boolean {
     const { actionName, clause, context } = input;
-    const lead = input.previousScope ?? input.continuationLead;
+    const lead = input.continuationLead ?? input.previousScope;
     const continuesOwnFader =
         actionName === 'setMasterGain'
             ? isMasterLevelContinuationClause(clause, input.decibelLevelForms, lead, context)

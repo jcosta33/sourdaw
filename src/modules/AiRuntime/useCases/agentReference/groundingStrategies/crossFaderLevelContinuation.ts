@@ -1,6 +1,8 @@
 import { type getExecutableAppActionGroundingCatalog } from '#/modules/Command/useCases';
 
 import { type ProjectContext } from '../../../models/ProjectContext';
+import { words } from '../../perceptualConstraints/words';
+import { LEVEL_CONTROL_WORDS } from '../protectionObjectForms';
 import { retainsCourtesyLevelContinuation } from '../retainsCourtesyLevelContinuation';
 
 import { continuesLevelChange, isMasterLevelContinuationClause } from './continuesLevelChange';
@@ -56,7 +58,10 @@ export function isPlainMasterLevelLead(
     );
 }
 
-const ENDS_ON_MASKED_REFERENCE = new RegExp(String.raw`${PROJECT_REFERENCE_MASK_GLYPH}+\s*$`, 'u');
+const ENDS_ON_MASKED_REFERENCE = new RegExp(
+    String.raw`${PROJECT_REFERENCE_MASK_GLYPH}+(?:\s+${words(LEVEL_CONTROL_WORDS)})?\s*$`,
+    'iu'
+);
 const STARTS_ON_MASKED_REFERENCE = new RegExp(
     String.raw`^\s*(?:(?:the|a|an)\s+)?${PROJECT_REFERENCE_MASK_GLYPH}+`,
     'u'
@@ -79,10 +84,14 @@ function isSplitCoordinatedTrackLead(input: {
     }
     const previousTrackMasked = maskAsTrackGainClause(input.previousClause, input.context).masked;
     const previousIntent = resolveClauseActionIntent(previousTrackMasked, input.catalog, 'setTrackGain');
+    const isFragmentIntent =
+        previousIntent === null ||
+        isGenericDeviceIntent(previousIntent.phrase) ||
+        previousIntent.actionType === 'setTrackGain';
     return (
         ENDS_ON_MASKED_REFERENCE.test(previousTrackMasked) &&
         findPromptNumbers(previousTrackMasked).length === 0 &&
-        (previousIntent === null || isGenericDeviceIntent(previousIntent.phrase))
+        isFragmentIntent
     );
 }
 
@@ -161,7 +170,7 @@ function readSkippedOtherFaderContinuation(input: {
     previousContinuationLead: Pick<PromptClause, 'masked'> | undefined;
     previousScope: ActionPromptScope | undefined;
 }): { matched: boolean; decibelClause?: PromptClause } {
-    const lead = input.previousScope ?? input.previousContinuationLead;
+    const lead = input.previousContinuationLead ?? input.previousScope;
     if (input.actionName === 'setTrackGain') {
         if (
             namesLevelOutsideActionFader('setTrackGain', input.clause, input.context) &&
