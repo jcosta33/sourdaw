@@ -35,20 +35,21 @@ type ChooserCardSurface = {
     className: string | undefined;
 };
 
-const chooserCardSurfaceClassName = ({ active, selection, compact, dimmed, className }: ChooserCardSurface): string =>
-    cn(
+const chooserCardSurfaceClassName = ({ active, selection, compact, dimmed, className }: ChooserCardSurface): string => {
+    const idleClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', hoverRowClassName(selection));
+
+    return cn(
         'my-px w-full rounded-sm text-left transition-all disabled:pointer-events-none disabled:opacity-50',
         FORCED_EDGE_CLASS_NAME,
         // No border: its pixel is padding, so the inset shadow reaches the top edge and the size is unchanged.
         compact ? 'px-[9px] py-[9px]' : 'px-[13px] py-[13px]',
         selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
-        active
-            ? ROW_SELECTION_CLASS_NAMES[selection].selected
-            : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', hoverRowClassName(selection)),
+        active ? ROW_SELECTION_CLASS_NAMES[selection].selected : idleClassName,
         FOCUS_ROW_CLASS_NAME,
         dimmed ? 'text-text-tertiary' : '',
         className
     );
+};
 
 export const DawChooserCard = ({
     title,
