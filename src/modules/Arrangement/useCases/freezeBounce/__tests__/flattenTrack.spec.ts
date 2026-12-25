@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { UNKNOWN_FROZEN_TAIL_SECONDS } from '#/utils/frozenBufferTail';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { trackStore } from '../../../stores/trackStore';
@@ -18,11 +20,31 @@ vi.mock('../../../stores/resolveEligibleClipWriteTarget', () => ({
     resolveEligibleClipWriteTarget: mocks.resolveEligibleClipWriteTarget,
 }));
 
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
+
+function makeAudioBuffer(samples: number[], sampleRate = 48000): AudioBuffer {
+    const channel = Float32Array.from(samples);
+    return {
+        sampleRate,
+        length: channel.length,
+        duration: channel.length / sampleRate,
+        numberOfChannels: 1,
+        getChannelData: () => channel,
+    } as unknown as AudioBuffer;
+}
+
 describe('flattenTrack', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.resolveEligibleClipWriteTarget.mockReturnValue({ status: 'eligible', trackId: 't1' });
         trackStore.set({ tracks: [], selectedTrackId: null });
+        audioBufferCache.clear();
+    });
+
+    afterEach(() => {
+        audioBufferCache.clear();
     });
 
     it('does nothing if store state is missing', () => {
@@ -497,6 +519,91 @@ describe('flattenTrack', () => {
             const { clip } = flattenFirstTrack();
             expect(clip.audioOffsetSeconds).toBeCloseTo(0.012, 10);
             expect(clip.endBeat).toBeCloseTo(6 + UNKNOWN_FROZEN_TAIL_SECONDS * 2, 10);
+        });
+
+        it('refuses to flatten when printedLatencySeconds reaches or exceeds frozen buffer duration', () => {
+            // 200 samples at 48 kHz = ~0.00417 s < 0.006 s printed latency.
+            const shortBuffer = makeAudioBuffer([0, 0.5, ...new Array<number>(198).fill(0.1)], 48000);
+            audioBufferCache.set('buf-short', shortBuffer);
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Short',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-short',
+                            renderSettings: {
+                                sampleRate: 48000,
+                                bitDepth: 32,
+                                channelCount: 1,
+                                tailLengthSeconds: 0.006,
+                                printedLatencySeconds: 0.006,
+                            },
+                        },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const didWrite = flattenTrack('t1');
+            expect(didWrite).toBe(false);
+            expect(updateTrack).not.toHaveBeenCalled();
+            expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('Short'), 'error');
+        });
+
+        it('quantizes older-freeze fallback latency to whole frames at 44.1 kHz', () => {
+            const sampleRate = 44100;
+            const quantizedLatency = 265 / sampleRate;
+            // Non-silent buffer longer than the quantized latency, with a silent right edge.
+            const buffer = makeAudioBuffer([0, 0.5, ...new Array<number>(1000).fill(0)], sampleRate);
+            audioBufferCache.set('buf-44k', buffer);
+            trackStore.set({
+                tracks: [
+                    {
+                        id: 't1',
+                        name: 'Vox 44k',
+                        kind: 'audio',
+                        color: '#ff0000',
+                        clips: [{ startBeat: 2, endBeat: 6 }],
+                        devices: [
+                            {
+                                id: 'comp-1',
+                                name: 'Comp',
+                                type: 'builtin-compressor',
+                                bypassed: false,
+                                parameterValues: {},
+                            },
+                        ],
+                        sends: [],
+                        midiFx: [],
+                        outputId: 'master',
+                        freezeState: {
+                            status: 'frozen',
+                            frozenBufferId: 'buf-44k',
+                            renderSettings: {
+                                sampleRate,
+                                bitDepth: 32,
+                                channelCount: 1,
+                                tailLengthSeconds: quantizedLatency,
+                            },
+                        },
+                    } as any,
+                ],
+                selectedTrackId: null,
+            });
+
+            const { clip } = flattenFirstTrack();
+            expect(clip.audioOffsetSeconds).toBe(quantizedLatency);
+            expect(clip.endBeat).toBe(6);
+            expect(clip.skipMicroFadeOut).toBe(true);
         });
     });
 });
