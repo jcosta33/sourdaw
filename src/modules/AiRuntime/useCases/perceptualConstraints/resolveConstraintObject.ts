@@ -102,11 +102,10 @@ function resolveMemberList(object: string, context: ProjectContext): ObjectResol
     const trackIds: string[] = [];
     const families: (SemanticCommandListRoleFamily | null)[] = [];
     for (const [memberIndex, member] of members.entries()) {
-        const direct = resolveMember(member, context);
-        const resolved =
-            direct.kind === 'unresolved' && memberIndex === 0 && members.length > 1
-                ? resolveMember(member.replace(LEADING_LIST_OPENING, ''), context)
-                : direct;
+        let resolved = resolveMember(member, context);
+        if (resolved.kind === 'unresolved' && memberIndex === 0 && members.length > 1) {
+            resolved = resolveMember(member.replace(LEADING_LIST_OPENING, ''), context);
+        }
         if (resolved.kind !== 'tracks') {
             return members.length === 1 ? resolved : { kind: 'unresolved' };
         }
