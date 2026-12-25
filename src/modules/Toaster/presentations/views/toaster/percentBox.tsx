@@ -199,7 +199,7 @@ export const PercentBox = (props: PercentBoxProps): ReactElement => {
             inputMode="numeric"
             align="center"
             monospace
-            className="w-[38px] shrink-0 cursor-ns-resize touch-none px-0 select-none"
+            className="w-[52px] shrink-0 cursor-ns-resize touch-none px-0 select-none"
             aria-label={label}
             // With nothing being typed, Undo and Redo in this field are the project's.
             data-value-field={draft === null ? '' : undefined}
