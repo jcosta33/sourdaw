@@ -24,3 +24,15 @@ describe("the Toaster pattern and mixer's ground", () => {
         expect(source).not.toContain('--color-recess-floor');
     });
 });
+
+describe("the edge of the Toaster's displays", () => {
+    it('is a dark line all round the recess in the dark theme', () => {
+        expect(readThemeToken('dark', '--shadow-screen')).toBe(
+            'inset 0 0 0 1px var(--color-shadow-edge), var(--shadow-recess)'
+        );
+    });
+
+    it('is the shared recess alone in the light theme', () => {
+        expect(readThemeToken('light', '--shadow-screen')).toBe(readThemeToken('light', '--shadow-recess'));
+    });
+});
