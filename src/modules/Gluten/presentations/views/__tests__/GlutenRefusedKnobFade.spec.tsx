@@ -52,7 +52,7 @@ describe('a knob its gate refuses', () => {
         expect(undoStepCount()).toBe(0);
         expect(knob).not.toHaveClass('opacity-45');
         expect(knob.querySelector('.opacity-45')).not.toBeNull();
-        const texts = [...(knob.parentElement?.querySelectorAll(':scope > span') ?? [])];
+        const texts = Array.from(knob.parentElement?.querySelectorAll(':scope > span') ?? []);
         expect(texts).toHaveLength(2);
         for (const text of texts) {
             expect(text).not.toHaveClass('opacity-45');
