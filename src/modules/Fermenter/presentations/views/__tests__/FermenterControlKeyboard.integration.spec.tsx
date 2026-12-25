@@ -203,8 +203,8 @@ describe('Fermenter real controls', () => {
             'Filter',
             '',
             [
-                ['filterCutoff', 'filterCutoff', 5000, 5010],
-                ['Env', 'filterEnvAmount', 0.5, 0.51],
+                ['Cutoff', 'filterCutoff', 5000, 5010],
+                ['Envelope', 'filterEnvAmount', 0.5, 0.51],
             ],
         ],
         [
@@ -212,9 +212,9 @@ describe('Fermenter real controls', () => {
             'Filter',
             '',
             [
-                ['filterResonance', 'filterResonance', 1, 1.1],
+                ['Resonance', 'filterResonance', 1, 1.1],
                 ['Drive', 'filterDrive', 0, 0.1],
-                ['Key', 'filterKeytrack', 0, 0.01],
+                ['Key track', 'filterKeytrack', 0, 0.01],
             ],
         ],
         ['LFO Rate', 'Envelopes', '', [['lfoRate', 'lfoRate', 0, 0.1]]],

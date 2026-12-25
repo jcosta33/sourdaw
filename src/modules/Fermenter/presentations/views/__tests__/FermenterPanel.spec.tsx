@@ -595,10 +595,10 @@ describe('FermenterPanel', () => {
         it('routes the filter model + mode chip selections to filterModel/filterMode', () => {
             renderPanel();
             fireEvent.click(screen.getAllByRole('tab', { name: /^Filter$/ })[0]!);
-            // FILTER_MODE_NAMES[2] = 'Band Pass' (rendered as a chip).
-            fireEvent.click(screen.getByText('Band Pass'));
+            // FILTER_MODE_NAMES[2] = 'Band Pass', the key's accessible name.
+            fireEvent.click(screen.getByRole('button', { name: 'Band Pass' }));
             // FILTER_MODEL_NAMES[1] = 'Moog (Warm)'.
-            fireEvent.click(screen.getByText('Moog (Warm)'));
+            fireEvent.click(screen.getByRole('button', { name: 'Moog (Warm)' }));
             expect(selectFermenterFilterChoiceMock.mock.calls).toEqual([
                 ['fermenter-1', 'filterMode', 2],
                 ['fermenter-1', 'filterModel', 1],

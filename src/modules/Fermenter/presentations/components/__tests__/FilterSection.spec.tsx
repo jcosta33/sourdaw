@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
@@ -61,6 +61,8 @@ function knobByParamId(paramId: string): HTMLElement | undefined {
 describe('FilterSection', () => {
     afterEach(() => {
         vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        vi.useRealTimers();
     });
     describe('model selection', () => {
         it.each([
@@ -73,44 +75,45 @@ describe('FilterSection', () => {
         ])('routes model index %i chip click to onModelChange', (index, label) => {
             const onModelChange = vi.fn();
             render(<FilterSection {...defaultProps({ onModelChange })} />);
-            fireEvent.click(screen.getByText(label));
+            fireEvent.click(screen.getByRole('button', { name: label }));
             expect(onModelChange).toHaveBeenLastCalledWith(index);
         });
     });
 
-    describe('filter mode selector (SVF only)', () => {
-        it('shows the LP/HP/BP/Notch mode chips only when model is SVF (0)', () => {
+    describe('filter type keys', () => {
+        const typeKey = (name: string) => screen.getByRole('button', { name });
+
+        it('shows the LP/HP/BP/Notch type keys live when model is SVF (0)', () => {
             render(<FilterSection {...defaultProps({ model: 0 })} />);
-            expect(screen.getByText('Low Pass')).toBeInTheDocument();
-            expect(screen.getByText('Notch')).toBeInTheDocument();
+            expect(typeKey('Low Pass')).not.toHaveAccessibleDescription();
+            expect(typeKey('Notch')).not.toHaveAccessibleDescription();
         });
 
-        it('hides the mode chips and shows the model description for non-SVF models', () => {
+        it('keeps the type keys for a model without types, with the reason', () => {
             render(<FilterSection {...defaultProps({ model: 1 })} />);
-            // Moog model → mode chips absent, description shown.
-            expect(screen.queryByText('Low Pass')).not.toBeInTheDocument();
-            expect(screen.getByText('24dB Moog — Self-oscillating warmth')).toBeInTheDocument();
+            expect(typeKey('Low Pass')).toHaveAccessibleDescription('Only SVF and SEM have filter types.');
         });
 
         it.each([
-            [1, '24dB Moog — Self-oscillating warmth'],
-            [2, '24dB Diode — Asymmetric acid squelch'],
-            [3, 'Vowel morph — Cutoff sweeps A→E→I→O→U'],
-            [4, 'MS-20 — HP→LP cascade, gritty'],
-            [5, 'SEM 12dB — Creamy LP→Notch→HP morph'],
-        ])('shows the correct description for model %i', (model, description) => {
-            render(<FilterSection {...defaultProps({ model })} />);
-            expect(screen.getByText(description)).toBeInTheDocument();
+            [1, 'Moog'],
+            [2, 'Diode'],
+            [3, 'Formant'],
+            [4, 'MS-20'],
+            [5, 'SEM'],
+        ])('names model %i on the picture', (model, name) => {
+            const { container } = render(<FilterSection {...defaultProps({ model })} />);
+            const picture = container.querySelector<HTMLElement>('[data-filter-display]')!;
+            expect(within(picture).getByText(name)).toBeInTheDocument();
         });
 
-        it('routes a mode-chip click to onModeChange with the clicked index', () => {
+        it('routes a type-key click to onModeChange with the clicked index', () => {
             const onModeChange = vi.fn();
             render(<FilterSection {...defaultProps({ model: 0, onModeChange })} />);
-            fireEvent.click(screen.getByText('High Pass'));
+            fireEvent.click(typeKey('High Pass'));
             expect(onModeChange).toHaveBeenLastCalledWith(1);
-            fireEvent.click(screen.getByText('Band Pass'));
+            fireEvent.click(typeKey('Band Pass'));
             expect(onModeChange).toHaveBeenLastCalledWith(2);
-            fireEvent.click(screen.getByText('Notch'));
+            fireEvent.click(typeKey('Notch'));
             expect(onModeChange).toHaveBeenLastCalledWith(3);
         });
     });
@@ -118,12 +121,12 @@ describe('FilterSection', () => {
     describe('cutoff readout formatting', () => {
         it('formats sub-1kHz cutoffs as a rounded whole number of Hz', () => {
             render(<FilterSection {...defaultProps({ cutoff: 845.6 })} />);
-            expect(screen.getByText('846')).toBeInTheDocument();
+            expect(screen.getByText('846 Hz')).toBeInTheDocument();
         });
 
         it('formats 1kHz+ cutoffs as kilohertz with one decimal', () => {
             render(<FilterSection {...defaultProps({ cutoff: 5200 })} />);
-            expect(screen.getByText('5.2k')).toBeInTheDocument();
+            expect(screen.getByText('5.2 kHz')).toBeInTheDocument();
         });
     });
 
@@ -160,9 +163,9 @@ describe('FilterSection', () => {
     });
 
     describe('interactive filter curve', () => {
-        // The FilterResponse visualizer emits filterCutoff (horizontal) and
-        // filterResonance (vertical) during a pointer drag. Drive a known
-        // pointer path and assert the section routes both to its callbacks.
+        // A drag on the picture sets the cutoff (horizontal) and the resonance
+        // (vertical). Drive a known pointer path and assert the section routes
+        // both to its callbacks.
         function mockCanvasRect(width: number, height: number): void {
             const canvas = screen.getByRole('img');
             canvas.getBoundingClientRect = () => ({
@@ -204,39 +207,45 @@ describe('FilterSection', () => {
         });
 
         it('expands the filter graph width beyond 500px when the container is wider', () => {
-            let resizeCallback: ResizeObserverCallback | undefined;
+            const resizeCallbacks: ResizeObserverCallback[] = [];
             class MockResizeObserver {
                 constructor(callback: ResizeObserverCallback) {
-                    resizeCallback = callback;
+                    resizeCallbacks.push(callback);
                 }
                 observe(): void {}
                 unobserve(): void {}
                 disconnect(): void {}
             }
             vi.stubGlobal('ResizeObserver', MockResizeObserver);
+            vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+            let width = 0;
+            vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+            vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => 180);
 
             render(<FilterSection {...defaultProps()} />);
-            const canvas = screen.getByRole('img');
+            const canvas = screen.getByRole<HTMLCanvasElement>('img');
 
             act(() => {
-                resizeCallback?.(
-                    [{ contentRect: { width: 580, height: 120 } } as ResizeObserverEntry],
-                    {} as ResizeObserver
-                );
+                width = 580;
+                for (const callback of resizeCallbacks) {
+                    callback([], {} as ResizeObserver);
+                }
+                vi.advanceTimersByTime(16);
             });
 
-            expect(canvas.style.width).toBe('580px');
+            expect(canvas.width).toBe(580);
         });
     });
 
     describe('legible typography', () => {
-        it('uses text-[11px] for Cutoff, Reso labels and values, and model description', () => {
+        it('uses text-[11px] for Cutoff, Resonance names and values, and the picture labels', () => {
             render(<FilterSection {...defaultProps({ model: 1, cutoff: 845.6, resonance: 2.5 })} />);
 
-            expect(screen.getByText('24dB Moog — Self-oscillating warmth')).toHaveClass('text-[11px]');
+            const pictureLabel = screen.getByText('846 Hz, resonance 2.5');
+            expect(pictureLabel.closest('[class*="text-["]')).toHaveClass('text-[11px]');
             expect(screen.getByText('Cutoff')).toHaveClass('text-[11px]');
-            expect(screen.getByText('846')).toHaveClass('text-[11px]');
-            expect(screen.getByText('Reso')).toHaveClass('text-[11px]');
+            expect(screen.getByText('846 Hz')).toHaveClass('text-[11px]');
+            expect(screen.getByText('Resonance')).toHaveClass('text-[11px]');
             expect(screen.getByText('2.5')).toHaveClass('text-[11px]');
         });
     });

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { filterTypeNames, filterUsesType } from '../FermenterFilterType';
+import {
+    filterModelName,
+    filterTypeKeyNames,
+    filterTypeNames,
+    filterTypeTitle,
+    filterUsesType,
+} from '../FermenterFilterType';
 import { FILTER_MODE_NAMES } from '../FermenterPatch';
 
 describe('filter types', () => {
@@ -21,5 +27,23 @@ describe('filter types', () => {
     it('follow the model the engine plays for a stored value', () => {
         expect(filterTypeNames(5.7)).toEqual(filterTypeNames(5));
         expect(filterUsesType(Number.NaN)).toBe(true);
+    });
+
+    it('are printed short on a key and in full on the picture', () => {
+        expect(filterTypeKeyNames(0)).toEqual(['Low', 'High', 'Band', 'Notch']);
+        expect(filterTypeKeyNames(5)).toEqual(['Low', 'Low notch', 'High notch', 'High']);
+        expect([0, 1, 2, 3].map((mode) => filterTypeTitle(0, mode))).toEqual([
+            'Low pass',
+            'High pass',
+            'Band pass',
+            'Notch',
+        ]);
+        expect(filterTypeTitle(5, 1)).toBe('Low notch');
+    });
+});
+
+describe('filter model names', () => {
+    it('drop the word about each model’s character', () => {
+        expect([0, 1, 2, 3, 4, 5].map(filterModelName)).toEqual(['SVF', 'Moog', 'Diode', 'Formant', 'MS-20', 'SEM']);
     });
 });
