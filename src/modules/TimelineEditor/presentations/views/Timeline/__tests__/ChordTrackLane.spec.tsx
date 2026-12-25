@@ -3,6 +3,7 @@ import { type ReactElement } from 'react';
 import { act, render as renderBare, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
@@ -867,6 +868,36 @@ describe('ChordTrackLane', () => {
         expect(within(quality).getByRole('menuitemradio', { name: 'minor' })).toHaveAttribute('aria-checked', 'false');
         const root = screen.getByRole('group', { name: 'Root' });
         expect(within(root).getByRole('menuitemradio', { name: 'C' })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('lays the chosen quality and root flat and fills an idle one only under the pointer', () => {
+        renderChordLane();
+        fireEvent.contextMenu(screen.getByRole('region', { name: 'Chord track' }), { clientX: 64, clientY: 10 });
+        const quality = within(screen.getByRole('group', { name: 'Quality' }));
+        const root = within(screen.getByRole('group', { name: 'Root' }));
+        const chosenClasses = PICK_ONE_ROW_CLASS_NAMES.selected.split(' ');
+        const idleClasses = [...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...CHOICE_HOVER_CLASS_NAME.split(' ')];
+        const hoverClasses = CHOICE_HOVER_CLASS_NAME.split(' ');
+
+        const chosen = [
+            quality.getByRole('menuitemradio', { name: 'major' }),
+            root.getByRole('menuitemradio', { name: 'C' }),
+        ];
+        const idle = [
+            quality.getByRole('menuitemradio', { name: 'minor' }),
+            root.getByRole('menuitemradio', { name: 'D' }),
+        ];
+
+        for (const option of chosen) {
+            expect(option).toHaveClass(...chosenClasses);
+            for (const hoverClass of hoverClasses) {
+                expect(option).not.toHaveClass(hoverClass);
+            }
+        }
+        for (const option of idle) {
+            expect(option).toHaveClass(...idleClasses);
+            expect(option).not.toHaveClass('bg-choice-fill');
+        }
     });
 
     it.each(['9', 'min9'] as const)('checks a persisted %s quality outside the quick-add shortlist', (quality) => {

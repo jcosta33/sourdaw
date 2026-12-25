@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactElement, type RefObject } from 'react';
 import { Check } from 'lucide-react';
 
 import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -18,6 +19,14 @@ import {
 } from './chordTrackModel';
 import { useCloseOnFocusLeave } from './useCloseOnFocusLeave';
 
+const optionClassName = (chosen: boolean): string => {
+    const state = chosen
+        ? PICK_ONE_ROW_CLASS_NAMES.selected
+        : cn(PICK_ONE_ROW_CLASS_NAMES.idle, CHOICE_HOVER_CLASS_NAME);
+
+    return cn('rounded px-1.5 py-0.5 text-[11px] transition-colors', state);
+};
+
 type ChordQualityOptionsProps = {
     event: ChordTrackEvent;
     pending: boolean;
@@ -32,12 +41,7 @@ const ChordQualityOptions = ({ event, pending, onPickQuality }: ChordQualityOpti
                 size="bare"
                 type="button"
                 key={query}
-                className={cn(
-                    'rounded px-1.5 py-0.5 text-[11px] transition-colors',
-                    event.quality === query
-                        ? 'bg-accent text-accent-foreground'
-                        : 'text-popover-foreground hover:bg-accent/50'
-                )}
+                className={optionClassName(event.quality === query)}
                 disabled={pending}
                 onClick={() => onPickQuality(query)}
                 aria-checked={event.quality === query}
@@ -64,12 +68,7 @@ const ChordRootOptions = ({ event, pending, onPickRoot }: ChordRootOptionsProps)
                 size="bare"
                 type="button"
                 key={name}
-                className={cn(
-                    'rounded px-1.5 py-0.5 text-[11px] transition-colors',
-                    event.root === idx
-                        ? 'bg-accent text-accent-foreground'
-                        : 'text-popover-foreground hover:bg-accent/50'
-                )}
+                className={optionClassName(event.root === idx)}
                 disabled={pending}
                 onClick={() => onPickRoot(idx)}
                 aria-checked={event.root === idx}
