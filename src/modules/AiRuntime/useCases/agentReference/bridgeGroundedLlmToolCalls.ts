@@ -163,7 +163,6 @@ import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
 import { groundStatedNotesRange } from './groundingStrategies/groundStatedNotesRange';
-import { resolveManyTargetRule } from './groundingStrategies/resolveManyTargetRule';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
 import { isChordValueRule } from './groundingStrategies/isChordValueRule';
 import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
@@ -203,6 +202,7 @@ import { refusesPurePercentList } from './groundingStrategies/refusesPurePercent
 import { refuseWholePurePercentList } from './groundingStrategies/refuseWholePurePercentList';
 import { resolveCallRange } from './groundingStrategies/resolveCallRange';
 import { resolveClauseActionIntent } from './groundingStrategies/resolveClauseActionIntent';
+import { resolveManyTargetRule } from './groundingStrategies/resolveManyTargetRule';
 import { resolveOtherIntentLevelStep } from './groundingStrategies/resolveOtherIntentLevelStep';
 import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueCommandIntents';
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
