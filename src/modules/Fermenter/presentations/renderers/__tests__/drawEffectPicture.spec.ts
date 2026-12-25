@@ -54,6 +54,7 @@ const SHAPES: EffectPictureShapes = {
     ],
     pulses: [{ x: 0, y: 1 }],
     dot: { x: 0.5, y: 0.25 },
+    quiet: false,
 };
 
 describe('drawEffectPicture', () => {
@@ -71,6 +72,23 @@ describe('drawEffectPicture', () => {
         expect(context.setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
         expect(context.moveTo).toHaveBeenCalledWith(100, 118);
         expect(context.arc).toHaveBeenCalledWith(200, 163, 4, 0, Math.PI * 2);
+    });
+
+    it('draws the line, the pulses and the dot of a quiet picture in the reference colour', () => {
+        const { context, strokes } = recordingContext();
+
+        drawEffectPicture(context, { ...SHAPES, quiet: true }, FRAME);
+
+        expect(strokes).toEqual(['grid', 'reference', 'reference', 'reference']);
+        expect(context.fillStyle).toBe('reference');
+    });
+
+    it('draws the dot of a picture that is not quiet in the device colour', () => {
+        const { context } = recordingContext();
+
+        drawEffectPicture(context, SHAPES, FRAME);
+
+        expect(context.fillStyle).toBe('accent');
     });
 
     it('keeps a pulse at the edge whole on the picture', () => {

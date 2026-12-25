@@ -1,7 +1,8 @@
 /**
  * Draws an effect's picture: a faint grid, the untouched signal or the second side as a reference line, the
- * effect's line or pulses over it, and a dot where a picture has a point to mark. All positions are shares of
- * the plot, counted up from its foot.
+ * effect's line or pulses over it, and a dot where a picture has a point to mark. A quiet picture draws the
+ * effect's own line, pulses and dot in the reference colour. All positions are shares of the plot, counted up
+ * from its foot.
  */
 
 /** The band left above the plot for one line of labels, and below it for the axis. */
@@ -20,6 +21,8 @@ export type EffectPictureShapes = {
     lines: readonly { points: readonly PicturePoint[]; reference: boolean }[];
     pulses: readonly PicturePoint[];
     dot: PicturePoint | null;
+    /** The effect is out of the sound, and its shape is what turning it on would do. */
+    quiet: boolean;
 };
 
 export type EffectPlot = { top: number; bottom: number };
@@ -112,13 +115,13 @@ function drawGrid(
 function drawLines(
     context: EffectPictureContext,
     lines: EffectPictureShapes['lines'],
-    frame: EffectFrame,
+    colors: { effect: string; reference: string },
     surface: Surface
 ): void {
     for (const line of lines) {
         context.beginPath();
         trace(context, line.points, surface);
-        context.strokeStyle = line.reference ? frame.reference : frame.accent;
+        context.strokeStyle = line.reference ? colors.reference : colors.effect;
         context.lineWidth = LINE_WIDTH;
         context.lineJoin = 'round';
         context.stroke();
@@ -162,15 +165,16 @@ export function drawEffectPicture(
     context.beginPath();
     context.rect(0, plot.top, width, plot.bottom - plot.top);
     context.clip();
-    drawLines(context, shapes.lines, frame, surface);
-    drawPulses(context, shapes.pulses, frame.accent, surface);
+    const effectColor = shapes.quiet ? frame.reference : frame.accent;
+    drawLines(context, shapes.lines, { effect: effectColor, reference: frame.reference }, surface);
+    drawPulses(context, shapes.pulses, effectColor, surface);
     context.restore();
 
     if (shapes.dot) {
         const { x, y } = placed(shapes.dot, surface);
         context.beginPath();
         context.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
-        context.fillStyle = frame.accent;
+        context.fillStyle = effectColor;
         context.fill();
     }
 }
