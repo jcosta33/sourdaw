@@ -229,8 +229,8 @@ const measuredScriptBudgets = new Map<string, number>([
     // A single-worker targeted browser diagnostic peaked at 7034 MiB under the guard.
     ['test:e2e', 8 * 1024 ** 3],
     ['test:e2e:browser-ai-webgpu-admission', 5.5 * 1024 ** 3],
-    // A guarded pnpm deps:validate peaked at 6660 MiB under the guard.
-    ['deps:validate', 7424 * 1024 ** 2],
+    // A guarded pnpm deps:validate peaked at 8001 MiB phys_footprint on 2026-12-25 (RSS read 4567-5438 MiB under macOS swap).
+    ['deps:validate', 9472 * 1024 ** 2],
 ]);
 
 export function pnpmScriptName(command: string, args: readonly string[]): string | undefined {

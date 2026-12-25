@@ -152,9 +152,6 @@
         }
     },
     "scripts/__tests__/cleanupLanes.spec.ts": {
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
         "vitest/no-conditional-expect": {
             "count": 8
         }
@@ -863,10 +860,10 @@
     },
     "scripts/recoverPublishReviewLock.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 4
         }
     },
     "scripts/releaseProof.ts": {
@@ -5082,9 +5079,6 @@
     "src/modules/Arrangement/handlers/clip/handleRestoreTrackClipStates.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/clip/handleSetClipLoop.ts": {
@@ -6254,11 +6248,6 @@
             "count": 5
         }
     },
-    "src/modules/Arrangement/useCases/captureTrackClipStates.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/captureTrackRemovalSnapshot.ts": {
         "eslint/complexity": {
             "count": 1
@@ -7197,11 +7186,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/marker/sectionOperations/reorderSection.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/useCases/patternInstance/createPatternInstance.ts": {
         "eslint/complexity": {
             "count": 1
@@ -7476,17 +7460,6 @@
     },
     "src/modules/Arrangement/useCases/timelineInteractions/hitTestClip/hitTestClip.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
-    "src/modules/Arrangement/useCases/timelineInteractions/hitTestClipEdge.ts": {
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },
@@ -8912,9 +8885,6 @@
         }
     },
     "src/modules/AudioEngine/useCases/livePlayback/projectLiveMidiProgramme.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        },
         "sourdaw-craft/no-long-array-chain": {
             "count": 1
         }
@@ -12107,9 +12077,6 @@
         }
     },
     "src/modules/CrdtDocument/useCases/crdtPersistenceQueueCoordinator.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
@@ -15032,12 +14999,6 @@
         }
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/saveProject.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 2
         }
