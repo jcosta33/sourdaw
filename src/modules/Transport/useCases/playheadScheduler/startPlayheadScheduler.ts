@@ -68,7 +68,7 @@ import { retireSupersededMidiMedia } from './retireSupersededMidiMedia';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
 import { schedulerTimingDiagnostics } from './schedulerTimingDiagnostics';
-import { stageLoopWrapTakes, unstagedAudioClipIds } from './stageLoopWrapTakes';
+import { stageLoopWrapTakes, stageUnstagedSeamAudioTakes } from './stageLoopWrapTakes';
 
 import type { LiveYeastIteration } from '../scheduling/processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from '../scheduling/schedulerCancellation';
@@ -460,10 +460,12 @@ export function startPlayheadScheduler(
                 loopEnd: seam.endBeat,
             };
         }
+        let supersededPendingSeamEntry: typeof schedulerSession.pendingSeam = null;
         function supersedePendingSeam(): void {
             const pending = schedulerSession.pendingSeam;
             if (pending !== null && now >= pending.seamAudioTime) {
                 supersededSoundedSeams = 1;
+                supersededPendingSeamEntry = pending;
                 recordSoundedMidiSeam(pending, playheadWrapCountRef.current + 1);
             }
         }
@@ -1666,47 +1668,15 @@ export function startPlayheadScheduler(
             );
         }
         captureClock.observe(current, readCapture());
-        const justCompletedSeam = completedPendingSeamEntry ?? completedSeam;
+        const justCompletedSeam = completedPendingSeamEntry ?? completedSeam ?? supersededPendingSeamEntry;
         if (browserCapture && !openedRecording && justCompletedSeam) {
-            const stagedAudioClipIds = justCompletedSeam.stagedAudioClipIds ?? new Set<string>();
-            justCompletedSeam.stagedAudioClipIds = stagedAudioClipIds;
-            const unstaged = unstagedAudioClipIds(stagedAudioClipIds);
-            if (unstaged.size > 0) {
-                stageLoopWrapTakes(
-                    current,
-                    justCompletedSeam.seamAudioTime,
-                    {
-                        startBeat: justCompletedSeam.destinationBeat,
-                        endBeat: justCompletedSeam.endBeat,
-                        onlyClipIds: unstaged,
-                        recordStagedAudioClipIds: stagedAudioClipIds,
-                    },
-                    'audio'
-                );
-            }
+            stageUnstagedSeamAudioTakes({ current, seam: justCompletedSeam, planned: false });
         }
         // A cutover or mid-window recording start can leave an already
         // scheduled browser seam with no audio pass take yet. Give each
         // unstaged recording clip its planned audio pass exactly once.
         if (browserCapture && !seam && schedulerSession.pendingSeam) {
-            const pending = schedulerSession.pendingSeam;
-            const stagedAudioClipIds = pending.stagedAudioClipIds ?? new Set<string>();
-            pending.stagedAudioClipIds = stagedAudioClipIds;
-            const unstaged = unstagedAudioClipIds(stagedAudioClipIds);
-            if (unstaged.size > 0) {
-                stageLoopWrapTakes(
-                    current,
-                    pending.seamAudioTime,
-                    {
-                        planned: true,
-                        startBeat: pending.destinationBeat,
-                        endBeat: pending.endBeat,
-                        onlyClipIds: unstaged,
-                        recordStagedAudioClipIds: stagedAudioClipIds,
-                    },
-                    'audio'
-                );
-            }
+            stageUnstagedSeamAudioTakes({ current, seam: schedulerSession.pendingSeam, planned: true });
         }
         if (!openedRecording && getOwnedRecordingClipIds().length > 0 && soundedMidiSeams.length > 0) {
             const laterClosedAfterSounded =
