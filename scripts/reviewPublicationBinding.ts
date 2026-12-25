@@ -36,7 +36,7 @@ import {
     serializeNativeReviewDossier,
 } from './reviewGeneralDossier.ts';
 import { prepareGeneralDossierPublication } from './reviewGeneralPublication.ts';
-import { recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
+import { publishedCommentMatchesDocument, recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
 import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './reviewRiskPolicy.ts';
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
 
@@ -473,7 +473,8 @@ function requiresPublicationBinding(
 /**
  * Appends the landed publication's public ids to the head's dossier (#3375, spec #3367 AC-004):
  * one `review-published` and one `finding-published` per posted comment, matched to the review
- * document positionally after a path/line/side correspondence check. An APPROVE for a plan-carrying
+ * document positionally by review-time line, side, and composed body with a non-empty descriptive
+ * path. An APPROVE for a plan-carrying
  * bundle then appends one `delivery-authorized` event in the same write, binding the just-posted
  * reviewer review to the dossier digest when that review remains the latest independent approval
  * on the head and no review threads remain unresolved — the reviewer publication is the delivery
@@ -520,13 +521,7 @@ export function recordPublicationBindings(
         );
     }
     const bindings = posted.map((comment, index) => {
-        const expected = document.comments[index];
-        if (
-            expected === undefined ||
-            comment.path !== expected.path ||
-            comment.line !== expected.line ||
-            comment.side !== expected.side
-        ) {
+        if (!publishedCommentMatchesDocument(comment, document.comments[index])) {
             fail(
                 `review ${reviewId} comment ${index} (${comment.path}:${comment.line}:${comment.side}) does not match the document`
             );

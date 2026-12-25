@@ -1,6 +1,7 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionObjectForms, SKIP_VERBS } from './protectionObjectForms';
 import { colonProtectionSlot } from './readColonProtectionSlot';
+import { headlessHeldCloser, INSTRUCTION_VERB_WORDS, INSTRUCTION_VERBS } from './readHeadlessHeldCloser';
 import { protectionSlotContext } from './readProtectionSlotContext';
 import { staySlot } from './readStaySlot';
 import { refinementProtectionForms } from './refinementProtectionForms';
@@ -9,45 +10,7 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
 export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
-/**
- * The words that end a protection clause where an instruction opens (a bare `and` before one closes the slot). The
- * list is kept narrow on purpose: a word such as `return`, `loop` or `record` can be a noun member of a protection
- * list ("keep the drums and return bus unchanged"), and a word that cuts the clause drops the members before it. The
- * backstop that reads held words widens this list for its own, separate question and never ends a clause with it.
- */
-export const INSTRUCTION_VERB_WORDS: readonly string[] = [
-    'turn',
-    'set',
-    'make',
-    'raise',
-    'lower',
-    'boost',
-    'cut',
-    'reduce',
-    'increase',
-    'decrease',
-    'add',
-    'create',
-    'remove',
-    'delete',
-    'rename',
-    'insert',
-    'copy',
-    'duplicate',
-    'trim',
-    'split',
-    'quantize',
-    'transpose',
-    'normalize',
-    'bring',
-    'apply',
-    'load',
-    'import',
-    'export',
-    'bounce',
-    'render',
-];
-const INSTRUCTION_VERBS = String.raw`(?:${INSTRUCTION_VERB_WORDS.join('|')})`;
+export { INSTRUCTION_VERB_WORDS };
 
 /**
  * A negation directly before a verb, with at most one adverb between ("do not ever", "don't even"): `not`, `never`,
@@ -120,6 +83,7 @@ const HELD_STATE_WORD = new RegExp(String.raw`^${refinementProtectionForms.heldS
 /** A stay verb directly before a word: `is` and `are` describe a state and never state a protection. */
 export const STAY_VERB = String.raw`(?:stays?|remains?|(?:should|must)\s+(?:stay|remain))`;
 const STAY_OR_PROTECTION_VERB = new RegExp(String.raw`\b(?:${STAY_VERB}|${PROTECTION_VERB})\b`, 'iu');
+const STAY_VERB_WORD = new RegExp(String.raw`\b${STAY_VERB}\b`, 'iu');
 const STAY_VERB_BEFORE = new RegExp(String.raw`\s+${STAY_VERB}(?:\s+${INTENSIFIER_WORDS})?\s*$`, 'iu');
 /** A piece that opens on a protection verb is a title-cased request the verb readers skipped, not a subject. */
 const OPENS_WITH_PROTECTION_VERB = new RegExp(String.raw`^\s*${PROTECTION_VERB}\b`, 'iu');
@@ -167,6 +131,8 @@ export type Slot = {
     skipped: Range | null;
     /** Whether a `let` opener introduced this headless stay slot. */
     letOpened?: boolean;
+    /** Whether a held-state word closed this headless slot without a stay or protection verb. */
+    headlessVerbless?: boolean;
 };
 export type Range = { start: number; end: number };
 
@@ -406,17 +372,22 @@ function readCompleteRange(masked: string, piece: Range, closer: Closer | null, 
  */
 function closesAsHeldState(
     masked: string,
-    found: { from: number; matchIndex: number; closerEnd: number; end: number },
+    found: { from: number; matchIndex: number; closerEnd: number; end: number; word: string },
     verb: string | null
 ): boolean {
-    const tail = masked.slice(found.closerEnd, found.end);
-    if (!HELD_STATE_TAIL.test(tail) && !tailStatesAction(tail)) {
-        return false;
-    }
     if (verb === HEADLESS) {
-        return STAY_VERB_BEFORE.test(masked.slice(found.from, found.from + found.matchIndex));
+        return headlessHeldCloser.closes({
+            masked,
+            ...found,
+            stayVerbBefore: STAY_VERB_BEFORE,
+            heldStateTail: HELD_STATE_TAIL,
+            tailStatesAction,
+            statesAction,
+            intensifierWords: INTENSIFIER_WORDS,
+        }).closes;
     }
-    return verb !== null;
+    const tail = masked.slice(found.closerEnd, found.end);
+    return verb !== null && (HELD_STATE_TAIL.test(tail) || tailStatesAction(tail));
 }
 
 /** The first closing word of a text whose closure is sound: "the same" closes only the clause it ends. */
@@ -433,7 +404,7 @@ function findCloser(masked: string, range: Range, pattern: RegExp, verb: string 
         }
         if (
             HELD_STATE_WORD.test(word) &&
-            !closesAsHeldState(masked, { from, matchIndex: match.index, closerEnd, end }, verb)
+            !closesAsHeldState(masked, { from, matchIndex: match.index, closerEnd, end, word }, verb)
         ) {
             continue;
         }
@@ -516,6 +487,9 @@ function readSlot(
             masked,
             piece,
             stateVerbs: STATE_VERBS,
+            stayVerbBefore: STAY_VERB_BEFORE,
+            stayVerbPattern: STAY_VERB_WORD,
+            heldStateWord: HELD_STATE_WORD,
             opensWithProtectionVerb: (text) => OPENS_WITH_PROTECTION_VERB.test(text),
             findHeadlessCloser,
             findLastHeadlessCloser: (text, from, end) =>
