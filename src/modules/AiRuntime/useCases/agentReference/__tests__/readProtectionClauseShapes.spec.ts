@@ -199,4 +199,34 @@ describe('readProtectionClauseShapes (#8574)', () => {
             `Request changes "${protectedName}", which a protection in it leaves alone`,
         ]);
     });
+
+    it('blocks lowering Bass when the prompt says "lower Bass 3 dB, with Bass locked" (#8595)', () => {
+        const editProtected = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-bass', deltaDb: -3 } }],
+            'lower Bass 3 dB, with Bass locked'
+        );
+
+        expect(editProtected.actions).toEqual([]);
+        expect(editProtected.rejections.map((entry) => entry.reason)).toEqual([
+            'Request changes "Bass", which a protection in it leaves alone',
+        ]);
+    });
+
+    it('allows Vocals and rejects Bass for "make Vocals 3 dB louder, Bass locked" (#8595)', () => {
+        const editVocals = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-vocals', deltaDb: 3 } }],
+            'make Vocals 3 dB louder, Bass locked'
+        );
+        const editBass = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: 'track-bass', deltaDb: 3 } }],
+            'make Vocals 3 dB louder, Bass locked'
+        );
+
+        expect(editVocals.rejections).toEqual([]);
+        expect(editVocals.actions).toHaveLength(1);
+        expect(editBass.actions).toEqual([]);
+        expect(editBass.rejections.map((entry) => entry.reason)).toEqual([
+            'Provider target trackId does not match the uniquely grounded project reference',
+        ]);
+    });
 });

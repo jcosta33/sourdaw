@@ -490,6 +490,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         setPluginParameter: actual.setPluginParameter,
         getAgentDeviceFactoryManifest: vi.fn(() => ({ devices: [] })),
         activateExternalPlugin: vi.fn(() => Promise.resolve()),
+        reconcileExternalPluginState: vi.fn(() => Promise.resolve('not-loaded' as const)),
+        recordAcceptedExternalPluginState: vi.fn(),
         beginProjectSessionPluginRetirement: vi.fn(),
         clearExternalPluginRestoreFailure: vi.fn(),
         findSupportedPlugin: vi.fn(),

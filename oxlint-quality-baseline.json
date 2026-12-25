@@ -823,7 +823,7 @@
             "count": 23
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 4
         }
     },
     "scripts/publishReview.ts": {
@@ -3617,14 +3617,6 @@
             "count": 1
         }
     },
-    "src/modules/AiRuntime/useCases/agentReference/readProtectionSlots.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentReference/readStoredCardRemoval.ts": {
         "eslint/complexity": {
             "count": 2
@@ -5218,14 +5210,11 @@
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetDeviceParameter.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 6
+            "count": 3
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 5
+            "count": 2
         }
     },
     "src/modules/Arrangement/handlers/device/handleSetSend.ts": {
@@ -5643,7 +5632,7 @@
             "count": 4
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 2
         },
         "sourdaw-craft/no-positional-boolean-flags": {
             "count": 1
@@ -11371,9 +11360,6 @@
         "eslint/max-params": {
             "count": 1
         },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
         "typescript/no-non-null-assertion": {
             "count": 2
         }
@@ -16918,14 +16904,6 @@
     },
     "src/modules/Transport/useCases/transportControls/resolveRollStartBeat.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Transport/useCases/transportControls/startPlayback.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },

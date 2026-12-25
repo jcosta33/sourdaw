@@ -1602,6 +1602,168 @@ describe('lane publish', () => {
         expect(relatedSection).toBe('Closes #12');
     });
 
+    it('preserves existing additional prose notes on flagless and --relates updates', () => {
+        const notes = [
+            'Evidence summary:',
+            '  - Observed sample peak stayed below -1.2 dBFS.',
+            '    - Nested detail stays indented.',
+            '',
+            '<!-- review-anchor:evidence -->',
+        ].join('\n');
+        const existingBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related issues & additional notes\nCloses #12\n\n${notes}\n`;
+
+        const flagless = fakePort({ existing: 41, existingBody });
+        publishLane(12, flagless.port);
+        const firstComposed = flagless.bodies.at(-1);
+        expect(firstComposed).toBe(existingBody);
+
+        const repeat = fakePort({ existing: 41, existingBody: firstComposed });
+        publishLane(12, repeat.port);
+        expect(repeat.bodies.at(-1)).toBe(firstComposed);
+
+        const relates = fakePort({ existing: 41, existingBody });
+        publishLane(12, relates.port, 'relates');
+        expect(relates.bodies.at(-1)).toBe(existingBody.replace('Closes #12', 'Related #12'));
+
+        const updatedSummary = 'Preserve evidence notes across every body recomposition.';
+        const updatedTest = 'Re-publish an existing pull request and verify its notes stay intact.';
+        const replaced = fakePort({ existing: 41, existingBody });
+        publishLane(12, replaced.port, 'relates', updatedTest, updatedSummary);
+        expect(replaced.bodies.at(-1)).toBe(
+            `### 🎯 What does this PR do?\n${updatedSummary}\n\n` +
+                `### 🧪 How to test\n${updatedTest}\n\n` +
+                `### 📌 Related issues & additional notes\nRelated #12\n\n${notes}\n`
+        );
+    });
+
+    it('preserves additional notes on issueless updates and legacy Related tickets headings', () => {
+        const notes = 'Audit note:\n  - Retained across update.';
+        const issuelessBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related issues & additional notes\nNone.\n\n${notes}\n`;
+        const issueless = fakePort({
+            trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
+            cwd: CLEANUP_LANE,
+            existing: 41,
+            existingBody: issuelessBody,
+        });
+        publishLane(undefined, issueless.port);
+        expect(issueless.bodies.at(-1)).toBe(issuelessBody);
+
+        const legacyBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related tickets & additional notes\nCloses #12\n\n${notes}\n`;
+        const legacy = fakePort({ existing: 41, existingBody: legacyBody });
+        publishLane(12, legacy.port);
+        expect(legacy.bodies.at(-1)).toBe(
+            legacyBody.replace('### 📌 Related tickets & additional notes', '### 📌 Related issues & additional notes')
+        );
+    });
+
+    it('refuses an oversized existing PR body with additional notes before any remote mutation', () => {
+        const longSummary = `Summary detail: ${'Keep complete evidence context. '.repeat(16)}`.trim();
+        const longTest =
+            `Verification steps: ${'Inspect the published pull-request body carefully. '.repeat(14)}`.trim();
+        const noteBody = `Evidence log:\n${'Measured steady output across repeated passes.\n'.repeat(75)}`.trimEnd();
+        const existingBody =
+            `### 🎯 What does this PR do?\n${longSummary}\n\n` +
+            `### 🧪 How to test\n${longTest}\n\n` +
+            `### 📌 Related tickets & additional notes\nCloses #12\n\n${noteBody}\n`;
+        const originalBytes = Buffer.byteLength(existingBody, 'utf8');
+        expect(originalBytes).toBeGreaterThan(4000);
+        expect(originalBytes).toBeLessThan(5200);
+
+        for (const relationship of [undefined, 'relates'] as const) {
+            const { port, calls } = fakePort({ existing: 41, existingBody });
+            expect(() => publishLane(12, port, relationship)).toThrow(/4000 bytes.*PR comment/s);
+            expect(calls.some((call) => /^(?:push:|create:|edit:|label:|metaEdit:|projectEdit:)/.test(call))).toBe(
+                false
+            );
+        }
+
+        const shortened = fakePort({ existing: 41, existingBody });
+        const shortSummary = 'Compact summary preserving notes.';
+        const shortTest = 'Inspect the PR body and confirm all notes remain.';
+        publishLane(12, shortened.port, 'relates', shortTest, shortSummary);
+        const written = shortened.bodies.at(-1) ?? '';
+        expect(Buffer.byteLength(written, 'utf8')).toBeLessThanOrEqual(4000);
+        expect(written).toContain(`Related #12\n\n${noteBody}\n`);
+    });
+
+    it.each([
+        [
+            'preamble before What',
+            `Stray preamble\n\n### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n### 📌 Related issues & additional notes\nCloses #12\n`,
+            undefined,
+            undefined,
+            undefined,
+            /unsupported preamble/,
+        ],
+        [
+            'non-None retired Screenshots content',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 🖼️ Screenshots\nKeep this caption.\n\n### 📌 Related issues & additional notes\nCloses #12\n`,
+            undefined,
+            undefined,
+            undefined,
+            /content under retired/,
+        ],
+        [
+            'missing Related section with explicit flags',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n### 🧪 How to test\n${TEST_INSTRUCTIONS}\n`,
+            'relates',
+            TEST_INSTRUCTIONS,
+            DEFAULT_SUMMARY,
+            /exactly one Related issues section/,
+        ],
+        [
+            'foreign closing keyword inside notes on --relates',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nRelated #12\nCloses #99\n`,
+            'relates',
+            undefined,
+            undefined,
+            /unexpected issue-closing references/,
+        ],
+        [
+            'inline template heading inside Related notes',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nCloses #12\n\nMention \`### 🎯 What does this PR do?\` here.\n`,
+            undefined,
+            undefined,
+            undefined,
+            /unsupported content after Related issues section/,
+        ],
+        [
+            'fenced Related line inside Related notes',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nCloses #12\n\n\`\`\`text\nRelated #7\n\`\`\`\n`,
+            undefined,
+            undefined,
+            undefined,
+            /canonical issue relationship/,
+        ],
+    ] as const)(
+        'refuses unsupported existing body (%s) before any remote mutation',
+        (_label, existingBody, relationship, testInstructions, summary, pattern) => {
+            const { port, calls } = fakePort({ existing: 41, existingBody });
+            expect(() => publishLane(12, port, relationship, testInstructions, summary)).toThrow(pattern);
+            expect(calls.some((call) => /^(?:push:|create:|edit:|label:|metaEdit:|projectEdit:)/.test(call))).toBe(
+                false
+            );
+        }
+    );
+
     it('skips recovering a relationship from a body naming a different issue when --relates is explicit', () => {
         const { port, bodies } = fakePort({
             existing: 41,

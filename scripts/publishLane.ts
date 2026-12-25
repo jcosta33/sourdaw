@@ -34,6 +34,7 @@ import {
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport, withIsolatedReadGitTransport } from './isolatedGitTransport.ts';
 import {
+    additionalNotesFromBody,
     assertConventionalSubject,
     assertIssueNumber,
     assertTitleCarriesNoClosingReference,
@@ -1973,8 +1974,12 @@ function pullRequestWrite(
         fail('--relates requires an issue lane or issue number');
     }
     const existing = port.existingOpenPullRequest(lane.branch);
-    if (existing !== undefined && typeof existing.body !== 'string') {
-        fail('existing pull-request body is unreadable');
+    let existingBody: string | undefined;
+    if (existing !== undefined) {
+        if (typeof existing.body !== 'string') {
+            fail('existing pull-request body is unreadable');
+        }
+        existingBody = existing.body;
     }
     const existingTitle = existing?.title;
     if (existing !== undefined && typeof existingTitle !== 'string') {
@@ -1989,30 +1994,24 @@ function pullRequestWrite(
     // An explicit --relates needs nothing recovered from the existing body, so a body with no line
     // naming the lane issue (an umbrella-carried extra, say) does not block it. Without the flag
     // an existing body's relationship carries forward, and a new pull request defaults to closes.
-    const existingRelationship =
-        existing === undefined || relationship !== undefined
-            ? undefined
-            : issueRelationshipFromBody(existing.body as string, laneIssue, REQUIRED_REPOSITORY);
+    let existingRelationship: IssueRelationship | undefined;
+    if (existingBody !== undefined && relationship === undefined) {
+        existingRelationship = issueRelationshipFromBody(existingBody, laneIssue, REQUIRED_REPOSITORY);
+    }
     const resolvedRelationship = relationship ?? existingRelationship ?? 'closes';
-    if (existing === undefined && testInstructions === undefined) {
+    let resolvedTestInstructions = testInstructions;
+    let resolvedSummary = summary;
+    let resolvedAdditionalNotes: string | undefined;
+    if (existingBody !== undefined) {
+        resolvedTestInstructions ??= howToTestFromBody(existingBody);
+        resolvedSummary ??= whatFromBody(existingBody);
+        resolvedAdditionalNotes = additionalNotesFromBody(existingBody, laneIssue, REQUIRED_REPOSITORY);
+    }
+    if (resolvedTestInstructions === undefined) {
         fail('opening a pull request requires --test <instructions>');
     }
-    if (existing === undefined && summary === undefined) {
-        fail('opening a pull request requires --summary <text>');
-    }
-    let resolvedTestInstructions = testInstructions;
-    if (resolvedTestInstructions === undefined) {
-        if (existing === undefined || typeof existing.body !== 'string') {
-            fail('existing pull-request body is unreadable');
-        }
-        resolvedTestInstructions = howToTestFromBody(existing.body);
-    }
-    let resolvedSummary = summary;
     if (resolvedSummary === undefined) {
-        if (existing === undefined || typeof existing.body !== 'string') {
-            fail('existing pull-request body is unreadable');
-        }
-        resolvedSummary = whatFromBody(existing.body);
+        fail('opening a pull request requires --summary <text>');
     }
     const pullRequestTitle = title ?? (typeof existingTitle === 'string' ? existingTitle : laneSubject);
     return {
@@ -2024,7 +2023,8 @@ function pullRequestWrite(
             pullRequestTitle,
             resolvedSummary,
             resolvedTestInstructions,
-            resolvedRelationship
+            resolvedRelationship,
+            resolvedAdditionalNotes
         ),
         existing,
     };

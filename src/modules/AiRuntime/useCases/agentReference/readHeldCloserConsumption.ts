@@ -36,7 +36,7 @@ function withholdHeldClosers(
  * closer counts as read only when no member holding a content word read nothing, else none of the slot's is consumed.
  */
 function consumeClosers(
-    slot: { closerRange: Range | null },
+    slot: { closerRange: Range | null; headlessVerbless?: boolean },
     reading: { strippedClosers: readonly Range[]; lastMemberRead: boolean; namedMemberUnread: boolean },
     slotProtectsNothing: boolean,
     masked: string
@@ -45,7 +45,7 @@ function consumeClosers(
         return { consumed: [], withheld: [] };
     }
     const closers = reading.lastMemberRead ? [slot.closerRange, ...reading.strippedClosers] : reading.strippedClosers;
-    return withholdHeldClosers(closers, masked, reading.namedMemberUnread);
+    return withholdHeldClosers(closers, masked, reading.namedMemberUnread && slot.headlessVerbless !== true);
 }
 
 const LAST_WORD = /(\p{L}+)\s*$/u;
@@ -252,12 +252,12 @@ function holdsContent(
  * ("keep Drums locked then Bass stays locked"); an instruction's own words are no exemption, an accepted fail-safe.
  */
 function skippedStretchUnread(
-    input: { slot: { lead: unknown; skipped: Range | null }; masked: string },
+    input: { slot: { lead: unknown; skipped: Range | null; headlessVerbless?: boolean }; masked: string },
     quoted: readonly Range[],
     readByEarlierSlots: readonly Range[]
 ): boolean {
     const { slot, masked } = input;
-    if (slot.lead !== null || slot.skipped === null) {
+    if (slot.lead !== null || slot.skipped === null || slot.headlessVerbless === true) {
         return false;
     }
     return holdsContent(masked, slot.skipped, quoted, readByEarlierSlots);
@@ -274,7 +274,14 @@ function skippedStretchUnread(
  */
 function leadStretchUnread(
     input: {
-        slot: { lead: unknown; skipped: Range | null; clause: Range; closerRange: Range | null };
+        slot: {
+            lead: unknown;
+            skipped: Range | null;
+            clause: Range;
+            closerRange: Range | null;
+            letOpened?: boolean;
+            headlessVerbless?: boolean;
+        };
         masked: string;
         firstMemberStart: number | undefined;
     },
@@ -282,11 +289,18 @@ function leadStretchUnread(
     readByEarlierSlots: readonly Range[]
 ): boolean {
     const { slot, masked, firstMemberStart } = input;
-    if (slot.lead !== null || slot.skipped !== null || firstMemberStart === undefined) {
+    if (
+        slot.lead !== null ||
+        slot.skipped !== null ||
+        firstMemberStart === undefined ||
+        slot.headlessVerbless === true
+    ) {
         return false;
     }
     const leadEnd =
-        slot.closerRange !== null && slot.closerRange.end <= firstMemberStart ? slot.clause.start : firstMemberStart;
+        slot.letOpened === true || (slot.closerRange !== null && slot.closerRange.end <= firstMemberStart)
+            ? slot.clause.start
+            : firstMemberStart;
     const lead = { start: readLeadStart(masked, slot.clause.start), end: leadEnd };
     if (!holdsContent(masked, lead, quoted, readByEarlierSlots)) {
         return false;
@@ -315,6 +329,8 @@ function createSkippedStretchReader(prompt: string, scanned: string, masked: str
                 clause: Range;
                 closerRange: Range | null;
                 strict: boolean;
+                letOpened?: boolean;
+                headlessVerbless?: boolean;
             },
             reading: { namedMemberUnread: boolean; readRanges: readonly Range[] }
         ): void {
