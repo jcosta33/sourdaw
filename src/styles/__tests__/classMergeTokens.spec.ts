@@ -28,6 +28,10 @@ const prefixesWithoutMerging = [
     'slider',
     'double',
     'key',
+    // Plain custom properties that no utility reads: the arrangement track row's light and shares.
+    'track',
+    // Plain custom property that no utility reads: which colour the timeline mixes a clip from.
+    'timeline',
     'lamp',
 ];
 

@@ -248,7 +248,7 @@ function TimelineClipNavigatorView({
     status,
 }: TimelineClipNavigatorViewProps): ReactElement {
     return (
-        <div className="max-w-sm rounded border border-border bg-surface-base p-2 text-sm shadow-lg">
+        <div className="max-w-sm text-sm">
             <Input
                 ref={searchRef}
                 type="search"
@@ -269,11 +269,11 @@ function TimelineClipNavigatorView({
                 currentTrackAvailable={currentTrackAvailable}
                 onCurrentTrackOnlyChange={onCurrentTrackOnlyChange}
             />
-            <p id={`${id}-help`} className="mb-2 text-foreground/70">
+            <p id={`${id}-help`} className="mb-2 text-text-secondary">
                 Type to filter. Arrow Down enters results; arrows, Home and End browse. Space toggles selection; Enter
                 selects and reveals. Escape closes.
             </p>
-            <p id={`${id}-count`} aria-live="polite" aria-atomic="true" className="mb-1 text-xs text-foreground/70">
+            <p id={`${id}-count`} aria-live="polite" aria-atomic="true" className="mb-1 text-xs text-text-secondary">
                 {total} of {unfilteredTotal} clips
             </p>
             <div
@@ -286,7 +286,7 @@ function TimelineClipNavigatorView({
                 aria-activedescendant={active ? `${id}-${active.key}` : undefined}
                 tabIndex={0}
                 onKeyDown={onKeyDown}
-                className="max-h-64 overflow-auto rounded border border-border p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="max-h-56 overflow-auto rounded border border-border p-1 outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
                 {unfilteredTotal === 0 ? <p>No clips</p> : null}
                 {unfilteredTotal > 0 && total === 0 ? <p>No matching clips</p> : null}
@@ -301,11 +301,14 @@ function TimelineClipNavigatorView({
                         aria-setsize={total}
                         className={item.key === active?.key ? 'rounded bg-lit/15 px-2 py-1' : 'px-2 py-1'}
                     >
-                        {item.clip.name} · {item.track.name}
+                        {/* Selection lights the text; the active row is the tinted ground. */}
+                        <span className={selected.has(item.clip.id) ? 'font-medium text-lit' : undefined}>
+                            {item.clip.name} · {item.track.name}
+                        </span>
                     </div>
                 ))}
             </div>
-            <p role="status" aria-live="polite" aria-atomic="true" className="mt-2 text-foreground/70">
+            <p role="status" aria-live="polite" aria-atomic="true" className="mt-2 text-text-secondary">
                 {status}
             </p>
         </div>

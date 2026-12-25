@@ -9,6 +9,7 @@ import {
     useId,
 } from 'react';
 
+import { useThemeRevision } from '#/components/useThemeRevision';
 import { useStore } from '#/infra/store/useStore';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { formatMusicalPosition, getBarNumberAtBeat, getLastBarNumberBeforeBeat } from '#/modules/Transport/useCases';
@@ -17,6 +18,8 @@ import {
     TIMELINE_MINIMAP_DEFAULT_HEIGHT,
 } from '#/utils/TimelineMinimap/timelineMinimapHeight';
 import { resolveToken } from '#/utils/UI/resolveToken';
+import { liftSignalColor } from '#/utils/UI/signalInk';
+import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { SECTION_COLORS } from '../../models/ColorPalette';
 import { type ArrangementSection } from '../../models/Marker';
@@ -31,6 +34,8 @@ import { getTimelineVisibleBeats, getTimelineVisibleSpanPx } from './timelineVis
 
 const MIN_PROJECT_BEATS = 64;
 const VIEWPORT_MIN_WIDTH = 6;
+/** Clips are quiet on the minimap, so the view frame and section names read over them. */
+const MINIMAP_CLIP_ALPHA = 0.55;
 
 type TimelineMinimapProps = {
     height?: number;
@@ -79,6 +84,26 @@ function getMinimapTotalBeats(tracks: TrackStoreState['tracks'], sections: Arran
     return Math.max(MIN_PROJECT_BEATS, maxEndBeat * 1.1);
 }
 
+/** Lifts each distinct colour once, however many clips carry it. */
+function createSignalColorLifter(): (color: string) => string {
+    const lifted = new Map<string, string>();
+    return (color) => {
+        const known = lifted.get(color);
+        if (known !== undefined) {
+            return known;
+        }
+        const next = liftSignalColor(color);
+        lifted.set(color, next);
+        return next;
+    };
+}
+
+type SignalColorCache = {
+    tracks: TrackStoreState['tracks'];
+    sections: ArrangementSection[];
+    lift: (color: string) => string;
+};
+
 const EMPTY_METER_MAP = { changes: [] };
 
 const defaultTrackState: TrackStoreState = { tracks: [], selectedTrackId: null };
@@ -99,8 +124,10 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
     // Holds the teardown for the in-flight drag's global listeners so an unmount
     // mid-drag can detach them; null when no drag is active.
     const dragCleanupRef = useRef<(() => void) | null>(null);
+    /** Lifted colours survive scroll redraws and are dropped when the tracks or sections change. */
+    const signalColorsRef = useRef<SignalColorCache | null>(null);
     const [canvasMetrics, setCanvasMetrics] = useState<CanvasMetrics>({ width: 0, dpr: 1 });
-    const [themeRevision, setThemeRevision] = useState(0);
+    const themeRevision = useThemeRevision();
 
     const trackState = useStore(trackStore, defaultTrackState);
     const markerState = useStore(markerStore, defaultMarkerStoreState);
@@ -134,28 +161,6 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         .join(' ');
 
     useLayoutEffect(() => {
-        if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') {
-            return undefined;
-        }
-
-        const root = document.documentElement;
-        let subscribed = true;
-        const observer = new MutationObserver(() => {
-            queueMicrotask(() => {
-                if (subscribed) {
-                    setThemeRevision((revision) => revision + 1);
-                }
-            });
-        });
-        observer.observe(root, { attributes: true, attributeFilter: ['class', 'style'] });
-
-        return () => {
-            subscribed = false;
-            observer.disconnect();
-        };
-    }, []);
-
-    useLayoutEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas) {
             return;
@@ -182,23 +187,27 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             return;
         }
 
+        let signalColors = signalColorsRef.current;
+        if (!signalColors || signalColors.tracks !== tracks || signalColors.sections !== sections) {
+            signalColors = { tracks, sections, lift: createSignalColorLifter() };
+            signalColorsRef.current = signalColors;
+        }
+
         const trackCount = tracks.length;
 
         const totalBeats = getMinimapTotalBeats(tracks, sections);
         const beatsToPixels = canvasWidth / totalBeats;
-        const sectionLabelHeight = sections.length > 0 && activeHeight >= 22 ? 11 : 0;
+        // Two pixels more than the 11px names, so accents on capitals are not cut.
+        const sectionLabelHeight = sections.length > 0 && activeHeight >= 22 ? 13 : 0;
         const contentTop = 1 + sectionLabelHeight;
         const drawableHeight = Math.max(1, activeHeight - contentTop - 1);
         const laneStep = trackCount > 0 ? drawableHeight / trackCount : drawableHeight;
 
-        // Dark background with subtle gradient
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, activeHeight);
-        bgGrad.addColorStop(0, 'rgba(255, 255, 255, 0.035)');
-        bgGrad.addColorStop(1, 'rgba(0, 0, 0, 0.02)');
-        ctx.fillStyle = bgGrad;
+        ctx.fillStyle = resolveToken('--color-bg-well', UNSTYLED_TOKEN_COLOR);
         ctx.fillRect(0, 0, canvasWidth, activeHeight);
 
         if (trackCount > 0) {
+            ctx.globalAlpha = MINIMAP_CLIP_ALPHA;
             for (let index = 0; index < tracks.length; index++) {
                 const track = tracks[index]!;
                 const y = contentTop + index * laneStep;
@@ -208,10 +217,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
                 for (const clip of track.clips) {
                     const x = clip.startBeat * beatsToPixels;
                     const w = Math.max(1, (clip.endBeat - clip.startBeat) * beatsToPixels);
-                    const color = clip.color || track.color || 'oklch(0.40 0.08 250)';
+                    ctx.fillStyle = signalColors.lift(clip.color || track.color || 'oklch(0.40 0.08 250)');
 
-                    ctx.fillStyle = color;
-                    ctx.globalAlpha = 0.8;
                     if (w > 3 && clipHeight > 2) {
                         ctx.beginPath();
                         ctx.roundRect(x, y, w, clipHeight, 1);
@@ -225,8 +232,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         }
 
         const orderedSections = getOrderedSections(sections);
-        const sectionLabelColor = resolveToken('--color-text-primary', '#eaeaea');
-        ctx.font = '9px sans-serif';
+        const sectionLabelColor = resolveToken('--color-text-primary', UNSTYLED_TOKEN_COLOR);
+        ctx.font = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
         ctx.textBaseline = 'middle';
         let previousLabelRight = -Infinity;
         for (const [index, section] of orderedSections.entries()) {
@@ -234,8 +241,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             const endX = section.endBeat * beatsToPixels;
             const color = section.color || SECTION_COLORS[index % SECTION_COLORS.length]!;
 
-            ctx.strokeStyle = color;
-            ctx.globalAlpha = 0.45;
+            ctx.strokeStyle = signalColors.lift(color);
+            ctx.globalAlpha = 0.6;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(startX + 0.5, 0.5);
@@ -243,6 +250,7 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             ctx.moveTo(endX - 0.5, 0.5);
             ctx.lineTo(endX - 0.5, activeHeight - 0.5);
             ctx.stroke();
+            ctx.globalAlpha = 1;
 
             if (sectionLabelHeight === 0) {
                 continue;
@@ -254,8 +262,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
                 continue;
             }
             ctx.fillStyle = sectionLabelColor;
-            ctx.globalAlpha = 0.9;
-            ctx.fillText(section.name, labelX, sectionLabelHeight / 2);
+            // Rounded down the band, where the tallest accent clears the canvas top.
+            ctx.fillText(section.name, labelX, Math.ceil(sectionLabelHeight / 2));
             previousLabelRight = labelRight;
         }
         ctx.globalAlpha = 1;
@@ -267,27 +275,19 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         const boundedViewportStart = Math.max(0, Math.min(canvasWidth, viewportStartPx));
         const boundedViewportWidth = Math.max(0, Math.min(viewportWidthPx, canvasWidth - boundedViewportStart));
 
-        // Viewport indicator with gradient fill
-        const vpGrad = ctx.createLinearGradient(0, 0, 0, activeHeight);
-        vpGrad.addColorStop(0, 'rgba(255, 255, 255, 0.10)');
-        vpGrad.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
-        ctx.fillStyle = vpGrad;
+        // The visible range: a barely-there wash inside a fine neutral edge.
+        const frameColor = resolveToken('--color-text-tertiary', UNSTYLED_TOKEN_COLOR);
+        ctx.fillStyle = frameColor;
+        ctx.globalAlpha = 0.04;
         ctx.fillRect(boundedViewportStart, 0, boundedViewportWidth, activeHeight);
 
-        // Viewport border — brighter top edge for dimensionality
         if (boundedViewportWidth > 1) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+            ctx.strokeStyle = frameColor;
             ctx.lineWidth = 1;
+            ctx.globalAlpha = 0.5;
             ctx.strokeRect(boundedViewportStart + 0.5, 0.5, boundedViewportWidth - 1, activeHeight - 1);
-
-            // Brighter top edge on viewport
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(boundedViewportStart + 0.5, 0.5);
-            ctx.lineTo(boundedViewportStart + boundedViewportWidth - 0.5, 0.5);
-            ctx.stroke();
         }
+        ctx.globalAlpha = 1;
     }, [tracks, sections, pixelsPerBeat, scrollX, timelineViewportWidth, canvasMetrics, activeHeight, themeRevision]);
 
     useLayoutEffect(() => {

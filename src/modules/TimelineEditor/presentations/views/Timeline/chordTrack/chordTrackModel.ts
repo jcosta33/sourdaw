@@ -42,7 +42,6 @@ export const CHORD_TRACK_LANE_HEIGHT = CHORD_TRACK_HEADER_HEIGHT + CHORD_TRACK_B
 // Deliberate 1px visibility floor at extreme zoom-out (112-bar song zoom is ~7.9px/bar).
 export const CHORD_BLOCK_MIN_RENDER_WIDTH = 1;
 export const CHORD_BLOCK_DIVIDER_MIN_WIDTH = 3;
-export const CHORD_BLOCK_COMPACT_WIDTH_THRESHOLD = 28;
 export const CHORD_BLOCK_LABEL_MIN_WIDTH = 18;
 
 /**

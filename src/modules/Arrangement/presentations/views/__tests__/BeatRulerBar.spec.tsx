@@ -1,12 +1,24 @@
-import { render, fireEvent, act } from '@testing-library/react';
+import { render, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { playheadPositionRef } from '#/modules/Transport/stores';
 import { disableLooping, seekPlayhead, setLoopRegion } from '#/modules/Transport/useCases';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { BeatRulerBar } from '../BeatRulerBar';
+
+const RULER_TOKENS = [
+    '--color-bg-well',
+    '--color-timeline-grid-bar',
+    '--color-timeline-grid-beat',
+    '--color-text-secondary',
+    '--color-text-tertiary',
+    '--color-lit',
+    '--color-border-soft',
+];
 
 // Controllable store snapshots so individual tests can seed transport/view state.
 const snapshots = vi.hoisted(() => ({
@@ -242,5 +254,181 @@ describe('BeatRulerBar', () => {
 
         unmount();
         expect(animationScheduler.unregister).toHaveBeenCalled();
+    });
+
+    /** Paints a 200px ruler with known well and lit colours and returns what was filled. */
+    function paintRuler(): { rectangle: number[]; style: unknown }[] {
+        const root = document.documentElement;
+        for (const token of RULER_TOKENS) {
+            root.style.setProperty(token, '#000001');
+        }
+        root.style.setProperty('--color-bg-well', '#010203');
+        root.style.setProperty('--color-lit', '#abcdef');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        const fills: { rectangle: number[]; style: unknown }[] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+            fills.push({ rectangle, style: context.fillStyle });
+        });
+        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+        try {
+            render(<BeatRulerBar />);
+            return fills;
+        } finally {
+            fillSpy.mockRestore();
+            widthSpy.mockRestore();
+            for (const token of RULER_TOKENS) {
+                root.style.removeProperty(token);
+            }
+            resetResolvedTokenCache();
+        }
+    }
+
+    const litRectangles = (fills: { rectangle: number[]; style: unknown }[]): string[] => [
+        ...new Set(fills.filter(({ style }) => style === '#abcdef').map(({ rectangle }) => rectangle.join(','))),
+    ];
+
+    it('paints a flat well ground', () => {
+        const gradientSpy = vi.spyOn(document.createElement('canvas').getContext('2d')!, 'createLinearGradient');
+
+        const fills = paintRuler();
+
+        expect(fills).toContainEqual({ rectangle: [0, 0, 200, 18], style: '#010203' });
+        expect(gradientSpy).not.toHaveBeenCalled();
+        gradientSpy.mockRestore();
+    });
+
+    it('marks both ends of a loop in view with short marks and no full-height edge', () => {
+        playheadPositionRef.current = 0;
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+
+        expect(litRectangles(paintRuler())).toEqual(['48,0,48,2', '48,0,2,6', '94,0,2,6', '0,0,1,18']);
+    });
+
+    it('gives a loop end past the right of the view no mark', () => {
+        playheadPositionRef.current = 0;
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 40 };
+
+        expect(litRectangles(paintRuler())).toEqual(['48,0,432,2', '48,0,2,6', '0,0,1,18']);
+    });
+
+    it('gives a loop start scrolled out on the left no mark', () => {
+        playheadPositionRef.current = 8;
+        snapshots.view = { ...snapshots.view, scrollX: 72 };
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+
+        expect(litRectangles(paintRuler())).toEqual(['-24,0,48,2', '22,0,2,6', '24,0,1,18']);
+    });
+
+    it('draws nothing lit but the playhead with the loop off', () => {
+        // 10.1 beats at 12px is 121.2px, which snaps to the device pixel at 121.
+        playheadPositionRef.current = 10.1;
+        snapshots.transport = { ...snapshots.transport, isLooping: false, loopStart: 4, loopEnd: 8 };
+
+        expect(litRectangles(paintRuler())).toEqual(['121,0,1,18']);
+    });
+
+    it('repaints the loop line when the theme changes', async () => {
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+        const root = document.documentElement;
+        // Every ruler token is set, so the ruler keeps its colours and the change has to drop them.
+        for (const token of RULER_TOKENS) {
+            root.style.setProperty(token, '#000001');
+        }
+        root.style.setProperty('--color-lit', '#abcdef');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        const fills: { rectangle: number[]; style: unknown }[] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+            fills.push({ rectangle, style: context.fillStyle });
+        });
+
+        try {
+            render(<BeatRulerBar />);
+            expect(fills).toContainEqual({ rectangle: [48, 0, 48, 2], style: '#abcdef' });
+
+            fills.length = 0;
+            act(() => {
+                root.style.setProperty('--color-lit', '#123456');
+            });
+            await waitFor(() => expect(fills).toContainEqual({ rectangle: [48, 0, 48, 2], style: '#123456' }));
+        } finally {
+            fillSpy.mockRestore();
+            for (const token of RULER_TOKENS) {
+                root.style.removeProperty(token);
+            }
+            resetResolvedTokenCache();
+        }
+    });
+
+    it('gives only the bar lines on the shared bar step the bar ink', () => {
+        // 8px a beat makes a 4/4 bar 32px wide.
+        snapshots.view = { ...snapshots.view, pixelsPerBeat: 8 };
+        const root = document.documentElement;
+        for (const token of RULER_TOKENS) {
+            root.style.setProperty(token, '#000001');
+        }
+        root.style.setProperty('--color-timeline-grid-bar', '#bbbbbb');
+        root.style.setProperty('--color-timeline-grid-beat', '#444444');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        let lineStart = 0;
+        const inkByX = new Map<number, unknown>();
+        const moveSpy = vi.spyOn(context, 'moveTo').mockImplementation((x) => {
+            lineStart = x;
+        });
+        const strokeSpy = vi.spyOn(context, 'stroke').mockImplementation(() => {
+            inkByX.set(lineStart, context.strokeStyle);
+        });
+        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+
+        try {
+            render(<BeatRulerBar />);
+
+            expect([32, 64, 96, 128].map((x) => inkByX.get(x))).toEqual(['#444444', '#bbbbbb', '#444444', '#bbbbbb']);
+        } finally {
+            moveSpy.mockRestore();
+            strokeSpy.mockRestore();
+            widthSpy.mockRestore();
+            for (const token of RULER_TOKENS) {
+                root.style.removeProperty(token);
+            }
+            resetResolvedTokenCache();
+        }
+    });
+
+    it('takes up the token colours when the stylesheet arrives after the first paint', async () => {
+        snapshots.transport = { ...snapshots.transport, isPlaying: true, isLooping: true, loopStart: 4, loopEnd: 8 };
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        const loopFills: unknown[] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((_x, _y, _width, height) => {
+            if (height === 2) {
+                loopFills.push(context.fillStyle);
+            }
+        });
+        const stylesheet = document.createElement('style');
+        stylesheet.textContent = `:root { ${RULER_TOKENS.map((token) => `${token}: #123456;`).join(' ')} }`;
+
+        try {
+            const { unmount } = render(<BeatRulerBar />);
+            expect(loopFills.at(-1)).toBe(UNSTYLED_TOKEN_COLOR);
+
+            // A new stylesheet moves no theme revision, so only the next frame can pick it up.
+            await act(async () => {
+                document.head.append(stylesheet);
+                await Promise.resolve();
+            });
+            for (const loop of loopCallbacks.values()) {
+                loop();
+            }
+
+            expect(loopFills.at(-1)).toBe('#123456');
+            unmount();
+        } finally {
+            fillSpy.mockRestore();
+            stylesheet.remove();
+            resetResolvedTokenCache();
+        }
     });
 });

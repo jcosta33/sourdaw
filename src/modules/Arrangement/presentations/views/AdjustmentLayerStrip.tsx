@@ -8,11 +8,12 @@ import {
     useState,
 } from 'react';
 
-import { Layers, Power, Settings2, Trash2, X } from 'lucide-react';
+import { Layers, Power, PowerOff, Settings2, Trash2, X } from 'lucide-react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
@@ -88,7 +89,10 @@ type DragState =
     | null;
 
 const ROW_HEIGHT = 20;
+/** The row controls end here and the region bands are clamped to start here. */
+const LAYER_CONTROLS_WIDTH = 110;
 const MIN_DRAG_PX = 3;
+const DISABLED_BAND_OPACITY = 0.4;
 
 export const getAdjustmentLayerStripHeight = (layerCount: number): number =>
     Math.max(ROW_HEIGHT, layerCount * ROW_HEIGHT) + ROW_HEIGHT;
@@ -431,8 +435,8 @@ export const AdjustmentLayerStrip = ({ pixelsPerBeat, scrollX }: AdjustmentLayer
             aria-label="Adjustment layers"
             data-onboarding="adjustment-layer-strip"
         >
-            <Row justify="between" className="border-b border-border/30 px-2" style={{ height: ROW_HEIGHT }}>
-                <Row gap={1.5} className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <Row justify="between" className="border-b border-border-soft px-2" style={{ height: ROW_HEIGHT }}>
+                <Row gap={1.5} className="text-[11px] font-medium uppercase tracking-wider text-text-tertiary">
                     <Layers className="size-2.5" />
                     Adjustment Layers
                 </Row>
@@ -659,10 +663,8 @@ const AdjustmentLayerRow = ({
             tabIndex={isTabStop ? 0 : -1}
             aria-label={`${layer.name} adjustment layer`}
             aria-keyshortcuts="Enter ContextMenu Shift+F10"
-            className={cn(
-                'absolute left-0 right-0 border-b border-border/20 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-border-focus/70',
-                layer.enabled ? '' : 'opacity-40'
-            )}
+            // The focus ring is its own layer, above the opaque region bands.
+            className="absolute left-0 right-0 border-b border-border-soft outline-none after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focus focus-visible:after:ring-1"
             style={{ top: yOffset, height: ROW_HEIGHT }}
             onClick={(e) => onLaneClick(e, layer)}
             onContextMenu={(e) => onLayerContextMenu(e, layer)}
@@ -675,9 +677,9 @@ const AdjustmentLayerRow = ({
         >
             <Row
                 role="gridcell"
-                gap={1}
-                className="absolute left-0 top-0 z-10 border-r border-border/40 px-1 py-0.5"
-                style={{ height: ROW_HEIGHT, backgroundColor: 'var(--color-surface-base)' }}
+                gap={0.5}
+                className="absolute left-0 top-0 z-10 border-r border-border-soft bg-surface-base px-0.5 py-0.5"
+                style={{ height: ROW_HEIGHT, width: LAYER_CONTROLS_WIDTH }}
             >
                 <Tooltip>
                     <TooltipTrigger asChild>
@@ -685,21 +687,24 @@ const AdjustmentLayerRow = ({
                             variant="bare"
                             size="bare"
                             type="button"
-                            className="flex size-3 items-center justify-center rounded-sm hover:bg-white/10"
+                            className={cn(
+                                'flex size-3 items-center justify-center rounded-sm hover:bg-surface-raised',
+                                layer.enabled ? 'text-lit' : 'text-text-tertiary'
+                            )}
                             aria-label={layer.enabled ? 'Disable layer' : 'Enable layer'}
                             onClick={(e) => {
                                 e.stopPropagation();
                                 onToggleEnabled();
                             }}
                         >
-                            <Power className="size-2.5" style={{ color: layer.color }} />
+                            {layer.enabled ? <Power className="size-2.5" /> : <PowerOff className="size-2.5" />}
                         </Button>
                     </TooltipTrigger>
                     <TooltipContent side="top">{layer.enabled ? 'Disable layer' : 'Enable layer'}</TooltipContent>
                 </Tooltip>
                 <span
-                    className="max-w-[80px] truncate text-[9px] font-medium"
-                    style={{ color: layer.color }}
+                    className={cn('min-w-0 flex-1 truncate text-[11px] font-medium', SIGNAL_TEXT_CLASS)}
+                    style={signalColorStyle(layer.color)}
                     title={layer.name}
                 >
                     {layer.name}
@@ -710,7 +715,7 @@ const AdjustmentLayerRow = ({
                             variant="bare"
                             size="bare"
                             type="button"
-                            className="flex size-3 items-center justify-center rounded-sm hover:bg-white/10"
+                            className="flex size-3 items-center justify-center rounded-sm text-text-secondary hover:bg-surface-raised"
                             aria-label="Affected tracks"
                             onClick={(e) => {
                                 e.stopPropagation();
@@ -728,7 +733,7 @@ const AdjustmentLayerRow = ({
                             variant="bare"
                             size="bare"
                             type="button"
-                            className="flex size-3 items-center justify-center rounded-sm hover:bg-white/10"
+                            className="flex size-3 items-center justify-center rounded-sm text-text-secondary hover:bg-surface-raised"
                             aria-label="Remove layer"
                             onClick={(e) => {
                                 e.stopPropagation();
@@ -756,18 +761,23 @@ const AdjustmentLayerRow = ({
                     return null;
                 }
                 const isSentinel = region === EMPTY_RANGE_SENTINEL;
+                // A disabled layer dims its bands; its name and controls stay readable.
                 const bandStyle = {
-                    left: Math.max(110, left),
+                    ...signalColorStyle(layer.color),
+                    left: Math.max(LAYER_CONTROLS_WIDTH, left),
                     width: Math.max(4, width),
-                    backgroundColor: `${layer.color}66`,
-                    borderColor: layer.color,
+                    borderColor: 'var(--signal)',
+                    opacity: layer.enabled ? undefined : DISABLED_BAND_OPACITY,
                 };
                 if (isSentinel) {
                     return (
                         <div
                             key={`${layer.id}-full`}
-                            className="pointer-events-none absolute top-0 bottom-0 rounded-sm border opacity-50"
-                            style={bandStyle}
+                            className={cn(
+                                'pointer-events-none absolute top-0 bottom-0 rounded-sm border',
+                                SIGNAL_TINT_CLASS
+                            )}
+                            style={{ ...bandStyle, opacity: layer.enabled ? 0.5 : DISABLED_BAND_OPACITY / 2 }}
                         />
                     );
                 }
@@ -836,31 +846,27 @@ const AdjustmentLayerParamEditor = ({
                 showCloseButton={false}
                 aria-modal="true"
                 aria-label={`Adjustment Layer: ${layer.name}`}
-                className="gap-0 w-[380px] sm:max-w-[380px] p-4 rounded-md daw-floating-surface border border-border"
+                className="w-[380px] sm:max-w-[380px]"
             >
-                <Row justify="between" className="mb-3">
+                <Row justify="between">
                     <div>
-                        <div className="text-xs font-semibold" style={{ color: layer.color }}>
+                        <div
+                            className={cn('text-xs font-medium', SIGNAL_TEXT_CLASS)}
+                            style={signalColorStyle(layer.color)}
+                        >
                             {layer.name}
                         </div>
-                        <div className="text-[9px] uppercase tracking-wider text-muted-foreground">
+                        <div className="text-[11px] uppercase tracking-wider text-text-tertiary">
                             {layer.effectType}
                         </div>
                     </div>
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="flex size-5 items-center justify-center rounded-sm hover:bg-white/10"
-                        onClick={onClose}
-                        aria-label="Close inspector"
-                    >
-                        <X className="size-3" />
+                    <Button variant="ghost" size="icon-xs" type="button" onClick={onClose} aria-label="Close inspector">
+                        <X />
                     </Button>
                 </Row>
 
-                <div className="mb-3">
-                    <div className="mb-1 text-[10px] font-medium text-muted-foreground">Mix</div>
+                <div>
+                    <div className="mb-1 text-[11px] font-medium text-text-tertiary">Mix</div>
                     <Slider
                         aria-label="Mix"
                         min={0}
@@ -881,9 +887,9 @@ const AdjustmentLayerParamEditor = ({
                         const current = paramByName.get(preset.name) ?? preset;
                         return (
                             <div key={preset.name}>
-                                <Row justify="between" className="mb-1 text-[10px]">
+                                <Row justify="between" className="mb-1 text-[11px]">
                                     <span className="font-medium">{preset.name}</span>
-                                    <span className="text-muted-foreground">
+                                    <span className="text-text-tertiary">
                                         {current.value.toFixed(2)}
                                         {preset.unit}
                                     </span>
@@ -948,36 +954,38 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                 showCloseButton={false}
                 aria-modal="true"
                 aria-label={`Affected tracks for ${layer.name}`}
-                className="gap-0 w-[320px] sm:max-w-[320px] p-4 rounded-md daw-floating-surface border border-border"
+                className="w-[320px] sm:max-w-[320px]"
             >
-                <Row justify="between" className="mb-3">
+                <Row justify="between">
                     <div>
-                        <div className="text-xs font-semibold" style={{ color: layer.color }}>
+                        <div
+                            className={cn('text-xs font-medium', SIGNAL_TEXT_CLASS)}
+                            style={signalColorStyle(layer.color)}
+                        >
                             {layer.name}
                         </div>
-                        <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Affected Tracks</div>
+                        <div className="text-[11px] uppercase tracking-wider text-text-tertiary">Affected Tracks</div>
                     </div>
                     <Button
-                        variant="bare"
-                        size="bare"
+                        variant="ghost"
+                        size="icon-xs"
                         type="button"
-                        className="flex size-5 items-center justify-center rounded-sm hover:bg-white/10"
                         onClick={onClose}
                         aria-label="Close tracks picker"
                     >
-                        <X className="size-3" />
+                        <X />
                     </Button>
                 </Row>
 
-                <p className="mb-2 text-[10px] text-muted-foreground">
+                <p className="text-[11px] text-text-tertiary">
                     {selected.size === 0
                         ? 'No selection — all tracks at or below the insertion index receive this layer.'
                         : `${String(selected.size)} track${selected.size === 1 ? '' : 's'} selected.`}
                 </p>
 
-                <Stack gap={1} className="mb-3 max-h-[260px] overflow-y-auto pr-1">
+                <Stack gap={1} className="max-h-[260px] overflow-y-auto pr-1">
                     {tracks.length === 0 ? (
-                        <p className="text-[10px] text-muted-foreground">No tracks available.</p>
+                        <p className="text-[11px] text-text-tertiary">No tracks available.</p>
                     ) : (
                         tracks.map((track) => {
                             const active = selected.has(track.id);
@@ -985,14 +993,14 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                                 <Row
                                     as="label"
                                     gap={2}
-                                    className="cursor-pointer rounded-sm px-2 py-1 text-[11px] hover:bg-white/5"
+                                    className="cursor-pointer rounded-sm px-2 py-1 text-[11px] hover:bg-surface-raised"
                                     key={track.id}
                                 >
                                     <DawCompactCheckbox
                                         type="checkbox"
                                         checked={active}
                                         onChange={() => toggle(track.id)}
-                                        className="accent-[var(--color-accent-orange)]"
+                                        className="accent-lit"
                                     />
                                     <span className="truncate">{track.name || track.id}</span>
                                 </Row>
@@ -1002,22 +1010,10 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                 </Stack>
 
                 <Row justify="between">
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        onClick={clearAll}
-                        className="text-[10px] text-muted-foreground hover:text-white/80"
-                    >
+                    <Button variant="ghost" size="sm" type="button" onClick={clearAll}>
                         Clear (= all below)
                     </Button>
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        onClick={onClose}
-                        className="rounded-md bg-white/10 px-2.5 py-1 text-[10px] text-white/80 hover:bg-white/15"
-                    >
+                    <Button variant="secondary" size="sm" type="button" onClick={onClose}>
                         Done
                     </Button>
                 </Row>

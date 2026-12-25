@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyDocumentTheme } from '#/utils/UI/applyDocumentTheme';
 import { resetResolvedTokenCache, resolveToken } from '#/utils/UI/resolveToken';
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { type ArrangementSection } from '../../../models/Marker';
 import { TimelineMinimap } from '../TimelineMinimap';
@@ -39,6 +40,12 @@ vi.mock('#/infra/store/useStore', () => ({
         return fallback;
     }),
 }));
+
+// The real colour law, wrapped so a case can count how often a colour is parsed.
+vi.mock('#/utils/UI/signalInk', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/utils/UI/signalInk')>();
+    return { ...original, liftSignalColor: vi.fn(original.liftSignalColor) };
+});
 
 vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
@@ -253,11 +260,35 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         if (!clip) {
             throw new Error('Expected the clip to be drawn');
         }
-        expect(Number(clip[1])).toBeGreaterThanOrEqual(11);
+        expect(Number(clip[1])).toBeGreaterThanOrEqual(13);
         expect(context.strokeRect).toHaveBeenCalledTimes(1);
         expect(context.strokeRect.mock.invocationCallOrder[0]).toBeGreaterThan(
             context.fillText.mock.invocationCallOrder.at(-1)!
         );
+    });
+
+    it('marks the visible range with a half-strength neutral edge and a faint wash', () => {
+        document.documentElement.style.setProperty('--color-text-tertiary', '#123456');
+        const paints: { style: string; alpha: number }[] = [];
+        context.fillRect.mockImplementation(() => {
+            paints.push({ style: context.fillStyle, alpha: context.globalAlpha });
+        });
+        context.strokeRect.mockImplementation(() => {
+            paints.push({ style: context.strokeStyle, alpha: context.globalAlpha });
+        });
+
+        try {
+            render(<TimelineMinimap height={28} />);
+
+            expect(paints.slice(-2)).toEqual([
+                { style: '#123456', alpha: 0.04 },
+                { style: '#123456', alpha: 0.5 },
+            ]);
+        } finally {
+            context.fillRect.mockReset();
+            context.strokeRect.mockReset();
+            document.documentElement.style.removeProperty('--color-text-tertiary');
+        }
     });
 
     it('draws the viewport highlight over the timeline span, not the minimap width', () => {
@@ -285,7 +316,8 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         render(<TimelineMinimap height={28} />);
 
         expect(labelFillStyles).toEqual(['#123456', '#123456']);
-        expect(measuredLabelFonts).toEqual(['9px sans-serif', '9px sans-serif']);
+        const labelFont = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+        expect(measuredLabelFonts).toEqual([labelFont, labelFont]);
     });
 
     it('repaints section labels on a document theme change without resizing', async () => {
@@ -358,7 +390,8 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         render(<TimelineMinimap height={28} />);
 
         expect(context.fillText).not.toHaveBeenCalled();
-        expect(context.moveTo).toHaveBeenCalledTimes(49);
+        // Two boundaries per section; the view frame is the one strokeRect below.
+        expect(context.moveTo).toHaveBeenCalledTimes(48);
         expect(context.strokeRect).toHaveBeenCalledTimes(1);
     });
 
@@ -371,6 +404,32 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         rerender(<TimelineMinimap height={28} />);
 
         expect(context.fillText).toHaveBeenCalledWith('Opening', expect.any(Number), expect.any(Number));
+    });
+
+    it('lifts each distinct colour once across scroll redraws, and again after the tracks change', () => {
+        const original = stores.tracks;
+        const clips = [
+            { id: 'clip-1', startBeat: 0, endBeat: 8, color: '#445566' },
+            { id: 'clip-2', startBeat: 8, endBeat: 16, color: '#445566' },
+        ];
+        stores.tracks = { tracks: [{ id: 'track-1', color: '#112233', clips }], selectedTrackId: null };
+
+        try {
+            const { rerender } = render(<TimelineMinimap height={28} />);
+            const drawnBefore = context.roundRect.mock.calls.length;
+            stores.view = { ...stores.view, scrollX: 96 };
+            rerender(<TimelineMinimap height={28} />);
+
+            expect(context.roundRect.mock.calls.length).toBeGreaterThan(drawnBefore);
+            expect(vi.mocked(liftSignalColor).mock.calls).toEqual([['#445566']]);
+
+            stores.tracks = { ...stores.tracks, tracks: [...stores.tracks.tracks] };
+            rerender(<TimelineMinimap height={28} />);
+
+            expect(vi.mocked(liftSignalColor).mock.calls).toEqual([['#445566'], ['#445566']]);
+        } finally {
+            stores.tracks = original;
+        }
     });
 
     it('survives a zero-to-positive width transition with finite geometry', () => {

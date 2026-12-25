@@ -187,7 +187,7 @@ export const TimelineMinimapResizeHandle = ({
             onLostPointerCapture={handleLostPointerCapture}
             onKeyDown={handleKeyDown}
         >
-            <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border/40 transition-colors group-hover:bg-ring/60 group-focus-visible:bg-ring" />
+            <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border/40 transition-colors group-hover:bg-ring/60 group-focus-visible:bg-ring group-active:bg-lit" />
         </Divider>
     );
 };

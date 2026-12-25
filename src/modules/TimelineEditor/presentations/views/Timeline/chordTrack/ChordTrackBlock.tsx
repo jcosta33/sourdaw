@@ -1,15 +1,17 @@
 import { type ComponentPropsWithoutRef, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
+import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
+import { fitChordLabel, measureChordLabel } from './chordLabel';
 import {
     type ChordTrackEvent,
     type DragState,
-    CHORD_BLOCK_COMPACT_WIDTH_THRESHOLD,
     CHORD_BLOCK_DIVIDER_MIN_WIDTH,
     CHORD_BLOCK_LABEL_MIN_WIDTH,
     CHORD_TRACK_BLOCKS_HEIGHT,
@@ -59,21 +61,28 @@ const ChordTrackBlock = ({
     onPointerDown,
 }: ChordTrackBlockProps): ReactElement => {
     const showLabel = width >= CHORD_BLOCK_LABEL_MIN_WIDTH;
-    const isCompact = width < CHORD_BLOCK_COMPACT_WIDTH_THRESHOLD;
-    let surfaceClass = 'rounded-[3px] border border-white/10 hover:border-white/20';
-    let labelClass =
-        'text-[9px] font-bold text-white/90 tracking-tight whitespace-nowrap overflow-hidden text-ellipsis px-1.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.5)]';
+    let surfaceClass = 'rounded-micro';
+    let labelClass = 'text-[11px] leading-[17px] font-medium whitespace-nowrap overflow-hidden text-clip px-0.5';
+    // A shown label is chosen to fit; the clip only guards a font that measures differently.
+    let label = formatChordName(event);
 
-    if (!showLabel) {
-        surfaceClass =
-            width < CHORD_BLOCK_DIVIDER_MIN_WIDTH
-                ? 'rounded-[1px] hover:brightness-125'
-                : 'rounded-[1px] border-y border-r border-black/30 hover:border-white/40';
+    if (showLabel) {
+        label = fitChordLabel(
+            {
+                fullName: formatChordName(event),
+                rootName: formatChordName({ ...event, quality: 'major' }),
+                quality: event.quality,
+            },
+            // The block's width less the label's 2px of padding on each side.
+            width - 4,
+            measureChordLabel
+        );
+    } else {
+        // Too narrow for text: the name stays for assistive technology, and a divider parts the neighbours.
         labelClass = 'sr-only';
-    } else if (isCompact) {
-        surfaceClass = 'rounded-[2px] border border-white/15 hover:border-white/30';
-        labelClass =
-            'text-[9px] font-bold text-white/90 tracking-tight whitespace-nowrap overflow-hidden text-ellipsis px-0.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.5)]';
+        if (width >= CHORD_BLOCK_DIVIDER_MIN_WIDTH) {
+            surfaceClass = 'rounded-micro border-r border-bg-well';
+        }
     }
 
     return (
@@ -83,14 +92,16 @@ const ChordTrackBlock = ({
             type="button"
             className={cn(
                 'absolute top-1 bottom-1 flex items-center p-0 text-left cursor-grab active:cursor-grabbing',
-                'transition-colors focus-visible:ring-inset',
-                'shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
+                'hover:brightness-110 transition-all focus-visible:ring-inset',
+                SIGNAL_TINT_CLASS,
+                SIGNAL_TOP_LINE_CLASS,
+                FORCED_EDGE_CLASS_NAME,
                 surfaceClass
             )}
             style={{
+                ...signalColorStyle(color),
                 left: x,
                 width,
-                backgroundColor: color,
             }}
             aria-disabled={pending}
             aria-expanded={expanded}
@@ -101,7 +112,7 @@ const ChordTrackBlock = ({
             onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
             title={`${formatChordName(event)} — ${event.duration} beats`}
         >
-            <span className={labelClass}>{formatChordName(event)}</span>
+            <span className={labelClass}>{label}</span>
         </Button>
     );
 };
@@ -147,7 +158,9 @@ export const ChordTrackBlocks = ({
         })}
         {events.length === 0 ? (
             <Row justify="center" className="h-full">
-                <DawInlineHint>Right-click to add chords · Drag to reposition</DawInlineHint>
+                <DawInlineHint className="py-0 text-[11px] leading-4 text-text-tertiary">
+                    Right-click to add chords · Drag to reposition
+                </DawInlineHint>
             </Row>
         ) : null}
     </div>

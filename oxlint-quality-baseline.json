@@ -5457,11 +5457,8 @@
         }
     },
     "src/modules/Arrangement/models/InlineMidiGeometry.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
-            "count": 4
+            "count": 2
         }
     },
     "src/modules/Arrangement/models/MusicalRange.ts": {
@@ -5649,35 +5646,9 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/renderers/clipDrawing.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 9
-        },
-        "eslint/no-else-return": {
-            "count": 1
-        },
+    "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts": {
         "typescript/no-non-null-assertion": {
             "count": 3
-        }
-    },
-    "src/modules/Arrangement/presentations/renderers/createCanvasRenderer.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 5
         }
     },
     "src/modules/Arrangement/presentations/renderers/createClipLabelTextureCache.ts": {
@@ -5686,23 +5657,14 @@
         }
     },
     "src/modules/Arrangement/presentations/renderers/createWebGpuRenderer.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 7
-        },
         "eslint/max-lines-per-function": {
             "count": 2
         },
         "eslint/max-params": {
-            "count": 4
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
+            "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 13
+            "count": 6
         }
     },
     "src/modules/Arrangement/presentations/views/AdjustmentLayerStrip.tsx": {
@@ -5822,7 +5784,7 @@
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 5
+            "count": 4
         }
     },
     "src/modules/Arrangement/presentations/views/__tests__/BeatRulerBar.meterMap.integration.spec.tsx": {

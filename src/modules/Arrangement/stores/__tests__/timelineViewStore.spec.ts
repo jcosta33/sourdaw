@@ -186,7 +186,7 @@ describe('timelineViewStore view helpers', () => {
 // setScrollY derives the vertical scroll ceiling from the rows the timeline
 // lays out. The domain contract: the master track renders outside the
 // scrollable track list (it must never count toward the scrollable height),
-// collapsed-folder children are not laid out, folder rows are 26px, and the
+// collapsed-folder children are not laid out, folder rows are 27px, and the
 // ceiling is clamped so the last row can scroll fully into view but no further.
 describe('setScrollY track-height ceiling', () => {
     beforeEach(() => {
@@ -221,9 +221,9 @@ describe('setScrollY track-height ceiling', () => {
         expect(timelineViewStore.value?.scrollY).toBe(150);
     });
 
-    it('clamps to the rows the canvas lays out: collapsed-folder children are excluded and folders count 26px', () => {
+    it('clamps to the rows the canvas lays out: collapsed-folder children are excluded and folders count 27px', () => {
         // The canvas renderers skip children of a collapsed folder and draw the
-        // folder row at 26px. A ceiling summed over every non-master track
+        // folder row at 27px. A ceiling summed over every non-master track
         // (100 + 100 + 400 + 400 = 1000) would let the canvas scroll past its
         // last row while the header list stops earlier.
         trackStore.set({
@@ -236,10 +236,10 @@ describe('setScrollY track-height ceiling', () => {
             selectedTrackId: null,
         });
 
-        // visible rows: 100 + 26 = 126, viewport = 50 -> maxY 76.
+        // visible rows: 100 + 27 = 127, viewport = 50 -> maxY 77.
         setTimelineViewportHeight(50);
         setScrollY(500);
-        expect(timelineViewStore.value?.scrollY).toBe(76);
+        expect(timelineViewStore.value?.scrollY).toBe(77);
     });
 
     it('treats a null trackStore as an empty track list (ceiling 0)', () => {

@@ -49,7 +49,7 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
     return (
         <Stack
             shrink={false}
-            className="relative border-b border-border/40 bg-surface-base/60 select-none"
+            className="relative border-b border-border-soft bg-bg-well select-none"
             style={{ height: CHORD_TRACK_LANE_HEIGHT }}
             onContextMenu={(event) => {
                 if (event.target instanceof Node && headerRef.current?.contains(event.target)) {
@@ -65,7 +65,7 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
                 ref={headerRef}
                 shrink={false}
                 justify="between"
-                className="relative border-b border-border/30 bg-surface-base/90 px-2"
+                className="relative border-b border-border-soft bg-surface-base px-2"
                 style={{ height: CHORD_TRACK_HEADER_HEIGHT }}
             >
                 <ChordTrackControls {...buildChordTrackControlsProps(controller, handlers)} addRef={addRef} />

@@ -33,10 +33,10 @@ const ChordPowerToggle = ({ enabled, pending, onToggle }: ChordPowerToggleProps)
                 size="bare"
                 type="button"
                 className={cn(
-                    'size-4 rounded flex items-center justify-center transition-colors',
+                    'size-4 rounded-sm flex items-center justify-center transition-colors',
                     enabled
-                        ? 'bg-[var(--color-accent-peach)]/20 text-[var(--color-accent-peach)] hover:bg-[var(--color-accent-peach)]/30'
-                        : 'text-muted-foreground/40 hover:text-muted-foreground/60 hover:bg-white/5'
+                        ? 'daw-inset-surface text-lit hover:bg-surface-raised'
+                        : 'text-text-tertiary hover:text-text-primary hover:bg-surface-raised'
                 )}
                 aria-label="Harmonic following"
                 aria-pressed={enabled}
@@ -50,6 +50,9 @@ const ChordPowerToggle = ({ enabled, pending, onToggle }: ChordPowerToggleProps)
     </Tooltip>
 );
 
+/** Shared with the spacer that holds this button's place, so adding the first chord moves nothing. */
+const CLEAR_SLOT_CLASS = 'size-4 shrink-0';
+
 type ChordClearButtonProps = { pending: boolean; onClear: () => void };
 
 const ChordClearButton = ({ pending, onClear }: ChordClearButtonProps): ReactElement => (
@@ -59,7 +62,10 @@ const ChordClearButton = ({ pending, onClear }: ChordClearButtonProps): ReactEle
                 variant="bare"
                 size="bare"
                 type="button"
-                className="size-4 rounded flex items-center justify-center text-muted-foreground/30 hover:text-destructive/70 hover:bg-destructive/5 transition-colors"
+                className={cn(
+                    CLEAR_SLOT_CLASS,
+                    'rounded-sm flex items-center justify-center text-text-tertiary hover:text-destructive hover:bg-destructive/10 transition-colors'
+                )}
                 aria-label="Clear all chords"
                 disabled={pending}
                 onClick={onClear}
@@ -83,17 +89,15 @@ export const ChordTrackControls = ({
     onClear,
 }: ChordTrackControlsProps): ReactElement => (
     <Row gap={1.5} shrink={false}>
-        <Music2 className="size-3 text-[var(--color-accent-peach)]/80" aria-hidden="true" />
-        <span className="text-[9px] font-semibold text-muted-foreground/70 uppercase tracking-wider whitespace-nowrap">
-            Chords
-        </span>
+        <Music2 className="size-3 text-text-tertiary" aria-hidden="true" />
+        <span className="text-[11px] font-medium text-text-tertiary uppercase whitespace-nowrap">Chords</span>
         <ChordPowerToggle enabled={enabled} pending={pending} onToggle={onToggleEnabled} />
         <div className="relative" ref={addRef}>
             <Button
                 variant="bare"
                 size="bare"
                 type="button"
-                className="size-4 rounded flex items-center justify-center text-muted-foreground/40 hover:text-muted-foreground/60 hover:bg-white/5 transition-colors"
+                className="size-4 rounded-sm flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-surface-raised transition-colors"
                 aria-label="Add chord event"
                 disabled={pending}
                 onClick={onToggleAddMenu}
@@ -102,7 +106,11 @@ export const ChordTrackControls = ({
             </Button>
             {showAddMenu ? <ChordPickerPopover onPick={onQuickAdd} /> : null}
         </div>
-        {eventCount > 0 ? <ChordClearButton pending={pending} onClear={onClear} /> : null}
+        {eventCount > 0 ? (
+            <ChordClearButton pending={pending} onClear={onClear} />
+        ) : (
+            <span aria-hidden="true" className={CLEAR_SLOT_CLASS} />
+        )}
     </Row>
 );
 
@@ -122,7 +130,7 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
     return (
         <Row gap={2} className="min-w-0 justify-end">
             <span
-                className="whitespace-nowrap truncate text-[9px] text-muted-foreground"
+                className="whitespace-nowrap truncate text-[11px] text-text-secondary"
                 role="status"
                 aria-atomic="true"
                 aria-live="polite"
@@ -130,7 +138,7 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
                 {statusText ?? ''}
             </span>
             <span
-                className="whitespace-nowrap truncate text-[9px] text-destructive"
+                className="whitespace-nowrap truncate text-[11px] text-destructive"
                 role="alert"
                 aria-atomic="true"
                 aria-live="assertive"

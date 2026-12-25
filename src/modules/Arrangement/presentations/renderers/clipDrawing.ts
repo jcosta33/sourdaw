@@ -1,307 +1,132 @@
 /**
- * Clip drawing helpers for the Canvas timeline renderer.
- * Handles clip body, selection, MIDI note preview, waveform peaks,
- * resize handles, fade curves, and loop markers.
+ * One clip on Canvas 2D: its body, outlines and name. What is inside it is drawn by
+ * `clipDrawingContent`, its loop marks and fades by `clipDrawingMarks`.
  */
 
-import { getCachedAudioBuffer, getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
-import { LOOP_MODULO_NOISE_TOLERANCE, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
-import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
+import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+
+import { type ClipRenderModel } from '../../models/TimelineRenderModel';
 
 import {
-    forEachMidiNoteRect,
-    isMidiFrameDrawable,
-    resolveMidiClipFrame,
-    resolveMidiPitchWindow,
-} from '../../models/InlineMidiGeometry';
-import { type TimelineRenderModel, type ClipRenderModel } from '../../models/TimelineRenderModel';
+    CLIP_CORNER_RADIUS_CSS_PX,
+    type ClipContent,
+    clipBodySpan,
+    clipColor,
+    clipContent,
+    clipCornerInset,
+    clipDisplayName,
+    clipFade,
+    clipInkVariant,
+    type ClipState,
+    generatingBodyAlpha,
+    generatingDashShift,
+    GENERATING_DASH_CSS_PX,
+    isClipSelected,
+    NAME_VEIL_PAD_CSS_PX,
+    NAME_VEIL_ROW_HEIGHT_CSS_PX,
+    showsClipName,
+    outlineInset,
+    OVERLAP_BODY_ALPHA,
+    SELECTION_RING_CSS_PX,
+} from './clipAppearance';
+import { drawMidiNotePreview, drawWaveformHint, drawWaveformPeaks } from './clipDrawingContent';
+import { drawClipLoopMarkers, drawFadeCurves, drawSideCuts } from './clipDrawingMarks';
+import { type ClipCanvas, type ClipRow, type DrawnCanvasClip } from './clipDrawingTypes';
+import {
+    CLIP_LABEL_FONT,
+    CLIP_LABEL_INSET_CSS_PX,
+    type ClipLabelLayout,
+    computeClipLabelLayout,
+    fitClipLabel,
+    GENERATING_LABEL_FONT,
+    measureFittedLabel,
+} from './clipLabel';
+import { type ClipInk, readTimelinePalette } from './timelinePalette';
+import {
+    type BeatSpan,
+    type ClipStacking,
+    clipNameRoom,
+    cutsLeftSide,
+    cutsRightSide,
+    type DeviceView,
+    drawnClipLeft,
+    drawnClipRight,
+    forEachBodySegment,
+    type TakeNameBox,
+} from './timelineRows';
 
-import { getAudioWaveformOccurrences, getAudioWaveformPeakBeats } from './audioWaveformSpan';
-import { CLIP_LABEL_FILL_STYLE, CLIP_LABEL_FONT, computeClipLabelLayout } from './clipLabel';
+type BodyGradients = WeakMap<ClipInk, Map<number, CanvasGradient>>;
 
-export const drawClip = (
-    ctx: CanvasRenderingContext2D,
-    clip: ClipRenderModel,
-    model: TimelineRenderModel,
-    trackY: number,
-    trackHeight: number,
-    // Monotonic frame clock (ms) used only for the "generating" animation. Defaults
-    // to performance.now() so existing call sites keep their current behavior; the
-    // renderer can pass a single per-frame timestamp to keep clips in lockstep.
-    now: number = performance.now()
-): void => {
-    const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
-    const x = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
-    const w = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
-    const padding = 2;
-    const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
-    const isMuted = clip.muted;
+const bodyGradients = new WeakMap<CanvasRenderingContext2D, BodyGradients>();
 
-    const isGenerating = clip.generating;
-
-    if (isGenerating) {
-        ctx.globalAlpha = (Math.sin(now / 150) + 1) * 0.15 + 0.1;
-        ctx.fillStyle = clip.color;
-        ctx.beginPath();
-        ctx.roundRect(x, trackY + padding, w, trackHeight - padding * 2, 3);
-        ctx.fill();
-
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = clip.color;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-
-        const time = now / 1000;
-        ctx.lineDashOffset = -time * 20;
-
-        ctx.beginPath();
-        ctx.roundRect(x, trackY + padding, w, trackHeight - padding * 2, 3);
-        ctx.stroke();
-
-        ctx.setLineDash([]);
-        ctx.lineDashOffset = 0;
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.font = 'italic 10px system-ui, sans-serif';
-        ctx.fillText('Generating...', x + 6, trackY + 14, w - 12);
-        return;
+/** The body gradient for one ink and height, running from y 0. The caller translates it into place. */
+function bodyGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, height: number): CanvasGradient {
+    let byInk = bodyGradients.get(ctx);
+    if (!byInk) {
+        byInk = new WeakMap();
+        bodyGradients.set(ctx, byInk);
     }
-
-    if (isMuted) {
-        ctx.globalAlpha = 0.35;
+    let byHeight = byInk.get(ink);
+    if (!byHeight) {
+        byHeight = new Map();
+        byInk.set(ink, byHeight);
     }
-
-    // Ghost clip: AI-generated preview, 40% opacity with purple dashed border
-    const isGhost = clip.isGhost ?? false;
-    if (isGhost) {
-        ctx.globalAlpha = 0.4;
+    let gradient = byHeight.get(height);
+    if (!gradient) {
+        gradient = ctx.createLinearGradient(0, 0, 0, height);
+        gradient.addColorStop(0, ink.bodyTop.css);
+        gradient.addColorStop(1, ink.bodyBottom.css);
+        byHeight.set(height, gradient);
     }
+    return gradient;
+}
 
-    // Clip body fill with subtle vertical gradient for dimensionality
-    const clipY = trackY + padding;
-    const clipH = trackHeight - padding * 2;
-    const baseAlpha = (() => {
-        if (isGhost) {
-            return 0.35;
-        }
-        if (isMuted) {
-            return 0.35;
-        }
-        return 1;
-    })();
-    const bodyAlpha = baseAlpha * (isSelected ? 0.85 : 0.55);
-
-    // Flat body fill. (The previous "gradient" had two identical color stops, so
-    // it produced a flat fill anyway while allocating a CanvasGradient every frame.)
-    // The depth shading below is provided by the real depthGrad overlay.
-    ctx.fillStyle = clip.color;
-    ctx.globalAlpha = bodyAlpha;
+/**
+ * The clip's shape from `y` down. The clip's width decides whether the corners are round:
+ * `roundRect` alone would shrink the radius on a narrow clip rather than leave it square.
+ */
+function traceClipBody({ ctx, x, w, height }: DrawnCanvasClip, y: number): void {
     ctx.beginPath();
-    ctx.roundRect(x, clipY, w, clipH, 3);
-    ctx.fill();
+    // At the very edge the inset is the whole radius, and 0 for a clip that stays square.
+    ctx.roundRect(x, y, w, height, clipCornerInset(0, CLIP_CORNER_RADIUS_CSS_PX, w));
+}
 
-    // Subtle darkening overlay toward bottom edge for depth
-    const depthGrad = ctx.createLinearGradient(0, clipY, 0, clipY + clipH);
-    depthGrad.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
-    depthGrad.addColorStop(0.3, 'transparent');
-    depthGrad.addColorStop(1, 'rgba(0, 0, 0, 0.15)');
-    ctx.fillStyle = depthGrad;
-    ctx.globalAlpha = baseAlpha;
+/** An outline `inset` inside the clip's box, its corners decided by the clip's width. */
+function strokeClipOutline(drawn: DrawnCanvasClip, inset: number, color: string, dash: number[]): void {
+    const { ctx } = drawn;
+    const x = drawn.x + inset;
+    const y = drawn.top + inset;
+    const w = drawn.w - inset * 2;
+    const h = drawn.height - inset * 2;
+
+    // A stroke is centred on its path, so the path runs half a line inside what it outlines.
+    const line = Math.min(SELECTION_RING_CSS_PX, w, h);
+    const radius = clipCornerInset(0, CLIP_CORNER_RADIUS_CSS_PX, drawn.w);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = line;
+    ctx.setLineDash(dash);
     ctx.beginPath();
-    ctx.roundRect(x, clipY, w, clipH, 3);
-    ctx.fill();
-
-    ctx.globalAlpha = (() => {
-        if (isGhost) {
-            return 0.6;
-        }
-        if (isMuted) {
-            return 0.35;
-        }
-        return 1;
-    })();
-
-    // Top-edge highlight for dimensional "lit from above" effect
-    if (!isGhost && !isMuted && w > 8) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x + 3, clipY + 0.5);
-        ctx.lineTo(x + w - 3, clipY + 0.5);
-        ctx.stroke();
-    }
-
-    if (isGhost) {
-        // Ghost clips get a dashed purple border
-        ctx.strokeStyle = 'rgba(128, 104, 152, 0.7)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-        ctx.setLineDash([]);
-    } else if (clip.isLinkedInstance) {
-        ctx.strokeStyle = 'rgba(120, 180, 255, 0.5)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 2]);
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-        ctx.setLineDash([]);
-    } else if (isSelected) {
-        ctx.strokeStyle = 'rgba(220, 210, 190, 0.55)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-    } else {
-        // Subtle border: slightly brighter top-left, darker bottom-right
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
-        ctx.lineWidth = 0.5;
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-    }
-
-    // Clip name. Geometry and typography come from the shared `clipLabel`
-    // module so the WebGPU backend can rasterise the identical label.
-    const labelLayout = computeClipLabelLayout({ clipXCssPx: x, clipWidthCssPx: w, trackYCssPx: trackY });
-    if (labelLayout.visible) {
-        ctx.fillStyle = CLIP_LABEL_FILL_STYLE;
-        ctx.font = CLIP_LABEL_FONT;
-        ctx.fillText(clip.name, labelLayout.xCssPx, labelLayout.baselineYCssPx, labelLayout.maxWidthCssPx);
-    }
-
-    const typeLabel = (() => {
-        if (clip.isLinkedInstance) {
-            return `${clip.type === 'midi' ? 'MIDI' : 'AUDIO'} ⧉`;
-        } else if (clip.type === 'midi') {
-            return 'MIDI';
-        } else {
-            return 'AUDIO';
-        }
-    })();
-    ctx.fillStyle = clip.isLinkedInstance ? 'rgba(120, 180, 255, 0.5)' : 'rgba(255, 255, 255, 0.25)';
-    ctx.font = '7px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-    if (w > 50) {
-        ctx.fillText(typeLabel, x + 6, trackY + 23, w - 12);
-    }
-
-    const cachedAudioBuffer =
-        clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
-
-    if (clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing)) {
-        drawMidiNotePreview(ctx, clip, model, x, trackY, w, trackHeight);
-    } else if (clip.type === 'audio' && clip.audioBufferId && cachedAudioBuffer) {
-        drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, x, trackY, w, trackHeight, padding);
-    } else if (w > 20) {
-        drawWaveformHint(ctx, x, trackY, w, trackHeight, padding);
-    }
-
-    if (clip.loopEnabled) {
-        drawClipLoopMarkers(ctx, clip, model, x, trackY, w, trackHeight, padding);
-    }
-
-    if (clip.type === 'audio') {
-        drawFadeCurves(ctx, clip, model, x, trackY, w, trackHeight, padding);
-    }
-
-    if (isSelected && w > 16) {
-        drawResizeHandles(ctx, x, trackY + padding, w, trackHeight - padding * 2);
-    }
-
-    if (isMuted || isGhost) {
-        ctx.globalAlpha = 1;
-    }
-};
-
-const drawClipLoopMarkers = (
-    ctx: CanvasRenderingContext2D,
-    clip: ClipRenderModel,
-    model: TimelineRenderModel,
-    clipX: number,
-    trackY: number,
-    clipW: number,
-    trackHeight: number,
-    padding: number
-): void => {
-    const clipLength = clip.endBeat - clip.startBeat;
-    const expansion = projectClipLoopExpansion({
-        clipDurationBeats: clipLength,
-        configuredLoopLengthBeats: clip.loopLength,
-        loopEnabled: true,
-    });
-    const loopLen = expansion.loopLengthBeats;
-    if (loopLen <= 0) {
-        drawLoopIcon(ctx, clipX, trackY, clipW, padding);
-        return;
-    }
-    const grid = resolveClipLoopPassGrid({
-        startBeat: clip.startBeat,
-        endBeat: clip.endBeat,
-        loopOriginBeat: clip.loopOriginBeat,
-        loopEnabled: true,
-        loopLengthBeats: loopLen,
-        iterationCount: expansion.iterationCount,
-    });
-    const { pixelsPerBeat } = model;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
-    for (let pass = 1; pass < grid.passCount; pass++) {
-        const seamBeat = grid.firstPassStartBeat + pass * loopLen;
-        if (seamBeat <= clip.startBeat + LOOP_MODULO_NOISE_TOLERANCE) {
-            continue;
-        }
-        if (seamBeat >= clip.endBeat - LOOP_MODULO_NOISE_TOLERANCE) {
-            break;
-        }
-        const markerX = clipX + (seamBeat - clip.startBeat) * pixelsPerBeat;
-        ctx.beginPath();
-        ctx.moveTo(markerX, trackY + padding);
-        ctx.lineTo(markerX, trackY + trackHeight - padding);
-        ctx.stroke();
-    }
+    ctx.roundRect(x + line / 2, y + line / 2, w - line, h - line, Math.max(0, radius - line / 2));
+    ctx.stroke();
     ctx.setLineDash([]);
-    drawLoopIcon(ctx, clipX, trackY, clipW, padding);
-};
+}
 
-const drawLoopIcon = (
-    ctx: CanvasRenderingContext2D,
-    clipX: number,
-    trackY: number,
-    clipW: number,
-    padding: number
-): void => {
-    if (clipW < 30) {
+/** A dashed outline, clear of the selection ring, on a clip large enough to hold one. */
+function drawDashes(drawn: DrawnCanvasClip, color: string, dash: number[]): void {
+    const inset = outlineInset(drawn.selected, drawn.w, drawn.height);
+    if (inset === null) {
         return;
     }
+    strokeClipOutline(drawn, inset, color, dash);
+}
 
-    const iconX = clipX + clipW - 16;
-    const iconY = trackY + padding + 3;
-    const size = 8;
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.arc(iconX + size / 2, iconY + size / 2, size / 2, Math.PI * 0.8, Math.PI * 2.2);
-    ctx.stroke();
-
-    const arrowX = iconX + size * 0.85;
-    const arrowY = iconY + size * 0.15;
-    ctx.beginPath();
-    ctx.moveTo(arrowX - 2, arrowY - 2);
-    ctx.lineTo(arrowX, arrowY);
-    ctx.lineTo(arrowX - 2, arrowY + 2);
-    ctx.stroke();
-};
-
-export const drawResizeHandles = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void => {
+function drawResizeHandles({ ctx, palette, ink, x, top, w, height }: DrawnCanvasClip): void {
     const handleW = 4;
-    const handleH = Math.min(h * 0.4, 16);
-    const handleY = y + (h - handleH) / 2;
+    const handleH = Math.min(height * 0.4, 16);
+    const handleY = top + (height - handleH) / 2;
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.globalAlpha *= palette.handleAlpha;
+    ctx.fillStyle = ink.ring.css;
     ctx.beginPath();
     ctx.roundRect(x + 1, handleY, handleW, handleH, 1);
     ctx.fill();
@@ -309,240 +134,238 @@ export const drawResizeHandles = (ctx: CanvasRenderingContext2D, x: number, y: n
     ctx.beginPath();
     ctx.roundRect(x + w - handleW - 1, handleY, handleW, handleH, 1);
     ctx.fill();
+}
+
+function drawSelectionMark(drawn: DrawnCanvasClip): void {
+    strokeClipOutline(drawn, 0, drawn.ink.ring.css, []);
+    if (drawn.w > 16) {
+        drawResizeHandles(drawn);
+    }
+}
+
+// Geometry and typography come from the shared `clipLabel` module so the
+// WebGPU backend can rasterise the identical label.
+const nameLayout = ({ x, nameRoom, trackY }: DrawnCanvasClip): ClipLabelLayout =>
+    computeClipLabelLayout({ clipXCssPx: x, clipWidthCssPx: nameRoom, trackYCssPx: trackY });
+
+/** The name as it fits the layout, or null when there is no room. Leaves the context in its font. */
+const fitClipName = (
+    ctx: CanvasRenderingContext2D,
+    name: string,
+    layout: ClipLabelLayout,
+    font: string = CLIP_LABEL_FONT
+): string | null => {
+    if (!layout.visible) {
+        return null;
+    }
+    ctx.font = font;
+    return fitClipLabel(ctx, name, layout.maxWidthCssPx) || null;
 };
 
-const drawFadeCurves = (
+const drawClipName = (
     ctx: CanvasRenderingContext2D,
-    clip: ClipRenderModel,
-    model: TimelineRenderModel,
-    clipX: number,
-    trackY: number,
-    clipW: number,
-    trackHeight: number,
-    padding: number
+    text: string | null,
+    layout: ClipLabelLayout,
+    color: string
 ): void => {
-    const { pixelsPerBeat } = model;
-    const y = trackY + padding;
-    const h = trackHeight - padding * 2;
-
-    if (clip.fadeInBeats > 0) {
-        const fadeInPx = Math.min(clip.fadeInBeats * pixelsPerBeat, clipW);
-        const startY = y + h * (1 - (clip.fadeInStartGain ?? 0));
-        const endY = y + h * (1 - (clip.fadeInEndGain ?? 1));
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-        ctx.beginPath();
-        ctx.moveTo(clipX, y);
-        ctx.lineTo(clipX + fadeInPx, y);
-        if (endY > y) {
-            ctx.lineTo(clipX + fadeInPx, endY);
-        }
-        ctx.lineTo(clipX, startY);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(clipX, startY);
-        ctx.lineTo(clipX + fadeInPx, endY);
-        ctx.stroke();
-    }
-
-    if (clip.fadeOutBeats > 0) {
-        const fadeOutPx = Math.min(clip.fadeOutBeats * pixelsPerBeat, clipW);
-        const fadeStartX = clipX + clipW - fadeOutPx;
-        const startY = y + h * (1 - (clip.fadeOutStartGain ?? 1));
-        const endY = y + h * (1 - (clip.fadeOutEndGain ?? 0));
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-        ctx.beginPath();
-        ctx.moveTo(fadeStartX, y);
-        ctx.lineTo(clipX + clipW, y);
-        ctx.lineTo(clipX + clipW, endY);
-        if (startY > y) {
-            ctx.lineTo(fadeStartX, startY);
-        }
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(fadeStartX, startY);
-        ctx.lineTo(clipX + clipW, endY);
-        ctx.stroke();
+    if (text) {
+        ctx.fillStyle = color;
+        ctx.fillText(text, layout.xCssPx, layout.baselineYCssPx);
     }
 };
 
-const drawMidiNotePreview = (
-    ctx: CanvasRenderingContext2D,
-    clip: ClipRenderModel,
-    model: TimelineRenderModel,
-    clipX: number,
-    trackY: number,
-    clipW: number,
-    trackHeight: number
-): void => {
-    const isInline = clip.isInlineEditing ?? false;
-    if (clip.midiNotes.length === 0 && !isInline) {
-        return;
-    }
+/** Rewritten for each clip, so none is made per clip. */
+const view: DeviceView = { viewportStartBeat: 0, pixelsPerBeat: 1, dpr: 1 };
+const state: ClipState = { muted: false, selected: false, ghost: false };
 
-    const frame = resolveMidiClipFrame(isInline, clipX, clipW, trackY, trackHeight);
-    if (!isMidiFrameDrawable(frame)) {
-        return;
-    }
-    const { contentTop, contentHeight } = frame;
+const NO_TAKE_NAMES: readonly TakeNameBox[] = [];
 
-    const clipDuration = clip.endBeat - clip.startBeat;
-    if (clipDuration <= 0) {
-        return;
-    }
-
-    const window = resolveMidiPitchWindow(clip.midiNotes, isInline, contentHeight);
-
-    if (isInline) {
-        // Draw inline piano roll grid
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
-        ctx.fillRect(clipX, contentTop, clipW, contentHeight);
-
-        // Horizontal lines for pitches
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-        ctx.lineWidth = 0.5;
-        for (let index = 0; index <= window.pitchRange + 1; index++) {
-            const ly = contentTop + index * window.rowHeight;
-            ctx.beginPath();
-            ctx.moveTo(clipX, ly);
-            ctx.lineTo(clipX + clipW, ly);
-            ctx.stroke();
-        }
-    }
-
-    ctx.fillStyle = isInline ? 'rgba(255, 255, 255, 0.8)' : 'rgba(255, 255, 255, 0.22)';
-    if (isInline) {
-        ctx.shadowBlur = 4;
-        ctx.shadowColor = 'rgba(0,0,0,0.3)';
-    }
-
-    forEachMidiNoteRect(
-        clip,
-        frame,
-        window,
-        { inline: isInline, visibleBeats: { from: model.viewportStartBeat, to: model.viewportEndBeat } },
-        (_note, x, y, width, height) => {
-            if (isInline) {
-                ctx.beginPath();
-                ctx.roundRect(x, y, width, height, 1);
-                ctx.fill();
-                // Note border when inline
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-                ctx.lineWidth = 0.5;
-                ctx.stroke();
-            } else {
-                ctx.fillRect(x, y, width, height);
-            }
-        }
-    );
-
-    if (isInline) {
-        ctx.shadowBlur = 0;
-    }
-};
-
-const drawWaveformPeaks = (
-    ctx: CanvasRenderingContext2D,
-    clip: ClipRenderModel,
-    buffer: AudioBuffer,
-    model: TimelineRenderModel,
-    x: number,
-    trackY: number,
-    w: number,
-    trackHeight: number,
-    padding: number
-): void => {
-    if (w < 4 || !clip.audioBufferId) {
-        return;
-    }
-
-    const occurrences = getAudioWaveformOccurrences({
-        clip,
-        model,
-        sampleRate: buffer.sampleRate,
-        bufferLength: buffer.length,
-        maxBins: 600,
-    });
-    if (occurrences.length === 0) {
-        return;
-    }
-
-    const midY = trackY + trackHeight / 2 + 4;
-    const amplitude = (trackHeight - padding * 2) * 0.35;
-
+/** Fill the current path in pieces, see-through where the clip covers an earlier one. */
+function fillCoveringBody(drawn: DrawnCanvasClip, covers: readonly BeatSpan[], top: number): void {
+    const { ctx, dpr, height } = drawn;
+    const alpha = ctx.globalAlpha;
     ctx.save();
-    // Clip to clip bounds
-    ctx.beginPath();
-    ctx.rect(x + padding, trackY + padding, w - padding * 2, trackHeight - padding * 2);
     ctx.clip();
+    forEachBodySegment(covers, view, drawn, (from, to, covering) => {
+        ctx.globalAlpha = covering ? alpha * OVERLAP_BODY_ALPHA : alpha;
+        ctx.fillRect(from / dpr, top, (to - from) / dpr, height);
+    });
+    ctx.restore();
+}
 
-    const waveGrad = ctx.createLinearGradient(0, midY - amplitude, 0, midY + amplitude);
-    waveGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-    waveGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.12)');
-    waveGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.06)');
-    waveGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.12)');
-    waveGrad.addColorStop(1, 'rgba(255, 255, 255, 0.28)');
-    ctx.fillStyle = waveGrad;
+function layOutClip(
+    { ctx, model, palette = readTimelinePalette() }: ClipCanvas,
+    clip: ClipRenderModel,
+    { trackY, trackHeight, trackMuted = false, ground, takeNames = NO_TAKE_NAMES }: ClipRow,
+    stacking: ClipStacking | undefined
+): DrawnCanvasClip {
+    const { pixelsPerBeat, viewportStartBeat } = model;
+    const dpr = window.devicePixelRatio || 1;
+    view.viewportStartBeat = viewportStartBeat;
+    view.pixelsPerBeat = pixelsPerBeat;
+    view.dpr = dpr;
 
-    for (const occurrence of occurrences) {
-        const peaks = getCachedAudioBufferWaveformPeaks({
-            bufferId: clip.audioBufferId,
-            numBins: occurrence.numBins,
-            startSample: occurrence.span.startSample,
-            endSample: occurrence.span.endSample,
-        });
-        if (peaks.length === 0) {
-            continue;
-        }
-        const beats = getAudioWaveformPeakBeats({ clip, model, occurrence, binCount: peaks.length });
-        const { viewportStartBeat, pixelsPerBeat } = model;
-        ctx.beginPath();
-        ctx.moveTo((beats[0]! - viewportStartBeat) * pixelsPerBeat + padding, midY);
-        for (let index = 0; index < peaks.length; index++) {
-            const peak = peaks[index] ?? 0;
-            ctx.lineTo((beats[index]! - viewportStartBeat) * pixelsPerBeat + padding, midY - peak * amplitude);
-        }
-        for (let index = peaks.length - 1; index >= 0; index--) {
-            const peak = peaks[index] ?? 0;
-            ctx.lineTo((beats[index]! - viewportStartBeat) * pixelsPerBeat + padding, midY + peak * amplitude);
-        }
-        ctx.closePath();
+    // The box is drawn between whole device pixels; what is in it keeps its musical place.
+    const left = drawnClipLeft(clip.startBeat, view);
+    const right = drawnClipRight(clip, view, stacking?.endCovered ?? false);
+    const body = clipBodySpan(trackY, trackHeight, 1, clip.isInlineEditing);
+    const selected = isClipSelected(clip, model);
+    const muted = clip.muted || trackMuted;
+    state.muted = muted;
+    state.selected = selected;
+    state.ghost = clip.isGhost ?? false;
+
+    return {
+        ctx,
+        model,
+        clip,
+        palette,
+        ink: palette.clipInk(clipColor(clip, ''), clipInkVariant(state)),
+        fade: clipFade(state),
+        muted,
+        selected,
+        covers: stacking && stacking.covers.length > 0 ? stacking.covers : null,
+        ground: palette[ground],
+        cutLeft: cutsLeftSide(clip, stacking, right - left, dpr),
+        cutRight: cutsRightSide(stacking, right - left, dpr),
+        dpr,
+        left,
+        right,
+        x: left / dpr,
+        w: (right - left) / dpr,
+        top: body.top,
+        height: body.height,
+        trackY,
+        trackHeight,
+        musicalX: (clip.startBeat - viewportStartBeat) * pixelsPerBeat,
+        musicalW: (clip.endBeat - clip.startBeat) * pixelsPerBeat,
+        nameRoom: clipNameRoom(clip, stacking, view, CLIP_LABEL_INSET_CSS_PX),
+        // The inline editor's notes are what the musician works on, so nothing thins them.
+        takeNames: clip.isInlineEditing ? NO_TAKE_NAMES : takeNames,
+        veilRight: null,
+    };
+}
+
+function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
+    const { ctx, palette, ink, covers, top, muted, selected } = drawn;
+    ctx.globalAlpha = generatingBodyAlpha(now);
+    ctx.fillStyle = ink.mark.css;
+    traceClipBody(drawn, top);
+    if (covers) {
+        fillCoveringBody(drawn, covers, top);
+    } else {
         ctx.fill();
     }
-    ctx.restore();
-};
+    drawSideCuts(drawn);
 
-const drawWaveformHint = (
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    trackY: number,
-    w: number,
-    trackHeight: number,
-    padding: number
-): void => {
-    if (w < 10) {
+    ctx.globalAlpha = 1;
+    ctx.lineDashOffset = -generatingDashShift(now);
+    drawDashes(drawn, ink.mark.css, [GENERATING_DASH_CSS_PX, GENERATING_DASH_CSS_PX]);
+    ctx.lineDashOffset = 0;
+
+    // The name ink carries the muted fade itself.
+    const nameInk = palette.clipNameInk(muted).css;
+    const layout = nameLayout(drawn);
+    const label = fitClipName(ctx, 'Generating...', layout, GENERATING_LABEL_FONT);
+    drawClipName(ctx, label, layout, nameInk);
+    if (selected) {
+        drawSelectionMark(drawn);
+        ctx.globalAlpha = 1;
+    }
+}
+
+/** The gradient body and the solid line along its top. */
+function drawBody(drawn: DrawnCanvasClip): void {
+    const { ctx, ink, fade, covers, x, w, top, height } = drawn;
+    ctx.globalAlpha = fade.body;
+    ctx.fillStyle = bodyGradient(ctx, ink, height);
+    ctx.translate(0, top);
+    traceClipBody(drawn, 0);
+    // A see-through body stops under its top line, so the two lie side by side as WebGPU draws them.
+    if (covers) {
+        fillCoveringBody(drawn, covers, 1);
+    } else if (fade.body < 1) {
+        ctx.save();
+        ctx.clip();
+        // Past the sides and foot, so the clip alone shapes those antialiased edges.
+        ctx.fillRect(x - 1, 1, w + 2, height);
+        ctx.restore();
+    } else {
+        ctx.fill();
+    }
+    ctx.translate(0, -top);
+
+    // The top line is the body's own first pixel, so it follows the rounded corner.
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = ink.edge.css;
+    ctx.fillRect(x, top, w, 1);
+    ctx.restore();
+}
+
+function drawContent(drawn: DrawnCanvasClip, content: ClipContent, buffer: AudioBuffer | null): void {
+    if (content === 'notes') {
+        drawMidiNotePreview(drawn);
+    } else if (content === 'waveform' && buffer) {
+        drawWaveformPeaks(drawn, buffer);
+    } else if (content === 'bars') {
+        drawWaveformHint(drawn);
+    }
+}
+
+/** A ghost or a linked clip carries a dashed outline. */
+function drawKindOutline(drawn: DrawnCanvasClip): void {
+    const { clip, palette } = drawn;
+    if (clip.isGhost) {
+        drawDashes(drawn, palette.ghost.css, [4, 3]);
+    } else if (clip.isLinkedInstance) {
+        drawDashes(drawn, palette.linked.css, [3, 2]);
+    }
+}
+
+function drawPlayingClip(drawn: DrawnCanvasClip): void {
+    const { ctx, clip, palette, fade, trackHeight, muted } = drawn;
+    drawBody(drawn);
+
+    const buffer =
+        clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
+    const content = clipContent(clip, buffer !== null);
+
+    // Fitted before the content, which thins behind the name in a short row.
+    const layout = nameLayout(drawn);
+    const name = showsClipName(clip) ? fitClipName(ctx, clipDisplayName(clip), layout) : null;
+    if (name && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX && content !== 'notes') {
+        drawn.veilRight = layout.xCssPx + measureFittedLabel(ctx, name) + NAME_VEIL_PAD_CSS_PX;
+    }
+
+    ctx.globalAlpha = content === 'notes' ? 1 : fade.content;
+    drawContent(drawn, content, buffer);
+
+    ctx.globalAlpha = fade.content;
+    if (clip.loopEnabled) {
+        drawClipLoopMarkers(drawn);
+    }
+    if (clip.type === 'audio') {
+        drawFadeCurves(drawn);
+    }
+    drawSideCuts(drawn);
+
+    // The name ink carries the muted fade itself.
+    ctx.globalAlpha = 1;
+    drawClipName(ctx, name, layout, palette.clipNameInk(muted).css);
+
+    drawKindOutline(drawn);
+    if (drawn.selected) {
+        drawSelectionMark(drawn);
+    }
+    ctx.globalAlpha = 1;
+}
+
+export function drawClip(canvas: ClipCanvas, clip: ClipRenderModel, row: ClipRow, stacking?: ClipStacking): void {
+    const drawn = layOutClip(canvas, clip, row, stacking);
+    if (clip.generating) {
+        drawGeneratingClip(drawn, row.now ?? performance.now());
         return;
     }
-    const midY = trackY + trackHeight / 2 + 4;
-    const amplitude = (trackHeight - padding * 2) * 0.25;
-    const steps = Math.min(Math.floor(w / 2), 80);
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let index = 0; index < steps; index++) {
-        const px = x + padding + (index / steps) * (w - padding * 2);
-        const seed = Math.sin(px * 0.7) * Math.cos(px * 0.3 + 1.5);
-        const h = Math.abs(seed) * amplitude;
-        ctx.moveTo(px, midY - h);
-        ctx.lineTo(px, midY + h);
-    }
-    ctx.stroke();
-};
+    drawPlayingClip(drawn);
+}

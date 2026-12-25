@@ -315,6 +315,34 @@ describe('AdjustmentLayerStrip', () => {
         });
     });
 
+    it('marks a disabled layer with a different power icon, not colour alone', () => {
+        mocks.layers = [{ ...layerWithRegion(), enabled: false }];
+        renderStrip();
+
+        const button = screen.getByRole('button', { name: 'Enable layer' });
+        expect(button.querySelector('svg')).toHaveClass('lucide-power-off');
+    });
+
+    it('keeps the plain power icon on an enabled layer', () => {
+        mocks.layers = [layerWithRegion()];
+        renderStrip();
+
+        const icon = screen.getByRole('button', { name: 'Disable layer' }).querySelector('svg');
+        expect(icon).toHaveClass('lucide-power');
+        expect(icon).not.toHaveClass('lucide-power-off');
+    });
+
+    it('ends the row controls where a band clamped at the left begins', () => {
+        mocks.layers = [layerWithRegion()];
+        renderStrip();
+
+        const controls = screen.getByRole('button', { name: 'Remove layer' }).closest('[role="gridcell"]');
+        // The region starts at beat 2, 40px in, which is under the controls.
+        const band = screen.getByRole('button', { name: /^Adjustment region/ }).closest('[role="gridcell"]');
+        expect(controls).toHaveStyle({ width: '110px' });
+        expect(band).toHaveStyle({ left: '110px' });
+    });
+
     it('removes a layer from the row remove button', () => {
         mocks.layers = [layerWithRegion()];
         renderStrip();
@@ -834,6 +862,22 @@ describe('AdjustmentLayerStrip', () => {
             expect(getEdge('Region start')).toHaveAttribute('aria-valuemax', '7.75');
             expect(getEdge('Region end')).toHaveAttribute('aria-valuenow', '8');
             expect(getEdge('Region end')).toHaveAttribute('aria-valuemin', '2.25');
+        });
+
+        it('draws the focus ring of a layer row on its own layer in the focus colour', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            expect(getLayerRow('EQ Layer')).toHaveClass('focus-visible:after:ring-1', 'after:ring-border-focus');
+        });
+
+        it('draws the focus ring of each region edge in the focus colour', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            for (const edge of [getEdge('Region start'), getEdge('Region end')]) {
+                expect(edge).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-border-focus');
+            }
         });
 
         it.each([

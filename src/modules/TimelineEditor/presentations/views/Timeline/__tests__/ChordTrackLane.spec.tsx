@@ -2,6 +2,7 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
 import { ChordTrackLane } from '../ChordTrackLane';
@@ -66,12 +67,26 @@ describe('ChordTrackLane', () => {
         expect(screen.queryByLabelText('Clear all chords')).not.toBeInTheDocument();
     });
 
+    it('keeps an edge on a chord block under forced colours', () => {
+        renderChordLane();
+
+        expect(getChordBlock()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+    });
+
     it('renders a chord block with its formatted name and title, and shows the clear button', () => {
         mockChordState = { enabled: false, events: [oneEvent] };
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
         expect(screen.getByText('C')).toBeInTheDocument();
         expect(screen.getByTitle('C — 4 beats')).toBeInTheDocument();
         expect(screen.getByLabelText('Clear all chords')).toBeInTheDocument();
+    });
+
+    it('clips a chord name without spending width on an ellipsis', () => {
+        renderChordLane();
+
+        const label = within(getChordBlock()).getByText('C');
+        expect(label).toHaveClass('overflow-hidden', 'text-clip', 'px-0.5');
+        expect(label).not.toHaveClass('text-ellipsis');
     });
 
     it('culls chord blocks that scroll off-screen', () => {

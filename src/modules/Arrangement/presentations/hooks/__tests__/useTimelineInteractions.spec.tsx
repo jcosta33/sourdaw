@@ -702,7 +702,7 @@ describe('useTimelineInteractions', () => {
             };
             const window = resolveMidiPitchWindow(previewClip.midiNotes, true, frame.contentHeight);
             const rects: Array<{ id: string; start: number; width: number }> = [];
-            forEachMidiNoteRect(previewClip, frame, window, { inline: true }, (note, x, _y, width) => {
+            forEachMidiNoteRect(previewClip, frame, window, { inline: true }, (note, { x, width }) => {
                 rects.push({ id: note.id, start: x / ppb, width: width / ppb });
             });
             return rects.sort((a, b) => a.start - b.start);

@@ -32,7 +32,7 @@ type StubTextMetrics = {
     actualBoundingBoxDescent?: number;
 };
 
-function install_offscreen_canvas_stub(measured: () => StubTextMetrics): {
+function install_offscreen_canvas_stub(measured: (text: string) => StubTextMetrics): {
     contexts: LabelContext[];
     fillTextAll: ReturnType<typeof vi.fn>;
     canvasSizes: { width: number; height: number }[];
@@ -55,7 +55,7 @@ function install_offscreen_canvas_stub(measured: () => StubTextMetrics): {
                 return null;
             }
             const ctx: LabelContext = {
-                measureText: vi.fn(() => measured()),
+                measureText: vi.fn((text: string) => measured(text)),
                 fillText: fillTextAll,
                 scale: vi.fn(),
                 font: '',
@@ -128,6 +128,9 @@ function install_device_stub(): DeviceHandles {
     };
 }
 
+const INK = { font: '450 11px sans-serif', fill: '#f0ece0' };
+const ten_px_per_character = (text: string) => ({ width: text.length * 10 });
+
 describe('createClipLabelTextureCache', () => {
     let handles: DeviceHandles;
 
@@ -162,7 +165,7 @@ describe('createClipLabelTextureCache', () => {
     it('rejects an empty label and never touches the device', () => {
         const cache = makeCache();
 
-        const result = cache.acquire({ text: '', maxWidthCssPx: 100, dpr: 1 });
+        const result = cache.acquire({ ...INK, text: '', maxWidthCssPx: 100, dpr: 1 });
 
         expect(result).toBeNull();
         expect(handles.device.createTexture).not.toHaveBeenCalled();
@@ -172,15 +175,15 @@ describe('createClipLabelTextureCache', () => {
     it('rejects a non-positive width budget and never touches the device', () => {
         const cache = makeCache();
 
-        expect(cache.acquire({ text: 'Kick', maxWidthCssPx: 0, dpr: 1 })).toBeNull();
-        expect(cache.acquire({ text: 'Kick', maxWidthCssPx: -5, dpr: 1 })).toBeNull();
+        expect(cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 0, dpr: 1 })).toBeNull();
+        expect(cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: -5, dpr: 1 })).toBeNull();
         expect(handles.device.createTexture).not.toHaveBeenCalled();
     });
 
     it('returns a bind group and the condensed width on a cache miss', () => {
         const cache = makeCache();
 
-        const result = cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
 
         expect(result).not.toBeNull();
         // The measuring context reported a 30px advance; that is narrower than
@@ -197,10 +200,11 @@ describe('createClipLabelTextureCache', () => {
         expect(handles.device.createBindGroup).toHaveBeenCalledTimes(1);
     });
 
-    it('clamps the width to the clip budget when the glyph run exceeds it', () => {
+    it('keeps a name that exceeds the clip budget inside it', () => {
+        install_offscreen_canvas_stub(ten_px_per_character);
         const cache = makeCache();
 
-        const result = cache.acquire({ text: 'Kick', maxWidthCssPx: 20, dpr: 1 });
+        const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 20, dpr: 1 });
 
         expect(result?.widthDevicePx).toBe(20);
         // The texture is sized in device pixels: ceil(budgetCss * dpr) wide,
@@ -216,25 +220,42 @@ describe('createClipLabelTextureCache', () => {
         );
     });
 
-    it('hands the 2D context the condensed width so fillText condenses the run', () => {
-        const { fillTextAll } = install_offscreen_canvas_stub(() => ({ width: 60 }));
+    it('ends a name too long for the clip in an ellipsis rather than condensing it', () => {
+        const { fillTextAll } = install_offscreen_canvas_stub(ten_px_per_character);
         const cache = makeCache();
 
-        // Glyph run 60, budget 40 — the cache must condense into 40.
-        cache.acquire({ text: 'LongLabel', maxWidthCssPx: 40, dpr: 1 });
+        cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 40, dpr: 1 });
 
         expect(fillTextAll).toHaveBeenCalledTimes(1);
         // fillText(text, x, y, maxWidth)
-        const fillArgs = fillTextAll.mock.calls[0];
-        expect(fillArgs?.[0]).toBe('LongLabel');
-        // maxWidth is the 4th arg and must be the condensed budget.
-        expect(fillArgs?.[3]).toBe(40);
+        expect(fillTextAll.mock.calls[0]?.[0]).toBe('Lon…');
+        expect(fillTextAll.mock.calls[0]?.[3]).toBe(40);
+    });
+
+    it('cuts a name at the whole width the Canvas renderer cuts at, whatever was cached first', () => {
+        const { fillTextAll } = install_offscreen_canvas_stub(ten_px_per_character);
+        const cache = makeCache();
+
+        cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 50, dpr: 1 });
+        cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 49.6, dpr: 1 });
+
+        expect(fillTextAll.mock.calls.map((call) => call[0])).toEqual(['Long…', 'Lon…']);
+    });
+
+    it('rasterises again when the font or the fill changes', () => {
+        const cache = makeCache();
+
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, fill: '#101010', text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, font: 'italic 11px serif', text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+
+        expect(handles.device.createTexture).toHaveBeenCalledTimes(3);
     });
 
     it('scales the raster by dpr and uses the block-height constant for the texture height', () => {
         const cache = makeCache();
 
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 30, dpr: 2 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 30, dpr: 2 });
 
         expect(handles.device.createTexture).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -251,8 +272,8 @@ describe('createClipLabelTextureCache', () => {
     it('reuses the cached entry on a second acquire and does not allocate again', () => {
         const cache = makeCache();
 
-        const first = cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
-        const second = cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        const first = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        const second = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
 
         // Same bind group reference returned both times.
         expect(second?.bindGroup).toBe(first?.bindGroup);
@@ -264,9 +285,9 @@ describe('createClipLabelTextureCache', () => {
     it('treats a different quantised width or dpr as a distinct key', () => {
         const cache = makeCache();
 
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 2 });
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 50, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 2 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 50, dpr: 1 });
 
         // Three distinct keys → three textures + three bind groups.
         expect(handles.device.createTexture).toHaveBeenCalledTimes(3);
@@ -276,10 +297,19 @@ describe('createClipLabelTextureCache', () => {
     it('quantises sub-pixel width differences so zoom jitter does not thrash the cache', () => {
         const cache = makeCache();
 
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 100.3, dpr: 1 });
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 100.49, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100.3, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100.49, dpr: 1 });
 
-        // Both round to 100 → same key → one allocation.
+        // Both floor to 100 → same key → one allocation.
+        expect(handles.device.createTexture).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps one raster for a width that scrolling leaves a rounding error short', () => {
+        const cache = makeCache();
+
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 99.9999999, dpr: 1 });
+
         expect(handles.device.createTexture).toHaveBeenCalledTimes(1);
     });
 
@@ -288,7 +318,7 @@ describe('createClipLabelTextureCache', () => {
 
         // Frame 1: 256 distinct labels, exactly the retention bound.
         for (let i = 0; i < 256; i += 1) {
-            cache.acquire({ text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
+            cache.acquire({ ...INK, text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
         }
         cache.endFrame();
         expect(handles.device.createTexture.mock.calls.length).toBe(256);
@@ -296,7 +326,7 @@ describe('createClipLabelTextureCache', () => {
 
         // Frame 2: one new label. label-0 was inserted first and is not pinned
         // by this frame, so it is the LRU victim.
-        cache.acquire({ text: `label-256`, maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: `label-256`, maxWidthCssPx: 100, dpr: 1 });
         cache.endFrame();
 
         expect(handles.device.createTexture.mock.calls.length).toBe(257);
@@ -311,7 +341,7 @@ describe('createClipLabelTextureCache', () => {
         // already queued for this frame, so destroying its texture now costs
         // the whole frame.
         for (let i = 0; i < 257; i += 1) {
-            cache.acquire({ text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
+            cache.acquire({ ...INK, text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
         }
 
         expect(handles.destroyedTextures).toHaveLength(0);
@@ -330,7 +360,7 @@ describe('createClipLabelTextureCache', () => {
 
         const acquired = [];
         for (let i = 0; i < 300; i += 1) {
-            acquired.push(cache.acquire({ text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 }));
+            acquired.push(cache.acquire({ ...INK, text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 }));
         }
 
         expect(acquired.filter((entry) => entry !== null)).toHaveLength(300);
@@ -352,14 +382,14 @@ describe('createClipLabelTextureCache', () => {
         // is drawing with it.
         const cache = makeCache(4);
 
-        cache.acquire({ text: 'label-0', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'label-0', maxWidthCssPx: 100, dpr: 1 });
         cache.endFrame();
 
         // Second frame: draw label-0 again, then push far past the bound. The
         // only unpinned candidate is label-0 itself.
-        cache.acquire({ text: 'label-0', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'label-0', maxWidthCssPx: 100, dpr: 1 });
         for (let i = 1; i <= 20; i += 1) {
-            cache.acquire({ text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
+            cache.acquire({ ...INK, text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
         }
 
         // 21 distinct labels, and label-0 came from the cache rather than the
@@ -379,7 +409,7 @@ describe('createClipLabelTextureCache', () => {
 
         for (let round = 0; round < 2; round += 1) {
             for (let i = 0; i < 10; i += 1) {
-                cache.acquire({ text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
+                cache.acquire({ ...INK, text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
             }
         }
 
@@ -390,28 +420,29 @@ describe('createClipLabelTextureCache', () => {
         const cache = makeCache();
 
         for (let i = 0; i < 256; i += 1) {
-            cache.acquire({ text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
+            cache.acquire({ ...INK, text: `label-${i}`, maxWidthCssPx: 100, dpr: 1 });
         }
         cache.endFrame();
 
         // Touch label-0 — it moves to the back (most-recent).
-        cache.acquire({ text: `label-0`, maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: `label-0`, maxWidthCssPx: 100, dpr: 1 });
         // Now the oldest is label-1. Inserting a new label evicts label-1, not label-0.
-        cache.acquire({ text: `label-256`, maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: `label-256`, maxWidthCssPx: 100, dpr: 1 });
         cache.endFrame();
 
         // tex-2 was the texture allocated for label-1 (the second insertion).
         expect(handles.destroyedTextures).toEqual(['tex-2']);
     });
 
-    it('keys the cache so a different width and a text that starts with a digit cannot collide', () => {
+    it('keys the cache so digits cannot shift between dpr and width and collide', () => {
+        install_offscreen_canvas_stub(() => ({ width: 1 }));
         const cache = makeCache();
 
-        // Concatenating dpr, width and text without a separator makes these two
-        // the same key: "1" + "23" + "foo" and "1" + "2" + "3foo". The second
-        // clip would then be served the first clip's raster.
-        cache.acquire({ text: 'foo', maxWidthCssPx: 23, dpr: 1 });
-        cache.acquire({ text: '3foo', maxWidthCssPx: 2, dpr: 1 });
+        // With the same ink and text, concatenating dpr and width without a
+        // separator makes these two the same key: "1" + "23" and "12" + "3".
+        // The second clip would then be served the first clip's raster.
+        cache.acquire({ ...INK, text: 'foo', maxWidthCssPx: 23, dpr: 1 });
+        cache.acquire({ ...INK, text: 'foo', maxWidthCssPx: 3, dpr: 12 });
 
         expect(handles.device.createTexture).toHaveBeenCalledTimes(2);
         expect(new Set(handles.bindGroups).size).toBe(2);
@@ -441,7 +472,7 @@ describe('createClipLabelTextureCache', () => {
             const { fillTextAll } = install_offscreen_canvas_stub(overhanging_run);
             const cache = makeCache();
 
-            const result = cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+            const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
 
             // Where the cache put the pen inside its own raster.
             const [, penX, penBaselineY] = fillTextAll.mock.calls[0] as [string, number, number, number];
@@ -466,7 +497,7 @@ describe('createClipLabelTextureCache', () => {
             install_offscreen_canvas_stub(overhanging_run);
             const cache = makeCache();
 
-            const result = cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+            const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
 
             // The raster grew 2px left and 3px up to hold the overhang, so the
             // caller has to place it 2px left and 3px up of the pen position —
@@ -476,23 +507,22 @@ describe('createClipLabelTextureCache', () => {
         });
 
         it('shrinks the ink box by the same factor fillText condenses the run', () => {
-            // 60px advance squeezed into a 30px budget: `maxWidth` condenses
-            // horizontally by half, so 72px of ink becomes 36px and 4px of side
-            // bearing becomes 2px. Sizing from the unsqueezed ink would ask for
-            // a raster twice as wide as the paint.
+            // Only the device's texture ceiling still condenses a run: a 60px
+            // advance held to 30px halves horizontally, so 4px of side bearing
+            // becomes 2px.
             install_offscreen_canvas_stub(() => ({
                 width: 60,
                 actualBoundingBoxLeft: 4,
-                actualBoundingBoxRight: 72,
+                actualBoundingBoxRight: 60,
                 actualBoundingBoxAscent: 10,
                 actualBoundingBoxDescent: 4,
             }));
+            handles.device.limits.maxTextureDimension2D = 30;
             const cache = makeCache();
 
-            const result = cache.acquire({ text: 'LongLabel', maxWidthCssPx: 30, dpr: 1 });
+            const result = cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 100, dpr: 1 });
 
-            // 2px bearing + 36px condensed ink.
-            expect(result?.widthDevicePx).toBe(38);
+            expect(result?.widthDevicePx).toBe(30);
             expect(result?.offsetXDevicePx).toBe(-2);
         });
 
@@ -503,7 +533,7 @@ describe('createClipLabelTextureCache', () => {
             install_offscreen_canvas_stub(() => ({ width: 30 }));
             const cache = makeCache();
 
-            const result = cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 2 });
+            const result = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 2 });
 
             expect(result?.widthDevicePx).toBe(60);
             expect(result?.heightDevicePx).toBe(CLIP_LABEL_BLOCK_HEIGHT_CSS_PX * 2);
@@ -515,8 +545,8 @@ describe('createClipLabelTextureCache', () => {
     it('destroys every held texture on dispose and empties the cache', () => {
         const cache = makeCache();
 
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
-        cache.acquire({ text: 'Snare', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Snare', maxWidthCssPx: 100, dpr: 1 });
         expect(handles.destroyedTextures).toHaveLength(0);
 
         cache.dispose();
@@ -527,11 +557,11 @@ describe('createClipLabelTextureCache', () => {
     it('serves a cached label after dispose is followed by a fresh acquire', () => {
         const cache = makeCache();
 
-        cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
         cache.dispose();
 
         // Cache is empty after dispose; a new acquire must allocate again.
-        const after = cache.acquire({ text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        const after = cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
         expect(after?.bindGroup).toBeDefined();
         expect(handles.device.createTexture.mock.calls.length).toBeGreaterThanOrEqual(2);
     });

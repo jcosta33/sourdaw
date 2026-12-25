@@ -78,12 +78,11 @@ function recordCanvas(): void {
     if (!context) {
         throw new Error('The canvas platform fixture must provide a 2D context');
     }
-    const gradient = context.createLinearGradient(0, 0, 0, 18);
     let path: Line[] = [];
     let point = { x: 0, y: 0 };
-    vi.spyOn(context, 'createLinearGradient').mockReturnValue(gradient);
     vi.spyOn(context, 'fillRect').mockImplementation((x, y, width, height) => {
-        if (context.fillStyle === gradient && x === 0 && y === 0 && width === canvasWidth && height === 18) {
+        // The ground is the one fill that covers the whole ruler, so it opens each paint.
+        if (x === 0 && y === 0 && width === canvasWidth && height === 18) {
             paints.push({ labels: [], lines: [], rectangles: [] });
         } else {
             paints.at(-1)?.rectangles.push({ x, width, style: context.fillStyle });
@@ -302,7 +301,10 @@ describe('the mounted ruler follows committed meter-map history', () => {
         expect(inserted.raw.tracks.tracks[0]?.clips[0]?.startBeat).toBe(10);
         expect(inserted.projected.tracks?.tracks[0]?.clips[0]?.startBeat).toBe(10);
         await expectFreshBar(cursor, 3, 12);
-        expect(paints.at(-1)?.rectangles).toContainEqual({ x: 48, width: 24, style: 'rgba(255, 255, 255, 0.025)' });
+        // The bar the insert opens: its number, and a full-height line at each end of the inserted span.
+        expect(paints.at(-1)?.labels).toContainEqual({ text: '2', x: 51, y: 11 });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: 48, y: 0, endX: 48, endY: 18 });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: 72, y: 0, endX: 72, endY: 18 });
         const undoCursor = paints.length;
         await act(async () => {
             await undo();
@@ -369,7 +371,7 @@ describe('the mounted ruler follows committed meter-map history', () => {
         expect(paints.at(-1)?.lines).toContainEqual({ x: 160, y: 11, endX: 160, endY: 18 });
     });
 
-    it('keeps left-clipped bar shading in CSS coordinates without drawing a gesture hint over bar numbers', async () => {
+    it('keeps left-clipped bar lines in CSS coordinates without drawing a gesture hint over bar numbers', async () => {
         timelineViewStore.set({ scrollX: 66, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true });
         timeSignatureMapStore.set({
             changes: [
@@ -379,7 +381,8 @@ describe('the mounted ruler follows committed meter-map history', () => {
         });
         mountRuler();
         await expectFreshBar(0, 3, 10);
-        expect(paints.at(-1)?.rectangles).toContainEqual({ x: -18, width: 24, style: 'rgba(255, 255, 255, 0.025)' });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: -18, y: 0, endX: -18, endY: 18 });
+        expect(paints.at(-1)?.lines).toContainEqual({ x: 6, y: 0, endX: 6, endY: 18 });
         expect(paints.at(-1)?.labels.every(({ text }) => /^\d+$/.test(text))).toBe(true);
     });
 });
