@@ -4,6 +4,7 @@ import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
+import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
@@ -37,6 +38,10 @@ const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
 }));
 
 const readClipColor = (clip: { color: string } | undefined): string | undefined => clip?.color;
+
+/** The MIDI export entry's tooltip and its accessible description, so both read one sentence. */
+const MIDI_EXPORT_DISCLOSURE =
+    'Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends are omitted.';
 
 type ClipContextMenuProps = {
     x: number;
@@ -287,17 +292,21 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
             >
                 Reverse (Retrograde)
             </DawMenuButton>
-            <DawMenuMutedRow id={midiExportDisclosureId} className="max-w-[260px] whitespace-normal">
-                Exported MIDI uses song positions from beat 0, so a later clip keeps the silence before it. Pitch bends
-                are omitted.
-            </DawMenuMutedRow>
-            <DawMenuButton
-                role="menuitem"
-                aria-describedby={midiExportDisclosureId}
-                onClick={act(() => exportMidiClip(clipId))}
-            >
-                Export as MIDI…
-            </DawMenuButton>
+            <span id={midiExportDisclosureId} hidden>
+                {MIDI_EXPORT_DISCLOSURE}
+            </span>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <DawMenuButton
+                        role="menuitem"
+                        aria-describedby={midiExportDisclosureId}
+                        onClick={act(() => exportMidiClip(clipId))}
+                    >
+                        Export as MIDI…
+                    </DawMenuButton>
+                </TooltipTrigger>
+                <TooltipContent side="right">{MIDI_EXPORT_DISCLOSURE}</TooltipContent>
+            </Tooltip>
             <DawMenuSeparator />
             <DawMenuMutedRow tone="strong">
                 <span className={MENU_MARGIN_SLOT_CLASS_NAME}>
