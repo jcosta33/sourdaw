@@ -612,4 +612,80 @@ describe('anchored slipped looped MIDI geometry (#9136)', () => {
             { start: 12, width: 4 },
         ]);
     });
+
+    it('matches committed and anchored drag-preview rendering for a left-trimmed looped MIDI clip (#9343)', () => {
+        const rawNotes = [
+            note('n0', 60, 0, 0.25),
+            note('n4', 62, 4, 0.25),
+            note('n4eps', 64, 4.0001, 0.25),
+            note('n4half', 65, 4.5, 0.25),
+            note('n8', 67, 8, 0.25),
+        ];
+        const cases: Array<{ clip: InlineMidiGeometryClip; sustain: InlineMidiGeometryClip }> = [
+            {
+                clip: {
+                    startBeat: 9,
+                    endBeat: 16,
+                    loopEnabled: true,
+                    loopLength: 4,
+                    loopOriginBeat: 0,
+                    midiOffsetBeats: 1,
+                    midiNotes: rawNotes.map((entry) => ({ ...entry, startBeat: entry.startBeat - 8 })),
+                },
+                sustain: {
+                    startBeat: 9,
+                    endBeat: 16,
+                    loopEnabled: true,
+                    loopLength: 4,
+                    loopOriginBeat: 0,
+                    midiOffsetBeats: 1,
+                    midiNotes: [note('sustain', 60, -8, 1.5)],
+                },
+            },
+            {
+                clip: {
+                    startBeat: 9,
+                    endBeat: 16,
+                    loopEnabled: true,
+                    loopLength: 4,
+                    loopOriginBeat: 0,
+                    midiOffsetBeats: 9,
+                    midiNotes: rawNotes,
+                },
+                sustain: {
+                    startBeat: 9,
+                    endBeat: 16,
+                    loopEnabled: true,
+                    loopLength: 4,
+                    loopOriginBeat: 0,
+                    midiOffsetBeats: 9,
+                    midiNotes: [note('sustain', 60, 0, 1.5)],
+                },
+            },
+        ];
+
+        for (const { clip, sustain } of cases) {
+            const frame = frameFor(clip);
+            const rects = collectRects(clip, frame);
+            expect(rects.map((rect) => [rect.id, rect.x / PIXELS_PER_BEAT])).toEqual([['n0', 12]]);
+
+            const [rect] = rects;
+            const source = clip.midiNotes.find((candidate) => candidate.id === rect!.id)!;
+            const cx = rect!.x + rect!.width / 2;
+            const cy = rect!.y + rect!.height / 2;
+            expect(findInlineMidiNoteAt(clip, frame, cx, cy)?.noteId).toBe('n0');
+            const pointer = resolveInlineMidiPointer(clip, frame, cx, cy);
+            expect(pointer?.pitch).toBe(source.pitch);
+            expect(pointer?.noteBeat).toBeGreaterThanOrEqual(source.startBeat);
+            expect(pointer?.noteBeat).toBeLessThan(source.startBeat + source.duration);
+
+            const sustainRects = collectRects(sustain, frameFor(sustain))
+                .map((entry) => ({ start: entry.x / PIXELS_PER_BEAT, width: entry.width / PIXELS_PER_BEAT }))
+                .sort((a, b) => a.start - b.start);
+            expect(sustainRects).toEqual([
+                { start: 9, width: 0.5 },
+                { start: 12, width: 1.5 },
+            ]);
+        }
+    });
 });

@@ -1,5 +1,6 @@
 import { spawn, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -1572,10 +1573,105 @@ function buildPrSecretHistory(): PrSecretHistoryFixture {
     }
 }
 
+type GitFetchShim = {
+    env: Record<string, string>;
+    readFetchCalls: () => string[];
+    cleanup: () => void;
+};
+
+function createGitFetchShim(failMode: 'none' | 'first' | 'all' | 'unshallow-then-fail-first'): GitFetchShim {
+    const resolved = spawnSync('which', ['git'], { encoding: 'utf8', env: process.env });
+    const realGit = resolved.stdout.trim();
+    if (resolved.error || resolved.status !== 0 || realGit.length === 0) {
+        throw new Error(`Unable to resolve git binary for shim: ${resolved.error?.message ?? resolved.stderr}`);
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'sourdaw-git-fetch-shim-'));
+    const logPath = join(dir, 'fetch.log');
+    const shimPath = join(dir, 'git');
+    writeFileSync(
+        shimPath,
+        [
+            '#!/bin/sh',
+            'set -eu',
+            'is_fetch=false',
+            'skip_next=false',
+            'for arg in "$@"; do',
+            '    if [ "$skip_next" = true ]; then',
+            '        skip_next=false',
+            '        continue',
+            '    fi',
+            '    case "$arg" in',
+            '        -c|-C|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env|--attr-source)',
+            '            skip_next=true',
+            '            ;;',
+            '        -*)',
+            '            ;;',
+            '        fetch)',
+            '            is_fetch=true',
+            '            break',
+            '            ;;',
+            '        *)',
+            '            break',
+            '            ;;',
+            '    esac',
+            'done',
+            'if [ "$is_fetch" = true ]; then',
+            '    printf "%s\\n" "$*" >> "$FETCH_LOG"',
+            '    count=$(wc -l < "$FETCH_LOG" | tr -d " ")',
+            '    if [ "${SHIM_FAIL_FETCH:-none}" = "all" ]; then',
+            '        printf "fatal: simulated persistent fetch failure\\n" >&2',
+            '        exit 128',
+            '    fi',
+            '    if [ "${SHIM_FAIL_FETCH:-none}" = "first" ] && [ "$count" -eq 1 ]; then',
+            '        printf "fatal: simulated transient fetch failure\\n" >&2',
+            '        exit 128',
+            '    fi',
+            '    if [ "${SHIM_FAIL_FETCH:-none}" = "unshallow-then-fail-first" ] && [ "$count" -eq 1 ]; then',
+            '        if "$REAL_GIT" "$@"; then',
+            '            printf "fatal: simulated failure after unshallow\\n" >&2',
+            '            exit 128',
+            '        else',
+            '            exit $?',
+            '        fi',
+            '    fi',
+            'fi',
+            'exec "$REAL_GIT" "$@"',
+            '',
+        ].join('\n'),
+        'utf8'
+    );
+    chmodSync(shimPath, 0o755);
+    return {
+        env: {
+            PATH: `${dir}${delimiter}${process.env.PATH ?? ''}`,
+            FETCH_LOG: logPath,
+            REAL_GIT: realGit,
+            SHIM_FAIL_FETCH: failMode,
+        },
+        readFetchCalls: () => {
+            if (!existsSync(logPath)) {
+                return [];
+            }
+            const content = readFileSync(logPath, 'utf8').trim();
+            return content.length === 0 ? [] : content.split('\n');
+        },
+        cleanup: () => rmSync(dir, { recursive: true, force: true }),
+    };
+}
+
 function acquirePrSecretHistory(
     fixture: { root: string; remote: string; base: string; head: string },
     candidate: UnknownRecord,
-    overrides: { base?: string; head?: string; run?: string; depth?: number } = {}
+    overrides: {
+        base?: string;
+        head?: string;
+        run?: string;
+        depth?: number;
+        remoteUrl?: string;
+        initialRefs?: readonly string[];
+        checkoutRef?: string;
+        env?: Readonly<Record<string, string>>;
+    } = {}
 ) {
     const directory = mkdtempSync(join(fixture.root, 'target-'));
     const checkout = recordAt(stepNamed(jobAt(candidate, 'pr-secrets'), 'Checkout scan target'), 'with');
@@ -1584,17 +1680,26 @@ function acquirePrSecretHistory(
     fixtureGit(directory, ['remote', 'add', 'origin', pathToFileURL(fixture.remote).href]);
     // Mirror the pinned checkout action's depth-dependent refspec, using real Git transport.
     const refs =
-        depth === 0
+        overrides.initialRefs ??
+        (depth === 0
             ? ['+refs/heads/*:refs/remotes/origin/*', '+refs/tags/*:refs/tags/*']
-            : [`--depth=${String(depth)}`, fixture.head];
+            : [`--depth=${String(depth)}`, fixture.head]);
     fixtureGit(directory, ['fetch', '--no-tags', 'origin', ...refs]);
-    fixtureGit(directory, ['checkout', '--detach', fixture.head]);
+    fixtureGit(directory, ['checkout', '--detach', overrides.checkoutRef ?? fixture.head]);
+    if (overrides.remoteUrl !== undefined) {
+        fixtureGit(directory, ['remote', 'set-url', 'origin', overrides.remoteUrl]);
+    }
     const script =
         overrides.run ?? stringAt(stepNamed(jobAt(candidate, 'pr-secrets'), 'Fetch immutable base SHA'), 'run');
     const result = spawnSync('bash', ['-c', script], {
         cwd: directory,
         encoding: 'utf8',
-        env: { ...process.env, BASE_SHA: overrides.base ?? fixture.base, HEAD_SHA: overrides.head ?? fixture.head },
+        env: {
+            ...process.env,
+            ...overrides.env,
+            BASE_SHA: overrides.base ?? fixture.base,
+            HEAD_SHA: overrides.head ?? fixture.head,
+        },
     });
     return { directory, result };
 }
@@ -5697,27 +5802,202 @@ describe('health gates workflow contract', () => {
         expect(trusted['sparse-checkout']).toBe('/.gitleaks.toml\n/.gitleaksignore\n');
         expect(trusted['sparse-checkout-cone-mode']).toBe(false);
         expect(recordAt(stepNamed(job, 'Checkout scan target'), 'with')['fetch-depth']).toBe(1);
+        expect(stepNamed(job, 'Fetch immutable base SHA')['timeout-minutes']).toBe(4);
         expect(job['timeout-minutes']).toBe(10);
     });
 
     // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('skips fetching when both pinned commits are already present in a complete local history', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('all');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 0,
+                    remoteUrl: 'file:///nonexistent-sourdaw-pr-secret/remote.git',
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(shim.readFetchCalls()).toEqual([]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                expect(fixtureGit(directory, ['merge-base', fixture.base, fixture.head])).toBeTruthy();
+                const range = `${fixture.base}..${fixture.head}`;
+                const args = ['log', '--format=%H:%P', '-p', '-U0', range, '-m'];
+                expect(fixtureGit(directory, args)).toBe(fixtureGit(fixture.source, args));
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('acquires the exact complete pinned commit and merge-parent patch set despite moved and unrelated refs', () => {
         withPrSecretHistory((fixture) => {
-            const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow);
+            const shim = createGitFetchShim('none');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, { env: shim.env });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(shim.readFetchCalls()).toEqual([
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`,
+                ]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                const range = `${fixture.base}..${fixture.head}`;
+                const args = ['log', '--format=%H:%P', '-p', '-U0', range, '-m'];
+                const expected = fixtureGit(fixture.source, args);
+                expect(expected).toContain('intermediate.txt');
+                expect(expected).toContain('side.txt');
+                expect(expected).toContain('+aws_access_key_id');
+                expect(expected).not.toContain('excluded-common.txt');
+                expect(expected).not.toContain('moved-head.txt');
+                expect(fixtureGit(directory, args)).toBe(expected);
+                expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
+                expect(fixtureGit(directory, ['rev-parse', 'HEAD'])).toBe(fixture.head);
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it.each([
+        { missing: 'base', initialRef: 'head' },
+        { missing: 'head', initialRef: 'base' },
+    ] as const)(
+        'fetches without --unshallow when a complete local history is missing pinned $missing',
+        ({ initialRef }) => {
+            withPrSecretHistory((fixture) => {
+                const shim = createGitFetchShim('none');
+                try {
+                    const localCommit = fixture[initialRef];
+                    const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                        initialRefs: [localCommit],
+                        checkoutRef: localCommit,
+                        env: shim.env,
+                    });
+                    expect(result.error).toBeUndefined();
+                    expect(result.status, result.stderr).toBe(0);
+                    expect(shim.readFetchCalls()).toEqual([
+                        `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin ${fixture.base} ${fixture.head}`,
+                    ]);
+                    expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                    expect(fixtureGit(directory, ['merge-base', fixture.base, fixture.head])).toBeTruthy();
+                } finally {
+                    shim.cleanup();
+                }
+            });
+        },
+        510_000
+    );
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('retries once and succeeds after a transient fetch failure', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('first');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                const expectedCall = `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`;
+                expect(shim.readFetchCalls()).toEqual([expectedCall, expectedCall]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('fails closed after two failed fetch attempts', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('all');
+            try {
+                const { result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status).not.toBe(0);
+                expect(result.stderr).toContain('PR secret scan failed to fetch pinned histories after 2 attempts');
+                const expectedCall = `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`;
+                expect(shim.readFetchCalls()).toEqual([expectedCall, expectedCall]);
+            } finally {
+                shim.cleanup();
+            }
+        });
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('refuses unrelated local histories without fetching', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-pr-secret-orphan-'));
+        const shim = createGitFetchShim('all');
+        try {
+            fixtureGit(directory, ['init', '--initial-branch=main']);
+            const commit = (name: string) => {
+                fixtureGit(directory, ['add', '.']);
+                fixtureGit(directory, [
+                    '-c',
+                    'user.name=Fixture',
+                    '-c',
+                    'user.email=fixture@example.invalid',
+                    '-c',
+                    'commit.gpgsign=false',
+                    'commit',
+                    '-m',
+                    name,
+                ]);
+                return fixtureGit(directory, ['rev-parse', 'HEAD']);
+            };
+            writeFileSync(join(directory, 'base.txt'), 'base\n');
+            const base = commit('orphan base');
+            fixtureGit(directory, ['checkout', '--orphan', 'other']);
+            fixtureGit(directory, ['rm', '-rf', '.']);
+            writeFileSync(join(directory, 'head.txt'), 'head\n');
+            const head = commit('orphan head');
+            fixtureGit(directory, ['remote', 'add', 'origin', 'file:///nonexistent-sourdaw-pr-secret/remote.git']);
+            const script = stringAt(
+                stepNamed(jobAt(validationWorkflow, 'pr-secrets'), 'Fetch immutable base SHA'),
+                'run'
+            );
+            const result = spawnSync('bash', ['-c', script], {
+                cwd: directory,
+                encoding: 'utf8',
+                env: { ...process.env, ...shim.env, BASE_SHA: base, HEAD_SHA: head },
+            });
             expect(result.error).toBeUndefined();
-            expect(result.status, result.stderr).toBe(0);
-            expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
-            const range = `${fixture.base}..${fixture.head}`;
-            const args = ['log', '--format=%H:%P', '-p', '-U0', range, '-m'];
-            const expected = fixtureGit(fixture.source, args);
-            expect(expected).toContain('intermediate.txt');
-            expect(expected).toContain('side.txt');
-            expect(expected).toContain('+aws_access_key_id');
-            expect(expected).not.toContain('excluded-common.txt');
-            expect(expected).not.toContain('moved-head.txt');
-            expect(fixtureGit(directory, args)).toBe(expected);
-            expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
-            expect(fixtureGit(directory, ['rev-parse', 'HEAD'])).toBe(fixture.head);
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain('common ancestor');
+            expect(shim.readFetchCalls()).toEqual([]);
+        } finally {
+            shim.cleanup();
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 510_000);
+
+    // Timeout: 51 spawns x SPAWN_CEILING_MS.
+    it('recomputes shallow state on retry after an earlier attempt unshallowed before failing', () => {
+        withPrSecretHistory((fixture) => {
+            const shim = createGitFetchShim('unshallow-then-fail-first');
+            try {
+                const { directory, result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status, result.stderr).toBe(0);
+                expect(shim.readFetchCalls()).toEqual([
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules --unshallow origin ${fixture.base} ${fixture.head}`,
+                    `-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --no-recurse-submodules origin ${fixture.base} ${fixture.head}`,
+                ]);
+                expect(fixtureGit(directory, ['rev-parse', '--is-shallow-repository'])).toBe('false');
+                expect(fixtureGit(directory, ['for-each-ref', '--format=%(refname)'])).toBe('');
+            } finally {
+                shim.cleanup();
+            }
         });
     }, 510_000);
 
@@ -5729,6 +6009,7 @@ describe('health gates workflow contract', () => {
                 const { result } = acquirePrSecretHistory(fixture, validationWorkflow, { [endpoint]: 'f'.repeat(40) });
                 expect(result.error).toBeUndefined();
                 expect(result.status).not.toBe(0);
+                expect(result.stderr).toContain('PR secret scan failed to fetch pinned histories after 2 attempts');
             });
         },
         510_000
@@ -5737,16 +6018,24 @@ describe('health gates workflow contract', () => {
     // Timeout: 51 spawns x SPAWN_CEILING_MS.
     it('refuses a remaining shallow boundary if history acquisition is omitted', () => {
         withPrSecretHistory((fixture) => {
-            const script = stringAt(
-                stepNamed(jobAt(validationWorkflow, 'pr-secrets'), 'Fetch immutable base SHA'),
-                'run'
-            );
-            const { result } = acquirePrSecretHistory(fixture, validationWorkflow, {
-                depth: 1,
-                run: script.replaceAll(/git fetch[^\n]+/g, ':'),
-            });
-            expect(result.error).toBeUndefined();
-            expect(result.status).not.toBe(0);
+            const shim = createGitFetchShim('all');
+            try {
+                const script = stringAt(
+                    stepNamed(jobAt(validationWorkflow, 'pr-secrets'), 'Fetch immutable base SHA'),
+                    'run'
+                );
+                const { result } = acquirePrSecretHistory(fixture, validationWorkflow, {
+                    depth: 1,
+                    run: script.replaceAll(/git -c [^\n;]+fetch[^\n;]+/g, ':'),
+                    env: shim.env,
+                });
+                expect(result.error).toBeUndefined();
+                expect(result.status).not.toBe(0);
+                expect(result.stderr).toContain('PR secret scan requires complete pinned histories');
+                expect(shim.readFetchCalls()).toEqual([]);
+            } finally {
+                shim.cleanup();
+            }
         });
     }, 510_000);
 
@@ -6763,6 +7052,18 @@ describe('health gates workflow contract', () => {
         expect(() => assertDecideTimeBudgets(tightDecideJob)).toThrow(
             'decide job must include >= 3 minutes of runner headroom above step budgets'
         );
+    });
+
+    it('bounds Module boundaries checkout fetches with a step cap and low-speed stall limits', () => {
+        const boundaries = jobAt(validationWorkflow, 'boundaries');
+        const checkout = stepNamed(boundaries, 'Checkout');
+        expect(boundaries['timeout-minutes']).toBe(20);
+        expect(checkout['timeout-minutes']).toBe(5);
+        expect(checkout.uses).toBe('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
+        expect(recordAt(checkout, 'env')).toEqual({
+            GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+            GIT_HTTP_LOW_SPEED_TIME: '60',
+        });
     });
 
     // Timeout: 11 spawns x SPAWN_CEILING_MS.

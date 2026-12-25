@@ -62,7 +62,7 @@ import { readAcrossBrackets } from './readAcrossBrackets';
 import { type QualifiedText, readClauseQualifier } from './readClauseQualifier';
 import { type HoldClause, type HoldPart, readHoldClauses } from './readHoldClauses';
 import { readInnerAsides } from './readInnerAsides';
-import { describeUnmeasuredTerms } from './readSkippedTerms';
+import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
 import { readUnmeasuredTerms } from './readUnmeasuredTerms';
 import { type ConsumedSpan, readUnreadConstraintClauses, type UnreadClause } from './readUnreadConstraintClauses';
 import { type ObjectResolution, resolveConstraintObject } from './resolveConstraintObject';
@@ -362,6 +362,8 @@ type MovePart = {
     start: number;
     object: string | null;
     constraintIds: MeasuredConstraintId[];
+    /** An unmeasured opening direction the move started with, or null when it started with a measured direction. */
+    unmeasured: string | null;
     /** Why the unmeasured members its direction list ended on hold nothing, or null when it ended on none. */
     skipped: string | null;
 };
@@ -390,6 +392,17 @@ const KEPT_MOVE = new RegExp(
 const KEPT_MOVE_CONTINUATION = new RegExp(
     String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dyiu'
+);
+const CONTINUATION_OBJECT_CHARACTER = String.raw`(?:(?!\b(?:${KEEP_VERBS}|${STOP_VERB}|${NEGATION})${WORD_END})${IN_CLAUSE_CHARACTER})`;
+/** A later move whose object is not in the object list, so it can be recorded unsupported rather than dropped. */
+const KEPT_MOVE_UNREADABLE_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?<object>${CONTINUATION_OBJECT_CHARACTER}+?)\s+${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    'dyiu'
+);
+/** A kept move opening on an unmeasured direction, so any measured later part or trailing direction is still read. */
+const UNMEASURED_KEPT_MOVE = new RegExp(
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${UNMEASURED_OPENING_MOVE}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    'dgiu'
 );
 
 /** The move's own object, or, for "…, from getting brighter", the object of the part it continues. */
@@ -422,7 +435,26 @@ function readMovePart(
     const skipped =
         skippedEnd === null ? null : describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
     return {
-        part: { kind: 'move', part: { start: valid.index, object, constraintIds, skipped } },
+        part: { kind: 'move', part: { start: valid.index, object, constraintIds, unmeasured: null, skipped } },
+        end: skippedEnd ?? baseEnd,
+    };
+}
+
+function readUnmeasuredMovePart(match: RegExpExecArray, unread: string, prompt: string): ReadKeepPart | null {
+    const valid = trimToValidDirectionEnd(match, unread, isValidMoveEnd);
+    if (valid === null) {
+        return null;
+    }
+    const baseEnd = valid.index + valid[0].length;
+    const skippedEnd = matchUnmeasuredMembers(unread, baseEnd);
+    const object = moveObjectOf(valid, prompt, undefined);
+    const trailing = valid.groups?.trailing;
+    const constraintIds = trailing === undefined ? [] : directionConstraintIds(trailing);
+    const skipped =
+        skippedEnd === null ? null : describeUnmeasuredTerms(readUnmeasuredTerms(unread.slice(baseEnd, skippedEnd)));
+    const unmeasured = valid.groups?.unmeasured ?? null;
+    return {
+        part: { kind: 'move', part: { start: valid.index, object, constraintIds, unmeasured, skipped } },
         end: skippedEnd ?? baseEnd,
     };
 }
@@ -446,6 +478,11 @@ function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | nu
     const move = KEPT_MOVE_CONTINUATION.exec(unread);
     if (move !== null) {
         return readMovePart(move, unread, prompt, last.part);
+    }
+    KEPT_MOVE_UNREADABLE_CONTINUATION.lastIndex = last.end;
+    const unreadableMove = KEPT_MOVE_UNREADABLE_CONTINUATION.exec(unread);
+    if (unreadableMove !== null) {
+        return readMovePart(unreadableMove, unread, prompt, last.part);
     }
     return null;
 }
@@ -506,7 +543,11 @@ function readKeepOpenings(
         const read = readMovePart(match, unread, prompt, undefined);
         return read === null ? [] : [read];
     });
-    return [...qualities, ...preventedQualities, ...moves].toSorted(
+    const unmeasuredMoves = matchesOf(UNMEASURED_KEPT_MOVE, unread).flatMap((match) => {
+        const read = readUnmeasuredMovePart(match, unread, prompt);
+        return read === null ? [] : [read];
+    });
+    return [...qualities, ...preventedQualities, ...moves, ...unmeasuredMoves].toSorted(
         (left, right) => left.part.part.start - right.part.part.start
     );
 }
@@ -542,6 +583,20 @@ function pushKeepPart(
     }
 }
 
+function unmeasuredOpeningOf(part: KeepPart): string | null {
+    return part.kind === 'move' ? part.part.unmeasured : null;
+}
+
+function isStandaloneUnmeasuredMove(opening: KeepPart, partCount: number): boolean {
+    return (
+        opening.kind === 'move' &&
+        opening.part.unmeasured !== null &&
+        opening.part.constraintIds.length === 0 &&
+        opening.part.skipped === null &&
+        partCount === 1
+    );
+}
+
 /**
  * Kept qualities and kept moves, each keep with every part it chains into ("keep the vocal bright and
  * the mix from getting wider", "keep the mix from getting wider and the drums from getting louder").
@@ -562,10 +617,18 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
             continue;
         }
         const { parts, end } = readKeepParts(opening, text);
+        if (isStandaloneUnmeasuredMove(opening.part, parts.length)) {
+            continue;
+        }
         spans.push({ start, end });
         const clause = readClauseOf({ start, end }, prompt);
+        const before = reader.unsupported.length;
         for (const part of parts) {
             pushKeepPart(reader, clause, part, descriptorOf);
+        }
+        const unmeasured = unmeasuredOpeningOf(opening.part);
+        if (reader.unsupported.length === before && unmeasured !== null) {
+            pushUnsupported(reader, clause, describeUnmeasuredTerms([unmeasured]));
         }
     }
     return spans;

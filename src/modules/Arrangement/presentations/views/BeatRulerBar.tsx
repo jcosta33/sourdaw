@@ -196,13 +196,6 @@ export const BeatRulerBar = (): React.ReactElement => {
         ctx.moveTo(0, h - 0.5);
         ctx.lineTo(w, h - 0.5);
         ctx.stroke();
-
-        // Hint text on first load (only if no loop region)
-        if (!effectiveIsLooping && w > 200) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-            ctx.font = '8px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-            ctx.fillText('Drag to set loop region · Click to move playhead', w / 2 - 90, h - 4);
-        }
     };
 
     // Continuous playhead redraw via rAF — reads from the non-reactive ref
