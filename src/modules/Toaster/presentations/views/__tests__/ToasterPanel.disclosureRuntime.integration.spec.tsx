@@ -134,8 +134,15 @@ function track(): Track {
         followChordTrack: false,
     };
 }
-function view(value: 'Kits' | 'Pad' | 'Pattern' | 'Mixer'): void {
-    fireEvent.click(screen.getByRole('button', { name: value }));
+/** Shows a section: the sequence box's two views are tabs, and Kits is a key that opens the list over them. */
+function view(value: 'Kits' | 'Pattern' | 'Mixer'): void {
+    fireEvent.click(screen.getByRole(value === 'Kits' ? 'button' : 'tab', { name: value }));
+}
+async function choosePattern(name: string): Promise<void> {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Choose pattern' }), { key: 'Enter' });
+    await act(async () => {
+        fireEvent.click(screen.getByRole('menuitemradio', { name }));
+    });
 }
 function selectedState() {
     const state = toasterStore.value?.[DEVICE_ID];
@@ -295,9 +302,9 @@ describe('Toaster sections keep the real performance connected', () => {
         mark('render complete');
         view('Pattern');
         mark('Pattern mounted');
-        expect(screen.getByText('Copy selected pattern as B', { selector: 'button' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Copy as B' })).toBeEnabled();
         mark('copy B pending');
-        fireEvent.click(screen.getByText('Copy selected pattern as B', { selector: 'button' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Copy as B' }));
         await waitFor(() => expect(selectedState().kit.patterns).toHaveLength(2));
         mark('copy B committed');
         expect(selectedState().kit.activePatternId).toBe('A1');
@@ -305,13 +312,14 @@ describe('Toaster sections keep the real performance connected', () => {
         expect(target).toHaveValue('B1');
         fireEvent.change(target, { target: { value: '' } });
         await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBeNull());
-        expect(screen.getByText('Morph off', { selector: 'button' })).toBeDisabled();
+        // With no B chosen there is no morph key to press at all.
+        expect(screen.queryByRole('button', { name: /^Morph o/ })).not.toBeInTheDocument();
         fireEvent.change(target, { target: { value: 'B1' } });
         await waitFor(() => expect(selectedState().kit.morph?.targetPatternId).toBe('B1'));
-        expect(screen.getByText('Morph off', { selector: 'button' })).toBeEnabled();
+        expect(screen.getByRole('button', { name: 'Morph off' })).toBeEnabled();
 
         mark('select B pending');
-        fireEvent.click(screen.getByText('Pattern B1', { selector: 'button' }));
+        await choosePattern('Pattern B1');
         await waitFor(() => expect(selectedState().kit.activePatternId).toBe('B1'));
         mark('select B committed');
         mark('B step edit pending');
@@ -319,20 +327,21 @@ describe('Toaster sections keep the real performance connected', () => {
         await waitFor(() => expect(selectedState().kit.patterns[1]?.tracks[0]?.steps[1]?.active).toBe(true));
         mark('B step edit observed');
         expect(selectedState().kit.patterns[0]?.tracks[0]?.steps[1]?.active).toBe(false);
-        expect(screen.getByText('Morph off', { selector: 'button' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Morph off' })).toBeDisabled();
 
         mark('select A pending');
-        fireEvent.click(screen.getByText('Pattern A1', { selector: 'button' }));
+        await choosePattern('Pattern A1');
         await waitFor(() => expect(selectedState().kit.activePatternId).toBe('A1'));
         mark('select A committed');
         mark('enable morph pending');
-        fireEvent.click(screen.getByText('Morph off', { selector: 'button' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Morph off' }));
         await waitFor(() => expect(selectedState().kit.morph?.enabled).toBe(true));
         mark('enable morph committed');
         mark('position pending');
-        fireEvent.change(screen.getByLabelText('Position 0%', { selector: 'input[type=range]' }), {
-            target: { value: '0.5' },
-        });
+        const position = screen.getByRole('spinbutton', { name: 'Morph position' });
+        expect(position).toHaveValue('0%');
+        fireEvent.change(position, { target: { value: '50' } });
+        fireEvent.keyDown(position, { key: 'Enter' });
         await waitFor(() => expect(selectedState().kit.morph?.position).toBe(0.5));
         mark('position committed');
         mark('saved state and restored UI pending');
@@ -350,8 +359,8 @@ describe('Toaster sections keep the real performance connected', () => {
         });
         expect(selectedState().kit.patterns[1]?.tracks[0]?.steps[1]?.active).toBe(true);
         expect(screen.getByLabelText('Morph B target', { selector: 'select' })).toHaveValue('B1');
-        expect(screen.getByText('Morph on', { selector: 'button' })).toBeEnabled();
-        expect(screen.getByLabelText('Position 50%', { selector: 'input[type=range]' })).toHaveValue('0.5');
+        expect(screen.getByRole('button', { name: 'Morph on' })).toBeEnabled();
+        expect(screen.getByRole('spinbutton', { name: 'Morph position' })).toHaveValue('50%');
         mark('saved state and restored UI complete');
         // Multiple bounded waits and section updates share this overall deadline.
     }, 10_000);
@@ -379,28 +388,30 @@ describe('Toaster sections keep the real performance connected', () => {
         const pads = state.kit.pads.map((pad) => (pad.id === 0 ? { ...pad, color: '#E06060' } : pad));
         toasterStore.set({ ...toasterStore.value, [DEVICE_ID]: { ...state, kit: { ...state.kit, pads } } });
         render(<ToasterPanel deviceId={DEVICE_ID} />);
-        view('Pad');
 
-        // The swatch is the one tinted element that holds its number directly.
-        const swatch = screen.getByText('1', { selector: '.pad-tint > span' }).parentElement;
-        expect(swatch?.style.getPropertyValue('--pad')).toBe('#9d3c38');
+        // The chosen pad's name is drawn in its colour.
+        const name = screen.getByRole('heading', { name: 'Kick' });
+        expect(name.style.getPropertyValue('--pad')).toBe('#9d3c38');
     });
     it('keeps the pad grid mounted when navigating sections', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
         const pad = screen.getByTestId('toaster-pad-0');
-        for (const section of ['Pad', 'Pattern', 'Mixer', 'Kits']) {
-            fireEvent.click(screen.getByRole('button', { name: section }));
+        for (const section of ['Mixer', 'Pattern'] as const) {
+            view(section);
             expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
-            expect(screen.getByRole('button', { name: section })).toHaveAttribute('aria-pressed', 'true');
+            expect(screen.getByRole('tab', { name: section })).toHaveAttribute('aria-selected', 'true');
         }
+        view('Kits');
+        expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
+        expect(screen.getByRole('button', { name: 'Kits' })).toHaveAttribute('aria-expanded', 'true');
     });
     it('exposes each task section while keeping performance controls available', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
+        view('Kits');
         expect(screen.getByRole('textbox', { name: 'Search Toaster kits' })).toBeInTheDocument();
         for (const name of ['Swing', 'Master', 'Space', 'Spray', 'Bits', 'Dust']) {
             expect(screen.getByRole('slider', { name })).toBeInTheDocument();
         }
-        view('Pad');
         expect(screen.getByRole('slider', { name: 'Hit' })).toBeInTheDocument();
         view('Pattern');
         expect(screen.getByTestId('toaster-step-0-0')).toBeInTheDocument();
@@ -625,7 +636,7 @@ describe('Toaster sections keep the real performance connected', () => {
         const revision = settlePendingProjectWritesAndCaptureRevision();
         const history = undoStore.value;
         vi.clearAllMocks();
-        for (const section of ['Pad', 'Pattern', 'Mixer', 'Kits'] as const) {
+        for (const section of ['Mixer', 'Pattern', 'Kits'] as const) {
             view(section);
         }
         expect(selectedState()).toBe(state);
@@ -644,7 +655,9 @@ describe('Toaster sections keep the real performance connected', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
         fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
         expect(selectedState().isPlaying).toBe(false);
-        expect(screen.getByText(/Play sounds the pattern live only/)).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Play' })).toHaveAccessibleDescription(
+            /Play sounds the pattern live only/
+        );
     });
     it('keeps the pad grid connected to the addressed engine', () => {
         render(<ToasterPanel deviceId={DEVICE_ID} />);
@@ -659,7 +672,7 @@ describe('Toaster sections keep the real performance connected', () => {
         const releasesAtPlay = current.allNotesOff.mock.calls.length;
         fireEvent.click(screen.getByRole('button', { name: 'Note repeat mode' }));
         const pad = screen.getByTestId('toaster-pad-2');
-        const viewControl = screen.getByRole('button', { name: 'Pattern' });
+        const viewControl = screen.getByRole('tab', { name: 'Pattern' });
 
         act(() => pad.focus());
         fireEvent.keyDown(pad, { key: ' ' });
