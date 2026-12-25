@@ -27,6 +27,7 @@ import { readRetargetTracks } from './lastCommitContinuation/readRetargetTracks'
 import { readStatedArguments } from './lastCommitContinuation/readStatedArguments';
 import { retargetCommittedRecipe } from './lastCommitContinuation/retargetCommittedRecipe';
 import { trackName } from './lastCommitContinuation/trackName';
+import { readConfirmationAdoptedRecipes } from './readConfirmationAdoptedRecipes';
 
 type FollowUpRequest = Exclude<LastCommitRequest, { kind: 'none' }>;
 type ThreadCommit = NonNullable<ThreadContext['lastCommit']>;
@@ -82,7 +83,7 @@ function readCommittedRecipes(committed: CommittedBatch): readonly AdoptedRecipe
     const confirmation = (pendingActionConfirmationStore.value?.confirmations ?? []).find(
         (candidate) => candidate.runId === committed.runId && readConfirmationBatchId(candidate) === committed.workId
     );
-    return confirmation?.approvalSnapshot.adoptedRecipes ?? [];
+    return confirmation === undefined ? [] : readConfirmationAdoptedRecipes(confirmation);
 }
 
 /**

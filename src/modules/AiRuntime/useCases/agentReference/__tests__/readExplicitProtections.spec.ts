@@ -3220,3 +3220,108 @@ describe('VCA track explicit protections', () => {
         }
     );
 });
+
+describe('headless held-state protections (#8595)', () => {
+    it.each([
+        ['make Vocals louder, Bass locked', [bass.id]],
+        ['make Vocals louder, with Bass locked', [bass.id]],
+        ['make Vocals louder, Bass locked yet mute Keys', [bass.id]],
+        ['make Vocals louder, Bass locked yet leave Keys alone', [bass.id, keys.id]],
+        ["make Vocals louder, Bass locked yet don't touch Keys", [bass.id, keys.id]],
+        ['make Vocals louder, Bass locked yet unmute Keys', [bass.id]],
+        ['revert the Keys and Drums locked', [drums.id]],
+        ['turn Vocals down 3 dB, Bass frozen, Keys fixed', [bass.id, keys.id]],
+        ['make Vocals louder; Bass locked', [bass.id]],
+        ['make Vocals louder and Bass locked', [bass.id]],
+        ['lower Vocals 3 dB and Bass locked', [bass.id]],
+        ['mute Vocals and Bass locked', [bass.id]],
+        ['Drums and Bass locked', [drums.id, bass.id]],
+        ['Bass locked', [bass.id]],
+        ['Bass frozen', [bass.id]],
+        ['Bass fixed', [bass.id]],
+        ['Bass safe', [bass.id]],
+        ['Bass as it was', [bass.id]],
+        ['Bass and Keys as they were', [bass.id, keys.id]],
+        ['with Bass locked', [bass.id]],
+        ['with Bass frozen', [bass.id]],
+        ['with Bass fixed', [bass.id]],
+        ['with Bass safe', [bass.id]],
+        ['with Bass as it was', [bass.id]],
+        ['with Bass and Keys as they were', [bass.id, keys.id]],
+        ['lower Bass 3 dB, with Bass locked', [bass.id]],
+    ])('protects the named tracks in "%s"', (prompt, expectedTrackIds) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedTrackIds).toHaveLength(expectedTrackIds.length);
+        expect(reading.protectedTrackIds).toEqual(expect.arrayContaining(expectedTrackIds));
+        expect(reading.unreadHeldClauses).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+    });
+
+    it.each(['make Vocals louder, Bass pan locked', 'the Bass pan locked'])('protects Bass pan in "%s"', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.protectedControls).toEqual([{ trackId: bass.id, actionTypes: ['setTrackPan'] }]);
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+    });
+
+    it.each([
+        'make the Bass fixed',
+        'make the master safe',
+        'make the click safe',
+        'make the master and Bass safe',
+        'set Bass and Keys fixed',
+        'set the Bass to locked',
+        'set Bass back as it was',
+        'put Bass and Keys back as they were',
+        'restore the Drums as they were',
+        'restore Bass and Keys as they were',
+        'record the Keys fixed',
+        'record with the click locked',
+        'loop Drums with the click locked',
+        'skip locked tracks',
+        'add a fixed delay',
+        'set the Bass, Keys fixed',
+        'make the Bass, Drums fixed',
+        'restore Drums, Keys as they were',
+        'revert Keys, Drums as they were',
+        'set the drums and Bass fixed',
+        'make the drums and Bass fixed',
+        'set the loud Bass and Keys fixed',
+        'the Bass is not locked',
+        "the Bass isn't locked",
+        'the Bass is still locked',
+        'make Vocals louder, Bass locked yet',
+        'make Vocals louder, Bass locked yet.',
+    ])('protects nothing and refuses nothing in "%s"', (prompt) => {
+        const project = {
+            ...context,
+            tracks: [...context.tracks, createTrack('track-master', 'Master')],
+        };
+        const reading = readExplicitProtections(prompt, project);
+
+        expect(reading.protectedTrackIds).toEqual([]);
+        expect(reading.protectedControls).toEqual([]);
+        expect(reading.unreadHeldClauses).toEqual([]);
+        expect(reading.unresolved).toEqual([]);
+    });
+
+    it.each([
+        'Keys with Bass stay locked, Drums locked',
+        'let Drums with Bass stay locked, Keys locked',
+        'lower Vocals 3 dB, Keys with Bass stay locked, Drums locked',
+        'keep Vocals alone and make the loud Drums and Bass locked',
+        'keep Vocals alone, make the loud Drums and Bass locked',
+        'keep:\nVocals and\nBass locked',
+        'leave:\nVocals and\nBass locked',
+        'keep:\n- Vocals\n- Bass locked',
+        'keep Vocals,\nBass locked',
+        'keep Vocals\nand\nBass locked',
+    ])('still refuses "%s" via unreadHeldClauses', (prompt) => {
+        const reading = readExplicitProtections(prompt, context);
+
+        expect(reading.unreadHeldClauses.length).toBeGreaterThan(0);
+    });
+});

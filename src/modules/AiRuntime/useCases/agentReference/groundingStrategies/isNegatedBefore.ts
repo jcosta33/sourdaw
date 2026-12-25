@@ -4,7 +4,7 @@ const NEGATION_AT_END =
 
 /** Words that may stand between a negation and the verb it negates without saying anything of their own. */
 const FILLER_AT_END =
-    /(?:^|[\s,;:])(?:please|kindly|just|really|actually|ever|now|then|also|you|i|we|to|need|needs|want|wanna|have|has|should|must|can|could|would|will|shall|let|us|me|a|an|some|any|new|another|one|more|extra)\s*$/iu;
+    /(?:^|[\s,;:])(?:please|kindly|just|really|actually|ever|now|then|also|you|i|we|to|need|needs|want|wanna|have|has|should|must|can|could|would|will|shall|let's|let|us|me|a|an|some|any|new|another|one|more|extra)\s*$/iu;
 
 const TRAILING_SEPARATORS = /[\s,;:]+$/u;
 
