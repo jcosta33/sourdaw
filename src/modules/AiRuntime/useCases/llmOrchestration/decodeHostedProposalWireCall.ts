@@ -55,6 +55,15 @@ function decodeMeasureArguments(
 export function decodeHostedProposalWireCall(call: ToolCallResult, canonicalSchema: ToolSchema): ToolCallResult | null {
     let decoded: Record<string, unknown> | null;
     if (call.name === COMMAND_BATCH_PROPOSAL_TOOL_NAME) {
+        const parameters = canonicalSchema.function.parameters;
+        const isPendingEmptyObjectSchema =
+            parameters.type === 'object' &&
+            parameters.additionalProperties === false &&
+            parameters.required.length === 0 &&
+            Object.keys(parameters.properties).length === 0;
+        if (isPendingEmptyObjectSchema) {
+            return matchesJsonSchema(call.arguments, parameters) ? call : null;
+        }
         decoded = decodeProposalArguments(call.arguments);
     } else if (call.name === ANALYSIS_MEASURE_TOOL_NAME && isRecord(call.arguments.proposal)) {
         decoded = decodeMeasureArguments(call.arguments, call.arguments.proposal);
