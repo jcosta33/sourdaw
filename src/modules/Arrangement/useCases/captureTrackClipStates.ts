@@ -1,7 +1,8 @@
 import { type MidiCcSnapshot, type MidiNotesSnapshot, type MidiPitchBendSnapshot } from '#/modules/MIDI/events';
 import { midiStore } from '#/modules/MIDI/stores';
 
-import { type TrackClipStateSnapshot } from '../events/arrangementTrackSnapshots';
+import { type TrackClipStateSnapshot, type TrackCollectionFieldsSnapshot } from '../events/arrangementTrackSnapshots';
+import { type Track } from '../models/Track';
 import { getHeldClips } from '../models/TrackAlternativeClips';
 import { readClipSatelliteEntry } from '../stores/clipSatelliteState';
 
@@ -64,6 +65,106 @@ export type CaptureTrackClipStatesOptions = {
     readonly includeMixerState?: boolean;
 };
 
+type MutableTrackCollectionFields = {
+    -readonly [Key in keyof TrackCollectionFieldsSnapshot]: TrackCollectionFieldsSnapshot[Key];
+};
+
+type MutableTrackClipStateSnapshot = {
+    -readonly [Key in keyof TrackClipStateSnapshot]: TrackClipStateSnapshot[Key];
+};
+
+function captureTrackFields(track: Track, includeMixerState: boolean): TrackCollectionFieldsSnapshot {
+    const fields: MutableTrackCollectionFields = {
+        kind: track.kind,
+        devices: track.devices,
+        frozen: track.frozen,
+        freezeState: track.freezeState,
+        activeAlternativeId: track.activeAlternativeId,
+        alternatives: track.alternatives,
+    };
+    if (includeMixerState) {
+        fields.gain = track.gain;
+        fields.pan = track.pan;
+    }
+    if (track.frozenBufferId !== undefined) {
+        fields.frozenBufferId = track.frozenBufferId;
+    }
+    return structuredClone(fields);
+}
+
+function captureMidiSatellites(
+    midiState: typeof midiStore.value,
+    clipIds: readonly string[]
+): {
+    midiNotesByClipId: Record<string, MidiNotesSnapshot>;
+    midiCcByClipId: Record<string, MidiCcSnapshot>;
+    midiPitchBendByClipId: Record<string, MidiPitchBendSnapshot>;
+} {
+    const midiNotesByClipId: Record<string, MidiNotesSnapshot> = {};
+    const midiCcByClipId: Record<string, MidiCcSnapshot> = {};
+    const midiPitchBendByClipId: Record<string, MidiPitchBendSnapshot> = {};
+    if (!midiState) {
+        return { midiNotesByClipId, midiCcByClipId, midiPitchBendByClipId };
+    }
+    for (const clipId of clipIds) {
+        if (midiState.notesByClipId[clipId]) {
+            midiNotesByClipId[clipId] = structuredClone(midiState.notesByClipId[clipId]);
+        }
+        if (midiState.ccByClipId[clipId]) {
+            midiCcByClipId[clipId] = structuredClone(midiState.ccByClipId[clipId]);
+        }
+        if (midiState.pitchBendByClipId[clipId]) {
+            midiPitchBendByClipId[clipId] = structuredClone(midiState.pitchBendByClipId[clipId]);
+        }
+    }
+    return { midiNotesByClipId, midiCcByClipId, midiPitchBendByClipId };
+}
+
+function captureSingleTrackClipState(
+    track: Track,
+    midiState: typeof midiStore.value,
+    retiringClipIdSet: ReadonlySet<string>,
+    includeMixerState: boolean
+): TrackClipStateSnapshot {
+    const clips = structuredClone(track.clips);
+    // Only the clips the track holds now: the active alternative's stored copy
+    // is stale between switches and can name a clip since moved to another
+    // track, whose MIDI, satellites and lanes are not this track's to restore.
+    const clipIds = [...new Set(getHeldClips(track).map((clip) => clip.id))];
+    const { midiNotesByClipId, midiCcByClipId, midiPitchBendByClipId } = captureMidiSatellites(midiState, clipIds);
+    const clipSatellites = clipIds
+        .map((clipId) => readClipSatelliteEntry(clipId))
+        .filter((entry) => entry.gainEnvelope !== null || entry.warpState !== null);
+    const clipAutomationLanes = structuredClone(readClipScopedAutomationLanes(clipIds));
+    // Intersect against every clip the track holds, not the active
+    // collection alone: routes like flatten retire takes of hidden-alternative
+    // clips too, and an id dropped here is a take the undo never restores.
+    const trackRetiringClipIds = clipIds.filter((clipId) => retiringClipIdSet.has(clipId));
+
+    const snapshot: MutableTrackClipStateSnapshot = {
+        trackId: track.id,
+        clips,
+        trackFields: captureTrackFields(track, includeMixerState),
+        midiNotesByClipId,
+        midiCcByClipId,
+        midiPitchBendByClipId,
+        clipSatellites,
+        clipAutomationLanes,
+    };
+    if (includeMixerState) {
+        snapshot.mixerAutomationLanes = structuredClone(readTrackMixerAutomationLanes(track.id));
+    }
+    // A capture that names no retiring clip belongs to a route that retires no
+    // take-lane state, so the key is omitted entirely rather than left empty:
+    // the restore reads its presence to decide whether a redo may re-retire
+    // takes for the clips it drops, and an empty capture must not be
+    // indistinguishable from "this route never captured".
+    if (trackRetiringClipIds.length > 0) {
+        snapshot.retiredTakeLanes = captureRetiredTakeLanes(trackRetiringClipIds);
+    }
+    return snapshot;
+}
+
 export function captureTrackClipStates(
     trackIds: readonly string[],
     retiringClipIds: readonly string[] = [],
@@ -83,71 +184,7 @@ export function captureTrackClipStates(
         if (!track) {
             continue;
         }
-
-        const clips = structuredClone(track.clips);
-        // Only the clips the track holds now: the active alternative's stored copy
-        // is stale between switches and can name a clip since moved to another
-        // track, whose MIDI, satellites and lanes are not this track's to restore.
-        const clipIds = [...new Set(getHeldClips(track).map((clip) => clip.id))];
-
-        const midiNotesByClipId: Record<string, MidiNotesSnapshot> = {};
-        const midiCcByClipId: Record<string, MidiCcSnapshot> = {};
-        const midiPitchBendByClipId: Record<string, MidiPitchBendSnapshot> = {};
-        if (midiState) {
-            for (const clipId of clipIds) {
-                if (midiState.notesByClipId[clipId]) {
-                    midiNotesByClipId[clipId] = structuredClone(midiState.notesByClipId[clipId]);
-                }
-                if (midiState.ccByClipId[clipId]) {
-                    midiCcByClipId[clipId] = structuredClone(midiState.ccByClipId[clipId]);
-                }
-                if (midiState.pitchBendByClipId[clipId]) {
-                    midiPitchBendByClipId[clipId] = structuredClone(midiState.pitchBendByClipId[clipId]);
-                }
-            }
-        }
-
-        const clipSatellites = clipIds
-            .map((clipId) => readClipSatelliteEntry(clipId))
-            .filter((entry) => entry.gainEnvelope !== null || entry.warpState !== null);
-        const clipAutomationLanes = structuredClone(readClipScopedAutomationLanes(clipIds));
-        // Intersect against every clip the track holds, not the active
-        // collection alone: routes like flatten retire takes of hidden-alternative
-        // clips too, and an id dropped here is a take the undo never restores.
-        const trackRetiringClipIds = clipIds.filter((clipId) => retiringClipIdSet.has(clipId));
-
-        const snapshot: TrackClipStateSnapshot = {
-            trackId,
-            clips,
-            trackFields: structuredClone({
-                kind: track.kind,
-                devices: track.devices,
-                ...(includeMixerState ? { gain: track.gain, pan: track.pan } : {}),
-                frozen: track.frozen,
-                ...(track.frozenBufferId === undefined ? {} : { frozenBufferId: track.frozenBufferId }),
-                freezeState: track.freezeState,
-                activeAlternativeId: track.activeAlternativeId,
-                alternatives: track.alternatives,
-            }),
-            midiNotesByClipId,
-            midiCcByClipId,
-            midiPitchBendByClipId,
-            clipSatellites,
-            clipAutomationLanes,
-            ...(includeMixerState
-                ? { mixerAutomationLanes: structuredClone(readTrackMixerAutomationLanes(trackId)) }
-                : {}),
-        };
-        // A capture that names no retiring clip belongs to a route that retires no
-        // take-lane state, so the key is omitted entirely rather than left empty:
-        // the restore reads its presence to decide whether a redo may re-retire
-        // takes for the clips it drops, and an empty capture must not be
-        // indistinguishable from "this route never captured".
-        if (trackRetiringClipIds.length === 0) {
-            snapshots.push(snapshot);
-            continue;
-        }
-        snapshots.push({ ...snapshot, retiredTakeLanes: captureRetiredTakeLanes(trackRetiringClipIds) });
+        snapshots.push(captureSingleTrackClipState(track, midiState, retiringClipIdSet, includeMixerState));
     }
 
     return snapshots;

@@ -186,9 +186,15 @@ function alternativesMatch(
 }
 
 function freezeAggregateMatches(track: Track, expected: TrackCollectionFieldsSnapshot): boolean {
+    if (expected.frozenBufferId !== undefined) {
+        return freezeStateSnapshotMatches(track, {
+            frozen: expected.frozen,
+            frozenBufferId: expected.frozenBufferId,
+            freezeState: expected.freezeState,
+        });
+    }
     return freezeStateSnapshotMatches(track, {
         frozen: expected.frozen,
-        ...(expected.frozenBufferId === undefined ? {} : { frozenBufferId: expected.frozenBufferId }),
         freezeState: expected.freezeState,
     });
 }
@@ -455,13 +461,11 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
     updateTrack(entry.trackId, (track) => {
         const liveByClipId = liveClipsById(track);
         const liveByDeviceId = liveDevicesById(track);
-        return {
+        const nextTrack: Track = {
             ...track,
             clips: restoredClips(entry.clips, liveByClipId),
             kind: entry.trackFields.kind,
             devices: restoredDevices(entry.trackFields.devices, liveByDeviceId),
-            ...(entry.trackFields.gain === undefined ? {} : { gain: entry.trackFields.gain }),
-            ...(entry.trackFields.pan === undefined ? {} : { pan: entry.trackFields.pan }),
             frozen: entry.trackFields.frozen,
             frozenBufferId: entry.trackFields.frozenBufferId,
             freezeState: entry.trackFields.freezeState,
@@ -473,6 +477,13 @@ function writeTrackClipState(entry: TrackClipStateSnapshot): void {
                 clips: restoredClips(alternative.clips, liveByClipId),
             })),
         };
+        if (entry.trackFields.gain !== undefined) {
+            nextTrack.gain = entry.trackFields.gain;
+        }
+        if (entry.trackFields.pan !== undefined) {
+            nextTrack.pan = entry.trackFields.pan;
+        }
+        return nextTrack;
     });
 
     const midiClipIds = new Set([
@@ -524,7 +535,7 @@ function transitionRetiredTakeLanes(
     expectedEntries: readonly TrackClipStateSnapshot[],
     replacementEntries: readonly TrackClipStateSnapshot[]
 ): void {
-    const lanesToRestore = replacementEntries.flatMap((entry) => [...(entry.retiredTakeLanes ?? [])]);
+    const lanesToRestore = replacementEntries.flatMap((entry) => entry.retiredTakeLanes ?? []);
     if (lanesToRestore.length > 0) {
         restoreTakesForClip(lanesToRestore);
         return;
