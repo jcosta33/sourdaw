@@ -44,6 +44,15 @@ describe('placeHandleLabels', () => {
         expect(placeHandleLabels([{ x: 100, y: 36 }], BOX)).toEqual([{ left: 106, top: 29, ...HANDLE_LABEL }]);
     });
 
+    it('stands a lone name above its dot where there is a line, though the line leaves every side free', () => {
+        const line = [
+            { x: 0, y: 5 },
+            { x: 280, y: 5 },
+        ];
+
+        expect(placeHandleLabels([{ x: 100, y: 36 }], BOX, [line])).toEqual([{ left: 86, top: 15, ...HANDLE_LABEL }]);
+    });
+
     it.each([
         ['on one point', [140, 36], [140, 36], [140, 36]],
         ['on one point in the top left corner', [4, 0], [4, 0], [4, 0]],
