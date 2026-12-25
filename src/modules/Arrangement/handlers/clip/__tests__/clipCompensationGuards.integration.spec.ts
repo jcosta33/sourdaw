@@ -137,7 +137,7 @@ const cases: GuardCase[] = [
         after: 1,
         foreignWrite: () => slipClipContent('clip-1', 'midi', 3),
         foreign: 3,
-        expectedKeys: ['expectedOffset'],
+        expectedKeys: ['expectedOffset', 'expectedLoopOriginBeat'],
     },
     {
         type: 'muteClip',

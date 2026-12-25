@@ -206,6 +206,11 @@ describe('PianoRollToolbar', () => {
         expect(screen.getByLabelText('Scale type')).toHaveClass('min-w-0', 'max-w-full', 'truncate');
     });
 
+    it('keeps the scale type select from being squeezed by the strip', () => {
+        render(<PianoRollToolbar {...defaultProps} />);
+        expect(screen.getByLabelText('Scale type')).toHaveClass('shrink-0');
+    });
+
     it('shows scale names as words while keeping the identifiers as option values', () => {
         render(<PianoRollToolbar {...defaultProps} />);
         const select = screen.getByLabelText('Scale type');

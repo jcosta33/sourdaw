@@ -127,7 +127,8 @@ function stubResizeObserver(): (selector: string) => void {
                 this.measure = measure;
             }
             observe(element: Element) {
-                observed.set(this.measure, [...(observed.get(this.measure) ?? []), element]);
+                const elements = observed.get(this.measure) ?? [];
+                observed.set(this.measure, [...elements, element]);
             }
             disconnect() {
                 observed.delete(this.measure);

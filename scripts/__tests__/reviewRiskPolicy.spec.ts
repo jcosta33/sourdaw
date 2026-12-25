@@ -220,6 +220,61 @@ describe('planReviewRisk', () => {
         }
     });
 
+    it('should classify the #5724 crossfade pair as undo with a floor of 3', () => {
+        const paths = [
+            'src/modules/Arrangement/handlers/clip/handleCrossfadeClips.ts',
+            'src/modules/Arrangement/useCases/clipEditing/crossfadeClips.ts',
+        ];
+        const result = reviewPlan(paths.map((path) => handwritten(path, 1, 0)));
+
+        expect(result.riskClasses).toEqual(['undo']);
+        expect(result.requiredStances).toEqual(['correctness', 'project-integrity-undo', 'test-validity']);
+        for (const path of paths) {
+            expect(result.triggers).toContain(`undo:${path}`);
+        }
+        expect(reviewStanceFloor(result)).toBe(3);
+    });
+
+    it('should classify representative recorded clip inverse producers and replay routes as undo with a floor of 3', () => {
+        const paths = [
+            'src/modules/Arrangement/handlers/clip/handleTrimClipStart.ts',
+            'src/modules/Arrangement/handlers/clip/handleRestoreAudioClipStartTrim.ts',
+            'src/modules/Arrangement/handlers/restore/handleRestoreClip.ts',
+            'src/modules/Arrangement/handlers/clipStretch/handleRestoreClipStretchState.ts',
+            'src/modules/Arrangement/useCases/clipEditing/trimClipStart.ts',
+            'src/modules/Arrangement/useCases/clip/moveClip.ts',
+            'src/modules/Arrangement/useCases/clipLoop/restoreClipLoopLength.ts',
+            'src/modules/Arrangement/useCases/clipStretch/restoreClipStretchState.ts',
+            'src/modules/Arrangement/handlers/clipGainEnvelope/handleSetClipGainEnvelope.ts',
+            'src/modules/Arrangement/useCases/restoreStripSilenceState.ts',
+            'src/modules/Arrangement/useCases/captureTrackClipStates.ts',
+            'src/modules/Arrangement/useCases/stripSilenceStateRestorable.ts',
+        ];
+
+        for (const path of paths) {
+            const result = reviewPlan([handwritten(path, 1, 0)]);
+            expect(result.riskClasses, path).toEqual(['undo']);
+            expect(result.requiredStances, path).toEqual(['correctness', 'project-integrity-undo', 'test-validity']);
+            expect(result.triggers, path).toContain(`undo:${path}`);
+            expect(reviewStanceFloor(result), path).toBe(3);
+        }
+    });
+
+    it('should keep selection, UI, and similarly named unrelated clip paths small with a floor of 2', () => {
+        const paths = [
+            'src/modules/Arrangement/useCases/clipSelection/selectClip.ts',
+            'src/modules/Arrangement/useCases/clipGainEnvelope/getAllClipGainEnvelopes.ts',
+            'src/modules/Arrangement/useCases/timelineInteractions/hitTestClip/hitTestClip.ts',
+            'src/modules/AgentStudio/presentations/clipEditingPreview.tsx',
+        ];
+
+        for (const path of paths) {
+            const result = reviewPlan([handwritten(path, 10, 0)]);
+            expect(result.riskClasses, path).toEqual(['small']);
+            expect(reviewStanceFloor(result), path).toBe(2);
+        }
+    });
+
     it('should not fire the project-persistence trigger on a like-named path outside the Project module', () => {
         const result = reviewPlan([
             handwritten('src/modules/AgentStudio/presentations/projectPersistencePanel.tsx', 10, 10),

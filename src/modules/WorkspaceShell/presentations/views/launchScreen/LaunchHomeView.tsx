@@ -12,17 +12,42 @@ type FlowProps = {
     flow: LaunchFlow;
 };
 
-const RecentProjectsSection = ({ flow }: FlowProps): ReactElement | null => {
+const RecentProjectsSection = ({ flow }: FlowProps): ReactElement => {
     if (flow.recentProjects.length === 0) {
-        return null;
+        return (
+            <Row justify="center" className="w-full">
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    id="launch-all-projects"
+                    onClick={flow.handleOpenAllProjects}
+                    className="cursor-pointer rounded-md border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[11px] text-white/60 transition-colors hover:border-white/[0.18] hover:text-white/90"
+                >
+                    All projects…
+                </Button>
+            </Row>
+        );
     }
     return (
         <Stack gap={2} className="w-full">
-            <Row gap={1.5} className="px-0.5">
-                <Clock className="size-3 text-white/35" aria-hidden="true" />
-                <span className="text-[10px] font-semibold text-white/45 uppercase tracking-wider">
-                    Recent Projects
-                </span>
+            <Row justify="between" className="px-0.5">
+                <Row gap={1.5}>
+                    <Clock className="size-3 text-white/35" aria-hidden="true" />
+                    <span className="text-[10px] font-semibold text-white/45 uppercase tracking-wider">
+                        Recent Projects
+                    </span>
+                </Row>
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    id="launch-all-projects"
+                    onClick={flow.handleOpenAllProjects}
+                    className="cursor-pointer text-[10px] font-medium text-white/50 transition-colors hover:text-white/85"
+                >
+                    All projects…
+                </Button>
             </Row>
             <Row
                 align="stretch"

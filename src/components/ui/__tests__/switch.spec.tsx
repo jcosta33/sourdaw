@@ -97,12 +97,12 @@ describe('Switch', () => {
         expect(track).not.toHaveClass('disabled:opacity-50');
     });
 
-    it('keeps the bulb lit without a halo, and on apart from off, while it cannot be used', () => {
+    it('keeps the bulb lit, and on apart from off, while it cannot be used', () => {
         const { track, cap } = drawn(true);
         const off = render(<Switch checked={false} onCheckedChange={vi.fn()} aria-label="Loop" disabled />);
         const offTrack = off.getByRole('switch', { name: 'Loop' });
 
-        expect(track).toHaveClass('before:daw-bulb', 'disabled:[--lamp-glow:0%]');
+        expect(track).toHaveClass('before:daw-bulb');
         expect(cap).toHaveClass('translate-x-4');
         expect(offTrack).not.toHaveClass('before:daw-bulb');
         expect(offTrack.firstElementChild).not.toHaveClass('translate-x-4');

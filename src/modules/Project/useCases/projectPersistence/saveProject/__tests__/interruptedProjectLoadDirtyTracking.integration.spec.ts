@@ -320,6 +320,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         unloadPluginCarryingLiveState: vi.fn(),
         readExternalPluginStatesBeforeEngineRetire: vi.fn(),
         activateExternalPlugin: vi.fn(),
+        reconcileExternalPluginState: vi.fn(() => Promise.resolve('not-loaded' as const)),
+        recordAcceptedExternalPluginState: vi.fn(),
         clearExternalPluginRestoreFailure: vi.fn(),
         findSupportedPlugin: vi.fn(),
         hasUnresolvedExternalPluginRestoreFailure: vi.fn(() => false),

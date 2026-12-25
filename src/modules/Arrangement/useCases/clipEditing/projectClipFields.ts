@@ -8,8 +8,8 @@ import { clampClipGain } from '../../transformers/clampClipGain';
 import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
 import { planEndTrim } from './planEndTrim';
+import { planMidiSlip } from './planMidiSlip';
 import { planStartTrim } from './planStartTrim';
-import { slippedMidiOffset } from './slippedMidiOffset';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
@@ -132,12 +132,19 @@ function projectClipNudge(action: ActionOf<'nudgeClip'>, projected: Track): void
 }
 
 function projectClipSlip(action: ActionOf<'slipClipContent'>, projected: Track): void {
-    const clip = findProjectedClip(projected, action.payload.clipId);
-    // An audio slip is captured whole by its own restore action, so only the MIDI offset projects.
+    const index = projected.clips.findIndex((candidate) => candidate.id === action.payload.clipId);
+    const clip = projected.clips[index];
+    // An audio slip is captured whole by its own restore action, so only MIDI slips project.
     if (!clip || action.payload.clipType !== 'midi' || !Number.isFinite(action.payload.offset)) {
         return;
     }
-    clip.midiOffsetBeats = slippedMidiOffset(action.payload, clip);
+    const plan = planMidiSlip(clip, action.payload.offset, {
+        rowLiftBeats: action.payload.rowLiftBeats,
+        loopOriginBeat: action.payload.loopOriginBeat,
+    });
+    if (plan !== 'refused') {
+        projected.clips[index] = plan.clip;
+    }
 }
 
 function projectMidiClipStart(action: ActionOf<'trimClipStart'>, projected: Track): void {

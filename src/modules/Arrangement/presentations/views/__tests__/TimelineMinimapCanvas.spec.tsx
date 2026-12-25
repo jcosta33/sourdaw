@@ -1,11 +1,15 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyDocumentTheme } from '#/utils/UI/applyDocumentTheme';
 import { resetResolvedTokenCache, resolveToken } from '#/utils/UI/resolveToken';
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { type ArrangementSection } from '../../../models/Marker';
+import { timelineGestureCancelerRef } from '../../../stores/timelineGestureCancelerRef';
 import { TimelineMinimap } from '../TimelineMinimap';
+import { TIMELINE_OVERVIEW_PAINT } from '../timelineOverviewPaint';
+import { getBusyTrackSteps } from '../timelineOverviewShape';
 
 const stores = vi.hoisted(() => ({
     trackStore: { kind: 'tracks' },
@@ -40,6 +44,18 @@ vi.mock('#/infra/store/useStore', () => ({
     }),
 }));
 
+// The real colour law, wrapped so a case can count how often a colour is parsed.
+vi.mock('#/utils/UI/signalInk', async (importOriginal) => {
+    const original = await importOriginal<typeof import('#/utils/UI/signalInk')>();
+    return { ...original, liftSignalColor: vi.fn(original.liftSignalColor) };
+});
+
+// The real shape, wrapped so a case can count how often it is computed.
+vi.mock('../timelineOverviewShape', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../timelineOverviewShape')>();
+    return { ...original, getBusyTrackSteps: vi.fn(original.getBusyTrackSteps) };
+});
+
 vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     transportStore: { value: { isPlaying: false } },
@@ -58,6 +74,8 @@ vi.mock('../TimelineChromeSurface', () => ({
         <div {...props}>{children}</div>
     ),
 }));
+
+const PRIMARY = { pointerId: 1, isPrimary: true, button: 0, buttons: 1 };
 
 type ResizeObserverHarness = {
     callback: ResizeObserverCallback | null;
@@ -167,6 +185,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
     afterEach(() => {
         cleanup();
         document.documentElement.style.removeProperty('--color-text-primary');
+        document.documentElement.style.removeProperty('--font-sans');
         resetResolvedTokenCache();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
@@ -220,7 +239,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
     });
 
     it('uses added height for track density while preserving horizontal clip mapping', () => {
-        const { rerender } = render(<TimelineMinimap height={28} />);
+        const { rerender } = render(<TimelineMinimap height={29} />);
         const compactClip = context.roundRect.mock.calls.at(-1);
         if (!compactClip) {
             throw new Error('Expected a compact-height clip draw');
@@ -240,24 +259,153 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         }
     });
 
+    it('gives a VCA track no lane, so the clips keep their height', () => {
+        const original = stores.tracks;
+        const second = {
+            id: 'track-2',
+            color: '#aabbcc',
+            clips: [{ id: 'clip-2', startBeat: 32, endBeat: 48, color: '#ddeeff' }],
+        };
+        try {
+            stores.tracks = { ...original, tracks: [...original.tracks, second] };
+            const { rerender } = render(<TimelineMinimap height={160} />);
+            const withoutVca = context.roundRect.mock.calls.slice(-2);
+            const drawsBefore = context.roundRect.mock.calls.length;
+
+            // The VCA stands above the second track, which keeps the lane right under the first.
+            const vca = { id: 'vca-1', kind: 'vca', color: '#778899', clips: [] };
+            stores.tracks = { ...original, tracks: [...original.tracks, vca, second] };
+            rerender(<TimelineMinimap height={160} />);
+
+            expect(context.roundRect.mock.calls.length).toBeGreaterThan(drawsBefore);
+            expect(context.roundRect.mock.calls.slice(-2)).toEqual(withoutVca);
+        } finally {
+            stores.tracks = original;
+        }
+    });
+
     it('draws sparse section labels above clips and keeps the viewport overlay last', () => {
         stores.markers.sections = [
             { id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' },
             { id: 'verse', name: 'Verse', startBeat: 16, endBeat: 32, color: '#00aa33' },
         ];
+        // Over the 256-beat range a 16-beat section is narrow; the strip is wide enough for its name.
+        cssWidth = 800;
 
-        render(<TimelineMinimap height={28} />);
+        render(<TimelineMinimap height={29} />);
 
         expect(context.fillText.mock.calls.map(([text]) => text)).toEqual(['Intro', 'Verse']);
         const clip = context.roundRect.mock.calls[0];
         if (!clip) {
             throw new Error('Expected the clip to be drawn');
         }
-        expect(Number(clip[1])).toBeGreaterThanOrEqual(11);
+        expect(Number(clip[1])).toBeGreaterThanOrEqual(13);
         expect(context.strokeRect).toHaveBeenCalledTimes(1);
         expect(context.strokeRect.mock.invocationCallOrder[0]).toBeGreaterThan(
             context.fillText.mock.invocationCallOrder.at(-1)!
         );
+    });
+
+    describe('the frame round the visible range', () => {
+        const { rest, bright, ground } = TIMELINE_OVERVIEW_PAINT.frame;
+        const COLORS = { [rest]: '#111111', [bright]: '#eeeeee', [ground]: '#222222' };
+        const lines: string[] = [];
+        const lastLine = () => lines.at(-1);
+        const strip = () => screen.getByTestId('timeline-minimap');
+
+        beforeEach(() => {
+            lines.length = 0;
+            // jsdom has no pointer capture.
+            Element.prototype.setPointerCapture = vi.fn();
+            Element.prototype.hasPointerCapture = () => false;
+            for (const [token, color] of Object.entries(COLORS)) {
+                document.documentElement.style.setProperty(token, color);
+            }
+            context.strokeRect.mockImplementation(() => {
+                lines.push(context.strokeStyle);
+            });
+        });
+
+        afterEach(() => {
+            context.strokeRect.mockReset();
+            for (const token of Object.keys(COLORS)) {
+                document.documentElement.style.removeProperty(token);
+            }
+        });
+
+        it.each([18, 64])('paints its ground under the song and its line over it, %spx high', (height) => {
+            const paints: string[] = [];
+            context.fillRect.mockImplementation(() => paints.push(context.fillStyle));
+            context.fill.mockImplementation(() => paints.push('song'));
+            context.strokeRect.mockImplementation(() => paints.push(context.strokeStyle));
+
+            try {
+                render(<TimelineMinimap height={height} />);
+
+                expect(paints[1]).toBe('#222222');
+                expect(paints.indexOf('song')).toBeGreaterThan(1);
+                expect(paints.at(-1)).toBe('#111111');
+            } finally {
+                context.fillRect.mockReset();
+                context.fill.mockReset();
+            }
+        });
+
+        it('rings the focused strip in the focus colour at full strength', () => {
+            render(<TimelineMinimap height={29} />);
+
+            expect(screen.getByTestId('timeline-minimap-focus-outline')).toHaveClass('ring-1', 'ring-ring');
+        });
+
+        it.each([18, 64])('is bright while the pointer is over the strip, %spx high', (height) => {
+            render(<TimelineMinimap height={height} />);
+            expect(lastLine()).toBe('#111111');
+
+            fireEvent.pointerEnter(strip());
+            expect(lastLine()).toBe('#eeeeee');
+
+            fireEvent.pointerLeave(strip());
+            expect(lastLine()).toBe('#111111');
+        });
+
+        it('stays bright while dragged off the strip, until the button is released there', () => {
+            render(<TimelineMinimap height={18} />);
+            fireEvent.pointerEnter(strip());
+            fireEvent.pointerDown(strip(), { ...PRIMARY, clientX: 10 });
+
+            fireEvent.pointerLeave(strip());
+            expect(lastLine()).toBe('#eeeeee');
+
+            // The capture brings the release home from wherever the pointer is.
+            fireEvent.pointerUp(strip(), PRIMARY);
+            expect(lastLine()).toBe('#111111');
+        });
+
+        it('is bright for a press that arrives without the pointer having entered', () => {
+            render(<TimelineMinimap height={18} />);
+            fireEvent.pointerDown(strip(), { ...PRIMARY, clientX: 10 });
+            expect(lastLine()).toBe('#eeeeee');
+
+            fireEvent.pointerUp(strip(), PRIMARY);
+            expect(lastLine()).toBe('#111111');
+        });
+
+        it('detaches a live drag when it unmounts, so a later release paints nothing', () => {
+            const cancelers = timelineGestureCancelerRef.current.size;
+            const { unmount } = render(<TimelineMinimap height={18} />);
+            const stripElement = strip();
+            fireEvent.pointerDown(stripElement, { ...PRIMARY, clientX: 10 });
+            expect(timelineGestureCancelerRef.current.size).toBe(cancelers + 1);
+            const removed = vi.spyOn(window, 'removeEventListener');
+
+            unmount();
+            const painted = lines.length;
+            fireEvent.pointerUp(stripElement, PRIMARY);
+
+            expect(removed.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['keydown', 'blur']));
+            expect(timelineGestureCancelerRef.current.size).toBe(cancelers);
+            expect(lines).toHaveLength(painted);
+        });
     });
 
     it('draws the viewport highlight over the timeline span, not the minimap width', () => {
@@ -266,26 +414,88 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
 
         render(<TimelineMinimap height={28} />);
 
-        // 64-beat minimum span over 400 px is 6.25 px per beat. The timeline shows 240 px at
-        // 12 px/beat = 20 beats, so the highlight is 125 px wide, starting at beat 4 (25 px).
-        // strokeRect insets the 1 px border by half a pixel on each side.
+        // 256-beat scroll range over 400 px is 1.5625 px per beat. The timeline shows 240 px at
+        // 12 px/beat = 20 beats, so the highlight is 31.25 px wide, starting at beat 4 (6.25 px).
+        // It snaps to whole pixels (6 to 38), and strokeRect insets the 1 px border by half a pixel.
         expect(context.strokeRect).toHaveBeenCalledTimes(1);
         const [x, , width] = context.strokeRect.mock.calls[0] ?? [];
-        expect(x).toBeCloseTo(25.5, 6);
-        expect(width).toBeCloseTo(124, 6);
+        expect(x).toBeCloseTo(6.5, 6);
+        expect(width).toBeCloseTo(31, 6);
+    });
+
+    describe('at the compact height', () => {
+        it('draws only the ground, the shape of the busy tracks and the frame', () => {
+            stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
+            cssWidth = 256;
+
+            render(<TimelineMinimap height={18} />);
+
+            expect(context.roundRect).not.toHaveBeenCalled();
+            expect(context.fillText).not.toHaveBeenCalled();
+            expect(context.stroke).not.toHaveBeenCalled();
+            // One beat per pixel. The one track is busy from beat 8 to 24, 12px of the 18px strip high.
+            expect(context.lineTo.mock.calls).toEqual([
+                [8, 18],
+                [8, 6],
+                [24, 6],
+                [24, 18],
+            ]);
+            expect(context.fill).toHaveBeenCalledTimes(1);
+            expect(context.strokeRect).toHaveBeenCalledTimes(1);
+        });
+
+        it('counts the shape again only when the tracks change, never on a scroll', () => {
+            const original = stores.tracks;
+            const { rerender } = render(<TimelineMinimap height={18} />);
+            const framesBefore = context.strokeRect.mock.calls.length;
+            stores.view = { ...stores.view, scrollX: 96 };
+            rerender(<TimelineMinimap height={18} />);
+
+            expect(context.strokeRect.mock.calls.length).toBeGreaterThan(framesBefore);
+            expect(getBusyTrackSteps).toHaveBeenCalledTimes(1);
+
+            stores.tracks = { ...original, tracks: [...original.tracks] };
+            rerender(<TimelineMinimap height={18} />);
+            stores.tracks = original;
+
+            expect(getBusyTrackSteps).toHaveBeenCalledTimes(2);
+        });
     });
 
     it('resolves label color from the theme and sets the font before every measurement', () => {
         document.documentElement.style.setProperty('--color-text-primary', '#123456');
+        document.documentElement.style.setProperty('--font-sans', '"Token Sans", sans-serif');
         stores.markers.sections = [
             { id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' },
             { id: 'verse', name: 'Verse', startBeat: 16, endBeat: 32, color: '#00aa33' },
         ];
+        cssWidth = 800;
 
-        render(<TimelineMinimap height={28} />);
+        render(<TimelineMinimap height={29} />);
 
         expect(labelFillStyles).toEqual(['#123456', '#123456']);
-        expect(measuredLabelFonts).toEqual(['9px sans-serif', '9px sans-serif']);
+        const labelFont = '500 11px "Token Sans", sans-serif';
+        expect(measuredLabelFonts).toEqual([labelFont, labelFont]);
+    });
+
+    it('draws the section labels again when a font finishes loading', () => {
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
+        cssWidth = 800;
+
+        try {
+            render(<TimelineMinimap height={29} />);
+            expect(context.fillText).toHaveBeenCalledTimes(1);
+
+            act(() => {
+                fonts.dispatchEvent(new Event('loadingdone'));
+            });
+
+            expect(context.fillText).toHaveBeenCalledTimes(2);
+        } finally {
+            Reflect.deleteProperty(document, 'fonts');
+        }
     });
 
     it('repaints section labels on a document theme change without resizing', async () => {
@@ -303,7 +513,8 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             document.head.append(style);
             applyDocumentTheme('dark');
             stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
-            const view = render(<TimelineMinimap height={28} />);
+            cssWidth = 800;
+            const view = render(<TimelineMinimap height={29} />);
             unmount = view.unmount;
             expect(labelFillStyles.at(-1)).toBe('#eeeeee');
 
@@ -321,7 +532,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             expect(resolveToken('--color-text-primary', 'missing')).toBe('#111111');
             expect(labelFillStyles.at(-1)).toBe('#111111');
 
-            cssWidth = 201;
+            cssWidth = 801;
             act(() => {
                 resizeObserverHarness.callback?.([], {} as ResizeObserver);
             });
@@ -355,22 +566,51 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             color: '#778899',
         }));
 
-        render(<TimelineMinimap height={28} />);
+        render(<TimelineMinimap height={29} />);
 
         expect(context.fillText).not.toHaveBeenCalled();
-        expect(context.moveTo).toHaveBeenCalledTimes(49);
+        // Two boundaries per section; the view frame is the one strokeRect below.
+        expect(context.moveTo).toHaveBeenCalledTimes(48);
         expect(context.strokeRect).toHaveBeenCalledTimes(1);
     });
 
     it('redraws labels from the current section snapshot after an edit', () => {
         stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
-        const { rerender } = render(<TimelineMinimap height={28} />);
+        cssWidth = 800;
+        const { rerender } = render(<TimelineMinimap height={29} />);
         expect(context.fillText).toHaveBeenCalledWith('Intro', expect.any(Number), expect.any(Number));
 
         stores.markers.sections = [{ id: 'intro', name: 'Opening', startBeat: 0, endBeat: 16, color: '#aa3300' }];
-        rerender(<TimelineMinimap height={28} />);
+        rerender(<TimelineMinimap height={29} />);
 
         expect(context.fillText).toHaveBeenCalledWith('Opening', expect.any(Number), expect.any(Number));
+    });
+
+    it('lifts each distinct colour once across scroll redraws, and again after the tracks change', () => {
+        const original = stores.tracks;
+        const clips = [
+            { id: 'clip-1', startBeat: 0, endBeat: 8, color: '#445566' },
+            { id: 'clip-2', startBeat: 8, endBeat: 16, color: '#445566' },
+        ];
+        stores.tracks = { tracks: [{ id: 'track-1', color: '#112233', clips }], selectedTrackId: null };
+
+        try {
+            cssWidth = 800;
+            const { rerender } = render(<TimelineMinimap height={29} />);
+            const drawnBefore = context.roundRect.mock.calls.length;
+            stores.view = { ...stores.view, scrollX: 96 };
+            rerender(<TimelineMinimap height={29} />);
+
+            expect(context.roundRect.mock.calls.length).toBeGreaterThan(drawnBefore);
+            expect(vi.mocked(liftSignalColor).mock.calls).toEqual([['#445566']]);
+
+            stores.tracks = { ...stores.tracks, tracks: [...stores.tracks.tracks] };
+            rerender(<TimelineMinimap height={29} />);
+
+            expect(vi.mocked(liftSignalColor).mock.calls).toEqual([['#445566'], ['#445566']]);
+        } finally {
+            stores.tracks = original;
+        }
     });
 
     it('survives a zero-to-positive width transition with finite geometry', () => {
