@@ -121,6 +121,14 @@ export const REACH_HEDGE_WORDS: ReadonlySet<string> = new Set([
     'just',
 ]);
 
+/** Relative hedges that must not let a preceding landing connector suppress an after-unit change. */
+export const RELATIVE_HEDGE_WORDS: ReadonlySet<string> = new Set(['additional', 'another', 'further', 'extra']);
+
+/** Approximation hedges that may stand between a landing connector ("to", "at") and its figure. */
+export const LANDING_HEDGE_WORDS: ReadonlySet<string> = new Set(
+    Array.from(REACH_HEDGE_WORDS).filter((word) => !RELATIVE_HEDGE_WORDS.has(word))
+);
+
 /**
  * Particle verbs the percent reader treats like a scope phrase, which the shared scope phrases do
  * not list: "bring down Vocals 5%" lowers by 5. "set up" is deliberately absent.

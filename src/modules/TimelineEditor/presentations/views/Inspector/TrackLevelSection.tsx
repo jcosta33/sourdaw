@@ -190,6 +190,7 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
                                     }}
                                     min={-50}
                                     max={50}
+                                    defaultValue={0}
                                     size="md"
                                     aria-label={`${track.name} pan`}
                                     bipolar

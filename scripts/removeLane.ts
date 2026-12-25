@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +22,18 @@ import {
     resolvePrimaryRoot,
 } from './githubAppIdentity.ts';
 import { laneIsActive } from './laneActivity.ts';
-import { folderIsAbsent, runningOperation } from './laneOperationProbe.ts';
+import {
+    administrationDirectory,
+    folderIsAbsent,
+    isCanonicalDirectory,
+    isValidLaneIdentity,
+    runningOperation,
+    sameLaneIdentity,
+    worktreeCheckoutViolation,
+    type AbsentLaneAdministration,
+    type DirectoryStat,
+    type LaneIdentity,
+} from './laneOperationProbe.ts';
 import { fetchOrAcceptCompletedFetch } from './laneRemovalFetch.ts';
 import { PR_STATE } from './prContract.ts';
 import { clearGuardFailureReceipt } from './resourceGuard.ts';
@@ -71,6 +82,7 @@ export type LaneRemovalPort = {
     dirty: (path: string) => boolean;
     ignored: (path: string) => string[];
     operation: (path: string) => string | undefined;
+    administrationDirectory?: (path: string) => string;
     remoteHead: (branch: string) => string | undefined;
     pullRequests: (branch: string) => PullRequest[];
     commitPullRequests?: (head: string) => PullRequest[];
@@ -597,36 +609,51 @@ function validateOwnership(
     };
 }
 
-export type LaneIdentity = {
-    path: string;
-    head: string;
-    branch?: string;
-    detached: boolean;
-    customLaneId?: string;
-    directory: { dev: number; ino: number; birthtimeMs: number };
-};
+export { isValidLaneIdentity, sameLaneIdentity, type AbsentLaneAdministration, type DirectoryStat, type LaneIdentity };
 
-export function laneIdentity(lane: Worktree, customLaneId?: string): LaneIdentity {
-    const directory = statSync(lane.path);
+export function laneIdentity(
+    lane: Worktree,
+    customLaneId?: string,
+    locateAdministration?: (path: string) => string
+): LaneIdentity {
+    const entry = lstatSync(lane.path, { throwIfNoEntry: false });
+    if (entry !== undefined) {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || realpathSync(lane.path) !== lane.path) {
+            refuse('worktree path is not a canonical regular directory');
+        }
+        return {
+            path: lane.path,
+            head: lane.head,
+            branch: lane.branch,
+            detached: lane.detached,
+            customLaneId,
+            directory: { dev: entry.dev, ino: entry.ino, birthtimeMs: entry.birthtimeMs },
+        };
+    }
+    if (locateAdministration === undefined) {
+        fail(`cannot identify absent worktree without administration directory lookup: ${lane.path}`);
+    }
+    const adminPath = locateAdministration(lane.path);
+    const adminEntry = lstatSync(adminPath, { throwIfNoEntry: false });
+    if (
+        adminEntry === undefined ||
+        !adminEntry.isDirectory() ||
+        adminEntry.isSymbolicLink() ||
+        realpathSync(adminPath) !== adminPath
+    ) {
+        refuse(`worktree administration directory is not canonical: ${adminPath}`);
+    }
     return {
         path: lane.path,
         head: lane.head,
         branch: lane.branch,
         detached: lane.detached,
         customLaneId,
-        directory: { dev: directory.dev, ino: directory.ino, birthtimeMs: directory.birthtimeMs },
+        administration: {
+            path: adminPath,
+            directory: { dev: adminEntry.dev, ino: adminEntry.ino, birthtimeMs: adminEntry.birthtimeMs },
+        },
     };
-}
-
-export function sameLaneIdentity(expected: LaneIdentity, actual: LaneIdentity): boolean {
-    return (
-        expected.path === actual.path &&
-        expected.head === actual.head &&
-        expected.branch === actual.branch &&
-        expected.detached === actual.detached &&
-        expected.customLaneId === actual.customLaneId &&
-        JSON.stringify(expected.directory) === JSON.stringify(actual.directory)
-    );
 }
 
 function assertLocalRemovalState(target: string, expected: LocatedLane, port: LaneRemovalPort): void {
@@ -652,6 +679,33 @@ function assertLocalRemovalState(target: string, expected: LocatedLane, port: La
     }
 }
 
+function matchesSurvivorIdentity(
+    survivor: Worktree,
+    expected: LaneIdentity,
+    lane: LocatedLane,
+    port: LaneRemovalPort
+): boolean {
+    try {
+        if (expected.directory !== undefined) {
+            if (!isCanonicalDirectory(survivor.path)) {
+                return false;
+            }
+        } else if (
+            !folderIsAbsent(survivor.path) ||
+            port.administrationDirectory === undefined ||
+            !isCanonicalDirectory(expected.administration.path)
+        ) {
+            return false;
+        }
+        return sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id, port.administrationDirectory));
+    } catch (error) {
+        if (error instanceof Error) {
+            return false;
+        }
+        throw error;
+    }
+}
+
 /**
  * The author lock is dropped just before the native removal; when that removal fails and leaves the
  * same lane behind unlocked, the owner's lock goes back on rather than leave the lane unclaimed.
@@ -667,7 +721,7 @@ function restoreAuthorLock(target: string, lane: LocatedLane, port: LaneRemovalP
         survivor.branch === lane.branch &&
         !survivor.locked &&
         customLaneStillBound(lane, worktrees) &&
-        (expected === undefined || sameLaneIdentity(expected, laneIdentity(survivor, lane.customLane?.id)))
+        (expected === undefined || matchesSurvivorIdentity(survivor, expected, lane, port))
     ) {
         port.lock(target, AUTHOR_LOCK_REASON);
     }
@@ -677,7 +731,10 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
     port.fetch();
     const repository = port.repository();
     const lane = identifyLane(target, port);
-    if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
+    if (
+        expected !== undefined &&
+        !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id, port.administrationDirectory))
+    ) {
         refuse('queued worktree identity changed');
     }
     const laneName = lane.customLane?.id ?? basename(target);
@@ -693,7 +750,10 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
             refuse('worktree authority changed during removal');
         }
         assertLocalRemovalState(target, lane, port);
-        if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
+        if (
+            expected !== undefined &&
+            !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id, port.administrationDirectory))
+        ) {
             refuse('queued worktree identity changed');
         }
         port.unlock(target);
@@ -701,7 +761,10 @@ export function removeLane(target: string, port: LaneRemovalPort, expected?: Lan
         try {
             // Native, deliberately without --force: Git remains the last dirt/submodule gate.
             assertLocalRemovalState(target, lane, port);
-            if (expected !== undefined && !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id))) {
+            if (
+                expected !== undefined &&
+                !sameLaneIdentity(expected, laneIdentity(lane, lane.customLane?.id, port.administrationDirectory))
+            ) {
                 refuse('queued worktree identity changed');
             }
             port.remove(target);
@@ -1020,6 +1083,12 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
         return cachedRepository;
     };
     const primaryRoot = root ?? resolvePrimaryRoot();
+    const assertValidWorktreeCheckout = (path: string, allowStandaloneGitDir = false) => {
+        const violation = worktreeCheckoutViolation(path, shell, primaryRoot, allowStandaloneGitDir);
+        if (violation !== undefined) {
+            refuse(violation);
+        }
+    };
     const gh = (args: string[]) => shell.capture('gh', args);
     return {
         fetch: () => fetchOrAcceptCompletedFetch(shell),
@@ -1035,11 +1104,27 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
                 return error instanceof Error && 'code' in error && error.code !== 'ESRCH';
             }
         },
-        dirty: (path) =>
-            !folderIsAbsent(path) &&
-            shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '',
-        ignored: (path) => (folderIsAbsent(path) ? [] : listIgnored(path, shell)),
-        operation: (path) => runningOperation(path, shell, primaryRoot),
+        dirty: (path) => {
+            if (folderIsAbsent(path)) {
+                return false;
+            }
+            assertValidWorktreeCheckout(path, false);
+            return shell.capture('git', ['-C', path, 'status', '--porcelain=v1', '--untracked-files=all']) !== '';
+        },
+        ignored: (path) => {
+            if (folderIsAbsent(path)) {
+                return [];
+            }
+            assertValidWorktreeCheckout(path, true);
+            return listIgnored(path, shell);
+        },
+        operation: (path) => {
+            if (!folderIsAbsent(path)) {
+                assertValidWorktreeCheckout(path, false);
+            }
+            return runningOperation(path, shell, primaryRoot);
+        },
+        administrationDirectory: (path) => administrationDirectory(path, shell, primaryRoot),
         remoteHead: (branch) => {
             const head = shell.capture('git', [
                 'for-each-ref',
