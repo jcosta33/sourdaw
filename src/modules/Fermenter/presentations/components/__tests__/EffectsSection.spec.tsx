@@ -441,6 +441,15 @@ describe('EffectsSection', () => {
             ],
             ['the low frequency to the knob’s end', [93, 118], [493, 118], [['eqLowFreq', 500]]],
             ['the high gain to the knob’s end', [347, 118], [347, -100], [['eqHighGain', 24]]],
+            [
+                'the high frequency and gain together',
+                [347, 118],
+                [327, 100],
+                [
+                    ['eqHighFreq', 5664],
+                    ['eqHighGain', 5],
+                ],
+            ],
         ] as const)('drags %s from the held values of the nearest band', (_case, from, to, calls) => {
             const onParam = vi.fn();
             renderSection({ onParam });
