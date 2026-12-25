@@ -95,6 +95,7 @@ describe('a key that turns from ghost to default', () => {
         const announced = keys.map((key) => `${key.file}: ${key.state ?? 'unannounced'}`);
 
         expect(announced).toContain('modules/SessionLauncher/presentations/views/LoopStationPanel.tsx: aria-pressed');
+        expect(announced).toContain('modules/TimelineEditor/presentations/views/ClipView.tsx: aria-pressed');
         expect(announced).toContain('modules/MixerConsole/presentations/views/MixerPanel.tsx: aria-expanded');
     });
 
