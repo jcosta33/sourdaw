@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
@@ -159,6 +159,11 @@ describe('Fermenter layer count selection', () => {
         );
     }
 
+    /** A key of the row at the head of the Oscillator tab. */
+    function layerKey(number: number) {
+        return within(screen.getByRole('group', { name: 'Layer' })).getByRole('button', { name: `Layer ${number}` });
+    }
+
     function openLayersTab() {
         fireEvent.click(screen.getByRole('tab', { name: 'Layers' }));
     }
@@ -192,8 +197,10 @@ describe('Fermenter layer count selection', () => {
         expect(screen.queryByRole('slider', { name: 'Layer 2 pan' })).toBeNull();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
-        expect(screen.getByText('Layer 1 edit target')).toBeVisible();
-        expect(screen.queryByText(/Layer 2 edit target/)).toBeNull();
+        expect(layerKey(1)).toBeVisible();
+        expect(layerKey(1)).toHaveAttribute('aria-pressed', 'true');
+        expect(layerKey(1)).not.toHaveAttribute('aria-disabled');
+        expect(layerKey(2)).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('preserves the retargeted Layer 1 selection when reopening the panel after commit', async () => {
@@ -263,7 +270,9 @@ describe('Fermenter layer count selection', () => {
         renderPanel();
 
         fireEvent.click(screen.getByRole('tab', { name: 'Oscillator' }));
-        expect(screen.getByText('Layer 2 edit target · inactive')).toBeVisible();
+        expect(layerKey(2)).toBeVisible();
+        expect(layerKey(2)).toHaveAttribute('aria-pressed', 'true');
+        expect(layerKey(2)).toHaveAttribute('aria-disabled', 'true');
         expect(readProjectPatch()?.numLayers).toBe(1);
         expect(readProjectPatch()?.activeLayer).toBe(1);
     });

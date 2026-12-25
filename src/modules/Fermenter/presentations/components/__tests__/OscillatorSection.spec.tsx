@@ -5,6 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
+import { EngineRow } from '../EngineRow';
 import { OscillatorSection } from '../OscillatorSection';
 
 // Test-only Knob: surfaces paramId and invokes onChange on click, so we can
@@ -57,15 +58,37 @@ function defaultProps(overrides: Record<string, unknown> = {}) {
     };
 }
 
+/** The layer and engine keys stand in a row of their own, above the section. */
+function rowAndSection(overrides: Record<string, unknown> = {}): ReactElement {
+    const props = defaultProps(overrides);
+    return (
+        <>
+            <EngineRow
+                activeLayer={props.activeLayer}
+                numLayers={props.numLayers}
+                engine={props.engine}
+                onLayerChange={vi.fn()}
+                onEngineChange={props.onEngineChange}
+            />
+            <OscillatorSection {...props} />
+        </>
+    );
+}
+
+const layerKey = (number: number) => screen.getByRole('button', { name: `Layer ${number}` });
+
 describe('OscillatorSection', () => {
     it('identifies the selected layer and qualifies the waveform model', () => {
-        const { rerender } = render(<OscillatorSection {...defaultProps()} />);
-        expect(screen.getByText('Layer 1 edit target')).toBeInTheDocument();
+        const { rerender } = render(rowAndSection());
+        expect(layerKey(1)).toHaveAttribute('aria-pressed', 'true');
+        expect(layerKey(1)).not.toHaveAttribute('aria-disabled');
         expect(screen.getByText('Patch waveform model')).toBeInTheDocument();
         expect(screen.getByRole('img', { name: 'sawtooth oscillator waveform' })).toBeInTheDocument();
         expect(screen.queryByText('Patch settings may differ from individual layers')).not.toBeInTheDocument();
-        rerender(<OscillatorSection {...defaultProps({ activeLayer: 1, numLayers: 1, engine: 2 })} />);
-        expect(screen.getByText('Layer 2 edit target · inactive')).toBeInTheDocument();
+        rerender(rowAndSection({ activeLayer: 1, numLayers: 1, engine: 2 }));
+        expect(layerKey(2)).toHaveAttribute('aria-pressed', 'true');
+        expect(layerKey(2)).toHaveAttribute('aria-disabled', 'true');
+        expect(layerKey(1)).toHaveAttribute('aria-pressed', 'false');
         expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
         expect(
             screen.getByText('Stored patch waveform setting · model available for Wavetable and Analog')
@@ -75,7 +98,7 @@ describe('OscillatorSection', () => {
     });
 
     it('qualifies the fixed square model while retaining the pulse-width control', () => {
-        render(<OscillatorSection {...defaultProps({ engine: 1, waveform: 2, pulseWidth: 0.2 })} />);
+        render(rowAndSection({ engine: 1, waveform: 2, pulseWidth: 0.2 }));
         expect(screen.getByText('Patch waveform model · pulse width not shown')).toBeInTheDocument();
         expect(screen.getByRole('img', { name: 'square oscillator waveform' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Analog' })).toHaveAttribute('aria-pressed', 'true');
@@ -87,7 +110,7 @@ describe('OscillatorSection', () => {
     describe('engine selection', () => {
         it('routes an engine-chip click to onEngineChange with the clicked index', () => {
             const onEngineChange = vi.fn();
-            render(<OscillatorSection {...defaultProps({ onEngineChange })} />);
+            render(rowAndSection({ onEngineChange }));
             // Wavetable is index 0, Granular index 4, Sampler index 6
             fireEvent.click(screen.getByText('Wavetable'));
             expect(onEngineChange).toHaveBeenLastCalledWith(0);
