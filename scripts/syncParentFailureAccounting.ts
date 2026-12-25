@@ -54,6 +54,9 @@ import type { LaneStack } from './stackedLanes.ts';
 
 const SAFE_READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
+const isRegular = (s: Stats | undefined): boolean => s !== undefined && s.isFile() && !s.isSymbolicLink();
+const isRealDir = (s: Stats | undefined): boolean => s !== undefined && s.isDirectory() && !s.isSymbolicLink();
+
 const errnoCode = (e: unknown): string | undefined =>
     e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : undefined;
 
@@ -68,20 +71,6 @@ function lstatOrAbsent(path: string): Stats | undefined {
     }
 }
 
-function verifyNoSymlinkLeaf(stat: Stats, leaf: string, rootReal: string): PathProbeResult {
-    if (stat.isSymbolicLink()) {
-        return { kind: 'non-recoverable', reason: 'symlink' };
-    }
-    if (!stat.isFile()) {
-        return { kind: 'non-recoverable', reason: 'non-regular-file' };
-    }
-    const parentReal = realpathSync(dirname(leaf));
-    if (parentReal !== rootReal && !parentReal.startsWith(`${rootReal}${sep}`)) {
-        return { kind: 'non-recoverable', reason: 'symlink-ancestor' };
-    }
-    return { kind: 'file', absPath: leaf, stat };
-}
-
 export function probePathWithoutSymlinks(rootReal: string, relPath: string): PathProbeResult {
     const segments = validateRelativeSegments(relPath);
     if (segments === undefined) {
@@ -94,16 +83,23 @@ export function probePathWithoutSymlinks(rootReal: string, relPath: string): Pat
         if (stat === undefined) {
             return { kind: 'absent' };
         }
-        if (stat.isSymbolicLink()) {
-            return { kind: 'non-recoverable', reason: 'symlink-ancestor' };
-        }
-        if (!stat.isDirectory()) {
-            return { kind: 'non-recoverable', reason: 'non-regular-file' };
+        if (!isRealDir(stat)) {
+            return { kind: 'non-recoverable', reason: stat.isSymbolicLink() ? 'symlink-ancestor' : 'non-regular-file' };
         }
     }
     const leaf = join(current, segments.at(-1) ?? '');
     const stat = lstatOrAbsent(leaf);
-    return stat === undefined ? { kind: 'absent' } : verifyNoSymlinkLeaf(stat, leaf, rootReal);
+    if (stat === undefined) {
+        return { kind: 'absent' };
+    }
+    if (!isRegular(stat)) {
+        return { kind: 'non-recoverable', reason: stat.isSymbolicLink() ? 'symlink' : 'non-regular-file' };
+    }
+    const parentReal = realpathSync(dirname(leaf));
+    if (parentReal !== rootReal && !parentReal.startsWith(`${rootReal}${sep}`)) {
+        return { kind: 'non-recoverable', reason: 'symlink-ancestor' };
+    }
+    return { kind: 'file', absPath: leaf, stat };
 }
 
 function openNoFollow(absPath: string): number | undefined {
@@ -115,6 +111,16 @@ function openNoFollow(absPath: string): number | undefined {
         }
         throw error;
     }
+}
+
+function readFd(fd: number, onChunk: (chunk: Buffer, total: number) => void): number {
+    const buffer = Buffer.alloc(65_536);
+    let total = 0;
+    for (let n = readSync(fd, buffer, 0, 65_536, null); n > 0; n = readSync(fd, buffer, 0, 65_536, null)) {
+        total += n;
+        onChunk(buffer.subarray(0, n), total);
+    }
+    return total;
 }
 
 function hashOpenedFile(absPath: string, expected: Stats, relPath: string): FileInspectionResult {
@@ -136,17 +142,7 @@ function hashOpenedFile(absPath: string, expected: Stats, relPath: string): File
             return { kind: 'non-recoverable', reason: 'stat-mismatch' };
         }
         const hash = createHash('sha256');
-        const buffer = Buffer.alloc(65_536);
-        let total = 0;
-        for (
-            let count = readSync(fd, buffer, 0, 65_536, null);
-            count > 0;
-            count = readSync(fd, buffer, 0, 65_536, null)
-        ) {
-            hash.update(buffer.subarray(0, count));
-            total += count;
-        }
-        if (total !== stat.size) {
+        if (readFd(fd, (chunk) => hash.update(chunk)) !== stat.size) {
             return { kind: 'non-recoverable', reason: 'stat-mismatch' };
         }
         return {
@@ -205,10 +201,8 @@ function verifyPrimaryPath(
         if (stat.isSymbolicLink()) {
             fail(`sync failure storage path contains symlink: ${current}`);
         }
-        const isLast = index === segments.length - 1;
-        const invalidDir = !isLast && !stat.isDirectory();
-        const invalidLeaf = isLast && (mode === 'absent-or-dir' ? !stat.isDirectory() : !stat.isFile());
-        if (invalidDir || invalidLeaf) {
+        const expectDir = index < segments.length - 1 || mode === 'absent-or-dir';
+        if ((expectDir && !stat.isDirectory()) || (!expectDir && !stat.isFile())) {
             fail(`sync failure storage path has invalid type: ${current}`);
         }
     }
@@ -231,7 +225,7 @@ function ensureDirNoSymlinks(rootReal: string, relDir: string): void {
             mkdirSync(current, { mode: 0o700 });
             stat = lstatOrAbsent(current);
         }
-        if (stat === undefined || stat.isSymbolicLink() || !stat.isDirectory()) {
+        if (!isRealDir(stat)) {
             fail(`quarantine directory contains symlink or non-directory: ${current}`);
         }
     }
@@ -247,8 +241,7 @@ function writeExclusiveAtomic(path: string, raw: string, allowIdentical: boolean
         if (!allowIdentical || errnoCode(error) !== 'EEXIST') {
             throw error;
         }
-        const stat = lstatSync(path);
-        if (stat.isSymbolicLink() || !stat.isFile() || readFileSync(path, 'utf8') !== raw) {
+        if (!isRegular(lstatSync(path)) || readFileSync(path, 'utf8') !== raw) {
             throw error;
         }
     } finally {
@@ -274,19 +267,12 @@ function readBoundedRegularJson(primaryRoot: string, path: string): unknown {
             fail(`sync failure manifest invalid or exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
         }
         const chunks: Buffer[] = [];
-        const chunk = Buffer.alloc(65_536);
-        let total = 0;
-        for (
-            let n = readSync(fd, chunk, 0, chunk.length, null);
-            n > 0;
-            n = readSync(fd, chunk, 0, chunk.length, null)
-        ) {
-            total += n;
-            if (total > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
+        const total = readFd(fd, (chunk, seen) => {
+            if (seen > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
                 fail(`sync failure manifest exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
             }
-            chunks.push(Buffer.from(chunk.subarray(0, n)));
-        }
+            chunks.push(Buffer.from(chunk));
+        });
         return JSON.parse(Buffer.concat(chunks, total).toString('utf8'));
     } finally {
         closeSync(fd);
@@ -318,19 +304,15 @@ function classifyStatusEntries(
             fail(`duplicate git status path during failure accounting: ${entry.path}`);
         }
         seen.add(entry.path);
-        if (entry.status !== '??') {
+        const inspected = entry.status !== '??' ? undefined : inspectChildRegularFile(laneRealPath, entry.path);
+        if (inspected?.kind === 'file') {
+            files.push(inspected.record);
+        } else {
             nonRecoverableEntries.push({
                 path: entry.path,
                 status: entry.status,
-                reason: 'tracked-or-staged-change',
+                reason: inspected === undefined ? 'tracked-or-staged-change' : inspected.reason,
             });
-            continue;
-        }
-        const inspected = inspectChildRegularFile(laneRealPath, entry.path);
-        if (inspected.kind === 'file') {
-            files.push(inspected.record);
-        } else {
-            nonRecoverableEntries.push({ path: entry.path, status: entry.status, reason: inspected.reason });
         }
     }
     files.sort((left, right) => compareCodeUnits(left.path, right.path));
@@ -411,11 +393,12 @@ function planMoves(
         if (dest.kind === 'non-recoverable') {
             fail(`refusing recovery for ${entry.path}: quarantine ${dest.reason}`);
         }
-        if (source.kind === 'file' && dest.kind === 'file') {
-            fail(`refusing recovery for ${entry.path}: both source and quarantine copy exist`);
-        }
-        if (source.kind === 'absent' && dest.kind === 'absent') {
-            fail(`refusing recovery for ${entry.path}: accounted file is missing from child and quarantine`);
+        if (source.kind === dest.kind) {
+            const detail =
+                source.kind === 'file'
+                    ? 'both source and quarantine copy exist'
+                    : 'accounted file is missing from child and quarantine';
+            fail(`refusing recovery for ${entry.path}: ${detail}`);
         }
         if (source.kind === 'file') {
             assertFileMatch(laneReal, entry, 'source');
@@ -458,9 +441,32 @@ function executeMoves(
     }
 }
 
-function assertArchiveAbsent(archive: string): void {
-    if (lstatOrAbsent(archive) !== undefined) {
-        fail(`sync failure archive path already exists: ${archive}`);
+function resolveArchiveAction(
+    manifestPath: string,
+    archive: string,
+    hadExistingReceipt: boolean
+): 'link' | 'already-linked' {
+    const aStat = lstatOrAbsent(archive);
+    if (aStat === undefined) {
+        return 'link';
+    }
+    const mStat = lstatOrAbsent(manifestPath);
+    if (
+        hadExistingReceipt &&
+        isRegular(aStat) &&
+        mStat !== undefined &&
+        isRegular(mStat) &&
+        mStat.dev === aStat.dev &&
+        mStat.ino === aStat.ino
+    ) {
+        return 'already-linked';
+    }
+    fail(`sync failure archive path already exists: ${archive}`);
+}
+
+function assertRealDirectory(path: string): void {
+    if (!isRealDir(lstatOrAbsent(path))) {
+        fail(`quarantine directory missing or invalid: ${path}`);
     }
 }
 
@@ -479,6 +485,11 @@ function finalizeRecovery(
     hadExistingReceipt: boolean
 ): SyncFailureRecoveryReceipt {
     const finalQRoot = verifyPrimaryPath(primaryReal, manifest.quarantineRoot, 'absent-or-dir');
+    assertRealDirectory(finalQRoot);
+    assertRealDirectory(verifyPrimaryPath(primaryReal, join(finalQRoot, 'files'), 'absent-or-dir'));
+    const finalManifestPath = verifyPrimaryPath(primaryReal, manifestPath, 'file');
+    const finalArchive = verifyPrimaryPath(primaryReal, join(finalQRoot, 'manifest.json'), 'absent-or-file');
+    const archiveAction = resolveArchiveAction(finalManifestPath, finalArchive, hadExistingReceipt);
     const finalReceiptPath = verifyPrimaryPath(
         primaryReal,
         join(finalQRoot, 'recovery-receipt.json'),
@@ -498,10 +509,9 @@ function finalizeRecovery(
         }
         writeExclusiveAtomic(finalReceiptPath, raw, false);
     }
-    const finalManifestPath = verifyPrimaryPath(primaryReal, manifestPath, 'file');
-    const finalArchive = verifyPrimaryPath(primaryReal, join(finalQRoot, 'manifest.json'), 'absent-or-file');
-    assertArchiveAbsent(finalArchive);
-    linkSync(finalManifestPath, finalArchive);
+    if (archiveAction === 'link') {
+        linkSync(finalManifestPath, finalArchive);
+    }
     unlinkSync(finalManifestPath);
     return receipt;
 }
@@ -518,14 +528,15 @@ export function recoverNonConflictSyncFailure(input: SyncFailureRecoverInput): S
     const expectedQ = syncFailureQuarantineRoot(primaryReal, input.branch, input.failureId);
     verifyRecoveryManifestIdentity(manifest, input.failureId, input.branch, laneReal, input.descriptor, expectedQ);
     assertRecoveryState(manifest, input.git);
-    verifyPrimaryPath(primaryReal, manifestPath, 'file');
+    const verifiedManifestPath = verifyPrimaryPath(primaryReal, manifestPath, 'file');
     const qRoot = verifyPrimaryPath(primaryReal, manifest.quarantineRoot, 'absent-or-dir');
-    assertArchiveAbsent(verifyPrimaryPath(primaryReal, join(qRoot, 'manifest.json'), 'absent-or-file'));
     const receiptPath = verifyPrimaryPath(primaryReal, join(qRoot, 'recovery-receipt.json'), 'absent-or-file');
     const hadExistingReceipt = lstatOrAbsent(receiptPath) !== undefined;
     if (hadExistingReceipt) {
         assertExistingReceiptMatchesManifest(readBoundedRegularJson(primaryReal, receiptPath), manifest, laneReal);
     }
+    const archivePath = verifyPrimaryPath(primaryReal, join(qRoot, 'manifest.json'), 'absent-or-file');
+    resolveArchiveAction(verifiedManifestPath, archivePath, hadExistingReceipt);
     const qFiles = join(qRoot, 'files');
     verifyPrimaryPath(primaryReal, qFiles, 'absent-or-dir');
     ensureDirNoSymlinks(primaryReal, relative(primaryReal, qFiles).split(sep).join('/'));
@@ -535,8 +546,7 @@ export function recoverNonConflictSyncFailure(input: SyncFailureRecoverInput): S
         qFiles,
         input.renameFile ?? renameSync
     );
-    const headAfter = assertRecoveryState(manifest, input.git);
-    const remaining = parsePorcelainStatusZ(input.git.statusZ());
+    const { head: headAfter, status: remaining } = assertRecoveryState(manifest, input.git);
     const accounted = new Set(manifest.files.map((e) => e.path));
     const leftover = remaining.find((e) => accounted.has(e.path));
     if (leftover !== undefined) {

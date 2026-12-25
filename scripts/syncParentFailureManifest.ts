@@ -454,7 +454,10 @@ export function handleNonConflictMergeFailure(
     }
 }
 
-export function assertRecoveryState(manifest: SyncFailureManifest, git: SyncFailureInspectionPort): string {
+export function assertRecoveryState(
+    manifest: SyncFailureManifest,
+    git: SyncFailureInspectionPort
+): { head: string; status: PorcelainStatusEntry[] } {
     const head = git.head();
     if (head !== manifest.headBefore) {
         fail('child HEAD changed since sync failure was recorded');
@@ -465,11 +468,12 @@ export function assertRecoveryState(manifest: SyncFailureManifest, git: SyncFail
     if (git.unmergedPaths().length > 0) {
         fail('child has unmerged paths; refusing automatic quarantine recovery');
     }
-    const tracked = parsePorcelainStatusZ(git.statusZ()).find((entry) => entry.status !== '??');
+    const status = parsePorcelainStatusZ(git.statusZ());
+    const tracked = status.find((entry) => entry.status !== '??');
     if (tracked !== undefined) {
         fail(`child has tracked or staged changes; refusing automatic quarantine recovery: ${tracked.path}`);
     }
-    return head;
+    return { head, status };
 }
 
 export function createSyncFailureInspectionPort(input: {
@@ -582,7 +586,9 @@ export function assertExistingReceiptMatchesManifest(
     if (
         !Array.isArray(foreign) ||
         !foreign.every((entry): entry is string => typeof entry === 'string' && entry !== '') ||
-        typeof value.childCleanAfterRecovery !== 'boolean'
+        !isSortedUnique(foreign) ||
+        typeof value.childCleanAfterRecovery !== 'boolean' ||
+        value.childCleanAfterRecovery !== (foreign.length === 0)
     ) {
         fail('invalid existing sync failure recovery receipt fields');
     }

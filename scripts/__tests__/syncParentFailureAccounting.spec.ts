@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import {
     chmodSync,
     existsSync,
+    linkSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
@@ -563,6 +564,69 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         expect(existsSync(join(active.manifest.quarantineRoot, 'manifest.json'))).toBe(true);
     });
 
+    it('resumes cleanly from a hardlinked manifest.json between linkSync and unlinkSync and refuses a different inode', () => {
+        const f = createCorruptableStackFixture();
+        const port = makeShellPort(f);
+        corruptLooseObject(f.corruptBlobPath, f.originalBlobBytes);
+        expect(() => syncParentLane(f.descriptor, port, f.childLane)).toThrow(/non-conflict stack synchronization/);
+        const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
+        const qFiles = join(active.manifest.quarantineRoot, 'files');
+        mkdirSync(qFiles, { recursive: true, mode: 0o700 });
+        for (const record of active.manifest.files) {
+            const dest = join(qFiles, ...record.path.split('/'));
+            mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
+            renameSync(join(f.childLane, ...record.path.split('/')), dest);
+        }
+        const receiptPath = join(active.manifest.quarantineRoot, 'recovery-receipt.json');
+        writeFileSync(
+            receiptPath,
+            `${JSON.stringify(
+                {
+                    version: 1,
+                    failureId: active.manifest.failureId,
+                    recoveredAt: '2026-12-25T01:02:03.000Z',
+                    branch: CHILD_BRANCH,
+                    laneRealPath: active.manifest.laneRealPath,
+                    headBefore: active.manifest.headBefore,
+                    headAfter: active.manifest.headBefore,
+                    quarantineRoot: active.manifest.quarantineRoot,
+                    quarantinedCount: active.manifest.files.length,
+                    untouchedForeignPaths: [],
+                    childCleanAfterRecovery: true,
+                    files: active.manifest.files,
+                },
+                null,
+                2
+            )}\n`
+        );
+        const archivePath = join(active.manifest.quarantineRoot, 'manifest.json');
+        writeFileSync(archivePath, readFileSync(active.manifestPath));
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow(/archive path already exists/);
+        unlinkSync(archivePath);
+
+        linkSync(active.manifestPath, archivePath);
+        const resumed = recoverNonConflictSyncFailure({
+            primaryRoot: f.primary,
+            lanePath: f.childLane,
+            branch: CHILD_BRANCH,
+            descriptor: active.manifest.descriptor,
+            failureId: active.manifest.failureId,
+            git: makeInspectionPort(f.childLane),
+        });
+        expect(resumed.childCleanAfterRecovery).toBe(true);
+        expect(existsSync(active.manifestPath)).toBe(false);
+        expect(existsSync(archivePath)).toBe(true);
+    });
+
     it('canonicalizes primaryRoot so recording and recovering via symlink alias succeeds', () => {
         const f = createCorruptableStackFixture();
         const primaryAlias = join(f.outside, 'primary-alias');
@@ -976,6 +1040,67 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         ).toThrow(/contains symlink/);
         expect(existsSync(join(outsideSwap, 'recovery-receipt.json'))).toBe(false);
         expect(existsSync(join(outsideSwap, 'manifest.json'))).toBe(false);
+
+        const fDel = createCorruptableStackFixture();
+        const portDel = makeShellPort(fDel);
+        corruptLooseObject(fDel.corruptBlobPath, fDel.originalBlobBytes);
+        expect(() => syncParentLane(fDel.descriptor, portDel, fDel.childLane)).toThrow(
+            /non-conflict stack synchronization/
+        );
+        const activeDel = readActiveSyncFailureManifest(fDel.primary, CHILD_BRANCH)!;
+        let delCalls = 0;
+        const baseGitDel = makeInspectionPort(fDel.childLane);
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: fDel.primary,
+                lanePath: fDel.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: activeDel.manifest.descriptor,
+                failureId: activeDel.manifest.failureId,
+                git: {
+                    ...baseGitDel,
+                    statusZ: () => {
+                        delCalls += 1;
+                        if (delCalls === 2) {
+                            rmSync(activeDel.manifest.quarantineRoot, { recursive: true, force: true });
+                        }
+                        return baseGitDel.statusZ();
+                    },
+                },
+            })
+        ).toThrow(/quarantine directory missing or invalid/);
+        expect(existsSync(activeDel.manifestPath)).toBe(true);
+        expect(existsSync(activeDel.manifest.quarantineRoot)).toBe(false);
+
+        const fTracked = createCorruptableStackFixture();
+        const portTracked = makeShellPort(fTracked);
+        corruptLooseObject(fTracked.corruptBlobPath, fTracked.originalBlobBytes);
+        expect(() => syncParentLane(fTracked.descriptor, portTracked, fTracked.childLane)).toThrow(
+            /non-conflict stack synchronization/
+        );
+        const activeTracked = readActiveSyncFailureManifest(fTracked.primary, CHILD_BRANCH)!;
+        let trackedCalls = 0;
+        const baseGitTracked = makeInspectionPort(fTracked.childLane);
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: fTracked.primary,
+                lanePath: fTracked.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: activeTracked.manifest.descriptor,
+                failureId: activeTracked.manifest.failureId,
+                git: {
+                    ...baseGitTracked,
+                    statusZ: () => {
+                        trackedCalls += 1;
+                        if (trackedCalls === 2) {
+                            return ' M base.txt\0';
+                        }
+                        return baseGitTracked.statusZ();
+                    },
+                },
+            })
+        ).toThrow(/tracked or staged changes/);
+        expect(existsSync(activeTracked.manifestPath)).toBe(true);
 
         const mergeHeadPath = runGit(f.childLane, ['rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD']);
         symlinkSync(join(f.outside, 'missing-target'), mergeHeadPath);
