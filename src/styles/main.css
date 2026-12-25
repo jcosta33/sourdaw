@@ -24,7 +24,7 @@
 
     body {
         @apply bg-background text-foreground;
-        font-weight: var(--font-weight-normal);
+        font-weight: var(--text-weight-small);
         font-feature-settings:
             'rlig' 1,
             'calt' 1;
@@ -32,10 +32,31 @@
         -moz-osx-font-smoothing: grayscale;
     }
 
-    /* The browser's `bolder` would give 700, above the heaviest weight the app uses. */
+    /* The browser's bold would give 700, above the heaviest weight the app uses. Emphasis takes the weight
+       of the text it sits in, so a size sets the weight and no element adds its own. */
     b,
-    strong {
-        font-weight: var(--font-weight-semibold);
+    strong,
+    th,
+    optgroup {
+        font-weight: inherit;
+    }
+
+    /* Text of an arbitrary pixel size sets no weight class, so it takes the weight of the size it is drawn at.
+       `:where` keeps this at zero specificity: a utility of the same element still wins. */
+    :where(
+        [class*='text-[5px]'],
+        [class*='text-[6px]'],
+        [class*='text-[7px]'],
+        [class*='text-[8px]'],
+        [class*='text-[9px]'],
+        [class*='text-[10px]'],
+        [class*='text-[11px]'],
+        [class*='text-[12px]'],
+        [class*='text-[13px]'],
+        [class*='text-[length:var(--text-nano)]'],
+        [class*='text-[length:var(--text-metadata)]']
+    ) {
+        font-weight: var(--text-weight-small);
     }
 }
 

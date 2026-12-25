@@ -19,7 +19,7 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { createCompactFloatBuffer } from '#/utils/createCompactFloatBuffer';
-import { canvasFont } from '#/utils/UI/canvasFont';
+import { canvasFont, fillTabularText } from '#/utils/UI/canvasFont';
 
 import { grColor } from './crustMeterColors';
 
@@ -248,7 +248,7 @@ export const CrustWaveformDisplay = ({
             for (const label of peakLabels.current) {
                 const alpha = label.age > 120 ? Math.max(0, 1 - (label.age - 120) / 60) : 1;
                 ctx.fillStyle = `rgba(212,168,71,${alpha.toFixed(2)})`;
-                ctx.fillText(label.gr.toFixed(1), label.x, 28);
+                fillTabularText(ctx, label.gr.toFixed(1), label.x, 28);
             }
         }
 

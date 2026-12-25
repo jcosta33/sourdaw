@@ -156,8 +156,13 @@ export const CrustMeteringStrip = ({
                 <Grid gap={1} className="@5xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <div className="mb-1 flex min-h-10 flex-wrap content-start items-baseline gap-x-1">
                         <span
-                            className="font-mono font-bold tabular-nums"
-                            style={{ fontSize: 20, color: intColor, letterSpacing: '-0.02em' }}
+                            className="font-mono tabular-nums"
+                            style={{
+                                fontSize: 20,
+                                fontWeight: 'var(--text-weight-large)',
+                                color: intColor,
+                                letterSpacing: '-0.02em',
+                            }}
                             aria-label={`Integrated LUFS: ${lufsIntegrated.toFixed(1)}`}
                         >
                             {lufsIntegrated > -99 ? lufsIntegrated.toFixed(1) : '—'}

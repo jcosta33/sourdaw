@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { CONTROL_FACES } from '../testing/controlSurfaces';
@@ -93,25 +96,28 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
 
 describe('text weights', () => {
     const weightTokens = [...darkDeclarations, ...lightDeclarations].filter(([name]) =>
-        name.startsWith('--font-weight-')
+        name.startsWith('--text-weight-')
     );
 
-    it('overrides every heavier Tailwind weight', () => {
-        expect(weightTokens.map(([name]) => name)).toEqual(
-            ['normal', 'medium', 'semibold', 'bold', 'extrabold', 'black'].map((name) => `--font-weight-${name}`)
-        );
+    it('declares the three weights by on-screen size: 500 small, 400 medium, 300 large', () => {
+        expect(weightTokens).toEqual([
+            ['--text-weight-small', '500'],
+            ['--text-weight-medium', '400'],
+            ['--text-weight-large', '300'],
+        ]);
     });
 
-    it('declares no weight above 500', () => {
-        for (const [name, value] of weightTokens) {
-            expect(Number(value), name).toBeLessThanOrEqual(500);
-        }
+    it('removes the Tailwind font-weight utilities, so no class sets a weight', () => {
+        // The wildcard is a namespace reset, not a token value, so the parsed declarations never hold it.
+        const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+
+        expect(tokensCss).toContain('--font-weight-*: initial;');
     });
 
-    it('sets body text and bold elements from the weight tokens', () => {
-        expect(declarationsFor('body').get('font-weight')).toBe('var(--font-weight-normal)');
-        for (const element of ['b', 'strong']) {
-            expect(declarationsFor(element).get('font-weight'), element).toBe('var(--font-weight-semibold)');
+    it('sets body text from the small weight and lets bold elements inherit', () => {
+        expect(declarationsFor('body').get('font-weight')).toBe('var(--text-weight-small)');
+        for (const element of ['b', 'strong', 'th', 'optgroup']) {
+            expect(declarationsFor(element).get('font-weight'), element).toBe('inherit');
         }
     });
 });

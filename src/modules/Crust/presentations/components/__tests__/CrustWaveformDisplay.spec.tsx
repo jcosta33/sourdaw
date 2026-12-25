@@ -326,7 +326,7 @@ describe('CrustWaveformDisplay', () => {
     });
 
     describe('peak GR labels', () => {
-        it('emits a peak-label fillText when gain reduction exceeds the 3dB threshold', () => {
+        it('draws the peak-label value when gain reduction exceeds the 3dB threshold', () => {
             const { ctx } = renderWithRecording({
                 grDb: -8,
                 inputDb: -3,
@@ -336,9 +336,13 @@ describe('CrustWaveformDisplay', () => {
                 deltaListen: false,
                 scrollSpeed: 'fast',
             });
-            // a label is pushed and drawn as fillText with the gr value (one decimal)
-            const label = ctx.calls.find((c) => c.method === 'fillText' && c.args[0] === (-8).toFixed(1));
-            expect(label).toBeTruthy();
+            // The label is drawn one character at a time (tabular digits), so the drawn characters, in order,
+            // spell the gr value with one decimal.
+            const drawn = ctx.calls
+                .filter((c) => c.method === 'fillText')
+                .map((c) => String(c.args[0]))
+                .join('');
+            expect(drawn).toContain((-8).toFixed(1));
         });
 
         it('does not emit a peak label when gain reduction is below the threshold', () => {

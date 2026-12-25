@@ -225,7 +225,7 @@ export const NodeGraphEditor = ({
                             dominantBaseline="middle"
                             fill={node.color}
                             fontSize={8}
-                            fontWeight="bold"
+                            style={{ fontWeight: 'var(--text-weight-small)' }}
                         >
                             {node.label}
                         </text>
@@ -239,6 +239,7 @@ export const NodeGraphEditor = ({
                                 dominantBaseline="middle"
                                 fill="rgba(255,255,255,0.4)"
                                 fontSize={6}
+                                style={{ fontWeight: 'var(--text-weight-small)' }}
                             >
                                 {effect}
                             </text>
@@ -248,7 +249,15 @@ export const NodeGraphEditor = ({
             })}
 
             {/* Routing mode label */}
-            <text x={width - 8} y={16} textAnchor="end" fill="rgba(255,255,255,0.2)" fontSize={8} className="font-mono">
+            <text
+                x={width - 8}
+                y={16}
+                textAnchor="end"
+                fill="rgba(255,255,255,0.2)"
+                fontSize={8}
+                style={{ fontWeight: 'var(--text-weight-small)' }}
+                className="font-mono"
+            >
                 {globalRouting}
             </text>
         </svg>

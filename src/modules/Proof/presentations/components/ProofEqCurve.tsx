@@ -500,7 +500,7 @@ export const ProofEqCurve = ({
             const chLabel = CHANNEL_INDICATORS[band.channel];
             if (chLabel) {
                 ctx.fillStyle = color;
-                ctx.font = canvasFont({ family: 'sans', sizePx: 6, weight: 500 });
+                ctx.font = canvasFont({ family: 'sans', sizePx: 6 });
                 ctx.textAlign = 'center';
                 ctx.fillText(chLabel, x, y - 8);
             }
