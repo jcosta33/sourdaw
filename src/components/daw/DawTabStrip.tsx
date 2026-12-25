@@ -303,13 +303,13 @@ const useTabFocusRecovery = (scrollRef: RefObject<HTMLDivElement | null>, itemKe
 type ScrollEdgeButtonProps = {
     direction: 'left' | 'right';
     visible: boolean;
-    onScroll: () => void;
     scrollRef: RefObject<HTMLDivElement | null>;
 };
 
-const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdgeButtonProps): ReactElement => {
+const ScrollEdgeButton = ({ direction, visible, scrollRef }: ScrollEdgeButtonProps): ReactElement => {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const Chevron = direction === 'left' ? ChevronLeft : ChevronRight;
+    const scrollStepPx = direction === 'left' ? -SCROLL_STEP_PX : SCROLL_STEP_PX;
 
     useEffect(() => {
         if (visible || document.activeElement !== buttonRef.current) {
@@ -330,7 +330,7 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
                 direction === 'left' ? 'left-0' : 'right-[var(--daw-tab-strip-end-inset,0px)]',
                 visible ? 'opacity-100' : 'pointer-events-none opacity-0'
             )}
-            onClick={onScroll}
+            onClick={() => scrollRef.current?.scrollBy({ left: scrollStepPx, behavior: 'smooth' })}
             aria-label={`Scroll tabs ${direction}`}
             tabIndex={visible ? 0 : -1}
         >
@@ -363,6 +363,95 @@ const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTML
     }
 };
 
+type TabHandlers = TabFocusHandlers & {
+    handleTabKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+};
+
+const useTabHandlers = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: string, fadePx: number): TabHandlers => {
+    const recovery = useTabFocusRecovery(scrollRef, itemKey);
+
+    // The browser's own scroll on focus can leave a tab under an arrow. A pressed tab stays put: moving it on
+    // press would take it from under the pointer before the click.
+    const revealKeyboardFocus = (tab: HTMLElement): void => {
+        const scroller = scrollRef.current;
+        if (scroller && tab.matches(':focus-visible')) {
+            revealTab(scroller, tab, fadePx);
+        }
+    };
+
+    const handleTabFocus = (event: FocusEvent<HTMLButtonElement>): void => {
+        recovery.handleTabFocus(event);
+        revealKeyboardFocus(event.currentTarget);
+    };
+
+    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+        const scroller = scrollRef.current;
+        if (!scroller) {
+            return;
+        }
+        moveFocusForKey(event, scroller, fadePx);
+    };
+
+    return { handleTabFocus, handleTabBlur: recovery.handleTabBlur, handleTabKeyDown };
+};
+
+type DawTabButtonProps = TabHandlers & {
+    item: DawTabStripItem<string>;
+    id: string;
+    panelId: string | undefined;
+    selected: boolean;
+    tabStop: boolean;
+    size: DawTabStripSize;
+    placement: DawTabStripPlacement;
+    equalWidth: boolean;
+    tabClassName: string | undefined;
+    onSelect: () => void;
+};
+
+const DawTabButton = ({
+    item,
+    id,
+    panelId,
+    selected,
+    tabStop,
+    size,
+    placement,
+    equalWidth,
+    tabClassName,
+    onSelect,
+    handleTabFocus,
+    handleTabBlur,
+    handleTabKeyDown,
+}: DawTabButtonProps): ReactElement => (
+    <Button
+        type="button"
+        role="tab"
+        id={id}
+        aria-selected={selected}
+        aria-controls={panelId}
+        tabIndex={tabStop ? 0 : -1}
+        variant="bare"
+        size="bare"
+        className={cn(
+            TAB_BOX_CLASS_NAMES[size],
+            'focus-visible:daw-forced-focus',
+            TAB_HEIGHT_CLASS_NAMES[size],
+            tabWidthClassName(equalWidth),
+            tabClassName,
+            item.className,
+            tabStateClassName(selected, size, placement),
+            selected ? item.activeClassName : undefined
+        )}
+        onClick={onSelect}
+        onFocus={handleTabFocus}
+        onBlur={handleTabBlur}
+        onKeyDown={handleTabKeyDown}
+        {...item.attributes}
+    >
+        <TabContent size={size} placement={placement} selected={selected} icon={item.icon} label={item.label} />
+    </Button>
+);
+
 // WAI-ARIA Tabs pattern with manual activation: arrows, Home and End move focus only, and Enter or
 // Space (the button's own click) selects. Selecting a dock or sidebar tab mounts a heavy panel and
 // can resize the dock, so arrowing across the strip must not switch panels on every keystroke.
@@ -386,24 +475,7 @@ export const DawTabStrip = <TId extends string>({
     const { canScrollLeft, canScrollRight } = useScrollEdges(scrollRef, itemKey);
     const fadePx = edgeFadePx(size);
     useRevealSelectedTab(scrollRef, activeId, itemKey, fadePx);
-    const { handleTabFocus, handleTabBlur } = useTabFocusRecovery(scrollRef, itemKey);
-
-    // The browser's own scroll on focus can leave a tab under an arrow. A pressed tab stays put: moving it on
-    // press would take it from under the pointer before the click.
-    const revealKeyboardFocus = (tab: HTMLElement): void => {
-        const scroller = scrollRef.current;
-        if (scroller && tab.matches(':focus-visible')) {
-            revealTab(scroller, tab, fadePx);
-        }
-    };
-
-    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-        const scroller = scrollRef.current;
-        if (!scroller) {
-            return;
-        }
-        moveFocusForKey(event, scroller, fadePx);
-    };
+    const tabHandlers = useTabHandlers(scrollRef, itemKey, fadePx);
 
     return (
         <div className={cn('min-w-0', className)}>
@@ -427,62 +499,26 @@ export const DawTabStrip = <TId extends string>({
                         scrollerClassName
                     )}
                 >
-                    {items.map((item) => {
-                        const selected = item.id === activeId;
-                        return (
-                            <Button
-                                key={item.id}
-                                type="button"
-                                role="tab"
-                                id={getDawTabId(idPrefix, item.id)}
-                                aria-selected={selected}
-                                aria-controls={panelId}
-                                tabIndex={item.id === tabStopId ? 0 : -1}
-                                variant="bare"
-                                size="bare"
-                                className={cn(
-                                    TAB_BOX_CLASS_NAMES[size],
-                                    'focus-visible:daw-forced-focus',
-                                    TAB_HEIGHT_CLASS_NAMES[size],
-                                    tabWidthClassName(equalWidth),
-                                    tabClassName,
-                                    item.className,
-                                    tabStateClassName(selected, size, placement),
-                                    selected ? item.activeClassName : undefined
-                                )}
-                                onClick={() => onChange(item.id)}
-                                onFocus={(event) => {
-                                    handleTabFocus(event);
-                                    revealKeyboardFocus(event.currentTarget);
-                                }}
-                                onBlur={handleTabBlur}
-                                onKeyDown={handleTabKeyDown}
-                                {...item.attributes}
-                            >
-                                <TabContent
-                                    size={size}
-                                    placement={placement}
-                                    selected={selected}
-                                    icon={item.icon}
-                                    label={item.label}
-                                />
-                            </Button>
-                        );
-                    })}
+                    {items.map((item) => (
+                        <DawTabButton
+                            key={item.id}
+                            {...tabHandlers}
+                            item={item}
+                            id={getDawTabId(idPrefix, item.id)}
+                            panelId={panelId}
+                            selected={item.id === activeId}
+                            tabStop={item.id === tabStopId}
+                            size={size}
+                            placement={placement}
+                            equalWidth={equalWidth}
+                            tabClassName={tabClassName}
+                            onSelect={() => onChange(item.id)}
+                        />
+                    ))}
                 </div>
 
-                <ScrollEdgeButton
-                    direction="left"
-                    visible={canScrollLeft}
-                    onScroll={() => scrollRef.current?.scrollBy({ left: -SCROLL_STEP_PX, behavior: 'smooth' })}
-                    scrollRef={scrollRef}
-                />
-                <ScrollEdgeButton
-                    direction="right"
-                    visible={canScrollRight}
-                    onScroll={() => scrollRef.current?.scrollBy({ left: SCROLL_STEP_PX, behavior: 'smooth' })}
-                    scrollRef={scrollRef}
-                />
+                <ScrollEdgeButton direction="left" visible={canScrollLeft} scrollRef={scrollRef} />
+                <ScrollEdgeButton direction="right" visible={canScrollRight} scrollRef={scrollRef} />
             </div>
         </div>
     );
