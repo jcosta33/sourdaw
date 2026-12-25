@@ -280,6 +280,10 @@ function readBoundaryCutAt(masked: string, match: RegExpExecArray): number {
     return joiningAndStart(masked, match.index);
 }
 
+function hasAnyCloser(masked: string, from: number, end: number): boolean {
+    return findCloser(masked, from, end, closerPattern, 'keep') !== null;
+}
+
 function collectEvents(masked: string, names: readonly Range[]): Event[] {
     const starts = collectStarts(masked, names);
     const insideStart = (index: number) => starts.some((start) => index >= start.index && index < start.end);
@@ -308,7 +312,7 @@ function collectEvents(masked: string, names: readonly Range[]): Event[] {
         opensTitleCasedPhrase: (text, index) => opensTitleCasedPhrase(text, index, names),
         opensInstruction,
         joiningAndStart,
-        hasAnyCloser: (text, from, end) => findCloser(text, from, end, closerPattern, 'keep') !== null,
+        hasAnyCloser,
         findHeadlessCloser,
         stayVerbBefore: STAY_VERB_BEFORE,
     });
@@ -375,6 +379,7 @@ function splitPieces(masked: string, names: readonly Range[]): Piece[] {
         findVerbCloser: (text, from, end, verb) => findCloser(text, from, end, closerPattern, verb),
         statesAction,
         hasMemberText: (text) => memberTextPattern.test(text),
+        hasAnyCloser,
         findHeadlessCloser,
         afterThenCut: protectionSlotContext.afterThenCut,
     });

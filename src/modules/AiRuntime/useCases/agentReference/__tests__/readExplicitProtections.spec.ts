@@ -2978,6 +2978,19 @@ describe('readExplicitProtections', () => {
                     expect(read.unresolved).toEqual([]);
                 });
 
+                it('cuts "let Drums alone, then Bass stays unchanged" at then without merging Drums', () => {
+                    const prompt = 'let Drums alone, then Bass stays unchanged';
+                    const tail = 'Bass stays unchanged';
+                    const read = readExplicitProtections(prompt, context);
+
+                    expect(read.protectedTrackIds).toEqual([bass.id]);
+                    expect(read.unreadHeldClauses).toEqual([]);
+                    expect(read.unresolved).toEqual([]);
+                    expect(read.resolvedTrackClauses.map(({ start, end }) => prompt.slice(start, end).trim())).toEqual([
+                        tail,
+                    ]);
+                });
+
                 it.each([
                     'let the loud Vocals and Bass stay locked',
                     'let Drums with Bass stay locked',

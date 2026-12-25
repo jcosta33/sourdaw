@@ -116,10 +116,11 @@ function continuesThenStayList(input: {
     afterInstruction: boolean;
     statesAction: (member: string) => boolean;
     hasMemberText: (text: string) => boolean;
+    hasAnyCloser: (masked: string, from: number, end: number) => boolean;
     findHeadlessCloser: (masked: string, from: number, end: number) => Closer | null;
 }): boolean {
     const { masked, events, eventIndex, contentStart, afterInstruction, statesAction, hasMemberText } = input;
-    const { findHeadlessCloser } = input;
+    const { hasAnyCloser, findHeadlessCloser } = input;
     const event = events[eventIndex];
     if (event === undefined || afterInstruction) {
         return false;
@@ -128,7 +129,7 @@ function continuesThenStayList(input: {
     if (!hasMemberText(before) || statesAction(before)) {
         return false;
     }
-    if (findHeadlessCloser(masked, contentStart, event.index) !== null) {
+    if (hasAnyCloser(masked, contentStart, event.index)) {
         return false;
     }
     let nextBoundary = masked.length;
@@ -151,6 +152,7 @@ function splitPieces(input: {
     findVerbCloser: (masked: string, from: number, end: number, verb: string) => Closer | null;
     statesAction: (member: string) => boolean;
     hasMemberText: (text: string) => boolean;
+    hasAnyCloser: (masked: string, from: number, end: number) => boolean;
     findHeadlessCloser: (masked: string, from: number, end: number) => Closer | null;
     afterThenCut: (masked: string, pieces: readonly Span[], event: EventLike) => Span | null;
 }): PieceResult[] {
@@ -180,6 +182,7 @@ function splitPieces(input: {
                     afterInstruction,
                     statesAction: input.statesAction,
                     hasMemberText: input.hasMemberText,
+                    hasAnyCloser: input.hasAnyCloser,
                     findHeadlessCloser: input.findHeadlessCloser,
                 });
             if (keepsVerbList || keepsStayList) {
