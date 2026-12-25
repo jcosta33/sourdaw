@@ -61,7 +61,7 @@ function makeSourceLane(): AutomationLane {
 
 function makeFollowerLane(
     points: AutomationPoint[] = [{ id: 'f1', beat: 4, value: 0.5, curve: 'linear', tension: 0 }]
-): AutomationLane {
+): StoredLane {
     return {
         id: FOLLOWER_LANE_ID,
         trackId: 'track-2',
@@ -220,7 +220,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         clearUndoHistory();
         undoRecordingSettlementPort.setProvider(() => undefined);
         undoReplayPreparationPort.setProvider(() => null);
-        workspaceStore.set({ ...defaultWorkspaceState, activeTool: 'pointer' });
+        workspaceStore.set({ ...defaultWorkspaceState, activeTool: 'select' });
         automationStore.set({
             lanes: [makeSourceLane(), makeFollowerLane(), makeUnlinkedLane()],
         });
@@ -231,7 +231,7 @@ describe('AutomationLaneRow linked follower edits', () => {
         cancelDrawSession();
         cleanup();
         clearUndoHistory();
-        workspaceStore.set({ ...defaultWorkspaceState, activeTool: 'pointer' });
+        workspaceStore.set({ ...defaultWorkspaceState, activeTool: 'select' });
         automationStore.set({ lanes: [] });
         vi.unstubAllGlobals();
         vi.useRealTimers();
@@ -550,7 +550,7 @@ describe('AutomationLaneRow linked follower edits', () => {
             } finally {
                 unmount();
                 vi.unstubAllGlobals();
-                workspaceStore.set({ ...defaultWorkspaceState, activeTool: 'pointer' });
+                workspaceStore.set({ ...defaultWorkspaceState, activeTool: 'select' });
             }
         }
 
