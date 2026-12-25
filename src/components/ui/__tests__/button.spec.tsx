@@ -317,8 +317,12 @@ describe('Button', () => {
             expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
         }
         // Nothing is pressed in, at rest, chosen or held down.
+        // Named like a key surface, but `main.css` draws it only while the button is disabled.
+        const disabledLook = 'daw-key-quiet';
         for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked)$/u)) {
-            const pressedIn = Array.from(button.classList).filter((name) => /recess|daw-key|shadow-/u.test(name));
+            const pressedIn = Array.from(button.classList).filter(
+                (name) => name !== disabledLook && /recess|daw-key|shadow-/u.test(name)
+            );
             expect(pressedIn).toEqual([]);
         }
     });
