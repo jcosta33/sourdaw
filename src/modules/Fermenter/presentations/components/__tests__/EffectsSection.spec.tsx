@@ -265,6 +265,110 @@ describe('EffectsSection', () => {
         });
     });
 
+    describe('effect pictures', () => {
+        const picture = (): HTMLElement => screen.getByRole('img');
+
+        /** A picture 400 by 228, whose plot runs from 28 to 208 down it. */
+        function sizedPicture(): HTMLElement {
+            const canvas = picture();
+            vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 228));
+            canvas.setPointerCapture = vi.fn();
+            canvas.releasePointerCapture = vi.fn();
+            return canvas;
+        }
+
+        function drag(from: [number, number], to: [number, number]): void {
+            const canvas = sizedPicture();
+            fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: from[0], clientY: from[1] });
+            fireEvent.pointerMove(canvas, { pointerId: 1, clientX: to[0], clientY: to[1] });
+            fireEvent.pointerUp(canvas, { pointerId: 1, clientX: to[0], clientY: to[1] });
+        }
+
+        it('drags the distortion drive up and down from the value held at the press', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam, distDrive: 2 });
+
+            drag([100, 100], [100, 90]);
+
+            expect(onParam.mock.calls).toEqual([['distDrive', 7]]);
+        });
+
+        it('writes nothing for a press that never moves', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam });
+            fireEvent.click(chainKey('Compressor'));
+
+            drag([100, 100], [100, 100]);
+
+            expect(onParam).not.toHaveBeenCalled();
+        });
+
+        it('drags the compressor threshold to the height of the pointer', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam });
+            fireEvent.click(chainKey('Compressor'));
+
+            drag([100, 100], [100, 118]);
+
+            expect(onParam.mock.calls).toEqual([['compThreshold', -30]]);
+        });
+
+        it('drags the delay time from a press on the first repeat', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam, delayTime: 500, delayMix: 0.5 });
+            fireEvent.click(chainKey('Delay'));
+
+            drag([100, 200], [200, 200]);
+
+            expect(onParam.mock.calls).toEqual([['delayTime', 1000]]);
+        });
+
+        it('drags the delay feedback from a press at the first repeat’s height, away from it', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam, delayTime: 500, delayMix: 0.5 });
+            fireEvent.click(chainKey('Delay'));
+
+            drag([300, 118], [300, 163]);
+
+            expect(onParam.mock.calls).toEqual([['delayFeedback', 0.25]]);
+        });
+
+        it('puts the held value back on Escape', () => {
+            const onParam = vi.fn();
+            renderSection({ onParam, distDrive: 2 });
+            const canvas = sizedPicture();
+
+            fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+            fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 100, clientY: 90 });
+            fireEvent.keyDown(window, { key: 'Escape' });
+
+            expect(onParam.mock.calls).toEqual([
+                ['distDrive', 7],
+                ['distDrive', 2],
+            ]);
+        });
+
+        /// The engine compressor boosts its output by makeup = (1 − 1/ratio)·(−threshold)/2 for ratio > 1
+        /// (crates/daw-dsp/src/fermenter/effects.rs); the picture has to include it (#4865).
+        it.each([
+            [-20, 4, '+7.5 dB'],
+            [-60, 20, '+28.5 dB'],
+            [-20, 1, '+0.0 dB'],
+        ])('names the engine’s makeup at %i dB and %i:1', (compThreshold, compRatio, makeup) => {
+            renderSection({ compThreshold, compRatio, compMix: 1 });
+            fireEvent.click(chainKey('Compressor'));
+
+            expect(picture().getAttribute('aria-label')).toContain(`makeup ${makeup}`);
+        });
+
+        it.each(['Reverb', 'Output'])('has no picture for %s', (effect) => {
+            renderSection();
+            fireEvent.click(chainKey(effect));
+
+            expect(screen.queryByRole('img')).toBeNull();
+        });
+    });
+
     describe('EQ visualizer onParamChange routing', () => {
         it('maps all nine eq band ids to onParam and ignores unknown', () => {
             const onParam = vi.fn();

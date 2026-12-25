@@ -9,7 +9,9 @@ import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { type FermenterEffect, type FermenterEffectValues } from '../../models/FermenterEffectChain';
 
 import { EffectChain } from './EffectChain';
+import { EffectDisplay } from './EffectDisplay';
 import { EffectKnobs } from './EffectKnobs';
+import { isPicturedEffect } from './effectPicture';
 import { EqPanel } from './EqPanel';
 
 type EqProps = {
@@ -42,6 +44,9 @@ export const EffectsSection = ({ rotaryKnob, onParam, ...props }: EffectsSection
     return (
         <div className="flex min-w-0 flex-1 flex-col gap-3.5">
             <EffectChain chosen={chosen} values={values} onChoose={setChosen} />
+            {isPicturedEffect(chosen) ? (
+                <EffectDisplay key={chosen} effect={chosen} values={values} onParam={onParam} />
+            ) : null}
             {chosen === 'eq' ? (
                 <EqPanel
                     lowGain={values.eqLowGain}
