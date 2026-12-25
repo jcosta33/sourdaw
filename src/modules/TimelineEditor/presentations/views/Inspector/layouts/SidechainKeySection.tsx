@@ -151,8 +151,9 @@ function dispatchKeySourceChange(params: {
         if (routesToRemove.length === 0) {
             return;
         }
-        if (routesToRemove.length === 1) {
-            void executeUserAppAction(buildRemoveAction(routesToRemove[0]!), options);
+        const [singleRemoval] = routesToRemove;
+        if (routesToRemove.length === 1 && singleRemoval) {
+            void executeUserAppAction(buildRemoveAction(singleRemoval), options);
             return;
         }
         void executeUserAppActionBatch(routesToRemove.map(buildRemoveAction), {
@@ -243,7 +244,7 @@ const MultiRouteKeyStatus = ({
             <ul className="space-y-1">
                 {activeRoutes.map((route, index) => (
                     <li key={route.id} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="truncate text-foreground">{sourceNames[index]!}</span>
+                        <span className="truncate text-foreground">{sourceNames[index] ?? 'Missing track'}</span>
                         <Button
                             type="button"
                             variant="ghost"
@@ -317,6 +318,85 @@ const SidechainKeyStatus = ({
     );
 };
 
+type SidechainKeySelectProps = {
+    selectId: string;
+    statusId: string;
+    trackId: string;
+    deviceId: string;
+    tracks: readonly Track[];
+    candidateTracks: readonly Track[];
+    activeRoutes: readonly SidechainRoute[];
+    otherRoutes: readonly SidechainRoute[];
+    soleRoute: SidechainRoute | null;
+    targetBlockedReason: string | null;
+};
+
+const SidechainKeySelect = ({
+    selectId,
+    statusId,
+    trackId,
+    deviceId,
+    tracks,
+    candidateTracks,
+    activeRoutes,
+    otherRoutes,
+    soleRoute,
+    targetBlockedReason,
+}: SidechainKeySelectProps): ReactElement => {
+    const selectValue = soleRoute?.sourceTrackId ?? '';
+    const soleSourceInCandidates =
+        soleRoute !== null && candidateTracks.some((candidate) => candidate.id === soleRoute.sourceTrackId);
+    const selectDisabled = activeRoutes.length === 0 && (candidateTracks.length === 0 || targetBlockedReason !== null);
+
+    return (
+        <Row gap={2} align="center">
+            <label htmlFor={selectId} className="shrink-0 text-xs text-muted-foreground">
+                Key Input
+            </label>
+            <DawCompactSelect
+                id={selectId}
+                aria-describedby={statusId}
+                data-testid="sidechain-key-select"
+                className="min-w-0 flex-1"
+                value={selectValue}
+                disabled={selectDisabled}
+                onChange={(event) =>
+                    dispatchKeySourceChange({
+                        nextSourceId: event.target.value,
+                        trackId,
+                        deviceId,
+                        activeRoutes,
+                        soleRoute,
+                    })
+                }
+            >
+                <option value="">
+                    {activeRoutes.length > 1 ? 'Multiple sources (select one to replace)' : 'None'}
+                </option>
+                {soleRoute && !soleSourceInCandidates ? (
+                    <option value={soleRoute.sourceTrackId}>
+                        {getTrackDisplayName(tracks, soleRoute.sourceTrackId)}
+                    </option>
+                ) : null}
+                {candidateTracks.map((candidate) => {
+                    const disabledReason = getCandidateDisabledReason(candidate, {
+                        targetTrackId: trackId,
+                        targetBlockedReason,
+                        tracks,
+                        otherRoutes,
+                        isCurrentSoleSource: soleRoute?.sourceTrackId === candidate.id,
+                    });
+                    return (
+                        <option key={candidate.id} value={candidate.id} disabled={disabledReason !== null}>
+                            {formatCandidateLabel(candidate, disabledReason)}
+                        </option>
+                    );
+                })}
+            </DawCompactSelect>
+        </Row>
+    );
+};
+
 export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionProps): ReactElement => {
     const selectId = useId();
     const statusId = useId();
@@ -338,63 +418,28 @@ export const SidechainKeySection = ({ trackId, deviceId }: SidechainKeySectionPr
             track.kind !== 'folder'
     );
 
-    const soleRoute = activeRoutes.length === 1 ? activeRoutes[0]! : null;
-    const selectValue = soleRoute ? soleRoute.sourceTrackId : '';
-    const soleSourceInCandidates = soleRoute
-        ? candidateTracks.some((candidate) => candidate.id === soleRoute.sourceTrackId)
-        : false;
-    const selectDisabled = activeRoutes.length === 0 && (candidateTracks.length === 0 || targetBlockedReason !== null);
+    let soleRoute: SidechainRoute | null = null;
+    if (activeRoutes.length === 1) {
+        soleRoute = activeRoutes[0] ?? null;
+    }
 
     return (
         <div>
             <SectionHeader title="Sidechain Key" />
             <SurfaceCard className="p-2">
                 <Stack gap={2}>
-                    <Row gap={2} align="center">
-                        <label htmlFor={selectId} className="shrink-0 text-xs text-muted-foreground">
-                            Key Input
-                        </label>
-                        <DawCompactSelect
-                            id={selectId}
-                            aria-describedby={statusId}
-                            data-testid="sidechain-key-select"
-                            className="min-w-0 flex-1"
-                            value={selectValue}
-                            disabled={selectDisabled}
-                            onChange={(event) =>
-                                dispatchKeySourceChange({
-                                    nextSourceId: event.target.value,
-                                    trackId,
-                                    deviceId,
-                                    activeRoutes,
-                                    soleRoute,
-                                })
-                            }
-                        >
-                            <option value="">
-                                {activeRoutes.length > 1 ? 'Multiple sources (select one to replace)' : 'None'}
-                            </option>
-                            {soleRoute && !soleSourceInCandidates ? (
-                                <option value={soleRoute.sourceTrackId}>
-                                    {getTrackDisplayName(tracks, soleRoute.sourceTrackId)}
-                                </option>
-                            ) : null}
-                            {candidateTracks.map((candidate) => {
-                                const disabledReason = getCandidateDisabledReason(candidate, {
-                                    targetTrackId: trackId,
-                                    targetBlockedReason,
-                                    tracks,
-                                    otherRoutes,
-                                    isCurrentSoleSource: soleRoute?.sourceTrackId === candidate.id,
-                                });
-                                return (
-                                    <option key={candidate.id} value={candidate.id} disabled={disabledReason !== null}>
-                                        {formatCandidateLabel(candidate, disabledReason)}
-                                    </option>
-                                );
-                            })}
-                        </DawCompactSelect>
-                    </Row>
+                    <SidechainKeySelect
+                        selectId={selectId}
+                        statusId={statusId}
+                        trackId={trackId}
+                        deviceId={deviceId}
+                        tracks={tracks}
+                        candidateTracks={candidateTracks}
+                        activeRoutes={activeRoutes}
+                        otherRoutes={otherRoutes}
+                        soleRoute={soleRoute}
+                        targetBlockedReason={targetBlockedReason}
+                    />
                     <SidechainKeyStatus
                         statusId={statusId}
                         tracks={tracks}
