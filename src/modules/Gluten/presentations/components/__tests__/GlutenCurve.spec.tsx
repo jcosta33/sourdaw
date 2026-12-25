@@ -89,7 +89,15 @@ describe('GlutenCurve', () => {
         );
         const curve = screen.getByRole('img', { name: 'Gluten compressor transfer curve' });
 
-        expect(curve.querySelector('[data-slot="mark"]')?.parentElement).toBe(curve);
+        const drawing = curve.querySelector('svg');
+        const mark = curve.querySelector('[data-slot="mark"]');
+        if (drawing === null || mark === null) {
+            throw new Error('The curve holds neither its drawing nor the mark given to it.');
+        }
+
+        expect(mark.parentElement).toBe(curve);
+        // SVG paints in document order, so a mark before the drawing would lie under the curve.
+        expect(drawing.compareDocumentPosition(mark)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
     // SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
