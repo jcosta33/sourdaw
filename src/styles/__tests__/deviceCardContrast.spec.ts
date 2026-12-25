@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
+import { CARD_FOCUS_BAND_CLASS_NAME } from '#/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard';
+
 import { contrastRatio, mixInOklab, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 // Every device a browser card can show, by the id its colour token is named after.
@@ -36,6 +39,25 @@ function cardGrounds(theme: Theme, device: string): { rest: string[]; pointedAt:
     };
 }
 
+/** The colour token the focus row class draws its outline in, read from the `outline-<colour>` it names. */
+function focusLineToken(): string {
+    const colour = /focus-visible:outline-(?!\d)([\w-]+)/u.exec(FOCUS_ROW_CLASS_NAME)?.[1];
+    if (colour === undefined) {
+        throw new Error(`FOCUS_ROW_CLASS_NAME names no outline colour: ${FOCUS_ROW_CLASS_NAME}`);
+    }
+    return `--color-${colour}`;
+}
+
+/** The inset band a focused card paints under its ring: its width in px and the colour token it is drawn in. */
+function focusBand(): { width: number; token: string } {
+    const match = /focus-visible:shadow-\[inset_0_0_0_(\d+)px_var\((--[\w-]+)\),/u.exec(CARD_FOCUS_BAND_CLASS_NAME);
+    if (match === null) {
+        throw new Error(`The focused card paints no band under its ring: ${CARD_FOCUS_BAND_CLASS_NAME}`);
+    }
+    const [, width = '', token = ''] = match;
+    return { width: Number(width), token };
+}
+
 /** The lowest contrast of `foreground` over every ground the card can show it on. */
 function lowestRatio(foreground: string, grounds: string[]): number {
     return Math.min(...grounds.map((ground) => contrastRatio(foreground, ground)));
@@ -65,6 +87,21 @@ describe('browser device cards', () => {
         });
 
         expect(shortfalls).toEqual([]);
+    });
+
+    it.each(THEMES)('draws the focus ring at 3:1 on the 3px card floor band beneath it in %s', (theme) => {
+        const band = focusBand();
+        const ratio = contrastRatio(readThemeToken(theme, focusLineToken()), readThemeToken(theme, band.token));
+
+        expect(band.width).toBeGreaterThanOrEqual(3);
+        expect(ratio).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(THEMES)('tints a pointed-at device card more strongly than a resting one in %s', (theme) => {
+        const rest = Number.parseFloat(readThemeToken(theme, '--card-tint'));
+        const pointedAt = Number.parseFloat(readThemeToken(theme, '--card-tint-hover'));
+
+        expect(pointedAt).toBeGreaterThan(rest);
     });
 
     it.each(THEMES)('keeps every device art at 3:1 on its card in %s', (theme) => {

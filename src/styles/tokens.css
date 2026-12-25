@@ -179,7 +179,7 @@
     --color-card-floor-hover: #090808;
     --card-tint: 22%;
     --card-tint-hover: 34%;
-    /* A kind word's share of its device colour, the rest being the text colour: all of it in dark. */
+    /* A kind word's share of its device colour, the rest being black: all of it in dark. */
     --card-kind-share: 100%;
 
     /* == Layer 5: Borders, Text and Seams == */
