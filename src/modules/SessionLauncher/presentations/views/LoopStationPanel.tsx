@@ -247,7 +247,7 @@ const LoopStationSlotCell = ({
                             className={cn(
                                 'size-2.5',
                                 recordButton.filled
-                                    ? 'fill-[var(--color-state-record)] text-[var(--color-state-record)]'
+                                    ? 'icon-dot fill-[var(--color-state-record)] text-[var(--color-state-record)]'
                                     : 'text-text-primary'
                             )}
                         />

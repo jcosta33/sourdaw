@@ -12,7 +12,7 @@ import { dirname, resolve } from 'node:path';
 import { createElement } from 'react';
 
 import { render } from '@testing-library/react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Circle } from 'lucide-react';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
@@ -80,6 +80,14 @@ describe('icon stroke width', () => {
         );
 
         expect(strokeRuleMatches(container.querySelector('path'))).toBe(true);
+    });
+
+    it('leaves a filled dot marked icon-dot its own stroke, and takes an unmarked ring', () => {
+        const dot = render(createElement(Circle, { className: 'icon-dot' }));
+        const ring = render(createElement(Circle));
+
+        expect(strokeRuleMatches(dot.container.querySelector('circle'))).toBe(false);
+        expect(strokeRuleMatches(ring.container.querySelector('circle'))).toBe(true);
     });
 
     it('leaves the shapes of an ordinary svg unmatched', () => {

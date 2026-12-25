@@ -17,8 +17,9 @@
 
     /* Lucide sets its stroke width on the svg as a presentation attribute, which a rule on the shape overrides.
        The shapes take the stroke width directly, and non-scaling-stroke keeps it at 1.2px on the drawn size.
-       `icon-line` is the opt-in for an app-drawn icon in a 16x16 viewBox. */
-    svg.lucide :is(path, line, polyline, polygon, rect, circle, ellipse),
+       `icon-line` is the opt-in for an app-drawn icon in a 16x16 viewBox. `icon-dot` marks a filled dot, which
+       keeps Lucide's own scaled stroke: that stroke is the dot's outer edge, and 1.2px would enlarge the dot. */
+    svg.lucide:not(.icon-dot) :is(path, line, polyline, polygon, rect, circle, ellipse),
     svg.icon-line :is(path, line, polyline, polygon, rect, circle, ellipse) {
         stroke-width: var(--icon-stroke-width);
         vector-effect: non-scaling-stroke;
