@@ -64,7 +64,9 @@ export const ProjectName = ({ name, dirty }: ProjectNameProps): ReactElement => 
                     }}
                     onDoubleClick={() => saveProject({ requestFolderSelection: true })}
                 >
-                    <span className="max-w-32 truncate">{name}</span>
+                    <span className="max-w-32 truncate" title={name}>
+                        {name}
+                    </span>
                     {dirty ? (
                         <DawStatusDot
                             tone="peach"

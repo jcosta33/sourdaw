@@ -69,7 +69,7 @@ test.describe('Transport Advanced Controls', () => {
     });
 
     test('Can toggle auto-scroll (default on)', async ({ page }) => {
-        const auto_scroll = page.getByRole('button', { name: 'Auto-scroll follows playhead' });
+        const auto_scroll = page.getByRole('button', { name: 'Follow playhead' });
         await expect(auto_scroll).toHaveAttribute('aria-pressed', 'true');
 
         await auto_scroll.click();

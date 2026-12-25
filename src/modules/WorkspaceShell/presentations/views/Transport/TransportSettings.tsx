@@ -130,7 +130,7 @@ export const TransportSettings = (props: TransportSettingsProps): ReactElement =
                         size="bare"
                         aria-label="Transport settings"
                         data-testid="transport-settings"
-                        className="transport-bar__settings-key rounded-sm"
+                        className="transport-bar__settings-key"
                     >
                         <ChevronDown className="size-3" aria-hidden="true" />
                     </Button>

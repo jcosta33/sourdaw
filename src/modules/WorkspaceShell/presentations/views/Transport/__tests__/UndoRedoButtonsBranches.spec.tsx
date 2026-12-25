@@ -28,6 +28,17 @@ describe('UndoRedoButtons — group structure', () => {
         render(<UndoRedoButtons canUndo canRedo />);
         expect(screen.getAllByRole('button')).toHaveLength(2);
     });
+
+    it('draws two normal keys with 16px icons and no well around them', () => {
+        render(<UndoRedoButtons canUndo canRedo />);
+
+        for (const key of screen.getAllByRole('button')) {
+            expect(key).toHaveAttribute('data-variant', 'default');
+            expect(key).toHaveAttribute('data-size', 'icon-wide');
+            expect(key.querySelector('svg')).toHaveClass('size-4');
+        }
+        expect(screen.getByRole('group').className).not.toMatch(/daw-control-strip|daw-readout-well/u);
+    });
 });
 
 describe('UndoRedoButtons — disabled states', () => {

@@ -20,7 +20,7 @@ export const AutoScrollToggle = (): ReactElement => {
             <TooltipTrigger asChild>
                 <Button
                     size="bar"
-                    aria-label="Auto-scroll follows playhead"
+                    aria-label="Follow playhead"
                     aria-pressed={autoScrollEnabled ? 'true' : 'false'}
                     onClick={() => {
                         toggleTimelineAutoScroll();

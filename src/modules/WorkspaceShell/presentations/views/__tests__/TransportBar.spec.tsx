@@ -582,6 +582,19 @@ describe('TransportBar', () => {
         expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the whole Undo/Redo group out of the drag region while both keys are unavailable', () => {
+        windowChromeMocks.frameless = true;
+        renderTransportBar();
+        expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Redo' })).toBeDisabled();
+
+        fireEvent.doubleClick(screen.getByRole('group', { name: 'Undo/Redo' }));
+        expect(windowChromeMocks.toggleMaximize).not.toHaveBeenCalled();
+
+        fireEvent.doubleClick(screen.getByTestId('window-titlebar-region'));
+        expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
+    });
+
     it('does not toggle maximize when the double-click lands on an interactive element', () => {
         windowChromeMocks.frameless = true;
         renderTransportBar();
@@ -894,6 +907,23 @@ describe('TransportBar', () => {
         expect(settingsDialog).toBeInTheDocument();
         expect(settingsDialog.contains(document.activeElement)).toBe(true);
         expect(screen.getByRole('button', { name: 'Stop' })).not.toHaveFocus();
+    });
+
+    it('keeps More open when the window goes from 1024 to 819', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        renderTransportBar();
+        const moreTrigger = screen.getByRole('button', { name: 'More transport controls' });
+        fireEvent.click(moreTrigger);
+        expect(moreTrigger).toHaveAttribute('aria-expanded', 'true');
+
+        setViewportWidth(VIEWPORT_NARROW_WIDTH);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        // The toggles leaving the row is what shows the new width was read.
+        expect(screen.queryByTestId('transport-metronome')).not.toBeInTheDocument();
+        expect(moreTrigger).toHaveAttribute('aria-expanded', 'true');
     });
 
     it('holds overdub, volume, bars, punch and solo in the wide transport settings', () => {

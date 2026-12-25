@@ -28,6 +28,15 @@ describe('ProjectName', () => {
         expect(screen.getByText('My Song')).toBeInTheDocument();
     });
 
+    it('keeps the whole of a long name on the truncated text', () => {
+        const name = 'A maximum length project name that the bar cannot show in full';
+        renderWithTooltip(<ProjectName name={name} dirty={false} />);
+
+        // jsdom lays nothing out: this pins the ellipsis class and the title, not the drawn result.
+        expect(screen.getByText(name)).toHaveClass('truncate');
+        expect(screen.getByText(name)).toHaveAttribute('title', name);
+    });
+
     it('renders as the left segment of the project control', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 

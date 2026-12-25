@@ -121,7 +121,7 @@ export const ArrangementSelector = (): ReactElement | null => {
     };
 
     return (
-        <div className="relative">
+        <div className="relative min-w-0">
             <Popover
                 open={open}
                 onOpenChange={(nextOpen) => {
@@ -141,11 +141,14 @@ export const ArrangementSelector = (): ReactElement | null => {
                                 variant="bare"
                                 size="bare"
                                 type="button"
-                                className="daw-readout-well flex h-6 cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.04]"
+                                className="daw-readout-well flex h-6 max-w-full min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-sm px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.04]"
                                 aria-label="Arrangement selector"
                             >
                                 <ListTree className="size-3 text-muted-foreground/60" />
-                                <span className="max-w-[120px] truncate text-foreground/70">
+                                <span
+                                    className="max-w-[120px] truncate text-foreground/70"
+                                    title={currentArrangement?.name}
+                                >
                                     {currentArrangement?.name ?? 'Arrangement'}
                                 </span>
                                 <ChevronDown className="size-2.5 text-muted-foreground/40" />

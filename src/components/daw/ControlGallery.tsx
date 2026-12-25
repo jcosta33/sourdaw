@@ -291,6 +291,14 @@ function ButtonGallery(): ReactElement {
                     </Button>
                 ))}
             </div>
+            <div role="group" aria-label="Bar keys" className="flex items-center gap-2">
+                <Button size="bar" aria-pressed={false}>
+                    bar off
+                </Button>
+                <Button size="bar" aria-pressed>
+                    bar on
+                </Button>
+            </div>
             <p className="text-[11px] text-text-secondary">
                 A downloaded model stays in storage until you{' '}
                 <Button variant="link" size="inline">

@@ -175,6 +175,16 @@ describe('ControlGallery', () => {
         ]);
     });
 
+    it('shows the bar key off and on', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const keys = within(screen.getByRole('group', { name: 'Bar keys' })).getAllByRole('button');
+
+        expect(keys.map((key) => [key.getAttribute('data-size'), key.getAttribute('aria-pressed')])).toEqual([
+            ['bar', 'false'],
+            ['bar', 'true'],
+        ]);
+    });
+
     it('shows every Button size that exists', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const buttons = within(screen.getByRole('region', { name: 'Button' })).getAllByRole('button');

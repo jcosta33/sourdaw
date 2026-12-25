@@ -51,7 +51,8 @@
  * Popup surfaces are named by ARIA role rather than by tag: the row hosts menus,
  * listboxes and dialogs rendered inline, whose rows are plain divs carrying
  * `onClick`. Opting a surface out clears its whole rectangle, so every control
- * inside it stays clickable whatever it is built from.
+ * inside it stays clickable whatever it is built from. A group of keys that
+ * can all turn unavailable opts out as one, marked `data-titlebar-no-drag`.
  */
 :is(.desktop-titlebar-region--overlay, .desktop-titlebar-region--frameless)
     :is(
@@ -65,7 +66,8 @@
         [role='dialog'],
         [role='listbox'],
         [role='menu'],
-        [tabindex]
+        [tabindex],
+        [data-titlebar-no-drag]
     ) {
     -webkit-app-region: no-drag;
     app-region: no-drag;
@@ -143,15 +145,25 @@
     left: calc(100% + 8px);
     width: 20px;
     height: 36px;
+    border-radius: var(--radius-sm);
 }
 
-/* The settings key reaches this far past the column gap. */
+/* Drawn 20px wide, pressed 26px wide. */
+.transport-bar__settings-key::after {
+    content: '';
+    position: absolute;
+    inset: 0 -3px;
+}
+
+/* The settings key's pressed area reaches this far past the column gap. */
 .transport-bar__action-right {
-    padding-inline-start: 10px;
+    padding-inline-start: 13px;
 }
 
+/* Back in the flow, and still the box its pressed area is measured from. */
 .transport-bar--compact .transport-bar__settings-key {
-    position: static;
+    position: relative;
+    left: 0;
 }
 
 .transport-bar--compact .transport-bar__action-right {
@@ -162,21 +174,24 @@
     display: inline-flex;
 }
 
+/* A long name gives way at every width, so the project column never reaches the command field. */
+.transport-bar__project-menu-control,
+.transport-bar__project-name {
+    min-width: 0;
+    flex-shrink: 1;
+}
+
 @container (max-width: 1199px) {
     .transport-bar__title-row {
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
     }
 
     .transport-bar__project-menu-control {
-        min-width: 0;
         max-width: 11rem;
-        flex-shrink: 1;
     }
 
     .transport-bar__project-name {
-        min-width: 0;
         max-width: calc(100% - 1.5rem);
-        flex-shrink: 1;
         overflow: hidden;
     }
 

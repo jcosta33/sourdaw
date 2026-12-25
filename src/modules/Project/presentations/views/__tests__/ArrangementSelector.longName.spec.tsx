@@ -35,4 +35,20 @@ describe('ArrangementSelector long names', () => {
         expect(name.parentElement).toHaveClass('min-w-0');
         expect(radio).toHaveClass('flex-1', 'min-w-0');
     });
+
+    it('lets the trigger shrink around its name and keeps the whole name on it', () => {
+        render(
+            <TooltipProvider>
+                <ArrangementSelector />
+            </TooltipProvider>
+        );
+        const trigger = screen.getByRole('button', { name: 'Arrangement selector' });
+        const name = within(trigger).getByText('Arrangement 1');
+
+        expect(name).toHaveClass('truncate');
+        expect(name).toHaveAttribute('title', 'Arrangement 1');
+        expect(trigger).toHaveClass('min-w-0', 'max-w-full', 'shrink');
+        expect(trigger).not.toHaveClass('shrink-0');
+        expect(trigger.parentElement).toHaveClass('min-w-0');
+    });
 });

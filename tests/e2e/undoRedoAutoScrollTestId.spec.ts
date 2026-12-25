@@ -59,7 +59,7 @@ test.describe('Transport toggles — test-id targeted', () => {
     });
 
     test('auto-scroll toggle round-trips aria-pressed via test ID', async ({ page }) => {
-        const autoScroll = page.getByRole('button', { name: 'Auto-scroll follows playhead' });
+        const autoScroll = page.getByRole('button', { name: 'Follow playhead' });
         await expect(autoScroll).toBeVisible();
         await expect(autoScroll).toHaveAttribute('data-testid', 'transport-auto-scroll');
         await expect(autoScroll).toHaveAttribute('aria-pressed', 'true');
