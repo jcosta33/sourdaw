@@ -2653,15 +2653,17 @@ impl GrandBouleBody {
             MidiChannelMessage::ControlChange { controller, value } => match controller {
                 CC_SUSTAIN_PEDAL => {
                     let position = f32::from(value) / MIDI_CONTROLLER_FULL_SCALE;
-                    self.damper_position = position;
-                    if !self.instance.push_sustain(position, offset) {
+                    if self.instance.push_sustain(position, offset) {
+                        self.damper_position = position;
+                    } else {
                         diagnostics.record_scheduler_event_buffer_overflow(1);
                     }
                 }
                 CC_SOSTENUTO_PEDAL => {
                     let engaged = value >= MIDI_SWITCH_THRESHOLD;
-                    self.sostenuto_engaged = engaged;
-                    if !self.instance.push_sostenuto(engaged, offset) {
+                    if self.instance.push_sostenuto(engaged, offset) {
+                        self.sostenuto_engaged = engaged;
+                    } else {
                         diagnostics.record_scheduler_event_buffer_overflow(1);
                     }
                 }
@@ -2674,12 +2676,14 @@ impl GrandBouleBody {
                     }
                 }
                 CC_RESET_ALL_CONTROLLERS => {
-                    self.damper_position = 0.0;
-                    self.sostenuto_engaged = false;
-                    if !self.instance.push_sustain(0.0, offset) {
+                    if self.instance.push_sustain(0.0, offset) {
+                        self.damper_position = 0.0;
+                    } else {
                         diagnostics.record_scheduler_event_buffer_overflow(1);
                     }
-                    if !self.instance.push_sostenuto(false, offset) {
+                    if self.instance.push_sostenuto(false, offset) {
+                        self.sostenuto_engaged = false;
+                    } else {
                         diagnostics.record_scheduler_event_buffer_overflow(1);
                     }
                     if !self.instance.push_una_corda(false, offset) {
@@ -4796,6 +4800,16 @@ impl LevainBody {
     /// Real-time safe: every arm the instrument takes stores or recomputes over
     /// state its constructor already sized.
     fn control_change(&mut self, event: MidiControlEvent) {
+        if event.controller == CC_RESET_ALL_CONTROLLERS {
+            // RP-015 Reset All Controllers: lift sustain and reset modulation,
+            // breath, and expression; leave CC7 volume untouched.
+            self.sustain_held = false;
+            self.instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+            self.instance.handle_cc(1, 0);
+            self.instance.handle_cc(2, 0);
+            self.instance.handle_cc(11, 127);
+            return;
+        }
         if event.controller == CC_SUSTAIN_PEDAL {
             // Sustain is a continuous position, not a halfway latch: any
             // nonzero value holds and only 0 lifts — the same law the engine
@@ -6136,6 +6150,9 @@ impl ActiveEffect {
         placement: EffectPlacement,
         home: EffectPlacement,
     ) -> Self {
+        let channel_agnostic_pedals = instance
+            .builtin_type()
+            .is_some_and(BuiltinEffectType::takes_stored_controllers);
         Self {
             id,
             instance,
@@ -6153,7 +6170,8 @@ impl ActiveEffect {
             stripped: NoteAddressSet::default(),
             owed_releases: None,
             owed_by_transport_edge: false,
-            stored_pedals: StoredPedals::default(),
+            stored_pedals: StoredPedals::default()
+                .with_channel_agnostic_pedals(channel_agnostic_pedals),
             deferred_chases: MidiEventBuffer::new(),
             live_controllers: LiveControllers::default(),
             placement,
@@ -7903,16 +7921,30 @@ impl AudioScheduler {
                     // let go of, with no message left anywhere to lift it.
                     if let Some(slot) = self.effect_index.lookup(id) {
                         if let Some(effect) = self.effects.get_mut(slot) {
-                            effect.instance.control_change(event);
-                            effect.stored_pedals.apply_live_control(
-                                &MidiNoteEvent::channel_message(
-                                    event.channel,
-                                    MidiChannelMessage::ControlChange {
-                                        controller: event.controller,
-                                        value: event.value,
-                                    },
-                                ),
+                            let live_event = MidiNoteEvent::channel_message(
+                                event.channel,
+                                MidiChannelMessage::ControlChange {
+                                    controller: event.controller,
+                                    value: event.value,
+                                },
                             );
+                            effect.instance.control_change(event);
+                            if effect.stored_pedals.apply_live_control(&live_event) {
+                                let pedals = &effect.stored_pedals;
+                                let old_prefix = effect.spared_midi_prefix;
+                                let mut read_index = 0usize;
+                                let mut removed_in_prefix = 0usize;
+                                effect.pending_midi.retain_mut(|queued| {
+                                    let keep = !pedals.live_control_supersedes(&live_event, queued);
+                                    if !keep && read_index < old_prefix {
+                                        removed_in_prefix += 1;
+                                    }
+                                    read_index += 1;
+                                    keep
+                                });
+                                effect.spared_midi_prefix =
+                                    old_prefix.saturating_sub(removed_in_prefix);
+                            }
                         }
                     }
                     None
@@ -13659,17 +13691,28 @@ mod tests {
             };
 
             let mut held = GrandBouleBody::new(48_000.0);
+            let mut no_reset = GrandBouleBody::new(48_000.0);
             let mut free = GrandBouleBody::new(48_000.0);
             let mut left = [0.0f32; FRAMES];
             let mut right = [0.0f32; FRAMES];
             let mut diagnostics = ActiveMidiRtDiagnostics::default();
             let mut held_window = 0.0;
+            let mut no_reset_window = 0.0;
             let mut free_window = 0.0;
             let mut after_reset_window = 0.0;
 
             assert_no_alloc(|| {
                 let press_and_note = [cc(64, 127, 0), note];
                 held.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    &press_and_note,
+                    &mut diagnostics,
+                );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(
                     &mut left,
                     &mut right,
                     FRAMES,
@@ -13685,11 +13728,23 @@ mod tests {
                     std::slice::from_ref(&release),
                     &mut diagnostics,
                 );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(
+                    &mut left,
+                    &mut right,
+                    FRAMES,
+                    std::slice::from_ref(&release),
+                    &mut diagnostics,
+                );
                 for _ in 0..RELEASE_BLOCKS {
                     left.fill(0.0);
                     right.fill(0.0);
                     held.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
                     held_window = rms(&left);
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
                 }
 
                 // Exercise CC66, CC67 and CC121 under the allocation guard too.
@@ -13703,11 +13758,18 @@ mod tests {
                     &other_pedals,
                     &mut diagnostics,
                 );
+                left.fill(0.0);
+                right.fill(0.0);
+                no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
                 for _ in 0..RELEASE_BLOCKS {
                     left.fill(0.0);
                     right.fill(0.0);
                     held.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
                     after_reset_window = rms(&left);
+                    left.fill(0.0);
+                    right.fill(0.0);
+                    no_reset.process(&mut left, &mut right, FRAMES, &[], &mut diagnostics);
+                    no_reset_window = rms(&left);
                 }
 
                 left.fill(0.0);
@@ -13741,8 +13803,8 @@ mod tests {
                 "scheduled CC64 left {held_window} vs unsustained {free_window}"
             );
             assert!(
-                after_reset_window < held_window,
-                "scheduled CC121 should release damper (after={after_reset_window}, held={held_window})"
+                no_reset_window > after_reset_window * DECISIVE,
+                "scheduled CC121 should release damper (after={after_reset_window}, no_reset={no_reset_window})"
             );
         }
 
@@ -26254,6 +26316,190 @@ mod timeline_tests {
         );
     }
 
+    #[test]
+    fn a_grand_boule_channel_agnostic_live_control_spares_stored_cc64_on_ch9_across_stop_and_wrap()
+    {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        // Control: stored CC64 on ch 9 lifted by stop.
+        let mut dry_harness = Harness::new(32);
+        track_with_grand_boule(&mut dry_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        dry_harness.playing();
+        dry_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut dry_harness, CALLBACK, 4);
+        dry_harness.send(stop_transport());
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        dry_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (dry_left, _) = render_master(&mut dry_harness, CALLBACK, 12);
+        let dry_rms = window_rms(&dry_left[2048..3072]);
+
+        // Subject: stored CC64 on ch 9 + live SendMidiControl CC64 on ch 0.
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.send(GraphCommand::SetLoopRegion(LoopRegion {
+            enabled: true,
+            start_frame: 0,
+            end_frame: 1024,
+        }));
+        harness.playing();
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        // Cross a loop wrap first.
+        let _ = render_master(&mut harness, CALLBACK, 5);
+        harness.send(GraphCommand::ClearMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            from_frame: 0,
+            to_frame: u64::MAX,
+        });
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_wrap_left, _) = render_master(&mut harness, CALLBACK, 12);
+        let after_wrap_rms = window_rms(&after_wrap_left[2048..3072]);
+        assert!(
+            after_wrap_rms > dry_rms * 4.0,
+            "live ch0 SendMidiControl must spare stored ch9 CC64 across loop wrap (held={after_wrap_rms}, dry={dry_rms})"
+        );
+
+        // Now cross a transport stop with stored ch9 CC64 re-engaged.
+        harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: GRAND_BOULE_ID,
+            notes: Box::new([scheduled_cc(0, 9, CC_SUSTAIN, 127)]),
+        });
+        let _ = render_master(&mut harness, CALLBACK, 4);
+        harness.send(stop_transport());
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut harness, CALLBACK, 2);
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (after_stop_left, _) = render_master(&mut harness, CALLBACK, 12);
+        let after_stop_rms = window_rms(&after_stop_left[2048..3072]);
+        assert!(
+            after_stop_rms > dry_rms * 4.0,
+            "live ch0 SendMidiControl must spare stored ch9 CC64 across stop (held={after_stop_rms}, dry={dry_rms})"
+        );
+    }
+
+    #[test]
+    fn a_live_send_midi_control_supersedes_a_stale_queued_pedal_lift() {
+        const CALLBACK: usize = 256;
+        const NOTE: u8 = 60;
+
+        let mut harness = Harness::new(32);
+        track_with_grand_boule(&mut harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        harness.playing();
+        // Prime a stale queued pedal lift on ch 9 directly in pending_midi.
+        let slot = harness
+            .scheduler
+            .effect_index
+            .lookup(GRAND_BOULE_ID)
+            .expect("grand boule registered");
+        let stale_lift = MidiNoteEvent::channel_message(
+            9,
+            MidiChannelMessage::ControlChange {
+                controller: CC_SUSTAIN,
+                value: 0,
+            },
+        );
+        assert!(harness.scheduler.effects[slot]
+            .pending_midi
+            .try_push(stale_lift));
+        harness.scheduler.effects[slot].spared_midi_prefix = 1;
+
+        // Send immediate live press on ch 0 in the same drain.
+        harness.send(GraphCommand::SendMidiControl(
+            GRAND_BOULE_ID,
+            MidiControlEvent {
+                controller: CC_SUSTAIN,
+                value: 127,
+                channel: 0,
+            },
+        ));
+        harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        harness.scheduler.update_graph();
+
+        assert!(
+            harness.scheduler.effects[slot]
+                .pending_midi
+                .as_slice()
+                .iter()
+                .all(|ev| ev.message
+                    != MidiChannelMessage::ControlChange {
+                        controller: CC_SUSTAIN,
+                        value: 0,
+                    }),
+            "stale queued CC64=0 on ch9 must be stripped by live CC64=127 on ch0"
+        );
+        assert_eq!(
+            harness.scheduler.effects[slot].pending_midi.len(),
+            1,
+            "only the live note-on should remain in pending_midi after stripping the stale lift"
+        );
+        assert!(harness.scheduler.effects[slot].pending_midi.as_slice()[0].is_note());
+        assert_eq!(harness.scheduler.effects[slot].spared_midi_prefix, 1);
+
+        let mut left = [0.0f32; CALLBACK];
+        let mut right = [0.0f32; CALLBACK];
+        for _ in 0..2 {
+            harness
+                .scheduler
+                .process_block(&mut left, &mut right, CALLBACK);
+        }
+        harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (held_left, _) = render_master(&mut harness, CALLBACK, 12);
+
+        let mut dry_harness = Harness::new(32);
+        track_with_grand_boule(&mut dry_harness, GRAND_BOULE_TRACK, GRAND_BOULE_ID);
+        dry_harness.playing();
+        dry_harness.send(GraphCommand::SendMidiNote(GRAND_BOULE_ID, note_on(NOTE)));
+        let _ = render_master(&mut dry_harness, CALLBACK, 2);
+        dry_harness.send(GraphCommand::SendMidiNote(
+            GRAND_BOULE_ID,
+            grand_boule_release(NOTE),
+        ));
+        let (dry_left, _) = render_master(&mut dry_harness, CALLBACK, 12);
+
+        let held_rms = window_rms(&held_left[2048..3072]);
+        let dry_rms = window_rms(&dry_left[2048..3072]);
+        assert!(
+            held_rms > dry_rms * 4.0,
+            "live SendMidiControl CC64=127 must survive stale queued lift (held={held_rms}, dry={dry_rms})"
+        );
+    }
+
     /// Where the two single-pedal specs above read their tails: past the run
     /// the pedal went down on and the key was let go, so the window holds
     /// whatever that one pedal was doing rather than the release transient.
@@ -31577,6 +31823,182 @@ mod timeline_tests {
         });
 
         assert!(sounded, "guard must cover an audible Levain render");
+    }
+
+    #[test]
+    fn a_levain_cc121_resets_sustain_and_expression_controllers() {
+        const CALLBACK: usize = 256;
+        const CALLBACKS: usize = 12;
+        const RENDERED: usize = CALLBACK * CALLBACKS;
+        const NOTE: u8 = LEVAIN_SPEC_NOTE;
+
+        // 1. Scheduled CC121 lifts CC64 and resets CC1/CC2/CC11 while leaving CC7 intact.
+        let mut scheduled_harness = Harness::new(32);
+        track_with_levain(&mut scheduled_harness, LEVAIN_TRACK, LEVAIN_ID);
+        scheduled_harness.playing();
+        scheduled_harness.send(GraphCommand::ScheduleMidiNotes {
+            plugin_id: LEVAIN_ID,
+            notes: Box::new([
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_SUSTAIN_PEDAL,
+                            value: 127,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 1,
+                            value: 90,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 2,
+                            value: 80,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 7,
+                            value: 50,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 0,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: 11,
+                            value: 32,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 128,
+                    event: MidiNoteEvent::channel_message(
+                        0,
+                        MidiChannelMessage::ControlChange {
+                            controller: CC_RESET_ALL_CONTROLLERS,
+                            value: 0,
+                        },
+                    ),
+                },
+                TimedMidiNote {
+                    at_frame: 256,
+                    event: levain_hit(NOTE, 0, 0),
+                },
+                TimedMidiNote {
+                    at_frame: 512,
+                    event: levain_release(NOTE, 0, 0),
+                },
+            ]),
+        });
+        let (hosted_left, hosted_right) =
+            render_master(&mut scheduled_harness, CALLBACK, CALLBACKS);
+
+        let expected = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 128 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+                instance.handle_cc(1, 0);
+                instance.handle_cc(2, 0);
+                instance.handle_cc(11, 127);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let no_reset = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+        let reset_volume_too = render_levain_reference(RENDERED, |run, instance| {
+            let start = run * LEVAIN_RUN_FRAMES;
+            if start == 0 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 127);
+                instance.handle_cc(1, 90);
+                instance.handle_cc(2, 80);
+                instance.handle_cc(7, 50);
+                instance.handle_cc(11, 32);
+            }
+            if start == 128 {
+                instance.handle_cc(CC_SUSTAIN_PEDAL, 0);
+                instance.handle_cc(1, 0);
+                instance.handle_cc(2, 0);
+                instance.handle_cc(7, 100);
+                instance.handle_cc(11, 127);
+            }
+            if start == 256 {
+                instance.note_on_with_channel(NOTE, LEVAIN_SPEC_VELOCITY, 0);
+            }
+            if start == 512 {
+                instance.note_off_on_channel(NOTE, 0);
+            }
+        });
+
+        assert_ne!(
+            expected.0, no_reset.0,
+            "reference must discriminate CC121 reset"
+        );
+        assert_ne!(
+            expected.0, reset_volume_too.0,
+            "reference must discriminate leaving CC7 untouched"
+        );
+        assert_eq!(hosted_left, expected.0);
+        assert_eq!(hosted_right, expected.1);
+
+        // 2. Live SendMidiControl CC121 lifts sustain mirror too.
+        let mut body = levain_body(&[]);
+        body.control_change(MidiControlEvent {
+            controller: CC_SUSTAIN_PEDAL,
+            value: 127,
+            channel: 0,
+        });
+        assert!(body.sustain_held);
+        body.control_change(MidiControlEvent {
+            controller: CC_RESET_ALL_CONTROLLERS,
+            value: 0,
+            channel: 0,
+        });
+        assert!(!body.sustain_held);
     }
 
     /// The body joins what it renders to whatever already stands in the pair.
