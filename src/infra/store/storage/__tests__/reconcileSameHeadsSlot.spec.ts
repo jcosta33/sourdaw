@@ -275,7 +275,7 @@ describe('createAutomergeStorage same-heads integration with midiStore', () => {
         expect(docMidi?.notesByClipId.c2[0]?.velocity).toBe(123);
     });
 
-    it('clears same-heads trust on setProjected so subsequent edits write replaced fields (B1)', () => {
+    it('clears same-heads trust on setProjected so the next commit falls back to full decode and preserves #4858 (B1)', () => {
         automergeRepository.createProject('set-projected-clears-same-heads');
         flushAutomergeStorageWrites();
         automergeRepository.changeDoc<{ projSlot?: { a: number; b: number } }>('root', (doc) => {
@@ -289,9 +289,10 @@ describe('createAutomergeStorage same-heads integration with midiStore', () => {
         flushAutomergeStorageWrites();
 
         expect(automergeRepository.getDoc<{ projSlot: { a: number; b: number } }>('root')?.projSlot).toStrictEqual({
-            a: 0,
+            a: 999,
             b: 2,
         });
+        expect(adapter.get()).toStrictEqual({ a: 999, b: 2 });
 
         adapter.setProjected(null);
         adapter.set({ a: 7, b: 8 });
@@ -300,6 +301,7 @@ describe('createAutomergeStorage same-heads integration with midiStore', () => {
             a: 7,
             b: 8,
         });
+        expect(adapter.get()).toStrictEqual({ a: 7, b: 8 });
     });
 
     it('clears same-heads trust when registerInboundProjector rewrites committedCacheValue (B1)', () => {
