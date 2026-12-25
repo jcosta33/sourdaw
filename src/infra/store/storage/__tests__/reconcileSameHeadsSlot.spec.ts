@@ -169,7 +169,13 @@ describe('reconcileSameHeadsSlot', () => {
     });
 
     it('bails out on __proto__ own keys and circular standalone inputs', () => {
-        const protoDesired = JSON.parse('{"__proto__":{"polluted":1}}') as Record<string, unknown>;
+        const protoDesired: Record<string, unknown> = {};
+        Object.defineProperty(protoDesired, '__proto__', {
+            value: { polluted: 1 },
+            enumerable: true,
+            configurable: true,
+            writable: true,
+        });
         const protoDoc: SlotDoc = { slot: { a: 1 } };
         expect(
             reconcileSameHeadsSlot({ doc: protoDoc, key: 'slot', baseValue: { a: 1 }, value: protoDesired })

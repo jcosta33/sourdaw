@@ -1679,38 +1679,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
 
     const captureDocHeadsSnapshot = (): readonly string[] | null =>
         sameHeads.captureHeads(() => getAutomergeStoragePort()?.getDocHeads?.(docId));
-    const trySameHeadsReconcile = (
-        doc: AutomergeStorageMutableDoc,
-        value: TData | null,
-        baseValue: TData | null,
-        execution: ClaimedAutomergeStorageWrite | undefined,
-        baseDocumentHeads: readonly string[] | null,
-        flushBaseUnknown: boolean,
-        port: AutomergeStoragePort
-    ): boolean => {
-        if (
-            !execution ||
-            !sameHeads.canReconcile({
-                inPreview: activeAutomergeStoragePreview !== null,
-                scoped: execution.scoped,
-                hasObservedDocumentAuthority,
-                committedCacheIsDeferred,
-                committedSlotPresent,
-                flushBaseUnknown,
-                key,
-                doc,
-                value,
-                baseValue,
-                baseMatchesCommitted: baseValue === committedCacheValue,
-                baseDocumentHeads,
-                currentHeads: port.getDocHeads?.(docId),
-            })
-        ) {
-            return false;
-        }
-        execution.markSameHeadsCommit?.();
-        return true;
-    };
 
     const createMutation = (
         value: TData | null,
@@ -1786,9 +1754,26 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                     });
                     return;
                 }
+                const currentHeads = port.getDocHeads?.(docId);
                 if (
-                    trySameHeadsReconcile(doc, value, baseValue, execution, baseDocumentHeads, flushBaseUnknown, port)
+                    execution &&
+                    sameHeads.canReconcile({
+                        inPreview: activeAutomergeStoragePreview !== null,
+                        scoped: execution.scoped,
+                        hasObservedDocumentAuthority,
+                        committedCacheIsDeferred,
+                        committedSlotPresent,
+                        flushBaseUnknown,
+                        key,
+                        doc,
+                        value,
+                        baseValue,
+                        baseMatchesCommitted: baseValue === committedCacheValue,
+                        baseDocumentHeads,
+                        currentHeads,
+                    })
                 ) {
+                    execution.markSameHeadsCommit?.();
                     return;
                 }
                 reconcileCrdtSlot({
@@ -2467,14 +2452,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         committedSetRevision = Math.max(committedSetRevision, claimRevision);
         releaseUnclaimedSupersededPendings(committedSetRevision);
         acceptAuthorityBaseline(document, projected, decoded !== undefined);
-        sameHeads.acceptDecoded(
+        sameHeads.acceptDecoded({
             document,
             key,
-            documentHeads,
-            captureDocHeadsSnapshot() ?? undefined,
-            decoded !== undefined,
-            Object.is(projected, decoded)
-        );
+            headsBefore: documentHeads,
+            currentHeads: captureDocHeadsSnapshot() ?? undefined,
+            decodedPresent: decoded !== undefined,
+            matchesDecoded: Object.is(projected, decoded),
+        });
         const authorityEpoch = acceptedAuthorityEpoch;
         const isCurrentAuthority = (): boolean =>
             projectionGeneration === generation && acceptedAuthorityEpoch === authorityEpoch;
@@ -3288,14 +3273,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 committedCacheValue = acceptedValue;
                 committedAuthorityDocument = doc;
                 const rawSnapshot = sameHeads.captureHeads(() => heads);
-                sameHeads.acceptDecoded(
-                    doc,
+                sameHeads.acceptDecoded({
+                    document: doc,
                     key,
-                    rawSnapshot,
-                    rawSnapshot ?? undefined,
-                    true,
-                    rawValues.length === 1 && Object.is(acceptedValue, crdtData)
-                );
+                    headsBefore: rawSnapshot,
+                    currentHeads: rawSnapshot ?? undefined,
+                    decodedPresent: true,
+                    matchesDecoded: rawValues.length === 1 && Object.is(acceptedValue, crdtData),
+                });
                 committedCacheIsDeferred = false;
                 committedSlotPresent = true;
                 committedCacheRevision = authorityRevision;

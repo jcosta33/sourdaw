@@ -888,7 +888,6 @@ describe('unchanged captured subtree access', () => {
     });
 
     it('keeps every base check active when trustedJsonDesiredAndPresence is enabled', () => {
-        const makeJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
         const cases: Array<{ label: string; buildBase: () => unknown; desired: unknown }> = [
             {
                 label: 'omitted undefined own field',
@@ -965,10 +964,10 @@ describe('unchanged captured subtree access', () => {
 
         for (const testCase of cases) {
             let reads = 0;
-            const jsonDesired = makeJson(testCase.desired);
-            const jsonPresence = makeJson(testCase.desired);
+            const jsonDesired = structuredClone(testCase.desired);
+            const jsonPresence = structuredClone(testCase.desired);
             const countedDoc = new Proxy<Doc>(
-                { slot: makeJson(testCase.desired) },
+                { slot: structuredClone(testCase.desired) },
                 {
                     get(target, key, receiver) {
                         if (key === 'slot') {

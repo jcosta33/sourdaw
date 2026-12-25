@@ -92,14 +92,14 @@ export type SameHeadsBaselineTracker = {
     readonly enabled: boolean;
     captureHeads(getHeads: (() => readonly string[] | undefined) | undefined): readonly string[] | null;
     recordBaseline(heads: readonly string[] | null, matchesRawDocument: boolean): void;
-    acceptDecoded(
-        document: Readonly<Record<string, unknown>>,
-        key: string,
-        headsBefore: readonly string[] | null,
-        currentHeads: readonly string[] | undefined,
-        decodedPresent: boolean,
-        matchesDecoded: boolean
-    ): void;
+    acceptDecoded(input: {
+        readonly document: Readonly<Record<string, unknown>>;
+        readonly key: string;
+        readonly headsBefore: readonly string[] | null;
+        readonly currentHeads: readonly string[] | undefined;
+        readonly decodedPresent: boolean;
+        readonly matchesDecoded: boolean;
+    }): void;
     clear(): void;
     matches(heads: readonly string[] | null): boolean;
     matchesHeads(before: readonly string[] | null, after: readonly string[] | null): boolean;
@@ -136,11 +136,14 @@ export function createSameHeadsBaselineTracker(enabled: boolean): SameHeadsBasel
             authorityHeads = heads;
             matchesRawDocument = enabled && matches;
         },
-        acceptDecoded(document, key, headsBefore, currentHeads, decodedPresent, matchesDecoded) {
-            const headsUnchanged = enabled && sameDocumentHeads(headsBefore, currentHeads);
-            authorityHeads = headsUnchanged ? headsBefore : null;
+        acceptDecoded(input) {
+            const headsUnchanged = enabled && sameDocumentHeads(input.headsBefore, input.currentHeads);
+            authorityHeads = headsUnchanged ? input.headsBefore : null;
             matchesRawDocument =
-                headsUnchanged && decodedPresent && matchesDecoded && hasNoAutomergeSlotConflicts(document, key);
+                headsUnchanged &&
+                input.decodedPresent &&
+                input.matchesDecoded &&
+                hasNoAutomergeSlotConflicts(input.document, input.key);
         },
         clear() {
             authorityHeads = null;
@@ -297,70 +300,98 @@ function hasPlainDataDescriptor(container: object, key: string | number): boolea
     return Boolean(descriptor && descriptor.enumerable && 'value' in descriptor);
 }
 
-function planRecordDiff(
+type PlanContext = {
+    readonly ops: PlannedOp[];
+    readonly seen: Set<object>;
+};
+
+type PlanNodeArgs = {
+    readonly container: UnknownRecord | unknown[];
+    readonly field: string | number;
+    readonly base: unknown;
+    readonly desired: unknown;
+    readonly ctx: PlanContext;
+};
+
+function planRecordDesiredKey(
     current: UnknownRecord,
     base: UnknownRecord,
     desired: UnknownRecord,
-    ops: PlannedOp[],
-    seen: Set<object>
+    key: string,
+    ctx: PlanContext
 ): boolean {
-    if (seen.has(base) || seen.has(desired)) {
+    if (key === '__proto__') {
+        return false;
+    }
+    const desiredField = desired[key];
+    const baseHasKey = Object.hasOwn(base, key);
+    if (baseHasKey && Object.is(base[key], desiredField)) {
+        return true;
+    }
+    if (!baseHasKey) {
+        if (!isStrictJsonValue(desiredField)) {
+            return false;
+        }
+        ctx.ops.push({ kind: 'set-key', target: current, key, value: desiredField });
+        return true;
+    }
+    return planNodeDiff({ container: current, field: key, base: base[key], desired: desiredField, ctx });
+}
+
+function planRecordDeletions(
+    current: UnknownRecord,
+    base: UnknownRecord,
+    desired: UnknownRecord,
+    ops: PlannedOp[]
+): boolean {
+    for (const key in base) {
+        if (!Object.hasOwn(base, key) || Object.hasOwn(desired, key)) {
+            continue;
+        }
+        if (key === '__proto__') {
+            return false;
+        }
+        ops.push({ kind: 'delete-key', target: current, key });
+    }
+    return true;
+}
+
+function planRecordDiff(args: {
+    readonly current: UnknownRecord;
+    readonly base: UnknownRecord;
+    readonly desired: UnknownRecord;
+    readonly ctx: PlanContext;
+}): boolean {
+    const { current, base, desired, ctx } = args;
+    if (ctx.seen.has(base) || ctx.seen.has(desired)) {
         return false;
     }
     if (!hasOnlyEnumerableStringDataKeys(base) || !hasOnlyEnumerableStringDataKeys(desired)) {
         return false;
     }
-    seen.add(base);
-    seen.add(desired);
+    ctx.seen.add(base);
+    ctx.seen.add(desired);
     try {
         for (const key in desired) {
-            if (!Object.hasOwn(desired, key)) {
-                continue;
-            }
-            if (key === '__proto__') {
-                return false;
-            }
-            const desiredField = desired[key];
-            const baseHasKey = Object.hasOwn(base, key);
-            if (baseHasKey && Object.is(base[key], desiredField)) {
-                continue;
-            }
-            if (!baseHasKey) {
-                if (!isStrictJsonValue(desiredField)) {
-                    return false;
-                }
-                ops.push({ kind: 'set-key', target: current, key, value: desiredField });
-                continue;
-            }
-            if (!planNodeDiff(current, key, base[key], desiredField, ops, seen)) {
+            if (Object.hasOwn(desired, key) && !planRecordDesiredKey(current, base, desired, key, ctx)) {
                 return false;
             }
         }
-
-        for (const key in base) {
-            if (Object.hasOwn(base, key) && !Object.hasOwn(desired, key)) {
-                if (key === '__proto__') {
-                    return false;
-                }
-                ops.push({ kind: 'delete-key', target: current, key });
-            }
-        }
-
-        return true;
+        return planRecordDeletions(current, base, desired, ctx.ops);
     } finally {
-        seen.delete(base);
-        seen.delete(desired);
+        ctx.seen.delete(base);
+        ctx.seen.delete(desired);
     }
 }
 
-function planArrayDiff(
-    current: unknown[],
-    base: unknown[],
-    desired: unknown[],
-    ops: PlannedOp[],
-    seen: Set<object>
-): boolean {
-    if (seen.has(base) || seen.has(desired)) {
+function planArrayDiff(args: {
+    readonly current: unknown[];
+    readonly base: unknown[];
+    readonly desired: unknown[];
+    readonly ctx: PlanContext;
+}): boolean {
+    const { current, base, desired, ctx } = args;
+    if (ctx.seen.has(base) || ctx.seen.has(desired)) {
         return false;
     }
     if (base.length !== desired.length || current.length !== desired.length) {
@@ -369,8 +400,8 @@ function planArrayDiff(
     if (Reflect.ownKeys(base).length !== base.length + 1 || Reflect.ownKeys(desired).length !== desired.length + 1) {
         return false;
     }
-    seen.add(base);
-    seen.add(desired);
+    ctx.seen.add(base);
+    ctx.seen.add(desired);
     try {
         for (let index = 0; index < desired.length; index += 1) {
             if (!hasPlainDataDescriptor(base, index) || !hasPlainDataDescriptor(desired, index)) {
@@ -381,57 +412,51 @@ function planArrayDiff(
             if (Object.is(baseItem, desiredItem)) {
                 continue;
             }
-            if (!planNodeDiff(current, index, baseItem, desiredItem, ops, seen)) {
+            if (!planNodeDiff({ container: current, field: index, base: baseItem, desired: desiredItem, ctx })) {
                 return false;
             }
         }
-
         return true;
     } finally {
-        seen.delete(base);
-        seen.delete(desired);
+        ctx.seen.delete(base);
+        ctx.seen.delete(desired);
     }
 }
 
-function planNodeDiff(
-    container: UnknownRecord | unknown[],
-    field: string | number,
-    base: unknown,
-    desired: unknown,
-    ops: PlannedOp[],
-    seen: Set<object>
-): boolean {
+function isMutableRecordTarget(value: unknown): value is UnknownRecord {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function planNodeDiff(args: PlanNodeArgs): boolean {
+    const { container, field, base, desired, ctx } = args;
     const current = Array.isArray(container) ? container[field as number] : container[field as string];
 
     if (isPlainRecord(base) && isPlainRecord(desired)) {
-        if (!isPlainRecord(current) && !(typeof current === 'object' && current !== null && !Array.isArray(current))) {
+        if (!isMutableRecordTarget(current)) {
             return false;
         }
-        return planRecordDiff(current as UnknownRecord, base, desired, ops, seen);
+        return planRecordDiff({ current, base, desired, ctx });
     }
-
     if (isPlainArray(base) && isPlainArray(desired)) {
-        if (!Array.isArray(current)) {
-            return false;
-        }
-        return planArrayDiff(current, base, desired, ops, seen);
+        return Array.isArray(current) && planArrayDiff({ current, base, desired, ctx });
     }
-
     if (!isStrictJsonValue(desired)) {
         return false;
     }
-
     if (Array.isArray(container)) {
-        ops.push({ kind: 'set-index', target: container, index: field as number, value: desired });
+        ctx.ops.push({ kind: 'set-index', target: container, index: field as number, value: desired });
     } else {
-        ops.push({ kind: 'set-key', target: container, key: field as string, value: desired });
+        ctx.ops.push({ kind: 'set-key', target: container, key: field as string, value: desired });
     }
     return true;
 }
 
 function applyPlannedOps(ops: readonly PlannedOp[]): void {
     for (let index = 0; index < ops.length; index += 1) {
-        const op = ops[index]!;
+        const op = ops[index];
+        if (!op) {
+            continue;
+        }
         if (op.kind === 'delete-key') {
             delete op.target[op.key];
             continue;
@@ -467,10 +492,10 @@ export function reconcileSameHeadsSlot(input: SameHeadsReconcileInput): SameHead
         return { applied: false };
     }
 
-    const ops: PlannedOp[] = [];
-    if (!planNodeDiff(doc, key, baseValue, value, ops, new Set())) {
+    const ctx: PlanContext = { ops: [], seen: new Set() };
+    if (!planNodeDiff({ container: doc, field: key, base: baseValue, desired: value, ctx })) {
         return { applied: false };
     }
-    applyPlannedOps(ops);
+    applyPlannedOps(ctx.ops);
     return { applied: true, valueMatchesDesired: true };
 }
