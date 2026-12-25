@@ -12738,11 +12738,6 @@
             "count": 1
         }
     },
-    "src/modules/Fermenter/presentations/components/SpectrumAnalyzer.tsx": {
-        "typescript/no-non-null-assertion": {
-            "count": 5
-        }
-    },
     "src/modules/Fermenter/presentations/components/XYPad.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
