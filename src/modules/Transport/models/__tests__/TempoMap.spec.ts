@@ -569,14 +569,22 @@ describe('samplesToBeat exactness across flat and ramped maps', () => {
             { id: 'a', beat: 0, tempo: 100, curve: 'linear' },
             { id: 'b', beat: 1e17, tempo: 200, curve: 'instant' },
         ];
-        expect(Number.isFinite(samplesToBeat(huge, 1e-12, 120, 1))).toBe(true);
+        const hugeTarget = secondsBetweenBeats(huge, 0, 10, 120);
+        expect(Math.abs(samplesToBeat(huge, hugeTarget, 120, 1) - 10)).toBeLessThan(1e-12);
 
-        const saturated: TempoChange[] = [
-            { id: 'a', beat: 1e16, tempo: 100, curve: 'linear' },
-            { id: 'b', beat: 1e17, tempo: 200, curve: 'instant' },
+        const beyond53: TempoChange[] = [
+            { id: 'a', beat: 1e17, tempo: 100, curve: 'linear' },
+            { id: 'b', beat: 1e17 + 1e25, tempo: 200, curve: 'instant' },
         ];
-        const saturatedTarget = secondsBetweenBeats(saturated, 0, 5e16, 120);
-        expect(Number.isFinite(samplesToBeat(saturated, saturatedTarget, 120, 1))).toBe(true);
+        const beyond53Target = secondsBetweenBeats(beyond53, 0, 1e17 + 16, 120);
+        expect(samplesToBeat(beyond53, beyond53Target, 120, 1)).toBe(1e17 + 16);
+
+        const beyond53Narrow: TempoChange[] = [
+            { id: 'a', beat: 1e17, tempo: 100, curve: 'linear' },
+            { id: 'b', beat: 1e17 + 1e20, tempo: 200, curve: 'instant' },
+        ];
+        const beyond53NarrowTarget = secondsBetweenBeats(beyond53Narrow, 0, 1e17 + 16, 120);
+        expect(samplesToBeat(beyond53Narrow, beyond53NarrowTarget, 120, 1)).toBe(1e17 + 16);
     });
 
     it('keeps sub-epsilon positive samples unsnapped when no change sits at beat 0 and preserves -0', () => {
@@ -588,20 +596,16 @@ describe('samplesToBeat exactness across flat and ramped maps', () => {
         expect(Object.is(samplesToBeat(negZero, -1e-13, 120, 1), -0)).toBe(true);
     });
 
-    it('preserves compensated precision across many non-dyadic tempo segments', () => {
-        const tempos = [137, 113, 173];
-        const many: TempoChange[] = Array.from({ length: 60 }, (_, index) => ({
-            id: `tc-${index}`,
-            beat: index * 0.1,
-            tempo: tempos[index % tempos.length]!,
-            curve: 'instant',
-        }));
-        many.push({ id: 'tc-flat', beat: 6, tempo: 120, curve: 'instant' });
-        const targetSeconds = secondsBetweenBeats(many, 0, 100.37, 120);
-        const recovered = samplesToBeat(many, targetSeconds, 120, 1);
-        expect(Math.abs(secondsBetweenBeats(many, 0, recovered, 120) - targetSeconds)).toBeLessThanOrEqual(
-            4 * Number.EPSILON * Math.max(1, targetSeconds)
-        );
+    it('preserves compensated beat recovery after a tiny non-dyadic segment', () => {
+        const compensated: TempoChange[] = [
+            { id: 'a', beat: 0, tempo: 20, curve: 'instant' },
+            { id: 'b', beat: 1000, tempo: 137, curve: 'instant' },
+            { id: 'c', beat: 1000.0001, tempo: 999, curve: 'instant' },
+        ];
+        const targetBeat = 1000.0001 + 10;
+        const targetSeconds = secondsBetweenBeats(compensated, 0, targetBeat, 120);
+        const recovered = samplesToBeat(compensated, targetSeconds, 120, 1);
+        expect(Math.abs(recovered - targetBeat)).toBeLessThan(1e-12);
     });
 
     it('falls back accurately when the first change sits at a negative beat', () => {

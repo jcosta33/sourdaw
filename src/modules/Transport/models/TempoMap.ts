@@ -581,13 +581,16 @@ function bisectRampSegment(
     const [baseBeat, nextBeat] = range;
     let lowerBeat = baseBeat;
     let upperBeat = Math.min(nextBeat, baseBeat + 1);
-    for (let step = 1; upperBeat < nextBeat; step *= 2) {
+    let step = 1;
+    while (upperBeat < nextBeat) {
         if (advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, upperBeat)).seconds >= targetSeconds) {
             break;
         }
         lowerBeat = upperBeat;
-        const candidate = Math.min(nextBeat, baseBeat + step * 2);
-        upperBeat = candidate <= upperBeat ? nextBeat : candidate;
+        while (Number.isFinite(step) && baseBeat + step <= upperBeat && baseBeat + step < nextBeat) {
+            step *= 2;
+        }
+        upperBeat = Number.isFinite(baseBeat + step) ? Math.min(nextBeat, baseBeat + step) : nextBeat;
     }
     for (let iteration = 0; iteration < 64; iteration++) {
         const midpoint = (lowerBeat + upperBeat) / 2;

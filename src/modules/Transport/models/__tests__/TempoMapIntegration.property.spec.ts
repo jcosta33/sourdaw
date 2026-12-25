@@ -262,6 +262,7 @@ describe('tempo-map conversions match the segment-by-segment walk bit for bit', 
         const random = createSeededRandom(SEED);
         const mismatches: string[] = [];
         let comparisons = 0;
+        let snappedCount = 0;
         const compare = (label: string, actual: unknown, expected: unknown) => {
             comparisons++;
             if (!Object.is(actual, expected)) {
@@ -314,10 +315,15 @@ describe('tempo-map conversions match the segment-by-segment walk bit for bit', 
                 );
             }
 
+            const hasNanBeat = changes.some((change) => Number.isNaN(change.beat));
             const sampleQueries = [0, Math.floor(random() * 4_000_000) - 1_000_000, Math.floor(random() * 50_000)];
             for (const change of changes) {
                 if (Number.isFinite(change.beat)) {
                     sampleQueries.push(oracleBeatToSamples(changes, change.beat, defaultTempo, sampleRate));
+                    const changeSeconds = oracleSeconds(sorted, 0, change.beat, defaultTempo);
+                    if (Number.isFinite(changeSeconds)) {
+                        sampleQueries.push(changeSeconds * sampleRate, (changeSeconds + 5e-13) * sampleRate);
+                    }
                 }
             }
             for (const samples of sampleQueries) {
@@ -332,20 +338,26 @@ describe('tempo-map conversions match the segment-by-segment walk bit for bit', 
                     compare(`${label} non-finite beat at ${samples} samples / ${sampleRate}`, actual, targetSeconds);
                     continue;
                 }
+                if (hasNanBeat) {
+                    compare(`${label} NaN-beat map at ${samples} samples / ${sampleRate}`, actual, expected);
+                    continue;
+                }
                 const snappedChange = sorted.find(
                     (change) => Math.abs(oracleSeconds(sorted, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12
                 );
                 if (snappedChange !== undefined) {
+                    snappedCount++;
                     compare(`${label} snap beat at ${samples} samples / ${sampleRate}`, actual, snappedChange.beat);
                     continue;
                 }
                 comparisons++;
-                const beatTolerance = 1e-12 * Math.max(1, Math.abs(expected));
+                const beatTolerance = 1e-14 * Math.max(1, Math.abs(expected));
                 const actualResidual = Math.abs(oracleSeconds(sorted, 0, actual, defaultTempo) - targetSeconds);
                 const expectedResidual = Math.abs(oracleSeconds(sorted, 0, expected, defaultTempo) - targetSeconds);
-                const residualLimit = Math.max(expectedResidual * 2, 1e-12 * Math.max(1, Math.abs(targetSeconds)));
+                const residualLimit = Math.max(expectedResidual * 2, 1e-14 * Math.max(1, Math.abs(targetSeconds)));
                 if (
                     !Number.isFinite(actual) ||
+                    !Number.isFinite(actualResidual) ||
                     Math.abs(actual - expected) > beatTolerance ||
                     actualResidual > residualLimit
                 ) {
@@ -357,6 +369,7 @@ describe('tempo-map conversions match the segment-by-segment walk bit for bit', 
         }
 
         expect(mismatches.slice(0, 10)).toEqual([]);
+        expect(snappedCount).toBeGreaterThan(0);
         expect(comparisons).toBeGreaterThan(MAP_COUNT * 20);
     });
 });
