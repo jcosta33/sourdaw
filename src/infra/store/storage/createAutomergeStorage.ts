@@ -1898,6 +1898,16 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         };
     };
 
+    const authoredBaseDocumentHeads = (frozen: {
+        authoredWithDocumentAuthority: boolean;
+        baseDocumentHeads: readonly string[] | null;
+    }): readonly string[] | null => {
+        if (!frozen.authoredWithDocumentAuthority) {
+            return null;
+        }
+        return frozen.baseDocumentHeads;
+    };
+
     const preparePendingWrite = (
         pending: AdapterPendingWrite,
         execution: ClaimedAutomergeStorageWrite,
@@ -1968,7 +1978,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             execution,
             frozen.metadata,
             frozen.baseDocumentPresence,
-            frozen.authoredWithDocumentAuthority ? frozen.baseDocumentHeads : null,
+            authoredBaseDocumentHeads(frozen),
             frozen.flushBaseUnknown
         );
         if (!mutation) {
