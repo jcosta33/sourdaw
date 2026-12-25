@@ -115,9 +115,7 @@ describe('MIDI permission recovery', () => {
             expect(webMidiStore.value?.isSupported).toBe(true);
             expect(screen.getByText("Couldn't list MIDI devices. Refresh to try again.")).toBeInTheDocument();
             expect(screen.getByLabelText('Refresh MIDI devices')).toBeInTheDocument();
-            expect(
-                screen.getByLabelText('MIDI error. MIDI inputs could not be listed: Permission denied')
-            ).toBeInTheDocument();
+            expect(screen.getByLabelText('MIDI inputs could not be listed: Permission denied')).toBeInTheDocument();
             expect(requestMIDIAccess).toHaveBeenCalledTimes(1);
 
             view.unmount();
@@ -138,7 +136,7 @@ describe('MIDI permission recovery', () => {
                 inputs: [{ id: 'preferred', name: 'Keyboard', manufacturer: 'Test' }],
             });
             expect(screen.getByLabelText('MIDI input device')).toHaveValue('preferred');
-            expect(screen.getByLabelText('Keyboard. MIDI: Keyboard (Test)')).toBeInTheDocument();
+            expect(screen.getByLabelText('MIDI: Keyboard (Test)')).toBeInTheDocument();
             expect(localStorage.getItem('sourdaw:midi:selectedInputId:web-midi')).toBe('preferred');
         });
     });

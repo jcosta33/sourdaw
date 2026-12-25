@@ -575,9 +575,6 @@ describe('useStatusBarMetrics', () => {
         makeElements(refs);
         renderHook(() => useStatusBarMetrics(refs));
         capturedTick!(performance.now(), 16);
-        // A takeover is given a moment before a stopped engine reads as a fault.
-        vi.mocked(performance.now).mockReturnValue(1_500);
-        capturedTick!(performance.now(), 16);
 
         expect(refs.engineLamp.current!.className).toBe(getEngineLampClassName('danger'));
         expect(refs.engineWord.current!.textContent).toBe('Audio stopped');

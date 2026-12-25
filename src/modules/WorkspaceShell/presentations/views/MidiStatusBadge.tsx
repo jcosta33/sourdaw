@@ -35,8 +35,6 @@ export const MidiStatusBadge = (): ReactElement | null => {
     const selected = state.inputs.find((input) => input.id === state.selectedInputId) ?? null;
     let label: string;
     let tooltipText: string;
-    // The key's name opens with the words it shows; a device's name is spoken whole where the key cuts it.
-    let spokenDeviceName: string | null = null;
 
     if (!state.isSupported) {
         label = 'MIDI unavailable';
@@ -53,7 +51,6 @@ export const MidiStatusBadge = (): ReactElement | null => {
         tooltipText = `MIDI inputs could not be listed: ${state.enumerationError}`;
     } else if (selected) {
         label = truncateDeviceName(selected.name);
-        spokenDeviceName = selected.name;
         tooltipText = `MIDI: ${selected.name}${selected.manufacturer !== 'Unknown' ? ` (${selected.manufacturer})` : ''}`;
     } else {
         label = 'No MIDI';
@@ -63,10 +60,7 @@ export const MidiStatusBadge = (): ReactElement | null => {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
-                <StatusBarKey
-                    onClick={() => openPreferencesSection({ section: 'midi' })}
-                    aria-label={`${spokenDeviceName ?? label}. ${tooltipText}`}
-                >
+                <StatusBarKey onClick={() => openPreferencesSection({ section: 'midi' })} aria-label={tooltipText}>
                     <span className="truncate tabular-nums">{label}</span>
                 </StatusBarKey>
             </TooltipTrigger>
