@@ -370,7 +370,7 @@ export const TimelineMinimap = ({
                 <span
                     aria-hidden="true"
                     data-testid="timeline-minimap-focus-outline"
-                    className="pointer-events-none absolute inset-0 hidden ring-1 ring-inset ring-ring group-focus-visible:block"
+                    className="pointer-events-none absolute inset-0 hidden ring-1 ring-inset ring-ring group-focus-visible:block daw-forced-focus"
                 />
             </TimelineChromeSurface>
             <span id={sectionDescriptionId} className="sr-only">
