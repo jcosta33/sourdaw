@@ -683,6 +683,34 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
         },
     ];
 
+    const MOVES_DOWN = [
+        {
+            by: 'the keyboard',
+            down: 10,
+            move: (label: string) => pressOn('button', `Move ${label} panel`, 'ArrowDown'),
+        },
+        {
+            by: 'a drag',
+            down: 20,
+            move: (label: string) => {
+                const title = screen.getByRole('button', { name: `Move ${label} panel` });
+                mockPointerCapture(title);
+                fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+                fireEvent.pointerMove(title, { pointerId: 1, clientX: 200, clientY: 120 });
+                fireEvent.pointerUp(title, { pointerId: 1 });
+            },
+        },
+    ];
+
+    const NO_OP_RESIZES = [
+        {
+            by: 'ArrowDown',
+            resize: (label: string) => pressOn('separator', `Resize ${label} height`, 'ArrowDown'),
+        },
+        { by: 'End', resize: (label: string) => pressOn('separator', `Resize ${label} height`, 'End') },
+        { by: 'a pull past the limit', resize: (label: string) => dragHeightHandle(label, 500) },
+    ];
+
     describe.each(DIRECTIONS)('from a $first window to a $next one', ({ first, next, firstOpens, nextHeight }) => {
         it.each(MOVES)('carries the place but no size after a move by $by', ({ left, move }) => {
             const { rerender } = render(<OneGeometry open={first} />);
@@ -698,7 +726,7 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
             });
         });
 
-        it('carries a resized height, with the width a narrow workspace drew', () => {
+        it('carries a resized height, and not the width a narrow workspace drew', () => {
             availableWidth = 1000;
             const { rerender } = render(<OneGeometry open={first} />);
             fireEvent.keyDown(screen.getByRole('separator', { name: `Resize ${first} height` }), { key: 'ArrowUp' });
@@ -707,7 +735,7 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
             rerender(<OneGeometry open={next} />);
 
             expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
-                width: '1000px',
+                width: '1200px',
                 height: `${firstOpens.height - 10}px`,
             });
         });
@@ -783,6 +811,9 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
             fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
             fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 100 });
             pressOn('separator', `Resize ${first} height`, 'ArrowUp');
+            expect(screen.getByRole('dialog', { name: first })).toHaveStyle({
+                height: `${firstOpens.height - 10}px`,
+            });
             fireEvent.pointerMove(title, { pointerId: 1, clientX: 230, clientY: 100 });
             fireEvent.pointerUp(title, { pointerId: 1 });
 
@@ -790,6 +821,56 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
 
             expect(screen.getByRole('dialog', { name: next })).toHaveStyle({ height: `${nextHeight}px` });
         });
+
+        it('keeps a resize made during a title drag that is released without another move', () => {
+            const { rerender } = render(<OneGeometry open={first} />);
+            const title = screen.getByRole('button', { name: `Move ${first} panel` });
+            mockPointerCapture(title);
+            fireEvent.pointerDown(title, { button: 0, pointerId: 1, clientX: 200, clientY: 100 });
+            fireEvent.pointerMove(title, { pointerId: 1, clientX: 220, clientY: 100 });
+            pressOn('separator', `Resize ${first} height`, 'ArrowUp');
+            fireEvent.pointerUp(title, { pointerId: 1 });
+
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({
+                height: `${firstOpens.height - 10}px`,
+            });
+        });
+
+        it.each(NO_OP_RESIZES)('counts no height as set after $by changes nothing in a 456 room', ({ resize }) => {
+            availableHeight = 456;
+            const { rerender } = render(<OneGeometry open={first} />);
+            resize(first);
+
+            availableHeight = 868;
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({ height: `${nextHeight}px` });
+        });
+
+        // Vertical, because a window that fills a narrow room cannot move sideways.
+        it.each(MOVES_DOWN)('leaves a width the room shrank unset through a move by $by', ({ down, move }) => {
+            availableWidth = 1000;
+            const { rerender } = render(<OneGeometry open={first} />);
+            move(first);
+            expect(screen.getByRole('dialog', { name: first })).toHaveStyle({ top: `${firstOpens.top + down}px` });
+
+            availableWidth = 1568;
+            rerender(<OneGeometry open={next} />);
+
+            expect(screen.getByRole('dialog', { name: next })).toHaveStyle({ width: '1200px' });
+        });
+    });
+
+    it.each(NO_OP_RESIZES)('counts no height as set after $by changes nothing in a 756 room', ({ resize }) => {
+        availableHeight = 756;
+        const { rerender } = render(<OneGeometry open="Plain" />);
+        resize('Plain');
+
+        rerender(<OneGeometry open="Coloured" />);
+
+        expect(screen.getByRole('dialog', { name: 'Coloured' })).toHaveStyle({ height: '656px' });
     });
 
     const SHORT_ROOM = [

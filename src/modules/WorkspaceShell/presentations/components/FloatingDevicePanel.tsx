@@ -35,9 +35,10 @@ type Size = { width: number; height: number };
 type Position = { left: number; top: number };
 /**
  * Where a window is drawn and how large, which is also what is remembered for the next one. `openedFrom` holds,
- * for each side the user has not resized, the opening size that side came from.
+ * for each side the user has not resized, which kind of window's opening size it came from: one of the constants
+ * below, told apart by identity because both kinds can open a side at the same number.
  */
-export type DevicePanelGeometry = Position & Size & { openedFrom: Partial<Size> };
+export type DevicePanelGeometry = Position & Size & { openedFrom: Partial<Record<keyof Size, Size>> };
 /** The room a window is fitted into, and the size it takes there until the user sets one. */
 type Area = Size & { openingSize: Size };
 
@@ -56,10 +57,9 @@ const NARROW_EDGE_CLASS_NAME = '[--device-window-inset:7px]';
 
 /** A side before it is fitted: the remembered one, unless it only opened at another kind of window's size. */
 function preferredSide(preferred: DevicePanelGeometry | null, axis: keyof Size, openingSize: Size) {
-    const opening = openingSize[axis];
     const openedFrom = preferred?.openedFrom[axis];
-    if (preferred === null || (openedFrom !== undefined && openedFrom !== opening)) {
-        return { size: opening, openedFrom: opening };
+    if (preferred === null || (openedFrom !== undefined && openedFrom !== openingSize)) {
+        return { size: openingSize[axis], openedFrom: openingSize };
     }
     return { size: preferred[axis], openedFrom };
 }
@@ -478,6 +478,9 @@ function usePanelGestures(
             const origin = axis === 'width' ? fitted.left : fitted.top;
             const maximum = area[axis] - origin;
             const sized = clamp(fitted[axis] + delta, Math.min(MIN_SIZE[axis], maximum), maximum);
+            if (sized === fitted[axis]) {
+                return fitted;
+            }
             return { ...fitted, [axis]: sized, openedFrom: { ...fitted.openedFrom, [axis]: undefined } };
         });
     }
