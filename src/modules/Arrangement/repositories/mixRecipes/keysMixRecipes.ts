@@ -270,9 +270,9 @@ export const keysMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-eq',
                 parameters: [
                     { paramId: 'eq-low-freq', minimum: 120, maximum: 200 },
-                    { paramId: 'eq-low-gain', minimum: 2, maximum: 4 },
+                    { paramId: 'eq-low-gain', minimum: 1, maximum: 2 },
                     { paramId: 'eq-mid-freq', minimum: 300, maximum: 500 },
-                    { paramId: 'eq-mid-gain', minimum: 1, maximum: 2.5 },
+                    { paramId: 'eq-mid-gain', minimum: 0.5, maximum: 1.5 },
                     { paramId: 'eq-mid-q', minimum: 0.7, maximum: 1.2 },
                 ],
             },
@@ -286,7 +286,7 @@ export const keysMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'low-mid', direction: 'increase' },
             { metric: 'spectralCentroid', direction: 'decrease' },
         ],
-        source: 'A thin keyboard part is normally missing both the left-hand fundamental region and the fill just above it, so a shelf and a broad bell are used together. Each stays under 4 dB to avoid crossing into the buildup the corrective recipe removes.',
+        source: 'A thin keyboard part is normally missing both the left-hand fundamental region and the fill just above it, so a shelf and a broad bell are used together. Each stays at or under 2 dB to avoid crossing into the buildup the corrective recipe removes.',
     },
     {
         id: 'keys-glued',

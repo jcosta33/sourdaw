@@ -779,7 +779,7 @@
             "fixtures": [
                 {
                     "path": "evidence/agent-campaign/corpora/development.json",
-                    "digest": "29b4742805079248066ab93890666a0439557a351126fd38532f74bcf82cd47c"
+                    "digest": "99199c3dd655f254fe4a05b35de74a927788df13dc7b8b5d9cca9826d1676fe3"
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/fixture-project.json",
@@ -787,7 +787,7 @@
                 },
                 {
                     "path": "evidence/agent-campaign/corpora/held-out.json",
-                    "digest": "d389e137cd50c585dbc5dd4f400c1e4a9f59481b0176c7107ad80da6530c0af6"
+                    "digest": "3e8b8eb68c26322efb5cab5f4ebe4fe1dbf0fe5c1bb19286a2a0cb2f4e879f5c"
                 },
                 {
                     "path": "src/modules/AiRuntime/__tests__/acceptanceFixtureLifetime.ts",

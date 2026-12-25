@@ -276,9 +276,9 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-eq',
                 parameters: [
                     { paramId: 'eq-low-freq', minimum: 100, maximum: 160 },
-                    { paramId: 'eq-low-gain', minimum: 2, maximum: 4 },
+                    { paramId: 'eq-low-gain', minimum: 1, maximum: 2.5 },
                     { paramId: 'eq-mid-freq', minimum: 300, maximum: 500 },
-                    { paramId: 'eq-mid-gain', minimum: 1, maximum: 2.5 },
+                    { paramId: 'eq-mid-gain', minimum: 0.5, maximum: 1.5 },
                     { paramId: 'eq-mid-q', minimum: 0.7, maximum: 1.2 },
                 ],
             },
@@ -292,7 +292,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'low-mid', direction: 'increase' },
             { metric: 'spectralCentroid', direction: 'decrease' },
         ],
-        source: 'A thin guitar is usually missing body around 120 Hz and fill around 400 Hz rather than either alone, so the shelf and the broad bell work together. Each stays under 4 dB because the same lift applied to every layered guitar adds up far faster than it does on one.',
+        source: 'A thin guitar is usually missing body around 120 Hz and fill around 400 Hz rather than either alone, so the shelf and the broad bell work together. Each stays at or under 2.5 dB because the same lift applied to every layered guitar adds up far faster than it does on one.',
     },
     {
         id: 'guitar-glued',
@@ -372,7 +372,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'dist-drive', minimum: 15, maximum: 30 },
                     { paramId: 'dist-tone', minimum: 2000, maximum: 3500 },
                     { paramId: 'dist-mix', minimum: 0.35, maximum: 0.6 },
-                    { paramId: 'dist-output', minimum: -8, maximum: -3 },
+                    { paramId: 'dist-output', minimum: -14, maximum: -10 },
                 ],
             },
             {
@@ -388,7 +388,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             },
         ],
         prerequisites: [
-            'Level into the drive stage is already controlled, because drive responds to input level as much as to its own control.',
+            'Level into the drive stage is already controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level.',
         ],
         contraindications: [
             'Skip at tempi where a 100 ms repeat lands on a subdivision and reads as a rhythmic part.',
@@ -398,7 +398,7 @@ export const guitarMixRecipes: readonly MixRecipe[] = [
             { metric: 'crestFactor', direction: 'decrease' },
             { metric: 'spectralRolloff', direction: 'decrease' },
         ],
-        source: 'A short single repeat under 150 ms with a band-limited tail is the classic period ambience, and filtering the repeat above 4 kHz and below 200 Hz keeps it behind the dry part rather than beside it. Low-order drive supplies the harmonic character without the sustain of modern high-gain distortion.',
+        source: 'A short single repeat under 150 ms with a band-limited tail is the classic period ambience, and filtering the repeat above 4 kHz and below 200 Hz keeps it behind the dry part rather than beside it. Low-order drive supplies the harmonic character without the sustain of modern high-gain distortion. Because tanh drive boosts quiet signals strongly and compresses hot ones, dist-output is centered for roughly -18 dBFS RMS input and should be trimmed to match quieter or hotter tracks.',
     },
     {
         id: 'guitar-controlled',

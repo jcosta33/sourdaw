@@ -573,7 +573,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-low-gain",
-                            "value": 3
+                            "value": 1.5
                         }
                     },
                     {
@@ -587,7 +587,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-gain",
-                            "value": 1.75
+                            "value": 1
                         }
                     },
                     {
@@ -4582,7 +4582,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-low-gain",
-                            "value": 3
+                            "value": 2
                         }
                     },
                     {
@@ -4596,7 +4596,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-mid-gain",
-                            "value": 1.75
+                            "value": 1
                         }
                     },
                     {
@@ -4952,7 +4952,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-kick",
                                         "paramId": "eq-low-gain",
-                                        "value": 3
+                                        "value": 1.5
                                     }
                                 },
                                 {
@@ -4968,7 +4968,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-kick",
                                         "paramId": "eq-mid-gain",
-                                        "value": 1.75
+                                        "value": 1
                                     }
                                 },
                                 {
@@ -4999,7 +4999,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-snare",
                                         "paramId": "eq-low-gain",
-                                        "value": 3
+                                        "value": 1.5
                                     }
                                 },
                                 {
@@ -5015,7 +5015,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-snare",
                                         "paramId": "eq-mid-gain",
-                                        "value": 1.75
+                                        "value": 1
                                     }
                                 },
                                 {
@@ -5197,7 +5197,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-bass-di",
                                         "paramId": "eq-low-gain",
-                                        "value": 3
+                                        "value": 2
                                     }
                                 },
                                 {
@@ -5213,7 +5213,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-bass-di",
                                         "paramId": "eq-mid-gain",
-                                        "value": 1.75
+                                        "value": 1
                                     }
                                 },
                                 {
@@ -5249,7 +5249,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-guitar",
                                         "paramId": "eq-low-gain",
-                                        "value": 3
+                                        "value": 1.75
                                     }
                                 },
                                 {
@@ -5265,7 +5265,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-guitar",
                                         "paramId": "eq-mid-gain",
-                                        "value": 1.75
+                                        "value": 1
                                     }
                                 },
                                 {
@@ -5413,7 +5413,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-kick",
                                         "paramId": "eq-low-gain",
-                                        "value": 3
+                                        "value": 1.5
                                     }
                                 },
                                 {
@@ -5444,7 +5444,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-snare",
                                         "paramId": "eq-low-gain",
-                                        "value": 3
+                                        "value": 1.5
                                     }
                                 },
                                 {
@@ -5571,7 +5571,7 @@
                                     "payload": {
                                         "expectedTrackId": "track-bass-di",
                                         "paramId": "eq-low-gain",
-                                        "value": 3
+                                        "value": 1.75
                                     }
                                 },
                                 {
@@ -6878,7 +6878,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-low-gain",
-                            "value": 3
+                            "value": 1.5
                         }
                     },
                     {
@@ -6906,7 +6906,7 @@
                         "type": "setDeviceParameter",
                         "payload": {
                             "paramId": "eq-low-gain",
-                            "value": 3
+                            "value": 1.5
                         }
                     },
                     {
