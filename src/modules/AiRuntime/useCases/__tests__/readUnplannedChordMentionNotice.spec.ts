@@ -3,11 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
-import {
-    formatEmptyBatchNotice,
-    readUnplannedChordMentionNotice,
-    UNPLANNED_CHORD_MENTION_NOTICE,
-} from '../readUnplannedChordMentionNotice';
+import { formatEmptyBatchNotice } from '../formatEmptyBatchNotice';
+import { readUnplannedChordMentionNotice, UNPLANNED_CHORD_MENTION_NOTICE } from '../readUnplannedChordMentionNotice';
 
 function makeContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
     return {

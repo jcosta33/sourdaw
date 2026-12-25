@@ -45,7 +45,8 @@ import { getProjectContext } from '../getProjectContext';
 import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
 import { readChatThreadContext } from '../readChatThreadContext';
-import { formatEmptyBatchNotice, readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
+import { formatEmptyBatchNotice } from '../formatEmptyBatchNotice';
+import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
 
