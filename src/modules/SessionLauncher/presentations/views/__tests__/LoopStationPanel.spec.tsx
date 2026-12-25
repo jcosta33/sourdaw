@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
     trackState: {
         tracks: [] as Array<{ id: string; name: string; color: string | null; kind?: string; armed?: boolean }>,
     },
-    transportState: { playheadPosition: 0, timeSignatureNumerator: 4 },
+    transportState: { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 },
     executeUserAppAction: vi.fn().mockResolvedValue(undefined),
     stopAllSlots: vi.fn(),
     toggleArm: vi.fn(),
@@ -118,7 +118,7 @@ vi.mock('../../../useCases/loopStation/triggerScene', () => ({ triggerScene: moc
 vi.mock('../../../useCases/loopStation/triggerSlot', () => ({ triggerSlot: mocks.triggerSlot }));
 vi.mock('../../../useCases/loopStation/undoLastLayer', () => ({ undoLastLayer: mocks.undoLastLayer }));
 vi.mock('#/modules/Transport/useCases', () => ({
-    defaultTransportState: { playheadPosition: 0, timeSignatureNumerator: 4 },
+    defaultTransportState: { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 },
 }));
 
 const renderPanel = () =>
@@ -140,7 +140,7 @@ describe('LoopStationPanel', () => {
             fixedLoopLength: 0,
         };
         mocks.trackState = { tracks: [] };
-        mocks.transportState = { playheadPosition: 0, timeSignatureNumerator: 4 };
+        mocks.transportState = { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 };
     });
 
     it('waits for composition to finish before committing the loop length with Enter', () => {
@@ -505,6 +505,193 @@ describe('LoopStationPanel', () => {
             expect(activeProgress!.textContent).not.toBe(activeTextAtMount);
             expect(stoppedProgress!.textContent).toBe(stoppedTextAtMount);
             expect(emptyProgress!.textContent).toBe(emptyTextAtMount);
+        });
+    });
+
+    describe('header bar display sync (#8821)', () => {
+        let rafCallbacks: Map<number, FrameRequestCallback>;
+        let nextRafId: number;
+        let cancelSpy: ReturnType<typeof vi.spyOn>;
+        let rafSpy: ReturnType<typeof vi.spyOn>;
+
+        const renderHeaderPanel = () => renderPanel();
+        const panelElement = () => (
+            <TooltipProvider>
+                <LoopStationPanel />
+            </TooltipProvider>
+        );
+
+        beforeEach(() => {
+            rafCallbacks = new Map();
+            nextRafId = 1;
+            playheadPositionRef.current = 0;
+            rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+                const id = nextRafId++;
+                rafCallbacks.set(id, cb);
+                return id;
+            });
+            cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id: number) => {
+                rafCallbacks.delete(id);
+            });
+        });
+
+        afterEach(() => {
+            playheadPositionRef.current = 0;
+            vi.restoreAllMocks();
+        });
+
+        const tick = (): void => {
+            const pending = [...rafCallbacks.values()];
+            rafCallbacks.clear();
+            act(() => {
+                for (const cb of pending) {
+                    cb(performance.now());
+                }
+            });
+        };
+
+        it('tracks live playhead while transport is playing with sync enabled and no slots', () => {
+            mocks.loopState.syncToTransport = true;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+
+            playheadPositionRef.current = 6;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.3');
+
+            playheadPositionRef.current = 32;
+            tick();
+            expect(header).toHaveTextContent('Bar 9.1');
+            expect(mocks.transportState.playheadPosition).toBe(0);
+        });
+
+        it('ticks the header while armed with idle slots without calling formatLoopProgress on ticks', () => {
+            mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
+            mocks.loopState = {
+                ...mocks.loopState,
+                armed: true,
+                syncToTransport: true,
+                slots: [
+                    {
+                        id: 'slot-empty',
+                        trackId: 't1',
+                        row: 0,
+                        column: 0,
+                        state: 'empty',
+                        lengthBeats: 0,
+                        layers: [],
+                        loopCount: 0,
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0,
+                    },
+                    {
+                        id: 'slot-stopped',
+                        trackId: 't1',
+                        row: 1,
+                        column: 0,
+                        state: 'stopped',
+                        lengthBeats: 4,
+                        layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                        loopCount: 0,
+                        volume: 1,
+                        quantize: true,
+                        fadeBeats: 0,
+                    },
+                ],
+            };
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+            const progressNodes = screen.getAllByTestId('loop-slot-progress');
+            const progressTextAtMount = progressNodes.map((node) => node.textContent);
+            const callsAtMount = vi.mocked(formatLoopProgress).mock.calls.length;
+
+            playheadPositionRef.current = 6;
+            tick();
+            playheadPositionRef.current = 12;
+            tick();
+
+            expect(header).toHaveTextContent('Bar 4.1');
+            expect(vi.mocked(formatLoopProgress).mock.calls.length).toBe(callsAtMount);
+            expect(progressNodes.map((node) => node.textContent)).toEqual(progressTextAtMount);
+        });
+
+        it('cancels rAF and snaps to discrete playhead on pause', () => {
+            mocks.loopState.syncToTransport = true;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 0;
+
+            const { rerender } = renderHeaderPanel();
+            const header = screen.getByText('Bar 1.1');
+            expect(rafSpy).toHaveBeenCalledTimes(1);
+
+            playheadPositionRef.current = 6;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.3');
+
+            const rafCallsBeforePause = rafSpy.mock.calls.length;
+            mocks.transportState = { isPlaying: false, playheadPosition: 5.142, timeSignatureNumerator: 4 };
+            rerender(panelElement());
+
+            expect(cancelSpy).toHaveBeenCalled();
+            expect(header).toHaveTextContent('Bar 2.2');
+            expect(rafSpy).toHaveBeenCalledTimes(rafCallsBeforePause);
+
+            playheadPositionRef.current = 32;
+            tick();
+            expect(header).toHaveTextContent('Bar 2.2');
+            expect(rafSpy).toHaveBeenCalledTimes(rafCallsBeforePause);
+        });
+
+        it('shows Free and does not schedule rAF when sync is off', () => {
+            mocks.loopState.syncToTransport = false;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 12;
+
+            renderHeaderPanel();
+            expect(screen.getByText('Free')).toBeInTheDocument();
+            expect(rafSpy).not.toHaveBeenCalled();
+        });
+
+        it('immediately shows live playhead and resumes ticking when sync is re-enabled mid-playback', () => {
+            mocks.loopState.syncToTransport = false;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 32;
+
+            const { rerender } = renderHeaderPanel();
+            expect(screen.getByText('Free')).toBeInTheDocument();
+            expect(rafSpy).not.toHaveBeenCalled();
+
+            mocks.loopState = { ...mocks.loopState, syncToTransport: true };
+            rerender(panelElement());
+
+            expect(screen.getByText('Bar 9.1')).toBeInTheDocument();
+            expect(rafSpy).toHaveBeenCalled();
+        });
+
+        it('reformats the header when timeSignatureNumerator changes while playing', () => {
+            mocks.loopState.syncToTransport = true;
+            mocks.loopState.slots = [];
+            mocks.transportState = { isPlaying: true, playheadPosition: 0, timeSignatureNumerator: 4 };
+            playheadPositionRef.current = 6;
+
+            const { rerender } = renderHeaderPanel();
+            expect(screen.getByText('Bar 2.3')).toBeInTheDocument();
+
+            mocks.transportState = { ...mocks.transportState, timeSignatureNumerator: 3 };
+            rerender(panelElement());
+
+            expect(screen.getByText('Bar 3.1')).toBeInTheDocument();
         });
     });
 });
