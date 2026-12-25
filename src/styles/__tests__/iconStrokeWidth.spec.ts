@@ -9,9 +9,10 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+import { createElement } from 'react';
+
 import { render } from '@testing-library/react';
 import { ChevronLeft } from 'lucide-react';
-import { createElement } from 'react';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
