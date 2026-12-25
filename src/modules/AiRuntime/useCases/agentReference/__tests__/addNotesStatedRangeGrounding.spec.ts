@@ -322,22 +322,22 @@ describe('addNotes stated range grounding (#9056)', () => {
         'Set Drums to -3 dB and in bars 1 to 2, add notes to the Verse clip',
         'Set Drums to -3 dB, in bars 1 to 2, add notes to the Verse clip',
     ])('honors positive phrasing "%s"', (prompt) => {
-        const calls: ToolCallResult[] = prompt.startsWith('Set Drums')
-            ? [
-                  { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
-                  addNotesCall('clip-verse', [note(0, 1, 60, 100)]),
-              ]
-            : [addNotesCall('clip-verse', [note(4, 4, 60, 100)])];
+        let calls: ToolCallResult[] = [addNotesCall('clip-verse', [note(4, 4, 60, 100)])];
+        let refusedCalls: ToolCallResult[] = [addNotesCall('clip-verse', [note(8, 1, 60, 100)])];
+        if (prompt.startsWith('Set Drums')) {
+            calls = [
+                { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
+                addNotesCall('clip-verse', [note(0, 1, 60, 100)]),
+            ];
+            refusedCalls = [
+                { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
+                addNotesCall('clip-verse', [note(12, 1, 60, 100)]),
+            ];
+        }
         const admitted = groundBridge(prompt, calls);
         expect(admitted.rejections.filter((rejection) => rejection.name === 'addNotes')).toEqual([]);
         expect(admitted.actions.some((action) => action.type === 'addNotes')).toBe(true);
 
-        const refusedCalls: ToolCallResult[] = prompt.startsWith('Set Drums')
-            ? [
-                  { name: 'setTrackGain', arguments: { trackId: 'track-drums', gainDb: -3 } },
-                  addNotesCall('clip-verse', [note(12, 1, 60, 100)]),
-              ]
-            : [addNotesCall('clip-verse', [note(8, 1, 60, 100)])];
         const refused = groundBridge(prompt, refusedCalls);
         expect(refused.actions.some((action) => action.type === 'addNotes')).toBe(false);
         expect(refused.rejections).toContainEqual(
@@ -1136,14 +1136,11 @@ describe('addNotes stated range grounding (#9056)', () => {
             'add notes to the Verse clip in "the Chorus"',
             'add notes to the Verse clip in "the second Chorus"',
         ])('refuses quoted section name "%s" when no command takes a name argument', (prompt) => {
-            const context = makeContext({
-                sections: [
-                    { id: 'sec-chorus-1', name: 'Chorus', startBeat: 0, endBeat: 4 },
-                    ...(prompt.includes('second')
-                        ? [{ id: 'sec-chorus-2', name: 'Chorus', startBeat: 8, endBeat: 12 }]
-                        : []),
-                ],
-            });
+            const sections = [{ id: 'sec-chorus-1', name: 'Chorus', startBeat: 0, endBeat: 4 }];
+            if (prompt.includes('second')) {
+                sections.push({ id: 'sec-chorus-2', name: 'Chorus', startBeat: 8, endBeat: 12 });
+            }
+            const context = makeContext({ sections });
             const result = groundBridge(prompt, [addNotesCall('clip-verse', [note(12, 1, 60, 100)])], context);
             expect(result.actions).toEqual([]);
             expect(result.rejections).toContainEqual(expect.objectContaining({ name: 'addNotes' }));

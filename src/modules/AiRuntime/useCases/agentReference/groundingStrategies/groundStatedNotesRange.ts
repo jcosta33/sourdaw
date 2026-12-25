@@ -7,30 +7,21 @@ import { isRecord } from '#/utils/structuralEquality';
 import { type ProjectContext, type ProjectContextClip } from '../../../models/ProjectContext';
 import { blankRanges } from '../blankRanges';
 
-import { escapeRegExp } from './escapeRegExp';
 import { findFirstOwnedClause } from './findFirstOwnedClause';
 import { findLastOwnedClause } from './findLastOwnedClause';
-import { findQuotedLabelSpans } from './findQuotedLabelSpans';
+import { findQuotedPlacesAfterNameIntroducers } from './findQuotedPlacesAfterNameIntroducers';
 import { findRangePhrases, type RangeBeats } from './findRangePhrases';
 import { getPromptClauses } from './getPromptClauses';
-import { isBlankedQuotedLabel } from './isBlankedQuotedLabel';
 import { isCommandlessObjectClause } from './isCommandlessObjectClause';
 import { isTimePositionFigure } from './isTimePositionFigure';
-import { maskObjectNames } from './maskObjectNames';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
 import { readClauseOwners } from './readClauseOwners';
 import { readCompatibilityForm } from './readCompatibilityForm';
-import { readFigureTimePhrases } from './readFigureTimePhrases';
-import { readPlaceTimePhrases } from './readPlaceTimePhrases';
 import { readRequestTimePhrases } from './readRequestTimePhrases';
-import { NOTE_VALUE_PATTERN, readWordedTimePhrases } from './readWordedTimePhrases';
+import { NOTE_VALUE_PATTERN } from './readWordedTimePhrases';
 import { type RequestTimePhrase } from './requestTimePhrase';
 import { takesNameOrLabel } from './takesNameOrLabel';
-import {
-    ENDS_AFTER_NAME_INTRODUCER_AND_PUNCTUATION,
-    POSITION_HEDGES,
-    TIME_POSITION_PREPOSITIONS,
-} from './timePositionPrepositions';
+import { POSITION_HEDGES, TIME_POSITION_PREPOSITIONS } from './timePositionPrepositions';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
 
@@ -118,12 +109,6 @@ const EXCLUSION_DIRECTLY_BEFORE_RANGE = new RegExp(
 const CLAUSE_ACTION_NEGATION =
     /(?:^|\b(?:and|but)\b)\s*(?:(?:please|just)\s+)*(?:do\s+not|don['’]t|never)\s+(?:add|put|place|write)\b/iu;
 
-const LEADING_ARTICLE = /^(?:the|a|an)\s+/iu;
-
-const LEADING_RANGE_MODIFIER = new RegExp(`^(?:${EXTENDED_OPENER_MODIFIERS})\\s+`, 'iu');
-
-const LEADING_BLANKED_ARTICLE = /^\s*(?:the|a|an)\s+/iu;
-
 function readUnmaskedObjectNames(context: ProjectContext): string[] {
     const deviceNames = context.tracks.flatMap((track) => track.devices.flatMap((device) => device.name ?? []));
     const laneNames = (context.automationLanes ?? []).map((lane) => lane.name);
@@ -132,88 +117,6 @@ function readUnmaskedObjectNames(context: ProjectContext): string[] {
         .map((name) => name.normalize('NFKC').trim())
         .filter((name) => name.length > 0)
         .toSorted((left, right) => right.length - left.length);
-}
-
-function findObjectNameSpans(text: string, names: readonly string[]): Span[] {
-    const found: Span[] = [];
-    for (const name of names) {
-        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'giu');
-        for (const match of text.matchAll(pattern)) {
-            const span = { start: match.index, end: match.index + match[0].length };
-            if (!found.some((existing) => span.start < existing.end && existing.start < span.end)) {
-                found.push(span);
-            }
-        }
-    }
-    return found;
-}
-
-function coversWholeText(text: string, spans: readonly Span[]): boolean {
-    return spans.length > 0 && !/[\p{L}\p{N}]/u.test(blankRanges(text, spans, ' '));
-}
-
-function isQuotedContentTimeOrPlace(contentText: string, maskedInner: string, placeNames: readonly string[]): boolean {
-    const stripped = contentText.replace(LEADING_ARTICLE, '');
-    const strippedForCount = stripped.replace(LEADING_RANGE_MODIFIER, '');
-    if (
-        coversWholeText(stripped, [...readFigureTimePhrases(stripped), ...readWordedTimePhrases(stripped)]) ||
-        coversWholeText(strippedForCount, [
-            ...readFigureTimePhrases(strippedForCount),
-            ...readWordedTimePhrases(strippedForCount),
-        ])
-    ) {
-        return true;
-    }
-    const anchored = `in ${contentText}`;
-    const anchoredPhrases = readWordedTimePhrases(anchored);
-    if (anchoredPhrases.length > 0 && !/[\p{L}\p{N}]/u.test(blankRanges(anchored, anchoredPhrases, ' ').slice(3))) {
-        return true;
-    }
-    const places = readPlaceTimePhrases(maskedInner, contentText, placeNames);
-    return (
-        places.length > 0 &&
-        !/[\p{L}\p{N}]/u.test(blankRanges(contentText, places, ' ').replace(LEADING_BLANKED_ARTICLE, ''))
-    );
-}
-
-function findQuotedPlacesAfterNameIntroducers(
-    prompt: string,
-    context: ProjectContext,
-    existingPhrases: readonly RequestTimePhrase[]
-): RequestTimePhrase[] {
-    const objectNamesMasked = maskObjectNames(prompt, context, []);
-    const placeNamesMasked = maskObjectNames(prompt, { ...context, sections: [], markers: [] }, []);
-    const placeNames = [...(context.sections ?? []), ...(context.markers ?? [])].map((place) =>
-        place.name.normalize('NFKC')
-    );
-    const unmaskedNames = readUnmaskedObjectNames(context);
-    const found: RequestTimePhrase[] = [];
-    for (const span of findQuotedLabelSpans(objectNamesMasked)) {
-        if (
-            !isBlankedQuotedLabel(objectNamesMasked.slice(span.start, span.end)) ||
-            existingPhrases.some((phrase) => phrase.start === span.start && phrase.end === span.end) ||
-            !ENDS_AFTER_NAME_INTRODUCER_AND_PUNCTUATION.test(objectNamesMasked.slice(0, span.start))
-        ) {
-            continue;
-        }
-        const inner = prompt.slice(span.start + 1, span.end - 1);
-        const compatibility = readCompatibilityForm(inner);
-        const contentText = compatibility.write(inner);
-        const objectSpans = findObjectNameSpans(contentText, unmaskedNames);
-        const maskedInner = blankRanges(
-            compatibility.write(placeNamesMasked.slice(span.start + 1, span.end - 1)),
-            objectSpans
-        );
-        if (isQuotedContentTimeOrPlace(contentText, maskedInner, placeNames)) {
-            found.push({
-                kind: 'quoted-time',
-                start: span.start,
-                end: span.end,
-                text: prompt.slice(span.start, span.end),
-            });
-        }
-    }
-    return found;
 }
 
 function isStandalonePlaceClause(
@@ -237,45 +140,76 @@ function isStandalonePlaceClause(
     );
 }
 
-function attachLeadingPlaceClauses(
+type AttachLeadingPlaceClausesInput = {
+    clauses: ReturnType<typeof getPromptClauses>;
+    clauseOwners: ReturnType<typeof readClauseOwners>;
+    objectMasked: string;
+    phrases: readonly RequestTimePhrase[];
+    catalog: GroundingCatalog;
+    initialFirstIndex: number;
+};
+
+type SelectOwnedClausesInput = {
+    prompt: string;
+    masked: string;
+    objectMasked: string;
+    phrases: readonly RequestTimePhrase[];
+    scopeStart: number;
+    catalog: GroundingCatalog;
+};
+
+function findSpanningClauseOpenIndex(
     clauses: ReturnType<typeof getPromptClauses>,
-    clauseOwners: ReturnType<typeof readClauseOwners>,
-    objectMasked: string,
     phrases: readonly RequestTimePhrase[],
-    catalog: GroundingCatalog,
-    initialFirstIndex: number
-): { firstIndex: number; attachedIndices: Set<number> } {
-    let firstIndex = initialFirstIndex;
+    idx: number,
+    clauseStart: number
+): number {
+    const spanningSection = phrases.find(
+        (phrase) => phrase.kind === 'section' && phrase.start < clauseStart && phrase.end > clauseStart
+    );
+    if (spanningSection === undefined) {
+        return idx;
+    }
+    return clauses.findLastIndex((clause) => clause.start <= spanningSection.start);
+}
+
+function readPrecedingPlaceStart(input: AttachLeadingPlaceClausesInput, openIndex: number): number | null {
+    const openClause = input.clauses[openIndex];
+    if (openIndex < 0 || openClause === undefined || input.clauseOwners.commands[openIndex] !== undefined) {
+        return null;
+    }
+    const prevClause = input.clauses[openIndex - 1];
+    const followsUniversalBut =
+        prevClause !== undefined &&
+        input.clauseOwners.commands[openIndex - 1] === undefined &&
+        UNIVERSAL_BUT_PREFIX.test(input.objectMasked.slice(prevClause.start, openClause.start));
+    const isBarePlace =
+        followsUniversalBut &&
+        !isCommandlessObjectClause(input.objectMasked.slice(openClause.start, openClause.end), input.catalog) &&
+        input.phrases.some((phrase) => phrase.start < openClause.end && phrase.end > openClause.start);
+    if (!isStandalonePlaceClause(openClause, input.objectMasked, input.phrases, input.catalog) && !isBarePlace) {
+        return null;
+    }
+    return followsUniversalBut ? openIndex - 1 : openIndex;
+}
+
+function attachLeadingPlaceClauses(input: AttachLeadingPlaceClausesInput): {
+    firstIndex: number;
+    attachedIndices: Set<number>;
+} {
+    let firstIndex = input.initialFirstIndex;
     const attachedIndices = new Set<number>();
     let idx = firstIndex - 1;
     while (idx >= 0) {
-        const candidate = clauses[idx];
+        const candidate = input.clauses[idx];
         if (candidate === undefined) {
             break;
         }
-        const spanningSection = phrases.find(
-            (phrase) => phrase.kind === 'section' && phrase.start < candidate.start && phrase.end > candidate.start
-        );
-        const openIndex = spanningSection
-            ? clauses.findLastIndex((clause) => clause.start <= spanningSection.start)
-            : idx;
-        const openClause = clauses[openIndex];
-        if (openIndex < 0 || openClause === undefined || clauseOwners.commands[openIndex] !== undefined) {
+        const openIndex = findSpanningClauseOpenIndex(input.clauses, input.phrases, idx, candidate.start);
+        const attachedStart = readPrecedingPlaceStart(input, openIndex);
+        if (attachedStart === null) {
             break;
         }
-        const prevClause = clauses[openIndex - 1];
-        const followsUniversalBut =
-            prevClause !== undefined &&
-            clauseOwners.commands[openIndex - 1] === undefined &&
-            UNIVERSAL_BUT_PREFIX.test(objectMasked.slice(prevClause.start, openClause.start));
-        const isBarePlace =
-            followsUniversalBut &&
-            !isCommandlessObjectClause(objectMasked.slice(openClause.start, openClause.end), catalog) &&
-            phrases.some((phrase) => phrase.start < openClause.end && phrase.end > openClause.start);
-        if (!isStandalonePlaceClause(openClause, objectMasked, phrases, catalog) && !isBarePlace) {
-            break;
-        }
-        const attachedStart = followsUniversalBut ? openIndex - 1 : openIndex;
         for (let attach = attachedStart; attach <= idx; attach += 1) {
             attachedIndices.add(attach);
         }
@@ -285,14 +219,14 @@ function attachLeadingPlaceClauses(
     return { firstIndex, attachedIndices };
 }
 
-function selectOwnedClauses(
-    prompt: string,
-    masked: string,
-    objectMasked: string,
-    phrases: readonly RequestTimePhrase[],
-    scopeStart: number,
-    catalog: GroundingCatalog
-): OwnedClauseSelection {
+function selectOwnedClauses({
+    prompt,
+    masked,
+    objectMasked,
+    phrases,
+    scopeStart,
+    catalog,
+}: SelectOwnedClausesInput): OwnedClauseSelection {
     const clauses = getPromptClauses(prompt, masked);
     const ownIndex = clauses.findLastIndex((clause) => clause.start <= scopeStart);
     const own = clauses[ownIndex];
@@ -312,10 +246,20 @@ function selectOwnedClauses(
     const clauseOwners = readClauseOwners(clauses, catalog);
     const ownFirstIndex = findFirstOwnedClause(ownIndex, clauseOwners);
     const lastIndex = findLastOwnedClause(ownIndex, clauseOwners);
-    const { firstIndex, attachedIndices } =
-        ownFirstIndex === ownIndex
-            ? attachLeadingPlaceClauses(clauses, clauseOwners, objectMasked, phrases, catalog, ownFirstIndex)
-            : { firstIndex: ownFirstIndex, attachedIndices: new Set<number>() };
+    let firstIndex = ownFirstIndex;
+    let attachedIndices = new Set<number>();
+    if (ownFirstIndex === ownIndex) {
+        const attached = attachLeadingPlaceClauses({
+            clauses,
+            clauseOwners,
+            objectMasked,
+            phrases,
+            catalog,
+            initialFirstIndex: ownFirstIndex,
+        });
+        firstIndex = attached.firstIndex;
+        attachedIndices = attached.attachedIndices;
+    }
     const start = firstIndex === ownIndex ? scopeStart : (clauses[firstIndex]?.start ?? scopeStart);
     const end = clauses[lastIndex]?.end ?? own.end;
     const ownedSpans = clauses.flatMap((clause, index) => {
@@ -417,17 +361,19 @@ function resolvePositiveNotesRange(
         const quoted = placePhrases.map((phrase) => `"${phrase.text}"`).join(', ');
         return `Cannot enforce multiple requested time ranges for addNotes (${quoted}); state one positive bar, beat, or section range.`;
     }
+    const [firstPlace] = placePhrases;
+    const label = firstPlace?.text ?? '';
     const normalizedStatement = statement.normalize('NFKC');
     const rangePhrases = findRangePhrases(normalizedStatement, context);
     const [rangePhrase] = rangePhrases;
     if (rangePhrases.length !== 1 || rangePhrase === undefined) {
-        return `Cannot enforce the requested time phrase "${placePhrases[0]!.text}" for addNotes; state one positive bar, beat, or section range.`;
+        return `Cannot enforce the requested time phrase "${label}" for addNotes; state one positive bar, beat, or section range.`;
     }
     if ('refusal' in rangePhrase) {
         return rangePhrase.refusal;
     }
     if (hasExclusionBeforeRange(normalizedStatement.slice(0, rangePhrase.start))) {
-        return `Cannot enforce a negated or excluded range ("${placePhrases[0]!.text}") for addNotes; state one positive bar, beat, or section range.`;
+        return `Cannot enforce a negated or excluded range ("${label}") for addNotes; state one positive bar, beat, or section range.`;
     }
     return { startBeat: rangePhrase.startBeat, endBeat: rangePhrase.endBeat };
 }
@@ -539,21 +485,39 @@ export function groundStatedNotesRange({
         quotedTimeAfterNameIntroducers,
     });
     const unmaskedNames = readUnmaskedObjectNames(context);
-    const isUnmaskedObjectQuote = (phrase: RequestTimePhrase): boolean => {
+    function isUnmaskedObjectQuote(phrase: RequestTimePhrase): boolean {
         if (phrase.kind !== 'quoted-time' || unmaskedNames.length === 0) {
             return false;
         }
         const inner = phrase.text.slice(1, -1);
         const trimmed = readCompatibilityForm(inner).write(inner).trim().toLowerCase();
         return unmaskedNames.some((name) => name.toLowerCase() === trimmed);
-    };
-    const mergedPhrases = quotedTimeAfterNameIntroducers
-        ? [...phrases, ...findQuotedPlacesAfterNameIntroducers(prompt, context, phrases)]
-        : phrases;
+    }
+    let mergedPhrases: readonly RequestTimePhrase[] = phrases;
+    if (quotedTimeAfterNameIntroducers) {
+        mergedPhrases = [
+            ...phrases,
+            ...findQuotedPlacesAfterNameIntroducers({
+                prompt,
+                context,
+                existingPhrases: phrases,
+                unmaskedNames,
+                rangeModifiers: EXTENDED_OPENER_MODIFIERS,
+            }),
+        ];
+    }
     const allPhrases = mergedPhrases.filter((phrase) => !isUnmaskedObjectQuote(phrase));
-    const selection = selectOwnedClauses(prompt, masked, objectMasked, allPhrases, scopeStart, catalog);
-    const inOwnedScope = (item: RequestTimePhrase) =>
-        selection.ownedSpans.some((span) => item.start >= span.start && item.start < span.end);
+    const selection = selectOwnedClauses({
+        prompt,
+        masked,
+        objectMasked,
+        phrases: allPhrases,
+        scopeStart,
+        catalog,
+    });
+    function inOwnedScope(item: RequestTimePhrase): boolean {
+        return selection.ownedSpans.some((span) => item.start >= span.start && item.start < span.end);
+    }
     const placePhrases = [
         ...allPhrases.filter(inOwnedScope).filter((phrase) => isPlacePhrase(prompt, phrase)),
         ...figures.filter(inOwnedScope).filter((figure) => isTimePositionFigure(prompt, figure)),
