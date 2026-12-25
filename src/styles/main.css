@@ -834,11 +834,17 @@
         outline-offset: 1px;
     }
 
-    /* The mixer scrolls, so it clips. This is the ring's room below the names and beside the end ones,
-     * given to the box that clips so that nothing above moves. */
+    /* The mixer scrolls, so it clips. This is the ring's room below the names, given to the box that clips so
+     * that nothing above moves. */
     .toaster-mixer {
         height: calc(100% + 3px);
-        padding: 0 2px 3px;
+        padding-bottom: 3px;
+    }
+
+    /* Room at the sides would make the strips scroll, so the end names give it up themselves. */
+    .toaster-strip:first-child .toaster-strip-name,
+    .toaster-strip:last-child .toaster-strip-name {
+        width: calc(100% - 6px);
     }
 
     /* A mute or solo key has a border here, 3px at its foot when on or held down, and the area to hit is
