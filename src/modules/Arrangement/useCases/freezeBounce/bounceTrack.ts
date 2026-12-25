@@ -187,17 +187,17 @@ function createPublishBounceEffect({
                 const current = trackStore.value;
                 if (current) {
                     trackStore.set({ ...current, tracks: tracksBefore });
+                    restoreTakesForClip(retiredTakeLanes);
                 }
                 committedMixerAutomation?.restore();
-                restoreTakesForClip(retiredTakeLanes);
             },
             () => {
                 const current = trackStore.value;
                 if (current) {
                     trackStore.set({ ...current, tracks: tracksAfter });
+                    removeTakesForClips(replacedClipIds);
                 }
                 committedMixerAutomation?.retire();
-                removeTakesForClips(replacedClipIds);
             },
             { restoresBufferIds }
         );
