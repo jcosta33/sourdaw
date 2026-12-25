@@ -478,42 +478,40 @@ export type DefaultAdmissionRootPorts = {
     readDarwinUserTempDir?: () => { status: number | null; stdout: string | null; error?: Error };
 };
 
-function readDarwinUserTempDirFromSystem() {
-    return spawnSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', env: {} });
-}
-
 export function defaultAdmissionRoot(ports: DefaultAdmissionRootPorts = {}): string {
     const hostPlatform = ports.platform ?? platform();
     if (hostPlatform === 'darwin') {
-        const result = (ports.readDarwinUserTempDir ?? readDarwinUserTempDirFromSystem)();
+        const result =
+            ports.readDarwinUserTempDir?.() ??
+            spawnSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8', env: {} });
+        const message = 'cannot determine shared macOS admission root via /usr/bin/getconf DARWIN_USER_TEMP_DIR';
         if (result.status !== 0 || result.error !== undefined || typeof result.stdout !== 'string') {
-            throw new Error(
-                'cannot determine shared macOS admission root via /usr/bin/getconf DARWIN_USER_TEMP_DIR',
-                result.error === undefined ? undefined : { cause: result.error }
-            );
+            throw new Error(message, result.error === undefined ? undefined : { cause: result.error });
         }
         const raw = result.stdout.trim();
-        if (raw === '' || !raw.startsWith('/') || /[\0\r\n]/.test(raw)) {
-            throw new Error('cannot determine shared macOS admission root via /usr/bin/getconf DARWIN_USER_TEMP_DIR');
-        }
+        if (raw === '' || !raw.startsWith('/') || /[\0\r\n]/.test(raw)) throw new Error(message);
         return raw.replace(/\/+$/, '') || '/';
     }
     if (hostPlatform === 'win32') {
         const env = ports.env ?? process.env;
-        if (env.LOCALAPPDATA) {
-            return win32.join(env.LOCALAPPDATA, 'Temp');
+        for (const candidate of [env.LOCALAPPDATA, env.SystemRoot, env.windir]) {
+            const trimmed = candidate?.trim();
+            if (trimmed && win32.isAbsolute(trimmed) && !/[\0\r\n]/.test(trimmed)) return win32.join(trimmed, 'Temp');
         }
-        const systemRoot = env.SystemRoot || env.windir;
-        if (systemRoot) {
-            return win32.join(systemRoot, 'Temp');
-        }
-        throw new Error('cannot determine shared Windows admission root: LOCALAPPDATA and SystemRoot are unset');
+        throw new Error(
+            'cannot determine shared Windows admission root: LOCALAPPDATA, SystemRoot, and windir are unset or invalid'
+        );
     }
     return '/tmp';
 }
 
 function resolveAdmissionRoot(root?: string, env = process.env, ports?: DefaultAdmissionRootPorts): string {
-    return root ?? env[RESOURCE_ROOT_ENV] ?? defaultAdmissionRoot({ env, ...ports });
+    if (root === '') throw new Error('admissionRoot must not be empty');
+    const resolvedEnv = ports?.env ?? env;
+    const explicit = root ?? resolvedEnv[RESOURCE_ROOT_ENV];
+    if (!explicit) return defaultAdmissionRoot({ ...ports, env: resolvedEnv });
+    if (explicit.trim() === '') throw new Error(`${RESOURCE_ROOT_ENV} or admissionRoot must not be whitespace-only`);
+    return explicit;
 }
 
 function resourceLockPath(root: string): string {

@@ -8187,7 +8187,40 @@ describe('shared admission root', () => {
                     TEMP: 'D:\\override',
                 },
             })
-        ).toThrow(/cannot determine shared Windows admission root/);
+        ).toThrow(/LOCALAPPDATA, SystemRoot, and windir/);
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: '   ',
+                    SystemRoot: 'rel\\dir',
+                    windir: 'C:\\Windows',
+                },
+            })
+        ).toBe(win32.join('C:\\Windows', 'Temp'));
+
+        expect(
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: 'C:\\a\nb',
+                    SystemRoot: '',
+                    windir: 'C:\\WinAlt',
+                },
+            })
+        ).toBe(win32.join('C:\\WinAlt', 'Temp'));
+
+        expect(() =>
+            defaultAdmissionRoot({
+                platform: 'win32',
+                env: {
+                    LOCALAPPDATA: '   ',
+                    SystemRoot: 'rel\\dir',
+                    windir: 'C:\\a\nb',
+                },
+            })
+        ).toThrow(/LOCALAPPDATA, SystemRoot, and windir/);
     });
 
     it('ignores TMPDIR, TMP, and TEMP on the current host', () => {
@@ -8229,12 +8262,14 @@ describe('shared admission root', () => {
         const dirB = fixtureRoot('override-b');
         const saved = {
             [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            [RESOURCE_SESSION_ENV]: process.env[RESOURCE_SESSION_ENV],
             TMPDIR: process.env.TMPDIR,
             TMP: process.env.TMP,
             TEMP: process.env.TEMP,
         };
         try {
             process.env[RESOURCE_ROOT_ENV] = explicitRoot;
+            delete process.env[RESOURCE_SESSION_ENV];
 
             process.env.TMPDIR = dirA;
             process.env.TMP = dirA;
@@ -8266,6 +8301,7 @@ describe('shared admission root', () => {
             expect(readdirSync(dirB)).toEqual([]);
         } finally {
             restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar(RESOURCE_SESSION_ENV, saved[RESOURCE_SESSION_ENV]);
             restoreEnvVar('TMPDIR', saved.TMPDIR);
             restoreEnvVar('TMP', saved.TMP);
             restoreEnvVar('TEMP', saved.TEMP);
@@ -8499,13 +8535,21 @@ describe('shared admission root', () => {
             if (lastLine === undefined) {
                 throw new Error('missing probe JSON output');
             }
-            return JSON.parse(lastLine) as {
-                resourceRoot: string | undefined;
-                reservationExists: boolean;
-                tmpdir: string | undefined;
-                tmp: string | undefined;
-                temp: string | undefined;
-                osTmpdir: string;
+            const parsed: unknown = JSON.parse(lastLine);
+            if (typeof parsed !== 'object' || parsed === null) {
+                throw new Error('probe JSON output must be an object');
+            }
+            const record = parsed as Record<string, unknown>;
+            if (typeof record.reservationExists !== 'boolean' || typeof record.osTmpdir !== 'string') {
+                throw new Error('probe JSON output missing required fields');
+            }
+            return {
+                resourceRoot: typeof record.resourceRoot === 'string' ? record.resourceRoot : undefined,
+                reservationExists: record.reservationExists,
+                tmpdir: typeof record.tmpdir === 'string' ? record.tmpdir : undefined,
+                tmp: typeof record.tmp === 'string' ? record.tmp : undefined,
+                temp: typeof record.temp === 'string' ? record.temp : undefined,
+                osTmpdir: record.osTmpdir,
             };
         };
 
@@ -8540,6 +8584,71 @@ describe('shared admission root', () => {
             rmSync(sharedDir, { recursive: true, force: true });
             rmSync(dirA, { recursive: true, force: true });
             rmSync(dirB, { recursive: true, force: true });
+        }
+    });
+
+    it('validates explicit empty or whitespace admission roots and falls through on empty env', () => {
+        const sharedDir = fixtureRoot('empty-env-shared');
+        const portsRoot = fixtureRoot('ports-env-root');
+        const dirA = fixtureRoot('empty-env-a');
+        const admissionRootPorts = {
+            platform: 'darwin' as const,
+            readDarwinUserTempDir: () => ({ status: 0, stdout: `${sharedDir}/\n` }),
+        };
+        const saved = {
+            [RESOURCE_ROOT_ENV]: process.env[RESOURCE_ROOT_ENV],
+            TMPDIR: process.env.TMPDIR,
+            TMP: process.env.TMP,
+            TEMP: process.env.TEMP,
+        };
+        try {
+            process.env.TMPDIR = dirA;
+            process.env.TMP = dirA;
+            process.env.TEMP = dirA;
+
+            process.env[RESOURCE_ROOT_ENV] = '';
+            const lock = acquireResourceLock({ command: 'empty env root', admissionRootPorts });
+            try {
+                expect(lock.path).toBe(join(sharedDir, 'sourdaw-validation.lock'));
+            } finally {
+                lock.release();
+            }
+            expect(readdirSync(dirA)).toEqual([]);
+
+            process.env[RESOURCE_ROOT_ENV] = '   ';
+            expect(() => acquireResourceLock({ command: 'whitespace env root', admissionRootPorts })).toThrow(
+                /whitespace-only/
+            );
+
+            delete process.env[RESOURCE_ROOT_ENV];
+            expect(() => acquireResourceLock({ root: '', command: 'empty explicit root' })).toThrow(
+                /must not be empty/
+            );
+            expect(() => acquireResourceLock({ root: '   ', command: 'whitespace explicit root' })).toThrow(
+                /whitespace-only/
+            );
+
+            process.env[RESOURCE_ROOT_ENV] = sharedDir;
+            const portsLock = acquireResourceLock({
+                command: 'ports env override',
+                admissionRootPorts: {
+                    ...admissionRootPorts,
+                    env: { [RESOURCE_ROOT_ENV]: portsRoot },
+                },
+            });
+            try {
+                expect(portsLock.path).toBe(join(portsRoot, 'sourdaw-validation.lock'));
+            } finally {
+                portsLock.release();
+            }
+        } finally {
+            restoreEnvVar(RESOURCE_ROOT_ENV, saved[RESOURCE_ROOT_ENV]);
+            restoreEnvVar('TMPDIR', saved.TMPDIR);
+            restoreEnvVar('TMP', saved.TMP);
+            restoreEnvVar('TEMP', saved.TEMP);
+            rmSync(sharedDir, { recursive: true, force: true });
+            rmSync(portsRoot, { recursive: true, force: true });
+            rmSync(dirA, { recursive: true, force: true });
         }
     });
 });
