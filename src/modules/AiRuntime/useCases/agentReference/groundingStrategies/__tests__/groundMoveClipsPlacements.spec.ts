@@ -17,7 +17,7 @@ function createContext(): ProjectContext {
             {
                 id: 'track-bass',
                 name: 'Bass',
-                type: 'midi',
+                kind: 'midi',
                 clips: [
                     { id: 'clip-verse', name: 'Verse', startBeat: 0, endBeat: 16, type: 'midi' },
                     { id: 'clip-hook', name: 'Hook', startBeat: 16, endBeat: 32, type: 'midi' },
@@ -29,7 +29,7 @@ function createContext(): ProjectContext {
             {
                 id: 'track-guitar',
                 name: 'Guitar',
-                type: 'midi',
+                kind: 'midi',
                 clips: [{ id: 'clip-riff', name: 'Riff', startBeat: 16, endBeat: 24, type: 'midi' }],
                 devices: [],
                 sends: [],
@@ -37,7 +37,7 @@ function createContext(): ProjectContext {
             {
                 id: 'track-keys',
                 name: 'Keys',
-                type: 'midi',
+                kind: 'midi',
                 clips: [],
                 devices: [],
                 sends: [],
@@ -257,10 +257,16 @@ describe('groundMoveClipsPlacements', () => {
             [{ clipId: 'clip-verse', trackId: 'track-keys' }],
             [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32, extra: true }],
             [{ clipId: '', trackId: 'track-keys', startBeat: 32 }],
+            [{ clipId: '   ', trackId: 'track-keys', startBeat: 32 }],
             [{ clipId: 'clip-verse', trackId: '', startBeat: 32 }],
+            [{ clipId: 'clip-verse', trackId: '   ', startBeat: 32 }],
             [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: -1 }],
+            [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: -0 }],
             [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: Number.NaN }],
             [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: Number.POSITIVE_INFINITY }],
+            [{ clipId: 'clip-verse', trackId: 'track-keys', startBeat: Number.NEGATIVE_INFINITY }],
+            [Object.assign(Object.create({ startBeat: 32 }), { clipId: 'clip-verse', trackId: 'track-keys' })],
+            [JSON.parse('{"clipId":"clip-verse","trackId":"track-keys","startBeat":32,"__proto__":{"x":1}}')],
             [
                 { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
                 { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
@@ -296,6 +302,12 @@ describe('groundMoveClipsPlacements', () => {
             'move the clips Verse and Hook to Keys at beat 32 bars',
             'move the clips Verse and Hook to Keys at beat 1/2',
             'move the clips Verse and Hook to Keys at bar 4 and beat 32',
+            'move the clips Verse and Hook to Keys at bar 4 beat 32',
+            'move the clips Verse and Hook to Keys at beat 32 + 4',
+            'move the clips Verse and Hook to Keys at beat 32 (48)',
+            'move the clips Verse and Hook to Keys at beat 32 or 48',
+            'move the clips Verse and Hook at beat 16 to Keys at beat 32',
+            'move the clips Verse and Hook to Keys at beat -0',
         ];
 
         for (const prompt of badPrompts) {
@@ -369,6 +381,9 @@ describe('groundMoveClipsPlacements', () => {
         const indirectPrompts = [
             'move the clips Verse and Hook to align with Keys at beat 32',
             'move the clips Verse and Hook next to Keys at beat 32',
+            'move the clips Verse and Hook close to Keys at beat 32',
+            'move the clips Verse and Hook adjacent to Keys at beat 32',
+            'move the clips Verse and Hook relative to Keys at beat 32',
             'move the clips Verse and Hook according to Keys at beat 32',
             'move the clips Verse and Hook through Keys at beat 32',
         ];
@@ -428,5 +443,84 @@ describe('groundMoveClipsPlacements', () => {
             status: 'rejected',
             reason: 'Provider target moves does not match the uniquely grounded project reference',
         });
+
+        const missingSourceClip = groundMoveClipsPlacements({
+            actionScope: makeActionScope('move the clips Verse and Hook to Keys at beat 32', context),
+            assertedMoves: [
+                { clipId: 'clip-missing', trackId: 'track-keys', startBeat: 32 },
+                { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
+            ],
+            context,
+            ...createResolvers(),
+        });
+        expect(missingSourceClip).toEqual({
+            status: 'rejected',
+            reason: 'Target moves is not grounded in the user request',
+        });
+
+        const nonFiniteSourceContext = createContext();
+        nonFiniteSourceContext.tracks[0]!.clips[0]!.startBeat = Number.NaN;
+        const nonFiniteSource = groundMoveClipsPlacements({
+            actionScope: makeActionScope('move the clips Verse and Hook to Keys at beat 32', nonFiniteSourceContext),
+            assertedMoves: validMoves,
+            context: nonFiniteSourceContext,
+            ...createResolvers(),
+        });
+        expect(nonFiniteSource).toEqual({
+            status: 'rejected',
+            reason: 'Target moves is not grounded in the user request',
+        });
+    });
+
+    it('matches destination tracks cleanly across track wrappers, IDs, prefixes, metacharacters, and quoted clips', () => {
+        const context = createContext();
+        context.tracks.push(
+            {
+                id: 'track-key',
+                name: 'Key',
+                kind: 'midi',
+                clips: [],
+                devices: [],
+                sends: [],
+            } as unknown as ProjectContext['tracks'][number],
+            {
+                id: 'track-fx',
+                name: 'Synth (v2.0) beat 4',
+                kind: 'midi',
+                clips: [],
+                devices: [],
+                sends: [],
+            } as unknown as ProjectContext['tracks'][number]
+        );
+        const toKeysMoves = [
+            { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+            { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
+        ];
+        const wrappers = [
+            'move the clips "Verse" and "Hook" to the Keys track at beat 32',
+            'move the clips Verse and Hook to track Keys at beat 32',
+            'move the clips Verse and Hook to Keys track at beat 32',
+            'move the clips Verse and Hook to track-keys at beat 32',
+        ];
+        for (const prompt of wrappers) {
+            const result = groundMoveClipsPlacements({
+                actionScope: makeActionScope(prompt, context),
+                assertedMoves: toKeysMoves,
+                context,
+                ...createResolvers(),
+            });
+            expect(result.status).toBe('resolved');
+        }
+
+        const metacharResult = groundMoveClipsPlacements({
+            actionScope: makeActionScope('move the clips Verse and Hook to Synth (v2.0) beat 4 at beat 32', context),
+            assertedMoves: [
+                { clipId: 'clip-verse', trackId: 'track-fx', startBeat: 32 },
+                { clipId: 'clip-hook', trackId: 'track-fx', startBeat: 48 },
+            ],
+            context,
+            ...createResolvers(),
+        });
+        expect(metacharResult.status).toBe('resolved');
     });
 });

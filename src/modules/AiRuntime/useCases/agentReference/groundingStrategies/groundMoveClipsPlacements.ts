@@ -62,7 +62,7 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 function isNonNegativeFiniteNumber(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 && !Object.is(value, -0);
 }
 
 function readPlacementRecord(candidate: unknown): ClipMovePlacement | null {
@@ -108,10 +108,14 @@ function parseClipMovePlacements(assertedMoves: unknown): ClipMovePlacement[] | 
     return placements;
 }
 
+const indirectMovePrepositionPattern =
+    /\b(?:through|(?:according|next|close|near|adjacent|relative|similar|compared|parallel|opposite|prior)\s+to)\b/iu;
+const sourceEndsWithClipTargetPattern = /(?:clip□*|□+|\bclips?)["'”’]?$/iu;
+
 function splitDirectMoveScope(
     actionScope: ActionPromptScope
 ): { sourceText: string; destText: string; destMasked: string } | null {
-    if (/\b(?:through|(?:according|next)\s+to)\b/iu.test(actionScope.masked)) {
+    if (indirectMovePrepositionPattern.test(actionScope.masked)) {
         return null;
     }
     const separator = /\b(?:to|into)\b/iu.exec(actionScope.masked);
@@ -120,6 +124,15 @@ function splitDirectMoveScope(
     }
 
     const sourceText = actionScope.text.slice(0, separator.index).trim();
+    const sourceMasked = actionScope.masked.slice(0, separator.index).trimEnd();
+    if (
+        getMoveBeatAssertions(sourceMasked).length > 0 ||
+        findPromptNumbers(sourceMasked).length > 0 ||
+        !sourceEndsWithClipTargetPattern.test(sourceMasked)
+    ) {
+        return null;
+    }
+
     const destStart = separator.index + separator[0].length;
     const destRawText = actionScope.text.slice(destStart);
     const destRawMasked = actionScope.masked.slice(destStart);
@@ -206,7 +219,7 @@ function parseAnchorBeat(remainderMasked: string): number | null {
     }
 
     const anchorBeat = Number(rawValue);
-    if (!Number.isFinite(anchorBeat) || anchorBeat < 0) {
+    if (!Number.isFinite(anchorBeat) || anchorBeat < 0 || Object.is(anchorBeat, -0)) {
         return null;
     }
 

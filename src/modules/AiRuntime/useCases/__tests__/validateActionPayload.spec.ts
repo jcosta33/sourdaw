@@ -2117,4 +2117,21 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             expect(admits(actionType, payload)).toBe(false);
         });
     });
+
+    describe('moveClips', () => {
+        const moves = [
+            { clipId: 'clip-verse', trackId: 'track-keys', startBeat: 32 },
+            { clipId: 'clip-hook', trackId: 'track-keys', startBeat: 48 },
+        ];
+
+        it('accepts exact moves with ripple: false', () => {
+            expect(PAYLOAD_VALIDATORS.moveClips({ moves, ripple: false })).toBe(true);
+        });
+
+        it('rejects missing ripple, ripple: true, or extra keys', () => {
+            expect(PAYLOAD_VALIDATORS.moveClips({ moves })).toBe(false);
+            expect(PAYLOAD_VALIDATORS.moveClips({ moves, ripple: true })).toBe(false);
+            expect(PAYLOAD_VALIDATORS.moveClips({ moves, ripple: false, extra: true })).toBe(false);
+        });
+    });
 });

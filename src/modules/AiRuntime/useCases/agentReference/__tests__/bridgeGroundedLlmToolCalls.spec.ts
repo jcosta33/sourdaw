@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type CreativeRequestAuthority } from '../../../models/CreativeInterpretation';
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
+import { validateActions } from '../../validateActions';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
 import { readExplicitProtections } from '../readExplicitProtections';
 
@@ -3495,11 +3496,14 @@ describe('bridgeGroundedLlmToolCalls', () => {
             bridge([call], 'move the clips Verse and Hook to Keys at beat 32%', context),
             bridge([call], 'move the clips Verse and Hook to Keys at beat 32 bars', context),
             bridge([call], 'move the clips Verse and Hook to align with Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook close to Keys at beat 32', context),
+            bridge([call], 'move the clips Verse and Hook at beat 16 to Keys at beat 32', context),
             bridge([call], 'move the clips Verse and Hook next to Keys at beat 32', context),
             bridge([call], 'move the clips Verse and Hook through Keys at beat 32', context),
         ];
 
         expect(accepted.actions).toEqual([{ type: 'moveClips', payload: { moves: twoMoves, ripple: false } }]);
+        expect(validateActions(accepted.actions)).toEqual(accepted.actions);
         expect(accepted.rejections).toEqual([]);
         expect(selected.actions).toEqual(accepted.actions);
         expect(selected.rejections).toEqual([]);
