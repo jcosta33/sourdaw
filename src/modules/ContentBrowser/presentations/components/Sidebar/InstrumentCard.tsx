@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactElement, useId } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { cn } from '#/utils/Styles/cn';
@@ -15,8 +15,23 @@ type InstrumentCardProps = {
     onClick: () => void;
 };
 
-/** The card's device colour is one custom property, read by the artwork, the kind word and the gradient. */
-type DeviceColourStyle = CSSProperties & Record<`--${string}`, string>;
+// The card's device colour is one custom property, read by the artwork, the kind word and the gradient.
+// Tailwind emits a `@theme` token only for a class it can see, so each device names its token literally.
+export const DEVICE_COLOUR_CLASS_NAME: Record<DeviceArtId, string> = {
+    fermenter: '[--d:var(--color-device-fermenter)]',
+    toaster: '[--d:var(--color-device-toaster)]',
+    levain: '[--d:var(--color-device-levain)]',
+    crumbs: '[--d:var(--color-device-crumbs)]',
+    'grand-boule': '[--d:var(--color-device-grand-boule)]',
+    'dutch-oven': '[--d:var(--color-device-dutch-oven)]',
+    gluten: '[--d:var(--color-device-gluten)]',
+    grinder: '[--d:var(--color-device-grinder)]',
+    bacteria: '[--d:var(--color-device-bacteria)]',
+    crust: '[--d:var(--color-device-crust)]',
+    proof: '[--d:var(--color-device-proof)]',
+    yeast: '[--d:var(--color-device-yeast)]',
+    scoring: '[--d:var(--color-device-scoring)]',
+};
 
 // The kind word is the device colour, darkened toward black in light so it reaches 4.5:1 on the card.
 export const KIND_COLOUR_CLASS_NAME = 'text-[color-mix(in_oklab,var(--d)_var(--card-kind-share),black)]';
@@ -35,19 +50,18 @@ export const InstrumentCard = ({ deviceId, label, kind, description, onClick }: 
     const nameId = useId();
     const kindId = useId();
     const descriptionId = useId();
-    const style: DeviceColourStyle = { '--d': `var(--color-device-${deviceId})` };
 
     return (
         <button
             type="button"
             className={cn(
                 'relative flex h-[58px] w-full shrink-0 cursor-pointer items-center justify-between overflow-hidden rounded-[4px] py-0 pr-2 pl-3 text-left shadow-[var(--shadow-recess)]',
+                DEVICE_COLOUR_CLASS_NAME[deviceId],
                 CARD_GRADIENT_CLASS_NAME,
                 CARD_FOCUS_BAND_CLASS_NAME,
                 FOCUS_ROW_CLASS_NAME,
                 FORCED_EDGE_CLASS_NAME
             )}
-            style={style}
             title={description}
             aria-labelledby={`${nameId} ${kindId}`}
             aria-describedby={descriptionId}

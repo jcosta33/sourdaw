@@ -6,6 +6,7 @@ import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import {
     CARD_FOCUS_BAND_CLASS_NAME,
     CARD_GRADIENT_CLASS_NAME,
+    DEVICE_COLOUR_CLASS_NAME,
     InstrumentCard,
     KIND_COLOUR_CLASS_NAME,
 } from '../InstrumentCard';
@@ -31,9 +32,9 @@ describe('InstrumentCard', () => {
         expect(art).toHaveClass('forced-colors:hidden');
     });
 
-    it('reads its device colour from the device token', () => {
+    it('reads its device colour from the literal device class', () => {
         render(<InstrumentCard deviceId="levain" label="Levain" kind="Orchestra" description="d" onClick={vi.fn()} />);
-        expect(screen.getByRole('button').style.getPropertyValue('--d')).toBe('var(--color-device-levain)');
+        expect(screen.getByRole('button').className.split(' ')).toContain(DEVICE_COLOUR_CLASS_NAME.levain);
     });
 
     it('should render label and invoke onClick', () => {
