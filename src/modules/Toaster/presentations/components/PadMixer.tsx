@@ -21,7 +21,7 @@ export const PadMixer = ({ pads, selectedIndex, onSelectPad, onPadParam }: PadMi
     const startDrag = useFaderDrag();
 
     return (
-        <div className="toaster-mixer grid h-full grid-cols-[repeat(16,minmax(48px,1fr))] grid-rows-[100%] overflow-x-auto focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid">
+        <div className="toaster-mixer grid h-full grid-cols-[repeat(16,minmax(48px,1fr))] grid-rows-[100%] scroll-px-1 overflow-x-auto focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid">
             {pads.slice(0, TOASTER_PAD_COUNT).map((pad, index) => (
                 <PadMixerStrip
                     key={pad.id}

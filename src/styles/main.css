@@ -769,12 +769,14 @@
                 calc(100% - 22px) no-repeat;
     }
 
-    /* The ring runs over the cap at the ends of its travel, so a line of the well parts the two. */
+    /* The cap is positioned, so it would be painted over the fader's own outline at the ends of its travel: the
+     * ring is drawn above it instead, with a line of the well inside it to part the two. */
     .toaster-fader:focus-visible::after {
         content: '';
         position: absolute;
-        inset: 1px;
-        border: 1px solid var(--color-bg-well);
+        inset: 0;
+        border: 1px solid var(--color-ring);
+        box-shadow: inset 0 0 0 1px var(--color-bg-well);
         pointer-events: none;
     }
 
@@ -818,13 +820,10 @@
         background: Canvas;
     }
 
-    .toaster-fader:focus-visible {
-        outline: 2px solid CanvasText;
-        outline-offset: -2px;
-    }
-
+    /* Inside its box: the strips' scroller clips what is drawn above the fader. */
     .toaster-fader:focus-visible::after {
-        content: none;
+        border: 2px solid CanvasText;
+        box-shadow: none;
     }
 
     .toaster-fader-cap {
