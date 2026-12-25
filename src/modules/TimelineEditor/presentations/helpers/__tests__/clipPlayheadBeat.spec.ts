@@ -133,14 +133,25 @@ describe('readClipPlayheadBeat', () => {
         expect(readClipPlayheadBeat('missing-clip')).toBeUndefined();
     });
 
+    it.each([0.99, 12.0])('partial trim on anchored looped clip: outside span %s -> undefined', (playheadBeat) => {
+        seedClip({
+            startBeat: 1,
+            endBeat: 12,
+            loopEnabled: true,
+            loopLength: 4,
+            midiOffsetBeats: 1,
+            loopOriginBeat: 0,
+        });
+        transportMocks.captureGestureBeat.mockReturnValue(playheadBeat);
+        expect(readClipPlayheadBeat(CLIP_ID)).toBeUndefined();
+    });
+
     it.each([
-        { playheadBeat: 0.99, expected: undefined },
         { playheadBeat: 1.0, expected: 1.0 },
         { playheadBeat: 3.9, expected: 3.9 },
         { playheadBeat: 4.0, expected: 0.0 },
         { playheadBeat: 4.5, expected: 0.5 },
         { playheadBeat: 8.5, expected: 0.5 },
-        { playheadBeat: 12.0, expected: undefined },
     ])('partial trim on anchored looped clip: playhead $playheadBeat -> $expected', ({ playheadBeat, expected }) => {
         const clip = seedClip({
             startBeat: 1,
@@ -152,10 +163,6 @@ describe('readClipPlayheadBeat', () => {
         });
         transportMocks.captureGestureBeat.mockReturnValue(playheadBeat);
         const actual = readClipPlayheadBeat(CLIP_ID);
-        if (expected === undefined) {
-            expect(actual).toBeUndefined();
-            return;
-        }
         expect(actual).toBeCloseTo(expected, 10);
         assertRoundTripPlayback(clip, playheadBeat, actual!);
     });
