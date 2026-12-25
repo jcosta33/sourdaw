@@ -406,7 +406,8 @@ const boundaries = validationWorkflow.jobs?.boundaries;
 const prSecrets = validationWorkflow.jobs?.['pr-secrets'];
 const prSecretsTrustedCheckout = stepNamed(prSecrets, 'Checkout trusted scanner');
 const prSecretsTargetCheckout = stepNamed(prSecrets, 'Checkout scan target');
-const prSecretsFetchRun = stepNamed(prSecrets, 'Fetch immutable base SHA')?.run ?? '';
+const prSecretsFetchStep = stepNamed(prSecrets, 'Fetch immutable base SHA');
+const prSecretsFetchRun = prSecretsFetchStep?.run ?? '';
 const prSecretsScanRun = stepNamed(prSecrets, 'Scan pull request diff for secrets')?.run ?? '';
 const prMergeControl = stepNamed(prSecrets, 'Validate PR merge diff secret scanner');
 const prMergeControlRun = prMergeControl?.run ?? '';
@@ -820,12 +821,21 @@ expect(
     'diff secret scan target must bootstrap only the pinned head without persisting credentials'
 );
 expect(
-    prSecretsFetchRun.includes('git fetch --no-tags --no-recurse-submodules --unshallow origin "$BASE_SHA" "$HEAD_SHA"') &&
-        prSecretsFetchRun.includes('git fetch --no-tags --no-recurse-submodules origin "$BASE_SHA" "$HEAD_SHA"') &&
+    prSecretsFetchStep?.['timeout-minutes'] === 4 &&
+        prSecretsFetchRun.includes('is_shallow=$(git rev-parse --is-shallow-repository)') &&
+        prSecretsFetchRun.includes(
+            'if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then'
+        ) &&
+        prSecretsFetchRun.includes('for attempt in 1 2; do') &&
+        prSecretsFetchRun.includes('fetch_args=(--no-tags --no-recurse-submodules)') &&
+        prSecretsFetchRun.includes('if [ "$is_shallow" = true ]; then') &&
+        prSecretsFetchRun.includes('fetch_args+=(--unshallow)') &&
+        prSecretsFetchRun.includes('git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"') &&
         prSecretsFetchRun.includes('if [ "$(git rev-parse --is-shallow-repository)" != false ]; then') &&
         prSecretsFetchRun.includes('git cat-file -e "$BASE_SHA^{commit}"') &&
-        prSecretsFetchRun.includes('git cat-file -e "$HEAD_SHA^{commit}"'),
-    'diff secret scan must acquire complete pinned histories and refuse shallow or missing endpoints'
+        prSecretsFetchRun.includes('git cat-file -e "$HEAD_SHA^{commit}"') &&
+        prSecretsFetchRun.includes('git merge-base "$BASE_SHA" "$HEAD_SHA"'),
+    'diff secret scan must verify local completeness, bound retries, and refuse shallow, missing, or unrelated endpoints'
 );
 expect(
     prSecretsScanRun.includes('--log-opts="$BASE_SHA..$HEAD_SHA -m"'),
