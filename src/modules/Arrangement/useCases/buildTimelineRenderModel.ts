@@ -182,12 +182,12 @@ function renderAffectingTransport(transport: { tempo: number } | null | undefine
 type InlineAutomationSnapshot = ReturnType<typeof readInlineAutomationSnapshot>;
 
 function updateRenderInputCache(
-    takeLaneState: typeof takeLaneStore.value,
     { editing, lanes }: InlineAutomationSnapshot,
     trackHeightMode: Preferences['trackHeight'],
     showHiddenTracks: boolean,
     silentTrackIds: ReadonlySet<string>
 ): boolean {
+    const takeLaneState = takeLaneStore.value;
     const warpStatesState = warpStateStore.value;
     const automationSubLanes = editing?.automationSubLanes ?? null;
     const changed =
@@ -224,13 +224,7 @@ export function buildTimelineRenderModel(
     const automation = readInlineAutomationSnapshot(inlineAutomation);
     const showHiddenTracks = readShowHiddenTracks();
     const silentTrackIds = readSilentTrackIds(trackState);
-    const inputsChanged = updateRenderInputCache(
-        takeLaneState,
-        automation,
-        trackHeightMode,
-        showHiddenTracks,
-        silentTrackIds
-    );
+    const inputsChanged = updateRenderInputCache(automation, trackHeightMode, showHiddenTracks, silentTrackIds);
     const transportTempo = renderAffectingTransport(transportState);
 
     const dataChanged =
