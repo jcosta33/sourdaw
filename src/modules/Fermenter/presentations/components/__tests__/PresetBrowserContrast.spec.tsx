@@ -38,6 +38,17 @@ function renderBrowser(search = ''): void {
 
 const color = (theme: Theme, name: string) => readThemeToken(theme, `--color-${name}`);
 
+/** The colour token an element's resting class prints it in. */
+function inkOf(element: Element): string {
+    const ink = ['choice-idle', 'text-tertiary', 'text-secondary'].find((token) =>
+        element.classList.contains(`text-${token}`)
+    );
+    if (!ink) {
+        throw new Error(`No known text colour on ${element.className}`);
+    }
+    return ink;
+}
+
 /** The choice fill's tint over an opaque ground. */
 function filled(theme: Theme, ground: string): string {
     const fill = readColour(theme, 'var(--color-choice-fill)');
@@ -59,10 +70,34 @@ describe.each(THEMES)('preset list contrast in the %s theme', (theme) => {
         }
     });
 
+    it('keeps a preset name that is not chosen at 4.5:1, brighter still under the pointer', () => {
+        renderBrowser();
+        const row = screen.getByRole('button', { name: 'Other One' });
+
+        expect(row).toHaveClass('text-text-secondary', 'hover:text-text-primary');
+        for (const end of PLATE_ENDS) {
+            const plate = readThemeToken(theme, end);
+            const resting = contrastRatio(color(theme, 'text-secondary'), plate);
+            expect(resting, end).toBeGreaterThanOrEqual(4.5);
+            expect(contrastRatio(color(theme, 'text-primary'), plate), end).toBeGreaterThan(resting);
+        }
+    });
+
+    it('never prints a preset name quieter than its category', () => {
+        renderBrowser();
+        const row = screen.getByRole('button', { name: 'Other One' });
+        const category = row.lastElementChild!;
+
+        for (const end of PLATE_ENDS) {
+            const plate = readThemeToken(theme, end);
+            const strength = (element: Element) => contrastRatio(color(theme, inkOf(element)), plate);
+            expect(strength(row), end).toBeGreaterThanOrEqual(strength(category));
+        }
+    });
+
     it.each([
         ['a category', 'Bass'],
         ['a tag', 'analog'],
-        ['a preset name', 'Other One'],
     ])('keeps %s that is not chosen at 4.5:1', (_what, name) => {
         renderBrowser();
 

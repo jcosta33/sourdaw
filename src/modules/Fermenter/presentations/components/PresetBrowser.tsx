@@ -63,6 +63,14 @@ function categoryLabel(categoryId: string): string | undefined {
     return CATEGORIES.find((category) => category.id === categoryId)?.label;
 }
 
+/** The tags the results carry. The chosen one stays when the search leaves nothing, so it can be taken off. */
+function offeredTags(category: string, selectedTag: string | null, results: PresetResult[]): string[] {
+    if (category === 'user') {
+        return [];
+    }
+    return TAGS.filter((tag) => tag === selectedTag || results.some((preset) => preset.tags.includes(tag))).slice(0, 10);
+}
+
 /** The count's room at the right of the head row is followed by the close key's, which the panel places there. */
 function SearchRow({
     search,
@@ -143,7 +151,11 @@ function PresetRow({
             // The category describes the row rather than joining its name, which stays the preset's.
             aria-describedby={category === undefined ? undefined : categoryId}
             aria-current={loaded ? 'true' : undefined}
-            className="min-w-0 px-2 py-[5px] focus-visible:outline-1 focus-visible:-outline-offset-1 forced-colors:focus-visible:-outline-offset-2"
+            // A name that is not chosen is printed above the category's strength, not at the shared row's idle one.
+            className={cn(
+                'min-w-0 px-2 py-[5px] focus-visible:outline-1 focus-visible:-outline-offset-1 forced-colors:focus-visible:-outline-offset-2',
+                !loaded && 'text-text-secondary'
+            )}
             onClick={onLoad}
         >
             {/* The name is user text: its own direction, and it breaks anywhere rather than widen the list. */}
@@ -210,12 +222,7 @@ export const PresetBrowser = ({
     const { search, category, selectedTag, setSearch, chooseCategory, toggleTag } = filter;
     const results = filterPresets(presets, userPatches, filter);
 
-    // The chosen tag stays when the search leaves nothing, so that it can still be taken off.
-    const offeredTags =
-        category === 'user'
-            ? []
-            : TAGS.filter((tag) => tag === selectedTag || results.some((preset) => preset.tags.includes(tag)));
-    const tagChips = offeredTags.slice(0, 10).map((tag) => ({ id: tag, label: tag }));
+    const tagChips = offeredTags(category, selectedTag, results).map((tag) => ({ id: tag, label: tag }));
 
     return (
         <div className="@container/presets flex flex-1 flex-col">
