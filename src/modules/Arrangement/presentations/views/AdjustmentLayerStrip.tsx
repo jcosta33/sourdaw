@@ -13,6 +13,7 @@ import { Layers, Power, PowerOff, Settings2, Trash2, X } from 'lucide-react';
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
+import { SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
@@ -22,7 +23,6 @@ import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import {
     adjustmentLayerStore,

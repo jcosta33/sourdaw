@@ -1,12 +1,12 @@
 import { type ComponentPropsWithoutRef, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
+import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
-import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { fitChordLabel, measureChordLabel } from './chordLabel';
 import {

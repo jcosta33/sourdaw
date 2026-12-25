@@ -6,11 +6,11 @@ import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
+import { SIGNAL_TINT_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_TINT_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { MARKER_COLOR_PRESETS as MARKER_COLORS } from '../../models/ColorPalette';

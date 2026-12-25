@@ -3,9 +3,9 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS } from '#/components/daw/signalTintStyle';
 import { MARKER_COLOR_PRESET_VALUES } from '#/utils/markerColorPalette';
 import { liftSignalColor, mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
-import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 

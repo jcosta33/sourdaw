@@ -5,9 +5,9 @@ import type {
     ReactElement,
 } from 'react';
 
+import { SIGNAL_SHEER_TINT_CLASS } from '#/components/daw/signalTintStyle';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_SHEER_TINT_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
 
