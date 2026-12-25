@@ -468,6 +468,58 @@ describe('Fermenter filter picture drag', () => {
         expect(projectValues()).toEqual({ filterCutoff: 300, filterResonance: 2 });
     });
 
+    /** Moves the held picture drag on to a new place, and waits for the higher cutoff the project takes from it. */
+    async function dragOn(picture: HTMLElement, clientX: number, from: number): Promise<number> {
+        fireEvent.pointerMove(picture, { clientX, clientY: 60, pointerId: 1 });
+        const { filterCutoff } = getFermenterState(DEVICE).patch;
+        expect(filterCutoff).toBeGreaterThan(from);
+        await waitFor(() => expect(fermenterValues()?.filterCutoff).toBe(filterCutoff));
+        return filterCutoff;
+    }
+
+    it('goes on writing a picture drag after its track is moved and moved back, without an undo entry', async () => {
+        const moveRow = addSecondTrack();
+        const historyDepth = undoStore.value?.past.length ?? 0;
+        const picture = startDrag();
+        await expectValues(1995, 3);
+
+        act(moveRow);
+        const moved = await dragOn(picture, 350, 1995);
+        act(moveRow);
+        await dragOn(picture, 400, moved);
+        fireEvent.pointerUp(picture, { clientX: 400, clientY: 60, pointerId: 1 });
+
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+    });
+
+    it('puts both press values back on Escape after the track is moved', async () => {
+        const moveRow = addSecondTrack();
+        startDrag();
+        await expectValues(1995, 3);
+
+        act(moveRow);
+        fireEvent.keyDown(window, { key: 'Escape' });
+
+        await waitFor(() => expect(fermenterValues()).toMatchObject({ filterCutoff: 1000, filterResonance: 1 }));
+        expect(getFermenterState(DEVICE).patch).toMatchObject({ filterCutoff: 1000, filterResonance: 1 });
+    });
+
+    it('writes nothing into a replaced device on two further moves and the release', async () => {
+        const picture = startDrag();
+        await expectValues(1995, 3);
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+
+        act(() => replaceDevice({ filterCutoff: 300, filterResonance: 2 }));
+        await expectValues(300, 2);
+        fireEvent.pointerMove(picture, { clientX: 400, clientY: 40, pointerId: 1 });
+        fireEvent.pointerMove(picture, { clientX: 450, clientY: 20, pointerId: 1 });
+        fireEvent.pointerUp(picture, { clientX: 480, clientY: 10, pointerId: 1 });
+
+        expect(queued).not.toHaveBeenCalled();
+        expect(getFermenterState(DEVICE).patch).toMatchObject({ filterCutoff: 300, filterResonance: 2 });
+    });
+
     it('leaves what a drag sent when the tab is left, and stops watching Escape', async () => {
         startDrag();
         await expectValues(1995, 3);
