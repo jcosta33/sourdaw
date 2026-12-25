@@ -214,7 +214,8 @@ export const XYPad = ({
             onPointerCancel={abortGesture}
             onLostPointerCapture={abortGesture}
         >
-            <div aria-hidden="true" className="absolute inset-0">
+            {/* Clipped, so that nothing drawn covers the line round the display. */}
+            <div aria-hidden="true" className="absolute inset-0 [clip-path:inset(1px)]">
                 {GRID_LINES.map((offset) => (
                     <div
                         key={`column-${offset}`}

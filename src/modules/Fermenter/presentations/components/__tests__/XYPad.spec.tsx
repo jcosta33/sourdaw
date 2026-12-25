@@ -98,6 +98,11 @@ describe('XYPad', () => {
             expect(padOf()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
         });
 
+        it('keeps what it draws 1px free of the display’s edge', () => {
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            expect(partOf('[data-pad-puck]').parentElement).toHaveClass('[clip-path:inset(1px)]');
+        });
+
         it("draws each label over the dot's halo and under the dot itself", () => {
             render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
             const halo = partOf('[data-pad-halo]');
