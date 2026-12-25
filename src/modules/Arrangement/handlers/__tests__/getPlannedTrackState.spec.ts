@@ -86,7 +86,7 @@ describe('getPlannedTrackState', () => {
             'copy'
         );
 
-        expect(planned?.height).toBe(80);
+        expect(planned?.height).toBe(40);
     });
 
     it('gives a duplicated hosted plugin a planned instance id of its own and any other device none', () => {
@@ -210,7 +210,7 @@ describe('getPlannedTrackState', () => {
                 ],
                 'copy'
             )?.height
-        ).toBe(80);
+        ).toBe(40);
         expect(plan([{ type: 'duplicateTrack', payload: { trackId: 'source' } }], 'copy')).toBeNull();
     });
 
@@ -241,7 +241,7 @@ describe('getPlannedTrackState', () => {
             kind: 'audio',
             hidden: false,
             collapsed: false,
-            height: 80,
+            height: 40,
             muted: false,
             gain: 0.5,
             pan: -0.25,
@@ -264,8 +264,8 @@ describe('getPlannedTrackState', () => {
         const zoom = { type: 'zoomTracksVertical', payload: { delta: 20 } } as const;
         const add = { type: 'addTrack', payload: { id: 'new', kind: 'audio', name: 'New' } } as const;
 
-        expect(plan([zoom, add], 'new')?.height).toBe(80);
-        expect(plan([zoom, add, zoom], 'new')?.height).toBe(100);
+        expect(plan([zoom, add], 'new')?.height).toBe(40);
+        expect(plan([zoom, add, zoom], 'new')?.height).toBe(60);
     });
 
     it('plans a created folder and a restored track only through the actions after their creator', () => {
@@ -283,7 +283,7 @@ describe('getPlannedTrackState', () => {
         expect(
             plan([zoom, { type: 'createFolder', payload: { name: 'F', folderTrackId: 'folder' } }, zoom], 'folder')
                 ?.height
-        ).toBe(100);
+        ).toBe(60);
         expect(plan([zoom, { type: 'restoreTrack', payload: snapshot }, zoom], 'gone')?.height).toBe(140);
     });
 
@@ -291,8 +291,8 @@ describe('getPlannedTrackState', () => {
         const zoom = { type: 'zoomTracksVertical', payload: { delta: 20 } } as const;
         const bus = { type: 'createBus', payload: { busId: 'bus', name: 'Verb' } } as const;
 
-        expect(plan([zoom, bus], 'bus')?.height).toBe(80);
-        expect(plan([zoom, bus, zoom], 'bus')?.height).toBe(100);
+        expect(plan([zoom, bus], 'bus')?.height).toBe(40);
+        expect(plan([zoom, bus, zoom], 'bus')?.height).toBe(60);
     });
 
     it('plans a track an earlier addTrack creates, under its name and gain', () => {

@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -82,6 +83,7 @@ vi.mock('../../../useCases/projectPersistence/fileIO/exportProjectFile', () => (
 
 vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/WorkspaceShell/useCases')>()),
+    openAllProjectsDialog: vi.fn(),
     openExportDialog: vi.fn(),
 }));
 
@@ -102,7 +104,7 @@ vi.mock('#/components/ui/button', () => ({
 
 vi.mock('#/components/ui/tooltip', () => ({
     Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+    TooltipContent: () => null,
     TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
@@ -611,16 +613,36 @@ describe('RecentProjectsMenu', () => {
         });
     });
 
-    it('removes only the entry whose remove button is clicked and does not load it', () => {
+    it('always shows All projects… even when Recent is empty and opens the dialog', () => {
+        mocks.recentEntries = [];
+
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+
+        const item = screen.getByTestId('menu-all-projects');
+        expect(item).toHaveTextContent('All projects…');
+        fireEvent.click(item);
+        expect(openAllProjectsDialog).toHaveBeenCalledTimes(1);
+    });
+
+    it('removes only the entry whose remove button is clicked, clarifies it stays under All projects, and does not load it', () => {
         // Choosing a row captures a pending replacement synchronously, before any await, so it observes the load route.
         const captureReplacement = vi.spyOn(pendingProjectReplacements, 'capture');
         render(<RecentProjectsMenu />);
         openProjectMenu();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Remove Project One from recent projects' }));
+        const removeButton = screen.getByRole('button', {
+            name: 'Remove Project One from recent projects — stays under All projects',
+        });
+        expect(removeButton).toHaveAttribute('title', 'Remove from Recent — stays under All projects');
+        fireEvent.click(removeButton);
 
         expect(removeFromRecentProjects).toHaveBeenCalledTimes(1);
         expect(removeFromRecentProjects).toHaveBeenCalledWith('proj-1');
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Removed "Project One" from Recent. It stays under All projects.',
+            'info'
+        );
         expect(captureReplacement).not.toHaveBeenCalled();
         expect(loadRecentProject).not.toHaveBeenCalled();
         captureReplacement.mockRestore();
@@ -688,6 +710,10 @@ describe('RecentProjectsMenu', () => {
             fireEvent.keyDown(recent ?? document.body, { key: 'Delete' });
 
             expect(removeFromRecentProjects).toHaveBeenCalledWith('proj-1');
+            expect(notifyUser).toHaveBeenCalledWith(
+                'Removed "Project One" from Recent. It stays under All projects.',
+                'info'
+            );
             expect(loadRecentProject).not.toHaveBeenCalled();
         });
     });
