@@ -404,8 +404,9 @@ describe('EffectsSection', () => {
             fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 100, clientY: 90 });
             fireEvent.keyDown(window, { key: 'Escape' });
 
+            // 10 of the plot's 180 pixels are 10/180 of the drive's 0 to 10: 0.56 up from 2, to a tenth.
             expect(onParam.mock.calls).toEqual([
-                ['distDrive', 7],
+                ['distDrive', 2.6],
                 ['distDrive', 2],
             ]);
         });

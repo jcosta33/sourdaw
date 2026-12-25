@@ -183,6 +183,11 @@ fn compressor_cases() -> Vec<Value> {
     .collect()
 }
 
+/// A delay length a hair off a whole sample splits a repeat over one more sample at each pass, so a repeat is
+/// summed this far either side: more than the twentieth spreads, and far from the next, 4800 samples on at least.
+const ECHO_REACH: usize = 32;
+const DELAY_SPAN: usize = 96_000;
+
 /// The dry sample and the repeats of one pulse on both sides, over two seconds.
 fn delay_cases() -> Vec<Value> {
     [
@@ -194,19 +199,23 @@ fn delay_cases() -> Vec<Value> {
     .into_iter()
     .map(|(time, feedback, mix)| {
         let mut delay = StereoDelay::new(SAMPLE_RATE);
-        let mut left = vec![0.0f32; 96_001];
-        let mut right = vec![0.0f32; 96_001];
+        let mut left = vec![0.0f32; DELAY_SPAN + ECHO_REACH + 1];
+        let mut right = left.clone();
         left[0] = 1.0;
         right[0] = 1.0;
         delay.process_block(&mut left, &mut right, time, feedback, mix);
-        let pulses: Vec<Value> = left
-            .iter()
-            .enumerate()
-            .filter(|(frame, level)| *frame == 0 || level.abs() >= 0.005)
-            .map(|(frame, &level)| {
-                json!({
-                    "ms": rounded(frame as f32 * 1_000.0 / SAMPLE_RATE),
-                    "level": rounded(level),
+        let period = (time * SAMPLE_RATE / 1_000.0).round() as usize;
+        let pulses: Vec<Value> = (0..=DELAY_SPAN / period)
+            .filter_map(|repeat| {
+                let frame = repeat * period;
+                let level: f32 = left[frame.saturating_sub(ECHO_REACH)..=frame + ECHO_REACH]
+                    .iter()
+                    .sum();
+                (repeat == 0 || level >= 0.005).then(|| {
+                    json!({
+                        "ms": rounded(frame as f32 * 1_000.0 / SAMPLE_RATE),
+                        "level": rounded(level),
+                    })
                 })
             })
             .collect();
