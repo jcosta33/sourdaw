@@ -57,7 +57,6 @@ export function decodeHostedProposalWireCall(call: ToolCallResult, canonicalSche
     if (call.name === COMMAND_BATCH_PROPOSAL_TOOL_NAME) {
         const parameters = canonicalSchema.function.parameters;
         const isPendingEmptyObjectSchema =
-            parameters.type === 'object' &&
             parameters.additionalProperties === false &&
             parameters.required.length === 0 &&
             Object.keys(parameters.properties).length === 0;

@@ -217,7 +217,7 @@ describe('single-call whole-request intake directive and recovery', () => {
         },
     ])('recovers a mixed first turn with selectCreativeInterpretation and $label', async ({ secondCall }) => {
         const admit = vi.fn(() => admittedMetricIntake);
-        const turn2Snapshots: Array<{ receiptContext: string; history: unknown[] }> = [];
+        const turn2Snapshots: Array<{ receiptContext: string | null; history: unknown[] }> = [];
         let admitCountAtTurn2 = -1;
 
         const result = await runApplicationOwnedToolLoop({
@@ -265,7 +265,11 @@ describe('single-call whole-request intake directive and recovery', () => {
         expect(admitCountAtTurn2).toBe(0);
         expect(admit).toHaveBeenCalledTimes(1);
         expect(turn2Snapshots).toHaveLength(1);
-        const parsedRaw: unknown = JSON.parse(turn2Snapshots[0]!.receiptContext.split('\n').at(-1)!);
+        const turn2ReceiptContext = turn2Snapshots[0]!.receiptContext;
+        if (turn2ReceiptContext === null) {
+            throw new TypeError('Expected turn 2 receiptContext');
+        }
+        const parsedRaw: unknown = JSON.parse(turn2ReceiptContext.split('\n').at(-1)!);
         expect(parsedRaw).toMatchObject({
             receipts: [
                 {
