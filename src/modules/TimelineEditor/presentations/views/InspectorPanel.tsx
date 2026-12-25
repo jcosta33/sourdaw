@@ -82,6 +82,7 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
                     key={selectedClip.id}
                     clip={selectedClip}
                     trackId={selectedTrack.id}
+                    trackName={selectedTrack.name}
                     onBack={clearClipSelection}
                 />
             );
