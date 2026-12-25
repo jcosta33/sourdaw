@@ -67,7 +67,10 @@ function offeredTags(category: string, selectedTag: string | null, results: Pres
     if (category === 'user') {
         return [];
     }
-    return TAGS.filter((tag) => tag === selectedTag || results.some((preset) => preset.tags.includes(tag))).slice(0, 10);
+    return TAGS.filter((tag) => tag === selectedTag || results.some((preset) => preset.tags.includes(tag))).slice(
+        0,
+        10
+    );
 }
 
 /** The count's room at the right of the head row is followed by the close key's, which the panel places there. */
