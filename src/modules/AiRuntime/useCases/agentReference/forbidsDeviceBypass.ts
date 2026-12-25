@@ -54,6 +54,11 @@ const NEGATED_TURN_OFF_SPLIT_PATTERN = new RegExp(
     'giu'
 );
 
+const NEGATED_TURN_VERB_OPEN_PATTERN = new RegExp(
+    String.raw`(?<![\p{L}\p{N}])${ACTION_NEGATION_SOURCE}(?:\s+${ADVERB_MODIFIER_SOURCE}){0,3}\s+${TURN_VERB_SOURCE}\b`,
+    'iu'
+);
+
 const PROHIBITION_CUE_TEST_PATTERNS = [
     NEGATED_BYPASS_ACTION_PATTERN,
     NEGATED_BYPASS_GERUND_PATTERN,
@@ -652,7 +657,8 @@ function mergeCoordinatedClauses(
     sourceText: string,
     maskedText: string,
     shouldOpenMerge: (clauseText: string) => boolean,
-    hasCloser: (clauseText: string) => boolean
+    hasCloser: (clauseText: string) => boolean,
+    canMergeNext?: (nextClause: { end: number; masked: string; start: number; text: string }) => boolean
 ): Array<{ end: number; masked: string; start: number; text: string }> {
     const rawClauses = getPromptClauses(sourceText, maskedText);
     const merged: Array<{ end: number; masked: string; start: number; text: string }> = [];
@@ -672,7 +678,7 @@ function mergeCoordinatedClauses(
                 const isCoordSeparator = /^[\s,]*(?:and\s+)?$/iu.test(separator) && /[,\s]/u.test(separator);
                 const nextStartsNewClause =
                     CLAUSE_ACTION_VERB_START_PATTERN.test(nextTrimmed) || CLAUSE_OPENER_START_PATTERN.test(nextTrimmed);
-                if (!isCoordSeparator || nextStartsNewClause) {
+                if (!isCoordSeparator || nextStartsNewClause || (canMergeNext !== undefined && !canMergeNext(next))) {
                     break;
                 }
                 text = sourceText.slice(start, next.end);
@@ -700,11 +706,28 @@ function matchesNegatedBypassCategory(input: {
 }): boolean {
     const overlaid = overlayMaskedQuotes(input.prompt, input.maskedQuotes, input.searchableText);
     const searchText = maskProhibitionCueDeviceNames(overlaid.text, input.context);
+    const canMergeNext = (next: { end: number; masked: string; start: number; text: string }): boolean => {
+        const rawStart = mapSearchToRaw(next.start, overlaid.map, input.prompt.length, false);
+        const rawEnd = mapSearchToRaw(next.end, overlaid.map, input.prompt.length, true);
+        const stripped = input.prompt
+            .slice(rawStart, rawEnd)
+            .replace(OBJECT_TAIL_STOP_PATTERN, '')
+            .replace(/[.!?]+$/u, '')
+            .replace(/\s+off$/iu, '')
+            .trim();
+        if (stripped.length === 0) {
+            return false;
+        }
+        return splitSubjectItems(stripped).every(
+            (item) => isNonDeviceControlOnly(item) || resolveDeviceSubject(item, input.context) !== null
+        );
+    };
     const clauses = mergeCoordinatedClauses(
         searchText,
         searchText,
-        (text) => CLAUSE_OPENER_START_PATTERN.test(text.trim()) || nameHasProhibitionCue(text),
-        () => false
+        (text) => nameHasProhibitionCue(text) || NEGATED_TURN_VERB_OPEN_PATTERN.test(text),
+        () => false,
+        canMergeNext
     );
 
     for (const clause of clauses) {
