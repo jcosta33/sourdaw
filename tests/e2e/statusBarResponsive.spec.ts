@@ -85,6 +85,9 @@ async function setDisplayScale(app: FrameLocator, frame: Frame, scale: number): 
     await expect(slider).toHaveAttribute('aria-valuenow', String(scale * 100));
     await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(Math.round(OUTER_VIEWPORT.width / scale));
     await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+    // A key press does not wait, as a click does, for the closing dialog to get out of the way, and the dialog
+    // still moves focus as it goes.
+    await expect(dialog).toHaveCount(0);
 }
 
 async function runPaletteCommand(page: Page, app: FrameLocator, label: string): Promise<void> {
@@ -345,7 +348,7 @@ for (const scale of [0.5, 1, 1.25, 2]) {
             }
 
             const key = audioKey(app);
-            await key.click();
+            await key.press('Enter');
             const card = app.getByRole('dialog', { name: 'Audio status' });
             await expect(card).toBeVisible();
             for (const label of CARD_LABELS) {
@@ -363,7 +366,7 @@ for (const scale of [0.5, 1, 1.25, 2]) {
             await expect(card).toHaveCount(0);
             await expect(key).toBeFocused();
 
-            await key.click();
+            await key.press('Enter');
             await expect(card).toBeVisible();
             const reopenedMemoryReadout = card.getByText('JS MEM', { exact: true }).locator('..').getByText(/ MB$/);
             await expect.poll(async () => reopenedMemoryReadout.innerText()).not.toBe('0 MB');
@@ -444,13 +447,30 @@ test('keeps an idle footer on one line from the width that holds it', async ({ p
     await expect(statusFooter(app)).toBeVisible();
 });
 
+test('leaves focus on the status bar after a mouse user closes the audio card', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { app } = await openScaledApplication(page);
+
+    const key = audioKey(app);
+    await key.click();
+    const card = app.getByRole('dialog', { name: 'Audio status' });
+    await expect.poll(() => card.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(statusFooter(app)).toBeFocused();
+
+    // Tab goes on from the footer to its first control, not to the top of the page.
+    await page.keyboard.press('Tab');
+    await expect(key).toBeFocused();
+});
+
 test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
     test.setTimeout(240_000);
     const { frame, app } = await openScaledApplication(page);
     await setDisplayScale(app, frame, 2);
 
     const key = audioKey(app);
-    await key.click();
+    await key.press('Enter');
     const card = app.getByRole('dialog', { name: 'Audio status' });
     const source = card.getByRole('link', { name: 'Source' });
     // The card takes focus as it opens, and Source is a few stops further on.

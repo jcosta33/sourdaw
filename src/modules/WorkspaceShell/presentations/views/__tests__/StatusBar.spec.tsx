@@ -109,10 +109,8 @@ const pressByKeyboard = (button: HTMLElement): void => {
     fireEvent.click(button, { detail: 0 });
 };
 
-/** Radix hands focus on in a timeout after the card unmounts, and starts watching for outside presses in one. */
-const nextTask = async (): Promise<void> => {
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
-};
+/** The closed card leaves focus on the page until Radix, or the card in its place, puts it somewhere. */
+const waitForFocusToLand = (): Promise<void> => waitFor(() => expect(document.body).not.toHaveFocus());
 
 const audioCard = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'Audio status' });
 
@@ -536,11 +534,10 @@ describe('StatusBar', () => {
             pressByPointer(audioKey());
 
             pressByPointer(undoToggle());
-            await nextTask();
 
+            await waitFor(() => expect(statusFooter()).toHaveFocus());
             expect(audioCard()).not.toBeInTheDocument();
             expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
-            expect(statusFooter()).toHaveFocus();
         });
 
         it('moves focus to the status bar on Escape when the card was opened by mouse', async () => {
@@ -548,10 +545,9 @@ describe('StatusBar', () => {
             pressByPointer(audioKey());
 
             fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
-            await nextTask();
 
+            await waitFor(() => expect(statusFooter()).toHaveFocus());
             expect(audioCard()).not.toBeInTheDocument();
-            expect(statusFooter()).toHaveFocus();
         });
 
         it('hands focus back to the audio key on Escape when the card was opened by keyboard', async () => {
@@ -559,33 +555,41 @@ describe('StatusBar', () => {
             pressByKeyboard(audioKey());
 
             fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
-            await nextTask();
 
+            await waitFor(() => expect(audioKey()).toHaveFocus());
             expect(audioCard()).not.toBeInTheDocument();
-            expect(audioKey()).toHaveFocus();
         });
 
         it('forgets an earlier mouse toggle when the card is next opened by keyboard', async () => {
             renderWithTooltip(<StatusBar />);
             pressByPointer(audioKey());
             pressByPointer(undoToggle());
-            await nextTask();
+            await waitForFocusToLand();
 
             pressByKeyboard(audioKey());
             fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
-            await nextTask();
 
-            expect(audioKey()).toHaveFocus();
+            await waitFor(() => expect(audioKey()).toHaveFocus());
+            expect(audioCard()).not.toBeInTheDocument();
         });
 
         it('leaves focus on what was pressed outside the card', async () => {
             renderWithTooltip(<StatusBar />);
+            const listening = vi.spyOn(document, 'addEventListener');
             pressByPointer(audioKey());
-            await nextTask();
+            // Radix watches for outside presses only from a moment after the card opens.
+            await waitFor(() => expect(listening).toHaveBeenCalledWith('pointerdown', expect.any(Function)));
+            listening.mockRestore();
+            // Radix raises this on the card as it decides where focus goes, after the card has gone.
+            // The event name is Radix's own: if this wait times out after an upgrade, look for a renamed event.
+            const focusDecided = vi.fn();
+            screen
+                .getByRole('dialog', { name: 'Audio status' })
+                .addEventListener('focusScope.autoFocusOnUnmount', focusDecided);
 
             pressByPointer(collaborationKey());
-            await nextTask();
 
+            await waitFor(() => expect(focusDecided).toHaveBeenCalled());
             expect(audioCard()).not.toBeInTheDocument();
             expect(collaborationKey()).toHaveFocus();
         });
@@ -600,7 +604,7 @@ describe('StatusBar', () => {
                 renderWithTooltip(<WithGlobalShortcuts />);
                 pressByPointer(audioKey());
                 pressByPointer(undoToggle());
-                await nextTask();
+                await waitForFocusToLand();
 
                 fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', code: 'Space' });
 
