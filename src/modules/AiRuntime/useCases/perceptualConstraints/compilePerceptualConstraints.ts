@@ -9,6 +9,7 @@ import { maskTrackReferences } from '../maskTrackReferences';
 
 import {
     CLAUSE_END,
+    COMPARED_DIRECTION,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     FROM,
@@ -329,8 +330,62 @@ function moveObjectOf(match: RegExpExecArray, prompt: string, before: KeepPart |
     return before?.part.object ?? null;
 }
 
+const MOVE_CONTINUATION_HEAD = new RegExp(
+    String.raw`${LIST_JOIN}(?:${OBJECT_LIST}\s+)?${FROM}\s+${DIRECTION_LEAD}`,
+    'dyiu'
+);
+const CLAUSE_END_Y = new RegExp(CLAUSE_END, 'yu');
+const UNREAD_MOVE_CONTINUATION = new RegExp(
+    String.raw`${LIST_JOIN}(?:${CONTINUATION_OBJECT_CHARACTER}+?\s+)?${FROM}\s+${DIRECTION_LEAD}${DIRECTION_LIST}`,
+    'dyiu'
+);
+const COMPARED_TAIL = new RegExp(String.raw`\b${COMPARED_DIRECTION}`, 'iu');
+const COMPARATIVE_CONTINUATION_REASON =
+    'It compares against another track or the mix, and a measured bound holds one scope only to its own figures.';
+const UNREAD_CONTINUATION_REASON =
+    'The application reads no measured bound or hold in these words, so nothing it measures shows that they hold.';
+
+function hasNextMoveContinuation(text: string, index: number): boolean {
+    MOVE_CONTINUATION_HEAD.lastIndex = index;
+    const matched = MOVE_CONTINUATION_HEAD.exec(text) !== null;
+    MOVE_CONTINUATION_HEAD.lastIndex = 0;
+    return matched;
+}
+
+function unreadContinuationEnd(text: string, start: number): number {
+    let cursor = start;
+    while (cursor < text.length) {
+        CLAUSE_END_Y.lastIndex = cursor;
+        if (CLAUSE_END_Y.exec(text) !== null) {
+            CLAUSE_END_Y.lastIndex = 0;
+            return cursor;
+        }
+        cursor += 1;
+    }
+    CLAUSE_END_Y.lastIndex = 0;
+    return cursor;
+}
+
+function readUnreadMoveContinuation(unread: string, start: number): { end: number; reason: string } | null {
+    UNREAD_MOVE_CONTINUATION.lastIndex = start;
+    const match = UNREAD_MOVE_CONTINUATION.exec(unread);
+    UNREAD_MOVE_CONTINUATION.lastIndex = 0;
+    if (match === null) {
+        return null;
+    }
+    const end = unreadContinuationEnd(unread, match.index + match[0].length);
+    const reason = COMPARED_TAIL.test(unread.slice(match.index, end))
+        ? COMPARATIVE_CONTINUATION_REASON
+        : UNREAD_CONTINUATION_REASON;
+    return { end, reason };
+}
+
 function isValidMoveEnd(text: string, end: number): boolean {
-    return createUnmeasuredMatcher(text)(end) !== null || hasJoinedClauseEnd(text, end);
+    return (
+        createUnmeasuredMatcher(text)(end) !== null ||
+        hasJoinedClauseEnd(text, end) ||
+        hasNextMoveContinuation(text, end)
+    );
 }
 
 function readMovePart(match: RegExpExecArray, unread: string, prompt: string, before?: KeepPart): ReadKeepPart | null {
@@ -521,14 +576,19 @@ function readKeepConstraints(unread: string, reader: RequestReader, quality: Qua
             continue;
         }
         const { parts, end } = readKeepParts(opening, text);
-        if (isStandaloneUnmeasuredMove(opening.part, parts.length)) {
+        const trailing = readUnreadMoveContinuation(unread, end);
+        if (trailing === null && isStandaloneUnmeasuredMove(opening.part, parts.length)) {
             continue;
         }
-        spans.push({ start, end });
+        const spanEnd = trailing === null ? end : trailing.end;
+        spans.push({ start, end: spanEnd });
         const clause = readClauseOf({ start, end }, prompt);
         const before = reader.unsupported.length;
         for (const part of parts) {
             pushKeepPart(reader, clause, part, descriptorOf);
+        }
+        if (trailing !== null) {
+            pushUnsupported(reader, readClauseOf({ start, end: trailing.end }, prompt), trailing.reason);
         }
         const unmeasured = unmeasuredOpeningOf(opening.part);
         if (reader.unsupported.length === before && unmeasured !== null) {
