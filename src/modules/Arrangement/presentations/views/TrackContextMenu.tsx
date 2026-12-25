@@ -154,6 +154,22 @@ function getDisableTrackItems(track: Track, close: () => void): MenuItem[] {
     ];
 }
 
+function addClipToTrack(track: Track): void {
+    // The undoable `addClip` action, not the bare use case: the use case captures no
+    // inverse (issue #3696), so a menu-created clip left no history. The handler's
+    // discard inverse removes precisely the created clip and redo restores its id.
+    void executeUserAppAction({
+        type: 'addClip',
+        payload: {
+            trackId: track.id,
+            startBeat: 0,
+            endBeat: 16,
+            name: `Clip ${Date.now() % 1000}`,
+            type: track.kind === 'midi' ? 'midi' : 'audio',
+        },
+    });
+}
+
 type TrackContextMenuProps = {
     track: Track;
     children: ReactNode;
@@ -321,20 +337,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                   {
                       label: 'Add Clip',
                       action: () => {
-                          // The undoable `addClip` action, not the bare use case: the use
-                          // case captures no inverse (issue #3696), so a menu-created
-                          // clip left no history. The handler's discard inverse removes
-                          // precisely the created clip and redo restores its id.
-                          void executeUserAppAction({
-                              type: 'addClip',
-                              payload: {
-                                  trackId: track.id,
-                                  startBeat: 0,
-                                  endBeat: 16,
-                                  name: `Clip ${Date.now() % 1000}`,
-                                  type: track.kind === 'midi' ? 'midi' : 'audio',
-                              },
-                          });
+                          addClipToTrack(track);
                           close();
                       },
                   },

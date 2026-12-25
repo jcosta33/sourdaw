@@ -17,12 +17,14 @@ export function useAudioInputDevices(wanted: boolean): readonly AudioDeviceInfo[
             return undefined;
         }
         let current = true;
-        void getAudioDevices().then((found) => {
+        async function readInputs(): Promise<void> {
+            const found = await getAudioDevices();
             if (current) {
                 // A refused permission lists inputs with no id, which name no device to choose.
                 setDevices(found.filter((device) => device.kind === 'audioinput' && device.id !== ''));
             }
-        });
+        }
+        void readInputs();
         return () => {
             current = false;
             setDevices(null);

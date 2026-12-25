@@ -5,11 +5,11 @@ import type {
     ReactElement,
 } from 'react';
 
+import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/components/daw/signalTintStyle';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
-import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
 

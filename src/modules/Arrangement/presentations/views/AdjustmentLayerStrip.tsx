@@ -12,6 +12,12 @@ import {
 import { X } from 'lucide-react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
+import {
+    SIGNAL_TEXT_CLASS,
+    SIGNAL_TINT_CLASS,
+    SIGNAL_TOP_LINE_CLASS,
+    signalColorStyle,
+} from '#/components/daw/signalTintStyle';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
@@ -22,12 +28,6 @@ import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
-import {
-    SIGNAL_TEXT_CLASS,
-    SIGNAL_TINT_CLASS,
-    SIGNAL_TOP_LINE_CLASS,
-    signalColorStyle,
-} from '#/utils/UI/signalTintStyle';
 import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import {

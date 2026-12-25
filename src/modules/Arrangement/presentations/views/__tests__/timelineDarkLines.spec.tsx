@@ -1,10 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/components/daw/signalTintStyle';
 import { contrastRatio, mix, readThemeToken, type THEMES } from '#/styles/testing/themeTokens';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { liftSignalColor, parseCssColor } from '#/utils/UI/signalInk';
-import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { LAYER_COLORS } from '../../../stores/adjustmentLayer';
 import { AdjustmentLayerMenu, type OpenLayerMenu } from '../AdjustmentLayerMenu';

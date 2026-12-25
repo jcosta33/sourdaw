@@ -1,8 +1,8 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
+import { signalColorStyle } from '#/components/daw/signalTintStyle';
 import { cn } from '#/utils/Styles/cn';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
-import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { RULER_CLOTH_WIDTH, RULER_POLE_WIDTH, type RulerFlag } from './rulerFlagLayout';
 

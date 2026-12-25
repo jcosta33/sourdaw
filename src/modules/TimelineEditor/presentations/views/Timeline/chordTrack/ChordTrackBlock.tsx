@@ -1,6 +1,7 @@
 import { type ComponentPropsWithoutRef, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
+import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/components/daw/signalTintStyle';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useFontRevision } from '#/components/useFontRevision';

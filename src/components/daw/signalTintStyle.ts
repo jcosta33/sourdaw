@@ -1,8 +1,8 @@
 /** The coloured line and faint tint that mark a track colour on sections, chords and markers. */
 
-import { liftSignalColor } from './signalInk';
-
 import type { CSSProperties } from 'react';
+
+import { liftSignalColor } from '#/utils/UI/signalInk';
 
 /** Carries the lifted colour to the classes below, which mix it with the theme's own tokens. */
 export function signalColorStyle(color: string): CSSProperties & { '--signal': string } {

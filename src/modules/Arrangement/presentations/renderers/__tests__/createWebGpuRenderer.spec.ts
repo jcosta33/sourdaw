@@ -3061,7 +3061,7 @@ describe('createWebGpuRenderer frame composition', () => {
         let next = 0;
         for (const [, vertices, first] of rectDraws) {
             expect(first).toBe(next);
-            next += vertices as number;
+            next += vertices;
         }
         expect(next).toBe(rects.length * 6);
         // Take names are rasterised first, to be measured before the clips.
@@ -3133,7 +3133,7 @@ describe('createWebGpuRenderer frame composition', () => {
             });
 
         afterEach(() => {
-            transportStore.set(previous_transport!);
+            transportStore.set(previous_transport);
         });
 
         it('draws nothing in the canvas for the loop range of a looping project', async () => {
@@ -3833,8 +3833,7 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const written = handles.writeBuffer.mock.calls
             .map((call: unknown[]) => call[0] as { bufferIndex: number })
-            .filter((buffer) => buffer.bufferIndex !== 1)
-            .at(-1)!;
+            .findLast((buffer) => buffer.bufferIndex !== 1)!;
         const rectBinds = handles.passLog.filter((step) => step[0] === 'buffer' && step[1] !== 1);
         expect(written.bufferIndex).toBeGreaterThan(1);
         expect(rectBinds.length).toBeGreaterThan(0);
