@@ -1727,6 +1727,8 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
+                    'scripts/syncParentFailureAccounting.ts',
+                    'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
                     'scripts/sharedGitConfig.ts',
                     'scripts/customLanePath.ts',
