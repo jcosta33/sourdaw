@@ -42,6 +42,7 @@ import { PanelToggles } from './Transport/PanelToggles';
 import { PlayheadDisplay } from './Transport/PlayheadDisplay';
 import { ProjectName } from './Transport/ProjectName';
 import { SoloModeSelector } from './Transport/SoloModeSelector';
+import { TitlebarStrip } from './Transport/TitlebarStrip';
 import { TransportControls } from './Transport/TransportControls';
 import { UndoRedoButtons } from './Transport/UndoRedoButtons';
 import { WindowControls } from './Transport/WindowControls';
@@ -268,6 +269,11 @@ export const TransportBar = ({ onReviewRun }: { onReviewRun: (runId: string) => 
             role="toolbar"
             aria-label="Transport controls"
         >
+            <TitlebarStrip
+                frameless={framelessChrome}
+                overlay={overlayChrome}
+                onDoubleClick={toggleMaximizeOnTitlebarDoubleClick}
+            />
             {/* The plate keeps the full width while the overlaid window controls inset the drag region in it. */}
             <div className="transport-bar__project-plate daw-panel-surface rounded-lg">
                 <div

@@ -212,7 +212,12 @@ let voiceInputAvailable = false;
  * platform's own controls.
  */
 const DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
-const TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'env(titlebar-area-x, 0px)');
+// The env values count from the window's edge and the row starts 6px in, so both declarations take that off.
+const TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'max(0px, env(titlebar-area-x, 0px) - 6px)');
+const TITLEBAR_WIDTH_SELECTOR = selectorDeclaring(
+    'width',
+    'min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px))'
+);
 const VIEWPORT_FULL_WIDTH = 1440;
 const VIEWPORT_COMPACT_WIDTH = 1024;
 const VIEWPORT_NARROW_WIDTH = 819;
@@ -576,9 +581,38 @@ describe('TransportBar', () => {
 
         const region = screen.getByTestId('window-titlebar-region');
         expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(true);
+        expect(region.matches(TITLEBAR_WIDTH_SELECTOR)).toBe(true);
         expect(region.matches(DRAG_REGION_SELECTOR)).toBe(true);
         // The traffic lights are the platform's own; the app draws none.
         expect(screen.queryByTestId('window-controls')).not.toBeInTheDocument();
+    });
+
+    it('draws no window margin strip when the shell runs neither desktop chrome', () => {
+        renderTransportBar();
+
+        expect(screen.queryByTestId('window-titlebar-strip')).not.toBeInTheDocument();
+    });
+
+    it('drags the frameless window by the margin above the project plate and maximizes on a double-click', () => {
+        windowChromeMocks.frameless = true;
+        renderTransportBar();
+
+        const strip = screen.getByTestId('window-titlebar-strip');
+        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        fireEvent.doubleClick(strip);
+        expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
+    });
+
+    it('drags the overlaid window by the margin above the project plate and leaves its double-click to the system', () => {
+        windowChromeMocks.windowControlsOverlay = true;
+        renderTransportBar();
+
+        const strip = screen.getByTestId('window-titlebar-strip');
+        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        fireEvent.doubleClick(strip);
+        expect(windowChromeMocks.toggleMaximize).not.toHaveBeenCalled();
     });
 
     it('leaves a double-click on the overlaid titlebar row to the operating system', () => {

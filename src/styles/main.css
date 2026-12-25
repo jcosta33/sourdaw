@@ -35,11 +35,21 @@
  * class instead.
  */
 
-/* Both desktop chromes hand the titlebar row to the window manager. */
+/* Both desktop chromes hand the titlebar row, and the window margin above it, to the window manager. */
 .desktop-titlebar-region--overlay,
-.desktop-titlebar-region--frameless {
+.desktop-titlebar-region--frameless,
+.desktop-titlebar-strip {
     -webkit-app-region: drag;
     app-region: drag;
+}
+
+/* Out of flow above the header, out to the window's top corners. */
+.desktop-titlebar-strip {
+    position: absolute;
+    bottom: 100%;
+    left: -6px;
+    right: -6px;
+    height: 6px;
 }
 
 /*
@@ -80,8 +90,9 @@
  * context without one, such as the browser build sharing this stylesheet.
  */
 .desktop-titlebar-region--overlay {
-    margin-left: env(titlebar-area-x, 0px);
-    width: env(titlebar-area-width, 100%);
+    /* The env values count from the window's edge; the row starts 6px in from it. */
+    margin-left: max(0px, env(titlebar-area-x, 0px) - 6px);
+    width: min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px));
 }
 
 /* The transport header owns its fit modes. These are container, not viewport,

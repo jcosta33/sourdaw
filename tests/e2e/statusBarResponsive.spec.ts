@@ -396,7 +396,8 @@ test('keeps the drawn meter and the keys as latency and rate leave a narrowing f
         await page.setViewportSize({ width, height: OUTER_VIEWPORT.height });
         await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(width);
         const geometry = await statusGeometry(frame);
-        expect(requireValue(geometry.footer, 'status footer').width).toBeCloseTo(width, 0);
+        // The window less the shell's 6px margin on each side.
+        expect(requireValue(geometry.footer, 'status footer').width).toBeCloseTo(width - 12, 0);
         expectStatusLayout(geometry);
     }
 });
