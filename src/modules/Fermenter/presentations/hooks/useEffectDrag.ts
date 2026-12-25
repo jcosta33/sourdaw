@@ -4,7 +4,7 @@
  * picture's scale. Delay: the press picks the time, moved across, or the feedback, moved up and down, near the
  * height the first repeat is drawn to. Every one of them also has a knob, which is the keyboard's way.
  */
-import { type RefObject } from 'react';
+import { type PointerEvent, type RefObject } from 'react';
 
 import { type FermenterEffectValues } from '../../models/FermenterEffectChain';
 import {
@@ -108,7 +108,10 @@ export function useEffectDrag({
     readPatchValue,
     headerRef,
 }: EffectDragOptions): PictureDragHandlers {
-    return usePictureDrag((event, bounds): PictureGesture<{ value: number }> | null => {
+    const begin = (
+        event: PointerEvent,
+        bounds: DOMRect
+    ): PictureGesture<{ value: number }, EffectDragOptions['onParam']> | null => {
         const header = headerRef.current;
         const headerFoot = header ? header.offsetTop + header.offsetHeight : 0;
         const target = dragTarget(effect, values, {
@@ -125,11 +128,13 @@ export function useEffectDrag({
             held: { value: values[target.key] },
             valuesAt: (across, up) => ({ value: target.valueAt(across, up) }),
             read: () => ({ value: readPatchValue(target.key) }),
-            send: (next, sent) => {
+            send: (next, sent, write) => {
                 if (next.value !== sent.value) {
-                    onParam(target.key, next.value);
+                    write(target.key, next.value);
                 }
             },
         };
-    });
+    };
+
+    return usePictureDrag(begin, onParam);
 }
