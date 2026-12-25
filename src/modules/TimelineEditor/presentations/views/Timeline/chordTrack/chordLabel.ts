@@ -68,7 +68,8 @@ export function measureChordLabel(text: string, fontRevision: number): number {
         measuredWidths.clear();
         measuredFontRevision = fontRevision;
     }
-    // The chip inherits the app's sans face at 11px and the regular weight.
+    // The canvas measures 11px at weight 500 while the chip draws at 400 until the app sets 500 for small
+    // text, so a name that measures as fitting is never cut.
     const font = canvasFont({ family: 'sans', sizePx: 11 });
     const key = `${font}|${text}`;
     const known = measuredWidths.get(key);

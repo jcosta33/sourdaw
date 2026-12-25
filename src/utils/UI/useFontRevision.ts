@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import { subscribeToFontLoads } from './canvasFont';
+
 /**
  * One count for the page, not one per caller: a width measured before a font loaded must read as
  * stale to whoever asks next, mounted or not at the time of the load.
@@ -20,7 +22,7 @@ const readRevision = (): number => {
     const fonts: FontFaceSet | undefined = document.fonts;
     if (fonts && fonts !== watchedFonts) {
         watchedFonts = fonts;
-        fonts.addEventListener('loadingdone', advance);
+        subscribeToFontLoads(advance);
         // Fonts already in have nothing to announce, and waiting on them would repaint every mount.
         if (fonts.status === 'loading') {
             void fonts.ready.then(advance);

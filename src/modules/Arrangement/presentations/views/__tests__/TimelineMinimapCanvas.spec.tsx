@@ -464,7 +464,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         render(<TimelineMinimap height={29} />);
 
         expect(labelFillStyles).toEqual(['#123456', '#123456']);
-        const labelFont = '450 11px "Token Sans", sans-serif';
+        const labelFont = '500 11px "Token Sans", sans-serif';
         expect(measuredLabelFonts).toEqual([labelFont, labelFont]);
     });
 

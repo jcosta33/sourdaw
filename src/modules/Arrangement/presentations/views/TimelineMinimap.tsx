@@ -236,7 +236,7 @@ export const TimelineMinimap = ({
 
         const orderedSections = getOrderedSections(sections);
         const sectionLabelColor = resolveToken('--color-text-primary', UNSTYLED_TOKEN_COLOR);
-        ctx.font = canvasFont({ family: 'sans', sizePx: 11, weight: 450 });
+        ctx.font = canvasFont({ family: 'sans', sizePx: 11 });
         ctx.textBaseline = 'middle';
         let previousLabelRight = -Infinity;
         for (const [index, section] of orderedSections.entries()) {

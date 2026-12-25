@@ -137,7 +137,7 @@ describe('measureChordLabel', () => {
         });
         try {
             expect(measureChordLabel('Gsus2', 1)).toBe(12);
-            expect(fonts).toEqual(['400 11px Menlo, monospace']);
+            expect(fonts).toEqual(['500 11px Menlo, monospace']);
         } finally {
             measureSpy.mockRestore();
             document.documentElement.style.removeProperty('--font-sans');
