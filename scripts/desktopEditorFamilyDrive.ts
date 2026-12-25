@@ -97,6 +97,9 @@ async function observeEditor(dialog: Locator, row: DeviceObservation, instanceId
         await exactButton(body, 'Browse instruments').click();
     } else if (row.device === 'Toaster') {
         // The view tabs sit in the window's title row, outside the panel body.
+        // Pattern is chosen when the panel opens, so leave it first: only then does choosing it prove anything.
+        await dialog.getByRole('tab', { name: 'Mixer', exact: true }).click();
+        await dialog.getByRole('tab', { name: 'Mixer', exact: true, selected: true }).waitFor({ state: 'visible' });
         await dialog.getByRole('tab', { name: 'Pattern', exact: true }).click();
         await dialog.getByRole('tab', { name: 'Pattern', exact: true, selected: true }).waitFor({ state: 'visible' });
     } else if (row.device === 'Gluten') {
