@@ -201,8 +201,17 @@ describe("a pad's stylesheet rules", () => {
         const elementClip = ".toaster-pad[aria-pressed='true'] > .toaster-pad-element";
         const struckShadow = ".toaster-pad[aria-pressed='true'][data-struck]";
         const contrastFrame = `${struckShadow}::after`;
+        const struckContent = '.toaster-pad[data-struck] > [data-pad-content]';
+        // Forced colours hold the pad's text still under its border, thin or chosen.
+        const contrastContent = [
+            '.toaster-pad > [data-pad-content]',
+            ".toaster-pad[aria-pressed='true'] > [data-pad-content]",
+        ];
+        const contentRules = [struckContent, ...contrastContent];
+        const content = pad(0).querySelector('[data-pad-content]');
 
-        expect(shipped).toEqual(expect.arrayContaining([elementClip, struckShadow, contrastFrame]));
+        expect(shipped).toEqual(expect.arrayContaining([elementClip, struckShadow, contrastFrame, ...contentRules]));
+        expect(contentRules.filter((selector) => !content?.matches(selector))).toEqual([]);
         expect(light(0).matches(elementClip)).toBe(true);
         expect(pad(0).querySelector('[data-pad-rest]')?.matches(elementClip)).toBe(true);
         // The frame is a pseudo-element of the pad, so the pad itself has to match what comes before `::after`.
