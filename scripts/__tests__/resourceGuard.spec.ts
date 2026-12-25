@@ -4201,10 +4201,17 @@ describe('default budgets', { timeout: GUARDED_CASE_TIMEOUT_MS }, () => {
                         const reservationsRoot = join(admissionRoot, 'sourdaw-validation.reservations');
                         const reservation = readdirSync(reservationsRoot).find((name) => name.endsWith('.json'));
                         if (reservation !== undefined) {
-                            const owner = JSON.parse(readFileSync(join(reservationsRoot, reservation), 'utf8')) as {
-                                reservedRssBytes?: number;
-                            };
-                            reservedRssBytes = owner.reservedRssBytes;
+                            const owner: unknown = JSON.parse(
+                                readFileSync(join(reservationsRoot, reservation), 'utf8')
+                            );
+                            if (
+                                typeof owner === 'object' &&
+                                owner !== null &&
+                                'reservedRssBytes' in owner &&
+                                typeof owner.reservedRssBytes === 'number'
+                            ) {
+                                reservedRssBytes = owner.reservedRssBytes;
+                            }
                         }
                     }
                     return abundantMemoryBytes;
