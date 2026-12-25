@@ -1136,15 +1136,7 @@
             "count": 1
         }
     },
-    "src/components/daw/DawChooserCard.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/components/daw/DawContextMenuSurface.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
