@@ -33,7 +33,6 @@ import {
     TRUSTED_ORIGIN_COMMIT_ENV,
 } from './prContract.ts';
 import { withPullRequestMutationLock, type PullRequestMutationSerialization } from './pullRequestMutationLock.ts';
-import * as staleLineage from './supersedeStaleLineageRecovery.ts';
 import { type LaneStack, type SupersessionLaneStack } from './stackedLanes.ts';
 import {
     commentClientMutationId,
@@ -45,13 +44,24 @@ import {
     type SupersedePullRequestPort,
     type SupersededPullRequest,
 } from './supersedePullRequestGh.ts';
+import {
+    cleanupStaleLineage,
+    parseSupersedeInvocationArgs,
+    partitionExpectedStaleComments,
+    resolveStaleLineageRecovery,
+    staleRecoveryCompensationNote,
+    validatedRecoverableStaleLineageComments,
+    type StaleLineageRecovery,
+    type StaleRecoveryChecks,
+    type SupersedePullRequestArgs,
+} from './supersedeStaleLineageRecovery.ts';
 
-export type SupersedePullRequestArgs = staleLineage.SupersedePullRequestArgs;
+export type { StaleLineageRecovery, SupersedePullRequestArgs };
 const usage =
     'usage: pnpm pr:supersede <old-pr-number> --head <40-hex-sha> --replacement <merged-pr-number> [--superseded-parent <closed-pr-number> [--parent-replacement <merged-parent-replacement-pr-number>]] --lineage <path-to-json> [--recover-stale-lineage <recovered-owner-oid>]';
 
 export function parseSupersedePullRequestArgs(args: string[]): SupersedePullRequestArgs {
-    return staleLineage.parseSupersedeInvocationArgs(args, usage);
+    return parseSupersedeInvocationArgs(args, usage);
 }
 
 /**
@@ -1099,8 +1109,6 @@ function assertSupersessionAuthoritiesCurrent(
     }
 }
 
-export type StaleLineageRecovery = staleLineage.StaleLineageRecovery;
-
 type SupersessionInput = {
     oldNumber: number;
     expectedHead: string;
@@ -1136,7 +1144,7 @@ export async function serializedSupersedePullRequest(
         'supersession',
         input.port,
         (port) => {
-            const stale = staleLineage.resolveStaleLineageRecovery(
+            const stale = resolveStaleLineageRecovery(
                 primaryRoot,
                 input.oldNumber,
                 input.expectedHead,
@@ -1294,7 +1302,7 @@ export function supersedePullRequest(
     }
     const staleComments =
         staleLineageRecovery &&
-        staleLineage.validatedRecoverableStaleLineageComments(
+        validatedRecoverableStaleLineageComments(
             before.comments,
             oldNumber,
             replacementNumber,
@@ -1387,7 +1395,7 @@ export function closePullRequestWithMarkers(
     checks: {
         assertLocalProof?: () => void;
         beforeMarkers?: () => void;
-        staleRecovery?: staleLineage.StaleRecoveryChecks<SupersededPullRequest>;
+        staleRecovery?: StaleRecoveryChecks<SupersededPullRequest>;
         beforeClose: (markerIds: string[]) => void;
         afterClose: (verified: SupersededPullRequest, markerIds: string[], receipt: PullRequestCloseReceipt) => void;
     }
@@ -1400,35 +1408,37 @@ export function closePullRequestWithMarkers(
     let closeReceipt: PullRequestCloseReceipt | undefined;
     let staleDeletionAttempted = false;
     try {
-        const initial = checks.staleRecovery
-            ? staleLineage.partitionExpectedStaleComments(before.comments, checks.staleRecovery.expectedStale).remaining
-            : before.comments;
+        let initial = before.comments;
+        if (checks.staleRecovery !== undefined) {
+            initial = partitionExpectedStaleComments(before.comments, checks.staleRecovery.expectedStale).remaining;
+        }
         checks.beforeMarkers?.();
         for (const marker of markers) {
             ensureMarker(number, marker, initial, transaction, port, checks.assertLocalProof);
         }
         const afterMarkers = port.inspect(number);
         assertStableOpen(afterMarkers, number, expectedHead, before.base);
-        const ready = checks.staleRecovery
-            ? staleLineage.cleanupStaleLineage(number, afterMarkers, checks.staleRecovery, {
-                  validateRemaining: (remaining) => {
-                      validatedCommentMarkers(remaining, markers);
-                      for (const marker of markers) {
-                          requireOneOrMoreCommentMarker(remaining, marker, markers, number);
-                      }
-                  },
-                  markAttempted: () => {
-                      staleDeletionAttempted = true;
-                  },
-                  assertLocalProof: checks.assertLocalProof,
-                  deleteComment: port.deleteComment,
-                  reinspect: () => {
-                      const next = port.inspect(number);
-                      assertStableOpen(next, number, expectedHead, before.base);
-                      return next;
-                  },
-              })
-            : afterMarkers;
+        let ready = afterMarkers;
+        if (checks.staleRecovery !== undefined) {
+            ready = cleanupStaleLineage(number, afterMarkers, checks.staleRecovery, {
+                validateRemaining: (remaining) => {
+                    validatedCommentMarkers(remaining, markers);
+                    for (const marker of markers) {
+                        requireOneOrMoreCommentMarker(remaining, marker, markers, number);
+                    }
+                },
+                markAttempted: () => {
+                    staleDeletionAttempted = true;
+                },
+                assertLocalProof: checks.assertLocalProof,
+                deleteComment: port.deleteComment,
+                reinspect: () => {
+                    const next = port.inspect(number);
+                    assertStableOpen(next, number, expectedHead, before.base);
+                    return next;
+                },
+            });
+        }
         for (const marker of markers) {
             convergeCommentMarkers(number, marker, ready, markers, port, checks.assertLocalProof);
         }
@@ -1505,7 +1515,7 @@ function compensateSupersession(
         failures.push('cannot determine ambiguous supersession transaction state');
     } else {
         const stateMayHaveMutated = closeReceipt !== undefined || closeAttempted || staleDeletionAttempted;
-        const note = staleLineage.staleRecoveryCompensationNote(
+        const note = staleRecoveryCompensationNote(
             closeReceipt !== undefined || closeAttempted,
             staleDeletionAttempted
         );

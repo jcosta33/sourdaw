@@ -128,19 +128,12 @@ function assertDistinctPrNumbers(
     }
 }
 
-export function parseSupersedeInvocationArgs(args: string[], usage: string): SupersedePullRequestArgs {
-    if (args[0] === '--inspect-parent-completion') {
-        return parseInspectionArgs(args);
-    }
-    if (args[0] === '--help') {
-        if (args.length !== 1) {
-            fail('--help takes no other arguments');
-        }
-        return { help: true };
-    }
-    const { baseArgs, recoverStaleLineageOwner } = parseRecoverStaleLineageArg(args, usage);
-    const carriesParentReplacement = baseArgs.length === 11;
-    const carriesParent = baseArgs.length === 9 || carriesParentReplacement;
+function assertSupersedeBaseFlagShape(
+    baseArgs: string[],
+    carriesParent: boolean,
+    carriesParentReplacement: boolean,
+    usage: string
+): string {
     const lineagePath = baseArgs[baseArgs.length - 1];
     if (
         (baseArgs.length !== 7 && !carriesParent) ||
@@ -157,6 +150,23 @@ export function parseSupersedeInvocationArgs(args: string[], usage: string): Sup
     ) {
         fail(usage);
     }
+    return lineagePath;
+}
+
+export function parseSupersedeInvocationArgs(args: string[], usage: string): SupersedePullRequestArgs {
+    if (args[0] === '--inspect-parent-completion') {
+        return parseInspectionArgs(args);
+    }
+    if (args[0] === '--help') {
+        if (args.length !== 1) {
+            fail('--help takes no other arguments');
+        }
+        return { help: true };
+    }
+    const { baseArgs, recoverStaleLineageOwner } = parseRecoverStaleLineageArg(args, usage);
+    const carriesParentReplacement = baseArgs.length === 11;
+    const carriesParent = baseArgs.length === 9 || carriesParentReplacement;
+    const lineagePath = assertSupersedeBaseFlagShape(baseArgs, carriesParent, carriesParentReplacement, usage);
     const oldNumber = parseSafePrNumber(baseArgs[0], usage);
     const replacementNumber = parseSafePrNumber(baseArgs[4], usage);
     const supersededParentNumber = carriesParent ? parseSafePrNumber(baseArgs[6], usage) : undefined;
