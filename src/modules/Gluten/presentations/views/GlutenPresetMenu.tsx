@@ -181,8 +181,9 @@ const PresetGroup = ({ category, ...rows }: PresetRowsProps & { category: string
     const headingId = useId();
 
     return (
-        <div role="group" aria-labelledby={headingId} className="flex flex-col">
-            <DawEyebrowLabel id={headingId} className="px-2 pt-2 pb-0.5 capitalize">
+        <div role="group" aria-labelledby={headingId} className="group/preset-group flex flex-col">
+            {/* The first heading sits under the category keys, whose gap already gives it its room. */}
+            <DawEyebrowLabel id={headingId} className="px-2 pt-2 pb-0.5 capitalize group-first/preset-group:pt-0">
                 {category}
             </DawEyebrowLabel>
             <PresetRows {...rows} />
@@ -256,7 +257,11 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                         role="group"
                         aria-label="Factory presets"
                         data-preset-list
-                        className="relative -mr-2 min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
+                        // Under a heading, the list also takes back the key row's own bottom padding.
+                        className={cn(
+                            'relative -mr-2 min-h-0 overflow-y-auto [scrollbar-gutter:stable]',
+                            category === 'all' && '-mt-0.5'
+                        )}
                     >
                         <div className="flex w-[min(100%,100cqi)] flex-col">
                             {groups.map((group) =>
