@@ -276,20 +276,6 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
     });
 });
 
-describe('unchosen segment under the pointer', () => {
-    const hoverShortfalls = (theme: Theme): string[] => {
-        render(createElement(Button, { variant: 'segment' }, 'Beat'));
-        const key = screen.getByRole('button', { name: 'Beat' });
-        expect(key).toHaveClass('hover:bg-choice-fill-hover');
-        const face = tokenColor(theme, '--color-key-hover-bottom');
-        return shortfalls(theme, labelColor(theme, key, 'hover:'), [face], 4.5);
-    };
-
-    it.each(THEMES)('keeps its label at 4.5:1 or better on the hover face in the %s theme', (theme) => {
-        expect(hoverShortfalls(theme)).toEqual([]);
-    });
-});
-
 describe.each(THEMES)('control contrast in %s', (theme) => {
     it.each(KEY_VARIANTS)(
         'keeps the %s Button label at 4.5:1 or better at rest, under the pointer and on',
