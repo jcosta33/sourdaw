@@ -619,7 +619,7 @@ describe('glutenControlGate', () => {
             for (const paramKey of ['scHpfFreq', 'scEqGain', 'thrust', 'extSidechain'] as const) {
                 expect(
                     glutenControlGate({
-                        patch: { ...DEFAULT_PATCH, topology, scEqGain: 6 },
+                        patch: { ...DEFAULT_PATCH, topology, scEqEnabled: true, scEqGain: 6 },
                         paramKey,
                         controlLabel: 'x',
                     }).isInert,
@@ -678,7 +678,7 @@ describe('glutenControlGate', () => {
     });
 
     it('refuses the SC EQ frequency and width while the bell is flat', () => {
-        const flat: GlutenPatch = { ...diode, scEqGain: 0 };
+        const flat: GlutenPatch = { ...diode, scEqEnabled: true, scEqGain: 0 };
 
         for (const paramKey of ['scEqFreq', 'scEqQ'] as const) {
             const gate = glutenControlGate({ patch: flat, paramKey, controlLabel: 'EQ Q' });
@@ -694,7 +694,7 @@ describe('glutenControlGate', () => {
 
     it('uses the flat-EQ patch-state reason on every topology', () => {
         const gate = glutenControlGate({
-            patch: { ...DEFAULT_PATCH, topology: 'vca', scEqGain: 0 },
+            patch: { ...DEFAULT_PATCH, topology: 'vca', scEqEnabled: true, scEqGain: 0 },
             paramKey: 'scEqQ',
             controlLabel: 'EQ Q',
         });
@@ -703,10 +703,56 @@ describe('glutenControlGate', () => {
         expect(gate.explanation).toContain('Set EQ Gain first');
     });
 
+    it.each([
+        ['scHpfFreq', 'SC HPF', 'scHpfEnabled', 'The high-pass is off, so SC HPF does nothing. Turn on HPF to use it.'],
+        ['scLpfFreq', 'SC LPF', 'scLpfEnabled', 'The low-pass is off, so SC LPF does nothing. Turn on LPF to use it.'],
+        [
+            'scEqFreq',
+            'SC EQ',
+            'scEqEnabled',
+            'The sidechain EQ is off, so SC EQ does nothing. Turn on SC EQ to use it.',
+        ],
+        [
+            'scEqGain',
+            'EQ Gain',
+            'scEqEnabled',
+            'The sidechain EQ is off, so EQ Gain does nothing. Turn on SC EQ to use it.',
+        ],
+        ['scEqQ', 'EQ Q', 'scEqEnabled', 'The sidechain EQ is off, so EQ Q does nothing. Turn on SC EQ to use it.'],
+    ] as const)('refuses %s while its filter is off and frees it once on', (paramKey, label, switchKey, reason) => {
+        const patch: GlutenPatch = { ...DEFAULT_PATCH, scEqGain: 6 };
+
+        const off = glutenControlGate({ patch: { ...patch, [switchKey]: false }, paramKey, controlLabel: label });
+        const on = glutenControlGate({ patch: { ...patch, [switchKey]: true }, paramKey, controlLabel: label });
+        const ownSwitch = glutenControlGate({
+            patch: { ...patch, [switchKey]: false },
+            paramKey: switchKey,
+            controlLabel: 'x',
+        });
+
+        expect(off.kind).toBe('overridden');
+        expect(off.explanation).toBe(reason);
+        expect(on.isInert).toBe(false);
+        expect(ownSwitch.isInert).toBe(false);
+    });
+
+    it.each([
+        ['scEqFreq', 'SC EQ'],
+        ['scEqQ', 'EQ Q'],
+    ] as const)('names the switch before the gain for %s when the EQ is off and flat', (paramKey, label) => {
+        const flat: GlutenPatch = { ...DEFAULT_PATCH, scEqGain: 0 };
+
+        const off = glutenControlGate({ patch: { ...flat, scEqEnabled: false }, paramKey, controlLabel: label });
+        const on = glutenControlGate({ patch: { ...flat, scEqEnabled: true }, paramKey, controlLabel: label });
+
+        expect(off.explanation).toBe(`The sidechain EQ is off, so ${label} does nothing. Turn on SC EQ to use it.`);
+        expect(on.explanation).toBe(`${label} has nothing to shape while EQ Gain is 0 dB. Set EQ Gain first.`);
+    });
+
     it('has a patch-state row for every control the panel can switch off with another control', () => {
         // The population, pinned in two halves.
         //
-        // The four hand-written rows first. `gain_match_bypass` is measured
+        // The rows that are not Character controls first. `gain_match_bypass` is measured
         // `0e0` on all four topologies while the device is not bypassed and is
         // deliberately absent — the bypass state is not in `GlutenPatch`, and
         // Match would then be greyed in the device's resting state. The
@@ -720,7 +766,18 @@ describe('glutenControlGate', () => {
         const handWritten = GLUTEN_PATCH_STATE_GAPS.map((gap) => String(gap.paramKey)).filter(
             (paramKey) => !generated.has(paramKey)
         );
-        expect(handWritten.sort()).toEqual(['blendAmount', 'scEqFreq', 'scEqQ', 'stereoLink']);
+        // The SC EQ frequency and width have two rows each: the switch, then the flat bell.
+        expect(handWritten.sort()).toEqual([
+            'blendAmount',
+            'scEqFreq',
+            'scEqFreq',
+            'scEqGain',
+            'scEqQ',
+            'scEqQ',
+            'scHpfFreq',
+            'scLpfFreq',
+            'stereoLink',
+        ]);
 
         // …and the generated half: every Character-card control gets a row, so
         // the Stage-two block can stay mounted while its stage is switched off.
@@ -807,14 +864,19 @@ describe('glutenControlGate', () => {
         const controls = [...GLUTEN_SHARED_CONTROLS, ...Object.values(GLUTEN_TOPOLOGY_OWNED_CONTROLS).flat()];
         const patches: GlutenPatch[] = ALL_TOPOLOGIES.flatMap((topology) =>
             ALL_TOPOLOGIES.flatMap((blendTopology) =>
-                [0, 0.5].map((blendAmount) => ({
-                    ...DEFAULT_PATCH,
-                    topology,
-                    blendTopology,
-                    blendAmount,
-                    stereoMode: 'dual-mono' as const,
-                    scEqGain: 0,
-                }))
+                [0, 0.5].flatMap((blendAmount) =>
+                    [false, true].map((filtersOn) => ({
+                        ...DEFAULT_PATCH,
+                        topology,
+                        blendTopology,
+                        blendAmount,
+                        stereoMode: 'dual-mono' as const,
+                        scHpfEnabled: filtersOn,
+                        scLpfEnabled: filtersOn,
+                        scEqEnabled: filtersOn,
+                        scEqGain: 0,
+                    }))
+                )
             )
         );
         const reasons = new Set<string>();

@@ -34,7 +34,7 @@ describe('a knob its gate refuses', () => {
     it.each([
         ['Ratio', { topology: OPTO }],
         ['Attack', { topology: OPTO }],
-        ['SC EQ', { scEqGain: 0 }],
+        ['SC EQ', { scEqEnabled: 1, scEqGain: 0 }],
     ])('fades the dial of %s alone and takes no key', (name, saved) => {
         addGlutenDevice(saved);
         render(<GlutenPanel deviceId="a" />);

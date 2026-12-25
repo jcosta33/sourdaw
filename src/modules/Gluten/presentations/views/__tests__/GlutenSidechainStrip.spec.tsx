@@ -39,8 +39,16 @@ vi.mock('../../helpers/glutenPanelGates', async (importOriginal) => {
     return { ...original, gateFor };
 });
 
-/** Away from every default, so that a reset has something to change, and with the bell raised. */
-const START = { scHpfFreq: 120, scLpfFreq: 8000, scEqFreq: 500, scEqGain: 3, scEqQ: 2 };
+/** Away from every default, so that a reset has something to change, with every filter on and the bell raised. */
+const START = {
+    scHpfFreq: 120,
+    scLpfFreq: 8000,
+    scLpfEnabled: 1,
+    scEqEnabled: 1,
+    scEqFreq: 500,
+    scEqGain: 3,
+    scEqQ: 2,
+};
 
 /** The engine's number for dual mono. */
 const DUAL_MONO = 3;
@@ -229,6 +237,44 @@ describe('the Sidechain strip', () => {
             expect(knob(name)).not.toHaveAttribute('aria-disabled');
         }
     });
+
+    it.each([
+        ['SC HPF', 'scHpfFreq', 'HPF', 'scHpfEnabled', 'The high-pass is off', 'Turn on HPF to use it.'],
+        ['SC LPF', 'scLpfFreq', 'LPF', 'scLpfEnabled', 'The low-pass is off', 'Turn on LPF to use it.'],
+        ['SC EQ', 'scEqFreq', 'SC EQ', 'scEqEnabled', 'The sidechain EQ is off', 'Turn on SC EQ to use it.'],
+        ['EQ Gain', 'scEqGain', 'SC EQ', 'scEqEnabled', 'The sidechain EQ is off', 'Turn on SC EQ to use it.'],
+        ['EQ Q', 'scEqQ', 'SC EQ', 'scEqEnabled', 'The sidechain EQ is off', 'Turn on SC EQ to use it.'],
+    ] as const)(
+        'keeps %s focusable and unwritten while its filter is off, until its key turns the filter on',
+        async (name, param, keyName, switchParam, cause, remedy) => {
+            renderSidechain({ [switchParam]: 0 });
+            updateDeviceParam.mockClear();
+            const control = knob(name);
+
+            expect(control).toHaveAttribute('aria-disabled', 'true');
+            expect(control).toHaveAccessibleDescription(`${cause}, so ${name} does nothing. ${remedy}`);
+            control.focus();
+            expect(control).toHaveFocus();
+            fireEvent.click(control);
+            dragUp(control, 30);
+            fireEvent.pointerUp(control, { pointerId: 1 });
+            fireEvent.keyDown(control, { key: 'ArrowUp' });
+            fireEvent.keyDown(control, { key: 'End' });
+            fireEvent.doubleClick(control);
+
+            expect(reading(control)).toBe(START[param]);
+            expect(updateDeviceParam).not.toHaveBeenCalled();
+            expect(savedGlutenValue(param)).toBe(START[param]);
+            expect(undoStepCount()).toBe(0);
+
+            fireEvent.click(key(keyName));
+
+            await waitFor(() => expect(savedGlutenValue(switchParam)).toBe(1));
+            expect(knob(name)).not.toHaveAttribute('aria-disabled');
+            fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
+            await waitFor(() => expect(savedGlutenValue(param)).toBeGreaterThan(START[param]));
+        }
+    );
 
     it('keeps a dimmed key focusable, says why and writes nothing', () => {
         dimmedKey.reason = 'HPF has no use here.';

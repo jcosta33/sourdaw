@@ -293,8 +293,8 @@ export const GLUTEN_TOPOLOGY_GAPS: readonly GlutenTopologyGap[] = [
  *
  * ## Which no-ops get a gate, and which do not
  *
- * The rule this list follows: **gate a patch-state no-op when nothing else on
- * the panel already discloses it.** Applied to every case measured:
+ * The rule this list follows: **a control that does nothing must look it and
+ * say how to bring it back.** Applied to every case measured:
  *
  * - **Link under Dual mono** — gated. The overriding control is a stereo-mode
  *   chip in a different card, and the relationship (dual mono *is* an unlinked
@@ -303,13 +303,12 @@ export const GLUTEN_TOPOLOGY_GAPS: readonly GlutenTopologyGap[] = [
  *   three: `blendTopology` defaults to Opto, so selecting Opto as the primary
  *   is enough to reach it, and the Stage-two chooser then shows three chips
  *   with none active above a knob that does nothing.
- * - **SC EQ frequency and EQ Q at 0 dB gain** — gated. There is no switch to
- *   read; the disclosure is a number on a third knob, which is exactly why the
- *   manual has to explain it in prose.
- * - **The SC EQ / HPF / LPF knobs while their own toggle is off** — *not*
- *   gated. The toggle sits beside them, is labelled, and already says it.
- *   Greying a filter's controls when its own enable switch is off adds nothing
- *   a user cannot see.
+ * - **The SC HPF, SC LPF and SC EQ knobs while their own switch is off** —
+ *   gated. The filter passes its input through, so no dial of it is heard. The
+ *   switches stay live.
+ * - **SC EQ frequency and EQ Q at 0 dB gain** — gated. With the EQ on, no
+ *   switch says it; the disclosure is a number on a third knob, which is exactly
+ *   why the manual has to explain it in prose.
  * - **Match while the device is not bypassed** — *not* gated, and it is the
  *   one decision here rather than an application of the rule.
  *   `gain_match_bypass` is read inside `if self.bypassed` and renders `0e0` on
@@ -358,6 +357,36 @@ function stageTwoCharacterGaps(): GlutenPatchStateGap[] {
     );
 }
 
+type GlutenSidechainFilter = {
+    readonly enabledKey: 'scHpfEnabled' | 'scLpfEnabled' | 'scEqEnabled';
+    readonly filterName: string;
+    readonly switchLabel: string;
+    readonly knobs: readonly (keyof GlutenPatch)[];
+};
+
+const SIDECHAIN_FILTERS: readonly GlutenSidechainFilter[] = [
+    { enabledKey: 'scHpfEnabled', filterName: 'high-pass', switchLabel: 'HPF', knobs: ['scHpfFreq'] },
+    { enabledKey: 'scLpfEnabled', filterName: 'low-pass', switchLabel: 'LPF', knobs: ['scLpfFreq'] },
+    {
+        enabledKey: 'scEqEnabled',
+        filterName: 'sidechain EQ',
+        switchLabel: 'SC EQ',
+        knobs: ['scEqFreq', 'scEqGain', 'scEqQ'],
+    },
+];
+
+/** Each sidechain filter passes its input through while its switch is off (`sidechain.rs`). */
+function sidechainFilterGaps(): GlutenPatchStateGap[] {
+    return SIDECHAIN_FILTERS.flatMap(({ enabledKey, filterName, switchLabel, knobs }) =>
+        knobs.map((paramKey) => ({
+            paramKey,
+            appliesTo: (patch: GlutenPatch) => !patch[enabledKey],
+            note: (_patch: GlutenPatch, label: string) => `The ${filterName} is off, so ${label} does nothing.`,
+            remedy: () => `Turn on ${switchLabel} to use it.`,
+        }))
+    );
+}
+
 export const GLUTEN_PATCH_STATE_GAPS: readonly GlutenPatchStateGap[] = [
     {
         paramKey: 'stereoLink',
@@ -373,6 +402,8 @@ export const GLUTEN_PATCH_STATE_GAPS: readonly GlutenPatchStateGap[] = [
         note: (patch, label) => `${label} does nothing while both are ${GLUTEN_TOPOLOGY_LABELS[patch.topology]}.`,
         remedy: () => 'Choose another type under Then into.',
     },
+    // The first matching row gives the reason, so an EQ that is off and flat asks for its switch.
+    ...sidechainFilterGaps(),
     {
         paramKey: 'scEqFreq',
         appliesTo: (patch) => patch.scEqGain === 0,
