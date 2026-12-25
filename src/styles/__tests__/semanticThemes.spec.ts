@@ -55,10 +55,12 @@ const crustPanelSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/views/CrustPanel.tsx'),
     'utf8'
 );
-const proofChamberSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx'),
-    'utf8'
-);
+const proofChamberSource = [
+    'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
+    'src/modules/ProofChamber/presentations/components/ReverbSpectrogram.tsx',
+]
+    .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
+    .join('\n');
 const tunerSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Tuner/presentations/views/TunerPanel.tsx'),
     'utf8'
