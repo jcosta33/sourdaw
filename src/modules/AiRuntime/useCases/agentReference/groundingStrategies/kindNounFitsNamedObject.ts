@@ -18,5 +18,8 @@ export function kindNounFitsNamedObject(kindNoun: string, referenceText: string,
     if (context.tracks.some((track) => isNamed(track, reference) && kindNounFitsTrack(kindNoun, track))) {
         return true;
     }
-    return kindNounFitsVcaGroup(kindNoun) && (context.vcaGroups ?? []).some((group) => isNamed(group, reference));
+    return (
+        kindNounFitsVcaGroup(kindNoun) &&
+        context.tracks.some((track) => track.kind === 'vca' && isNamed(track, reference))
+    );
 }
