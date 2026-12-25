@@ -16,8 +16,8 @@ import {
     speakPercent,
 } from './knobValueText';
 import { namedKnob } from './namedKnob';
-import { ReasonKnob } from './ReasonKnob';
 import { PartGroup } from './PartGroup';
+import { ReasonKnob } from './ReasonKnob';
 
 const PartialsKnob = namedKnob('Additive partials');
 const TiltKnob = namedKnob('Additive tilt');

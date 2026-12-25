@@ -1,6 +1,7 @@
+import { type ComponentProps } from 'react';
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -126,7 +127,11 @@ describe('Fermenter macro rig writes', () => {
             tabs: document.createElement('div'),
         };
         document.body.append(hosts.preset, hosts.actions, hosts.tabs);
-        onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+        onTestFinished(() => {
+            for (const host of Object.values(hosts)) {
+                host.remove();
+            }
+        });
         renderPanel(hosts);
         return hosts.tabs;
     }
@@ -366,7 +371,7 @@ describe('Fermenter macro rig writes', () => {
             vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
             const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
             const dragged = () =>
-                [...document.querySelectorAll('[data-macro-unit][data-pad-dragging]')].map((unit) =>
+                Array.from(document.querySelectorAll('[data-macro-unit][data-pad-dragging]'), (unit) =>
                     unit.getAttribute('data-macro-unit')
                 );
             expect(dragged()).toEqual([]);

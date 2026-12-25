@@ -10,9 +10,9 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { type LlmActionRejection } from '../llmActionBridgeContracts';
 import { withoutTrailingPeriod } from '../withoutTrailingPeriod';
 
-export type ExecutableTrackKind = 'audio' | 'midi' | 'folder';
+export type ExecutableTrackKind = 'audio' | 'midi' | 'folder' | 'vca';
 
-const executableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'folder']);
+const executableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'folder', 'vca']);
 
 export function hasExactKeys(value: Record<string, unknown>, expectedKeys: readonly string[]): boolean {
     const actualKeys = Object.keys(value);

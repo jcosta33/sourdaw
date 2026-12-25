@@ -21,10 +21,14 @@ async function readProject(page: Page) {
         if (!device) {
             throw new Error('The project holds no Fermenter');
         }
-        const saved: { macros?: number[] } | undefined = JSON.parse(JSON.stringify(device)).deviceState?.data?.patch;
+        const patch = device.deviceState?.data.patch;
+        let macros: number[] | null = null;
+        if (patch && typeof patch === 'object' && 'macros' in patch && Array.isArray(patch.macros)) {
+            macros = patch.macros.slice(0, 2).map(Number);
+        }
         return {
             device: JSON.stringify(device),
-            macros: saved?.macros?.slice(0, 2) ?? null,
+            macros,
             edits: command.captureUndoHistory().past.length,
         };
     }, ENTRY);
@@ -263,9 +267,12 @@ test.describe('Fermenter motion pad', () => {
                 const device = next?.tracks
                     .flatMap((track) => [...track.devices])
                     .find((candidate) => candidate.type === 'fermenter');
-                const saved: { macros?: number[] } | undefined =
-                    device && JSON.parse(JSON.stringify(device)).deviceState?.data?.patch;
-                const [bright = -1, motion = -1] = saved?.macros ?? [];
+                const patch = device?.deviceState?.data.patch;
+                let macros: number[] = [];
+                if (patch && typeof patch === 'object' && 'macros' in patch && Array.isArray(patch.macros)) {
+                    macros = patch.macros.map(Number);
+                }
+                const [bright = -1, motion = -1] = macros;
                 if (Math.abs(bright - 0.9) < 0.05 && Math.abs(motion - 0.8) < 0.05) {
                     store.set = set;
                     throw new Error('Refused project write');

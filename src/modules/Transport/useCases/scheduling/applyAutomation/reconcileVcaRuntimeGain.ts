@@ -1,4 +1,4 @@
-import { deriveVcaMultiplier, getVcaGroupsState, trackStore } from '#/modules/Arrangement/stores';
+import { deriveVcaMultiplier, trackStore } from '#/modules/Arrangement/stores';
 import { setTrackVcaMultiplier as engineSetTrackVcaMultiplier } from '#/modules/AudioEngine/useCases';
 
 type ReconcileVcaRuntimeGainInput = {
@@ -14,7 +14,6 @@ export function reconcileVcaRuntimeGain({ groupIds, trackIds }: ReconcileVcaRunt
     }
 
     const tracks = trackStore.value?.tracks ?? [];
-    const groups = getVcaGroupsState();
 
     for (const track of tracks) {
         if (track.kind === 'vca') {
@@ -26,7 +25,6 @@ export function reconcileVcaRuntimeGain({ groupIds, trackIds }: ReconcileVcaRunt
         }
         const vcaMultiplier = deriveVcaMultiplier({
             vcaGroupId: track.vcaGroupId,
-            groups,
             tracks,
         });
         engineSetTrackVcaMultiplier(track.id, vcaMultiplier);

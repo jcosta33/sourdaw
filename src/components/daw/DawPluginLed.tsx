@@ -7,7 +7,7 @@ type DawPluginLedProps = HTMLAttributes<HTMLDivElement> & {
         'amber' | 'peach' | 'cyan' | 'mint' | 'lavender' | 'danger' | 'neutral' | 'rose' | 'indigo' | 'sage' | 'copper';
 };
 
-/** The label and its thin line take the tone; the line is the second cue beside colour. */
+/** The label and its thin line take the tone. The line is the same shape for every tone, so the label's text carries the meaning. */
 const TONE_CLASS_NAMES: Record<NonNullable<DawPluginLedProps['tone']>, string> = {
     amber: 'text-[var(--color-accent-amber)]',
     peach: 'text-[var(--color-accent-peach)]',

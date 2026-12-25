@@ -134,7 +134,7 @@ export const RecentProjectsMenu = (): ReactElement => {
         // stale read, so keep the session as it is (#5536). A replacement still
         // pending from an earlier choice is withdrawn, because the store keeps
         // this project until that replacement activates.
-        if (isOpenProjectKey(entry.key)) {
+        if (isOpenProjectKey(entry.key, entry.projectId)) {
             pendingProjectReplacements.withdraw();
             return;
         }
@@ -147,7 +147,10 @@ export const RecentProjectsMenu = (): ReactElement => {
             // react to the load outcome by reason (audit #568 F3): prune only
             // a definitively missing entry, notify on transient failure, and
             // do nothing when a newer transition superseded.
-            const outgoingProject = await saveProjectBeforeReplacement();
+            const outgoingProject = await saveProjectBeforeReplacement({
+                targetRecentKey: entry.key,
+                targetRecentProjectId: entry.projectId,
+            });
             if (outgoingProject === 'stay' || !isStillChosen()) {
                 return;
             }
@@ -222,7 +225,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     <DropdownMenuItem className={ITEM_CLASS} onSelect={handleSave}>
                         <Save className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span>Save</span>
-                        <DawKeycap compact className="ml-auto h-4 border-transparent bg-transparent px-0 py-0">
+                        <DawKeycap compact className="ml-auto h-4 px-0 py-0">
                             ⌘S
                         </DawKeycap>
                     </DropdownMenuItem>
@@ -230,7 +233,7 @@ export const RecentProjectsMenu = (): ReactElement => {
                     <DropdownMenuItem className={ITEM_CLASS} onSelect={handleExportAudio}>
                         <Music className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span>Export Audio…</span>
-                        <DawKeycap compact className="ml-auto h-4 border-transparent bg-transparent px-0 py-0">
+                        <DawKeycap compact className="ml-auto h-4 px-0 py-0">
                             ⌘⇧E
                         </DawKeycap>
                     </DropdownMenuItem>

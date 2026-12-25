@@ -14,7 +14,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { AUTHOR_BOT_NODE_ID, AUTHOR_LOCK_REASON } from '../githubAppIdentity.ts';
+import { AUTHOR_BOT_NODE_ID, AUTHOR_LOCK_REASON, githubAuthorizationGitEnv } from '../githubAppIdentity.ts';
 import { guardFailureReceiptPath, supersessionCommentBody, type GuardFailureReceipt } from '../prContract.ts';
 import { prunableEntries } from '../pruneLane.ts';
 import {
@@ -1955,7 +1955,7 @@ describe('lane-removal fetch race', () => {
                 throw new Error(`unexpected capture: ${args.join(' ')}`);
             },
             run: (_command, args) => {
-                if (args.join(' ') !== 'fetch --prune origin') {
+                if (args.join(' ') !== 'fetch --prune --no-tags origin') {
                     throw new Error(`unexpected run: ${args.join(' ')}`);
                 }
                 if (input.fetchFails) {
@@ -2004,6 +2004,60 @@ describe('lane-removal fetch race', () => {
         expect(() => port.fetch()).toThrow(failure);
     });
 
+    it('fetches origin without auto-following an annotated tag on the remote commit', () => {
+        const fixtureRoot = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-remove-no-tags-')));
+        const remote = join(fixtureRoot, 'remote.git');
+        const writer = join(fixtureRoot, 'writer');
+        const local = join(fixtureRoot, 'local');
+        const env = {
+            ...githubAuthorizationGitEnv(),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_AUTHOR_NAME: 'Fixture',
+            GIT_AUTHOR_EMAIL: 'fixture@example.test',
+            GIT_COMMITTER_NAME: 'Fixture',
+            GIT_COMMITTER_EMAIL: 'fixture@example.test',
+        };
+        const gitAt = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+        try {
+            gitAt(fixtureRoot, ['init', '--bare', remote]);
+            gitAt(fixtureRoot, ['clone', remote, writer]);
+            gitAt(writer, ['checkout', '-b', 'main']);
+            writeFileSync(join(writer, 'base.txt'), 'base\n');
+            gitAt(writer, ['add', 'base.txt']);
+            gitAt(writer, ['commit', '-m', 'chore: base']);
+            gitAt(writer, ['push', '-u', 'origin', 'main']);
+            gitAt(fixtureRoot, ['clone', remote, local]);
+
+            writeFileSync(join(writer, 'next.txt'), 'next\n');
+            gitAt(writer, ['add', 'next.txt']);
+            gitAt(writer, ['commit', '-m', 'chore: next']);
+            const nextMain = gitAt(writer, ['rev-parse', 'HEAD']);
+            gitAt(writer, ['tag', '-a', 'v-next', '-m', 'annotated next']);
+            const tagSha = gitAt(writer, ['rev-parse', 'refs/tags/v-next']);
+            gitAt(writer, ['push', 'origin', 'main', 'refs/tags/v-next']);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local, env }).status).not.toBe(0);
+
+            const port = shellPort(
+                {
+                    capture: (command, args) =>
+                        execFileSync(command, args, { cwd: local, env, encoding: 'utf8' }).trim(),
+                    run: (command, args) => {
+                        execFileSync(command, args, { cwd: local, env, encoding: 'utf8' });
+                    },
+                },
+                local
+            );
+            port.fetch();
+
+            expect(gitAt(local, ['rev-parse', 'refs/remotes/origin/main'])).toBe(nextMain);
+            expect(gitAt(local, ['for-each-ref', 'refs/tags'])).toBe('');
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local, env }).status).not.toBe(0);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+        }
+    });
+
     it('rethrows when a remote head has no tracking ref', () => {
         const { port } = fetchPort({ fetchFails: true, remote, local: `${a} refs/remotes/origin/main` });
         expect(() => port.fetch()).toThrow(failure);
@@ -2045,7 +2099,7 @@ describe('lane-removal shell boundary', () => {
             const port = shellPort({
                 capture: (command) => {
                     if (command === 'ps') {
-                        return `${process.pid} ${process.getuid?.()}`;
+                        return `${process.pid} ${process.getuid?.()} S`;
                     }
                     if (command !== 'lsof') {
                         throw new Error(`unexpected capture: ${command}`);
@@ -2113,7 +2167,7 @@ describe('lane-removal shell boundary', () => {
             capture: (command, args) => {
                 captures.push({ command, args });
                 if (command === 'ps') {
-                    return `${process.pid} ${process.getuid?.()}`;
+                    return `${process.pid} ${process.getuid?.()} S`;
                 }
                 if (command === 'lsof') {
                     return `p${process.pid}\0\nfcwd\0tDIR\0n${target}\0\n`;

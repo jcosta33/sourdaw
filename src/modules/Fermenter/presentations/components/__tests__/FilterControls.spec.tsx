@@ -117,10 +117,9 @@ describe('Filter knobs', () => {
         fireEvent.keyUp(knob, { key: 'ArrowUp' });
 
         expect(vi.mocked(writes[route]).mock.lastCall?.[0]).toBeCloseTo(DEFAULT_PATCH[id] + step, 5);
-        for (const [other, write] of Object.entries(writes)) {
-            if (other !== route) {
-                expect(write).not.toHaveBeenCalled();
-            }
+        const others = Object.entries(writes).filter(([other]) => other !== route);
+        for (const [, write] of others) {
+            expect(write).not.toHaveBeenCalled();
         }
     });
 
