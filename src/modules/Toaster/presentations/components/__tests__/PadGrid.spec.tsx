@@ -60,22 +60,25 @@ describe('PadGrid (Toaster)', () => {
         expect(toToasterKitState(loaded)).toEqual(stored);
     });
 
-    it('fills a struck pad with its line colour and swaps its text colour until the flash ends', () => {
+    it('presses a struck pad in and lights its lines from full strength until the hit ends', () => {
         vi.useFakeTimers();
+        const animate = vi.fn(() => ({ cancel: vi.fn() }));
+        Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
         render(<PadGrid pads={[makePad(0)]} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
         const pad = screen.getByRole('button', { name: 'Trigger P0' });
+        expect(pad).not.toHaveAttribute('data-struck');
 
         fireEvent.mouseDown(pad, { button: 0 });
-        expect(pad.style.background).toBe('var(--pad-line)');
-        expect(pad).toHaveClass('text-surface-overlay');
-        expect(pad).not.toHaveClass('text-foreground');
+        expect(pad).toHaveAttribute('data-struck', 'true');
+        expect(animate.mock.contexts).toEqual([pad.querySelector('[data-pad-light]')]);
+        // One keyframe, so the light ends by itself at the element's own resting opacity.
+        expect(animate).toHaveBeenCalledWith([{ opacity: 1, offset: 0 }], expect.anything());
 
         act(() => {
             vi.runAllTimers();
         });
-        expect(pad.style.background).not.toBe('var(--pad-line)');
-        expect(pad).toHaveClass('text-foreground');
-        expect(pad).not.toHaveClass('text-surface-overlay');
+        expect(pad).not.toHaveAttribute('data-struck');
+        Reflect.deleteProperty(HTMLElement.prototype, 'animate');
     });
 
     it('should trigger a pad from the keyboard via Enter and Space', () => {
@@ -138,7 +141,7 @@ describe('PadGrid (Toaster)', () => {
             <PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={onTriggerPad} />
         );
         const isFlashing = (label: RegExp): boolean =>
-            screen.getByRole('button', { name: label }).style.transform === 'scale(0.97)';
+            screen.getByRole('button', { name: label }).hasAttribute('data-struck');
         act(() => {
             fireEvent.mouseDown(screen.getByRole('button', { name: /trigger p3/i }), { button: 0 });
         });
@@ -196,7 +199,7 @@ describe('PadGrid — pad state display', () => {
 
         const pad = screen.getByRole('button', { name: `Trigger ${name}` });
         expect(pad).toHaveAttribute('title', `Trigger ${name}`);
-        expect(screen.getByText('closed')).toHaveAttribute('title', 'hihat-closed');
+        expect(screen.getByText('Closed')).toHaveAttribute('title', 'hihat-closed');
         expect(screen.getByText('C1')).toBeTruthy();
         expect(screen.getByText('80%')).toBeTruthy();
     });
