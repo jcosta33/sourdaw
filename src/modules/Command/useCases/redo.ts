@@ -11,6 +11,7 @@ import { nextUndoUnit, undoEntryLabel } from '../models/UndoUnit';
 import { getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
+import { commitRedoTransition } from './commitRedoTransition';
 import { executeAppAction } from './executeAppAction';
 import { executeAppActionBatch } from './executeAppActionBatch';
 import { getCommandHandler } from './getCommandHandler';
@@ -18,7 +19,6 @@ import { recordAction } from './macro/recording/recordAction';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { REDO_NOT_APPLIED } from './redoResult';
 import { runCallbackTransition } from './runCallbackTransition';
-import { commitRedoTransition } from './undoHistoryTransition';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';

@@ -6,13 +6,14 @@ import { isInertUndoUnit, newestUndoUnit, undoEntryLabel } from '../models/UndoU
 import { getUndoEditEpoch, getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
-import { applyUndo, isLegacyTrimEntry, legacyTrimAuthorizer } from './applyUndoEntry';
+import { applyUndo } from './applyUndoEntry';
+import { commitUndoTransition } from './commitUndoTransition';
+import { createLegacyTrimUndoAuthorizer, type LegacyTrimUndoAuthorizer } from './createLegacyTrimUndoAuthorizer';
 import { executeActionGroupUndo } from './executeActionGroupUndo';
 import { executeAppAction } from './executeAppAction';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
-import { commitUndoTransition } from './undoHistoryTransition';
 import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
@@ -139,17 +140,14 @@ type CandidateOutcome =
  *  an atomic action group: a single entry, or a group mixing callbacks, inert
  *  entries and actions, whose members can only be replayed one at a time. */
 async function undoEntriesNewestFirst(entries: readonly UndoEntry[], startEpoch: number): Promise<CandidateOutcome> {
-    const oldestLegacyTrimIndex = entries.findIndex(isLegacyTrimEntry);
-    if (
-        oldestLegacyTrimIndex !== -1 &&
-        entries.slice(oldestLegacyTrimIndex + 1).some((entry) => entry.kind === 'callback')
-    ) {
+    const legacyTrim = createLegacyTrimUndoAuthorizer(entries);
+    if (legacyTrim.hasCallbackAfterLegacyTrim) {
         return { status: 'conflict', retained: entries };
     }
     try {
         return await runPreparedUndoReplay(
             { entries },
-            () => replayEntriesNewestFirst(entries, oldestLegacyTrimIndex, startEpoch),
+            () => replayEntriesNewestFirst(entries, legacyTrim.authorizerAt, startEpoch),
             { startEpoch, onStale: () => ({ status: 'inert' }) }
         );
     } catch (error) {
@@ -162,7 +160,7 @@ async function undoEntriesNewestFirst(entries: readonly UndoEntry[], startEpoch:
 
 async function replayEntriesNewestFirst(
     entries: readonly UndoEntry[],
-    oldestLegacyTrimIndex: number,
+    authorizerAt: LegacyTrimUndoAuthorizer['authorizerAt'],
     startEpoch: number
 ): Promise<CandidateOutcome> {
     const undone: UndoEntry[] = [];
@@ -173,7 +171,7 @@ async function replayEntriesNewestFirst(
             return { status: 'inert' };
         }
         const entry = entries[index]!;
-        const authorizeFirstHandler = legacyTrimAuthorizer(entries, index, oldestLegacyTrimIndex);
+        const authorizeFirstHandler = authorizerAt(index);
         const outcome = await applyUndo({ entry, runExecuteAppAction: executeAppAction, authorizeFirstHandler });
         if (getUndoHistoryEpoch() !== startEpoch) {
             return outcome.status === 'committed'

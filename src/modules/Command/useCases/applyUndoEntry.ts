@@ -1,15 +1,12 @@
-import { type AppAction } from '#/utils/handlerContract';
-
 import {
     AppActionBlockedError,
     AppActionCommittedError,
     AppActionConflictError,
 } from '../errors/AppActionExecutionError';
-import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
+import { type UndoEntry } from '../models/UndoEntry';
 
 import { type UndoOutcome } from './executeActionGroupUndo';
 import { type executeAppAction, type ExecuteAppActionOptions } from './executeAppAction';
-import { getLegacyInverseReplayFailure } from './getLegacyInverseReplayFailure';
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 import { runCallbackTransition } from './runCallbackTransition';
 import { UNDO_CONFLICT } from './undoResult';
@@ -29,32 +26,6 @@ export type ExecuteUndoInput = {
  */
 export type AppliedUndoOutcome =
     Exclude<UndoOutcome, { status: 'undone' }> | { readonly status: 'undone'; readonly applied: boolean };
-
-function isLegacyTrimInverse(action: AppAction): boolean {
-    return action.type === 'trimClipStart' && action.payload.midiOffsetBeats === undefined;
-}
-
-export function isLegacyTrimEntry(entry: UndoEntry): boolean {
-    return isActionEntry(entry) && entry.inverseAction !== null && isLegacyTrimInverse(entry.inverseAction);
-}
-
-function remainingInverseActions(entries: readonly UndoEntry[], throughIndex: number): AppAction[] {
-    const actions: AppAction[] = [];
-    for (const candidate of entries.slice(0, throughIndex + 1).reverse()) {
-        if (isActionEntry(candidate) && candidate.inverseAction !== null) {
-            actions.push(normalizeLegacyLoopAnchorInverse(candidate.inverseAction));
-        }
-    }
-    return actions;
-}
-
-export function legacyTrimAuthorizer(entries: readonly UndoEntry[], index: number, oldest: number) {
-    const entry = entries[index];
-    if (oldest === -1 || index < oldest || !entry || !isActionEntry(entry) || entry.inverseAction === null) {
-        return undefined;
-    }
-    return () => getLegacyInverseReplayFailure(remainingInverseActions(entries, index), 'undo');
-}
 
 export async function applyUndo({
     entry,
