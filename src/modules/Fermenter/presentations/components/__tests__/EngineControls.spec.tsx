@@ -11,9 +11,19 @@ import { SourceRow } from '../SourceRow';
 
 type OnParam = Parameters<typeof SourceRow>[0]['onParam'];
 
+/** A macro's reach over the middle half of the parameter's range: an arc is drawn only inside the range. */
+function reachWithinRange(paramId: string): { from: number; to: number } {
+    const param = FERMENTER_PARAMS.find((entry) => entry.id === paramId);
+    if (!param) {
+        throw new Error(`No Fermenter parameter "${paramId}"`);
+    }
+    const quarter = (param.max - param.min) / 4;
+    return { from: param.min + quarter, to: param.max - quarter };
+}
+
 function renderRow(overrides: Partial<FermenterPatch>, reached: readonly string[] = []) {
     const onParam = vi.fn<OnParam>();
-    const reach = new Map(reached.map((paramId) => [paramId, { from: 0.2, to: 0.8 }]));
+    const reach = new Map(reached.map((paramId) => [paramId, reachWithinRange(paramId)]));
     render(
         <MacroReachContext value={reach}>
             <SourceRow patch={{ ...DEFAULT_PATCH, ...overrides }} onParam={onParam} />
