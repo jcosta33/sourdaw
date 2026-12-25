@@ -1,6 +1,5 @@
 import { type RefObject, useEffect, useRef } from 'react';
 
-import { getDawStatusDotClassName } from '#/components/daw/DawStatusDot';
 import {
     collectAudioDeadlineEvidence,
     getEngineDiagnostics,
@@ -11,25 +10,42 @@ import {
     readNativeOutputLatency,
     refreshEngineRtDiagnostics,
 } from '#/modules/AudioEngine/useCases';
+import { transportStore } from '#/modules/Transport/stores';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
+import { createCpuAlert } from '../helpers/createCpuAlert';
+import { describeEngineIndicator } from '../helpers/describeEngineIndicator';
+import { getEngineLampClassName } from '../helpers/getEngineLampClassName';
+import { writeCpuMeter, writeEngineWords, writeMemory, writeReadout } from '../helpers/statusBarWriters';
 import { updateTextNode } from '../helpers/updateTextNode';
 
 /**
  * Refs for DOM elements that StatusBar updates at animation-frame rate via direct mutation.
- * The hook registers an animation tick that writes to these refs every frame.
+ * The hook registers an animation tick that writes to these refs every frame. The `card*` refs, the CPU
+ * meter and the memory row live in the Audio status card and are null while it is closed.
  */
 export type StatusBarMetricRefs = {
     cpuBar: RefObject<HTMLDivElement | null>;
     cpuText: RefObject<HTMLSpanElement | null>;
+    cpuAlert: RefObject<HTMLSpanElement | null>;
     memContainer: RefObject<HTMLDivElement | null>;
     memText: RefObject<HTMLSpanElement | null>;
     sampleRate: RefObject<HTMLSpanElement | null>;
+    cardSampleRate: RefObject<HTMLSpanElement | null>;
     latency: RefObject<HTMLSpanElement | null>;
+    cardLatency: RefObject<HTMLSpanElement | null>;
     masterLevelBar: RefObject<HTMLDivElement | null>;
     masterLevelText: RefObject<HTMLSpanElement | null>;
-    engineState: RefObject<HTMLSpanElement | null>;
+    /** The audio key, which carries the engine tooltip. */
+    engineState: RefObject<HTMLButtonElement | null>;
+    engineLamp: RefObject<HTMLSpanElement | null>;
+    engineWord: RefObject<HTMLSpanElement | null>;
+    cardEngineWord: RefObject<HTMLSpanElement | null>;
+    cardEngineHelp: RefObject<HTMLParagraphElement | null>;
 };
+
+/** Read by the tick as it stands: a subscription would render the footer on every transport change. */
+const readIsPlaying = (): boolean => transportStore.value?.isPlaying === true;
 
 type DescribeDropoutsInput = {
     playback: ReturnType<typeof getEngineDiagnostics>['playback'];
@@ -191,65 +207,6 @@ function describeOutputLatency({
     };
 }
 
-type DescribeEngineIndicatorInput = {
-    nativeStatus: ReturnType<typeof readNativeEngineStatus>;
-    engineInfo: ReturnType<typeof getEngineState>;
-    diagnosticsSummary: string;
-};
-
-type EngineIndicator = {
-    tone: 'muted' | 'success' | 'warning' | 'danger';
-    title: string;
-};
-
-/**
- * The engine dot's tone and tooltip, named for the engine they describe.
- *
- * The dot answers "is the engine I am hearing healthy", so its source follows
- * the audible carrier: while the native session is what a musician hears, its
- * running state and output-stream fault decide the tone and Web Audio's
- * context state is named but never substituted for them (#3706). `warning`
- * keeps a running engine visible as degraded; a carrier that stopped
- * rendering is `danger`, and a carrier with no diagnostics reading yet is
- * `muted` — no reading is not a failure.
- */
-function describeEngineIndicator({
-    nativeStatus,
-    engineInfo,
-    diagnosticsSummary,
-}: DescribeEngineIndicatorInput): EngineIndicator {
-    const webAudioSuffix = ` · Web Audio: ${engineInfo.state}`;
-    if (nativeStatus.audibleCarrier) {
-        const diagnostics = nativeStatus.diagnostics;
-        if (!diagnostics) {
-            return {
-                tone: 'muted',
-                title: `Engine: native (no reading yet)${webAudioSuffix}${diagnosticsSummary}`,
-            };
-        }
-        if (!diagnostics.running) {
-            return {
-                tone: 'danger',
-                title: `Engine: native stopped${webAudioSuffix}${diagnosticsSummary}`,
-            };
-        }
-        if (diagnostics.outputStreamFault) {
-            return {
-                tone: 'warning',
-                title: `Engine: native running · native output stream fault: ${diagnostics.outputStreamFault}${webAudioSuffix}${diagnosticsSummary}`,
-            };
-        }
-        return {
-            tone: 'success',
-            title: `Engine: native running${webAudioSuffix}${diagnosticsSummary}`,
-        };
-    }
-    return {
-        tone: engineInfo.state === 'running' ? 'success' : 'muted',
-        title: `Engine: Web Audio ${engineInfo.state}${diagnosticsSummary}`,
-    };
-}
-
 /**
  * Drives StatusBar CPU / memory / latency / level meters at animation-frame rate
  * via direct DOM mutations (bypassing React renders for performance).
@@ -276,6 +233,7 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
     const hasSeenIdleSampleRef = useRef(false);
     const lastDiagnosticsAtRef = useRef(Number.NEGATIVE_INFINITY);
     const engineDiagnosticsTitleRef = useRef('');
+    const cpuAlertRef = useRef(createCpuAlert());
 
     useEffect(() => {
         const animationId = `status-${crypto.randomUUID()}`;
@@ -401,29 +359,11 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
             }
             const cpuPct = filled > 0 ? Math.round(sum / filled) : 0;
 
-            if (refs.cpuBar.current) {
-                refs.cpuBar.current.style.width = `${Math.min(100, cpuPct)}%`;
-                // Toggle only the color class so we don't clobber the
-                // tailwind layout classes each frame (§136.1).
-                const cls = refs.cpuBar.current.classList;
-                cls.toggle('bg-[var(--color-state-success)]', cpuPct < 50);
-                cls.toggle('bg-[var(--color-state-warning)]', cpuPct >= 50 && cpuPct < 80);
-                cls.toggle('bg-[var(--color-state-danger)]', cpuPct >= 80);
-            }
-            updateTextNode(refs.cpuText.current, `${cpuPct}%`);
+            writeCpuMeter(refs.cpuBar.current, refs.cpuText.current, cpuPct);
+            cpuAlertRef.current(refs.cpuAlert.current, cpuPct, now);
 
             // ── Memory ──────────────────────────────────────────────────
-            // performance.memory is a Chrome non-standard extension not in TypeScript's lib.dom.d.ts
-            const perfMemory = (performance as { memory?: { usedJSHeapSize: number } }).memory;
-            if (perfMemory) {
-                const memMb = Math.round(perfMemory.usedJSHeapSize / (1024 * 1024));
-                if (refs.memContainer.current) {
-                    refs.memContainer.current.style.display = memMb > 0 ? 'flex' : 'none';
-                }
-                updateTextNode(refs.memText.current, `${memMb} MB`);
-            } else if (refs.memContainer.current) {
-                refs.memContainer.current.style.display = 'none';
-            }
+            writeMemory(refs.memContainer.current, refs.memText.current);
 
             // ── Sample rate ─────────────────────────────────────────────
             // The rate readout names its source. While the native session is
@@ -435,15 +375,12 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
             const rateTitle = nativeStatus.audibleCarrier
                 ? 'Native engine output stream rate'
                 : 'Web Audio context sample rate';
+            let rateText = `${engineInfo.sampleRate / 1000} kHz`;
             if (nativeStatus.audibleCarrier) {
                 const nativeSampleRate = nativeStatus.diagnostics?.sampleRate ?? 0;
-                updateTextNode(refs.sampleRate.current, nativeSampleRate > 0 ? `${nativeSampleRate / 1000}kHz` : 'n/a');
-            } else {
-                updateTextNode(refs.sampleRate.current, `${engineInfo.sampleRate / 1000}kHz`);
+                rateText = nativeSampleRate > 0 ? `${nativeSampleRate / 1000} kHz` : 'n/a';
             }
-            if (refs.sampleRate.current && refs.sampleRate.current.title !== rateTitle) {
-                refs.sampleRate.current.title = rateTitle;
-            }
+            writeReadout([refs.sampleRate.current, refs.cardSampleRate.current], rateText, rateTitle);
 
             // ── Output latency ──────────────────────────────────────────
             // Web Audio splits the output path into two *disjoint, successive*
@@ -482,37 +419,34 @@ export const useStatusBarMetrics = (refs: StatusBarMetricRefs): void => {
                 nativeStatus,
                 engineInfo,
             });
-            updateTextNode(refs.latency.current, outputLatencyMs === null ? 'n/a' : `${outputLatencyMs.toFixed(1)}ms`);
-            // Compare before writing, the same way `updateTextNode` does: this
-            // tick runs at animation-frame rate and the tooltip only moves when
-            // the device buffer does, so an unguarded assignment would be ~60
-            // attribute writes a second to say the same thing.
-            //
-            // Do NOT "align" this with `engineDiagnosticsTitleRef` below. That
-            // ref throttles how often the diagnostics *string is built* (once a
-            // second), but the assignment to `refs.engineState.current.title`
-            // still runs on every frame — so it has this same defect and is not
-            // the pattern to copy. The model here is `updateTextNode`'s own
-            // `nodeValue !== value` check: compare against the live DOM, write
-            // only on a real change, and stay correct across a remount.
-            if (refs.latency.current && refs.latency.current.title !== latencyTitle) {
-                refs.latency.current.title = latencyTitle;
-            }
+            // `writeReadout` compares against the live DOM before writing: this tick runs at
+            // animation-frame rate and the tooltip only moves when the device buffer does.
+            writeReadout(
+                [refs.latency.current, refs.cardLatency.current],
+                outputLatencyMs === null ? 'n/a' : `${outputLatencyMs.toFixed(1)} ms`,
+                latencyTitle
+            );
 
             const indicator = describeEngineIndicator({
                 nativeStatus,
                 engineInfo,
                 diagnosticsSummary: engineDiagnosticsTitleRef.current,
+                isPlaying: readIsPlaying(),
             });
-            if (refs.engineState.current) {
-                const dot = refs.engineState.current;
-                const nextClassName = getDawStatusDotClassName({ tone: indicator.tone });
-                if (dot.className !== nextClassName) {
-                    dot.className = nextClassName;
+            if (refs.engineLamp.current) {
+                const lamp = refs.engineLamp.current;
+                const nextClassName = getEngineLampClassName(indicator.tone);
+                if (lamp.className !== nextClassName) {
+                    lamp.className = nextClassName;
                 }
-                if (dot.title !== indicator.title) {
-                    dot.title = indicator.title;
-                }
+            }
+            writeEngineWords(
+                [refs.engineWord.current, refs.cardEngineWord.current],
+                refs.cardEngineHelp.current,
+                indicator
+            );
+            if (refs.engineState.current && refs.engineState.current.title !== indicator.title) {
+                refs.engineState.current.title = indicator.title;
             }
 
             // ── Master level ────────────────────────────────────────────

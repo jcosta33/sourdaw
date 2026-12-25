@@ -1,29 +1,26 @@
 import { type ReactElement } from 'react';
 
-import { History, Users } from 'lucide-react';
-
-import { DawStatusDot } from '#/components/daw/DawStatusDot';
 import { Button } from '#/components/ui/button';
 
 import { toggleCollaborationPanel } from '../../useCases/togglePanel/panelToggles/toggleCollaborationPanel';
 import { toggleUndoHistory } from '../../useCases/togglePanel/panelToggles/toggleUndoHistory';
+import { describeCollaboration } from '../helpers/describeCollaboration';
 import { useCollaborationState } from '../hooks/useCollaborationState';
 import { useSelectionLabel } from '../hooks/useSelectionLabel';
 import { useUndoState } from '../hooks/useUndoState';
+
+import { StatusBarKey } from './StatusBarKey';
 
 /*
  * Each readout owns the store it shows. A committed action changes the undo step and the selection,
  * and the footer's menus and metric clusters must not render again for it.
  */
 
+/** Announced, not drawn: the selection is shown on the timeline itself. */
 export const SelectionReadout = (): ReactElement => {
     const selectionLabel = useSelectionLabel();
     return (
-        <span
-            role="status"
-            className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground"
-            title={selectionLabel}
-        >
+        <span role="status" className="sr-only" title={selectionLabel}>
             {selectionLabel}
         </span>
     );
@@ -43,32 +40,25 @@ export const UndoHistoryButton = (): ReactElement => {
         <Button
             variant="ghost"
             size="xs"
-            className="flex h-5 items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
             onClick={toggleUndoHistory}
             aria-label="Toggle undo history panel"
             title="Undo history"
         >
-            <History className="size-3" />
             {undoCount} undo{undoCount !== 1 ? 's' : ''}
         </Button>
     );
 };
 
 export const CollaborationButton = (): ReactElement => {
-    const collab = useCollaborationState();
+    const words = describeCollaboration(useCollaborationState());
     return (
-        <Button
-            variant="ghost"
-            size="xs"
-            className="flex h-5 items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
+        <StatusBarKey
             onClick={toggleCollaborationPanel}
-            aria-label="Toggle collaboration panel"
+            aria-label={`${words}. Toggle collaboration panel`}
             data-testid="toggle-collaboration"
             title="Collaboration"
         >
-            <DawStatusDot tone={collab.connectionStatus === 'connected' ? 'success' : 'muted'} />
-            <Users className="size-3" />
-            {collab.isEnabled ? collab.peers.length : 0}
-        </Button>
+            <span className="truncate">{words}</span>
+        </StatusBarKey>
     );
 };

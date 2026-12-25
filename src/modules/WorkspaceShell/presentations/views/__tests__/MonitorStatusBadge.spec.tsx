@@ -60,5 +60,10 @@ describe('MonitorStatusBadge', () => {
 
         const badge = screen.getByLabelText('Monitoring: Mono · Dim active');
         expect(badge).toHaveTextContent('Mono · Dim');
+        // A narrow bar truncates the words, and the title keeps the whole of them.
+        expect(badge).toHaveClass('min-w-0');
+        expect(badge).not.toHaveClass('shrink-0');
+        expect(screen.getByText('Mono · Dim')).toHaveClass('truncate');
+        expect(badge).toHaveAttribute('title', 'Monitoring: Mono · Dim active');
     });
 });

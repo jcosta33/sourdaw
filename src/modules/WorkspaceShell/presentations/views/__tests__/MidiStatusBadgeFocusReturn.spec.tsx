@@ -75,10 +75,9 @@ describe('MIDI status badge opening Preferences', () => {
         await waitFor(() => expect(findBadge()).toHaveFocus());
     });
 
-    it('returns focus to the More control in the compact footer, where the badge lives in a popover that closes', async () => {
-        setViewportWidth(800);
+    it('keeps the badge in a narrow footer and returns focus to it there', async () => {
+        setViewportWidth(410);
         render(<Shell />);
-        fireEvent.click(screen.getByRole('button', { name: 'More application status' }));
         const badge = findBadge();
         badge.focus();
         fireEvent.click(badge);
@@ -87,6 +86,6 @@ describe('MIDI status badge opening Preferences', () => {
         fireEvent.keyDown(screen.getByRole('dialog', { name: 'Preferences' }), { key: 'Escape' });
 
         await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Preferences' })).not.toBeInTheDocument());
-        await waitFor(() => expect(screen.getByRole('button', { name: 'More application status' })).toHaveFocus());
+        await waitFor(() => expect(findBadge()).toHaveFocus());
     });
 });

@@ -17042,11 +17042,6 @@
             "count": 1
         }
     },
-    "src/modules/WorkspaceShell/presentations/views/MidiStatusBadge.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/WorkspaceShell/presentations/views/Prompt/LlmStatusBadge.tsx": {
         "eslint/complexity": {
             "count": 2
@@ -17068,17 +17063,6 @@
     },
     "src/modules/WorkspaceShell/presentations/views/PromptBar.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/views/StatusBar.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
         }
     },

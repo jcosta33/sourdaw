@@ -228,6 +228,22 @@ export async function show_variation_lanes(root: Page | FrameLocator, row: Locat
 }
 
 /**
+ * The status bar keeps the engine figures, the undo history toggle and the project links in the card
+ * behind its audio key. Opens the card when it is closed and returns it.
+ */
+export async function open_audio_status(page: Page): Promise<Locator> {
+    const card = page.getByRole('dialog', { name: 'Audio status', exact: true });
+    // A card that a click outside has dismissed stays drawn while it fades, so ask for its state.
+    const openCard = card.and(page.locator('[data-state="open"]'));
+    if ((await openCard.count()) === 0) {
+        const footer = page.getByRole('contentinfo', { name: 'Application status' });
+        await footer.getByRole('button', { name: /^Audio / }).click();
+    }
+    await expect(openCard).toBeVisible();
+    return card;
+}
+
+/**
  * A track row draws its Arm, Input monitoring and More buttons only while it is pointed at, holds
  * keyboard focus or has them switched on. Points at the row holding `control`, so the control is
  * drawn before it is used.

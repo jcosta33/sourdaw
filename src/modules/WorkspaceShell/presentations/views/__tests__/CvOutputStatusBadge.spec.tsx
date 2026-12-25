@@ -57,5 +57,10 @@ describe('CvOutputStatusBadge', () => {
 
         const badge = screen.getByLabelText('3 CV/Gate outputs configured');
         expect(badge).toHaveTextContent('3 CV/Gate');
+        // A narrow bar truncates the words, and the title keeps the whole of them.
+        expect(badge).toHaveClass('min-w-0');
+        expect(badge).not.toHaveClass('shrink-0');
+        expect(screen.getByText('3 CV/Gate')).toHaveClass('truncate');
+        expect(badge).toHaveAttribute('title', '3 CV/Gate outputs configured');
     });
 });

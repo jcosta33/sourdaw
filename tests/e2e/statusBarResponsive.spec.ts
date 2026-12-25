@@ -5,23 +5,15 @@ import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
 
 const OUTER_VIEWPORT = { width: 1150, height: 1264 };
-const COMPACT_STATUS_BAR_MAX_WIDTH = 1199;
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
-const METRIC_LABELS = ['UI CPU', 'JS MEM', 'AI Model', 'Rate', 'Latency', 'Out'] as const;
-const DEFERRED_METRIC_LABELS = ['UI CPU', 'JS MEM', 'AI Model', 'Out'] as const;
+const CARD_LABELS = ['Engine', 'UI CPU', 'JS MEM', 'AI Model', 'Sample rate', 'Output latency'] as const;
+/** The footer widths under which a readout leaves the bar. The output level in dB never does. */
+const READOUT_FLOORS = { latency: 900, rate: 830, meterDrawing: 770 } as const;
 
 type Rect = { left: number; top: number; right: number; bottom: number; width: number; height: number };
-type LabelGeometry = {
-    label: string;
-    labelRects: Rect[];
-    group: Rect | null;
-};
 type StatusGeometry = {
-    root: Rect | null;
-    header: Rect | null;
     footer: Rect | null;
-    strip: Rect | null;
-    labels: LabelGeometry[];
+    shown: { latency: boolean; rate: boolean; meterDrawing: boolean; level: boolean };
     controls: Array<{ name: string; rect: Rect }>;
 };
 
@@ -78,60 +70,49 @@ async function runPaletteCommand(page: Page, app: FrameLocator, label: string): 
 }
 
 async function statusGeometry(frame: Frame): Promise<StatusGeometry> {
-    return frame.evaluate(
-        (labels) => {
-            const copy = (rect: DOMRect): Rect => ({
-                left: rect.left,
-                top: rect.top,
-                right: rect.right,
-                bottom: rect.bottom,
-                width: rect.width,
-                height: rect.height,
-            });
-            const visible = (element: HTMLElement): boolean => {
-                const style = window.getComputedStyle(element);
-                const rect = element.getBoundingClientRect();
-                return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
-            };
-            const footer = document.querySelector<HTMLElement>('footer[aria-label="Application status"]');
-            const strip = footer?.firstElementChild;
-            const labelGeometry = labels.map((label) => {
-                const element = Array.from(footer?.querySelectorAll<HTMLElement>('*') ?? []).find(
-                    (candidate) => candidate.children.length === 0 && candidate.textContent.trim() === label
-                );
-                const group = element?.parentElement;
-                return {
-                    label,
-                    labelRects: element === undefined ? [] : Array.from(element.getClientRects(), copy),
-                    group: group instanceof HTMLElement ? copy(group.getBoundingClientRect()) : null,
-                };
-            });
-            const controls = Array.from(
-                footer?.querySelectorAll<HTMLElement>(
-                    'button, [role="status"], [title^="Engine:"], [aria-label^="Monitoring:"], [aria-label*="CV/Gate"]'
-                ) ?? []
-            )
-                .filter(visible)
-                .map((element) => ({
-                    name:
-                        element.getAttribute('aria-label') ??
-                        element.getAttribute('title') ??
-                        element.textContent.trim(),
-                    rect: copy(element.getBoundingClientRect()),
-                }));
-            const root = document.querySelector<HTMLElement>('#root');
-            const header = document.querySelector<HTMLElement>('header');
-            return {
-                root: root ? copy(root.getBoundingClientRect()) : null,
-                header: header ? copy(header.getBoundingClientRect()) : null,
-                footer: footer ? copy(footer.getBoundingClientRect()) : null,
-                strip: strip ? copy(strip.getBoundingClientRect()) : null,
-                labels: labelGeometry,
-                controls,
-            };
-        },
-        [...METRIC_LABELS]
-    );
+    return frame.evaluate(() => {
+        const copy = (rect: DOMRect): Rect => ({
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+        });
+        const visible = (element: Element): boolean => {
+            const style = window.getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+        };
+        const footer = document.querySelector<HTMLElement>('footer[aria-label="Application status"]');
+        const shown = (selector: string): boolean => {
+            const element = footer?.querySelector(selector);
+            return element !== null && element !== undefined && visible(element);
+        };
+        const meterLabel = Array.from(footer?.querySelectorAll('span') ?? []).find(
+            (element) => element.children.length === 0 && element.textContent.trim() === 'Out'
+        );
+        const controls = Array.from(
+            footer?.querySelectorAll<HTMLElement>(
+                'button, [data-testid^="status-"], [aria-label^="Monitoring:"], [aria-label*="CV/Gate"]'
+            ) ?? []
+        )
+            .filter(visible)
+            .map((element) => ({
+                name: element.getAttribute('aria-label') ?? element.textContent.trim(),
+                rect: copy(element.getBoundingClientRect()),
+            }));
+        return {
+            footer: footer ? copy(footer.getBoundingClientRect()) : null,
+            shown: {
+                latency: shown('[data-testid="status-latency"]'),
+                rate: shown('[data-testid="status-sample-rate"]'),
+                meterDrawing: meterLabel !== undefined && visible(meterLabel),
+                level: shown('[data-testid="status-level"]'),
+            },
+            controls,
+        };
+    });
 }
 
 function intersects(first: Rect, second: Rect): boolean {
@@ -146,44 +127,26 @@ function isContained(inner: Rect, outer: Rect): boolean {
     );
 }
 
-function expectExpandedLayout(geometry: StatusGeometry): void {
-    const strip = requireValue(geometry.strip, 'status strip');
-    const missing = geometry.labels.filter((label) => label.labelRects.length === 0).map((label) => label.label);
-    expect(missing, 'expanded metrics').toEqual([]);
-    for (const label of geometry.labels) {
-        expect(label.labelRects, `${label.label} label lines`).toHaveLength(1);
+function expectStatusLayout(geometry: StatusGeometry): void {
+    const footer = requireValue(geometry.footer, 'status footer');
+    expect(footer.height).toBeCloseTo(20, 0);
+    expect(geometry.shown).toEqual({
+        latency: footer.width >= READOUT_FLOORS.latency,
+        rate: footer.width >= READOUT_FLOORS.rate,
+        meterDrawing: footer.width >= READOUT_FLOORS.meterDrawing,
+        level: true,
+    });
+
+    const names = geometry.controls.map((control) => control.name);
+    for (const essential of [/^Audio /, /MIDI/, /Toggle collaboration panel$/]) {
         expect(
-            isContained(requireValue(label.group, `${label.label} group`), strip),
-            `${label.label} group containment`
+            names.some((name) => essential.test(name)),
+            `${essential.source} stays`
         ).toBe(true);
     }
-    const intersections = geometry.labels.flatMap((label, index) =>
-        geometry.labels
-            .slice(index + 1)
-            .filter((candidate) =>
-                intersects(
-                    requireValue(label.group, `${label.label} group`),
-                    requireValue(candidate.group, `${candidate.label} group`)
-                )
-            )
-            .map((candidate) => `${label.label} / ${candidate.label}`)
-    );
-    expect(intersections, 'metric group intersections').toEqual([]);
-}
-
-function expectCompactEssentials(geometry: StatusGeometry): void {
-    const footer = requireValue(geometry.footer, 'status footer');
-    const names = geometry.controls.map((control) => control.name);
-    expect(names.some((name) => name.startsWith('Engine:'))).toBe(true);
     expect(names).toContain('Monitoring: Mono active');
     expect(names).toContain('1 CV/Gate output configured');
-    for (const label of geometry.labels.filter((label) => label.label === 'Rate' || label.label === 'Latency')) {
-        expect(label.labelRects, `${label.label} direct label lines`).toHaveLength(1);
-        expect(
-            isContained(requireValue(label.group, `${label.label} group`), footer),
-            `${label.label} containment`
-        ).toBe(true);
-    }
+
     for (const control of geometry.controls) {
         expect(isContained(control.rect, footer), `${control.name} containment`).toBe(true);
     }
@@ -194,109 +157,10 @@ function expectCompactEssentials(geometry: StatusGeometry): void {
                 intersects(control.rect, candidate.rect) ? [`${control.name} / ${candidate.name}`] : []
             )
     );
-    expect(intersections, 'essential status intersections').toEqual([]);
-    expect(names).toContain('More application status');
+    expect(intersections, 'status intersections').toEqual([]);
 }
 
-for (const scale of [0.5, 1, 1.25, 2]) {
-    test(`status footer contains essential status and defers remaining controls at ${scale} UI scale`, async ({
-        page,
-    }, testInfo) => {
-        test.setTimeout(240_000);
-        const evidence: Record<string, unknown> = { outerViewport: OUTER_VIEWPORT, scale };
-        await page.setViewportSize(OUTER_VIEWPORT);
-        const alphaDismissed = superjsonStringify(true);
-        await page.addInitScript((dismissed) => {
-            if (window.parent !== window) {
-                return;
-            }
-            window.localStorage.clear();
-            window.localStorage.setItem('wd:onboarding-completed', '1');
-            window.localStorage.setItem('sourdaw-alpha-notice-dismissed', dismissed);
-            window.localStorage.setItem('wd:first-load-hint-shown', '1');
-        }, alphaDismissed);
-
-        try {
-            await page.goto('/');
-            const frame = await findApplicationFrame(page);
-            const app = page.frameLocator('iframe[title="Sourdaw"]');
-            await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({
-                timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
-            });
-            await app.locator('#launch-new-project').click();
-            await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
-            await setDisplayScale(app, frame, scale);
-            await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
-            await runPaletteCommand(page, app, 'Add CV Pitch Output');
-
-            const width = await frame.evaluate(() => window.innerWidth);
-            evidence.effectiveWidth = width;
-            const geometry = await statusGeometry(frame);
-            evidence.geometry = geometry;
-
-            if (width <= COMPACT_STATUS_BAR_MAX_WIDTH) {
-                expectCompactEssentials(geometry);
-                const more = app.getByRole('button', { name: 'More application status' });
-                await more.click();
-                const details = app.getByRole('dialog', { name: 'More application status' });
-                await expect(details).toBeVisible();
-                for (const label of DEFERRED_METRIC_LABELS) {
-                    await expect(details.getByText(label, { exact: true })).toBeVisible();
-                }
-                await expect(details.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
-                await expect(details.getByRole('button', { name: 'Project links' })).toBeVisible();
-                await expect(details.getByRole('button', { name: 'Toggle collaboration panel' })).toBeVisible();
-                await expect(details.getByRole('button', { name: 'Toggle undo history panel' })).toBeVisible();
-                const memoryReadout = details
-                    .getByText('JS MEM', { exact: true })
-                    .locator('..')
-                    .getByText(/ MB$/, { exact: true });
-                await expect.poll(async () => memoryReadout.innerText()).not.toBe('0 MB');
-                const projectLinks = details.getByRole('button', { name: 'Project links' });
-                await projectLinks.click();
-                await expect(app.getByRole('menuitem', { name: 'Source' })).toBeVisible();
-                await app.locator('body').press('Escape');
-                await expect(app.getByRole('menuitem', { name: 'Source' })).toHaveCount(0);
-                await expect(details).toBeVisible();
-                await expect(projectLinks).toBeFocused();
-                await projectLinks.press('Escape');
-                await expect(details).toHaveCount(0);
-                await expect(more).toBeFocused();
-                await more.click();
-                await expect(details).toBeVisible();
-                await expect.poll(async () => memoryReadout.innerText()).not.toBe('0 MB');
-                await page.setViewportSize({
-                    width: (COMPACT_STATUS_BAR_MAX_WIDTH + 1) * scale,
-                    height: OUTER_VIEWPORT.height,
-                });
-                await expect(details).toHaveCount(0);
-                await expect(app.getByRole('button', { name: 'Project links' })).toBeFocused();
-                await page.setViewportSize(OUTER_VIEWPORT);
-                await expect(more).toBeFocused();
-                await more.click();
-                await expect(details).toBeVisible();
-                const remountedMemoryReadout = details
-                    .getByText('JS MEM', { exact: true })
-                    .locator('..')
-                    .getByText(/ MB$/, { exact: true });
-                await expect.poll(async () => remountedMemoryReadout.innerText()).not.toBe('0 MB');
-            } else {
-                expectExpandedLayout(geometry);
-            }
-        } finally {
-            await testInfo.attach('status-footer-geometry', {
-                body: Buffer.from(JSON.stringify(evidence, null, 2)),
-                contentType: 'application/json',
-            });
-        }
-    });
-}
-
-test('restores focus from portaled Project Links items after each mode change at 2 UI scale', async ({
-    page,
-}, testInfo) => {
-    test.setTimeout(240_000);
-    const evidence: Record<string, unknown> = { outerViewport: OUTER_VIEWPORT, scale: 2 };
+async function openScaledApplication(page: Page): Promise<{ frame: Frame; app: FrameLocator }> {
     await page.setViewportSize(OUTER_VIEWPORT);
     const alphaDismissed = superjsonStringify(true);
     await page.addInitScript((dismissed) => {
@@ -309,67 +173,80 @@ test('restores focus from portaled Project Links items after each mode change at
         window.localStorage.setItem('wd:first-load-hint-shown', '1');
     }, alphaDismissed);
 
-    try {
-        await page.goto('/');
-        const frame = await findApplicationFrame(page);
-        const app = page.frameLocator('iframe[title="Sourdaw"]');
-        await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({
-            timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
-        });
-        await app.locator('#launch-new-project').click();
-        await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
-        await setDisplayScale(app, frame, 2);
+    await page.goto('/');
+    const frame = await findApplicationFrame(page);
+    const app = page.frameLocator('iframe[title="Sourdaw"]');
+    await expect(app.getByLabel('Sourdaw — start a project')).toBeVisible({
+        timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+    });
+    await app.locator('#launch-new-project').click();
+    await expect(app.getByRole('group', { name: 'Playback controls' })).toBeVisible({ timeout: 30_000 });
+    return { frame, app };
+}
 
-        const more = app.getByRole('button', { name: 'More application status' });
-        await more.click();
-        const details = app.getByRole('dialog', { name: 'More application status' });
-        const projectLinks = details.getByRole('button', { name: 'Project links' });
-        await projectLinks.click();
-        const source = app.getByRole('menuitem', { name: 'Source' });
-        await expect(source).toBeVisible();
-        await projectLinks.press('ArrowDown');
-        await expect(source).toBeFocused();
+for (const scale of [0.5, 1, 1.25, 2]) {
+    test(`status footer keeps essential status and the audio card at ${scale} UI scale`, async ({ page }, testInfo) => {
+        test.setTimeout(240_000);
+        const evidence: Record<string, unknown> = { outerViewport: OUTER_VIEWPORT, scale };
 
-        await page.setViewportSize({ width: 2400, height: OUTER_VIEWPORT.height });
-        evidence.effectiveWidth = await frame.evaluate(() => window.innerWidth);
-        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(1200);
-        await expect(source).toHaveCount(0);
-        await expect(details).toHaveCount(0);
-        evidence.focusAfterResize = await frame.evaluate(() => {
-            const active = document.activeElement;
-            if (!(active instanceof HTMLElement)) {
-                return null;
+        try {
+            const { frame, app } = await openScaledApplication(page);
+            await setDisplayScale(app, frame, scale);
+            await runPaletteCommand(page, app, 'Toggle Mono Monitoring');
+            await runPaletteCommand(page, app, 'Add CV Pitch Output');
+
+            const geometry = await statusGeometry(frame);
+            evidence.geometry = geometry;
+            expectStatusLayout(geometry);
+
+            const key = app.getByRole('button', { name: /^Audio / });
+            await key.click();
+            const card = app.getByRole('dialog', { name: 'Audio status' });
+            await expect(card).toBeVisible();
+            for (const label of CARD_LABELS) {
+                await expect(card.getByText(label, { exact: true })).toBeVisible();
             }
-            return {
-                ariaLabel: active.getAttribute('aria-label'),
-                tagName: active.tagName,
-                text: active.textContent.trim(),
-            };
-        });
-        const expandedProjectLinks = app.getByRole('button', { name: 'Project links' });
-        await expect(expandedProjectLinks).toBeFocused();
-
-        await expandedProjectLinks.click();
-        await expect(source).toBeVisible();
-        await page.keyboard.press('ArrowDown');
-        await expect(source).toBeFocused();
-        await page.setViewportSize(OUTER_VIEWPORT);
-        evidence.effectiveWidthAfterCompactResize = await frame.evaluate(() => window.innerWidth);
-        await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(575);
-        await expect(source).toHaveCount(0);
-        await expect(app.getByRole('dialog', { name: 'More application status' })).toHaveCount(0);
-        evidence.focusAfterCompactResize = await frame.evaluate(() => {
-            const active = document.activeElement;
-            if (!(active instanceof HTMLElement)) {
-                return null;
+            await expect(card.getByRole('button', { name: 'Third-party licenses' })).toBeVisible();
+            await expect(card.getByRole('button', { name: 'Toggle undo history panel' })).toBeVisible();
+            for (const name of ['Source', 'Discussions', 'Report a bug']) {
+                await expect(card.getByRole('link', { name })).toBeVisible();
             }
-            return { ariaLabel: active.getAttribute('aria-label'), tagName: active.tagName };
-        });
-        await expect(app.getByRole('button', { name: 'More application status' })).toBeFocused();
-    } finally {
-        await testInfo.attach('portaled-focus-mode-change', {
-            body: Buffer.from(JSON.stringify(evidence, null, 2)),
-            contentType: 'application/json',
-        });
-    }
+            const memoryReadout = card.getByText('JS MEM', { exact: true }).locator('..').getByText(/ MB$/);
+            await expect.poll(async () => memoryReadout.innerText()).not.toBe('0 MB');
+
+            await page.keyboard.press('Escape');
+            await expect(card).toHaveCount(0);
+            await expect(key).toBeFocused();
+        } finally {
+            await testInfo.attach('status-footer-geometry', {
+                body: Buffer.from(JSON.stringify(evidence, null, 2)),
+                contentType: 'application/json',
+            });
+        }
+    });
+}
+
+test('keeps the audio card and its focus through a footer width change at 2 UI scale', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { frame, app } = await openScaledApplication(page);
+    await setDisplayScale(app, frame, 2);
+
+    const key = app.getByRole('button', { name: /^Audio / });
+    await key.click();
+    const card = app.getByRole('dialog', { name: 'Audio status' });
+    const source = card.getByRole('link', { name: 'Source' });
+    await source.focus();
+
+    await page.setViewportSize({ width: 2400, height: OUTER_VIEWPORT.height });
+    await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(1200);
+    await expect(card).toBeVisible();
+    await expect(source).toBeFocused();
+
+    await page.setViewportSize(OUTER_VIEWPORT);
+    await expect.poll(() => frame.evaluate(() => window.innerWidth)).toBe(575);
+    await expect(source).toBeFocused();
+
+    await source.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(key).toBeFocused();
 });

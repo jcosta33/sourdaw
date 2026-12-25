@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import {
+    launch_from_template,
+    launch_new_project,
+    open_audio_status,
+    open_browser_instrument,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -159,14 +165,12 @@ test.describe('Status bar live metrics', () => {
 
     // Owns the UI CPU display format, not processor measurement accuracy.
     test('CPU metric renders a percentage or idle marker', async ({ page }) => {
-        const status = page.getByRole('contentinfo', { name: 'Application status' });
-        const text = (await status.getByText(/CPU/i).locator('..').textContent()) ?? '';
-        expect(text).toMatch(/\d+%|idle|N\/A/i);
+        const card = await open_audio_status(page);
+        await expect(card.getByText('UI CPU', { exact: true }).locator('..')).toHaveText(/\d+%/);
     });
 
     test('Sample rate renders a kHz value', async ({ page }) => {
         const status = page.getByRole('contentinfo', { name: 'Application status' });
-        const text = (await status.getByText(/Rate/i).locator('..').textContent()) ?? '';
-        expect(text).toMatch(/\d+\s*k?Hz/i);
+        await expect(status.getByTestId('status-sample-rate')).toHaveText(/^\d+(\.\d+)? kHz$/);
     });
 });
