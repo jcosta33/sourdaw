@@ -2,6 +2,7 @@
  * A drag on the filter picture through the panel: it writes what the knobs write, and like them adds nothing to
  * the undo history.
  */
+import { change, clone } from '@automerge/automerge';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -27,6 +28,7 @@ import {
     mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
+    replaceCrdtDocInLineage,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
@@ -295,6 +297,175 @@ describe('Fermenter filter picture drag', () => {
         expect.soft(queued).not.toHaveBeenCalled();
         expect.soft(trackStore.value?.tracks[0]?.devices[0]).toEqual(before);
         expect.soft(getFermenterState(DEVICE).patch).toEqual(readFermenterPatchFromProjectDevice(before));
+    });
+
+    /** The panel on its Filter tab with no drag made, in a project that has an id of its own. */
+    function showFilterTab(): HTMLElement {
+        projectStore.set({ ...defaultProjectStoreState, projectId: crypto.randomUUID(), loading: false });
+        flushAutomergeStorageWrites();
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <FermenterPanel deviceId={DEVICE} />
+            </QueryClientProvider>
+        );
+        fireEvent.click(screen.getByRole('tab', { name: 'Filter' }));
+        return screen.getByRole('slider', { name: 'Cutoff' });
+    }
+
+    async function arrowUp(knob: HTMLElement, from: number): Promise<number> {
+        fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        const { filterCutoff } = getFermenterState(DEVICE).patch;
+        expect(filterCutoff).toBeGreaterThan(from);
+        await waitFor(() => expect(projectValues()?.filterCutoff).toBe(filterCutoff));
+        return filterCutoff;
+    }
+
+    async function expectThreeSteps(knob: HTMLElement, from: number): Promise<number> {
+        let value = from;
+        for (let step = 0; step < 3; step += 1) {
+            value = await arrowUp(knob, value);
+            expect(knob).toHaveFocus();
+        }
+        return value;
+    }
+
+    it('writes each arrow step and keeps focus while a side document appears and goes', async () => {
+        const knob = showFilterTab();
+        knob.focus();
+
+        act(() => createCrdtDoc('branches'));
+        const value = await expectThreeSteps(knob, 1000);
+
+        act(() => removeCrdtDoc('branches'));
+        await expectThreeSteps(knob, value);
+    });
+
+    /** Puts a second track after the Fermenter's, then returns a way to move the first row behind the other. */
+    function addSecondTrack(): () => void {
+        const tracks = trackStore.value;
+        if (!tracks) {
+            throw new Error('Expected tracks');
+        }
+        trackStore.set({ ...tracks, tracks: [...tracks.tracks, createTrack({ id: 'b', name: 'B', kind: 'midi' })] });
+        flushAutomergeStorageWrites();
+
+        return () => {
+            mutateCrdtDoc<{ tracks: { tracks: Track[] } }>({
+                id: 'root',
+                changeFn: (doc) => {
+                    // A row already in a document cannot be inserted again, so the move inserts a copy.
+                    const row = JSON.parse(JSON.stringify(doc.tracks.tracks[0])) as Track;
+                    doc.tracks.tracks.splice(0, 1);
+                    doc.tracks.tracks.push(row);
+                },
+            });
+            trackStore.hydrate();
+        };
+    }
+
+    const fermenterValues = () =>
+        trackStore.value?.tracks.flatMap((track) => track.devices).find((device) => device.id === DEVICE)
+            ?.parameterValues;
+
+    it('keeps the tab and focus while the Fermenter track is moved and moved back', async () => {
+        const moveRow = addSecondTrack();
+        const knob = showFilterTab();
+        knob.focus();
+        const owner = readFermenterPatchOwner(DEVICE);
+
+        for (const from of [1000, 'last'] as const) {
+            act(moveRow);
+            expect(readFermenterPatchOwner(DEVICE)).not.toBe(owner);
+            expect(screen.getByRole('slider', { name: 'Cutoff' })).toBe(knob);
+            expect(knob).toHaveFocus();
+            const before = from === 'last' ? getFermenterState(DEVICE).patch.filterCutoff : from;
+            fireEvent.keyDown(knob, { key: 'ArrowUp' });
+            const { filterCutoff } = getFermenterState(DEVICE).patch;
+            expect(filterCutoff).toBeGreaterThan(before);
+            await waitFor(() => expect(fermenterValues()?.filterCutoff).toBe(filterCutoff));
+        }
+    });
+
+    it('goes on writing a held Cutoff knob after its track is moved, without an undo entry', async () => {
+        const moveRow = addSecondTrack();
+        showFilterTab();
+        const historyDepth = undoStore.value?.past.length ?? 0;
+        const knob = holdCutoffKnob();
+        const first = await turnUp(knob, 85, 1000);
+
+        act(moveRow);
+        fireEvent.pointerMove(knob, { clientY: 55, pointerId: 2 });
+        const { filterCutoff } = getFermenterState(DEVICE).patch;
+        fireEvent.pointerUp(knob, { clientY: 55, pointerId: 2 });
+
+        expect(filterCutoff).toBeGreaterThan(first);
+        await waitFor(() => expect(fermenterValues()?.filterCutoff).toBe(filterCutoff));
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+    });
+
+    /**
+     * Applies a root that descends from this one and so wins both keys: another project's id, and rows of its own
+     * with a device under the same id.
+     */
+    function arriveWithAnotherId(): void {
+        const local = getCrdtDoc<Record<string, unknown>>('root');
+        if (!local) {
+            throw new Error('Expected the root');
+        }
+        const host = change(clone(local), (doc) => {
+            const rows = JSON.parse(JSON.stringify(local.tracks)) as { tracks: Track[] };
+            const device = rows.tracks[0]?.devices[0];
+            if (!device) {
+                throw new Error('Expected the device');
+            }
+            device.parameterValues = { filterCutoff: 300, filterResonance: 2 };
+            doc.tracks = rows;
+            const meta = JSON.parse(JSON.stringify(local.projectMeta)) as Record<string, unknown>;
+            doc.projectMeta = { ...meta, projectId: crypto.randomUUID() };
+        });
+        replaceCrdtDocInLineage({ id: 'root', doc: host });
+        projectStore.hydrate();
+        trackStore.hydrate();
+    }
+
+    it('writes nothing into a project that arrives with its own id under a held Cutoff knob', async () => {
+        showFilterTab();
+        const knob = holdCutoffKnob();
+        await turnUp(knob, 85, 1000);
+
+        act(arriveWithAnotherId);
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+        fireEvent.pointerMove(knob, { clientY: 55, pointerId: 2 });
+        fireEvent.pointerUp(knob, { clientY: 55, pointerId: 2 });
+        cleanup();
+
+        expect(queued).not.toHaveBeenCalled();
+        expect(projectValues()).toEqual({ filterCutoff: 300, filterResonance: 2 });
+    });
+
+    it('writes nothing into a reopened copy of the project when the held Cutoff knob moves on', async () => {
+        showFilterTab();
+        const projectId = projectStore.value?.projectId;
+        const knob = holdCutoffKnob();
+        await turnUp(knob, 85, 1000);
+        const install = await loadOtherProject({ filterCutoff: 300, filterResonance: 2 });
+
+        // Another installed root that carries the same project id, as a saved project opened again does.
+        act(() => {
+            install();
+            projectStore.set({ ...defaultProjectStoreState, projectId, loading: false });
+            flushAutomergeStorageWrites();
+        });
+        const queued = vi.spyOn(fermenterPatchBatcher, 'schedule');
+        onTestFinished(() => queued.mockRestore());
+        fireEvent.pointerMove(knob, { clientY: 55, pointerId: 2 });
+        fireEvent.pointerUp(knob, { clientY: 55, pointerId: 2 });
+        cleanup();
+
+        expect(queued).not.toHaveBeenCalled();
+        expect(projectValues()).toEqual({ filterCutoff: 300, filterResonance: 2 });
     });
 
     it('leaves what a drag sent when the tab is left, and stops watching Escape', async () => {

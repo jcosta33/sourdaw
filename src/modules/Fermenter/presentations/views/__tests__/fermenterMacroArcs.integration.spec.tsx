@@ -27,6 +27,7 @@ import { clearUndoHistory } from '#/modules/Command/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -46,7 +47,7 @@ import {
     type FermenterMacroTarget,
     type FermenterPatch,
 } from '../../../models/FermenterPatch';
-import { toFermenterDeviceState } from '../../../models/FermenterPatchState';
+import { fromFermenterDeviceState, toFermenterDeviceState } from '../../../models/FermenterPatchState';
 import { fermenterStore } from '../../../stores/fermenterStore';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
@@ -92,11 +93,70 @@ const knob = (name: string) => screen.getByRole('slider', { name });
 const rig = () => within(screen.getByRole('complementary', { name: 'Macro rig' }));
 const arcOf = (name: string): HTMLElement | null => knob(name).querySelector('[data-knob-reach]');
 
+const paintOf = (name: string): string => arcOf(name)?.style.background ?? '';
+
 /** The degrees of the sweep between which a knob's arc is painted; none when it has no arc. */
-function spanOf(name: string): number[] {
-    const paint = arcOf(name)?.style.background ?? '';
-    return [...paint.matchAll(/var\(--[\w-]+\) ([\d.]+)deg/gu)].map((stop) => Math.round(Number(stop[1])));
+function degreesOf(name: string): number[] {
+    return [...paintOf(name).matchAll(/var\(--[\w-]+\) ([\d.]+)deg/gu)].map((stop) => Number(stop[1]));
 }
+
+const spanOf = (name: string): number[] => degreesOf(name).map((degrees) => Math.round(degrees));
+
+function savedPatch() {
+    const document = getCrdtDoc<{
+        tracks: { tracks: Array<{ devices: Array<{ id: string; deviceState?: unknown }> }> };
+    }>('root');
+    const device = document?.tracks.tracks.flatMap((track) => track.devices).find(({ id }) => id === DEVICE);
+    return fromFermenterDeviceState(device?.deviceState);
+}
+
+/**
+ * Turns the first macro to its top, to its bottom and up again one step at a time, and reads Warp amount and
+ * Detune at every place, both from the knob and from the project.
+ */
+async function sweepFirstMacro() {
+    const places: [key: 'Home' | 'End' | 'ArrowUp', place: number][] = [
+        ['End', 1],
+        ['Home', 0],
+        ...Array.from({ length: 100 }, (_, step): ['ArrowUp', number] => ['ArrowUp', (step + 1) / 100]),
+    ];
+    // Found once: a search by role over the whole panel at every place would outlast the case.
+    const macro = rig().getByRole('slider', { name: FIRST_MACRO });
+    const amountKnob = knob('Warp amount');
+    const detuneKnob = knob('Detune');
+    const readings = () => ({ knob: new Array<number>(), saved: new Array<number>(), paints: new Set<string>() });
+    const warp = readings();
+    const detune = readings();
+    const paintOn = (slider: HTMLElement) =>
+        slider.querySelector<HTMLElement>('[data-knob-reach]')?.style.background ?? '';
+
+    for (const [key, place] of places) {
+        fireEvent.keyDown(macro, { key });
+        await waitFor(() => expect(savedPatch()?.macros[0]).toBeCloseTo(place, 9));
+        warp.knob.push(Number(amountKnob.getAttribute('aria-valuenow')));
+        warp.saved.push(savedPatch()?.warpAmount ?? Number.NaN);
+        warp.paints.add(paintOn(amountKnob));
+        detune.knob.push(Number(detuneKnob.getAttribute('aria-valuenow')));
+        detune.saved.push(savedPatch()?.unisonDetune ?? Number.NaN);
+        detune.paints.add(paintOn(detuneKnob));
+    }
+
+    return { warp, detune };
+}
+
+/** A patch whose first macro moves Warp amount and Detune, with the lowest each may be taken. */
+function warpAndDetune(lowest: { warpAmount: number; unisonDetune: number }): Partial<FermenterPatch> {
+    const targets = [
+        targetOf({ target: 'warpAmount', center: 0.42, depth: 0.34, min: lowest.warpAmount, curve: 'exponential' }),
+        targetOf({ target: 'unisonDetune', center: 40, depth: 22, min: lowest.unisonDetune, max: 100 }),
+    ];
+    return { macroMappings: MACRO_LABELS.map((_, index) => ({ targets: index === 0 ? targets : [] })) };
+}
+
+const range = (values: number[]): number[] => [Math.min(...values), Math.max(...values)];
+
+/** A sweep is 102 key presses, and each one saves the project and draws the panel again. */
+const SWEEP = { timeout: 60_000 };
 
 /** The names of the knobs that have an arc. */
 function arcedKnobs(): (string | null)[] {
@@ -285,6 +345,51 @@ describe('Fermenter macro arcs', () => {
 
         expect(rig().getByRole('slider', { name: FIRST_MACRO })).toHaveAttribute('aria-valuenow', '0');
         expect(spanOf('Level')).toEqual([54, 216]);
+    });
+
+    it('paints each arc from the lowest to the highest value its macro reaches', SWEEP, async () => {
+        renderPanel(warpAndDetune({ warpAmount: 0, unisonDetune: 0 }));
+
+        const { warp, detune } = await sweepFirstMacro();
+
+        // 0.42 minus and plus 0.34, and 40 minus and plus 22 cents.
+        for (const values of [warp.knob, warp.saved]) {
+            expect(range(values)[0]).toBeCloseTo(0.08, 9);
+            expect(range(values)[1]).toBeCloseTo(0.76, 9);
+        }
+        for (const values of [detune.knob, detune.saved]) {
+            expect(range(values)).toEqual([18, 62]);
+        }
+        // Those values on the 270 degree sweeps of a 0 to 1 and a 0 to 100 knob.
+        expect(warp.paints.size).toBe(1);
+        expect(degreesOf('Warp amount')[0]).toBeCloseTo(21.6, 9);
+        expect(degreesOf('Warp amount')[1]).toBeCloseTo(205.2, 9);
+        expect(detune.paints.size).toBe(1);
+        expect(degreesOf('Detune')[0]).toBeCloseTo(48.6, 9);
+        expect(degreesOf('Detune')[1]).toBeCloseTo(167.4, 9);
+    });
+
+    it('starts each arc at the center where a limit stops the macro going below it', SWEEP, async () => {
+        renderPanel(warpAndDetune({ warpAmount: 0.42, unisonDetune: 40 }));
+
+        const { warp, detune } = await sweepFirstMacro();
+
+        // The second place is the macro at 0.
+        expect(warp.saved[1]).toBeCloseTo(0.42, 9);
+        expect(detune.saved[1]).toBe(40);
+        for (const values of [warp.knob, warp.saved]) {
+            expect(range(values)[0]).toBeCloseTo(0.42, 9);
+            expect(range(values)[1]).toBeCloseTo(0.76, 9);
+        }
+        for (const values of [detune.knob, detune.saved]) {
+            expect(range(values)).toEqual([40, 62]);
+        }
+        expect(warp.paints.size).toBe(1);
+        expect(degreesOf('Warp amount')[0]).toBeCloseTo(113.4, 9);
+        expect(degreesOf('Warp amount')[1]).toBeCloseTo(205.2, 9);
+        expect(detune.paints.size).toBe(1);
+        expect(degreesOf('Detune')[0]).toBeCloseTo(108, 9);
+        expect(degreesOf('Detune')[1]).toBeCloseTo(167.4, 9);
     });
 
     it('follows an edit of the target', async () => {

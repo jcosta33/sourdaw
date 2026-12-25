@@ -67,6 +67,18 @@ describe('LfoSection', () => {
         });
     });
 
+    describe('shape key placement', () => {
+        it('centres the shape keys on the knobs’ height, as Warp’s keys are centred', () => {
+            render(<LfoSection {...defaultProps()} />);
+            const keys = screen.getByRole('group', { name: 'LFO shape' });
+
+            const box = keys.closest<HTMLElement>('.items-center');
+
+            expect(box).toHaveClass('flex', 'items-center', 'self-stretch');
+            expect(screen.getByRole('group', { name: 'LFO' })).toContainElement(box);
+        });
+    });
+
     describe('rate readout formatting', () => {
         it('formats the rate as N.N Hz using toFixed(1)', () => {
             render(<LfoSection {...defaultProps({ rate: 4.2 })} />);
