@@ -146,4 +146,13 @@ describe('drawEffectPicture', () => {
             [396, 208],
         ]);
     });
+
+    it('draws a quiet picture’s handles in the reference colour', () => {
+        const { context } = recordingContext();
+        const handles = [{ name: 'Mid', x: 0.5, y: 0.5 }];
+
+        drawEffectPicture(context, { ...SHAPES, dot: null, handles, quiet: true }, FRAME);
+
+        expect(context.fillStyle).toBe('reference');
+    });
 });

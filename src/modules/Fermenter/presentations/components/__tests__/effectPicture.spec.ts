@@ -162,6 +162,11 @@ describe('the effect pictures', () => {
         expect(on.words).toEqual([]);
     });
 
+    it('draws the EQ quietly only while the engine skips every band', () => {
+        expect(shapes('eq', { eqLowGain: 0.1 }).quiet).toBe(true);
+        expect(shapes('eq', { eqMidGain: -3 }).quiet).toBe(false);
+    });
+
     it('names the chorus’s two sides, the left in the device colour', () => {
         const { name, words } = picture('chorus', { chorusMix: 0.5 });
 

@@ -165,4 +165,43 @@ describe('Fermenter effect picture drag', () => {
         expect(drive()).toBe(0);
         expect(harness.patch().distDrive).toBe(0);
     });
+
+    it('goes on writing an EQ band after its track is moved, and Escape puts its press values back', async () => {
+        const historyDepth = undoStore.value?.past.length ?? 0;
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <FermenterPanel deviceId="d1" />
+            </QueryClientProvider>
+        );
+        fireEvent.click(screen.getByRole('tab', { name: 'Effects' }));
+        fireEvent.click(screen.getByRole('button', { name: /^EQ,/u }));
+        const picture = screen.getByRole('img', { name: /^EQ curve/u });
+        picture.getBoundingClientRect = () => new DOMRect(0, 0, 500, 200);
+        const band = () => {
+            const { eqMidFreq, eqMidGain } = getFermenterState('d1').patch;
+            return { eqMidFreq, eqMidGain };
+        };
+        const pressed = band();
+        fireEvent.pointerDown(picture, { clientX: 283, clientY: 100, pointerId: 1 });
+        fireEvent.pointerMove(picture, { clientX: 333, clientY: 60, pointerId: 1 });
+        await act(() => harness.frame());
+        const before = band();
+
+        act(moveTrack);
+        fireEvent.pointerMove(picture, { clientX: 383, clientY: 40, pointerId: 1 });
+        await act(() => harness.frame());
+
+        expect(band().eqMidFreq).toBeGreaterThan(before.eqMidFreq);
+        expect(band().eqMidGain).toBeGreaterThan(before.eqMidGain);
+        expect(harness.patch()).toMatchObject(band());
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+
+        fireEvent.keyDown(window, { key: 'Escape' });
+        await act(() => harness.frame());
+
+        expect(band()).toEqual(pressed);
+        expect(harness.patch()).toMatchObject(pressed);
+        expect(undoStore.value?.past.length ?? 0).toBe(historyDepth);
+    });
 });
