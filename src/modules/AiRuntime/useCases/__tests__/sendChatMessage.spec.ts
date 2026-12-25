@@ -1507,6 +1507,41 @@ describe('sendChatMessage retained-provider selection', () => {
         }
     });
 
+    it.each(['apply', 'explain'] as const)(
+        'hides provider-planning internals from %s chat rejection content while keeping error verbatim',
+        async (mode) => {
+            if (mode === 'explain') {
+                mocks.getLlmEngine.mockReturnValue(createSuccessfulWebLlmEngine('unused'));
+            }
+            const rejectionReason =
+                'Provider planning rejected: Provider mixed the creative interpretation with other tool calls in one turn.';
+            mocks.planPromptActions.mockResolvedValue({
+                context: {},
+                result: {
+                    actions: [],
+                    rawText: 'Make the bass warmer',
+                    requiresConfirmation: false,
+                    rejectionReason,
+                    ...(mode === 'explain'
+                        ? { planningOutcome: { kind: 'denied' as const, reason: rejectionReason } }
+                        : {}),
+                },
+                projectRevision: 'revision-fixture',
+            });
+
+            await expect(sendChatMessage('Make the bass warmer', { mode })).resolves.toBeUndefined();
+
+            expect(mocks.appendChatMessage).toHaveBeenLastCalledWith(
+                expect.objectContaining({
+                    role: 'assistant',
+                    content:
+                        'Command not executed: The assistant could not complete this request. Try rephrasing or submitting it again.',
+                    error: rejectionReason,
+                })
+            );
+        }
+    );
+
     it('forwards same-run live prepared-stem readiness into application planning', async () => {
         configurePromptPlanning(createStemImportAction('buffer-ready'), 'ready');
 

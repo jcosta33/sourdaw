@@ -123,6 +123,7 @@ import {
 } from './projectPlanningProviderToolSchemas';
 import { readAnswerProjectQuery } from './readAnswerProjectQuery';
 import { readMusicalContentRefusalMessage } from './readMusicalContentRefusalMessage';
+import { buildSingleCallIntakeRefusals } from './singleCallIntakeRecovery';
 import { toolChoiceRefusal } from './toolChoiceRefusal';
 import { validateCommandBatchProposal } from './validateCommandBatchProposal';
 import { validateOneProposalPerTurn } from './validateOneProposalPerTurn';
@@ -2437,6 +2438,9 @@ export async function runApplicationOwnedToolLoop(
             };
         }
         const isFinalTurn = turn === maxTurns();
+        const intakePending =
+            input.requireWholeRequestIntake === true && wholeRequestIntake === 'pending' && answerIntake === null;
+        const recoverableSingleCallIntakeTurn = intakePending && !answerEntry && !isFinalTurn;
         const creativeAuthority = input.readCreativeAuthority?.();
         if (interpretation === 'admitted' && creativeAuthority !== undefined && musicalRead === undefined) {
             if (creativeAuthority.mode !== 'edit' || !creativeAuthority.editDimensions.includes('midi-content')) {
@@ -2500,6 +2504,8 @@ export async function runApplicationOwnedToolLoop(
                         ? [...input.terminalToolNames]
                         : [ANSWER_RESPOND_TOOL_NAME, COMMAND_BATCH_DECLINE_TOOL_NAME],
             };
+        } else if (recoverableSingleCallIntakeTurn) {
+            directive = { mode: 'auto', parallelToolCalls: false };
         }
         let outcome: ApplicationToolPlanningOutcome;
         try {
@@ -2556,7 +2562,7 @@ export async function runApplicationOwnedToolLoop(
             ? input.measurement?.toolName
             : undefined;
         let directiveRefusal: ReturnType<typeof toolChoiceRefusal> = null;
-        if (measurementStepToolName === undefined && !musicalReadPending) {
+        if (measurementStepToolName === undefined && !musicalReadPending && !recoverableSingleCallIntakeTurn) {
             directiveRefusal = toolChoiceRefusal(outcome.toolCalls, directive, isFinalTurn);
         }
         if (directiveRefusal !== null) {
@@ -2621,6 +2627,14 @@ export async function runApplicationOwnedToolLoop(
             if (overCallBudget !== null) {
                 return { status: 'rejected', reason: overCallBudget, receipts, turns: turn };
             }
+        }
+        if (recoverableSingleCallIntakeTurn && identifiedCalls.length > 1) {
+            const refusals = buildSingleCallIntakeRefusals(identifiedCalls, turn, limits.maxReceiptBytesPerCall);
+            const refusalOverBudget = admitTurnReceipts(refusals, turn, outcome, identifiedCalls);
+            if (refusalOverBudget !== null) {
+                return { status: 'rejected', ...refusalOverBudget, turns: turn };
+            }
+            continue;
         }
 
         if (
