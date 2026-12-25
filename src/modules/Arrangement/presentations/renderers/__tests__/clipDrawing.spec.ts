@@ -514,7 +514,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.96, midiNotes });
 
             // It starts 21.2 px in, so on the pixel at 21.
-            expect(full(drawn(clip, 0, 20)).filter((shape) => shape.width > 2)[0]).toEqual(bar(21, 80));
+            expect(full(drawn(clip, 0, 20)).find((shape) => shape.width > 2)).toEqual(bar(21, 80));
         });
 
         it('merges notes 0.5 px apart into one shape at the merged strength', () => {

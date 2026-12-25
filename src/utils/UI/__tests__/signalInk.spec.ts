@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { clampRgba, colorToRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '../signalInk';
 
-function expectRgba(actual: Rgba | null, expected: Rgba): void {
-    expect(actual).not.toBeNull();
-    for (const [index, channel] of expected.entries()) {
-        expect(actual?.[index]).toBeCloseTo(channel, 6);
-    }
+function closeToRgba(expected: Rgba) {
+    return expected.map((channel) => expect.closeTo(channel, 6));
 }
 
 function liftedParts(color: string): number[] {
@@ -26,11 +23,11 @@ describe('colorToRgba', () => {
         ['#zzzzzz', [0.4, 0.4, 0.4, 1]],
         ['', [0.4, 0.4, 0.4, 1]],
     ])('reads %s', (color, expected) => {
-        expectRgba(colorToRgba(color), expected);
+        expect(colorToRgba(color)).toEqual(closeToRgba(expected));
     });
 
     it('takes the alpha the caller asks for over the one in the colour', () => {
-        expectRgba(colorToRgba('rgba(255, 0, 0, 0.5)', 0.25), [1, 0, 0, 0.25]);
+        expect(colorToRgba('rgba(255, 0, 0, 0.5)', 0.25)).toEqual(closeToRgba([1, 0, 0, 0.25]));
     });
 });
 
@@ -42,7 +39,7 @@ describe('parseCssColor', () => {
         ['rgb(255 0 51 / 50%)', [1, 0, 0.2, 0.5]],
         ['oklch(1 0 0 / 0.4)', [1, 1, 1, 0.4]],
     ])('reads %s with its own alpha', (color, expected) => {
-        expectRgba(parseCssColor(color), expected);
+        expect(parseCssColor(color)).toEqual(closeToRgba(expected));
     });
 
     it.each(['', 'red', '#12', 'var(--color-lit)', '#zzzzzz'])('returns null for "%s"', (color) => {
@@ -61,8 +58,8 @@ describe('mixOklab', () => {
     });
 
     it('returns each end at full weight', () => {
-        expectRgba(mixOklab([0.2, 0.4, 0.6, 1], 1, [0, 0, 0, 1]), [0.2, 0.4, 0.6, 1]);
-        expectRgba(mixOklab([0.2, 0.4, 0.6, 1], 0, [0.8, 0.1, 0.3, 1]), [0.8, 0.1, 0.3, 1]);
+        expect(mixOklab([0.2, 0.4, 0.6, 1], 1, [0, 0, 0, 1])).toEqual(closeToRgba([0.2, 0.4, 0.6, 1]));
+        expect(mixOklab([0.2, 0.4, 0.6, 1], 0, [0.8, 0.1, 0.3, 1])).toEqual(closeToRgba([0.8, 0.1, 0.3, 1]));
     });
 });
 
@@ -72,7 +69,7 @@ describe('scaleChroma', () => {
 
         expect(green).toBeCloseTo(red, 3);
         expect(blue).toBeCloseTo(red, 3);
-        expectRgba(scaleChroma([0.2, 0.4, 0.6, 1], 1), [0.2, 0.4, 0.6, 1]);
+        expect(scaleChroma([0.2, 0.4, 0.6, 1], 1)).toEqual(closeToRgba([0.2, 0.4, 0.6, 1]));
     });
 });
 

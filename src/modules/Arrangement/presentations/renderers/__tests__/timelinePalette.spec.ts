@@ -260,23 +260,27 @@ describe('the body shares of each theme', () => {
         },
     } as const;
 
-    function expectBodies(theme: 'dark' | 'light'): void {
+    function bodiesOf(theme: 'dark' | 'light') {
         const { grounds, source, shares } = LOOKS[theme];
         const palette = readTimelinePalette();
+        const actual: Record<string, number[][]> = {};
+        const mixed: Record<string, number[][]> = {};
 
         for (const variant of ['rest', 'selected'] as const) {
             const ink = palette.clipInk(COLOUR, variant);
-            const mixed = shares[variant].map((share, index) =>
+            actual[variant] = [channels(ink.bodyTop.rgba), channels(ink.bodyBottom.rgba)];
+            mixed[variant] = shares[variant].map((share, index) =>
                 channels(clampRgba(mixOklab(source(), share, parseCssColor(grounds[index]!)!)))
             );
-            expect([channels(ink.bodyTop.rgba), channels(ink.bodyBottom.rgba)], `${theme} ${variant}`).toEqual(mixed);
         }
+        return { actual, mixed };
     }
 
     it('mixes a body at its theme’s shares, and at the other’s once the theme is swapped', () => {
         for (const theme of ['light', 'dark', 'light'] as const) {
             applyTheme(theme);
-            expectBodies(theme);
+            const { actual, mixed } = bodiesOf(theme);
+            expect(actual, theme).toEqual(mixed);
         }
     });
 });
@@ -631,9 +635,12 @@ describe.each(['dark', 'light'] as const)('selection marks in the %s theme', (th
                     expect(contrast(handle, body)).toBeGreaterThanOrEqual(3);
                 }
                 const edge = over(ink.edge.rgba, fade.body, lane);
+                // The ring is held to 3:1 only where the lit colour itself reaches it on that edge.
+                let required = 0;
                 if (contrast(palette.lit.rgba, edge) >= 3) {
-                    expect(contrast(ink.ring.rgba, edge)).toBeGreaterThanOrEqual(3);
+                    required = 3;
                 }
+                expect(contrast(ink.ring.rgba, edge)).toBeGreaterThanOrEqual(required);
             }
             expect(contrast(ink.ring.rgba, lane)).toBeGreaterThanOrEqual(3);
         }
@@ -685,7 +692,10 @@ describe.each(['dark', 'light'] as const)('takes of any held colour in the %s th
 
         for (const chosen of [true, false]) {
             const take = palette.takeInk(color, chosen);
-            const grounds = [...outlineGrounds(palette, take, bodies, chosen), ...(chosen ? lanes : [])];
+            const grounds = [...outlineGrounds(palette, take, bodies, chosen)];
+            if (chosen) {
+                grounds.push(...lanes);
+            }
             const ratios = grounds.flatMap((ground) => [
                 contrast(take.line.rgba, ground),
                 contrast(comp(palette, take.line.rgba), comp(palette, ground)),

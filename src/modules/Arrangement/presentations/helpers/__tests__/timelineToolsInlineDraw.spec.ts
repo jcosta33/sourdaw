@@ -130,7 +130,7 @@ const drawnRectOf = (noteId: string): { x: number; y: number; width: number; hei
     let found: { x: number; y: number; width: number; height: number } | undefined;
     forEachMidiNoteRect({ ...clip, midiNotes: notes }, frame, window, { inline: true }, (note, box) => {
         if (note.id === noteId) {
-            found = { ...box };
+            found = structuredClone(box);
         }
     });
     return found;

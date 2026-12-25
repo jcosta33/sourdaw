@@ -426,12 +426,8 @@ describe('TrackHeader', () => {
             screen.getByTestId('level-indicator'),
         ];
 
-        for (const [index, element] of inOrder.entries()) {
-            const next = inOrder[index + 1];
-            if (next) {
-                expect(element.compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-            }
-        }
+        const positions = inOrder.slice(1).map((next, index) => inOrder[index]?.compareDocumentPosition(next));
+        expect(positions).toEqual(Array(inOrder.length - 1).fill(Node.DOCUMENT_POSITION_FOLLOWING));
     });
 
     it('keeps a freeze error badge between the name and the keys in the tab order', () => {
@@ -668,7 +664,7 @@ describe('TrackHeader', () => {
         const { container } = renderWithTooltip(<TrackHeader track={drumFolder} isSelected={false} />);
 
         expect(screen.getByText('Drum Bus')).not.toHaveClass('uppercase');
-        const drawnAtRest = [...container.querySelectorAll('svg')].filter(
+        const drawnAtRest = Array.from(container.querySelectorAll('svg')).filter(
             (glyph) => glyph.closest('[data-rest="hidden"]') === null
         );
         expect(drawnAtRest).toHaveLength(1);

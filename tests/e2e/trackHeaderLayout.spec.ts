@@ -905,19 +905,16 @@ async function failFreeze(app: FrameLocator, trackName: string, failed: boolean)
         async (_, { entry, name, hasFailed }) => {
             const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
             const state = arrangement.trackStore.value!;
-            arrangement.trackStore.set({
-                ...state,
-                tracks: state.tracks.map((track) =>
-                    track.name === name
-                        ? {
-                              ...track,
-                              freezeState: hasFailed
-                                  ? { status: 'error' as const, errorMessage: 'Disk full' }
-                                  : { status: 'unfrozen' as const },
-                          }
-                        : track
-                ),
-            });
+            const withFreeze = (track: (typeof state.tracks)[number]) => {
+                if (track.name !== name) {
+                    return track;
+                }
+                if (hasFailed) {
+                    return { ...track, freezeState: { status: 'error' as const, errorMessage: 'Disk full' } };
+                }
+                return { ...track, freezeState: { status: 'unfrozen' as const } };
+            };
+            arrangement.trackStore.set({ ...state, tracks: state.tracks.map(withFreeze) });
         },
         { entry: HYDRATION_ENTRY, name: trackName, hasFailed: failed }
     );
@@ -1381,7 +1378,7 @@ async function expectVariationKeyByKeyboard(page: Page, app: FrameLocator, row: 
 /** Every key and the meter the row draws share one centre line. */
 async function expectOneLine(row: Locator): Promise<void> {
     const centres = await row.locator('[data-track-menu-anchor]').evaluate((header) =>
-        [...header.querySelectorAll('button, canvas')]
+        Array.from(header.querySelectorAll('button, canvas'))
             .filter((control) => {
                 const holder = control.closest('[data-rest]') ?? control;
                 return (
