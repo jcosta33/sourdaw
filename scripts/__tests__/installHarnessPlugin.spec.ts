@@ -225,5 +225,47 @@ describe('harness plugin install', () => {
                 extractHarnessCdylibArtifact('{not valid json', 'libsourdaw_harness_tone.dylib', manifest)
             ).toThrow('not valid JSON');
         });
+
+        it('resolves Windows manifest paths differing only by drive-letter and path casing', () => {
+            const lowerManifest = 'c:\\workspace\\crates\\sourdaw-harness-tone\\cargo.toml';
+            const upperManifest = 'C:\\Workspace\\Crates\\Sourdaw-Harness-Tone\\Cargo.toml';
+            const stdout = [
+                JSON.stringify({
+                    reason: 'compiler-artifact',
+                    manifest_path: lowerManifest,
+                    target: { kind: ['cdylib'], crate_types: ['cdylib'], name: 'sourdaw_harness_tone' },
+                    profile: { test: false },
+                    filenames: ['C:\\workspace\\target\\release\\sourdaw_harness_tone.dll'],
+                }),
+                JSON.stringify({ reason: 'build-finished', success: true }),
+            ].join('\n');
+
+            expect(extractHarnessCdylibArtifact(stdout, 'sourdaw_harness_tone.dll', upperManifest, 'win32')).toBe(
+                'C:\\workspace\\target\\release\\sourdaw_harness_tone.dll'
+            );
+        });
+
+        it('rejects crate_types cdylib when target kind is rlib', () => {
+            const stdout = [
+                JSON.stringify({
+                    reason: 'compiler-artifact',
+                    manifest_path: manifest,
+                    target: { kind: ['rlib'], crate_types: ['cdylib'], name: 'sourdaw_harness_tone' },
+                    profile: { test: false },
+                    filenames: ['/workspace/target/release/libsourdaw_harness_tone.dylib'],
+                }),
+                JSON.stringify({ reason: 'build-finished', success: true }),
+            ].join('\n');
+
+            expect(() => extractHarnessCdylibArtifact(stdout, 'libsourdaw_harness_tone.dylib', manifest)).toThrow(
+                'found none'
+            );
+        });
+
+        it('rejects non-object JSON lines', () => {
+            expect(() => extractHarnessCdylibArtifact('[]', 'libsourdaw_harness_tone.dylib', manifest)).toThrow(
+                'not a JSON object'
+            );
+        });
     });
 });

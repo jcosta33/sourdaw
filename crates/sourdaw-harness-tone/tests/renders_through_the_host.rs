@@ -1,7 +1,8 @@
 //! Proves the harness tone through the real scanner and CLAP host, not
-//! against its own source: locates the cdylib `cargo test` just built,
-//! copies it into a fresh `.clap` bundle file, and drives it exactly the way
-//! the packaged-app latency harness (#3070) will.
+//! against its own source: discovers the cdylib through Cargo's
+//! `--message-format=json-render-diagnostics` contract, copies it into a
+//! fresh `.clap` bundle file, and drives it exactly the way the
+//! packaged-app latency harness (#3070) will.
 
 #![allow(
     clippy::unwrap_used,
@@ -865,6 +866,51 @@ mod cargo_json_artifact_tests {
             "libsourdaw_harness_tone.dylib",
         )
         .expect_err("should reject malformed JSON");
+        assert!(
+            error.contains("not valid JSON"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_cdylib_crate_type_when_target_kind_is_rlib() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-tone/Cargo.toml","target":{"kind":["rlib"],"crate_types":["cdylib"],"name":"sourdaw_harness_tone"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_tone.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_tone.dylib",
+        )
+        .expect_err("should reject target kind rlib even if crate_types includes cdylib");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_non_object_json_line() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            "[]",
+            Path::new(MANIFEST),
+            "libsourdaw_harness_tone.dylib",
+        )
+        .expect_err("should reject non-object JSON line");
+        assert!(
+            error.contains("not a JSON object"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_trailing_garbage_after_json() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            r#"{"reason":"build-finished","success":true} trailing"#,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_tone.dylib",
+        )
+        .expect_err("should reject trailing garbage after valid JSON");
         assert!(
             error.contains("not valid JSON"),
             "unexpected error: {error}"

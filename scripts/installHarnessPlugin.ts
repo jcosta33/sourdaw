@@ -15,7 +15,8 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, posix, resolve, win32 } from 'node:path';
+import { dirname, join, posix, resolve, win32 } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export function cdylibFileName(platform: NodeJS.Platform): string {
     if (platform === 'darwin') {
@@ -60,13 +61,20 @@ function fileNameAnySeparator(path: string): string | undefined {
     return name === undefined || name.length === 0 ? undefined : name;
 }
 
-function manifestPathsMatch(actual: string, expected: string): boolean {
+function manifestPathsMatch(actual: string, expected: string, platform: NodeJS.Platform): boolean {
     if (existsSync(actual) && existsSync(expected)) {
         try {
-            return realpathSync(actual) === realpathSync(expected);
+            const actualCanonical = realpathSync.native(actual);
+            const expectedCanonical = realpathSync.native(expected);
+            return platform === 'win32'
+                ? actualCanonical.toLowerCase() === expectedCanonical.toLowerCase()
+                : actualCanonical === expectedCanonical;
         } catch {
             // Fall through to lexical resolution when realpath fails.
         }
+    }
+    if (platform === 'win32') {
+        return win32.resolve(actual).toLowerCase() === win32.resolve(expected).toLowerCase();
     }
     return resolve(actual) === resolve(expected);
 }
@@ -74,7 +82,8 @@ function manifestPathsMatch(actual: string, expected: string): boolean {
 export function extractHarnessCdylibArtifact(
     stdout: string,
     expectedFileName: string,
-    expectedManifestPath?: string
+    expectedManifestPath?: string,
+    platform: NodeJS.Platform = process.platform
 ): string {
     let buildSucceeded: boolean | undefined;
     const matches: string[] = [];
@@ -101,7 +110,7 @@ export function extractHarnessCdylibArtifact(
         const { reason } = parsed;
         if (reason === 'build-finished') {
             if (typeof parsed.success !== 'boolean') {
-                throw new Error(`cargo JSON line ${index + 1} build-finished message is missing boolean 'success'`);
+                throw new TypeError(`cargo JSON line ${index + 1} build-finished message is missing boolean 'success'`);
             }
             buildSucceeded = parsed.success;
             continue;
@@ -127,7 +136,7 @@ export function extractHarnessCdylibArtifact(
             if (typeof parsed.manifest_path !== 'string') {
                 continue;
             }
-            if (!manifestPathsMatch(parsed.manifest_path, expectedManifestPath)) {
+            if (!manifestPathsMatch(parsed.manifest_path, expectedManifestPath, platform)) {
                 continue;
             }
         } else if (target.name !== 'sourdaw_harness_tone') {
@@ -164,7 +173,7 @@ export function extractHarnessCdylibArtifact(
 }
 
 function main(): number {
-    const repoRoot = process.cwd();
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
     const build = spawnSync(
         'cargo',
         [
@@ -178,6 +187,7 @@ function main(): number {
         {
             cwd: repoRoot,
             encoding: 'utf8',
+            maxBuffer: 16 * 1024 * 1024,
             stdio: ['inherit', 'pipe', 'inherit'],
         }
     );
@@ -193,7 +203,7 @@ function main(): number {
     let artifact: string;
     try {
         artifact = extractHarnessCdylibArtifact(
-            build.stdout ?? '',
+            build.stdout,
             cdylibFileName(process.platform),
             join(repoRoot, 'crates', 'sourdaw-harness-tone', 'Cargo.toml')
         );
