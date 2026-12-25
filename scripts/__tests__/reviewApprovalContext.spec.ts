@@ -315,7 +315,6 @@ describe('real shell live review comparison', () => {
                     return spawnCapture(command, args, options);
                 },
                 undefined,
-                undefined,
                 captureBytes
             );
             expect(port.liveReviewComparison?.(42, f.head).patch).toBe(patch);
