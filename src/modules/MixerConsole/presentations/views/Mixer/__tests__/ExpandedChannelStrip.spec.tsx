@@ -1042,6 +1042,19 @@ describe('ExpandedChannelStrip', () => {
         });
     });
 
+    it('draws the channel menu outside a contained ancestor, so its fixed position is the pointer', () => {
+        // The bottom dock is `contain: strict`, which makes it the containing block of any fixed descendant.
+        renderWithTooltip(
+            <div className="contain-strict">
+                <ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />
+            </div>
+        );
+
+        openContextMenu();
+
+        expect(screen.getByRole('menuitem', { name: 'Remove Channel' }).closest('.contain-strict')).toBeNull();
+    });
+
     it('removes the channel only after the user confirms', async () => {
         mocks.confirmUser.mockResolvedValueOnce(false);
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);

@@ -1,5 +1,7 @@
 import { type ReactElement, type RefObject } from 'react';
 
+import { createPortal } from 'react-dom';
+
 import { Check } from 'lucide-react';
 
 import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
@@ -117,7 +119,9 @@ export const ChannelStripContextMenu = ({
         fn();
         onClose();
     };
-    return (
+    // The strip sits in the bottom dock, which is `contain: strict`: a fixed menu inside it would be placed from the
+    // dock's corner instead of the pointer. The portal draws it on the body, as DawContextMenuSurface does.
+    return createPortal(
         <MixerPopupMenu
             ref={menuRef}
             position="fixed"
@@ -136,6 +140,7 @@ export const ChannelStripContextMenu = ({
             <MixerPopupOption role="menuitem" tone="danger" onClick={act(actions.removeWithConfirm)}>
                 Remove Channel
             </MixerPopupOption>
-        </MixerPopupMenu>
+        </MixerPopupMenu>,
+        document.body
     );
 };
