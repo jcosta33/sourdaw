@@ -401,7 +401,7 @@ describe('a long word in a Toaster mixer strip name', () => {
 
         const name = screen.getByRole('button', { name: 'Woodblock' });
 
-        const nodes = [...(name.querySelector('span')?.childNodes ?? [])];
+        const nodes = Array.from(name.querySelector('span')?.childNodes ?? []);
         expect(nodes.map((node) => node.textContent || node.nodeName)).toEqual(['Wood', 'WBR', 'block']);
         expect(name.textContent).toBe('Woodblock');
         expect(name).toHaveAttribute('title', 'Woodblock');
