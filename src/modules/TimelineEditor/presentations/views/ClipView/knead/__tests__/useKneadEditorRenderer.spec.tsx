@@ -1,5 +1,6 @@
-import { act, render } from '@testing-library/react';
 import { type ReactElement } from 'react';
+
+import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTransportState } from '#/modules/Transport/stores';
