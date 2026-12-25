@@ -32,6 +32,8 @@ describe('createCpuAlert', () => {
 
         write(element, 75, 100);
         write(element, 70, 60_000);
+        // More than two seconds on: a limit above 70 would have started the timer above, and would leave here.
+        write(element, 70, 62_000);
 
         expect(element.hidden).toBe(false);
         expect(element.textContent).toBe('UI CPU 70%');

@@ -19,7 +19,7 @@ export const AudioStatusFoot = ({
     onToggleUndoHistory,
 }: {
     onOpenLicenses: () => void;
-    onToggleUndoHistory: () => void;
+    onToggleUndoHistory: (byPointer: boolean) => void;
 }): ReactElement => (
     // The negative margin takes the rule to both edges of the card.
     <div className="-mx-2 mt-2 border-t border-border-soft px-2 pt-2">

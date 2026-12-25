@@ -1,7 +1,10 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { expectExternalProjectLink } from '../../__tests__/expectExternalProjectLink';
 import { StatusBar } from '../StatusBar';
@@ -32,6 +35,7 @@ const renderQueueValue = vi.hoisted(() => ({
 }));
 const toggleCollaborationPanelMock = vi.hoisted(() => vi.fn());
 const toggleUndoHistoryMock = vi.hoisted(() => vi.fn());
+const executeUserAppActionMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const originalInnerWidth = window.innerWidth;
 
 const setViewportWidth = (width: number): void => {
@@ -52,6 +56,10 @@ vi.mock('#/infra/store/useStore', () => ({
     }),
 }));
 
+vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: executeUserAppActionMock,
+}));
 vi.mock('#/modules/WorkspaceShell/presentations/hooks/useUndoState', () => ({
     useUndoState: () => undoState,
 }));
@@ -82,6 +90,37 @@ const openAudioStatus = (): HTMLElement => {
     return screen.getByRole('dialog', { name: 'Audio status' });
 };
 
+const audioKey = (): HTMLElement => screen.getByRole('button', { name: 'Audio starting' });
+
+const statusFooter = (): HTMLElement => screen.getByRole('contentinfo', { name: 'Application status' });
+
+const undoToggle = (): HTMLElement => screen.getByRole('button', { name: /Toggle undo history panel$/ });
+
+/** A mouse press as a browser reports it: the pointer goes down, the button takes focus, then it is clicked. */
+const pressByPointer = (button: HTMLElement): void => {
+    fireEvent.pointerDown(button);
+    act(() => button.focus());
+    fireEvent.click(button, { detail: 1 });
+};
+
+/** A native button turns Enter or Space into a click with no pointer behind it. */
+const pressByKeyboard = (button: HTMLElement): void => {
+    act(() => button.focus());
+    fireEvent.click(button, { detail: 0 });
+};
+
+/** Radix hands focus on in a timeout after the card unmounts, and starts watching for outside presses in one. */
+const nextTask = async (): Promise<void> => {
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+};
+
+const audioCard = (): HTMLElement | null => screen.queryByRole('dialog', { name: 'Audio status' });
+
+const WithGlobalShortcuts = (): React.ReactElement => {
+    useGlobalKeyboardShortcuts();
+    return <StatusBar />;
+};
+
 const collaborationKey = (): HTMLElement => screen.getByRole('button', { name: /Toggle collaboration panel$/ });
 
 describe('StatusBar', () => {
@@ -99,6 +138,7 @@ describe('StatusBar', () => {
         renderQueueValue.entries = [];
         toggleCollaborationPanelMock.mockClear();
         toggleUndoHistoryMock.mockClear();
+        executeUserAppActionMock.mockClear();
         setViewportWidth(1440);
     });
 
@@ -489,6 +529,87 @@ describe('StatusBar', () => {
             expect(screen.queryByRole('dialog', { name: 'Audio status' })).not.toBeInTheDocument();
             expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
             await waitFor(() => expect(screen.getByRole('button', { name: 'Audio starting' })).toHaveFocus());
+        });
+
+        it('moves focus to the status bar after the undo history is toggled by mouse', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+
+            pressByPointer(undoToggle());
+            await nextTask();
+
+            expect(audioCard()).not.toBeInTheDocument();
+            expect(toggleUndoHistoryMock).toHaveBeenCalledTimes(1);
+            expect(statusFooter()).toHaveFocus();
+        });
+
+        it('moves focus to the status bar on Escape when the card was opened by mouse', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
+            await nextTask();
+
+            expect(audioCard()).not.toBeInTheDocument();
+            expect(statusFooter()).toHaveFocus();
+        });
+
+        it('hands focus back to the audio key on Escape when the card was opened by keyboard', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByKeyboard(audioKey());
+
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
+            await nextTask();
+
+            expect(audioCard()).not.toBeInTheDocument();
+            expect(audioKey()).toHaveFocus();
+        });
+
+        it('forgets an earlier mouse toggle when the card is next opened by keyboard', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            pressByPointer(undoToggle());
+            await nextTask();
+
+            pressByKeyboard(audioKey());
+            fireEvent.keyDown(screen.getByRole('dialog', { name: 'Audio status' }), { key: 'Escape' });
+            await nextTask();
+
+            expect(audioKey()).toHaveFocus();
+        });
+
+        it('leaves focus on what was pressed outside the card', async () => {
+            renderWithTooltip(<StatusBar />);
+            pressByPointer(audioKey());
+            await nextTask();
+
+            pressByPointer(collaborationKey());
+            await nextTask();
+
+            expect(audioCard()).not.toBeInTheDocument();
+            expect(collaborationKey()).toHaveFocus();
+        });
+
+        it('leaves Space to the transport after the undo history is toggled by mouse', async () => {
+            // Shortcuts reach the app only with a loaded project and a registered handler.
+            projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+            registerHandlerMap({
+                togglePlayback: { undoable: false, execute: () => {}, describe: () => ({ label: 'togglePlayback' }) },
+            });
+            try {
+                renderWithTooltip(<WithGlobalShortcuts />);
+                pressByPointer(audioKey());
+                pressByPointer(undoToggle());
+                await nextTask();
+
+                fireEvent.keyDown(document.activeElement ?? document.body, { key: ' ', code: 'Space' });
+
+                expect(executeUserAppActionMock).toHaveBeenCalledExactlyOnceWith({ type: 'togglePlayback' });
+                expect(audioCard()).not.toBeInTheDocument();
+            } finally {
+                clearHandlerRegistry();
+                projectStore.set(structuredClone(defaultProjectStoreState));
+            }
         });
 
         it('leaves the card open when the licenses row is pressed', () => {
