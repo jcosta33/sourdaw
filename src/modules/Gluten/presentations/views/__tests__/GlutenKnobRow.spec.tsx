@@ -291,11 +291,11 @@ describe('a dimmed control of the row', () => {
 
         for (const { param, locate, isKey } of ROW_CONTROLS) {
             const control = locate();
-            if (!inert.has(param)) {
-                expect(control, param).not.toHaveAttribute('aria-disabled');
+            const isInert = inert.has(param);
+            expect(control.getAttribute('aria-disabled'), param).toBe(isInert ? 'true' : null);
+            if (!isInert) {
                 continue;
             }
-            expect(control, param).toHaveAttribute('aria-disabled', 'true');
             expect(control, param).toHaveAccessibleDescription(/.{41,}/);
             expect(control, param).not.toHaveAttribute('title');
             control.focus();
