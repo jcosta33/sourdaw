@@ -113,7 +113,8 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
                     placeholder="Find a loaf"
                     aria-label="Search Toaster kits"
                     // The field is only a line high on its own, so clicks above and below the text would miss it.
-                    inputClassName="h-full"                />
+                    inputClassName="h-full"
+                />
                 <span className="grid shrink-0 justify-items-end text-[11px] text-text-tertiary tabular-nums">
                     {/* Holds the room of the longest count, so the field keeps its width while a search is typed. */}
                     <span aria-hidden="true" className="invisible col-start-1 row-start-1">
