@@ -546,13 +546,9 @@
         translate: 0 0.5px;
     }
 
-    /* A chosen pad's element stays inside its 1px edge, and inside the ring of face while struck. A clip leaves
-     * the element's box, and so its drawing, as it is. */
+    /* A chosen pad's element stays off its 1px edge and the 1px beside it, so the edge always reads against unlit
+     * face, or against the ring while struck. A clip leaves the element's box, and so its drawing, as it is. */
     .toaster-pad[aria-pressed='true'] > .toaster-pad-element {
-        clip-path: inset(0 1px);
-    }
-
-    .toaster-pad[aria-pressed='true'][data-struck] > .toaster-pad-element {
         clip-path: inset(0 2px);
     }
 
