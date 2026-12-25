@@ -15,6 +15,7 @@ import { getCreativeSelectionSnapshot } from '../models/CreativeInterpretation';
 import { type ModelProviderResult } from '../models/ModelProviderProtocol';
 import { appendChatMessage } from '../stores/chatStore';
 import { describePlanningOutcome } from '../transformers/describePlanningOutcome';
+import { describePlanningRejection } from '../transformers/describePlanningRejection';
 import { buildPresetContext } from '../transformers/promptParser/parsing';
 import { unionProtectedObjects } from '../transformers/unionProtectedObjects';
 
@@ -429,7 +430,7 @@ export async function submitAdmittedPromptRequest(
         if (planned.result.rejectionReason) {
             transitionTerminalRun(runId, 'failed');
             await releasePlanOwnedStemResources();
-            notifyAiChange(`Command not executed: ${planned.result.rejectionReason}`, []);
+            notifyAiChange(`Command not executed: ${describePlanningRejection(planned.result.rejectionReason)}`, []);
             return { status: 'rejected', runId };
         }
         // The prompt bar approves and executes one batch. Its planner hands a schedule to the chat above;

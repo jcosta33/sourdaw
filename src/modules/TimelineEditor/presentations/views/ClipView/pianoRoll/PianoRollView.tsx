@@ -160,6 +160,13 @@ function expressionWriter(lane: PianoRollExpressionLaneName): NotePropertyWriter
     return { hasValue, setValue: writePitchBend };
 }
 
+const EXPRESSION_LANE_LABELS: Record<PianoRollExpressionLaneName, string> = {
+    velocity: 'Velocity',
+    pressure: 'Pressure',
+    slide: 'Slide',
+    pitchBend: 'Pitch Bend',
+};
+
 function PianoRollExpressionLane({
     activeExpressionLane,
     clipId,
@@ -174,8 +181,18 @@ function PianoRollExpressionLane({
 }: PianoRollExpressionLaneProps): ReactElement {
     return (
         <Row align="stretch" shrink className="h-28 min-h-[64px] border-t border-border/20 bg-surface-well">
-            <Stack align="center" shrink={false} className="w-10 border-r border-border/10 py-1">
-                <span className="text-[8px] text-muted-foreground uppercase vertical-text">{activeExpressionLane}</span>
+            <Stack
+                align="center"
+                justify="center"
+                shrink={false}
+                className="w-10 border-r border-border/10 py-1 overflow-hidden"
+            >
+                <span
+                    className="block whitespace-nowrap text-[8px] leading-none text-muted-foreground uppercase rotate-180"
+                    style={{ writingMode: 'vertical-rl' }}
+                >
+                    {EXPRESSION_LANE_LABELS[activeExpressionLane]}
+                </span>
             </Stack>
             <div ref={expressionScrollRef} className="flex-1 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
                 <div style={{ width: contentWidth, height: '100%' }}>
