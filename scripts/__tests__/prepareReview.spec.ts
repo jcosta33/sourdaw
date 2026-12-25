@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
     existsSync,
     mkdirSync,
@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import * as githubAppIdentity from '../githubAppIdentity.ts';
 import {
+    GITHUB_HTTPS_REMOTE,
     REVIEWER_BOT_NODE_ID,
     githubAuthorizationGitEnv,
     githubChildEnv,
@@ -298,12 +299,75 @@ describe('review prepare', () => {
             port.showFile('head', 'file');
             port.listDecisionFiles('head');
             port.fetchShas('base', 'head');
+            const fetchCall = capture.mock.calls.find(([, args]) => args.includes('fetch'));
+            expect(fetchCall?.[1].slice(-6)).toEqual([
+                'fetch',
+                '--no-tags',
+                '--no-write-fetch-head',
+                GITHUB_HTTPS_REMOTE,
+                'base',
+                'head',
+            ]);
             const overrides = capture.mock.calls.filter(([, , options]) => options?.maxBufferBytes !== undefined);
             expect(overrides).toHaveLength(0);
             expect(captureBytes).toHaveBeenCalledTimes(1);
         } finally {
             capture.mockRestore();
             captureBytes.mockRestore();
+            removeTempRoot(root);
+        }
+    });
+
+    it('fetches SHAs via isolated transport without auto-following an annotated tag into the shared object store', () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'sourdaw-review-no-tags-')));
+        const remote = join(root, 'remote.git');
+        const writer = join(root, 'writer');
+        const local = join(root, 'local');
+        const gitDir = join(root, '.gh');
+        try {
+            mkdirSync(gitDir, { recursive: true });
+            git(root, 'init', '--bare', remote);
+            git(remote, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+            git(root, 'clone', remote, writer);
+            git(writer, 'config', 'user.email', 'review-test@example.com');
+            git(writer, 'config', 'user.name', 'Review Test');
+            git(writer, 'checkout', '-b', 'main');
+            writeFileSync(join(writer, 'base.txt'), 'base\n');
+            const baseSha = commitAll(writer, 'base');
+            git(writer, 'push', '-u', 'origin', 'main');
+            git(root, 'clone', remote, local);
+
+            writeFileSync(join(writer, 'head.txt'), 'head\n');
+            const headSha = commitAll(writer, 'head');
+            git(writer, 'tag', '-a', 'v-head', '-m', 'annotated head');
+            const tagSha = git(writer, 'rev-parse', 'refs/tags/v-head');
+            git(writer, 'push', 'origin', 'main', 'refs/tags/v-head');
+            expect(spawnSync('git', ['cat-file', '-e', headSha], { cwd: local }).status).not.toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+
+            const realSpawnCapture = githubAppIdentity.spawnCapture;
+            const captureSpy = vi
+                .spyOn(githubAppIdentity, 'spawnCapture')
+                .mockImplementation((command, args, options) => {
+                    const rewritten = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                    return realSpawnCapture(command, rewritten, options);
+                });
+            try {
+                const session: GhSession = {
+                    configDir: gitDir,
+                    env: githubChildEnv(['ghs', 'fixture'].join('_'), gitDir),
+                    dispose: () => undefined,
+                };
+                shellPort(session, local).fetchShas(baseSha, headSha);
+            } finally {
+                captureSpy.mockRestore();
+            }
+
+            expect(spawnSync('git', ['cat-file', '-e', baseSha], { cwd: local }).status).toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', headSha], { cwd: local }).status).toBe(0);
+            expect(git(local, 'for-each-ref', 'refs/tags')).toBe('');
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+        } finally {
             removeTempRoot(root);
         }
     });

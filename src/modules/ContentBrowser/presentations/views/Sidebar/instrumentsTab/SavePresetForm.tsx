@@ -76,7 +76,7 @@ function SavePresetFields({
                     value={category}
                     onChange={(event) => onCategoryChange(event.target.value as SoundPresetCategory)}
                     tone="inset"
-                    className="flex-1 px-1 text-[11px] h-7 bg-surface-default"
+                    className="flex-1 text-[11px] h-7"
                 >
                     {PRESET_CATEGORIES.map((presetCategory) => (
                         <option key={presetCategory} value={presetCategory}>

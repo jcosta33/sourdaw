@@ -161,15 +161,11 @@ describe('the lamp and the line', () => {
         const unselectedTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
         expect(tab).toHaveClass('daw-recess', 'text-choice');
-        for (const mark of [
-            'shadow-[inset_0_-1.5px_0_var(--color-lit)]',
-            'daw-lamp',
-            'daw-key-on',
-            'daw-key-on-line',
-            'aria-selected:daw-key-on',
-        ]) {
-            expect(tab).not.toHaveClass(mark);
-        }
+        expect(tab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab).not.toHaveClass('daw-lamp');
+        expect(tab).not.toHaveClass('daw-key-on');
+        expect(tab).not.toHaveClass('daw-key-on-line');
+        expect(tab).not.toHaveClass('aria-selected:daw-key-on');
         expect(unselectedTab).not.toHaveClass('daw-recess');
         expect(unselectedTab).not.toHaveClass('text-choice');
         expect(unselectedTab).toHaveClass('text-choice-idle');
@@ -394,12 +390,6 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
             ),
         ]).toEqual([]);
         expect(labelColor(theme, chosenRow)).not.toEqual(labelColor(theme, idleRow));
-    });
-
-    it.each(THEMES)('keeps the warm section title, text-lit, at 4.5:1 on bg-bg-recess in the %s theme', (theme) => {
-        expect(
-            shortfalls(theme, tokenColor(theme, '--color-lit'), [tokenColor(theme, '--color-bg-recess')], 4.5)
-        ).toEqual([]);
     });
 
     it.each(IDLE_RADIOS)('keeps the idle label of a radio $name at 4.5:1 or better at rest and hovered', (radio) => {

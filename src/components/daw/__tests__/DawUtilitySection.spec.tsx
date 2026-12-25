@@ -114,9 +114,9 @@ describe('DawUtilitySection', () => {
         const body = section.children.item(1);
 
         expect(section).toHaveClass('rounded-none', 'border-0', 'bg-black', 'shadow-none');
-        for (const replaced of ['rounded-md', 'border']) {
-            expect(section).not.toHaveClass(replaced);
-        }
+        expect(section).not.toHaveClass('rounded-md');
+        expect(section).not.toHaveClass('border');
+        expect(section).not.toHaveClass('daw-recess');
         expect(body).toHaveClass('body-hook', 'px-6', 'py-5');
         expect(body).not.toHaveClass('px-2.5');
         expect(body).not.toHaveClass('py-2');

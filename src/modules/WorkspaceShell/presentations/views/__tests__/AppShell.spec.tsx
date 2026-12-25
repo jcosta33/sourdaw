@@ -766,7 +766,8 @@ describe('AppShell', () => {
         const shell = screen.getByTestId('app-shell');
         expect(shell.classList.contains('flex')).toBe(true);
         expect(shell).toHaveClass('h-full', 'w-full');
-        expect(shell).not.toHaveClass('h-screen', 'w-screen');
+        expect(shell).not.toHaveClass('h-screen');
+        expect(shell).not.toHaveClass('w-screen');
     });
 
     it('shrinks default sidebar and inspector so the arrange column stays at least MIN_ARRANGE_COLUMN_WIDTH at 640px', () => {
@@ -843,6 +844,7 @@ describe('AppShell', () => {
             expect(dockHeader).toHaveClass('border-b', 'border-shadow-edge');
             expect(dockHeader).not.toHaveClass('bg-surface-panel');
             expect(dockHeader).not.toHaveAttribute('style');
+            expect(dockHeader).toHaveAttribute('data-slot', 'header-band');
             expect(dockHeader).toContainElement(tablist);
             expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');
         });

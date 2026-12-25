@@ -75,7 +75,7 @@ export const TrackLevelSection = ({ track }: TrackLevelSectionProps): ReactEleme
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="Level" />
+            <DawHeaderBand compact placement="inPanel" title="Level" />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard className="w-full p-3">
                     <Stack gap={2} className="w-full">

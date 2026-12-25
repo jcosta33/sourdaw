@@ -116,7 +116,7 @@ const CompactSelect = <TValue extends string>({
         <DawCompactSelect
             value={value ?? ''}
             onChange={(event) => onChange(event.target.value ? (event.target.value as TValue) : undefined)}
-            className="border-border/60 bg-surface-base px-1 text-[11px] text-foreground/90"
+            className="text-[11px] text-foreground/90 focus-visible:ring-ring"
             aria-label={label}
         >
             <option value="">{allLabel}</option>

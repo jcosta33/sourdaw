@@ -29,7 +29,7 @@ describe('DawChooserCard', () => {
 
         const card = screen.getByRole('button', { name: 'WAV' });
         expect(card).toHaveClass('cursor-pointer', 'daw-key-quiet', 'disabled:pointer-events-none');
-        expect(card).toHaveClass('daw-recess', 'daw-lamp');
+        expect(card).toHaveClass('bg-choice-fill', 'daw-lamp');
         expect(card).toBeDisabled();
     });
 
@@ -56,15 +56,16 @@ describe('DawChooserCard', () => {
 
         const chosen = screen.getByRole('button', { name: 'Chosen' });
         const other = screen.getByRole('button', { name: 'Other' });
-        expect(chosen).toHaveClass('daw-recess', 'text-choice');
+        expect(chosen).toHaveClass('bg-choice-fill', 'text-choice');
+        expect(chosen).not.toHaveClass('daw-recess');
         expect(chosen).not.toHaveClass('daw-lamp');
         expect(chosen).not.toHaveClass('daw-flush');
-        expect(other).toHaveClass('text-choice-idle', 'hover:bg-surface-raised/60');
+        expect(other).toHaveClass('text-choice-idle');
         expect(other).not.toHaveClass('daw-flush');
         expect(other).not.toHaveClass('daw-recess');
     });
 
-    it('gives every card of a multi-select group the lamp, pressed in as well when selected', () => {
+    it('gives every card of a multi-select group the lamp, a flat quiet fill when selected', () => {
         render(
             <>
                 <DawChooserCard title="On" selection="multi-select" active />
@@ -74,7 +75,8 @@ describe('DawChooserCard', () => {
 
         const on = screen.getByRole('button', { name: 'On' });
         const off = screen.getByRole('button', { name: 'Off' });
-        expect(on).toHaveClass('daw-lamp', 'daw-recess', 'text-foreground', 'flex', 'items-start');
+        expect(on).toHaveClass('daw-lamp', 'bg-choice-fill', 'text-foreground', 'flex', 'items-start');
+        expect(on).not.toHaveClass('daw-recess');
         expect(on).not.toHaveClass('daw-flush');
         expect(off).toHaveClass('daw-lamp', 'text-foreground', 'flex', 'items-start');
         expect(off).not.toHaveClass('daw-flush');

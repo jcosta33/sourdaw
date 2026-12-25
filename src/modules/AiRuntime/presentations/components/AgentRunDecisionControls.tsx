@@ -66,7 +66,7 @@ export const AgentRunDecisionControls = ({
                 aria-live="polite"
                 aria-atomic="true"
                 tabIndex={-1}
-                className="mt-1 text-xs text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="mt-1 text-xs text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
             >
                 {statusMessage}
             </p>
