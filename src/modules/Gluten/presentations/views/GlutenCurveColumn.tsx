@@ -73,11 +73,11 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
     const ratioGate = gateFor(patch, GLUTEN_PARAM_IDS.ratio, 'Ratio');
 
     return (
-        // Between one and two panel columns the knobs take the room beside the screen. The screen's track takes its
-        // share first, so it can later be given more without moving anything else.
+        // With one panel column the screen takes the room the knobs leave, under them or beside them: its track takes
+        // its share first. Beside a second column it keeps one size.
         <section
             aria-label="Curve"
-            className="grid w-full max-w-[362px] shrink-0 grid-cols-1 gap-8 @[34.5rem]:max-w-none @[34.5rem]:grid-cols-[minmax(0,362px)_minmax(max-content,1fr)] @[34.5rem]:gap-0 @[46rem]:w-[362px] @[46rem]:max-w-[362px] @[46rem]:grid-cols-1 @[46rem]:gap-8"
+            className="grid w-full max-w-[448px] shrink-0 grid-cols-1 gap-8 @[34.5rem]:max-w-none @[34.5rem]:grid-cols-[minmax(0,448px)_minmax(max-content,1fr)] @[34.5rem]:gap-0 @[46rem]:w-[362px] @[46rem]:max-w-[362px] @[46rem]:grid-cols-1 @[46rem]:gap-8"
         >
             <GlutenCurve
                 settings={patch}

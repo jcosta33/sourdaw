@@ -85,9 +85,9 @@ describe('GlutenPanel meter ticks', () => {
                 'aria-valuetext',
                 `${tick.grDb.toFixed(1)} dB of gain reduction`
             );
-            expect(Number(container.querySelector('[data-slot="curve-level"]')?.getAttribute('cx'))).toBeCloseTo(
-                (362 * (tick.inputDb + 60)) / 60,
-                6
+            expect(container.querySelector('[data-slot="curve-level"]')).toHaveAttribute(
+                'cx',
+                `${(100 * (tick.inputDb + 60)) / 60}%`
             );
         }
 

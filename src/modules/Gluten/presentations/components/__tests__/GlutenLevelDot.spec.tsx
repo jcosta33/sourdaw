@@ -48,12 +48,21 @@ describe('GlutenLevelDot', () => {
 
         meter(0);
         // At 2:1 over -30 dB, an input of 0 dB comes out at -15 dB.
-        expect(dot()).toHaveAttribute('cx', '362');
-        expect(dot()).toHaveAttribute('cy', '90.5');
+        expect(dot()).toHaveAttribute('cx', '100%');
+        expect(dot()).toHaveAttribute('cy', '25%');
 
         meter(-45);
-        expect(dot()).toHaveAttribute('cx', '90.5');
-        expect(dot()).toHaveAttribute('cy', '271.5');
+        expect(dot()).toHaveAttribute('cx', '25%');
+        expect(dot()).toHaveAttribute('cy', '75%');
+    });
+
+    // The dot stands outside the scaled drawing, so its radius is in CSS pixels at every size of the screen.
+    it('is 5px in radius', () => {
+        const dot = renderDot();
+
+        meter(0);
+
+        expect(dot()).toHaveAttribute('r', '5');
     });
 
     it('takes the highlight colour under forced colours', () => {
@@ -69,7 +78,7 @@ describe('GlutenLevelDot', () => {
 
         meter(3);
 
-        expect(dot()).toHaveAttribute('cx', '362');
-        expect(dot()).toHaveAttribute('cy', '90.5');
+        expect(dot()).toHaveAttribute('cx', '100%');
+        expect(dot()).toHaveAttribute('cy', '25%');
     });
 });
