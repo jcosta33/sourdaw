@@ -74,31 +74,23 @@ function padFace(theme: Theme, end: 'face-top' | 'face-bottom'): string {
     return readThemeToken(theme, `--pad-${end}`);
 }
 
-describe('chosen pad edge', () => {
-    it.each(['face-top', 'face-bottom'] as const)(
-        "keeps the dark theme's chosen edge at 3:1 or better against the pad's %s",
-        (end) => {
-            for (const pad of PAD_COLORS) {
-                const ratio = contrastRatio(chosenPadEdge('dark', pad), padFace('dark', end));
-                expect(ratio, `${pad} ${end}`).toBeGreaterThanOrEqual(3);
-            }
+describe.each(THEMES)('%s chosen pad edge', (theme) => {
+    it.each(['face-top', 'face-bottom'] as const)("keeps at 3:1 or better against the pad's %s", (end) => {
+        for (const pad of PAD_COLORS) {
+            const ratio = contrastRatio(chosenPadEdge(theme, pad), padFace(theme, end));
+            expect(ratio, `${pad} ${end}`).toBeGreaterThanOrEqual(3);
         }
-    );
+    });
 
-    it("fades the dark theme's weakest chosen edge no further than it needs", () => {
+    // The edge alone shows which pad is chosen, so it keeps 3:1 and no more.
+    it('fades its weakest edge no further than it needs', () => {
         const weakest = Math.min(
             ...PAD_COLORS.flatMap((pad) =>
-                padFaces('dark').map((face) => contrastRatio(chosenPadEdge('dark', pad), face))
+                padFaces(theme).map((face) => contrastRatio(chosenPadEdge(theme, pad), face))
             )
         );
 
         expect(weakest).toBeLessThan(3.1);
-    });
-
-    it("leaves the light theme's chosen edge as the line colour", () => {
-        for (const pad of PAD_COLORS) {
-            expect(chosenPadEdge('light', pad)).toBe(padLine('light', pad));
-        }
     });
 });
 
