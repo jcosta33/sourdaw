@@ -2,7 +2,7 @@
  * The Source, Unison and Noise groups of the Oscillator tab. FM, String, Granular, Additive and Sampler have
  * no unison, so their row holds Source and Noise.
  */
-import { createContext, use, type ReactElement, type ReactNode } from 'react';
+import { createContext, use, type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
@@ -15,7 +15,7 @@ import { effectiveUnisonVoices } from '../../models/FermenterUnisonVoices';
 
 import { engineHasOwnControls } from './engineHasOwnControls';
 import { formatCents, formatOffset, formatPercent, speakCents, speakOffset, speakPercent } from './knobValueText';
-import { PartName } from './PartName';
+import { PartGroove, PartGroup } from './PartGroup';
 import { pulseWidthReason } from './pulseWidthReason';
 import { ReasonKnob } from './ReasonKnob';
 
@@ -38,19 +38,6 @@ const NoiseLevelKnob: RotaryKnobComponent = (props) => {
     const Knob = use(RowKnob);
     return <Knob {...props} aria-label="Noise level" />;
 };
-
-type GroupProps = {
-    name: string;
-    className: string;
-    children: ReactNode;
-};
-
-const Group = ({ name, className, children }: GroupProps): ReactElement => (
-    <div role="group" aria-label={name} className={cn('flex min-w-0 flex-col gap-[11px]', className)}>
-        <PartName>{name}</PartName>
-        {children}
-    </div>
-);
 
 type KnobGroupProps = Pick<SourceRowProps, 'patch' | 'onParam'>;
 
@@ -225,11 +212,6 @@ const NoiseGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => (
     </div>
 );
 
-/** A line between two groups: level while one stands above the other, upright once they stand side by side. */
-const Groove = ({ className }: { className: string }): ReactElement => (
-    <div aria-hidden="true" className={cn('daw-groove-x h-0.5', className)} />
-);
-
 // With unison, the three groups stand on one line from 40rem. Below that Unison and Noise take a second line
 // together, and below 24rem each group has its own. 4fr and 3fr share the width that Noise and the grooves
 // leave. Without unison, Source and Noise share a line from 27rem.
@@ -253,21 +235,21 @@ export const SourceRow = ({ rotaryKnob = RotaryKnob, patch, onParam }: SourceRow
     return (
         <RowKnob value={rotaryKnob}>
             <div className={cn('grid min-w-0 grid-cols-1 gap-x-[18px] gap-y-3.5', layout.grid)}>
-                <Group name="Source" className={layout.source}>
+                <PartGroup name="Source" className={layout.source}>
                     <SourceGroup patch={patch} onParam={onParam} />
-                </Group>
-                <Groove className={layout.afterSource} />
+                </PartGroup>
+                <PartGroove className={layout.afterSource} />
                 {hasUnison ? (
                     <>
-                        <Group name="Unison" className="">
+                        <PartGroup name="Unison" className="">
                             <UnisonGroup patch={patch} onParam={onParam} />
-                        </Group>
-                        <Groove className={THREE_GROUPS.afterUnison} />
+                        </PartGroup>
+                        <PartGroove className={THREE_GROUPS.afterUnison} />
                     </>
                 ) : null}
-                <Group name="Noise" className="w-[158px]">
+                <PartGroup name="Noise" className="w-[158px]">
                     <NoiseGroup patch={patch} onParam={onParam} />
-                </Group>
+                </PartGroup>
             </div>
         </RowKnob>
     );

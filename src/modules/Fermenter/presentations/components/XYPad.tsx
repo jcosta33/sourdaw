@@ -2,7 +2,8 @@ import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
-import { beginDragGesture, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
+
+import { watchDragEscape } from '../hooks/watchDragEscape';
 
 import { formatPercent } from './knobValueText';
 
@@ -67,29 +68,6 @@ function pointerPair(event: React.PointerEvent<HTMLDivElement>, grab: Grab | nul
         y = grab.y - (point.y - grab.pointerY) / point.height;
     }
     return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
-}
-
-/**
- * Marks a drag as live, so no other surface takes its Escape, and takes that press for the drag.
- * Returns the end of both.
- */
-function watchDragEscape(cancel: () => void): () => void {
-    const releaseMarker = beginDragGesture();
-
-    function cancelOnEscape(event: KeyboardEvent): void {
-        if (!isPlainEscapePress(event)) {
-            return;
-        }
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        cancel();
-    }
-
-    window.addEventListener('keydown', cancelOnEscape, true);
-    return () => {
-        window.removeEventListener('keydown', cancelOnEscape, true);
-        releaseMarker();
-    };
 }
 
 export const XYPad = ({

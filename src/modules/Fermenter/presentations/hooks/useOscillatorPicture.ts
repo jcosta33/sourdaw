@@ -16,13 +16,14 @@ import {
 import { fermenterTelemetry } from '../../stores/fermenterTelemetryStore';
 import { drawOscillatorLines } from '../renderers/drawOscillatorLines';
 
+import { FORCED_COLORS_QUERY, watchCanvasSurroundings } from './watchCanvasSurroundings';
+
 /**
  * The engine sends a piece about every 43 ms while it runs. After this long without one it is asleep or
  * stopped, and the pieces it sent last are no longer what is sounding.
  */
 export const STALE_OUTPUT_MS = 500;
 
-const FORCED_COLORS_QUERY = '(forced-colors: active)';
 const SILENCE = new Float32Array(2);
 
 type OscillatorPictureOptions = {
@@ -53,33 +54,6 @@ function readColors(): { ground: string; stroke: string; fade: boolean } {
         ground: resolveToken('--color-screen', 'Canvas'),
         stroke: resolveToken('--color-device-fermenter', 'CanvasText'),
         fade: true,
-    };
-}
-
-/** Calls back whenever the canvas needs drawing again for a reason outside the patch and the output. */
-function watchSurroundings(canvas: HTMLCanvasElement, redraw: () => void): () => void {
-    const size = new ResizeObserver(redraw);
-    size.observe(canvas);
-    const theme = new MutationObserver(redraw);
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
-    const forcedColors = window.matchMedia(FORCED_COLORS_QUERY);
-    forcedColors.addEventListener('change', redraw);
-
-    // A query names one pixel ratio, so each change is watched for from the new ratio.
-    let density = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    function onDensityChange(): void {
-        density.removeEventListener('change', onDensityChange);
-        density = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-        density.addEventListener('change', onDensityChange);
-        redraw();
-    }
-    density.addEventListener('change', onDensityChange);
-
-    return () => {
-        size.disconnect();
-        theme.disconnect();
-        forcedColors.removeEventListener('change', redraw);
-        density.removeEventListener('change', onDensityChange);
     };
 }
 
@@ -152,7 +126,7 @@ export function useOscillatorPicture({
             frame ??= requestAnimationFrame(() => paint(canvas, context));
         };
         requestRef.current = request;
-        const stopWatching = watchSurroundings(canvas, request);
+        const stopWatching = watchCanvasSurroundings(canvas, request);
         request();
 
         return () => {
