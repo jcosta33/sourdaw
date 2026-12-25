@@ -42,6 +42,16 @@ describe('the effect pictures', () => {
         }
     );
 
+    it('marks the chorus’s right sweep as the second side', () => {
+        const [right, left] = shapes('chorus', { chorusMix: 0, chorusDepth: 0.8 }).lines;
+
+        // The right side starts a quarter cycle on, at its longest delay, and the left in the middle of its sweep.
+        expect(right!.points[0]!.y).toBeCloseTo(14 / 16, 10);
+        expect(right!.secondSide).toBe(true);
+        expect(left!.points[0]!.y).toBeCloseTo(10 / 16, 10);
+        expect(left!.secondSide).toBeUndefined();
+    });
+
     it('shows the phaser’s notches while it is off', () => {
         const [line] = shapes('phaser', { phaserDepth: 0.8, phaserMix: 0 }).lines;
 
