@@ -144,6 +144,14 @@ const SIZES = {
 /** How far inside the cap the pointer starts, clear of the copper rim. */
 const POINTER_INSET = 2;
 
+/** The root's cursor, and the fade of a disabled knob whose dial does not already carry it. */
+function rootStateClassName({ disabled, dimmed }: { disabled: boolean; dimmed: boolean }): string {
+    if (!disabled) {
+        return 'cursor-ns-resize';
+    }
+    return cn('cursor-not-allowed', !dimmed && 'opacity-45');
+}
+
 /**
  * RotaryKnob
  * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
@@ -515,7 +523,7 @@ export const RotaryKnob = ({
             title={title}
             className={cn(
                 'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
-                disabled ? cn('cursor-not-allowed', !dimmed && 'opacity-45') : 'cursor-ns-resize',
+                rootStateClassName({ disabled, dimmed }),
                 label && 'min-w-fit',
                 className
             )}

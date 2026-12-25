@@ -54,13 +54,7 @@
  * never reads a type registry — binding one is exactly what this file is for.
  */
 
-import {
-    deriveVcaMultiplier,
-    findActiveVcaTrack,
-    getVcaGroupsState,
-    trackStore,
-    type Track,
-} from '#/modules/Arrangement/stores';
+import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { DEFAULT_TEMPO_BPM, defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
@@ -131,21 +125,9 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         projectPpqEndpoints({ startPpq: beat, endPpq: beat, defaultTempo, sampleRate, changes }).startSeconds;
 
     const projectTracks = trackStore.value?.tracks ?? [];
-    const vcaGroups = getVcaGroupsState();
-    const vcaMultiplierByTrackId = new Map(
-        stripTracks.map((track): [string, number] => {
-            const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
-            let multiplier = 1;
-            if (!activeVca) {
-                multiplier = deriveVcaMultiplier({
-                    vcaGroupId: track.vcaGroupId,
-                    groups: vcaGroups,
-                    tracks: projectTracks,
-                });
-            }
-            return [track.id, multiplier];
-        })
-    );
+    // Native strips with an active canonical VCA use the engine's VCA fader node directly,
+    // and strips without an active canonical VCA resolve to unity (1).
+    const vcaMultiplierByTrackId = new Map(stripTracks.map((track): [string, number] => [track.id, 1]));
     const vcaTracks = projectTracks.filter((track) => track.kind === 'vca' && !track.disabled);
 
     const builtinAutomation = nativeBuiltinAutomation({ source: offlineDeviceParameterLawState, stripTracks });

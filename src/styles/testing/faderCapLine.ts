@@ -6,10 +6,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { cssList, ownValue, type Painted, type Surface } from './controlSurfaces';
 import { readColour } from './surfaceBackdrops';
 import { mix, type Theme } from './themeTokens';
-
-import type { Painted, Surface } from './controlSurfaces';
 
 const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8').replaceAll(
     /\/\*[\s\S]*?\*\//gu,
@@ -18,28 +17,9 @@ const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'
 
 type Stop = { readonly at: number; readonly colour: string };
 
-/** The comma-separated parts of a list, not split inside brackets. */
-function parts(list: string): string[] {
-    const found: string[] = [];
-    let depth = 0;
-    let part = '';
-    for (const character of list) {
-        if (character === ',' && depth === 0) {
-            found.push(part.trim());
-            part = '';
-            continue;
-        }
-        depth += character === '(' ? 1 : 0;
-        depth -= character === ')' ? 1 : 0;
-        part += character;
-    }
-    found.push(part.trim());
-    return found;
-}
-
 /** The colour stops of the cap's bottom layer, each with its distance from the top. */
 function faceStops(theme: Theme, layer: string): Stop[] {
-    const [direction, ...stops] = parts(layer.slice('linear-gradient('.length, -1));
+    const [direction, ...stops] = cssList(layer.slice('linear-gradient('.length, -1));
     if (direction !== '180deg' || stops.length < 2) {
         throw new Error(`The cap's face is not a top-to-bottom gradient: ${layer}`);
     }
@@ -64,18 +44,16 @@ function shadeAt(stops: readonly Stop[], at: number): string {
 
 /** The cap's own line colour, written as a Tailwind arbitrary value: a token, or a token tinted with white. */
 function ownLine(theme: Theme, face: Element): Painted | undefined {
-    for (const name of face.classList) {
-        const value = /^\[--fader-line:(.+)\]$/u.exec(name)?.[1]?.replaceAll('_', ' ');
-        if (value === undefined) {
-            continue;
-        }
-        const [, token, share] = /^color-mix\(in srgb,(var\(--[\w-]+\)) (\d+)%,white\)$/u.exec(value) ?? [];
-        if (token === undefined || share === undefined) {
-            throw new Error(`Cannot read the cap line's colour: ${value}`);
-        }
-        return { name: value, color: mix(readColour(theme, token).hex, '#ffffff', Number(share) / 100) };
+    // Throws on a variant prefix or `!`, which would paint a line other than the one measured.
+    const value = ownValue(face, '--fader-line')?.replaceAll('_', ' ');
+    if (value === undefined) {
+        return undefined;
     }
-    return undefined;
+    const [, token, share] = /^color-mix\(in srgb,(var\(--[\w-]+\)) (\d+)%,white\)$/u.exec(value) ?? [];
+    if (token === undefined || share === undefined) {
+        throw new Error(`Cannot read the cap line's colour: ${value}`);
+    }
+    return { name: value, color: mix(readColour(theme, token).hex, '#ffffff', Number(share) / 100) };
 }
 
 /** The line a fader cap paints and the shades next to it. `face` is the drawn cap, for its own line colour. */
@@ -85,7 +63,7 @@ export function faderCapLine(theme: Theme, face: Element): { line: Painted; surf
     if (background === undefined || !face.classList.contains('daw-fader-cap')) {
         throw new Error('The fader cap does not paint with daw-fader-cap');
     }
-    const [lineLayer, sideLayer, faceLayer, ...rest] = parts(background.replaceAll(/\s+/gu, ' '));
+    const [lineLayer, sideLayer, faceLayer, ...rest] = cssList(background.replaceAll(/\s+/gu, ' '));
     const [, from, painted, to] =
         /transparent ([\d.]+)px, (var\(.+\)) 0 ([\d.]+)px, transparent 0 ?\)$/u.exec(lineLayer ?? '') ?? [];
     const side = /(var\(--[\w-]+\))/u.exec(sideLayer ?? '')?.[1];

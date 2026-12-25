@@ -45,7 +45,6 @@ const context: ProjectContext = {
     selectedClipIds: [],
     activeView: 'mix',
     playheadPosition: 0,
-    vcaGroups: [],
 };
 const noTracks: ProjectContext = { ...context, tracks: [] };
 

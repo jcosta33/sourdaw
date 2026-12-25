@@ -92,6 +92,18 @@ describe('TemplateChooser', () => {
         expect(confirmUser).not.toHaveBeenCalled();
     });
 
+    it('paints the loading shimmer fill in forced colours, where its inline gradient is dropped', async () => {
+        mocks.projectStoreValue.value = { dirty: false };
+        vi.mocked(saveProject).mockResolvedValue(true);
+        vi.mocked(createFromTemplate).mockReturnValue(new Promise(() => {}));
+
+        render(<TemplateChooser open onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /Guard Spec Song/ }));
+
+        await waitFor(() => expect(document.querySelector('.w-1\\/3')).not.toBeNull());
+        expect(document.querySelector('.w-1\\/3')).toHaveClass('forced-colors:!bg-[Highlight]');
+    });
+
     // Choosing the open project's Recent entry while the template is pending
     // withdraws it, so the session stays in the project the user chose last.
     it('does not create the template once a pre-save that the open project choice outlasted finishes', async () => {

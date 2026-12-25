@@ -15,6 +15,6 @@ export const DawHitArea = (props: DawHitAreaProps): ReactElement => (
     <button
         {...props}
         type="button"
-        className="relative isolate block w-full cursor-pointer rounded-[inherit] outline-none select-none [text-align:inherit] after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring focus-visible:after:outline-solid disabled:cursor-default"
+        className="relative isolate block w-full cursor-pointer rounded-[inherit] outline-none select-none [text-align:inherit] after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:content-[''] focus-visible:after:outline-1 focus-visible:after:-outline-offset-1 focus-visible:after:outline-ring focus-visible:after:outline-solid disabled:cursor-default"
     />
 );
