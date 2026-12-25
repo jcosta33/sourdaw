@@ -1,8 +1,13 @@
 import { isNonLevelPercentFigure } from './isNonLevelPercentFigure';
 import { LANDING_HEDGE_WORDS, type PromptNumber } from './levelFigureWords';
 
-const LANDING_HEDGE_WORD_SOURCE = Array.from(LANDING_HEDGE_WORDS).join('|');
-const LANDING_HEDGE_GAP_PATTERN = new RegExp(`^(?:[\\s:=]|\\b(?:${LANDING_HEDGE_WORD_SOURCE})\\b)*$`, 'iu');
+const LANDING_HEDGE_WORD_SOURCE = Array.from(LANDING_HEDGE_WORDS)
+    .map((word) => (word === 'approx' ? 'approx\\.?' : word))
+    .join('|');
+const LANDING_HEDGE_GAP_PATTERN = new RegExp(
+    `^(?:[\\s:=]|(?<![\\p{L}\\p{N}])(?:${LANDING_HEDGE_WORD_SOURCE})(?![\\p{L}\\p{N}]))*$`,
+    'iu'
+);
 
 export type FindConnectorBoundNumberOptions = {
     allowLandingHedges?: boolean;

@@ -481,3 +481,203 @@ describe('ordinary level requests remain grounded', () => {
         ]);
     });
 });
+
+describe('review regression coverage for corrections, non-level percents, decimals, and embedded clauses', () => {
+    it.each([
+        ['turn Vocals down 2 dB, actually 3 dB', -3, 3, -2],
+        ['lower Vocals by 2 dB, no, 3 dB', -3, 3, -2],
+    ])('preserves relative decibel connector on "%s"', (prompt, acceptedDelta, refusedGainDb, refusedDelta) => {
+        const accepted = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, deltaDb: acceptedDelta } }],
+            prompt
+        );
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, deltaDb: acceptedDelta } },
+        ]);
+
+        const refusedAbs = bridge(setTrackGainDb(vocals.id, refusedGainDb), prompt);
+        expect(refusedAbs.actions).toEqual([]);
+        expect(refusedAbs.rejections).toHaveLength(1);
+
+        const refusedOld = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: vocals.id, deltaDb: refusedDelta } }],
+            prompt
+        );
+        expect(refusedOld.actions).toEqual([]);
+        expect(refusedOld.rejections).toHaveLength(1);
+    });
+
+    it.each([
+        ['lower Vocals by 5%, actually 10%', [0.1, 0.05]],
+        ['lower Vocals to 50%, actually 40% quieter', [0.4, 0.5]],
+        ['lower Vocals to 50%, actually by 10%', [0.1, 0.5]],
+    ])('keeps refusing relative percent after self-correction in "%s"', (prompt, refusedGains) => {
+        for (const gain of refusedGains) {
+            const refused = bridge(setTrackGain(vocals.id, gain), prompt);
+            expect(refused.actions).toEqual([]);
+            expect(refused.rejections).toHaveLength(1);
+            expect(refused.rejections[0]?.reason).toContain('percent change names no single level');
+        }
+    });
+
+    it('replaces ambiguous worded target when a self-correction supplies a figure', () => {
+        const accepted = bridge(setTrackGain(vocals.id, 0.4), 'set Vocals volume to max, actually 40%');
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.4 } }]);
+
+        for (const wrongGain of [0.6, 1]) {
+            const refused = bridge(setTrackGain(vocals.id, wrongGain), 'set Vocals volume to max, actually 40%');
+            expect(refused.actions).toEqual([]);
+            expect(refused.rejections).toHaveLength(1);
+        }
+    });
+
+    it.each([
+        ['set Vocals volume to 50%, no actually 40%', 0.4, 0.5],
+        ['set Vocals volume to 50%, wait actually 40%', 0.4, 0.5],
+        ['set Vocals volume to 50%, wait no 30%', 0.3, 0.5],
+        ['set Vocals volume to 50%, sorry make that 30%', 0.3, 0.5],
+        ['set Vocals volume to 50%, actually 40%!', 0.4, 0.5],
+    ])('handles stacked correction cues and trailing punctuation in "%s"', (prompt, acceptedGain, refusedGain) => {
+        const accepted = bridge(setTrackGain(vocals.id, acceptedGain), prompt);
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gain: acceptedGain } },
+        ]);
+
+        const refused = bridge(setTrackGain(vocals.id, refusedGain), prompt);
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toHaveLength(1);
+    });
+
+    it('grounds corrected multi-track level lists and refuses withdrawn figures', () => {
+        const headCorrectedPrompt = 'set Vocals volume to 50%, actually 40%, Drums to 60%';
+        const headAccepted = bridge(
+            [
+                { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.4 } },
+                { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.6 } },
+            ],
+            headCorrectedPrompt
+        );
+        expect(headAccepted.rejections).toEqual([]);
+        expect(headAccepted.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.4 } },
+            { type: 'setTrackGain', payload: { trackId: drums.id, gain: 0.6 } },
+        ]);
+
+        const headRefused = bridge(setTrackGain(vocals.id, 0.5), headCorrectedPrompt);
+        expect(headRefused.actions).toEqual([]);
+        expect(headRefused.rejections).toHaveLength(1);
+
+        const tailCorrectedPrompt = 'set Vocals volume to 50%, Drums to 60%, actually 40%';
+        const tailAccepted = bridge(
+            [
+                { name: 'setTrackGain', arguments: { trackId: vocals.id, gain: 0.5 } },
+                { name: 'setTrackGain', arguments: { trackId: drums.id, gain: 0.4 } },
+            ],
+            tailCorrectedPrompt
+        );
+        expect(tailAccepted.rejections).toEqual([]);
+        expect(tailAccepted.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.5 } },
+            { type: 'setTrackGain', payload: { trackId: drums.id, gain: 0.4 } },
+        ]);
+
+        const tailRefused = bridge(setTrackGain(drums.id, 0.6), tailCorrectedPrompt);
+        expect(tailRefused.actions).toEqual([]);
+        expect(tailRefused.rejections).toHaveLength(1);
+    });
+
+    it.each([
+        'set Vocals volume to 60% right in the middle',
+        'set Vocals volume to 60% right after I bounce it',
+        'set Vocals volume to 60% right before exporting',
+        'set Vocals volume to 60% right off the bat',
+    ])('does not treat adverbial "right" as pan in "%s"', (prompt) => {
+        const accepted = bridge(setTrackGain(vocals.id, 0.6), prompt);
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.6 } }]);
+
+        const refused = bridge(setTrackGain(vocals.id, 0.99), prompt);
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toHaveLength(1);
+    });
+
+    it('keeps grounding master volume with adverbial "right in the middle"', () => {
+        const result = bridge(
+            [{ name: 'setMasterGain', arguments: { gain: 0.5 } }],
+            'set master volume to 50% right in the middle'
+        );
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setMasterGain', payload: { gain: 0.5 } }]);
+    });
+
+    it.each([0.99, 0.5])('refuses "set Vocals volume to 50%% wet" answered with linear gain %s', (gain) => {
+        const result = bridge(setTrackGain(vocals.id, gain), 'set Vocals volume to 50% wet');
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+
+    it.each([
+        ['set Vocals volume to five point five percent', 0.055, 0.05],
+        ['set Vocals volume to two point five percent', 0.025, 0.05],
+        ['set Vocals volume to twenty five point five percent', 0.255, 0.25],
+    ])('grounds worded decimal percent in "%s" as %s and refuses %s', (prompt, acceptedGain, refusedGain) => {
+        const accepted = bridge(setTrackGain(vocals.id, acceptedGain), prompt);
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gain: acceptedGain } },
+        ]);
+
+        const refused = bridge(setTrackGain(vocals.id, refusedGain), prompt);
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toHaveLength(1);
+    });
+
+    it.each([
+        ['set Vocals volume to zero point five dB', 0.5, 5],
+        ['set Vocals volume to minus two point five dB', -2.5, -5],
+    ])('grounds worded decimal decibel in "%s" as %s dB and refuses %s dB', (prompt, acceptedDb, refusedDb) => {
+        const accepted = bridge(setTrackGainDb(vocals.id, acceptedDb), prompt);
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([
+            { type: 'setTrackGain', payload: { trackId: vocals.id, gainDb: acceptedDb } },
+        ]);
+
+        const refused = bridge(setTrackGainDb(vocals.id, refusedDb), prompt);
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toHaveLength(1);
+    });
+
+    it('does not rewrite "five percent" out of "one hundred and five percent"', () => {
+        const refused = bridge(setTrackGain(vocals.id, 0.05), 'set Vocals volume to one hundred and five percent');
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toHaveLength(1);
+    });
+
+    it.each([
+        'lower Vocals to between fifty percent and sixty percent',
+        'lower Vocals to between 50% and sixty percent',
+    ])('keeps both bounds untouched in "%s" and grounds 0.55', (prompt) => {
+        const result = bridge(setTrackGain(vocals.id, 0.55), prompt);
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.55 } }]);
+    });
+
+    it('grounds "lower Vocals volume 80% to approx. 60%" as 0.6 and refuses 0.8', () => {
+        const accepted = bridge(setTrackGain(vocals.id, 0.6), 'lower Vocals volume 80% to approx. 60%');
+        expect(accepted.rejections).toEqual([]);
+        expect(accepted.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: vocals.id, gain: 0.6 } }]);
+
+        const refused = bridge(setTrackGain(vocals.id, 0.8), 'lower Vocals volume 80% to approx. 60%');
+        expect(refused.actions).toEqual([]);
+        expect(refused.rejections).toHaveLength(1);
+    });
+
+    it('does not ground an embedded level clause that names a different track', () => {
+        const result = bridge(setTrackGain(vocals.id, 0.6), 'pan Vocals 20% right after lowering Drums to 60%');
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toHaveLength(1);
+    });
+});

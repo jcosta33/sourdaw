@@ -44,6 +44,26 @@ function isBeatDurationValueSeparator({
     );
 }
 
+function isBetweenOrHundredAndSeparator({
+    normalizedPrefix,
+    normalizedSeparator,
+    normalizedSuffix,
+}: {
+    normalizedPrefix: string;
+    normalizedSeparator: string;
+    normalizedSuffix: string;
+}): boolean {
+    if (normalizedSeparator !== 'and') {
+        return false;
+    }
+    if (/\bhundred$/u.test(normalizedPrefix)) {
+        return /^(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|\d)\b/u.test(
+            normalizedSuffix
+        );
+    }
+    return /\bbetween\s+(?:(?!\band\b)[\p{L}\p{N}\s.%-])+$/u.test(normalizedPrefix);
+}
+
 /** The coordinating and sequential words a clause is cut at, as a regular-expression source. */
 export const PROMPT_CLAUSE_CONNECTOR_SOURCE = '(?:and then|then|and|but)';
 
@@ -58,6 +78,31 @@ export const PROMPT_CLAUSE_SEPARATOR = new RegExp(
     'giu'
 );
 
+function isKeptClauseSeparator(input: {
+    maskedPrompt: string;
+    normalizedPrefix: string;
+    normalizedSeparator: string;
+    normalizedSuffix: string;
+    rawSeparator: string;
+    separatorEnd: number;
+    separatorStart: number;
+    start: number;
+}): boolean {
+    const isValidatedListSeparator = input.normalizedSeparator === 'and' || input.rawSeparator.trim() === ',';
+    const isVcaMemberListSeparator =
+        isValidatedListSeparator &&
+        /^(?:create|add) vca group\b/u.test(input.normalizedPrefix) &&
+        /\bfor\b/u.test(input.normalizedPrefix) &&
+        !/\b(?:named|called)\b/u.test(input.normalizedPrefix) &&
+        /\b(?:named|called)\b/u.test(input.normalizedSuffix);
+    return (
+        isVcaMemberListSeparator ||
+        isBetweenOrHundredAndSeparator(input) ||
+        isClipFadeValueSeparator(input) ||
+        isBeatDurationValueSeparator(input)
+    );
+}
+
 export function getPromptClauses(prompt: string, maskedPrompt: string): PromptClauseSpan[] {
     const clauses: PromptClauseSpan[] = [];
     let start = 0;
@@ -66,23 +111,13 @@ export function getPromptClauses(prompt: string, maskedPrompt: string): PromptCl
         const normalizedPrefix = normalizePromptText(maskedPrompt.slice(start, match.index));
         const normalizedSuffix = normalizePromptText(maskedPrompt.slice(separatorEnd));
         const normalizedSeparator = normalizePromptText(match[0]);
-        const isValidatedListSeparator = normalizedSeparator === 'and' || match[0].trim() === ',';
-        const isVcaMemberListSeparator =
-            isValidatedListSeparator &&
-            /^(?:create|add) vca group\b/u.test(normalizedPrefix) &&
-            /\bfor\b/u.test(normalizedPrefix) &&
-            !/\b(?:named|called)\b/u.test(normalizedPrefix) &&
-            /\b(?:named|called)\b/u.test(normalizedSuffix);
         if (
-            isVcaMemberListSeparator ||
-            isClipFadeValueSeparator({
+            isKeptClauseSeparator({
                 maskedPrompt,
-                separatorEnd,
-                separatorStart: match.index,
-                start,
-            }) ||
-            isBeatDurationValueSeparator({
-                maskedPrompt,
+                normalizedPrefix,
+                normalizedSeparator,
+                normalizedSuffix,
+                rawSeparator: match[0],
                 separatorEnd,
                 separatorStart: match.index,
                 start,

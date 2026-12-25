@@ -124,6 +124,7 @@ import {
     type SyncopatedArpeggioRequestScope,
 } from './getSyncopatedArpeggioPromptScope';
 import { getUnresolvedClipProtectionMembers } from './getUnresolvedClipProtectionMembers';
+import { adjustLevelContinuationClause } from './groundingStrategies/adjustLevelContinuationClause';
 import { answersCoordinatedTargets } from './groundingStrategies/answersCoordinatedTargets';
 import { bindDecibelFiguresToReferences } from './groundingStrategies/bindDecibelFiguresToReferences';
 import { bindLevelScopeNumber } from './groundingStrategies/bindLevelScopeNumber';
@@ -1225,7 +1226,7 @@ function readsAsTrackLevelClause(
  */
 function mergeLevelContinuation(
     scope: PromptClauseScope,
-    continuation: { start: number; end: number },
+    continuation: { start: number; end: number; masked: string },
     prompt: string,
     maskedPrompt: string
 ): PromptClauseScope {
@@ -1238,7 +1239,7 @@ function mergeLevelContinuation(
         ...scope,
         continuationStarts: [...earlierContinuationStarts, continuation.start - scope.start],
         end: continuation.end,
-        masked: maskedPrompt.slice(scope.start, continuation.end),
+        masked: `${scope.masked}${maskedPrompt.slice(scope.end, continuation.start)}${continuation.masked}`,
         referenceSlots: (scope.referenceSlots ?? 1) + 1,
         roleTexts: {
             destination: roleTexts.destination,
@@ -1802,9 +1803,13 @@ function resolveActionPromptScope({
                     matchingScopes.push(sendSetScope);
                     continue;
                 }
-                const adjusted = readTrailingLevelScopeAdjustment({ actionName, clauses, clauseIndex, clause, intent });
+                const adjusted = readTrailingLevelScopeAdjustment(actionName, clauses, clauseIndex, {
+                    clause,
+                    intent,
+                    maskedPrompt,
+                });
                 skipThroughClauseIndex = adjusted.consumedLastIndex;
-                matchingScopes.push({ ...clause, ...adjusted.scope });
+                matchingScopes.push(adjusted.scope);
                 takesContinuation = decibelLevelForms.length > 0;
             } else if (matchesEmbeddedTrackGainClause(actionName, intent.actionType, clause.masked)) {
                 matchingScopes.push({ ...clause, directional: false, matchedIntentPhrase: intent.phrase });
@@ -1839,14 +1844,16 @@ function resolveActionPromptScope({
                 targetRules: groundingRules.targetRules,
             })
         ) {
+            const cont = adjustLevelContinuationClause({ actionName, clauses, clauseIndex, clause, maskedPrompt });
+            skipThroughClauseIndex = cont.consumedLastIndex;
             ({ takesContinuation, continuationLead } = crossFaderLevelContinuation.applyMatchedLevelContinuation({
                 actionName,
-                clause,
+                clause: cont.clause,
                 context,
                 decibelLevelForms,
                 matchingScopes,
-                merge: (scope) => mergeLevelContinuation(scope, clause, prompt, maskedPrompt),
-                newScope: { ...clause, directional: false, matchedIntentPhrase: '' },
+                merge: (scope) => mergeLevelContinuation(scope, cont.clause, prompt, maskedPrompt),
+                newScope: { ...cont.clause, directional: false, matchedIntentPhrase: '' },
                 previousContinuationLead,
                 previousScope,
             }));
@@ -3001,12 +3008,15 @@ function getExpectedFromNumbers(
         }
         return [normalizePromptNumber(connectorBoundNumber, actionScope, valueRule, automationLane)];
     }
-    const { boundNumber, remainingNumbers } = bindLevelScopeNumber({
+    const { boundNumber, remainingNumbers, refuseAllNonLevel } = bindLevelScopeNumber({
         direction: valueRule.direction,
         levelForm: valueRule.levelForm,
         maskedScope: actionScope.masked,
         numbers,
     });
+    if (refuseAllNonLevel) {
+        return null;
+    }
     if (boundNumber) {
         return [normalizePromptNumber(boundNumber, actionScope, valueRule, automationLane)];
     }

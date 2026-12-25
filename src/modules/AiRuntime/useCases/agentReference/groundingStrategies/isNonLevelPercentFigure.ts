@@ -6,11 +6,13 @@ const PAN_SIDE_BEFORE_PATTERN = /\b(?:left|right)\s*$/iu;
 const PAN_LEFT_AFTER_PATTERN = /^\s*left\b/iu;
 
 /**
- * Matches a pan-side "right" after the figure while excluding temporal/adverbial uses such as
- * "right now", "right away", "right from", "right here", "right there", and "right then".
- * "right after" stays pan-side so "pan Vocals 20% right after lowering it to 60%" skips 20%.
+ * Matches a pan-side "right" after the figure only when it closes the clause, is followed by
+ * punctuation or a coordinating/sequential conjunction, or introduces an embedded level verb.
+ * Adverbial uses ("right now", "right in the middle", "right after I bounce it",
+ * "right before exporting", "right off the bat") are excluded.
  */
-const PAN_RIGHT_AFTER_PATTERN = /^\s*right\b(?!\s+(?:now|away|from|here|there|then)\b)/iu;
+const PAN_RIGHT_AFTER_PATTERN =
+    /^\s*right(?:\s*$|\s*[,;:!?)\]—–-]|\s+(?:and|but|then)\b|\s+(?:after|before|while)\s+(?:lowering|raising|turning\s+(?:up|down)|setting|putting)\b)/iu;
 
 const NON_LEVEL_SUFFIX_PATTERN =
     /^\s*(?:width|wet|dry|mix|feedback|resonance|depth|rate|pan|through|into)\b|^\s*of\s+(?:the\s+)?(?:song|track|clip|mix|beat|bar|arrangement)\b/iu;
