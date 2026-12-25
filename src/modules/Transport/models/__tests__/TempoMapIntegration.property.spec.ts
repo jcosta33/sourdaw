@@ -14,9 +14,12 @@ import {
 /**
  * The integrator walked every segment from `fromBeat` and scanned the change list
  * per segment; it now resumes a tabled walk from beat 0 and finds changes by
- * binary search. Both are meant to return the very same bits, so the walk as it
- * stood before them is kept here as the oracle and every conversion is compared
- * with `Object.is` — a rounding step, a sign of zero or a NaN is a failure.
+ * binary search. Forward conversions and tempo readouts must match the oracle bit
+ * for bit (`Object.is`). `samplesToBeat` returns non-finite targets directly,
+ * inverts flat segments directly, and tightly brackets ramps, so it is checked
+ * for exact `0` at `samples === 0`, exact `targetSeconds` when non-finite, exact
+ * `Object.is` boundary snaps, agreement with `oracleSamplesToBeat`, and
+ * forward-inverse residual accuracy.
  */
 type Random = () => number;
 type OracleGoverning = { change: TempoChange; rampTarget: TempoChange | undefined };
@@ -318,11 +321,38 @@ describe('tempo-map conversions match the segment-by-segment walk bit for bit', 
                 }
             }
             for (const samples of sampleQueries) {
-                compare(
-                    `${label} beat at ${samples} samples / ${sampleRate}`,
-                    samplesToBeat(changes, samples, defaultTempo, sampleRate),
-                    oracleSamplesToBeat(changes, samples, defaultTempo, sampleRate)
+                const actual = samplesToBeat(changes, samples, defaultTempo, sampleRate);
+                const expected = oracleSamplesToBeat(changes, samples, defaultTempo, sampleRate);
+                if (samples === 0) {
+                    compare(`${label} beat at 0 samples / ${sampleRate}`, actual, 0);
+                    continue;
+                }
+                const targetSeconds = samples / sampleRate;
+                if (!Number.isFinite(targetSeconds)) {
+                    compare(`${label} non-finite beat at ${samples} samples / ${sampleRate}`, actual, targetSeconds);
+                    continue;
+                }
+                const snappedChange = sorted.find(
+                    (change) => Math.abs(oracleSeconds(sorted, 0, change.beat, defaultTempo) - targetSeconds) < 1e-12
                 );
+                if (snappedChange !== undefined) {
+                    compare(`${label} snap beat at ${samples} samples / ${sampleRate}`, actual, snappedChange.beat);
+                    continue;
+                }
+                comparisons++;
+                const beatTolerance = 1e-12 * Math.max(1, Math.abs(expected));
+                const actualResidual = Math.abs(oracleSeconds(sorted, 0, actual, defaultTempo) - targetSeconds);
+                const expectedResidual = Math.abs(oracleSeconds(sorted, 0, expected, defaultTempo) - targetSeconds);
+                const residualLimit = Math.max(expectedResidual * 2, 1e-12 * Math.max(1, Math.abs(targetSeconds)));
+                if (
+                    !Number.isFinite(actual) ||
+                    Math.abs(actual - expected) > beatTolerance ||
+                    actualResidual > residualLimit
+                ) {
+                    mismatches.push(
+                        `${label} beat at ${samples} samples / ${sampleRate}: got ${String(actual)} (res ${actualResidual}), expected ${String(expected)} (res ${expectedResidual})`
+                    );
+                }
             }
         }
 

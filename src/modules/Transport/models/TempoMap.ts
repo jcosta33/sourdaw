@@ -375,13 +375,8 @@ function isPositiveFinite(value: number): boolean {
     return Number.isFinite(value) && value > 0;
 }
 
-function isFlatSegment(segment: SegmentShape): boolean {
-    return (
-        !segment.active ||
-        segment.active.curve === 'instant' ||
-        !segment.target ||
-        segment.target.tempo === segment.active.tempo
-    );
+function isFlatSegment({ active, target }: SegmentShape): boolean {
+    return !active || active.curve === 'instant' || !target || target.tempo === active.tempo;
 }
 
 function isTableInvertible(clocks: readonly IntegrationClock[], segments: readonly SegmentShape[]): boolean {
@@ -557,19 +552,15 @@ function findSnappedBoundaryBeat(
     table: IntegrationFromZero,
     segIndex: number,
     targetSeconds: number,
-    hasChangeAtZero: boolean
+    zeroBeat: number | undefined
 ): number | undefined {
-    if (hasChangeAtZero && Math.abs(targetSeconds) < 1e-12) {
-        return 0;
+    if (zeroBeat !== undefined && Math.abs(targetSeconds) < 1e-12) {
+        return zeroBeat;
     }
     const segClock = segIndex > 0 ? table.clocks[segIndex] : undefined;
     if (segClock !== undefined && Math.abs(segClock.seconds - targetSeconds) < 1e-12) {
         let earliest = segIndex;
-        while (earliest > 1) {
-            const priorClock = table.clocks[earliest - 1];
-            if (priorClock === undefined || Math.abs(priorClock.seconds - targetSeconds) >= 1e-12) {
-                break;
-            }
+        while (earliest > 1 && Math.abs((table.clocks[earliest - 1]?.seconds ?? Number.NaN) - targetSeconds) < 1e-12) {
             earliest--;
         }
         return table.boundaries[earliest];
@@ -587,8 +578,17 @@ function bisectRampSegment(
     range: readonly [number, number],
     targetSeconds: number
 ): number {
-    let [lowerBeat, upperBeat] = range;
-    const baseBeat = lowerBeat;
+    const [baseBeat, nextBeat] = range;
+    let lowerBeat = baseBeat;
+    let upperBeat = Math.min(nextBeat, baseBeat + 1);
+    for (let step = 1; upperBeat < nextBeat; step *= 2) {
+        if (advanceClock(baseClock, segmentSecondsOf(segment, baseBeat, upperBeat)).seconds >= targetSeconds) {
+            break;
+        }
+        lowerBeat = upperBeat;
+        const candidate = Math.min(nextBeat, baseBeat + step * 2);
+        upperBeat = candidate <= upperBeat ? nextBeat : candidate;
+    }
     for (let iteration = 0; iteration < 64; iteration++) {
         const midpoint = (lowerBeat + upperBeat) / 2;
         if (midpoint === lowerBeat || midpoint === upperBeat) {
@@ -606,12 +606,12 @@ function bisectRampSegment(
 
 function invertFromZeroTable(
     table: IntegrationFromZero,
-    hasChangeAtZero: boolean,
+    zeroBeat: number | undefined,
     targetSeconds: number
 ): number | undefined {
     const low = findLastBoundaryAtOrBeforeSeconds(table.clocks, targetSeconds);
     const segIndex = low - 1;
-    const snapped = findSnappedBoundaryBeat(table, segIndex, targetSeconds, hasChangeAtZero);
+    const snapped = findSnappedBoundaryBeat(table, segIndex, targetSeconds, zeroBeat);
     if (snapped !== undefined) {
         return snapped;
     }
@@ -636,7 +636,7 @@ function invertNegativeBeforeFirstChange(firstChange: TempoChange, targetSeconds
         return undefined;
     }
     if (firstChange.beat === 0 && Math.abs(targetSeconds) < 1e-12) {
-        return 0;
+        return firstChange.beat;
     }
     if (firstChange.beat === 0 || Math.abs(targetSeconds) >= 1e-12) {
         return targetSeconds / (60 / firstChange.tempo);
@@ -656,7 +656,7 @@ function tryInvertSortedChanges(sortedChanges: readonly TempoChange[], targetSec
     if (!table?.invertible) {
         return undefined;
     }
-    return invertFromZeroTable(table, firstChange.beat === 0, targetSeconds);
+    return invertFromZeroTable(table, firstChange.beat === 0 ? firstChange.beat : undefined, targetSeconds);
 }
 
 function bisectSamplesToBeat(
