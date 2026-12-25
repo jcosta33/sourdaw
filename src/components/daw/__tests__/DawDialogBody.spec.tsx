@@ -72,6 +72,11 @@ describe('DawDialogBody', () => {
         const body = screen.getByTestId('dialog-body');
 
         expect(body).toHaveClass('min-h-full', 'flex-row', 'gap-2', 'overflow-hidden', 'bg-black', 'px-8', 'py-6');
-        expect(body).not.toHaveClass('min-h-0', 'flex-col', 'gap-4', 'overflow-y-auto', 'px-4', 'py-4');
+        expect(body).not.toHaveClass('min-h-0');
+        expect(body).not.toHaveClass('flex-col');
+        expect(body).not.toHaveClass('gap-4');
+        expect(body).not.toHaveClass('overflow-y-auto');
+        expect(body).not.toHaveClass('px-4');
+        expect(body).not.toHaveClass('py-4');
     });
 });

@@ -81,7 +81,7 @@ function NumberField({
                 type="number"
                 value={Number.isFinite(value) ? value : 0}
                 onChange={(event) => onChange(Number(event.target.value))}
-                className="h-7 rounded border border-border/30 bg-surface-inset px-2 text-nano text-foreground"
+                className="h-7 text-nano text-foreground"
             />
         </Stack>
     );
@@ -139,7 +139,7 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                     aria-label="Macro"
                     value={selectedMacro}
                     onChange={(event) => setSelectedMacro(Number(event.target.value))}
-                    className="h-7 rounded border border-border/30 bg-surface-inset px-2 text-nano text-foreground"
+                    className="h-7 text-nano text-foreground"
                 >
                     {MACRO_LABELS.map((label, index) => (
                         <option key={label} value={index}>
@@ -173,7 +173,7 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                                 onChange={(event: ChangeEvent<HTMLSelectElement>) => {
                                     setTarget(targetIndex, createTarget(event.target.value));
                                 }}
-                                className="min-w-0 flex-1 rounded border border-border/30 bg-surface-inset px-2 py-1 text-nano text-foreground"
+                                className="min-w-0 flex-1 text-nano text-foreground"
                             >
                                 {editableParams.map((param) => (
                                     <option key={param.id} value={param.id}>
@@ -225,7 +225,7 @@ export function MacroMatrixEditor({ mappings, onChange }: MacroMatrixEditorProps
                                         curve: event.target.value === 'exponential' ? 'exponential' : 'linear',
                                     })
                                 }
-                                className="h-7 rounded border border-border/30 bg-surface-inset px-2 text-nano text-foreground"
+                                className="h-7 text-nano text-foreground"
                             >
                                 <option value="linear">Linear</option>
                                 <option value="exponential">Exponential</option>

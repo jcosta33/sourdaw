@@ -57,7 +57,7 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
         // The ratio above is of the colour at full strength, so nothing may fade the lit label.
         const faded = [button, ...button.querySelectorAll('*')].flatMap((element) =>
-            Array.from(element.classList).filter((name) => /^opacity-/u.test(name))
+            Array.from(element.classList).filter((name) => name.startsWith('opacity-'))
         );
         expect(faded).toEqual([]);
     });

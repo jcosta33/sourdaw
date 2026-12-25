@@ -156,7 +156,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
 
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="Sends" />
+            <DawHeaderBand compact placement="inPanel" title="Sends" />
             {buses.length > 0 ? (
                 <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                     {buses.map((bus) => (

@@ -166,7 +166,7 @@ function liveCommands(primaryRoot: string, session: GhSession, capture: typeof s
     const credential = { token: session.env.GH_TOKEN ?? '', helperDir: session.configDir };
     const fetch = (shas: string[]) =>
         withIsolatedGitTransport(repository, credential, (transport) => {
-            transport.run(['fetch', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, ...shas]);
+            transport.run(['fetch', '--no-tags', '--no-write-fetch-head', GITHUB_HTTPS_REMOTE, ...shas]);
         });
     return { gh, git, gitUntrimmed, fetch };
 }
