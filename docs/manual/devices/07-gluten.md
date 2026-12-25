@@ -110,10 +110,8 @@ setting output level. It is the one control that does nothing in the device's or
 and is still left fully live, because greying it whenever the device is _not_ bypassed would hide it
 for almost the whole session.
 
-Anything greyed says what is refused and what to do about it. On the knobs and keys that are always
-on show, and in the Detector and Sidechain sections, the reason is at the control: point at it, move
-keyboard focus to it or tap it. A card in the Routing or Advanced section gets one line saying the
-same.
+Anything greyed says what is refused and what to do about it: point at it, move keyboard focus to it
+or tap it.
 
 **Link** is on the detector, never on the output. At 100% both channels read the louder of the two
 and duck together, so the stereo image stays put — this is what you want on a bus. At 0% each
