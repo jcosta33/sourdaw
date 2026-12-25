@@ -46,11 +46,7 @@ type Press = { x: number; y: number; width: number; plot: EffectPlot };
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
 /** A value moved from the held one, which no movement leaves exactly as it was. */
-function moved(
-    held: number,
-    by: number,
-    { min, max, perUnit }: { min: number; max: number; perUnit: number }
-): number {
+function moved(held: number, by: number, { min, max, perUnit }: { min: number; max: number; perUnit: number }): number {
     return by === 0 ? held : Math.round(clamp(held + by, min, max) * perUnit) / perUnit;
 }
 

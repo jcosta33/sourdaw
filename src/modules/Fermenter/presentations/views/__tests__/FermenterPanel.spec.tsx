@@ -323,7 +323,9 @@ describe('FermenterPanel', () => {
             renderPanel();
             fireEvent.click(screen.getByRole('tab', { name: /effects/i }));
             expect(
-                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', { name: 'Distortion, Off' })
+                within(screen.getByRole('tabpanel', { name: 'Effects' })).getByRole('button', {
+                    name: 'Distortion, Off',
+                })
             ).toBeInTheDocument();
         });
 

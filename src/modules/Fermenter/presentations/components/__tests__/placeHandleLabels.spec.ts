@@ -18,7 +18,12 @@ function faults(dots: readonly Point[]): string[] {
 
     return names.flatMap((name, at) => {
         const found: string[] = [];
-        if (name.left < 0 || name.top < 0 || name.left + name.width > BOX.width || name.top + name.height > BOX.height) {
+        if (
+            name.left < 0 ||
+            name.top < 0 ||
+            name.left + name.width > BOX.width ||
+            name.top + name.height > BOX.height
+        ) {
             found.push(`name ${at} leaves the plot`);
         }
         if (names.some((other, otherAt) => otherAt !== at && meet(name, other))) {
