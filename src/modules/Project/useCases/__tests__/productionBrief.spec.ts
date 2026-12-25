@@ -10,6 +10,7 @@ import {
     restoreAdjustmentLayerSnapshot,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { addAutomationLane, addAutomationPoint } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
@@ -140,6 +141,8 @@ describe('production brief', () => {
         }
         clearUndoHistory();
         clearHandlerRegistry();
+        modulationStore.set({ modulators: [] });
+        automationStore.set({ lanes: [] });
     });
 
     it('starts every project with collaborative versioned intent truth', () => {
@@ -1155,5 +1158,287 @@ describe('production brief', () => {
             },
         });
         expect(doesProductionBriefAllowActionBatch([addTrack])).toBe(true);
+    });
+
+    describe('indirect mutations reaching a track-locked track', () => {
+        const lockGuitarTrack = () => {
+            projectStore.set({
+                ...projectStore.value!,
+                productionBrief: {
+                    ...projectStore.value!.productionBrief,
+                    locks: [
+                        {
+                            id: 'lock-guitar',
+                            scope: { kind: 'track', trackId: 'track-guitar' },
+                            statement: 'Keep Guitar unchanged',
+                            createdAt: 130,
+                        },
+                    ],
+                },
+            });
+        };
+
+        it('refuses removing a track hosting a modulator mapped to the locked track, and allows non-removal edits', () => {
+            lockGuitarTrack();
+            modulationStore.set({
+                modulators: [
+                    {
+                        id: 'mod-drums',
+                        name: 'LFO',
+                        trackId: 'track-drums',
+                        kind: 'lfo',
+                        config: { kind: 'lfo', waveform: 'sine', rate: 1, sync: true, phase: 0, depth: 1 },
+                        mappings: [
+                            {
+                                targetTrackId: 'track-guitar',
+                                targetDeviceId: 'dev-guitar',
+                                targetParamId: 'gain',
+                                amount: 0.4,
+                            },
+                        ],
+                        enabled: true,
+                    },
+                ],
+            });
+
+            expect(
+                doesProductionBriefAllowActionBatch([{ type: 'removeTrack', payload: { trackId: 'track-drums' } }])
+            ).toBe(false);
+            expect(
+                doesProductionBriefAllowActionBatch([
+                    { type: 'setTrackGain', payload: { trackId: 'track-drums', gain: 0.6, expectedGain: 1 } },
+                ])
+            ).toBe(true);
+
+            modulationStore.set({ modulators: [] });
+            expect(
+                doesProductionBriefAllowActionBatch([{ type: 'removeTrack', payload: { trackId: 'track-drums' } }])
+            ).toBe(true);
+        });
+
+        it('refuses removing a track whose automation lane links transitively to a locked track lane', () => {
+            lockGuitarTrack();
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    createTrack({ id: 'track-drums', name: 'Drums', kind: 'audio' }),
+                    createTrack({ id: 'track-keys', name: 'Keys', kind: 'midi' }),
+                    createTrack({ id: 'track-guitar', name: 'Guitar', kind: 'audio' }),
+                ],
+            });
+            automationStore.set({ lanes: [] });
+            addAutomationLane('track-drums', 'gain', 'Gain', 'lane-drums');
+            addAutomationLane('track-keys', 'gain', 'Gain', 'lane-keys');
+            addAutomationLane('track-guitar', 'gain', 'Gain', 'lane-guitar');
+            const current = automationStore.value!;
+            automationStore.set({
+                ...current,
+                lanes: current.lanes.map((lane) => {
+                    if (lane.id === 'lane-keys') {
+                        return { ...lane, linkedLaneId: 'lane-drums' };
+                    }
+                    if (lane.id === 'lane-guitar') {
+                        return { ...lane, linkedLaneId: 'lane-keys' };
+                    }
+                    return lane;
+                }),
+            });
+
+            expect(
+                doesProductionBriefAllowActionBatch([{ type: 'removeTrack', payload: { trackId: 'track-drums' } }])
+            ).toBe(false);
+            expect(
+                doesProductionBriefAllowActionBatch([
+                    { type: 'setTrackGain', payload: { trackId: 'track-drums', gain: 0.5, expectedGain: 1 } },
+                ])
+            ).toBe(true);
+        });
+
+        it('handles cyclic linkedLaneId links on unlocked tracks without hanging and still allows removal', () => {
+            lockGuitarTrack();
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    createTrack({ id: 'track-drums', name: 'Drums', kind: 'audio' }),
+                    createTrack({ id: 'track-keys', name: 'Keys', kind: 'midi' }),
+                    createTrack({ id: 'track-guitar', name: 'Guitar', kind: 'audio' }),
+                ],
+            });
+            automationStore.set({ lanes: [] });
+            addAutomationLane('track-drums', 'gain', 'Gain', 'lane-a');
+            addAutomationLane('track-keys', 'gain', 'Gain', 'lane-b');
+            const current = automationStore.value!;
+            automationStore.set({
+                ...current,
+                lanes: current.lanes.map((lane) => {
+                    if (lane.id === 'lane-a') {
+                        return { ...lane, linkedLaneId: 'lane-b' };
+                    }
+                    if (lane.id === 'lane-b') {
+                        return { ...lane, linkedLaneId: 'lane-a' };
+                    }
+                    return lane;
+                }),
+            });
+
+            expect(
+                doesProductionBriefAllowActionBatch([{ type: 'removeTrack', payload: { trackId: 'track-drums' } }])
+            ).toBe(true);
+        });
+
+        it('allows removing a track hosting a modulator mapped only to an unlocked track', () => {
+            lockGuitarTrack();
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    createTrack({ id: 'track-drums', name: 'Drums', kind: 'audio' }),
+                    createTrack({ id: 'track-vocals', name: 'Vocals', kind: 'audio' }),
+                    createTrack({ id: 'track-guitar', name: 'Guitar', kind: 'audio' }),
+                ],
+            });
+            modulationStore.set({
+                modulators: [
+                    {
+                        id: 'mod-drums-to-vocals',
+                        name: 'LFO',
+                        trackId: 'track-drums',
+                        kind: 'lfo',
+                        config: { kind: 'lfo', waveform: 'sine', rate: 1, sync: true, phase: 0, depth: 1 },
+                        mappings: [
+                            {
+                                targetTrackId: 'track-vocals',
+                                targetDeviceId: 'dev-vocals',
+                                targetParamId: 'gain',
+                                amount: 0.4,
+                            },
+                        ],
+                        enabled: true,
+                    },
+                ],
+            });
+
+            expect(
+                doesProductionBriefAllowActionBatch([{ type: 'removeTrack', payload: { trackId: 'track-drums' } }])
+            ).toBe(true);
+        });
+
+        it('refuses chord track edits only when the locked track has followChordTrack enabled', () => {
+            lockGuitarTrack();
+            const chordActions: AppAction[] = [
+                { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 4 } },
+                { type: 'moveChordEvent', payload: { eventId: 'chord-chorus', beat: 8 } },
+                { type: 'updateChordEvent', payload: { eventId: 'chord-chorus', root: 2 } },
+                { type: 'removeChordEvent', payload: { eventId: 'chord-chorus' } },
+                { type: 'toggleChordTrack', payload: undefined },
+                { type: 'clearChordTrack', payload: undefined },
+                {
+                    type: 'restoreChordTrackState',
+                    payload: { expected: { enabled: true, events: [] }, replacement: { enabled: false, events: [] } },
+                },
+            ];
+
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    createTrack({ id: 'track-drums', name: 'Drums', kind: 'audio' }),
+                    { ...createTrack({ id: 'track-guitar', name: 'Guitar', kind: 'midi' }), followChordTrack: false },
+                ],
+            });
+            for (const action of chordActions) {
+                expect(doesProductionBriefAllowActionBatch([action])).toBe(true);
+            }
+
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    createTrack({ id: 'track-drums', name: 'Drums', kind: 'audio' }),
+                    { ...createTrack({ id: 'track-guitar', name: 'Guitar', kind: 'midi' }), followChordTrack: true },
+                ],
+            });
+            for (const action of chordActions) {
+                expect(doesProductionBriefAllowActionBatch([action])).toBe(false);
+            }
+        });
+
+        it('refuses chord track edits for an object-locked MIDI clip on a followChordTrack track, and allows audio clips or non-following tracks', () => {
+            const lockClip = (clipId: string) => {
+                projectStore.set({
+                    ...projectStore.value!,
+                    productionBrief: {
+                        ...projectStore.value!.productionBrief,
+                        locks: [
+                            {
+                                id: `lock-${clipId}`,
+                                scope: { kind: 'object', objectType: 'clip', objectId: clipId },
+                                statement: `Keep ${clipId} unchanged`,
+                                createdAt: 131,
+                            },
+                        ],
+                    },
+                });
+            };
+            const chordActions: AppAction[] = [
+                { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 4 } },
+                { type: 'moveChordEvent', payload: { eventId: 'chord-chorus', beat: 8 } },
+                { type: 'updateChordEvent', payload: { eventId: 'chord-chorus', root: 2 } },
+                { type: 'removeChordEvent', payload: { eventId: 'chord-chorus' } },
+                { type: 'toggleChordTrack', payload: undefined },
+                { type: 'clearChordTrack', payload: undefined },
+                {
+                    type: 'restoreChordTrackState',
+                    payload: { expected: { enabled: true, events: [] }, replacement: { enabled: false, events: [] } },
+                },
+            ];
+
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    { ...createTrack({ id: 'track-follow', name: 'Follow', kind: 'midi' }), followChordTrack: true },
+                    {
+                        ...createTrack({ id: 'track-no-follow', name: 'No Follow', kind: 'midi' }),
+                        followChordTrack: false,
+                    },
+                ],
+            });
+            addClip({
+                id: 'clip-midi-follow',
+                trackId: 'track-follow',
+                name: 'MIDI follow',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 4,
+            });
+            addClip({
+                id: 'clip-audio-follow',
+                trackId: 'track-follow',
+                name: 'Audio follow',
+                type: 'audio',
+                startBeat: 0,
+                endBeat: 4,
+            });
+            addClip({
+                id: 'clip-midi-no-follow',
+                trackId: 'track-no-follow',
+                name: 'MIDI no follow',
+                type: 'midi',
+                startBeat: 0,
+                endBeat: 4,
+            });
+
+            lockClip('clip-midi-follow');
+            for (const action of chordActions) {
+                expect(doesProductionBriefAllowActionBatch([action])).toBe(false);
+            }
+
+            lockClip('clip-audio-follow');
+            for (const action of chordActions) {
+                expect(doesProductionBriefAllowActionBatch([action])).toBe(true);
+            }
+
+            lockClip('clip-midi-no-follow');
+            for (const action of chordActions) {
+                expect(doesProductionBriefAllowActionBatch([action])).toBe(true);
+            }
+        });
     });
 });

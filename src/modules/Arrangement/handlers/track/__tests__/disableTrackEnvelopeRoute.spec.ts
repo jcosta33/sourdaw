@@ -25,6 +25,7 @@ import {
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     compileVersionedCommandBatchEnvelope,
+    executeAppActionBatch,
     executeVersionedCommandBatchEnvelope,
     issueCommandApprovalBinding,
     migrateLegacyAppActionToVersionedCommandEnvelope,
@@ -155,7 +156,7 @@ describe('disableTrack through the versioned envelope route', () => {
         expect(readTrack('master')?.disabled).toBe(false);
     });
 
-    it('refuses oversize setTrackNotes that names the live notes and leaves the notes unchanged', async () => {
+    it('refuses oversize setTrackNotes that names the live notes on both the envelope and batch routes and leaves notes unchanged', async () => {
         trackStore.set({
             tracks: [
                 TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
@@ -166,17 +167,65 @@ describe('disableTrack through the versioned envelope route', () => {
         });
         flushAutomergeStorageWrites();
 
-        const result = await runActionThroughEnvelope(
-            {
-                type: 'setTrackNotes',
-                payload: { trackId: 'track-1', notes: 'x'.repeat(MAX_TRACK_NOTES_LENGTH + 1), expectedNotes: 'live' },
-            },
-            'Set track notes',
-            'notes-oversize'
-        );
+        const action: AppAction = {
+            type: 'setTrackNotes',
+            payload: { trackId: 'track-1', notes: 'x'.repeat(MAX_TRACK_NOTES_LENGTH + 1), expectedNotes: 'live' },
+        };
 
-        expect(result).toMatchObject({ status: 'conflicted' });
-        expect(JSON.stringify(result)).toContain(`Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`);
+        await expect(runActionThroughEnvelope(action, 'Set track notes', 'notes-oversize')).rejects.toThrow(
+            'Command arguments may not include internal replay guards'
+        );
         expect(readTrack('track-1')?.notes).toBe('live');
+
+        const batchResult = await executeAppActionBatch([action]);
+        expect(batchResult).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(batchResult)).toContain(
+            `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`
+        );
+        expect(readTrack('track-1')?.notes).toBe('live');
+    });
+
+    it('refuses guarded hideTrack on the master track on both the envelope and batch routes and leaves master visible', async () => {
+        const action: AppAction = {
+            type: 'hideTrack',
+            payload: { trackId: 'master', hidden: true, expectedHidden: false },
+        };
+
+        await expect(runActionThroughEnvelope(action, 'Hide master track', 'master-hide-guarded')).rejects.toThrow(
+            'Command arguments may not include internal replay guards'
+        );
+        expect(readTrack('master')?.hidden).toBe(false);
+
+        const batchResult = await executeAppActionBatch([action]);
+        expect(batchResult).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(batchResult)).toContain('The master track cannot be hidden');
+        expect(readTrack('master')?.hidden).toBe(false);
+    });
+
+    it('refuses guarded out-of-range setTrackHeight on both the envelope and batch routes and leaves height unchanged', async () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'master', name: 'Master', kind: 'master' }),
+                TrackDummy.create({ id: 'track-1', height: 80 }),
+            ],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+
+        const action: AppAction = {
+            type: 'setTrackHeight',
+            payload: { trackId: 'track-1', height: 301, expectedHeight: 80 },
+        };
+
+        await expect(runActionThroughEnvelope(action, 'Set track height', 'height-out-of-range')).rejects.toThrow(
+            'Command arguments may not include internal replay guards'
+        );
+        expect(readTrack('track-1')?.height).toBe(80);
+
+        const batchResult = await executeAppActionBatch([action]);
+        expect(batchResult).toMatchObject({ status: 'conflicted' });
+        expect(JSON.stringify(batchResult)).toContain('Track height 301 is outside 30 to 300');
+        expect(readTrack('track-1')?.height).toBe(80);
     });
 });

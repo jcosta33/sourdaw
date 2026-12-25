@@ -26,7 +26,8 @@ export function popQualifiedLevelScope(
 ): void {
     const { actionName, catalog, clause, context } = input;
     const entry = catalog.find((candidate) => candidate.actionType === actionName);
-    const isLevelScope = input.continuesScope && scopes.length > 0 && actionName === 'setTrackGain';
+    const isLevelScope =
+        input.continuesScope && scopes.length > 0 && (actionName === 'setTrackGain' || actionName === 'setMasterGain');
     if (!isLevelScope || entry === undefined || !statesLevelQualifier({ clause, context, entry })) {
         return;
     }
