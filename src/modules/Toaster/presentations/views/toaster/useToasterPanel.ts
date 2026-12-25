@@ -334,11 +334,15 @@ function releasePad(context: ToasterActionContext): void {
 }
 
 async function selectPattern(context: ToasterActionContext, patternId: string): Promise<void> {
-    // The use case refuses the chosen pattern as no change, which is not a failure to report.
-    if (patternId === context.activePattern?.id) {
+    const wasChosen = patternId === context.activePattern?.id;
+    const committed = await selectMorphSourcePattern(context.deviceId, patternId);
+
+    // Chosen when picked and still chosen: refusing that as no change is not a failure to report. A pick that
+    // follows one still being saved is chosen when picked, but not once the earlier one has landed.
+    const chosenId = toasterStore.value?.[context.deviceId]?.kit.activePatternId;
+    if (!committed && wasChosen && chosenId === patternId) {
         return;
     }
-    const committed = await selectMorphSourcePattern(context.deviceId, patternId);
     context.ui.setMorphFailure(committed ? null : 'Could not select the pattern.');
 }
 
