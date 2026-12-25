@@ -5361,6 +5361,39 @@ mod tests {
     }
 
     #[test]
+    fn render_liveness_notifies_only_on_false_to_true_transitions() {
+        let liveness = new_render_liveness();
+        let (tx, rx) = mpsc::channel();
+        let observed_in_hook = liveness.clone();
+        let observer: super::RecoveryObserver = Arc::new(move || {
+            let _ = tx.send(observed_in_hook.is_rendering());
+        });
+
+        assert!(liveness.install_recovery_observer(Arc::clone(&observer)));
+        assert!(rx.try_recv().is_err());
+
+        liveness.set_rendering(true);
+        assert!(rx.try_recv().is_err());
+
+        liveness.set_rendering(false);
+        assert!(rx.try_recv().is_err());
+        assert!(!liveness.install_recovery_observer(observer));
+        assert!(rx.try_recv().is_err());
+
+        liveness.set_rendering(true);
+        assert_eq!(rx.try_recv(), Ok(true));
+        assert!(rx.try_recv().is_err());
+
+        liveness.set_rendering(true);
+        assert!(rx.try_recv().is_err());
+
+        liveness.set_rendering(false);
+        liveness.clear_recovery_observer();
+        liveness.set_rendering(true);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn the_liveness_thread_notifies_its_recovery_observer_when_a_stalled_stream_resumes() {
         let liveness = new_render_liveness();
         let observed = liveness.clone();
@@ -5384,25 +5417,24 @@ mod tests {
         );
 
         let (tx, rx) = mpsc::channel();
+        let observed_in_hook = observed.clone();
         let rendering_at_install = observed.install_recovery_observer(Arc::new(move || {
-            let _ = tx.send(());
+            let _ = tx.send(observed_in_hook.is_rendering());
         }));
         assert!(!rendering_at_install);
         assert!(rx.try_recv().is_err(), "no notification while stalled");
 
         observed.callbacks_rendered.fetch_add(1, Ordering::Relaxed);
-        rx.recv_timeout(Duration::from_secs(1))
+        let rendering_when_notified = rx
+            .recv_timeout(Duration::from_secs(1))
             .expect("the watchdog must notify the recovery observer when callbacks resume");
-        assert!(observed.is_rendering());
+        assert!(
+            rendering_when_notified,
+            "rendering must already be true when the recovery observer runs"
+        );
         assert!(
             rx.try_recv().is_err(),
             "only one notification per false -> true transition"
-        );
-
-        observed.callbacks_rendered.fetch_add(1, Ordering::Relaxed);
-        assert!(
-            rx.recv_timeout(Duration::from_millis(50)).is_err(),
-            "advancing while already rendering must not notify again"
         );
 
         assert!(
@@ -5422,6 +5454,8 @@ mod tests {
 
         drop(handle);
     }
+
+    /// The reason the watchdog left the owner thread. Opening an input device
     /// is what forces a Bluetooth headset onto its hands-free profile, which
     /// is what kills the output stream — so the render callback is at its
     /// most likely to stop during exactly the call that blocks the owner
