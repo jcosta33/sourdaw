@@ -625,4 +625,243 @@ describe('handleReorderSection', () => {
         });
         expect(inverseAction).toBeNull();
     });
+
+    it('validates boundaries and expectedNeighborId in song order for an out-of-order 2-section list', async () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [
+                { id: 'verse', startBeat: 16, endBeat: 32, name: 'Verse', color: '#222' },
+                { id: 'intro', startBeat: 0, endBeat: 16, name: 'Intro', color: '#111' },
+            ],
+        });
+
+        expect(
+            handleReorderSection.validate?.({
+                type: 'reorderSection',
+                payload: { sectionId: 'intro', direction: 'left' },
+            })
+        ).toBe(false);
+        expect(
+            handleReorderSection.validate?.({
+                type: 'reorderSection',
+                payload: { sectionId: 'verse', direction: 'right' },
+            })
+        ).toBe(false);
+        expect(
+            handleReorderSection.validate?.({
+                type: 'reorderSection',
+                payload: { sectionId: 'intro', direction: 'right', expectedNeighborId: 'verse' },
+            })
+        ).toBe(true);
+        expect(
+            handleReorderSection.validate?.({
+                type: 'reorderSection',
+                payload: { sectionId: 'verse', direction: 'left', expectedNeighborId: 'intro' },
+            })
+        ).toBe(true);
+
+        const conflict = await handleReorderSection.execute({
+            type: 'reorderSection',
+            payload: { sectionId: 'intro', direction: 'right', expectedNeighborId: 'wrong' },
+        });
+        expect(conflict).toEqual({ status: 'conflict' });
+        expect(reorderSection).not.toHaveBeenCalled();
+
+        await handleReorderSection.execute({
+            type: 'reorderSection',
+            payload: { sectionId: 'intro', direction: 'right', expectedNeighborId: 'verse' },
+        });
+        expect(reorderSection).toHaveBeenCalledWith('intro', 'right');
+    });
+
+    it('checks song-order neighbor in validate/execute and preserves real stored slots in describe for a 3-section out-of-order list', async () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [
+                { id: 'a', startBeat: 0, endBeat: 16, name: 'A', color: '#111' },
+                { id: 'c', startBeat: 32, endBeat: 48, name: 'C', color: '#333' },
+                { id: 'b', startBeat: 16, endBeat: 32, name: 'B', color: '#222' },
+            ],
+        });
+
+        // List-order neighbor C must be rejected; song-order neighbor B must be accepted.
+        expect(
+            handleReorderSection.validate?.({
+                type: 'reorderSection',
+                payload: { sectionId: 'a', direction: 'right', expectedNeighborId: 'c' },
+            })
+        ).toBe(false);
+        expect(
+            handleReorderSection.validate?.({
+                type: 'reorderSection',
+                payload: { sectionId: 'a', direction: 'right', expectedNeighborId: 'b' },
+            })
+        ).toBe(true);
+
+        const conflict = await handleReorderSection.execute({
+            type: 'reorderSection',
+            payload: { sectionId: 'a', direction: 'right', expectedNeighborId: 'c' },
+        });
+        expect(conflict).toEqual({ status: 'conflict' });
+        expect(reorderSection).not.toHaveBeenCalled();
+
+        const { inverseAction, redoAction } = handleReorderSection.describe({
+            type: 'reorderSection',
+            payload: { sectionId: 'a', direction: 'right' },
+        });
+        expect(inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 'a',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 0,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
+                    {
+                        sectionId: 'b',
+                        startBeat: 16,
+                        endBeat: 32,
+                        index: 2,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 'a',
+                        startBeat: 16,
+                        endBeat: 32,
+                        index: 2,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
+                    {
+                        sectionId: 'b',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 0,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
+                ],
+            },
+        });
+    });
+
+    it('preserves gaps in describe inverse and redo when sections are out of creation order', () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [
+                { id: 'verse', startBeat: 24, endBeat: 40, name: 'Verse', color: '#222' },
+                { id: 'intro', startBeat: 0, endBeat: 16, name: 'Intro', color: '#111' },
+            ],
+        });
+
+        const { inverseAction, redoAction } = handleReorderSection.describe({
+            type: 'reorderSection',
+            payload: { sectionId: 'intro', direction: 'right' },
+        });
+        expect(inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 'intro',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 1,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
+                    {
+                        sectionId: 'verse',
+                        startBeat: 24,
+                        endBeat: 40,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
+                ],
+            },
+        });
+        expect(redoAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 'intro',
+                        startBeat: 16,
+                        endBeat: 32,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 16,
+                    },
+                    {
+                        sectionId: 'verse',
+                        startBeat: 0,
+                        endBeat: 16,
+                        index: 1,
+                        expectedStartBeat: 24,
+                        expectedEndBeat: 40,
+                    },
+                ],
+            },
+        });
+    });
+
+    it('plans consecutive out-of-order reorderSection actions using song order', () => {
+        mockedGetMarkerState.mockReturnValue({
+            markers: [],
+            sections: [
+                { id: 'a', startBeat: 0, endBeat: 16, name: 'A', color: '#111' },
+                { id: 'c', startBeat: 32, endBeat: 48, name: 'C', color: '#333' },
+                { id: 'b', startBeat: 16, endBeat: 32, name: 'B', color: '#222' },
+            ],
+        });
+
+        const actions = [
+            { type: 'reorderSection' as const, payload: { sectionId: 'a', direction: 'right' as const } },
+            {
+                type: 'reorderSection' as const,
+                payload: { sectionId: 'a', direction: 'right' as const, expectedNeighborId: 'c' },
+            },
+        ];
+
+        // After swapping A(0..16, slot 0) with B(16..32, slot 2), A is at 16..32 (slot 2)
+        // and its song-order right neighbor is C(32..48, slot 1).
+        expect(handleReorderSection.validate?.(actions[1]!, { actions, actionIndex: 1 })).toBe(true);
+        const { inverseAction } = handleReorderSection.describe(actions[1]!, { actions, actionIndex: 1 });
+        expect(inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 'a',
+                        startBeat: 16,
+                        endBeat: 32,
+                        index: 2,
+                        expectedStartBeat: 32,
+                        expectedEndBeat: 48,
+                    },
+                    {
+                        sectionId: 'c',
+                        startBeat: 32,
+                        endBeat: 48,
+                        index: 1,
+                        expectedStartBeat: 16,
+                        expectedEndBeat: 32,
+                    },
+                ],
+            },
+        });
+    });
 });
