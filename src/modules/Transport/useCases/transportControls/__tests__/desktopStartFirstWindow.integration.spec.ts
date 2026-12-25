@@ -15,8 +15,6 @@ import { startPlayback } from '../startPlayback';
 import { stopPlayback } from '../stopPlayback';
 import { toggleRecording } from '../toggleRecording';
 
-import type { AudioEngine } from '#/modules/AudioEngine/useCases';
-
 registerDeviceEnginePorts();
 
 const SAMPLE_RATE = 48_000;
@@ -60,106 +58,131 @@ function textField(record: Record<string, unknown> | undefined, key: string): st
     return typeof value === 'string' ? value : '';
 }
 
-vi.mock('#/utils/desktopBridge', () => ({
-    isDesktopRuntime: () => desktop.offered,
-    desktopListen: vi.fn(async () => () => undefined),
-    invokeForBinaryResponse: vi.fn(async () => new ArrayBuffer(0)),
-    desktopInvoke: vi.fn(async (channel: string, payload?: Record<string, unknown>) => {
-        if (channel === 'map_graph_batch') {
-            return { commands: [], issues: [] };
+type SourdawWindow = Window & { sourdaw?: Record<string, unknown> };
+let hadPriorSourdaw = false;
+let priorSourdaw: Record<string, unknown> | undefined;
+
+async function handleFakeDesktopInvoke(command: string, args: readonly unknown[]): Promise<unknown> {
+    if (command === 'map_graph_batch') {
+        return { commands: [], issues: [] };
+    }
+    if (command === 'timeline_sample_lifecycle') {
+        const request = args[0] as Record<string, unknown> | undefined;
+        const action = request?.action;
+        if (action === 'open') {
+            const owner = `owner-${++desktop.ownerSeq}`;
+            desktop.owners.add(owner);
+            return { owner };
         }
-        if (channel === 'timeline_sample_lifecycle') {
-            const request = payload?.request as Record<string, unknown> | undefined;
-            const action = request?.action;
-            if (action === 'open') {
-                const owner = `owner-${++desktop.ownerSeq}`;
-                desktop.owners.add(owner);
-                return { owner };
-            }
-            if (action === 'prepare') {
-                const owner = textField(request, 'owner');
-                const lease = `lease-${++desktop.leaseSeq}`;
-                desktop.leases.set(lease, owner);
-                const list = (request?.materials as Array<Record<string, unknown>> | undefined) ?? [];
-                const missing = list.filter(
-                    (row) =>
-                        !desktop.materials.has(`${owner}:${textField(row, 'sourceId')}:${textField(row, 'version')}`)
-                );
-                return { lease, missing };
-            }
-            if (action === 'release') {
-                desktop.leases.delete(textField(request, 'lease'));
-                return { released: true };
-            }
-            if (action === 'retire') {
-                desktop.owners.delete(textField(request, 'owner'));
-                return { complete: true, remainingReaders: 0, pendingFence: false };
-            }
-            return {};
+        if (action === 'prepare') {
+            const owner = textField(request, 'owner');
+            const lease = `lease-${++desktop.leaseSeq}`;
+            desktop.leases.set(lease, owner);
+            const list = (request?.materials as Array<Record<string, unknown>> | undefined) ?? [];
+            const missing = list.filter(
+                (row) => !desktop.materials.has(`${owner}:${textField(row, 'sourceId')}:${textField(row, 'version')}`)
+            );
+            return { lease, missing };
         }
-        if (channel === 'register_timeline_material') {
-            const lease = textField(payload, 'lease');
-            const owner = desktop.leases.get(lease) ?? '';
-            desktop.materials.add(`${owner}:${textField(payload, 'sampleId')}:${textField(payload, 'version')}`);
-            return { frames: 192 };
+        if (action === 'release') {
+            desktop.leases.delete(textField(request, 'lease'));
+            return { released: true };
         }
-        if (channel === 'register_timeline_sample') {
-            return { frames: 192 };
-        }
-        if (channel === 'engine_transport_set_maps') {
-            if (desktop.onSetMaps) {
-                await desktop.onSetMaps(payload?.maps);
-            }
-            const maps = payload?.maps as { loopRegion?: { enabled?: boolean } } | undefined;
-            return {
-                sampleRate: SAMPLE_RATE,
-                tempoSegments: 1,
-                timeSignatureSegments: 1,
-                loopEnabled: maps?.loopRegion?.enabled === true,
-                admittedBatch: ++desktop.batchSeq,
-            };
-        }
-        if (channel === 'engine_transport_get_position') {
-            return {
-                running: true,
-                playing: true,
-                positionSeconds: 0,
-                playheadFrame: 0,
-                loopWraps: 0,
-                batchesApplied: desktop.batchSeq,
-                tempo: 120,
-                timeSigNum: 4,
-                timeSigDenom: 4,
-                masterPeak: 0,
-                stripPeaks: {},
-                tunerTelemetry: {},
-            };
-        }
-        if (channel === 'apply_graph_commands') {
-            const batch = (payload?.batch as Record<string, unknown> | undefined) ?? {};
-            if (desktop.onApply) {
-                await desktop.onApply(batch);
-            }
-            const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
-            for (const command of commands) {
-                const record = { contextTime: ctxTime.now, command };
-                desktop.wireCommands.push(record);
-                if (command.kind === 'set-transport' && command.playing === true) {
-                    desktop.rollCalls.push(record);
-                    desktop.onRollSent?.();
-                }
-            }
-            return {
-                acceptance: 'accepted',
-                application: 'applied',
-                runtimeRevision: 1,
-                reports: [],
-                admittedBatch: ++desktop.batchSeq,
-            };
+        if (action === 'retire') {
+            desktop.owners.delete(textField(request, 'owner'));
+            return { complete: true, remainingReaders: 0, pendingFence: false };
         }
         return {};
-    }),
-}));
+    }
+    if (command === 'engine_transport_set_maps') {
+        const maps = args[0] as { loopRegion?: { enabled?: boolean } } | undefined;
+        if (desktop.onSetMaps) {
+            await desktop.onSetMaps(maps);
+        }
+        return {
+            sampleRate: SAMPLE_RATE,
+            tempoSegments: 1,
+            timeSignatureSegments: 1,
+            loopEnabled: maps?.loopRegion?.enabled === true,
+            admittedBatch: ++desktop.batchSeq,
+        };
+    }
+    if (command === 'engine_transport_position') {
+        return {
+            running: true,
+            playing: true,
+            positionSeconds: 0,
+            playheadFrame: 0,
+            loopWraps: 0,
+            batchesApplied: desktop.batchSeq,
+            tempo: 120,
+            timeSigNum: 4,
+            timeSigDenom: 4,
+            masterPeak: 0,
+            stripPeaks: {},
+            tunerTelemetry: {},
+        };
+    }
+    if (command === 'apply_graph_commands') {
+        const batch = (args[0] as Record<string, unknown> | undefined) ?? {};
+        if (desktop.onApply) {
+            await desktop.onApply(batch);
+        }
+        const commands = (batch.commands as Array<Record<string, unknown>> | undefined) ?? [];
+        for (const entry of commands) {
+            const record = { contextTime: ctxTime.now, command: entry };
+            desktop.wireCommands.push(record);
+            if (entry.kind === 'set-transport' && entry.playing === true) {
+                desktop.rollCalls.push(record);
+                desktop.onRollSent?.();
+            }
+        }
+        return {
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+            admittedBatch: ++desktop.batchSeq,
+        };
+    }
+    return {};
+}
+
+async function handleFakeDesktopInvokeBinary(command: string, args: readonly unknown[]): Promise<unknown> {
+    if (command === 'register_timeline_material') {
+        const lease = typeof args[0] === 'string' ? args[0] : '';
+        const sampleId = typeof args[1] === 'string' ? args[1] : '';
+        const version = typeof args[2] === 'string' ? args[2] : '';
+        const owner = desktop.leases.get(lease) ?? '';
+        desktop.materials.add(`${owner}:${sampleId}:${version}`);
+        return { frames: 192 };
+    }
+    if (command === 'register_timeline_sample') {
+        return { frames: 192 };
+    }
+    return {};
+}
+
+function installFakeSourdawBridge(): void {
+    const host = window as SourdawWindow;
+    hadPriorSourdaw = 'sourdaw' in host;
+    priorSourdaw = host.sourdaw;
+    host.sourdaw = {
+        invoke: vi.fn(handleFakeDesktopInvoke),
+        invokeBinary: vi.fn(handleFakeDesktopInvokeBinary),
+        listen: vi.fn(() => () => undefined),
+        stream: vi.fn(async () => undefined),
+    };
+}
+
+function restoreSourdawBridge(): void {
+    const host = window as SourdawWindow;
+    if (hadPriorSourdaw) {
+        host.sourdaw = priorSourdaw;
+    } else {
+        delete host.sourdaw;
+    }
+}
 
 const { ctxTime, audioContextStub } = vi.hoisted(() => {
     const ctxTime = { now: 8 };
@@ -659,6 +682,8 @@ describe('desktop start first window synchronization (#9048)', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
         desktop.reset();
+        transportSubscribers.clear();
+        installFakeSourdawBridge();
         const audioEngine = await import('#/modules/AudioEngine/useCases');
         audioEngine.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         audioEngine.configureOfflinePpqEndpointProjection({
@@ -689,7 +714,7 @@ describe('desktop start first window synchronization (#9048)', () => {
             updateDeviceParam: vi.fn(),
             updateDevicePatch: vi.fn(),
             updateDeviceBypass: vi.fn(),
-        } as unknown as AudioEngine);
+        } as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
         disposePlayheadScheduler();
         sources.length = 0;
@@ -746,6 +771,7 @@ describe('desktop start first window synchronization (#9048)', () => {
         const audioEngine = await import('#/modules/AudioEngine/useCases');
         await audioEngine.stopNativeLiveGraphSession({ positionSeconds: 0 });
         disposePlayheadScheduler();
+        restoreSourdawBridge();
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
