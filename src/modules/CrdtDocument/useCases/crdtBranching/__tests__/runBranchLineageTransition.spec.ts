@@ -12,6 +12,7 @@ const {
     mockCompactProject,
     mockLoadCrdtProject,
     mockProjectCrdtToStores,
+    mockRestoreRollbackPersistenceContext,
     mockRunPersistenceOp,
     persistenceQueue,
 } = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ const {
     mockCompactProject: vi.fn(() => Promise.resolve()),
     mockLoadCrdtProject: vi.fn(() => Promise.resolve(true)),
     mockProjectCrdtToStores: vi.fn(),
+    mockRestoreRollbackPersistenceContext: vi.fn(),
     mockRunPersistenceOp: vi.fn(() => Promise.resolve()),
     /**
      * The two figures the persistence queue keeps about itself.
@@ -91,6 +93,7 @@ vi.mock('../../crdtPersistenceQueueCoordinator', () => ({
             pendingRelabelFrom: null,
             detachedTarget: null,
         }),
+        restoreRollbackPersistenceContext: mockRestoreRollbackPersistenceContext,
         hasPendingRootLineage: () => false,
         isDetachedFromDurableRoot: () => false,
     },
@@ -407,5 +410,85 @@ describe('runBranchLineageTransition', () => {
         // 2 unique affected doc IDs + 1 capture of root for rollback edit preservation
         expect(mockAutomergeRepo.getDoc).toHaveBeenCalledTimes(3);
         expect(mockAutomergeRepo.getDoc.mock.calls).toEqual([['doc-1'], ['doc-2'], ['root']]);
+    });
+
+    it('restores the captured persistence context when rollback loadCrdtProject rejects', async () => {
+        mockLoadCrdtProject.mockRejectedValueOnce(new Error('IDB read failed'));
+
+        await expect(
+            runBranchLineageTransition({
+                affectedDocIds: ['doc-1'],
+                apply: () => {
+                    throw new Error('apply failed');
+                },
+                from: 'branch-a',
+                previousState,
+                to: 'branch-b',
+            })
+        ).rejects.toThrow('apply failed');
+
+        expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith({
+            rootOwnerId: 'branch-a',
+            pendingRelabelFrom: null,
+            detachedTarget: null,
+        });
+    });
+
+    it('restores the captured persistence context when rollback loadCrdtProject returns false', async () => {
+        mockLoadCrdtProject.mockResolvedValueOnce(false);
+
+        await expect(
+            runBranchLineageTransition({
+                affectedDocIds: ['doc-1'],
+                apply: () => {
+                    throw new Error('apply failed');
+                },
+                from: 'branch-a',
+                previousState,
+                to: 'branch-b',
+            })
+        ).rejects.toThrow('apply failed');
+
+        expect(mockRestoreRollbackPersistenceContext).toHaveBeenCalledWith({
+            rootOwnerId: 'branch-a',
+            pendingRelabelFrom: null,
+            detachedTarget: null,
+        });
+    });
+
+    it('does not restore rollback persistence context when rollback loadCrdtProject succeeds', async () => {
+        mockLoadCrdtProject.mockResolvedValueOnce(true);
+
+        await expect(
+            runBranchLineageTransition({
+                affectedDocIds: ['doc-1'],
+                apply: () => {
+                    throw new Error('apply failed');
+                },
+                from: 'branch-a',
+                previousState,
+                to: 'branch-b',
+            })
+        ).rejects.toThrow('apply failed');
+
+        expect(mockRestoreRollbackPersistenceContext).not.toHaveBeenCalled();
+    });
+
+    it('does not restore rollback persistence context when the project was replaced mid-transition', async () => {
+        await expect(
+            runBranchLineageTransition({
+                affectedDocIds: ['doc-1'],
+                apply: () => {
+                    persistenceQueue.generation += 1;
+                    persistenceQueue.replacement += 1;
+                    throw new Error('apply failed');
+                },
+                from: 'branch-a',
+                previousState,
+                to: 'branch-b',
+            })
+        ).rejects.toThrow('apply failed');
+
+        expect(mockRestoreRollbackPersistenceContext).not.toHaveBeenCalled();
     });
 });

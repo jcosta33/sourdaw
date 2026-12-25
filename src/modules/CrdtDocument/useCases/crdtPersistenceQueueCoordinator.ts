@@ -200,8 +200,14 @@ type LoadCrdtPersistenceOperationResult = {
     detachedRecovery?: DetachedRootTarget;
 };
 
+export type AdoptInstalledSnapshotInput = {
+    snapshot: CrdtPersistenceSnapshot;
+    durableHeadsByDoc?: Map<DocId, string[]>;
+};
+
 export type LoadCrdtPersistenceOperation = (input: {
     shouldCommit: () => boolean;
+    adoptInstalledSnapshot: (input: AdoptInstalledSnapshotInput) => void;
 }) => Promise<LoadCrdtPersistenceOperationResult>;
 
 type CrdtPersistenceDurableDisposition =
@@ -451,9 +457,18 @@ function assertExpectedRootHeads(expectedRootHeads?: readonly string[]): void {
 /** Revoke old writes, then load and adopt one persistence snapshot behind their settled tail. */
 function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promise<boolean> {
     const previousOperationTail = persistenceState.operationTail;
-    const generation = beginLoadQueueState();
+    const generation = revokePersistenceGeneration();
     function shouldCommit(): boolean {
         return generation === persistenceState.persistenceGeneration;
+    }
+    function adoptInstalledSnapshot({ snapshot, durableHeadsByDoc }: AdoptInstalledSnapshotInput): void {
+        if (!shouldCommit()) {
+            return;
+        }
+        adoptPersistenceSnapshot(snapshot);
+        if (durableHeadsByDoc) {
+            persistenceState.exportFrontiers = new Map(durableHeadsByDoc);
+        }
     }
     const run = previousOperationTail.then(async () => {
         if (!shouldCommit()) {
@@ -462,7 +477,7 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
 
         let result: LoadCrdtPersistenceOperationResult;
         try {
-            result = await operation({ shouldCommit });
+            result = await operation({ shouldCommit, adoptInstalledSnapshot });
         } catch (error) {
             if (!shouldCommit()) {
                 return false;
@@ -473,19 +488,10 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
             return false;
         }
         if (result.snapshot) {
-            adoptPersistenceSnapshot(result.snapshot);
-            if (result.loaded && result.durableHeadsByDoc) {
-                persistenceState.exportFrontiers = new Map(result.durableHeadsByDoc);
-            }
-            if (result.loaded && result.detachedRecovery) {
-                persistenceState.activeRootLineage = result.detachedRecovery.branchId;
-                persistenceState.detachedTarget = result.detachedRecovery;
-                persistenceState.nextRootLineage = null;
-                persistenceState.rootLineageTransitionFrom = null;
-                persistenceState.pendingRelabelFrom = null;
-                persistenceState.exportFrontiers.delete(DOC_PREFIX_ROOT);
-            } else if (result.loaded && result.rootLineage !== undefined) {
-                relabelLoadedRoot(result.rootLineage);
+            if (!result.loaded && result.snapshot.bundle === null) {
+                adoptEmptyPersistenceSnapshot(result.snapshot);
+            } else {
+                adoptLoadedPersistenceSnapshot(result, result.snapshot);
             }
         }
         return result.loaded;
@@ -495,6 +501,41 @@ function runCrdtPersistenceLoad(operation: LoadCrdtPersistenceOperation): Promis
         () => undefined
     );
     return run;
+}
+
+function adoptEmptyPersistenceSnapshot(snapshot: CrdtPersistenceSnapshot): void {
+    const preservedLineage = persistenceState.activeRootLineage;
+    const preservedReplacementEpoch = persistenceState.replacementEpoch;
+    setCrdtPersistenceAuthority(snapshot.authority);
+    persistenceState.persistedBaseDocIds.clear();
+    persistenceState.replacementEpoch = preservedReplacementEpoch;
+    if (preservedLineage !== snapshot.authority.rootLineage) {
+        persistenceState.pendingRelabelFrom = snapshot.authority.rootLineage;
+        persistenceState.activeRootLineage = preservedLineage;
+        persistenceState.nextRootLineage = preservedLineage;
+    } else if (preservedReplacementEpoch !== null) {
+        persistenceState.nextRootLineage = preservedLineage;
+    }
+}
+
+function adoptLoadedPersistenceSnapshot(
+    result: LoadCrdtPersistenceOperationResult,
+    snapshot: CrdtPersistenceSnapshot
+): void {
+    adoptPersistenceSnapshot(snapshot);
+    if (result.loaded && result.durableHeadsByDoc) {
+        persistenceState.exportFrontiers = new Map(result.durableHeadsByDoc);
+    }
+    if (result.loaded && result.detachedRecovery) {
+        persistenceState.activeRootLineage = result.detachedRecovery.branchId;
+        persistenceState.detachedTarget = result.detachedRecovery;
+        persistenceState.nextRootLineage = null;
+        persistenceState.rootLineageTransitionFrom = null;
+        persistenceState.pendingRelabelFrom = null;
+        persistenceState.exportFrontiers.delete(DOC_PREFIX_ROOT);
+    } else if (result.loaded && result.rootLineage !== undefined) {
+        relabelLoadedRoot(result.rootLineage);
+    }
 }
 
 /** Adopt the authority read with the project bundle that this realm loaded. */
@@ -563,12 +604,6 @@ function committedPersistenceAuthority(): CrdtPersistenceAuthority | null {
 
 function currentPersistenceReplacement(): number {
     return persistenceState.replacementCount;
-}
-
-function beginLoadQueueState(): number {
-    const generation = beginPersistenceGeneration();
-    persistenceState.replacementEpoch = null;
-    return generation;
 }
 
 function beginPersistenceGeneration(): number {
@@ -674,6 +709,27 @@ function captureRollbackPersistenceContext(): RollbackPersistenceContext {
         pendingRelabelFrom: persistenceState.pendingRelabelFrom,
         detachedTarget: persistenceState.detachedTarget,
     };
+}
+
+function nextRootLineageForRollback(context: RollbackPersistenceContext): string | null {
+    if (context.pendingRelabelFrom !== null) {
+        return context.rootOwnerId;
+    }
+    if (persistenceState.replacementEpoch !== null) {
+        return DEFAULT_CRDT_ROOT_LINEAGE;
+    }
+    return null;
+}
+
+/** Restore the pre-transition lineage context when a rollback reload fails or returns false. */
+function restoreRollbackPersistenceContext(context: RollbackPersistenceContext): void {
+    revokePersistenceGeneration();
+    persistenceState.activeRootLineage = context.rootOwnerId;
+    persistenceState.pendingRelabelFrom = context.pendingRelabelFrom;
+    persistenceState.detachedTarget = context.detachedTarget;
+    persistenceState.nextRootLineage = nextRootLineageForRollback(context);
+    persistenceState.rootLineageTransitionFrom = null;
+    persistenceState.rootLineageConflict = null;
 }
 
 /** Whether this tab is saving its root to a detached branch instead of durable `root`. */
@@ -1635,6 +1691,7 @@ export const crdtPersistenceQueueCoordinator = Object.freeze({
     currentReplacement: currentPersistenceReplacement,
     heldRootLineage,
     captureRollbackPersistenceContext,
+    restoreRollbackPersistenceContext,
     hasPendingRootLineage,
     isDetachedFromDurableRoot,
 });
