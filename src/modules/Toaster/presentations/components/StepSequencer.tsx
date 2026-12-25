@@ -46,12 +46,19 @@ function findCardSubject(pattern: Pattern, pads: PadState[], openCard: OpenCard)
     return shown && step && pad ? { step, pad } : null;
 }
 
+function getPlayingStep(isPlaying: boolean, currentStep: number): number {
+    if (!isPlaying) {
+        return -1;
+    }
+    return currentStep;
+}
+
 export const StepSequencer = (props: StepSequencerProps): ReactElement => {
     const { pattern, pads, selectedPadIndex, onSelectPad, currentStep, isPlaying, onToggleStep, onSetVelocity } = props;
     const drag = useStepVelocityDrag({ onToggleStep, onSetVelocity });
     const [openCard, setOpenCard] = useState<OpenCard | null>(null);
     const stepCount = pattern.stepsPerBar * pattern.bars;
-    const playingStep = isPlaying ? currentStep : -1;
+    const playingStep = getPlayingStep(isPlaying, currentStep);
     const cardSubject = openCard ? findCardSubject(pattern, pads, openCard) : null;
     // A boolean, so the cells' handler stays the same function while the playing step changes `props`.
     const canOpenCard = hasStepSettings(props);
