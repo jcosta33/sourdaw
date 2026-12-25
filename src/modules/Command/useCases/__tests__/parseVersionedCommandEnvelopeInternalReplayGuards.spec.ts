@@ -23,35 +23,30 @@ const BASE_REVISION = 'revision-1';
 const CASES: ReadonlyArray<{
     name: string;
     operation: GuardedTrackAction['type'];
-    guardKey: string;
     control: GuardedTrackAction;
     guarded: GuardedTrackAction;
 }> = [
     {
         name: 'foldTrack.expectedFolded',
         operation: 'foldTrack',
-        guardKey: 'expectedFolded',
         control: { type: 'foldTrack', payload: { trackId: 'track-1', folded: true } },
         guarded: { type: 'foldTrack', payload: { trackId: 'track-1', folded: true, expectedFolded: false } },
     },
     {
         name: 'hideTrack.expectedHidden',
         operation: 'hideTrack',
-        guardKey: 'expectedHidden',
         control: { type: 'hideTrack', payload: { trackId: 'master', hidden: true } },
         guarded: { type: 'hideTrack', payload: { trackId: 'master', hidden: true, expectedHidden: false } },
     },
     {
         name: 'setTrackHeight.expectedHeight',
         operation: 'setTrackHeight',
-        guardKey: 'expectedHeight',
         control: { type: 'setTrackHeight', payload: { trackId: 'track-1', height: 120 } },
         guarded: { type: 'setTrackHeight', payload: { trackId: 'track-1', height: 120, expectedHeight: 80 } },
     },
     {
         name: 'setTrackNotes.expectedNotes',
         operation: 'setTrackNotes',
-        guardKey: 'expectedNotes',
         control: { type: 'setTrackNotes', payload: { trackId: 'track-1', notes: 'updated' } },
         guarded: { type: 'setTrackNotes', payload: { trackId: 'track-1', notes: 'updated', expectedNotes: 'live' } },
     },
@@ -73,6 +68,18 @@ function serializeCommand(action: GuardedTrackAction): string {
     return serializeVersionedCommandEnvelope(envelope);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseJsonRecord(serialized: string): Record<string, unknown> {
+    const parsed: unknown = JSON.parse(serialized);
+    if (!isRecord(parsed)) {
+        throw new Error('Expected serialized JSON object');
+    }
+    return parsed;
+}
+
 function serializeBatchWithReplacedCommand(control: GuardedTrackAction, guarded: GuardedTrackAction): string {
     const compiled = compileVersionedCommandBatchEnvelope({
         baseRevision: BASE_REVISION,
@@ -83,11 +90,21 @@ function serializeBatchWithReplacedCommand(control: GuardedTrackAction, guarded:
         projectId: 'project-1',
         runId: `run-${control.type}`,
     });
-    const parsed = JSON.parse(compiled.serialized) as { commands: unknown[] };
-    const replacement = JSON.parse(serializeCommand(guarded)) as { commandId: string };
-    const original = parsed.commands[0] as { commandId: string };
-    replacement.commandId = original.commandId;
-    parsed.commands[0] = replacement;
+    const parsed = parseJsonRecord(compiled.serialized);
+    const commands = parsed.commands;
+    if (!Array.isArray(commands) || commands.length === 0) {
+        throw new Error('Expected compiled batch to contain at least one command');
+    }
+    const original: unknown = commands[0];
+    if (!isRecord(original)) {
+        throw new Error('Expected compiled command to be an object');
+    }
+    const originalCommandId = original.commandId;
+    if (typeof originalCommandId !== 'string') {
+        throw new Error('Expected compiled command to include a string commandId');
+    }
+    const replacement = parseJsonRecord(serializeCommand(guarded));
+    commands[0] = { ...replacement, commandId: originalCommandId };
     return JSON.stringify(parsed);
 }
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
@@ -74,20 +74,42 @@ function compilePreviewBatch(action: AppAction, key: string): string {
     }).serialized;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseJsonRecord(serialized: string): Record<string, unknown> {
+    const parsed: unknown = JSON.parse(serialized);
+    if (!isRecord(parsed)) {
+        throw new Error('Expected serialized JSON object');
+    }
+    return parsed;
+}
+
 function compileTamperedPreviewBatch(control: AppAction, guarded: AppAction, key: string): string {
     const baseRevision = captureProjectRevision();
-    const compiled = compilePreviewBatch(control, key);
-    const parsed = JSON.parse(compiled) as { commands: Array<{ commandId: string }> };
-    const replacement = JSON.parse(
+    const parsed = parseJsonRecord(compilePreviewBatch(control, key));
+    const commands = parsed.commands;
+    if (!Array.isArray(commands) || commands.length === 0) {
+        throw new Error('Expected compiled batch to contain at least one command');
+    }
+    const original: unknown = commands[0];
+    if (!isRecord(original)) {
+        throw new Error('Expected compiled command to be an object');
+    }
+    const originalCommandId = original.commandId;
+    if (typeof originalCommandId !== 'string') {
+        throw new Error('Expected compiled command to include a string commandId');
+    }
+    const replacement = parseJsonRecord(
         serializeVersionedCommandEnvelope(
             migrateLegacyAppActionToVersionedCommandEnvelope({
                 action: guarded,
                 normalizedProjectRevision: baseRevision,
             })
         )
-    ) as { commandId: string };
-    replacement.commandId = parsed.commands[0]!.commandId;
-    parsed.commands[0] = replacement;
+    );
+    commands[0] = { ...replacement, commandId: originalCommandId };
     return JSON.stringify(parsed);
 }
 
@@ -149,7 +171,6 @@ describe('CLI command.preview internal replay guard enforcement', () => {
     });
 
     afterEach(() => {
-        vi.unstubAllGlobals();
         resetExternalClientSession();
         clearHandlerRegistry();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
