@@ -83,7 +83,7 @@ export const FilterDisplay = ({
                     ) : null}
                     {selfOscillating ? <span className="text-screen-label">Self-oscillating</span> : null}
                 </div>
-                <span className="text-screen-label">
+                <span className="text-[11px] text-screen-label">
                     {formatHertz(cutoff)}, resonance {formatTenth(resonance)}
                 </span>
             </div>
