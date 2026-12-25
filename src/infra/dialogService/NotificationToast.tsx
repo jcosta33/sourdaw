@@ -1,4 +1,4 @@
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useId, useState } from 'react';
 
 import { AlertTriangle, Bell, Check, Info, X, type LucideIcon } from 'lucide-react';
 
@@ -103,6 +103,7 @@ const NotificationHistory = ({
     runAction,
 }: NotificationHistoryProps): ReactElement | null => {
     const [filter, setFilter] = useState<SeverityFilter>('all');
+    const severityId = useId();
     if (history.length === 0) {
         return null;
     }
@@ -145,9 +146,13 @@ const NotificationHistory = ({
                 >
                     <div className="border-b border-border-soft p-3">
                         <h2 className="text-sm font-medium text-foreground">Notification history</h2>
-                        <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                        <label
+                            className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"
+                            htmlFor={severityId}
+                        >
                             Severity
                             <DawCompactSelect
+                                id={severityId}
                                 aria-label="Filter notifications by severity"
                                 value={filter}
                                 onChange={(event) => setFilter(event.target.value as SeverityFilter)}
