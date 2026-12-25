@@ -613,6 +613,20 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         unlinkSync(archivePath);
 
         const receiptPath = join(active.manifest.quarantineRoot, 'recovery-receipt.json');
+        writeFileSync(receiptPath, '{}');
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+            })
+        ).toThrow(/invalid existing sync failure recovery receipt/);
+        expect(snapshotFile(f.childLane, first.path)).toEqual(first);
+        unlinkSync(receiptPath);
+
         writeFileSync(receiptPath, '{not valid json');
         expect(() =>
             recoverNonConflictSyncFailure({
@@ -898,11 +912,6 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
         const active = readActiveSyncFailureManifest(f.primary, CHILD_BRANCH)!;
         const first = active.manifest.files[0]!;
 
-        const wrongDevManifest = {
-            ...active.manifest,
-            files: active.manifest.files.map((record, i) => (i === 0 ? { ...record, dev: record.dev + 1 } : record)),
-        };
-        writeFileSync(active.manifestPath, `${JSON.stringify(wrongDevManifest, null, 2)}\n`);
         expect(() =>
             recoverNonConflictSyncFailure({
                 primaryRoot: f.primary,
@@ -911,10 +920,62 @@ describe('non-conflict stack synchronization failure accounting & recovery', () 
                 descriptor: active.manifest.descriptor,
                 failureId: active.manifest.failureId,
                 git: makeInspectionPort(f.childLane),
+                quarantineDev: first.dev + 1,
             })
-        ).toThrow(/identity or content changed|volume/);
+        ).toThrow(/quarantine volume differs from child volume/);
         expect(snapshotFile(f.childLane, first.path)).toEqual(first);
-        writeFileSync(active.manifestPath, `${JSON.stringify(active.manifest, null, 2)}\n`);
+
+        const archiveRaceSentinel = join(active.manifest.quarantineRoot, 'manifest.json');
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: f.primary,
+                lanePath: f.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: active.manifest.descriptor,
+                failureId: active.manifest.failureId,
+                git: makeInspectionPort(f.childLane),
+                renameFile: (from, to) => {
+                    renameSync(from, to);
+                    writeFileSync(archiveRaceSentinel, 'sentinel');
+                },
+            })
+        ).toThrow(/archive path already exists|EEXIST/);
+        expect(readFileSync(archiveRaceSentinel, 'utf8')).toBe('sentinel');
+        unlinkSync(archiveRaceSentinel);
+
+        const fSwap = createCorruptableStackFixture();
+        const portSwap = makeShellPort(fSwap);
+        corruptLooseObject(fSwap.corruptBlobPath, fSwap.originalBlobBytes);
+        expect(() => syncParentLane(fSwap.descriptor, portSwap, fSwap.childLane)).toThrow(
+            /non-conflict stack synchronization/
+        );
+        const activeSwap = readActiveSyncFailureManifest(fSwap.primary, CHILD_BRANCH)!;
+        const outsideSwap = join(fSwap.outside, 'swap-target');
+        mkdirSync(outsideSwap, { recursive: true });
+        let statusCalls = 0;
+        const baseGitSwap = makeInspectionPort(fSwap.childLane);
+        expect(() =>
+            recoverNonConflictSyncFailure({
+                primaryRoot: fSwap.primary,
+                lanePath: fSwap.childLane,
+                branch: CHILD_BRANCH,
+                descriptor: activeSwap.manifest.descriptor,
+                failureId: activeSwap.manifest.failureId,
+                git: {
+                    ...baseGitSwap,
+                    statusZ: () => {
+                        statusCalls += 1;
+                        if (statusCalls === 2) {
+                            rmSync(activeSwap.manifest.quarantineRoot, { recursive: true, force: true });
+                            symlinkSync(outsideSwap, activeSwap.manifest.quarantineRoot);
+                        }
+                        return baseGitSwap.statusZ();
+                    },
+                },
+            })
+        ).toThrow(/contains symlink/);
+        expect(existsSync(join(outsideSwap, 'recovery-receipt.json'))).toBe(false);
+        expect(existsSync(join(outsideSwap, 'manifest.json'))).toBe(false);
 
         const mergeHeadPath = runGit(f.childLane, ['rev-parse', '--path-format=absolute', '--git-path', 'MERGE_HEAD']);
         symlinkSync(join(f.outside, 'missing-target'), mergeHeadPath);

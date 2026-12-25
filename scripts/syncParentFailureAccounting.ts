@@ -19,6 +19,7 @@ import { dirname, join, relative, sep } from 'node:path';
 
 import { fail } from './prContract.ts';
 import {
+    assertExistingReceiptMatchesManifest,
     assertFailureId,
     assertRecoveryState,
     buildRecoveryReceipt,
@@ -41,10 +42,11 @@ import {
     type PathProbeResult,
     type RecordedSyncFailure,
     type SyncFailureFileRecord,
-    type SyncFailureInspectionPort,
     type SyncFailureManifest,
     type SyncFailureNonRecoverableEntry,
     type SyncFailurePortHooks,
+    type SyncFailureRecordInput,
+    type SyncFailureRecoverInput,
     type SyncFailureRecoveryReceipt,
 } from './syncParentFailureManifest.ts';
 
@@ -52,12 +54,8 @@ import type { LaneStack } from './stackedLanes.ts';
 
 const SAFE_READ_FLAGS = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-function errnoCode(error: unknown): string | undefined {
-    if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
-        return error.code;
-    }
-    return undefined;
-}
+const errnoCode = (e: unknown): string | undefined =>
+    e instanceof Error && 'code' in e && typeof e.code === 'string' ? e.code : undefined;
 
 function lstatOrAbsent(path: string): Stats | undefined {
     try {
@@ -68,6 +66,20 @@ function lstatOrAbsent(path: string): Stats | undefined {
         }
         throw error;
     }
+}
+
+function verifyNoSymlinkLeaf(stat: Stats, leaf: string, rootReal: string): PathProbeResult {
+    if (stat.isSymbolicLink()) {
+        return { kind: 'non-recoverable', reason: 'symlink' };
+    }
+    if (!stat.isFile()) {
+        return { kind: 'non-recoverable', reason: 'non-regular-file' };
+    }
+    const parentReal = realpathSync(dirname(leaf));
+    if (parentReal !== rootReal && !parentReal.startsWith(`${rootReal}${sep}`)) {
+        return { kind: 'non-recoverable', reason: 'symlink-ancestor' };
+    }
+    return { kind: 'file', absPath: leaf, stat };
 }
 
 export function probePathWithoutSymlinks(rootReal: string, relPath: string): PathProbeResult {
@@ -91,20 +103,7 @@ export function probePathWithoutSymlinks(rootReal: string, relPath: string): Pat
     }
     const leaf = join(current, segments.at(-1) ?? '');
     const stat = lstatOrAbsent(leaf);
-    if (stat === undefined) {
-        return { kind: 'absent' };
-    }
-    if (stat.isSymbolicLink()) {
-        return { kind: 'non-recoverable', reason: 'symlink' };
-    }
-    if (!stat.isFile()) {
-        return { kind: 'non-recoverable', reason: 'non-regular-file' };
-    }
-    const parentReal = realpathSync(dirname(leaf));
-    if (parentReal !== rootReal && !parentReal.startsWith(`${rootReal}${sep}`)) {
-        return { kind: 'non-recoverable', reason: 'symlink-ancestor' };
-    }
-    return { kind: 'file', absPath: leaf, stat };
+    return stat === undefined ? { kind: 'absent' } : verifyNoSymlinkLeaf(stat, leaf, rootReal);
 }
 
 function openNoFollow(absPath: string): number | undefined {
@@ -339,18 +338,7 @@ function classifyStatusEntries(
     return { files, nonRecoverableEntries };
 }
 
-export function recordNonConflictSyncFailure(input: {
-    primaryRoot: string;
-    lanePath: string;
-    branch: string;
-    descriptor: LaneStack;
-    targetCommit: string;
-    headBefore: string;
-    error: unknown;
-    git: SyncFailureInspectionPort;
-    now?: () => Date;
-    failureId?: string;
-}): RecordedSyncFailure | undefined {
+export function recordNonConflictSyncFailure(input: SyncFailureRecordInput): RecordedSyncFailure | undefined {
     assertNoActiveSyncFailure(input.primaryRoot, input.branch, input.lanePath);
     const headAfter = input.git.head();
     const mergeHeadPresent = input.git.mergeHeadPresent();
@@ -407,13 +395,6 @@ export function assertNoActiveSyncFailure(primaryRoot: string, branch: string, l
     }
 }
 
-function assertRegularMatch(rootReal: string, entry: SyncFailureFileRecord, label: string): void {
-    const inspected = inspectChildRegularFile(rootReal, entry.path);
-    if (inspected.kind !== 'file' || !sameFileIdentity(inspected.record, entry)) {
-        fail(`refusing recovery for ${entry.path}: ${label} identity or content changed`);
-    }
-}
-
 function planMoves(
     manifest: SyncFailureManifest,
     laneReal: string,
@@ -437,14 +418,14 @@ function planMoves(
             fail(`refusing recovery for ${entry.path}: accounted file is missing from child and quarantine`);
         }
         if (source.kind === 'file') {
-            assertRegularMatch(laneReal, entry, 'source');
+            assertFileMatch(laneReal, entry, 'source');
             if (entry.dev !== quarantineDev) {
                 fail(`refusing recovery for ${entry.path}: quarantine volume differs from child volume`);
             }
             pending.push(entry);
             continue;
         }
-        assertRegularMatch(quarantineFiles, entry, 'quarantined copy');
+        assertFileMatch(quarantineFiles, entry, 'quarantined copy');
     }
     return pending;
 }
@@ -477,16 +458,55 @@ function executeMoves(
     }
 }
 
-export function recoverNonConflictSyncFailure(input: {
-    primaryRoot: string;
-    lanePath: string;
-    branch: string;
-    descriptor: LaneStack;
-    failureId: string;
-    git: SyncFailureInspectionPort;
-    renameFile?: (from: string, to: string) => void;
-    now?: () => Date;
-}): SyncFailureRecoveryReceipt {
+function assertArchiveAbsent(archive: string): void {
+    if (lstatOrAbsent(archive) !== undefined) {
+        fail(`sync failure archive path already exists: ${archive}`);
+    }
+}
+
+function assertFileMatch(root: string, entry: SyncFailureFileRecord, label: string): void {
+    const inspected = inspectChildRegularFile(root, entry.path);
+    if (inspected.kind !== 'file' || !sameFileIdentity(inspected.record, entry)) {
+        fail(`refusing recovery for ${entry.path}: ${label} identity or content changed`);
+    }
+}
+
+function finalizeRecovery(
+    primaryReal: string,
+    manifestPath: string,
+    manifest: SyncFailureManifest,
+    candidate: SyncFailureRecoveryReceipt,
+    hadExistingReceipt: boolean
+): SyncFailureRecoveryReceipt {
+    const finalQRoot = verifyPrimaryPath(primaryReal, manifest.quarantineRoot, 'absent-or-dir');
+    const finalReceiptPath = verifyPrimaryPath(
+        primaryReal,
+        join(finalQRoot, 'recovery-receipt.json'),
+        'absent-or-file'
+    );
+    let receipt = candidate;
+    if (hadExistingReceipt || lstatOrAbsent(finalReceiptPath) !== undefined) {
+        receipt = parseAndMatchRecoveryReceipt(
+            readBoundedRegularJson(primaryReal, finalReceiptPath),
+            manifest,
+            candidate
+        );
+    } else {
+        const raw = `${JSON.stringify(candidate, null, 2)}\n`;
+        if (Buffer.byteLength(raw, 'utf8') > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
+            fail(`sync failure recovery receipt exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
+        }
+        writeExclusiveAtomic(finalReceiptPath, raw, false);
+    }
+    const finalManifestPath = verifyPrimaryPath(primaryReal, manifestPath, 'file');
+    const finalArchive = verifyPrimaryPath(primaryReal, join(finalQRoot, 'manifest.json'), 'absent-or-file');
+    assertArchiveAbsent(finalArchive);
+    linkSync(finalManifestPath, finalArchive);
+    unlinkSync(finalManifestPath);
+    return receipt;
+}
+
+export function recoverNonConflictSyncFailure(input: SyncFailureRecoverInput): SyncFailureRecoveryReceipt {
     assertFailureId(input.failureId);
     const active = readActiveSyncFailureManifest(input.primaryRoot, input.branch);
     if (active === undefined) {
@@ -495,63 +515,45 @@ export function recoverNonConflictSyncFailure(input: {
     const { manifestPath, manifest } = active;
     const primaryReal = realpathSync(input.primaryRoot);
     const laneReal = realpathSync(input.lanePath);
-    verifyRecoveryManifestIdentity({
-        manifest,
-        failureId: input.failureId,
-        branch: input.branch,
-        laneReal,
-        descriptor: input.descriptor,
-        expectedQuarantineRoot: syncFailureQuarantineRoot(primaryReal, input.branch, input.failureId),
-    });
+    const expectedQ = syncFailureQuarantineRoot(primaryReal, input.branch, input.failureId);
+    verifyRecoveryManifestIdentity(manifest, input.failureId, input.branch, laneReal, input.descriptor, expectedQ);
     assertRecoveryState(manifest, input.git);
-    const verifiedManifestPath = verifyPrimaryPath(primaryReal, manifestPath, 'file');
-    const quarantineRoot = verifyPrimaryPath(primaryReal, manifest.quarantineRoot, 'absent-or-dir');
-    const archive = verifyPrimaryPath(primaryReal, join(quarantineRoot, 'manifest.json'), 'absent-or-file');
-    if (lstatOrAbsent(archive) !== undefined) {
-        fail(`sync failure archive path already exists: ${archive}`);
+    verifyPrimaryPath(primaryReal, manifestPath, 'file');
+    const qRoot = verifyPrimaryPath(primaryReal, manifest.quarantineRoot, 'absent-or-dir');
+    assertArchiveAbsent(verifyPrimaryPath(primaryReal, join(qRoot, 'manifest.json'), 'absent-or-file'));
+    const receiptPath = verifyPrimaryPath(primaryReal, join(qRoot, 'recovery-receipt.json'), 'absent-or-file');
+    const hadExistingReceipt = lstatOrAbsent(receiptPath) !== undefined;
+    if (hadExistingReceipt) {
+        assertExistingReceiptMatchesManifest(readBoundedRegularJson(primaryReal, receiptPath), manifest, laneReal);
     }
-    const receiptPath = verifyPrimaryPath(primaryReal, join(quarantineRoot, 'recovery-receipt.json'), 'absent-or-file');
-    const existingReceiptJson =
-        lstatOrAbsent(receiptPath) !== undefined ? readBoundedRegularJson(primaryReal, receiptPath) : undefined;
-    const quarantineFiles = join(quarantineRoot, 'files');
-    verifyPrimaryPath(primaryReal, quarantineFiles, 'absent-or-dir');
-    ensureDirNoSymlinks(primaryReal, relative(primaryReal, quarantineFiles).split(sep).join('/'));
-    const pending = planMoves(manifest, laneReal, quarantineFiles, lstatSync(quarantineFiles).dev);
-    executeMoves(pending, laneReal, quarantineFiles, input.renameFile ?? renameSync);
-    const headAfter = input.git.head();
-    if (headAfter !== manifest.headBefore || input.git.mergeHeadPresent() || input.git.unmergedPaths().length > 0) {
-        fail('child git state changed during quarantine recovery');
-    }
+    const qFiles = join(qRoot, 'files');
+    verifyPrimaryPath(primaryReal, qFiles, 'absent-or-dir');
+    ensureDirNoSymlinks(primaryReal, relative(primaryReal, qFiles).split(sep).join('/'));
+    executeMoves(
+        planMoves(manifest, laneReal, qFiles, input.quarantineDev ?? lstatSync(qFiles).dev),
+        laneReal,
+        qFiles,
+        input.renameFile ?? renameSync
+    );
+    const headAfter = assertRecoveryState(manifest, input.git);
     const remaining = parsePorcelainStatusZ(input.git.statusZ());
-    const accounted = new Set(manifest.files.map((entry) => entry.path));
-    const bad = remaining.find((entry) => accounted.has(entry.path) || entry.status !== '??');
-    if (bad !== undefined) {
-        fail(`unexpected child status after recovery: ${bad.path}`);
+    const accounted = new Set(manifest.files.map((e) => e.path));
+    const leftover = remaining.find((e) => accounted.has(e.path));
+    if (leftover !== undefined) {
+        fail(`unexpected child status after recovery: ${leftover.path}`);
     }
-    const candidateReceipt = buildRecoveryReceipt(
+    const candidate = buildRecoveryReceipt(
         manifest,
         laneReal,
         headAfter,
         remaining,
         (input.now ?? (() => new Date()))().toISOString()
     );
-    let receipt = candidateReceipt;
-    if (existingReceiptJson !== undefined) {
-        receipt = parseAndMatchRecoveryReceipt(existingReceiptJson, candidateReceipt);
-    } else {
-        const raw = `${JSON.stringify(candidateReceipt, null, 2)}\n`;
-        if (Buffer.byteLength(raw, 'utf8') > MAX_SYNC_FAILURE_MANIFEST_BYTES) {
-            fail(`sync failure recovery receipt exceeds ${MAX_SYNC_FAILURE_MANIFEST_BYTES} bytes`);
-        }
-        writeExclusiveAtomic(receiptPath, raw, false);
-    }
-    renameSync(verifiedManifestPath, archive);
-    return receipt;
+    return finalizeRecovery(primaryReal, manifestPath, manifest, candidate, hadExistingReceipt);
 }
 
-function existsNoFollow(path: string): boolean {
-    return lstatOrAbsent(path) !== undefined;
-}
+const inspectionPortFor = (local: (a: string[]) => string, localRaw: (a: string[]) => string) =>
+    createSyncFailureInspectionPort({ local, localRaw, exists: (path) => lstatOrAbsent(path) !== undefined });
 
 export function createSyncFailureShellHooks(input: {
     primaryRoot: string;
@@ -560,22 +562,18 @@ export function createSyncFailureShellHooks(input: {
     local: (args: string[]) => string;
     localRaw: (args: string[]) => string;
 }): Required<SyncFailurePortHooks> {
-    const git = createSyncFailureInspectionPort({
-        local: input.local,
-        localRaw: input.localRaw,
-        exists: existsNoFollow,
-    });
+    const git = inspectionPortFor(input.local, input.localRaw);
     return {
         activeFailure: () => readActiveSyncFailureManifest(input.primaryRoot, input.branch),
-        accountNonConflictFailure: (failure) =>
+        accountNonConflictFailure: (f) =>
             recordNonConflictSyncFailure({
                 primaryRoot: input.primaryRoot,
                 lanePath: input.lane,
                 branch: input.branch,
-                descriptor: failure.descriptor,
-                targetCommit: failure.target,
-                headBefore: failure.headBefore,
-                error: failure.error,
+                descriptor: f.descriptor,
+                targetCommit: f.target,
+                headBefore: f.headBefore,
+                error: f.error,
                 git,
             }),
     };
@@ -602,7 +600,7 @@ export function handleSyncFailureCliGate(
             branch: lane.branch,
             descriptor,
             failureId: input.recoverFailureId,
-            git: createSyncFailureInspectionPort({ local, localRaw, exists: existsNoFollow }),
+            git: inspectionPortFor(local, localRaw),
         });
         console.log(
             `recovered ${receipt.quarantinedCount} file(s) from ${receipt.failureId} into ${receipt.quarantineRoot}; childClean=${String(receipt.childCleanAfterRecovery)}`

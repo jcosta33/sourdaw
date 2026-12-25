@@ -135,25 +135,14 @@ export function compareCodeUnits(left: string, right: string): number {
     return 0;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isNonNegInt(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isNonRecReason(value: unknown): value is SyncFailureNonRecoverableReason {
-    return typeof value === 'string' && NON_REC_REASONS.has(value);
-}
-
-function isSortedUnique(values: readonly string[]): boolean {
-    return values.every((value, index) => index === 0 || compareCodeUnits(values[index - 1] ?? '', value) < 0);
-}
-
-function hasExactKeys(record: Record<string, unknown>, expected: string): boolean {
-    return Object.keys(record).sort().join(',') === expected;
-}
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const isNonRecReason = (v: unknown): v is SyncFailureNonRecoverableReason =>
+    typeof v === 'string' && NON_REC_REASONS.has(v);
+const isSortedUnique = (values: readonly string[]): boolean =>
+    values.every((value, index) => index === 0 || compareCodeUnits(values[index - 1] ?? '', value) < 0);
+const hasExactKeys = (r: Record<string, unknown>, expected: string): boolean =>
+    Object.keys(r).sort().join(',') === expected;
 
 export function assertFailureId(failureId: string): void {
     if (!UUID_RE.test(failureId)) {
@@ -279,31 +268,24 @@ function parseFileRecords(value: unknown): SyncFailureFileRecord[] {
         fail('invalid sync failure manifest files');
     }
     const records: SyncFailureFileRecord[] = [];
-    for (const entry of value) {
+    for (const e of value) {
         if (
-            !isRecord(entry) ||
-            !hasExactKeys(entry, FILE_KEYS) ||
-            typeof entry.path !== 'string' ||
-            validateRelativeSegments(entry.path) === undefined ||
-            !isNonNegInt(entry.dev) ||
-            !isNonNegInt(entry.ino) ||
-            !isNonNegInt(entry.mode) ||
-            !isNonNegInt(entry.size) ||
-            typeof entry.sha256 !== 'string' ||
-            !SHA64_RE.test(entry.sha256)
+            !isRecord(e) ||
+            !hasExactKeys(e, FILE_KEYS) ||
+            typeof e.path !== 'string' ||
+            validateRelativeSegments(e.path) === undefined ||
+            !isNonNegInt(e.dev) ||
+            !isNonNegInt(e.ino) ||
+            !isNonNegInt(e.mode) ||
+            !isNonNegInt(e.size) ||
+            typeof e.sha256 !== 'string' ||
+            !SHA64_RE.test(e.sha256)
         ) {
             fail('invalid sync failure manifest file record');
         }
-        records.push({
-            path: entry.path,
-            dev: entry.dev,
-            ino: entry.ino,
-            mode: entry.mode,
-            size: entry.size,
-            sha256: entry.sha256,
-        });
+        records.push({ path: e.path, dev: e.dev, ino: e.ino, mode: e.mode, size: e.size, sha256: e.sha256 });
     }
-    if (!isSortedUnique(records.map((record) => record.path))) {
+    if (!isSortedUnique(records.map((r) => r.path))) {
         fail('invalid sync failure manifest file ordering');
     }
     return records;
@@ -380,15 +362,13 @@ export function parseSyncFailureManifest(value: unknown): SyncFailureManifest {
         fail('invalid sync failure manifest');
     }
     const header = parseManifestHeader(value);
+    const unmergedPaths = value.unmergedPaths;
     if (
-        !Array.isArray(value.unmergedPaths) ||
-        !value.unmergedPaths.every((entry): entry is string => typeof entry === 'string' && entry !== '')
+        !Array.isArray(unmergedPaths) ||
+        !unmergedPaths.every((e): e is string => typeof e === 'string' && e !== '') ||
+        !isSortedUnique(unmergedPaths)
     ) {
         fail('invalid sync failure manifest unmergedPaths');
-    }
-    const unmergedPaths = value.unmergedPaths;
-    if (!isSortedUnique(unmergedPaths)) {
-        fail('invalid sync failure manifest unmergedPaths ordering');
     }
     const descriptor = parseLaneStack(value.descriptor);
     const files = parseFileRecords(value.files);
@@ -474,8 +454,9 @@ export function handleNonConflictMergeFailure(
     }
 }
 
-export function assertRecoveryState(manifest: SyncFailureManifest, git: SyncFailureInspectionPort): void {
-    if (git.head() !== manifest.headBefore) {
+export function assertRecoveryState(manifest: SyncFailureManifest, git: SyncFailureInspectionPort): string {
+    const head = git.head();
+    if (head !== manifest.headBefore) {
         fail('child HEAD changed since sync failure was recorded');
     }
     if (git.mergeHeadPresent()) {
@@ -488,6 +469,7 @@ export function assertRecoveryState(manifest: SyncFailureManifest, git: SyncFail
     if (tracked !== undefined) {
         fail(`child has tracked or staged changes; refusing automatic quarantine recovery: ${tracked.path}`);
     }
+    return head;
 }
 
 export function createSyncFailureInspectionPort(input: {
@@ -504,47 +486,43 @@ export function createSyncFailureInspectionPort(input: {
     };
 }
 
-export function buildSyncFailureManifest(input: {
-    failureId: string;
-    recordedAt: string;
+type SyncFailureLaneInput = {
+    primaryRoot: string;
+    lanePath: string;
     branch: string;
-    laneRealPath: string;
     descriptor: LaneStack;
+    git: SyncFailureInspectionPort;
+    now?: () => Date;
+};
+export type SyncFailureRecordInput = SyncFailureLaneInput & {
     targetCommit: string;
     headBefore: string;
-    headAfter: string;
-    mergeHeadPresent: boolean;
-    unmergedPaths: string[];
     error: unknown;
-    quarantineRoot: string;
-    files: SyncFailureFileRecord[];
-    nonRecoverableEntries: SyncFailureNonRecoverableEntry[];
-}): SyncFailureManifest {
-    const headUnchanged = input.headAfter === input.headBefore;
-    const rawMessage = input.error instanceof Error ? input.error.message : String(input.error);
+    failureId?: string;
+};
+export type SyncFailureRecoverInput = SyncFailureLaneInput & {
+    failureId: string;
+    renameFile?: (from: string, to: string) => void;
+    quarantineDev?: number;
+};
+
+export function buildSyncFailureManifest(
+    input: Omit<SyncFailureManifest, 'version' | 'headUnchanged' | 'errorMessage' | 'recoverable'> & { error: unknown }
+): SyncFailureManifest {
+    const { error, ...rest } = input;
+    const headUnchanged = rest.headAfter === rest.headBefore;
+    const rawMessage = error instanceof Error ? error.message : String(error);
     return parseSyncFailureManifest({
+        ...rest,
         version: 1,
-        failureId: input.failureId,
-        recordedAt: input.recordedAt,
-        branch: input.branch,
-        laneRealPath: input.laneRealPath,
-        descriptor: input.descriptor,
-        targetCommit: input.targetCommit,
-        headBefore: input.headBefore,
-        headAfter: input.headAfter,
         headUnchanged,
-        mergeHeadPresent: input.mergeHeadPresent,
-        unmergedPaths: input.unmergedPaths,
         errorMessage: boundUtf8Bytes(rawMessage, MAX_SYNC_FAILURE_ERROR_BYTES),
-        quarantineRoot: input.quarantineRoot,
         recoverable:
             headUnchanged &&
-            !input.mergeHeadPresent &&
-            input.unmergedPaths.length === 0 &&
-            input.nonRecoverableEntries.length === 0 &&
-            input.files.length > 0,
-        files: input.files,
-        nonRecoverableEntries: input.nonRecoverableEntries,
+            !rest.mergeHeadPresent &&
+            rest.unmergedPaths.length === 0 &&
+            rest.nonRecoverableEntries.length === 0 &&
+            rest.files.length > 0,
     });
 }
 
@@ -571,30 +549,30 @@ export function buildRecoveryReceipt(
     };
 }
 
-export function verifyRecoveryManifestIdentity(input: {
-    manifest: SyncFailureManifest;
-    failureId: string;
-    branch: string;
-    laneReal: string;
-    descriptor: LaneStack;
-    expectedQuarantineRoot: string;
-}): void {
-    const { manifest } = input;
+export function verifyRecoveryManifestIdentity(
+    manifest: SyncFailureManifest,
+    failureId: string,
+    branch: string,
+    laneReal: string,
+    descriptor: LaneStack,
+    expectedQuarantineRoot: string
+): void {
     if (
-        manifest.failureId !== input.failureId ||
-        manifest.branch !== input.branch ||
-        manifest.laneRealPath !== input.laneReal ||
-        !sameDescriptor(manifest.descriptor, input.descriptor) ||
-        manifest.quarantineRoot !== input.expectedQuarantineRoot ||
+        manifest.failureId !== failureId ||
+        manifest.branch !== branch ||
+        manifest.laneRealPath !== laneReal ||
+        !sameDescriptor(manifest.descriptor, descriptor) ||
+        manifest.quarantineRoot !== expectedQuarantineRoot ||
         !manifest.recoverable
     ) {
         fail('active sync failure manifest is not recoverable for this child lane and descriptor');
     }
 }
 
-export function parseAndMatchRecoveryReceipt(
+export function assertExistingReceiptMatchesManifest(
     value: unknown,
-    expected: SyncFailureRecoveryReceipt
+    manifest: SyncFailureManifest,
+    laneReal: string
 ): SyncFailureRecoveryReceipt {
     if (!isRecord(value) || !hasExactKeys(value, RECEIPT_KEYS) || value.version !== 1) {
         fail('invalid existing sync failure recovery receipt');
@@ -603,33 +581,57 @@ export function parseAndMatchRecoveryReceipt(
     const foreign = value.untouchedForeignPaths;
     if (
         !Array.isArray(foreign) ||
-        !foreign.every((entry): entry is string => typeof entry === 'string' && entry !== '')
+        !foreign.every((entry): entry is string => typeof entry === 'string' && entry !== '') ||
+        typeof value.childCleanAfterRecovery !== 'boolean'
     ) {
-        fail('invalid existing sync failure recovery receipt untouchedForeignPaths');
+        fail('invalid existing sync failure recovery receipt fields');
     }
     const files = parseFileRecords(value.files);
-    const sameForeign =
-        foreign.length === expected.untouchedForeignPaths.length &&
-        foreign.every((entry, index) => entry === expected.untouchedForeignPaths[index]);
     const sameFiles =
-        files.length === expected.files.length &&
+        files.length === manifest.files.length &&
         files.every((record, index) => {
-            const target = expected.files[index];
+            const target = manifest.files[index];
             return target !== undefined && sameFileIdentity(record, target);
         });
     if (
-        value.failureId !== expected.failureId ||
-        value.branch !== expected.branch ||
-        value.laneRealPath !== expected.laneRealPath ||
-        value.headBefore !== expected.headBefore ||
-        value.headAfter !== expected.headAfter ||
-        value.quarantineRoot !== expected.quarantineRoot ||
-        value.quarantinedCount !== expected.quarantinedCount ||
-        value.childCleanAfterRecovery !== expected.childCleanAfterRecovery ||
-        !sameForeign ||
+        value.failureId !== manifest.failureId ||
+        value.branch !== manifest.branch ||
+        value.laneRealPath !== laneReal ||
+        value.headBefore !== manifest.headBefore ||
+        value.headAfter !== manifest.headBefore ||
+        value.quarantineRoot !== manifest.quarantineRoot ||
+        value.quarantinedCount !== manifest.files.length ||
         !sameFiles
     ) {
         fail('existing sync failure recovery receipt does not match current recovery state');
     }
-    return { ...expected, recoveredAt };
+    return {
+        ...buildRecoveryReceipt(
+            manifest,
+            laneReal,
+            manifest.headBefore,
+            foreign.map((path) => ({ status: '??', path })),
+            recoveredAt
+        ),
+        childCleanAfterRecovery: value.childCleanAfterRecovery,
+    };
+}
+
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+    return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+export function parseAndMatchRecoveryReceipt(
+    value: unknown,
+    manifest: SyncFailureManifest,
+    expected: SyncFailureRecoveryReceipt
+): SyncFailureRecoveryReceipt {
+    const parsed = assertExistingReceiptMatchesManifest(value, manifest, expected.laneRealPath);
+    if (
+        !sameStringList(parsed.untouchedForeignPaths, expected.untouchedForeignPaths) ||
+        parsed.childCleanAfterRecovery !== expected.childCleanAfterRecovery
+    ) {
+        fail('existing sync failure recovery receipt does not match current recovery state');
+    }
+    return parsed;
 }
