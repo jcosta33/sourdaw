@@ -438,7 +438,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const modified = !fermenterPatchesEqual(patch, referencePatch);
     // The tabs with a picture fill the editor's height, so each box down to them hands the height on.
     const tabFillsHeight = ['osc', 'filter', 'env', 'mod', 'scene'].includes(section) && !presetsOpen;
-    const ownerKey = `${deviceId}:${patchOwner}`;
 
     function closePresets(): void {
         setLeftView('section');
@@ -706,7 +705,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                             }}
                                         />
                                     </MacroReachContext>
-                                    <TransformPad key={ownerKey} deviceId={deviceId} hidden={section !== 'scene'} />
+                                    <TransformPad key={remountKey} deviceId={deviceId} hidden={section !== 'scene'} />
                                 </div>
                             </section>
 
