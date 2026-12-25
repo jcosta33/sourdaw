@@ -46,7 +46,7 @@ describe('DawChooserCard', () => {
         expect(screen.getByRole('button', { name: 'Other' })).not.toHaveClass('daw-quiet-chosen');
     });
 
-    it('presses the chosen card of a pick-one group and dims the rest', () => {
+    it('lays the chosen card flat of a pick-one group and dims the rest', () => {
         render(
             <>
                 <DawChooserCard title="Chosen" selection="pick-one" active />
