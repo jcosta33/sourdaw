@@ -181,6 +181,21 @@ function captureLiveFreezeState(trackId: string): ReturnType<typeof captureFreez
     return liveTrack ? captureFreezeStateSnapshot(liveTrack) : null;
 }
 
+function resolveFreezeStartTarget(tracks: readonly Track[], trackId: string): Track | null {
+    const track = tracks.find((time) => time.id === trackId);
+    if (!track || track.freezeState.status === 'frozen') {
+        return null;
+    }
+    if (!getTrackEligibility(track.kind).acceptsFreeze) {
+        return null;
+    }
+    if (isDrumPadTrack(tracks, trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return null;
+    }
+    return track;
+}
+
 export async function freezeTrack(trackId: string, freezeIdOverride?: string): Promise<boolean> {
     const state = trackStore.value;
     const project = projectStore.value;
@@ -195,15 +210,8 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
     // here, while the transaction is still ambient; `await` outside, write inside.
     const scope = captureAutomergeStorageTransactionScope();
 
-    const track = state.tracks.find((time) => time.id === trackId);
-    if (!track || track.freezeState.status === 'frozen') {
-        return false;
-    }
-    if (!getTrackEligibility(track.kind).acceptsFreeze) {
-        return false;
-    }
-    if (isDrumPadTrack(state.tracks, trackId)) {
-        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+    const track = resolveFreezeStartTarget(state.tracks, trackId);
+    if (!track) {
         return false;
     }
     const previousFreeze = rememberSettledFreezeState(track);

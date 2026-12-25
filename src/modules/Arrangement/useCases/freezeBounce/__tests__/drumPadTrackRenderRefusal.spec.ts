@@ -6,7 +6,7 @@ import { projectStore } from '#/modules/Project/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { type Device, type Track } from '../../../models/Track';
+import { type Device } from '../../../models/Track';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { trackStore } from '../../../stores/trackStore';
 import { bounceInPlace } from '../bounceInPlace';
@@ -89,7 +89,7 @@ function createNonSilentAudioBuffer(): AudioBuffer {
         }),
         copyToChannel: vi.fn(),
         getChannelData: vi.fn(() => channelData),
-    } as unknown as AudioBuffer;
+    };
 }
 
 function createPadHostDevice(): Device {
@@ -156,7 +156,7 @@ function createTracksFixture() {
         regularFolder,
         regularChildClip,
         regularChildTrack,
-        allTracks: [padParent, padTrack, regularFolder, regularChildTrack] as Track[],
+        allTracks: [padParent, padTrack, regularFolder, regularChildTrack],
     };
 }
 
