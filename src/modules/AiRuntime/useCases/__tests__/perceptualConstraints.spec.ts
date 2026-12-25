@@ -5521,12 +5521,7 @@ describe('recording prevented qualities chained in a keep chain unsupported', ()
                     onTracks('vocal')
                 ),
             ],
-            [
-                unread(
-                    'keep the vocal bright and the drums from getting punchier or sounding thin',
-                    unmeasured('thin')
-                ),
-            ],
+            [unread('keep the vocal bright and the drums from getting punchier or sounding thin', unmeasured('thin'))],
         ],
         [
             'keep the vocal bright and the drums from getting muddy',
