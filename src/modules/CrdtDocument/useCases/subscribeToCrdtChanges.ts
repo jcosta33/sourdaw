@@ -9,6 +9,8 @@ import { automergeRepository } from '../repositories/automergeRepository';
  * listeners can narrow per-doc work (§138.1); bulk operations
  * (load / merge / snapshot / createProject) pass `undefined`.
  */
-export function subscribeToCrdtChanges(listener: (docId?: string) => void): () => void {
+export function subscribeToCrdtChanges(
+    listener: (docId?: string, hint?: { readonly localSlots: readonly string[] }) => void
+): () => void {
     return automergeRepository.onChange(listener);
 }
