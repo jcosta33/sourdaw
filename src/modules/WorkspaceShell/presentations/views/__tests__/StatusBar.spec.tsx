@@ -248,7 +248,7 @@ describe('StatusBar', () => {
             // The word and its meter stay at every width: nothing hides them, and nothing cuts the warning off.
             expect(screen.getByText('Out').className).not.toContain('hidden');
             expect(screen.getByText('Out').nextElementSibling?.className).not.toContain('@max-');
-            expect(screen.getByTestId('status-cpu-alert')).toHaveClass('min-w-[12ch]');
+            expect(screen.getByTestId('status-cpu-alert')).toHaveClass('min-w-[10.5ch]');
             expect(screen.getByTestId('status-cpu-alert')).not.toHaveClass('truncate', 'min-w-0');
             // The level in dB never leaves, so nothing from it up to the footer may hide it.
             const footer = screen.getByRole('contentinfo', { name: 'Application status' });

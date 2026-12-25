@@ -147,6 +147,32 @@ async function widestLevelFit(frame: Frame): Promise<{ text: number; box: number
     });
 }
 
+/** How wide the fullest CPU warning is, against the width kept for it. */
+async function fullestCpuAlertFit(frame: Frame): Promise<{ text: number; box: number }> {
+    return frame.evaluate(() => {
+        const alert = document.querySelector<HTMLElement>(
+            'footer[aria-label="Application status"] [data-testid="status-cpu-alert"]'
+        );
+        if (!alert) {
+            throw new Error('The CPU warning is unavailable');
+        }
+        // Shown, written and put back in one task, so that no frame of the meter comes between.
+        const { hidden, textContent } = alert;
+        alert.hidden = false;
+        alert.textContent = 'UI CPU 100%';
+        const range = document.createRange();
+        range.selectNodeContents(alert);
+        // The kept width is the least one: the element itself would grow to hold longer words.
+        const fit = {
+            text: range.getBoundingClientRect().width,
+            box: Number.parseFloat(window.getComputedStyle(alert).minWidth),
+        };
+        alert.textContent = textContent;
+        alert.hidden = hidden;
+        return fit;
+    });
+}
+
 function intersects(first: Rect, second: Rect): boolean {
     return (
         first.left < second.right && first.right > second.left && first.top < second.bottom && first.bottom > second.top
@@ -239,6 +265,10 @@ for (const scale of [0.5, 1, 1.25, 2]) {
             const levelFit = await widestLevelFit(frame);
             evidence.levelFit = levelFit;
             expect(levelFit.text, 'widest level fits its box').toBeLessThanOrEqual(levelFit.box);
+
+            const cpuAlertFit = await fullestCpuAlertFit(frame);
+            evidence.cpuAlertFit = cpuAlertFit;
+            expect(cpuAlertFit.text, 'fullest CPU warning fits its box').toBeLessThanOrEqual(cpuAlertFit.box);
 
             const key = app.getByRole('button', { name: /^Audio / });
             await key.click();

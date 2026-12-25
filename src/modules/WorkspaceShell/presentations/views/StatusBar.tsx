@@ -40,7 +40,7 @@ export const StatusBar = (): ReactElement => {
                 <AudioStatus refs={refs} onOpenLicenses={openThirdPartyLicenses} />
                 {/* Shown by the frame tick only while the main thread is busy. Its width holds "100%", so that
                     a changing load does not move the line breaks. */}
-                <span ref={refs.cpuAlert} data-testid="status-cpu-alert" className="min-w-[12ch]" hidden />
+                <span ref={refs.cpuAlert} data-testid="status-cpu-alert" className="min-w-[10.5ch]" hidden />
                 {/* The names are spoken and not drawn, and stand outside the figures, which scripts read bare. */}
                 <span className="@max-[830px]:hidden">
                     <span className="sr-only">Sample rate </span>
@@ -50,7 +50,7 @@ export const StatusBar = (): ReactElement => {
                 </span>
                 <span className="@max-[900px]:hidden">
                     <span className="sr-only">Output latency </span>
-                    <span ref={refs.latency} data-testid="status-latency" className="inline-block min-w-[7ch]">
+                    <span ref={refs.latency} data-testid="status-latency" className="inline-block min-w-[6.5ch]">
                         –
                     </span>
                 </span>
