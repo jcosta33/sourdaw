@@ -55,6 +55,8 @@ import {
     type MovePart,
     readMovePart,
     UNMEASURED_KEPT_MOVE,
+    UNMEASURED_KEPT_QUALITY_CONTINUATION,
+    UNMEASURED_KEPT_QUALITY_OPENING,
 } from './readKeptMovePart';
 import { CONTINUATION_OBJECT_CHARACTER, type QualityPattern, readQualityPattern } from './readQualityPattern';
 import { describeUnmeasuredTerms } from './readSkippedTerms';
@@ -361,7 +363,27 @@ function readNextKeepPart(text: KeepText, last: ReadKeepPart): ReadKeepPart | nu
         const part: KeepPart = { kind: 'prevented-quality', part: readQualityPart(prevented, prompt, termPattern) };
         return { part, end: prevented.index + prevented[0].length };
     }
-    return null;
+    return readUnmeasuredQualityContinuation(unread, prompt, last);
+}
+
+function readUnmeasuredQualityContinuation(unread: string, prompt: string, last: ReadKeepPart): ReadKeepPart | null {
+    UNMEASURED_KEPT_QUALITY_CONTINUATION.lastIndex = last.end;
+    const unmeasuredQuality = UNMEASURED_KEPT_QUALITY_CONTINUATION.exec(unread);
+    if (unmeasuredQuality === null) {
+        return null;
+    }
+    const read = readMovePart(unmeasuredQuality, unread, prompt, last.part.part.object);
+    if (read === null) {
+        return null;
+    }
+    const { start, object, constraintIds, unmeasured, skipped } = read.part.part;
+    if (constraintIds.length === 0 && unmeasured !== null && skipped === null) {
+        return {
+            part: { kind: 'prevented-quality', part: { start, object: object ?? '', terms: [unmeasured] } },
+            end: read.end,
+        };
+    }
+    return read;
 }
 
 /** The opening part and every later quality or move a continuation adds under its keep, with where the last one ends. */
@@ -424,7 +446,11 @@ function readKeepOpenings(
         const read = readMovePart(match, unread, prompt);
         return read === null ? [] : [read];
     });
-    return [...qualities, ...preventedQualities, ...moves, ...unmeasuredMoves].toSorted(
+    const unmeasuredQualities = matchesOf(UNMEASURED_KEPT_QUALITY_OPENING, unread).flatMap((match) => {
+        const read = readMovePart(match, unread, prompt);
+        return read === null ? [] : [read];
+    });
+    return [...qualities, ...preventedQualities, ...moves, ...unmeasuredMoves, ...unmeasuredQualities].toSorted(
         (left, right) => left.part.part.start - right.part.part.start
     );
 }

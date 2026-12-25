@@ -1,13 +1,16 @@
 import {
     AFTER_NON_AND_JOINER,
+    ANY,
     DIRECTION_LEAD,
     DIRECTION_LIST,
     FROM,
     JOINED_CLAUSE_END,
     LIST_JOIN,
+    MOVE_LEAD_VERB,
     OBJECT_LIST,
+    OBJECT_MEMBERS,
 } from './constraintClauseWords';
-import { directionConstraintIds, type MeasuredConstraintId } from './constraintDirections';
+import { DIRECTION, directionConstraintIds, type MeasuredConstraintId, WORD_END } from './constraintDirections';
 import { createUnmeasuredMatcher, UNMEASURED_START } from './matchUnmeasuredMembers';
 import { CONTINUATION_OBJECT_CHARACTER, PREVENTING_VERB } from './readQualityPattern';
 import { describeUnmeasuredTerms, UNMEASURED_OPENING_MOVE } from './readSkippedTerms';
@@ -60,6 +63,16 @@ export const KEPT_MOVE_UNREADABLE_CONTINUATION = new RegExp(
 export const UNMEASURED_KEPT_MOVE = new RegExp(
     String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${DIRECTION_LEAD}${UNMEASURED_OPENING_MOVE}(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
     'dgiu'
+);
+/** A kept move opening on an uncatalogued non-comparative quality behind a move verb ("from getting harsh", "from sounding boxy"), skipped if standalone. */
+export const UNMEASURED_KEPT_QUALITY_OPENING = new RegExp(
+    String.raw`${PREVENTING_VERB}\s+${OBJECT_LIST}\s+${FROM}\s+${MOVE_LEAD_VERB}\s+(?:${ANY}\s+)?(?<unmeasured>(?!${DIRECTION})\p{L}+${WORD_END})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?(?:(?=${UNMEASURED_START})|${JOINED_CLAUSE_END})`,
+    'dgiu'
+);
+/** A later prevented uncatalogued quality behind a move verb ("and the drums from getting harsh"), so the chain records it unsupported and keeps reading. */
+export const UNMEASURED_KEPT_QUALITY_CONTINUATION = new RegExp(
+    String.raw`${KEEP_MOVE_JOIN}(?:(?<object>${OBJECT_MEMBERS}|${CONTINUATION_OBJECT_CHARACTER}+?)\s+)?${FROM}\s+${MOVE_LEAD_VERB}\s+(?:${ANY}\s+)?(?<unmeasured>(?!${DIRECTION})\p{L}+${WORD_END})(?:${LIST_JOIN}(?<trailing>${DIRECTION}(?:${LIST_JOIN}${DIRECTION})*))?${JOINED_CLAUSE_END}`,
+    'dyiu'
 );
 
 /** The move's own object, or, for "…, from getting brighter", the object of the part it continues. */
