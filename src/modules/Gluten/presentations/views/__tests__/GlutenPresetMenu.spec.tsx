@@ -211,10 +211,11 @@ describe('the Gluten preset list', () => {
         expect(categories).not.toHaveClass('*:flex-auto');
     });
 
-    it('starts the key, heading and name text at one inset, with the keys at 11px', () => {
+    it('starts the key, heading and name text at one inset, with the keys at the shared key size', () => {
         const list = renderOpenList();
 
-        expect(category(list, 'All').firstElementChild).toHaveClass('text-caption');
+        expect(category(list, 'All')).toHaveClass('text-xs');
+        expect(category(list, 'All').firstElementChild).not.toHaveClass('text-caption');
         expect(within(factoryPresets(list)).getByText('bus')).toHaveClass('px-2', 'text-caption', 'capitalize');
         expect(row(list, /Bus Glue/)).toHaveClass('px-2');
     });
@@ -240,10 +241,10 @@ describe('the Gluten preset list', () => {
         expect(presets.firstElementChild).toHaveClass('w-[min(100%,100cqi)]');
     });
 
-    it('is 20rem wide, which holds the six category keys on one line', () => {
+    it('is 21.5rem wide, which holds the six category keys on one line', () => {
         const list = renderOpenList();
 
-        expect(list).toHaveClass('w-[20rem]');
+        expect(list).toHaveClass('w-[21.5rem]');
     });
 
     it('takes the list to the popover edge and measures the row tracks against the popover', () => {

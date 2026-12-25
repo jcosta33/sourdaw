@@ -213,7 +213,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
             <PopoverContent
                 aria-label="Gluten presets"
                 align="start"
-                className="@container flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[20rem] flex-col gap-2 overflow-hidden"
+                className="@container flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[21.5rem] flex-col gap-2 overflow-hidden"
                 onEscapeKeyDown={(event) => {
                     if (escapeKeepsList(event)) {
                         event.preventDefault();
@@ -246,7 +246,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                             aria-pressed={category === entry}
                             onClick={() => setCategory(entry)}
                         >
-                            <span className="text-caption capitalize">{entry === 'all' ? 'All' : entry}</span>
+                            <span className="capitalize">{entry === 'all' ? 'All' : entry}</span>
                         </Button>
                     ))}
                 </DawKeySlot>
