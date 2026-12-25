@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
+
 import { type PadState, type Pattern, type Step } from '../../../models/ToasterKit';
 import { StepSequencer } from '../StepSequencer';
 
@@ -719,6 +721,8 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
     it('highlights the active playback cursor column across ruler, active, and inactive cells while playing', () => {
         const pads = [makePad(0), makePad(1)];
         const pattern = makePattern(2, 16);
+        // A hit outside the playing column, which must not take the playing look.
+        pattern.tracks[0]!.steps[0] = { ...baseStep, active: true, velocity: 0.85 };
         pattern.tracks[0]!.steps[12] = { ...baseStep, active: true, velocity: 0.85 };
         pattern.tracks[1]!.steps[12] = { ...baseStep, active: false };
 
@@ -741,12 +745,32 @@ describe('StepSequencer — beat ruler, sticky header, and playback cursor', () 
         expect(otherRulerStep).not.toHaveAttribute('aria-current');
         expect(otherRulerStep).not.toHaveAttribute('data-current');
 
-        for (const padIndex of [0, 1]) {
+        // The stylesheet draws the playing step from its attributes: the first row's hit takes a fill, the
+        // second row's empty step an edge.
+        const shipped = stylesheetRules();
+        const playingLooks = [
+            {
+                selector: ".toaster-step[aria-checked='true'][data-current]",
+                property: 'background',
+                value: 'linear-gradient(180deg, var(--color-pad-step-now-top), var(--color-pad-step-now-bottom))',
+            },
+            {
+                selector: '.toaster-step[data-current]',
+                property: 'box-shadow',
+                value: expect.stringContaining('inset 0 0 0 1px var(--color-pad-step-now-edge)'),
+            },
+        ];
+
+        for (const [padIndex, { selector, property, value }] of playingLooks.entries()) {
             const cell = screen.getByTestId(`toaster-step-${padIndex}-12`);
             expect(cell).toHaveAttribute('data-current', 'true');
-            const overlay = cell.querySelector('.border-\\[var\\(--color-accent-peach\\)\\]');
-            expect(overlay).toBeTruthy();
-            expect(cell.innerHTML).not.toContain('border-white/18');
+            expect(shipped).toContainEqual({
+                selector,
+                conditional: [],
+                declarations: expect.arrayContaining([{ property, value }]),
+            });
+            expect(cell.matches(selector)).toBe(true);
+            expect(screen.getByTestId(`toaster-step-${padIndex}-0`).matches(selector)).toBe(false);
         }
 
         rerender(
