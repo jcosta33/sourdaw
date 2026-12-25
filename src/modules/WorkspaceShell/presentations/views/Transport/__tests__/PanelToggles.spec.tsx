@@ -103,7 +103,7 @@ describe('PanelToggles', () => {
         expect(mocks.openPreferencesDialog).toHaveBeenCalledTimes(1);
     });
 
-    it('marks a toggle as pressed (secondary variant) when its panel is open', () => {
+    it('marks a toggle as pressed when its panel is open', () => {
         renderWithTooltip(
             <PanelToggles
                 {...allClosed}

@@ -481,6 +481,33 @@ describe('project load dirty tracking (audit M-011)', () => {
         expect(projectStore.value?.dirty).toBe(false);
     });
 
+    it('leaves an unedited named project clean after flushing deferred Automerge storage writes (#8460)', async () => {
+        await withRealAutomergeStoragePort(async (readMutationCount) => {
+            const result = await replaceProjectData({
+                context: 'loadRecentProject',
+                data: loadedProjectData(),
+                transaction: alwaysCurrentTransaction(),
+            });
+
+            expect(result.status).toBe('committed');
+            expect(readMutationCount()).toBeGreaterThan(0);
+            expect(trackStore.value?.tracks.map((track) => track.name)).toContain(LOADED_TRACK_NAME);
+            expect(projectStore.value?.name).toBe('Opened From Disk');
+            expect(projectStore.value?.loading).toBe(false);
+            expect(projectStore.value?.dirty).toBe(false);
+
+            const current = trackStore.value ?? defaultTrackState;
+            trackStore.set({
+                ...current,
+                tracks: current.tracks.map((track) =>
+                    track.id === LOADED_TRACK_ID ? { ...track, name: 'Vocals (edited after load)' } : track
+                ),
+            });
+
+            expect(projectStore.value?.dirty).toBe(true);
+        });
+    });
+
     it('still marks the project dirty when the user edits it after the load settles', async () => {
         await replaceProjectData({
             context: 'loadRecentProject',

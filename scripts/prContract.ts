@@ -735,7 +735,6 @@ export type AdoptedPullRequest = {
     authorId: string;
     branch: string;
     base: string;
-    baseHead: string;
     head: string;
 };
 export type LaneAdoption = {
@@ -756,12 +755,13 @@ export type LaneAdoptionIntent = {
     head: string;
 };
 
-function adoptionObject(value: unknown, keys: string[]): Record<string, unknown> {
+function adoptionObject(value: unknown, requiredKeys: string[], optionalKeys: string[] = []): Record<string, unknown> {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         fail('invalid present adoption object');
     }
     const row = value as Record<string, unknown>;
-    if (Object.keys(row).length !== keys.length || keys.some((key) => !Object.hasOwn(row, key))) {
+    const allowed = new Set([...requiredKeys, ...optionalKeys]);
+    if (requiredKeys.some((key) => !Object.hasOwn(row, key)) || Object.keys(row).some((key) => !allowed.has(key))) {
         fail('unexpected present adoption fields');
     }
     return row;
@@ -783,13 +783,20 @@ function adoptionRef(value: unknown): string {
     return ref;
 }
 export function parseAdoptedPullRequest(value: unknown): AdoptedPullRequest {
-    const row = adoptionObject(value, ['number', 'id', 'repository', 'authorId', 'branch', 'base', 'baseHead', 'head']);
+    const row = adoptionObject(
+        value,
+        ['number', 'id', 'repository', 'authorId', 'branch', 'base', 'head'],
+        ['baseHead']
+    );
     if (typeof row.number !== 'number' || !Number.isSafeInteger(row.number) || row.number < 1) {
         fail('invalid adopted pull request number');
     }
     const branch = adoptionRef(row.branch);
     if (!isLaneBranch(branch)) {
         fail('adoption requires a conforming existing lane branch');
+    }
+    if (Object.hasOwn(row, 'baseHead')) {
+        adoptionText(row.baseHead, ADOPTION_SHA);
     }
     return {
         number: row.number,
@@ -798,7 +805,6 @@ export function parseAdoptedPullRequest(value: unknown): AdoptedPullRequest {
         authorId: adoptionText(row.authorId, /^BOT_[A-Za-z0-9_-]{1,180}$/),
         branch,
         base: adoptionRef(row.base),
-        baseHead: adoptionText(row.baseHead, ADOPTION_SHA),
         head: adoptionText(row.head, ADOPTION_SHA),
     };
 }
@@ -989,7 +995,6 @@ export function observeAdoptedPullRequest(
             branch: row.head.ref,
             head: row.head.sha,
             base: row.base.ref,
-            baseHead: '0'.repeat(40),
         });
     };
     const first = readCore();
@@ -1031,19 +1036,27 @@ export function observeAdoptedPullRequest(
         return adoptionText(row.object.sha, ADOPTION_SHA);
     };
     const head = liveRef(first.branch);
-    const baseHead = liveRef(first.base);
+    liveRef(first.base);
     const last = readCore();
     if (JSON.stringify(first) !== JSON.stringify(last) || head !== first.head) {
         fail('adopted pull request moved during observation');
     }
-    return { ...first, baseHead };
+    return first;
 }
 export function assertAdoptedPullRequest(
     current: AdoptedPullRequest,
     expected: AdoptedPullRequest,
     head: string
 ): void {
-    if (JSON.stringify({ ...current, head }) !== JSON.stringify({ ...expected, head }) || current.head !== head) {
+    if (
+        current.number !== expected.number ||
+        current.id !== expected.id ||
+        current.repository !== expected.repository ||
+        current.authorId !== expected.authorId ||
+        current.branch !== expected.branch ||
+        current.base !== expected.base ||
+        current.head !== head
+    ) {
         fail('adopted pull request identity, base, ref or head changed');
     }
 }

@@ -90,15 +90,18 @@ function toConsolidateResult(
 
 function applyDeferredTrackWrites(pendingWrites: readonly PreparedBounceTrackWrite[]): {
     addedClipIds: string[];
+    retiredAutomationLaneIds: string[];
 } {
     const addedClipIds: string[] = [];
+    const retiredAutomationLaneIds: string[] = [];
     for (const prepared of pendingWrites) {
         const applied = prepared.applyWrite();
         if (applied) {
             addedClipIds.push(applied.addedClipId);
+            retiredAutomationLaneIds.push(...applied.retiredAutomationLaneIds);
         }
     }
-    return { addedClipIds };
+    return { addedClipIds, retiredAutomationLaneIds };
 }
 
 type ConsolidationRenderResult = {
@@ -158,6 +161,7 @@ function buildConsolidationCommitValidation(input: {
     source: NonNullable<ReturnType<typeof captureBounceTrackSource>>;
     initialTakeLanes: ReturnType<typeof takeLaneStore.getSnapshot>;
     addedClipIds: readonly string[];
+    retiredAutomationLaneIds: readonly string[];
 }): HandlerCommitValidation | undefined {
     if (!input.wroteAnyTrack) {
         return undefined;
@@ -167,6 +171,7 @@ function buildConsolidationCommitValidation(input: {
     return input.source.commitValidation({
         replacementTracks: structuredClone(getTrackStoreState()?.tracks ?? []),
         addedClipIds: input.addedClipIds,
+        retiredAutomationLaneIds: input.retiredAutomationLaneIds,
         replacementTakeLanes,
     });
 }
@@ -221,7 +226,9 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
 
         const pending = pendingConsolidateSnapshots.get(action);
         if (pending) {
-            pending.postConsolidateState.push(...captureTrackClipStates(pending.trackIds));
+            pending.postConsolidateState.push(
+                ...captureTrackClipStates(pending.trackIds, [], { includeMixerState: true })
+            );
         }
 
         const commitValidation = buildConsolidationCommitValidation({
@@ -229,6 +236,7 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
             source,
             initialTakeLanes,
             addedClipIds: staged.addedClipIds,
+            retiredAutomationLaneIds: staged.retiredAutomationLaneIds,
         });
 
         return toConsolidateResult(rendered.wroteAnyTrack, rendered.pendingPublishes, commitValidation);
@@ -241,7 +249,8 @@ export const handleConsolidateAllTracks = createHandler<'consolidateAllTracks'>(
 
         const preConsolidateState = captureTrackClipStates(
             trackIds,
-            [...collectReplacedClipIdsByTrack().values()].flat()
+            [...collectReplacedClipIdsByTrack().values()].flat(),
+            { includeMixerState: true }
         );
         // Empty placeholder now; `execute()` fills it once every eligible
         // track's bounce lands, and both `inverseAction.payload.expected` and
