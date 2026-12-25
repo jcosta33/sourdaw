@@ -230,7 +230,11 @@ describe('FermenterPanel', () => {
         it('shows the project patch selected layer in the oscillator context', () => {
             storeState.value = makeState({ activeLayer: 1, numLayers: 1 });
             renderPanel();
-            expect(screen.getByText('Layer 2 edit target · inactive')).toBeInTheDocument();
+            const layerTwo = within(screen.getByRole('group', { name: 'Layer' })).getByRole('button', {
+                name: 'Layer 2',
+            });
+            expect(layerTwo).toHaveAttribute('aria-pressed', 'true');
+            expect(layerTwo).toHaveAttribute('aria-disabled', 'true');
             expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
         });
 
