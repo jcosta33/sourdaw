@@ -60,6 +60,26 @@ describe.each(THEMES)('Signal Flow contrast in the %s theme', (theme) => {
         expectReadable(screen.getByText(text), theme, token, plates(theme));
     });
 
+    it('fades no stage’s name or state, by any element from the text up to the tab', () => {
+        renderFlow();
+        const tab = screen.getByRole('group', { name: 'Signal flow' });
+        const buttons = screen.getAllByRole('button');
+        const texts = buttons.flatMap((button) => Array.from(button.querySelectorAll('span')));
+
+        expect(texts).toHaveLength(buttons.length * 2);
+        for (const text of texts) {
+            for (let node: Element | null = text; node && node !== tab.parentElement; node = node.parentElement) {
+                expect(Array.from(node.classList).filter((name) => name.startsWith('opacity-'))).toEqual([]);
+                expect(node).not.toHaveAttribute('style');
+            }
+        }
+    });
+
+    it('keeps the name of a chosen layer that does not play at 4.5:1', () => {
+        render(<SignalFlowView patch={{ ...DEFAULT_PATCH, numLayers: 1, activeLayer: 2 }} onOpen={vi.fn()} />);
+        expectReadable(screen.getByText('Layer 3, not in use'), theme, 'text-tertiary', plates(theme));
+    });
+
     it('keeps the lines between stages at 3:1', () => {
         const { container } = renderFlow();
         expect(container.querySelector('[data-flow-line]')).toHaveClass('bg-control-rail-edge');

@@ -15,7 +15,7 @@ import {
 } from '../../models/FermenterEffectChain';
 import { oscillatorEngine } from '../../models/FermenterEngineSelector';
 import { filterModelName } from '../../models/FermenterFilterType';
-import { getRenderedLayerCount } from '../../models/FermenterLayerCount';
+import { getEditedLayerIndex, getRenderedLayerCount } from '../../models/FermenterLayerCount';
 import { ENGINE_NAMES, WARP_MODE_NAMES, type FermenterPatch } from '../../models/FermenterPatch';
 import { appliedWarp } from '../../models/FermenterWarp';
 
@@ -109,11 +109,13 @@ type LayerLinesProps = {
 
 /**
  * One line for each layer that plays. The patch holds the settings of the chosen layer only, so the other lines
- * say their name and nothing else.
+ * say their name and nothing else. A chosen layer that does not play has a line of its own after them.
  */
 const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
     const layerCount = getRenderedLayerCount(patch.numLayers);
-    const layersMayDiffer = layerCount > 1 || patch.activeLayer >= layerCount;
+    const chosen = getEditedLayerIndex(patch.activeLayer);
+    const chosenName = `Layer ${chosen + 1}`;
+    const layersMayDiffer = layerCount > 1 || chosen >= layerCount;
 
     return (
         <div className="flex min-w-0 flex-col gap-1.5">
@@ -121,7 +123,7 @@ const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
                 {Array.from({ length: layerCount }, (_, index) => {
                     const name = `Layer ${index + 1}`;
 
-                    return index === patch.activeLayer ? (
+                    return index === chosen ? (
                         <li key={name} aria-current="true" className="flex min-h-7 flex-wrap items-center gap-x-2">
                             <span className="w-12 shrink-0 text-[11px] text-text-primary">{name}</span>
                             <StageRow label={`${name} stages`} stages={layerStages(patch)} onOpen={onOpen} />
@@ -132,6 +134,12 @@ const LayerLines = ({ patch, onOpen }: LayerLinesProps): ReactElement => {
                         </li>
                     );
                 })}
+                {chosen >= layerCount ? (
+                    <li className="flex min-h-7 flex-wrap items-center gap-x-2">
+                        <span className="text-[11px] text-text-tertiary">{`${chosenName}, not in use`}</span>
+                        <StageRow label={`${chosenName} stages`} stages={layerStages(patch)} onOpen={onOpen} />
+                    </li>
+                ) : null}
             </ol>
             {layersMayDiffer ? (
                 <p className="text-[11px] leading-[13px] text-text-tertiary">
