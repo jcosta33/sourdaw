@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 
-import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { DEFAULT_PATCH, MACRO_LABELS } from '../../../models/FermenterPatch';
 import { acquireFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
 import { FermenterPanel, randomizePatch } from '../FermenterPanel';
 
@@ -746,7 +746,10 @@ describe('FermenterPanel', () => {
             // In a wide window the readouts are in the tab row; a narrow one is covered with the patch row.
             expect(within(tabRow).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
             expect(within(tabRow).getByText('Voices unavailable')).toBeInTheDocument();
-            expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
+            const macroNames = MACRO_LABELS.map((name) => within(performance).getByRole('button', { name }));
+            expect(macroNames.map((name) => name.getAttribute('aria-pressed'))).toEqual(
+                MACRO_LABELS.map((name) => String(name === 'Brightness'))
+            );
 
             expect(controls.tabIndex).toBe(0);
             controls.focus();
