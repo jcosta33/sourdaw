@@ -3,7 +3,7 @@ import { pushUndoEntry } from '#/modules/Command/useCases';
 import { automationStore } from '../stores/automationStore';
 
 import { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
-import { automationDrawModeState } from './automationDrawMode';
+import { abortActiveDrawSession, automationDrawModeState } from './automationDrawMode';
 import { flushPendingDrawState } from './flushPendingDrawState';
 
 /**
@@ -16,12 +16,7 @@ export function endDrawSession(): void {
     }
 
     if (findFollowerLaneRefusal(activeSession.laneId) !== null) {
-        if (activeSession.rafId !== null) {
-            cancelAnimationFrame(activeSession.rafId);
-            activeSession.rafId = null;
-        }
-        activeSession.pendingState = null;
-        automationDrawModeState.activeSession = null;
+        abortActiveDrawSession();
         return;
     }
 

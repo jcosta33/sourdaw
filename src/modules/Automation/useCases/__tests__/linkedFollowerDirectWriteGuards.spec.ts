@@ -19,6 +19,7 @@ import { deleteSelectedPoints } from '../automationSelection/deleteSelectedPoint
 import { beginDrawSession } from '../beginDrawSession';
 import { cancelDrawSession } from '../cancelDrawSession';
 import { endDrawSession } from '../endDrawSession';
+import { flushPendingDrawState } from '../flushPendingDrawState';
 import { paintDrawPoint } from '../paintDrawPoint';
 
 const SOURCE_LANE_ID = 'source-lane';
@@ -155,8 +156,57 @@ describe('linked follower direct write guards', () => {
         undoFn();
         expect(getLane(UNLINKED_LANE_ID).points).toEqual(afterCommit);
 
+        const sentinelPoints = [{ id: 'sentinel', beat: 7, value: 0.12, curve: 'linear' as const, tension: 0 }];
+        automationStore.set({
+            lanes: (automationStore.value?.lanes ?? []).map((lane) =>
+                lane.id === UNLINKED_LANE_ID ? { ...lane, points: sentinelPoints } : lane
+            ),
+        });
         redoFn();
-        expect(getLane(UNLINKED_LANE_ID).points).toEqual(afterCommit);
+        expect(getLane(UNLINKED_LANE_ID).points).toEqual(sentinelPoints);
+    });
+
+    it('flushPendingDrawState aborts without detaching link or clobbering concurrent source edits if linked mid-draw', () => {
+        const cancelSpy = vi.fn();
+        vi.stubGlobal(
+            'requestAnimationFrame',
+            vi.fn(() => 66)
+        );
+        vi.stubGlobal('cancelAnimationFrame', cancelSpy);
+
+        expect(beginDrawSession(UNLINKED_LANE_ID, 0.25, false)).toBe(true);
+        paintDrawPoint(2, 0.8);
+
+        const concurrentSourcePoints = [
+            { id: 's1', beat: 0, value: 0.1, curve: 'linear' as const, tension: 0 },
+            { id: 's2', beat: 8, value: 0.9, curve: 'linear' as const, tension: 0 },
+        ];
+        const linkedFollowerPoints = [{ id: 'p-live', beat: 4, value: 0.5, curve: 'linear' as const, tension: 0 }];
+        automationStore.set({
+            lanes: (automationStore.value?.lanes ?? []).map((lane) => {
+                if (lane.id === SOURCE_LANE_ID) {
+                    return { ...lane, points: concurrentSourcePoints };
+                }
+                if (lane.id === UNLINKED_LANE_ID) {
+                    return {
+                        ...lane,
+                        points: linkedFollowerPoints,
+                        linkedLaneId: SOURCE_LANE_ID,
+                        linkScale: 0.5,
+                    };
+                }
+                return lane;
+            }),
+        });
+
+        flushPendingDrawState();
+
+        expect(cancelSpy).toHaveBeenCalledWith(66);
+        expect(automationDrawModeState.activeSession).toBeNull();
+        expect(getLane(UNLINKED_LANE_ID).linkedLaneId).toBe(SOURCE_LANE_ID);
+        expect(getLane(UNLINKED_LANE_ID).linkScale).toBe(0.5);
+        expect(getLane(UNLINKED_LANE_ID).points).toEqual(linkedFollowerPoints);
+        expect(getLane(SOURCE_LANE_ID).points).toEqual(concurrentSourcePoints);
     });
 
     it('cancelDrawSession clears pending rAF and session without restoring points if linked mid-draw', () => {
@@ -216,7 +266,13 @@ describe('linked follower direct write guards', () => {
         undoFn();
         expect(getLane(UNLINKED_LANE_ID).points).toEqual([]);
 
+        const sentinelPoints = [{ id: 'sentinel', beat: 7, value: 0.12, curve: 'linear' as const, tension: 0 }];
+        automationStore.set({
+            lanes: (automationStore.value?.lanes ?? []).map((lane) =>
+                lane.id === UNLINKED_LANE_ID ? { ...lane, points: sentinelPoints } : lane
+            ),
+        });
         redoFn();
-        expect(getLane(UNLINKED_LANE_ID).points).toEqual([]);
+        expect(getLane(UNLINKED_LANE_ID).points).toEqual(sentinelPoints);
     });
 });

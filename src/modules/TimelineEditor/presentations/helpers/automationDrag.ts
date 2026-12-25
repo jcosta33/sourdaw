@@ -79,6 +79,9 @@ export const onDrawMouseDown = (
  * The handler samples the committed curve once earlier edits have settled.
  */
 export const insertAutomationPointPreservingShape = (laneId: string, beat: number): boolean => {
+    if (refuseLinkedAutomationLaneEdit(laneId)) {
+        return false;
+    }
     const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
     if (lane === undefined || resolveAutomationCurveSplit(lane.points, beat) === undefined) {
         return false;

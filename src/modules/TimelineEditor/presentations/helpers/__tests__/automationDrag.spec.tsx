@@ -186,6 +186,24 @@ describe('automationDrag', () => {
             expect(mocks.endDrawSession).not.toHaveBeenCalled();
             expect(mocks.cancelDrawSession).toHaveBeenCalledTimes(1);
         });
+
+        it('returns a noop cancel without painting or attaching listeners when beginDrawSession returns false', () => {
+            mocks.beginDrawSession.mockReturnValue(false);
+            const lane = makeLane([]);
+            const surface = renderSurface({
+                onSurfaceMouseDown: (event) => onDrawMouseDown(event, lane, 0.25, coords),
+            });
+
+            fireEvent.mouseDown(surface, { clientX: 50, clientY: 40 });
+            expect(mocks.beginDrawSession).toHaveBeenCalledWith('lane-1', 0.25, false);
+            expect(mocks.paintDrawPoint).not.toHaveBeenCalled();
+
+            fireEvent.mouseMove(window, { clientX: 80, clientY: 20 });
+            fireEvent.mouseUp(window, { clientX: 80, clientY: 20 });
+            expect(mocks.paintDrawPoint).not.toHaveBeenCalled();
+            expect(mocks.endDrawSession).not.toHaveBeenCalled();
+            expect(mocks.cancelDrawSession).not.toHaveBeenCalled();
+        });
     });
 
     describe('onRubberBandStart', () => {
