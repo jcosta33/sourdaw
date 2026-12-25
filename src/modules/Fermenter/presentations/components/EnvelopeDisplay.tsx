@@ -65,7 +65,7 @@ export const EnvelopeDisplay = ({ chosen, amp, filter, onChange, readStage }: En
     const other = chosen === 'Amp' ? filter : amp;
 
     useCanvasPicture({ canvasRef, visible, scene: { chosen: settings, other }, draw: drawEnvelopes });
-    const drag = useEnvelopeDrag({ settings, onChange, readStage });
+    const drag = useEnvelopeDrag({ envelope: chosen, settings, onChange, readStage });
 
     return (
         <div

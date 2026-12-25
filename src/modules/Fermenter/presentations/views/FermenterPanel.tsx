@@ -42,6 +42,7 @@ import { hydrateFermenterFromProject } from '../../useCases/hydrateFermenterFrom
 import { isLocalFermenterPatchWrite } from '../../useCases/isLocalFermenterPatchWrite';
 import { randomizeFermenterPatch } from '../../useCases/randomizeFermenterPatch';
 import { readFermenterPatchOwner } from '../../useCases/readFermenterPatchOwner';
+import { readFermenterRemountKey } from '../../useCases/readFermenterRemountKey';
 import { selectFermenterFilterChoice } from '../../useCases/selectFermenterFilterChoice';
 import { selectFermenterOscillatorEngine } from '../../useCases/selectFermenterOscillatorEngine';
 import { subscribeToFermenterPatchOwner } from '../../useCases/subscribeToFermenterPatchOwner';
@@ -50,7 +51,6 @@ import { saveUserPatch } from '../../useCases/user-patches/save-user-patch';
 import { EffectsSection } from '../components/EffectsSection';
 import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
-import { fermenterMacroReach } from '../components/fermenterMacroReach';
 import { FilterSection } from '../components/FilterSection';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
@@ -74,6 +74,7 @@ import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
 import { usePresetFilter } from '../hooks/usePresetFilter';
 import { useSignalFlowJump } from '../hooks/useSignalFlowJump';
 
+import { fermenterMacroReach } from './fermenterMacroReach';
 import { MacroReachKnob } from './MacroReachKnob';
 import { TransformPad } from './TransformPad';
 
@@ -270,6 +271,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
     const patchOwner = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterPatchOwner(deviceId));
+    const remountKey = useSyncExternalStore(subscribeToFermenterPatchOwner, () => readFermenterRemountKey(deviceId));
 
     useEffect(() => {
         hydrateFermenterFromProject(deviceId);
@@ -297,7 +299,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const sectionId = useId();
     const sectionTabIdPrefix = `fermenter-${sectionId}-section`;
     const sectionPanelId = `fermenter-${sectionId}-panel`;
-    const flow = useSignalFlowJump(`${deviceId}:${patchOwner}`, setSection, sectionTabIdPrefix, sectionPanelId);
+    const flow = useSignalFlowJump(remountKey, setSection, sectionTabIdPrefix, sectionPanelId);
     const presetsId = useId();
     const presetsRef = useRef<HTMLElement>(null);
     const editorRef = useRef<HTMLElement>(null);
@@ -401,7 +403,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const modified = !fermenterPatchesEqual(patch, referencePatch);
     // The tabs with a picture fill the editor's height, so each box down to them hands the height on.
     const tabFillsHeight = ['osc', 'filter', 'env', 'mod', 'scene', 'fx'].includes(section) && !presetsOpen;
-    const ownerKey = `${deviceId}:${patchOwner}`;
 
     function closePresets(): void {
         setLeftView('section');
@@ -675,7 +676,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     <MacroReachContext value={fermenterMacroReach(patch, chosenMacro)}>
                                         {/* A held knob goes away with its project. */}
                                         <SectionContent
-                                            key={ownerKey}
+                                            key={remountKey}
                                             section={section}
                                             deviceId={deviceId}
                                             patch={patch}
@@ -683,7 +684,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                             flow={flow}
                                         />
                                     </MacroReachContext>
-                                    <TransformPad key={ownerKey} deviceId={deviceId} hidden={section !== 'scene'} />
+                                    <TransformPad key={remountKey} deviceId={deviceId} hidden={section !== 'scene'} />
                                 </div>
                             </section>
 
@@ -743,7 +744,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 />
                             </div>
                             <MacroRig
-                                key={ownerKey}
+                                key={remountKey}
                                 macros={macroGesture.macros}
                                 draggedMacros={macroGesture.draggedMacros}
                                 mappings={patch.macroMappings}

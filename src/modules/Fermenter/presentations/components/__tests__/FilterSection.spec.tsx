@@ -117,6 +117,16 @@ describe('FilterSection', () => {
             fireEvent.click(typeKey('Notch'));
             expect(onModeChange).toHaveBeenLastCalledWith(3);
         });
+
+        it('centres the type keys on the knobs’ height, as Warp’s keys are centred', () => {
+            render(<FilterSection {...defaultProps()} />);
+            const keys = screen.getByRole('group', { name: 'Filter type' });
+
+            const box = keys.closest<HTMLElement>('.items-center');
+
+            expect(box).toHaveClass('flex', 'flex-1', 'items-center');
+            expect(screen.getByRole('group', { name: 'Type' })).toContainElement(box);
+        });
     });
 
     describe('cutoff readout formatting', () => {
