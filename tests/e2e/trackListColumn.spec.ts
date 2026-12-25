@@ -178,7 +178,7 @@ test.describe('the track column', () => {
             if (width !== 246) {
                 await setColumnWidth(page, width);
             }
-            const title = page.getByText('Tracks', { exact: true });
+            const title = page.locator('[data-onboarding="track-list"]').getByText('Master', { exact: true });
             const band = title.locator('xpath=ancestor::div[contains(@class, "group/band")]');
             const alert = page.getByRole('button', { name: 'Master track freeze failed' });
             const options = page.getByRole('button', { name: /^Track options/ });

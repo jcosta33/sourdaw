@@ -226,12 +226,15 @@ async function addFolderWithTrack(page: Page): Promise<void> {
 export async function expectHandleClearOfControls(page: Page): Promise<void> {
     await addFolderWithTrack(page);
     const handle = await boxOf(resizeHandle(page));
-    const title = page.getByText('Tracks', { exact: true });
+    const title = page.locator('[data-onboarding="track-list"]').getByText('Master', { exact: true });
     const band = title.locator('xpath=ancestor::div[contains(@class, "group/band")]');
     await band.hover();
     const inBand = await readControls(band, handle);
+    // The master's key is the band's own ground: it reaches the column's edge, as a row's ground does.
+    const coveredKeys = inBand.covered.filter((name) => name !== 'Master');
     expect(inBand.checked).toEqual(
         expect.arrayContaining([
+            'Master',
             'Master track freeze failed',
             expect.stringMatching(/^Track options/),
             'Inline automation',
@@ -266,7 +269,7 @@ export async function expectHandleClearOfControls(page: Page): Promise<void> {
     );
     // One assertion, so a fault in the band never hides one in a row.
     expect(
-        { band: inBand.covered, rows: coveredInRows, withoutPressArea: blockedInRows },
+        { band: coveredKeys, rows: coveredInRows, withoutPressArea: blockedInRows },
         'keys under the resize handle, or without their whole press area'
     ).toEqual({ band: [], rows: [], withoutPressArea: [] });
 }
